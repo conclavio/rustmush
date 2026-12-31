@@ -477,6 +477,9 @@ pub const WO_DELIVER_BY: &str = "wo_deliver_by";
 pub const WO_DELIVERABLE: &str = "wo_deliverable";
 /// CRIT-14: server-authored list of settled terminal order IDs eligible to prune.
 pub const WO_PRUNABLE: &str = "wo_prunable";
+/// Doc 53c §3.19: the staff member the `WoCancel` offer was projected to, and null for everybody
+/// else. Always present, so nobody can submit one of their own.
+pub const WO_CANCEL_STAFF: &str = "wo_cancel_staff";
 /// HIGH-33: actor the manual `WoReclaim` offer was projected to.
 pub const WO_RECLAIM_BY: &str = "wo_reclaim_by";
 /// HIGH-33: whether the `WoReclaim` actor was staff.
@@ -2919,6 +2922,12 @@ impl ActionProvider for IndustryProvider {
                 json!(unfunded_orders(engine, &self.families, actor)),
             );
         }
+        if self.verb == IndustryVerb::WoCancel
+            && let Some(map) = fixed.as_object_mut()
+        {
+            let by = staff.then_some(actor.0);
+            map.insert(WO_CANCEL_STAFF.to_owned(), json!(by));
+        }
         // ---- The issuer gate, layer 3: the structural half ----
         //
         // The same server-authored trick, for the same reason: `merge_parameters`
@@ -5054,6 +5063,9 @@ impl IndustryProvider {
 
     /// B7 — cancel: release every reservation exactly once and mark `Cancelled`.
     /// A second cancel is a HIT (the order is already terminal).
+    ///
+    /// The requester's act. Staff may do it too while the order holds nothing (doc 53c §3.19): a
+    /// draft never ends by itself, and the vault it delivers into cannot be closed before it has.
     fn wo_cancel(
         &self,
         txn: &mut ActionTxn<'_>,
@@ -5067,7 +5079,11 @@ impl IndustryProvider {
             .work_order(txn, id)
             .map_err(|source| refuse(&source))?
             .ok_or_else(|| error(ActionErrorCode::ProviderRejected, WO_REFUSED))?;
-        self.require_requester(&order, actor)?;
+        let staff =
+            parameters.get(WO_CANCEL_STAFF).and_then(Value::as_u64) == Some(u64::from(actor.0));
+        if !staff || order.state().holds_resources() {
+            self.require_requester(&order, actor)?;
+        }
         if order.state().is_terminal() {
             // A second cancel resurrects nothing and releases nothing again.
             data.insert("order".to_owned(), json!(id.to_string()));

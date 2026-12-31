@@ -54,6 +54,7 @@ use crate::surface::geology::{
     by_family, field_ground,
 };
 use crate::surface::ground::{SITE_CELLS, SiteGeologySpec, SiteGround};
+use crate::surface::lode::{Core, Echo, Hole, Lode, Strength};
 use crate::surface::reading::{FieldReading, Footing, READING_RULE_VERSION, read_r1, read_r2};
 
 /// The typed family (lead ruling 3).
@@ -938,6 +939,8 @@ pub(crate) struct SiteContext {
     pub frame: WindowFrame,
     /// The live key.
     pub mac: GeologyMac,
+    /// The lode test's table, at its trial site alone: there a sounding tells echoes.
+    pub lode: Option<Arc<Lode>>,
 }
 
 impl SiteContext {
@@ -946,7 +949,66 @@ impl SiteContext {
     pub fn scheme(&self) -> Scheme {
         self.spec.scheme()
     }
+
+    /// **One family of a site pocket as the lode test keys it**; `None` off the lattice.
+    pub(crate) fn hole(
+        &self,
+        (px, py): (i64, i64),
+        family: OreFamily,
+        tonnes: u8,
+    ) -> Option<Hole<'_>> {
+        let x = self.spec.origin.0.checked_add(px)?;
+        Some(Hole {
+            mac: &self.mac,
+            body: &self.body,
+            pocket: (
+                self.body.lattice().norm_pocket(x).ok()?,
+                self.spec.origin.1.checked_add(py)?,
+            ),
+            family,
+            tonnes,
+        })
+    }
+
+    /// **The echoes of a site pocket, one a family**; `None` where no trial runs. The one gate of
+    /// every word and glyph that a sounded pocket shows. `drawn` is the public pits ([`DrawnOf`]).
+    pub(crate) fn echoes(
+        &self,
+        pocket: (i64, i64),
+        ground: &PocketRow,
+        drawn: DrawnOf<'_>,
+    ) -> Option<Echoes> {
+        let lode = self.lode.as_ref()?;
+        Some(OreFamily::ALL.map(|family| {
+            let hole = self.hole(pocket, family, by_family(ground.tonnes, family))?;
+            lode.echo(&hole, drawn(pocket, family))
+        }))
+    }
+
+    /// **The core that begins with `from_t` drawn**, with the pocket's echo; `None` where no trial runs, or
+    /// in a barren or worked-out pocket.
+    pub(crate) fn core_at(
+        &self,
+        pocket: (i64, i64),
+        family: OreFamily,
+        from_t: u32,
+    ) -> Option<(&Lode, Core, Echo)> {
+        let lode = self.lode.as_deref()?;
+        let ground = pocket_at(self, pocket).ok()?;
+        let hole = self.hole(pocket, family, by_family(ground.tonnes, family))?;
+        Some((
+            lode,
+            lode.core_at(&hole, from_t)?,
+            lode.echo(&hole, from_t)?,
+        ))
+    }
 }
+
+/// The tonnes drilled out of one family of a site pocket, as every map shows them.
+pub(crate) type DrawnOf<'a> = &'a dyn Fn((i64, i64), OreFamily) -> u32;
+
+/// A pocket's echoes, one a family.
+pub(crate) type Echoes = [Option<Echo>; 4];
 
 /// **Why a site's ground cannot be read** (D16, D25): each reads `INSTRUMENTS_DARK` to an act.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1142,6 +1204,7 @@ pub(crate) fn site_context(w: &World, entry: &CanonicalId) -> Result<SiteContext
         spec,
         frame,
         mac,
+        lode: store.lode.clone().filter(|lode| lode.site() == entry),
     })
 }
 
@@ -1238,6 +1301,21 @@ pub fn pocket_row_text(addr: &str, classes: &[Word; 4]) -> String {
     }
 }
 
+/// **A pocket's text at the trial site**: `"{addr} {family}: {echo}"` per family with ore, joined
+/// `"; "`, else `"{addr} barren"`.
+fn echo_row_text(addr: &str, echoes: &Echoes) -> String {
+    let parts: Vec<String> = OreFamily::ALL
+        .into_iter()
+        .zip(echoes)
+        .filter_map(|(family, echo)| Some(format!("{}: {}", family.label(), (*echo)?.text())))
+        .collect();
+    if parts.is_empty() {
+        format!("{addr} barren")
+    } else {
+        format!("{addr} {}", parts.join("; "))
+    }
+}
+
 /// **A field's reading for its viewer** (§5): `NO_READING` when the row is absent, under
 /// another rule, or does not cover the field; else its row text at the row's (sharpest)
 /// footing. Byte-identical `NO_READING` for an unknown site and an uncovered field.
@@ -1275,6 +1353,7 @@ pub(crate) fn pocket_text(
     ctx: &SiteContext,
     row: Option<&ChartRecord>,
     (px, py): (i64, i64),
+    drawn: DrawnOf<'_>,
 ) -> String {
     let no = || crate::port::tv::NO_READING.to_owned();
     if !row_reads_pocket(row, (px, py)) {
@@ -1284,7 +1363,10 @@ pub(crate) fn pocket_text(
         return no();
     };
     match pocket_at(ctx, (px, py)) {
-        Ok(pocket) => pocket_row_text(&addr, &read_r2(&pocket)),
+        Ok(ground) => match ctx.echoes((px, py), &ground, drawn) {
+            Some(echoes) => echo_row_text(&addr, &echoes),
+            None => pocket_row_text(&addr, &read_r2(&ground)),
+        },
         Err(error) => {
             tracing::warn!(site = %ctx.entry, %addr, %error, "tacsim: a sounded pocket's ground does not read");
             no()
@@ -1317,7 +1399,7 @@ pub fn field_reading(
 }
 
 /// **A pocket's reading for its viewer, from the world** (doc 20 cut SM.4a): `pocket_text`
-/// through the same door as [`field_reading`].
+/// through the same door as [`field_reading`], of a pocket that nobody has drilled.
 #[must_use]
 pub fn pocket_reading(
     w: &World,
@@ -1327,7 +1409,7 @@ pub fn pocket_reading(
 ) -> String {
     let row = row.filter(|row| &row.site == site);
     match site_context(w, site) {
-        Ok(ctx) => pocket_text(&ctx, row, pocket),
+        Ok(ctx) => pocket_text(&ctx, row, pocket, &|_, _| 0),
         Err(_) => crate::port::tv::NO_READING.to_owned(),
     }
 }
@@ -1363,10 +1445,11 @@ pub(crate) fn sound_lines(
     ctx: &SiteContext,
     row: &ChartRecord,
     pockets: &[(i64, i64)],
+    drawn: DrawnOf<'_>,
 ) -> Vec<String> {
     let scheme = ctx.scheme();
     let mut grounds: BTreeMap<(i64, i64), Option<FieldGround>> = BTreeMap::new();
-    let mut per_family: BTreeMap<u8, (OreFamily, Vec<String>)> = BTreeMap::new();
+    let mut per_family: BTreeMap<OreFamily, Vec<(Option<Strength>, String)>> = BTreeMap::new();
     for pocket in pockets {
         if !row.pocket_sounded(*pocket) {
             continue;
@@ -1390,20 +1473,31 @@ pub(crate) fn sound_lines(
             continue;
         };
         let classes = read_r2(&cell);
+        let echoes = ctx.echoes(*pocket, &cell, drawn);
         for family in OreFamily::ALL {
             let class = by_family(classes, family);
-            if class != Word::Barren {
-                per_family
-                    .entry(family.code())
-                    .or_insert_with(|| (family, Vec::new()))
-                    .1
-                    .push(format!("{addr} {}", class.name()));
+            if class == Word::Barren {
+                continue;
             }
+            let (loud, words) = match echoes.and_then(|echoes| by_family(echoes, family)) {
+                Some(echo) => (Some(echo.strength), echo.text()),
+                None => (None, class.name().to_owned()),
+            };
+            per_family
+                .entry(family)
+                .or_default()
+                .push((loud, format!("{addr} {words}")));
         }
     }
+    // An echo's words hold a comma. The odd ones stand first, then the strong ones.
+    let joint = if ctx.lode.is_some() { "; " } else { ", " };
     per_family
-        .into_values()
-        .map(|(family, list)| format!("  {}: {}", family.label(), list.join(", ")))
+        .into_iter()
+        .map(|(family, mut list)| {
+            list.sort_by_key(|(loud, _)| std::cmp::Reverse(*loud));
+            let list: Vec<String> = list.into_iter().map(|(_, text)| text).collect();
+            format!("  {}: {}", family.label(), list.join(joint))
+        })
         .collect()
 }
 

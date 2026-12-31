@@ -70,14 +70,12 @@ use mushd::ssh_bridge::{SshBridge, SshListener, start_listener};
 use mushd::staff::{StaffQueue, register_server_commands};
 use mushd::world_task::{self, PersistHandles, ServerDeps};
 use serde_json::{Value, json};
+use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use support::{STEP_TIMEOUT, Term, names_side, play_client_sized, scratch_dir, strip_ansi};
-
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+use support::{STEP_TIMEOUT, Term, Ws, names_side, play_client_sized, scratch_dir, strip_ansi};
 
 const GM_PASSWORD: &str = "gm-secret-1";
 const PILOT_PASSWORD: &str = "pilot-secret-1";
@@ -918,11 +916,9 @@ async fn web_session(server: &Server, account: &str, password: &str, character: 
     let body: Value = login.json().await.expect("a login body");
     let token = body["token"].as_str().expect("a token").to_string();
     let key = body["characters"][0]["key"].as_u64().expect("a char key");
-    let mut ws = connect_ws(server, &token, key)
-        .await
-        .expect("the web socket connects");
     // Hello (seq 0), then the session line, then the room.
-    let hello = recv_env(&mut ws).await;
+    let (mut ws, hello) =
+        support::admitted_ws(async || connect_ws(server, &token, key).await).await;
     assert_eq!(hello.seq, 0, "hello is out of band");
     assert!(matches!(hello.event, OutputEvent::Hello { .. }));
     for _ in 0..10 {
@@ -4059,9 +4055,10 @@ async fn the_tui_cockpit_shows_a_pilot_no_more_than_their_own_sensors_found() {
     // is a split on every non-hex-digit character, and squeezing a screen puts
     // the words hard against each other: `BA 1111111111111111 blue` squeezed is
     // one nineteen-character hex-ish word, and an assertion on a word's LENGTH
-    // would sail past the very id it is looking for.
+    // would sail past the very id it is looking for. A cursor move counts as a
+    // space too: the match clock paints one digit each second in the same cell.
     no_sixteen_digit_word(
-        &strip_ansi(&ada.raw()[opened..]),
+        &mush_storykit::painted_words(&ada.raw()[opened..]),
         "the TUI cockpit before detection",
     );
     for trace in ["X1", ba.as_str()] {
@@ -4097,7 +4094,7 @@ async fn the_tui_cockpit_shows_a_pilot_no_more_than_their_own_sensors_found() {
     );
     tui_names_nothing(&after, red, blue);
     no_sixteen_digit_word(
-        &strip_ansi(&ada.raw()[closing..]),
+        &mush_storykit::painted_words(&ada.raw()[closing..]),
         "the TUI cockpit after detection",
     );
 
@@ -4661,6 +4658,7 @@ fn d4_stub_frame(lock: tacsim::arena::state::ContactId) -> tacsim::arena::step::
         objective: None,
         motor: None,
         own_last_hit_ms: None,
+        score: tacsim::arena::score::Score::default(),
         party: tacsim::arena::state::PartyId::RED,
         pose: mush_sim::data::Pose::at(6_500, 4_500, 0, posture),
         speed_cms: 0,
@@ -5544,6 +5542,13 @@ async fn i1_a_replay_is_public_names_nobody_and_a_running_match_has_none() {
         .await;
 
     take_off(&mut ada, &mut bo).await;
+    // Fresh accounts read the panel hint on their first frame, one pulse after
+    // `Good hunting` (16b cut AH.1): fenced, so it cannot land inside the whole
+    // answers read below. A hint between a line's echo and a busy refusal was
+    // taken for the answer, and the line was never typed again
+    // (`docs/flaky-tests.md` row 32).
+    ada.expect("Hint: the panel").await;
+    bo.expect("Hint: the panel").await;
     // Doc 32 cut CF.0 (Q-CF-11): the unit letters are drawn at check-out, so
     // both tanks' callsigns are read off the match's own record.
     let drawn = support::drawn_callsigns(&server.store, 1).await;
@@ -6353,6 +6358,11 @@ const O1_BOARD_LINE: &str = "mode: hold — keep The Crossroads (B) uncontested 
 /// each match draws its own from its seed. A row a later change adds anywhere
 /// in the block is therefore in the shape, and a Hold board that carried one
 /// would no longer be the skirmish board plus the `mode:` line.
+///
+/// One line in the block is never the board's: the terminal's echo of the
+/// read's own sentinel (a `zzq-…` word, [`mush_storykit::SENTINEL`]), which is
+/// written as it is typed and can land between two rows
+/// (`docs/flaky-tests.md` row 31). It is dropped.
 fn o1_board_shape(answer: &str) -> Vec<String> {
     let lines: Vec<&str> = answer.lines().map(str::trim).collect();
     let head = lines
@@ -6369,6 +6379,7 @@ fn o1_board_shape(answer: &str) -> Vec<String> {
         .get(head..=clock)
         .unwrap_or_default()
         .iter()
+        .filter(|line| **line != mush_storykit::SENTINEL)
         .map(|line| {
             let mut shape: Vec<char> = line
                 .chars()

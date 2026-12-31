@@ -9,14 +9,18 @@ it, and carry it home to sell at Ceres. This page walks the loop beat by beat.
 **The go rule.** A bare act shows what it would do and commits nothing: what it
 reads or moves, how long it takes and what it leaves in the battery. Add `go` and
 it does exactly that. `+tv/1 scan` is a preview; `+tv/1 scan go` is the scan.
+While a rig works, a bar in the full-screen terminal, the web page and the Unity
+client says what it does and how much time is left.
 
 **The slot rule.** A Dray-P carries up to two rigs, one in each bay slot, and
 the slot number is the rig's name: `+tv/2 scan` names rig 2. Without a number
-an act addresses the rig you named last, or your only rig.
+an act addresses the rig you named last, or your only rig. A rig you own and
+leave on a site keeps its number, so one you stow after that may be rig 3.
 
-Landing is at the Registry's lettered sites this phase: Freeport Commons, Kerwan
-Floor, Ahuna Flank, Juling Shadow and Occator Rim on Ceres, and Rheasilvia
-Commons on Vesta (`help travel`).
+Landing is at the Registry's lettered sites: Freeport Commons, Kerwan Floor, Ahuna
+Flank, Juling Shadow, Occator Rim and Urvara Reach on Ceres, and Rheasilvia Commons
+on Vesta (`help travel`). At Freeport Commons every pocket has already given up two
+fifths of its ore.
 
 ## The loop
 
@@ -26,7 +30,9 @@ into a Dray-P (`+coop/refit prospector`), and Occator leases terrain vehicles
 into its bay at the Exchange Hall counter (`+tv/lease`, `help ships`). A lease
 needs a license in force or in its grace. After buying out your Dray, your title lets you
 refit her and lease rigs on the same terms. Return any rigs before the buyout;
-once title has passed, you can lease them again.
+once title has passed, you can lease them again. The guided quest **Fit Out for
+the Surface** goes through the license, the rig and the first supplies
+(`help quests`).
 
   +license/buy [go]        the Freeport Registry's prospecting license
   +license                 your license: in force, in its grace, or lapsed
@@ -41,7 +47,8 @@ It needs the escort clearance: a license in force (its grace does not serve), no
 lease of yours forfeit, one armed hull at a time, and none written off in the
 last 28 IC days. You board it in the bay and fly it from its cab, which carries
 the helm, the sensors and the guns. A leased rig wrecked out of the bay is
-written off at the counter: the lease ends and Occator keeps the deposit. When a
+written off, at the counter or after 28 IC days left out: the lease ends and
+Occator keeps the deposit (`help ships`). When a
 shot is fired or a hostile is marked on a site, the whole site becomes a combat
 field; `help field` covers the fight, getting home and leaving units behind.
 
@@ -50,8 +57,8 @@ survey of its province (the same for everyone) and its tenure: commons, open,
 or held by an org.
 
 `+chart/ground` lists the sites of the body you are on (or the one you name) by
-letter: each one's survey, its tenure, the passage there now for your hull and
-your own best reading of it. `+chart/ground map` draws that body flat, 56 by 28,
+letter: what each one is, its survey, its tenure, the passage there now for your
+ship as she is loaded, or for a Dray with a full hold, and your own best reading of it. `help travel-places` tells more of each. `+chart/ground map` draws that body flat, 56 by 28,
 washed by the survey of one kind of ore (`.` barren, `-` lean, `+` fair, `*`
 rich), with the port and the sites by letter.
 
@@ -68,10 +75,10 @@ when she lifts (`help ships`).
 s). `+tv` says where each rig stands: its block and the block's tenure, its
 field, its footing, and what you have read there — or "no readings here yet".
 `+tv/map` draws the ground around the rig, 280 m a side at 10 m a cell, and
-`+tv/map site` the whole site at 80 m a cell: the terrain, the hull, your rigs,
-everyone else's, the public pits and your own readings of one kind of ore —
-the kind you have read most of, or the one you name (`+tv/map volatiles`). Every
-map carries this legend:
+`+tv/map site` the whole site at 80 m a cell (160 m at Urvara Reach): the terrain,
+the hull, your rigs, everyone else's, the public pits and your own readings of one
+kind of ore — the kind you have read most of, or the one you name
+(`+tv/map volatiles`). Every map carries this legend:
 
   @ you  H hull  o rig  , regolith  ^ rock  = ice  O crater  1–3 ore (t a cycle)  + other family  . barren  v/V pit
   # claim
@@ -83,9 +90,12 @@ map, and yours never show on theirs.
   +tv[/<n>]                each rig: where it stands, its charge, its act
   +tv/<n> launch [go]      down the ramp onto the site
   +tv/<n> launch mind=<mind> [org=<org>] [go]  a rig with a core flies that mind
-                           sealed aboard: filed:<license>, or draft:<name> on an
-                           ungoverned core
+                           sealed aboard: filed:<license>
   +tv[/<n>]/map [site] [family]  the site map around the rig, or the whole site
+
+If the license you name has lapsed or been revoked, the rig goes down under Standard
+Doctrine instead, and you are told. A mind whose license is changing hands is not
+sealed until the transfer settles.
 
 **The quarry screen.** In the full-screen TUI (`help tui`) Alt+q opens the
 quarry, and on the web its tab does the same: your rigs on the left, the map in
@@ -127,22 +137,25 @@ longer, and the preview names both legs.
 it. Every act that spends charge reserves it when it starts, and keeps back the
 charge to drive home to the ramp from where it will leave the rig: an act that
 would leave less than 5 % after that trip home is refused, and two acts never
-spend one margin. A recover is held only to its own drive: a rig whose charge
-covers the drive to the ramp always comes home. An unload spends nothing, and
-the bay recharges the rig while it unloads.
+spend one margin. A full battery is 100,000 cu. The bay puts back 50,000 cu an IC
+hour, and a kilometer over regolith takes 2,250 cu. A recover is held only to its
+own drive: a rig whose charge covers the drive to the ramp always comes home. An
+unload spends nothing, and the bay recharges the rig while it unloads.
 
 **7. Drive.** `+tv/1 drive C117` drives rig 1 over the ground to a pocket; the
 target can also be a field (`C-NW`, its middle), a block (`C`, its middle), a
 site cell (`140,96`) or a bearing and a distance from where the rig stands
 (`ne 300`). The preview names the distance, the time — a regolith cell is 5 IC
-s, rock twice that — the charge it costs and the charge left after the trip
-home: every drive, scan and sounding keeps back the charge to drive home to the
-ramp, and one that would leave less than 5 % after it is refused. A drive to a
-place the rig could not come back from is refused, and a way too winding to
-hold in 32 waypoints is refused too: drive to a nearer point first. From the
-bay the rig goes down the ramp first, one act 300 IC s longer. When it arrives
-you hear where, with your reading of that pocket if you have one. No license
-and no claim is needed to drive anywhere on a site.
+s, ice a third longer, rock twice that, and a slope more than flat ground — the
+charge it costs and the charge left after the trip home: every drive, scan and
+sounding keeps back the charge to drive home to the ramp, and one that would leave
+less than 5 % after it is refused. A drive to a place the rig could not come back
+from is refused, and a way too winding to hold in 32 waypoints is refused too:
+drive to a nearer point first. A rig cannot cross a slope steeper than 45 per
+cent; a crater does not stop it. From the bay the rig goes down the ramp first,
+one act 300 IC s longer. When it arrives you hear where, with your reading of that
+pocket if you have one. No license and no claim is needed to drive anywhere on a
+site.
 
   +tv/<n> drive <target> [go]  drive to a pocket, a field, a block, a cell or a
                            bearing (C117, C-NW, C, 140,96, ne 300)
@@ -191,11 +204,11 @@ says what stays in the hopper; a dump empties the rest.
 
 `+tv/1 unload` previews the same unload by hand, for a rig in the bay with ore in
 its hopper: every kind of ore the hold has room for, the first kind first.
-`+tv/1 unload 3` unloads 3 t of the first kind only; a number past what the
-hopper holds of it, or past what the hold has room for, is refused, and the
-refusal names the most you can unload. Any act you file for the rig
-before its own unload starts — a dump, a launch, your own `+tv/1 unload go` —
-takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
+`+tv/1 unload 3` unloads 3 of the first kind only: 3 t of an ore, or 3 cases of a
+mineral from the trial at Ahuna Flank. A number past what the hopper holds of it,
+or past what the hold has room for, is refused, and the refusal names the most you
+can unload. Any act you file for the rig before its own unload starts — a dump, a
+launch, your own `+tv/1 unload go` — takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
 in her bay and every hopper is empty (`help ships`).
 
 If the rig cannot get home, or its queued unload is stuck after a change of helm,
@@ -209,8 +222,8 @@ staff receive the reason and can correct the problem or cancel the request.
   +tv/<n> recover [go]     back up the ramp into the bay; from further off the
                            rig drives to the ramp first, in the same act; a
                            loaded hopper then unloads into the hold
-  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> tonnes of the
-                           first kind of ore
+  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> of the first
+                           kind: tonnes of an ore, cases of a mineral
   +tv/<n> dump [go]        empty the hopper onto the site's spoil, for good
 
 **10. Stake.** A block you have read yourself can be yours. Stand a rig in an
@@ -264,14 +277,14 @@ four blocks around the pad.
 order you want them worked and shows what the rig would do, step by step with
 its IC hours; nothing is filed until you add `go`. A pocket is mined where it
 stands (the drive there is the plan's); a block letter sounds the block's four
-fields from each field's middle, nearest first, then mines every pocket of the
-plan's ore that reads fair or better, nearest first. The ore is the one you name
-with `family=`, or the best your first address reads; it never changes while the
-plan runs. A plan names only places you have read yourself and may mine: a
-pocket or block you have no reading of answers "You have no reading there.", a
-block under someone else's claim "That block is under claim.", and the plan
-needs your license and the rig's lease like any act. A plan names at most 16
-pockets and blocks and makes at most 64 steps.
+fields (sixteen at Urvara Reach) from each field's middle, nearest first, then
+mines every pocket of the plan's ore that reads fair or better, nearest first. The
+ore is the one you name with `family=`, or the best your first address reads; it
+never changes while the plan runs. A plan names only places you have read yourself
+and may mine: a pocket or block you have no reading of answers "You have no
+reading there.", a block under someone else's claim "That block is under claim.",
+and the plan needs your license and the rig's lease like any act. A plan names at
+most 16 pockets and blocks and makes at most 64 steps.
 
 Between steps the rig drives itself, recovers into the bay at every full hopper
 and unloads into the hold, and comes home and parks when no cycle fits the
@@ -302,7 +315,8 @@ home and sells it once every rig is parked — or after at most 288 IC hours
 `help orders` has the queue.
 
 A rig left on the ground with nothing to do for 24 IC hours comes home and
-parks by itself, unloading what it carries. One that cannot reach the ramp on
+parks by itself, unloading what it carries (one that waits for your answer about a
+core waits longer, see the trial below). One that cannot reach the ramp on
 its charge is parked where it stands, and you are told once.
 
 **While you were off watch.** Offline, a rig tells you one line a trip — its
@@ -312,14 +326,16 @@ right, an idle return, a stranded rig and any act refused; never a line a cycle
 or a reading. They wait for you as "While you were off watch:" when you
 reconnect. Connected, you hear every line as it happens.
 
-**12. Sell.** Ore sells only at Ceres, to the Exchange's and Occator's standing
-bids, and only from the hold: a rig's hopper never sells — unload it first.
+**12. Sell.** Ore sells mostly at Ceres, to the Exchange's and Occator's standing
+bids (`help trade` names the few elsewhere), and only from the hold: a rig's
+hopper never sells — unload it first. Strategic ore needs papers at Ceres (`help
+law`).
 `+market/sell <listing>` shows what a sale would take and pay and sells nothing;
 `+market/sell <listing>=all` sells what the bid takes and leaves the rest aboard.
-On a Co-op charter the Trust takes its share of an ore sale like any cargo's: a
-quarter of the margin over half the bid (`help coop`).
+On a Co-op charter the Trust takes its share of an ore sale like any cargo's
+(`help coop`).
 
-  +market/sell <listing>[=all|=<t>]  at Ceres: sell ore from the hold to a bid
+  +market/sell <listing>[=all|=<t>]  sell ore from the hold to a bid
 
 **The pits and the fog.** Every map shows the pits worked so far, the same for
 everyone: `v` where someone has mined, `V` once the pocket is worked out. A pit
@@ -327,6 +343,10 @@ says only that someone mined there — never who, nor what is left. Everything
 else on your map is your own reading, and "You have no reading there." is the
 same words for a place you have never seen, a field you have not scanned and a
 barren pocket you have not sounded.
+
+Worked-out ground comes back. When every pocket of one kind of ore in a block is
+empty, that ore returns 28 IC days later, in the same pockets and the same amounts,
+and its pits leave the map. Your old readings of it hold again.
 
 ## Survey commissions
 
@@ -367,7 +387,8 @@ The accepted effects stay fixed; these four offers have no rival-faction penalty
 Older commissions accepted before reputation terms existed retain their original
 terms and do not gain retroactive effects. Chart contents remain private.
 
-After her optional **Wide first, then close** quest, Rosalind offers **Work worth
+After her optional **Wide first, then close** quest, or the mining step of the
+guided series, Rosalind offers **Work worth
 signing**: complete any commission after accepting her invitation, receive its
 payment and return to the Exchange for a separate personal relationship bonus.
 An already accepted, unfinished commission can qualify. The quest reserves no
@@ -388,7 +409,9 @@ the refund settles. Chart trading is still to come.
 ## What a reading says
 
 Every reading is your own: nobody else sees your chart, and you see nobody
-else's. Richness is one of four words everywhere — barren, lean, fair, rich.
+else's. Richness is one of four words everywhere — barren, lean, fair, rich. A lean
+pocket holds 3 to 6 t, a fair one 6 to 12 t and a rich one 12 to 24 t. No pocket
+holds more than 2 kinds of ore.
 
 A scan's row names a field and, for each kind of ore it holds, its richness and
 the number of ore pockets that word stands for: `C-NW fair–rich metals (5–16
@@ -399,6 +422,10 @@ pocket by its block letter and its number in the block, counted from the
 block's north-west corner: `C117 fair metals`. A pocket a sounding does not name
 reads barren.
 
+Urvara Reach is twice as wide as the other sites. It has the same sixteen blocks,
+but each holds sixteen fields and 1,024 pockets. A field there is named by its corner
+of the block and then its corner of that corner: `C-NW-SE`.
+
 "You have no reading there." is all a place you have not read says — the same
 words for a site you have never seen, a field you have not scanned and a barren
 pocket you have not sounded. "You learn nothing new here." is a scan or a
@@ -408,8 +435,55 @@ nothing; it costs nothing. The same instrument from any other cell always runs.
 Soundings you hear name where they came from and how far, nothing else: "A
 sounding thumps through the ground from the southeast, over 1 km off."
 
+## A trial: echoes at Ahuna Flank
+
+A server can run a trial at Ahuna Flank. While it runs, a sounding there tells an
+echo and not a class: `C117 metals: strong metallic echo, deep`. On every other
+site, and while no trial runs, nothing changes.
+
+Metallic and heavy are metal ore (1 pocket in 3 is heavy), briny is ice ore and
+dark is carbon ore. Shallow is a pocket of 3 to 6 t, deep is 12 t and more, and no
+word is between the two. An odd echo, 1 pocket in 25, matches nothing: 10 in 100 are
+a find, 15 are the best ground there is from that depth down, and 75 are only a slab
+of rock. Once its cause is up, the hole reads like any other one. On the map `!` is a
+strong echo, `;` a faint one and `*` an odd one.
+
+`+tv/1 mine go` takes one core of 2 or 3 t there, in 720 IC s on any ground, and
+always needs 3 t of room. One tonne of it comes up sorted: ten cases of 100 kg, of
+five minerals from junk to a prize. The rest is plain ore. How good the first core
+is, in 100 pockets:
+
+| Echo | Dull | Fair | Good | Rich |
+| --- | --- | --- | --- | --- |
+| Faint | 74 | 19 | 6 | 1 or less |
+| Strong | 57 | 27 | 14 | 2 |
+
+Rich ground has that prize in 75 of 100 cores when it is metallic, 40 heavy, 63 briny
+and 50 dark. The rarer it is, the more it is worth. Any core may also bring up a find:
+something that somebody lost there long ago.
+
+From 2 t down the ground of a core is a grade better every time, and from 5 t down in
+40 of 100. After each core the drill tells what lies below, and what it says is always
+true: richer, the same or leaner, in 70 of 100 cores. In the others it gives no clear
+sign. When something hard rings on the bit, it is a find about one time in two.
+
+The deeper you go, the hotter the drill: from 2 t it crushes 53 cores in 100, from
+5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
+is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
+can be crushed, and the drill gives no clear sign of it. To go deeper, type the
+order that the question ends with; to leave, do anything else. The rig waits 28 IC
+days for your answer. `+tv/1` tells the last core and the question again, and so does a
+login. You can also unload first: back at the hole you are asked again, until somebody
+else drills there. A quest that wants one ore has it cored first when you name none.
+
+A plan digs plain ore, as everywhere, and crushes what it passes.
+
+At Ceres, Matthias Kalu buys every mineral and every find at the Registry & Co-op
+desk: `+market/list shop=assay`. The plain ore goes to the Exchange Hall as before.
+
 ## Still to come
 
 Occator's mill and its drones.
 
-See also: `help ships`, `help coop`, `help travel`, `help trade`, `help field`.
+See also: `help ships`, `help coop`, `help travel`, `help travel-places`,
+`help trade`, `help field`.

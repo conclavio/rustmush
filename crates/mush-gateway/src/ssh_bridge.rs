@@ -1100,6 +1100,10 @@ mod exec_tests {
     struct Seen {
         frames: Mutex<Vec<ToServer>>,
         binds: AtomicBool,
+        /// It answers the readiness question `Busy`, whatever `binds` says.
+        busy: AtomicBool,
+        /// It takes no input now.
+        away: AtomicBool,
         stall_next_down: Mutex<
             Option<(
                 tokio::sync::oneshot::Sender<()>,
@@ -1120,6 +1124,9 @@ mod exec_tests {
                         release.await.unwrap();
                     }
                 }
+                if self.0.away.load(Ordering::SeqCst) {
+                    return false;
+                }
                 self.0.frames.lock().unwrap().push(msg);
                 true
             })
@@ -1128,6 +1135,9 @@ mod exec_tests {
         fn request(&self, req: ServiceReq) -> BoxFuture<'_, Option<ServiceResp>> {
             let resp = match req {
                 ServiceReq::Barrier => Some(ServiceResp::Barrier),
+                ServiceReq::ConnectionReady { .. } if self.0.busy.load(Ordering::SeqCst) => {
+                    Some(ServiceResp::Busy)
+                }
                 ServiceReq::ConnectionReady { .. } => Some(ServiceResp::ConnectionReady(
                     self.0.binds.load(Ordering::SeqCst),
                 )),
@@ -1144,6 +1154,8 @@ mod exec_tests {
         let seen = Arc::new(Seen {
             frames: Mutex::new(Vec::new()),
             binds: AtomicBool::new(binds),
+            busy: AtomicBool::new(false),
+            away: AtomicBool::new(false),
             stall_next_down: Default::default(),
         });
         let bridge = SshBridge::new(
@@ -1496,6 +1508,56 @@ mod exec_tests {
         assert_eq!(frames(&seen).len(), 3);
     }
 
+    /// **A request that the gateway refuses is answered in its own family**, with the reason: the
+    /// content studio and the unit designer drop an answer of another service, and wait on.
+    #[tokio::test]
+    async fn a_refused_request_is_answered_by_the_service_that_it_asked() {
+        use mush_proto::{
+            ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult,
+            UnitDesignRequest, UnitDesignResponse,
+        };
+        let (bridge, _sessions, seen) = rig(true);
+        let (conn, mut rx) = exec_conn(5);
+        bridge
+            .connect_exec(conn, "acct", u64::from(PILOT.0))
+            .await
+            .expect("the exec is bound");
+        let design = |version| {
+            InvokeRequest::UnitDesign(UnitDesignRequest::Check {
+                id: "tacsim.unit.finch".into(),
+                version,
+                rules: serde_json::json!({}),
+            })
+        };
+        let read =
+            |id: &str| InvokeRequest::ContentStudio(ContentStudioRequest::Read { id: id.into() });
+        // The first two break a bound. The server takes nothing of the last two.
+        for (id, request) in (1..).zip([design(0), read(""), design(1), read("tacsim.core")]) {
+            seen.away.store(id > 2, Ordering::SeqCst);
+            bridge.core.invoke(5, id, request).await;
+            let event = rx.try_recv().expect("an answer");
+            let (family, code) = match &*event {
+                OutputEvent::InvokeResult { id: of, result } if *of == id => match result {
+                    InvokeResult::UnitDesign(UnitDesignResponse::Error { code, .. }) => {
+                        ("design", code.as_str())
+                    }
+                    InvokeResult::ContentStudio(ContentStudioResponse::Error { code, .. }) => {
+                        ("studio", code.as_str())
+                    }
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            let expected = [
+                ("design", "invalid"),
+                ("studio", "invalid"),
+                ("design", "unavailable"),
+                ("studio", "unavailable"),
+            ];
+            assert_eq!((family, code), expected[usize::try_from(id - 1).unwrap()]);
+        }
+    }
+
     /// An exec typed four minutes into a link loss: the session stays
     /// link-dead and its window keeps its start through the whole life of the
     /// exec, and the server is told of no connection and no loss.
@@ -1543,6 +1605,21 @@ mod exec_tests {
         );
         assert_eq!(frames(&seen), vec![bare_up(5), bare_down(5)]);
         assert!(sessions.conn_handle(ConnId(5)).is_none());
+        assert!(sessions.bare_conns().is_empty());
+    }
+
+    /// A server that is only busy refuses nothing: the exec is undone the same
+    /// way and told to try again (`docs/flaky-tests.md` row 29).
+    #[tokio::test]
+    async fn an_exec_on_a_busy_server_is_undone_and_told_so() {
+        let (bridge, sessions, seen) = rig(true);
+        seen.busy.store(true, Ordering::SeqCst);
+        let (conn, _rx) = exec_conn(5);
+        assert_eq!(
+            bridge.connect_exec(conn, "acct", u64::from(PILOT.0)).await,
+            Err(ConnectErr::Busy)
+        );
+        assert_eq!(frames(&seen), vec![bare_up(5), bare_down(5)]);
         assert!(sessions.bare_conns().is_empty());
     }
 

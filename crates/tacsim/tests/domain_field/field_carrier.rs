@@ -112,6 +112,35 @@ async fn cf3_a_carrier_takes_a_hit_in_a_field_and_the_damage_shows_in_port() {
         Some(CrewLocation::Carrier { hull: carrier }),
         "A, aboard, is aboard the carrier (Q-CF-38)"
     );
+    // B-508: `port.fleet` puts A where `+sortie/condition` does, though the record says a port.
+    tacsim::field::crew::hold_for_tests(
+        rig.tw.world_mut(),
+        tacsim::field::crew::CrewRecord {
+            format: tacsim::field::crew::CREW_FORMAT,
+            character: a,
+            location: CrewLocation::Port {
+                port: "ceres".into(),
+            },
+            condition: tacsim::field::crew::CrewCondition::Fit,
+            at_ic: 0,
+            organizer: None,
+            extraction: None,
+            treatment: None,
+            resolve_permille: None,
+        },
+    );
+    let said = run(&mut rig.tw, a, "+sortie/condition");
+    let there = format!("aboard the carrier #{}", carrier.0);
+    assert!(said.contains(&there), "{said}");
+    let frame_of_a = crate::support::pull_feed(
+        &mut rig.tw,
+        a,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["crew_status"] }),
+    );
+    let place = &frame_of_a["crew_status"]["location"];
+    assert_eq!(place["kind"], "carrier", "{frame_of_a}");
+    assert_eq!(place["hull_id"], format!("#{}", carrier.0));
 
     // (2) A lift from the pad while the field holds the hull is refused without the leave-behind
     // confirmation, naming the rig it would leave (doc 32 F-6).

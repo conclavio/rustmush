@@ -17,8 +17,26 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 2. *(Optional — Local Commercial 3D Packs)* Click **`TacSim -> 1. Import Vertical Slice Assets (Ida Faber + Station + Ships)`** from the top menu bar:
    - Prompts for your local commercial `.unitypackage` vault directory (or reads the `TACSIM_3D_ASSETS` environment variable), upgrades materials to `Universal Render Pipeline/Lit`, refreshes `TacSimHumanoid.controller`, and populates `Resources/TacSimAssetCatalog.asset`.
    - **Git Hygiene:** `.gitignore` excludes `unity/Assets/*` outside `unity/Assets/_TacSim/`, blocks `.unitypackage`/`.fbx` binaries everywhere under `unity/`, and ignores locally generated `Resources/` and `Scenes/` bindings so commercial assets never enter git. Without commercial packs installed, all stations, ships, vehicles, and avatars automatically use built-in procedural URP meshes.
-3. Click **`TacSim -> 2. Build Vertical Slice Scene`** to generate and open `Assets/_TacSim/Scenes/VerticalSlice1.unity`.
-4. Press **Play**, enter your `mushd` server URL (e.g. `https://dev1.conclav.io` or `http://127.0.0.1:8080`), choose an avatar rig, and click **Login to mushd** or **Register Account**.
+3. Click **`Window -> TextMeshPro -> Import TMP Essential Resources`** once in each fresh checkout. All 3D text needs these files: name plates, quest marks, wall signs and door labels. They go to `Assets/TextMesh Pro`, which git ignores.
+4. Click **`TacSim -> 2. Build Vertical Slice Scene`** to generate and open `Assets/_TacSim/Scenes/VerticalSlice1.unity`.
+5. Press **Play**, enter your `mushd` server URL (e.g. `https://dev1.conclav.io` or `http://127.0.0.1:8080`), choose an avatar rig, and click **Login to mushd** or **Register Account**.
+
+## Typefaces
+
+The interface is written in IBM Plex, from IBM's own release. Its files are in `Fonts/Resources/Plex`, with their license beside them: the SIL Open Font License 1.1 (`OFL.txt`). It is in `Resources` too, because the license asks that it goes with each copy of the fonts, so each built client has it. Do not change the files: the license keeps the name "Plex" for the originals.
+
+Every text gets its face from `TacSimFonts.cs`. A weight is a file of its own, so set no `FontStyle.Bold` on a text: call `TacSimFonts.Dress`. A sign that Plex lacks, such as a star, comes from a font of the system. For a `<b>` inside a sentence the engine needs `IBMPlexSans-Regular.ttf.meta`, which names the bold file; without it the letters look smeared.
+
+## Building a player
+
+`TacSim -> 3. Build Standalone Player` builds from the editor. `scripts/release-unity-client.ps1` builds, packs and can upload; close the editor first. When the checkout has no TextMeshPro resources, the script first imports them, in an editor run of its own. A build stops with a message in the cases below.
+
+| The message says | What to do |
+|---|---|
+| The asset packs are not imported | Do step 2 above, or pass `-AllowGraybox` for a client with built-in shapes only. |
+| `TMP Settings` or its default font is missing | Do step 3 above, or delete `Assets/TextMesh Pro` and run the script. |
+| The shader of some materials is missing, with a list of them | Do step 2 above again: the import unpacks the shaders of the packs, but an older one left them out. Or pass `-AllowMissingShaders` (`TACSIM_ALLOW_MISSING_SHADERS=1`). The player then draws these materials plain, without their textures. |
+| The build would lack a shader variant | Delete `Assets/_TacSim/Scenes/ShaderKeepAlive` and build again. |
 
 ## Controls
 
@@ -26,6 +44,7 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 |---|---|---|
 | **3rd-Person Station / Ship** | `WASD` + `Shift` | Camera-relative walk / sprint across doorways & stairs |
 | **Camera Orbit** | `Right Mouse Drag` / `Scroll` | Orbit camera / adjust zoom |
+| **Talk Across a Desk** | `F` | Talk to who stands behind the desk that `E` opens. When they have a quest for you, `E` talks to them, and their window opens the desk |
 | **Diegetic Interact** | `E` or `Left Click` | Talk to NPCs, use Co-op / Exchange / Simulator Console desks, cycle Airlock, board Sim Pod, or take Bridge Helm |
 | **60 Hz 6-DOF Bow Docking** | `WASD`, `R/F`, `Arrows`, `Q/E` | Lateral RCS, Closure pulse, Pitch/Yaw/Roll trim (`X` Dampeners, `G` Guidance Assist, `Backspace` Abort) |
 | **Surface Rover & Sim Arena** | `WASD`, `LMB`, `Space`, `RMB` | Sticky cruise throttle & hull steering, click-to-lock/drive, fire weapons, turret/cupola camera |

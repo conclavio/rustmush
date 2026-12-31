@@ -296,6 +296,37 @@ pub fn get_staff_note<'w>(w: &'w World, owner: ObjId, category: &str) -> Option<
     st.notes.get(&(owner, true, canon_category(category)))
 }
 
+/// Read all tickets opened by or assigned to `actor`, in sequential id order.
+///
+/// Enforces actor-only ticket visibility: never returns tickets opened by and
+/// assigned to other actors, and never discloses staff-only queue entries that
+/// `actor` does not own or hold assignment on.
+#[must_use]
+pub fn jobs_for_actor(w: &World, actor: ObjId, include_closed: bool) -> Vec<&Job> {
+    let Some(st) = w.module_state::<JobsState>() else {
+        return Vec::new();
+    };
+    st.jobs
+        .values()
+        .inspect(|_| mush_core::read_count::note())
+        .filter(|job| is_ticket_of(job, actor))
+        .filter(|job| include_closed || !job.status.is_terminal())
+        .collect()
+}
+
+/// The ticket `id`, when `actor` opened it or it is assigned to them, closed or not. No other ticket
+/// is read for it.
+#[must_use]
+pub fn job_for_actor(w: &World, actor: ObjId, id: u64) -> Option<&Job> {
+    get_job(w, id)
+        .inspect(|_| mush_core::read_count::note())
+        .filter(|job| is_ticket_of(job, actor))
+}
+
+fn is_ticket_of(job: &Job, actor: ObjId) -> bool {
+    job.opener == actor || job.assignee == Some(actor)
+}
+
 /// The registered queue spec for `name` (case-insensitive), if any.
 #[must_use]
 pub(crate) fn queue_spec<'r>(reg: &'r Registry, name: &str) -> Option<&'r mush_core::JobQueueSpec> {

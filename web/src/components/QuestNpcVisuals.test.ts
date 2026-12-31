@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { tick } from "svelte";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import QuestStudio from "./QuestStudio.svelte";
 import NpcStudio from "./NpcStudio.svelte";
@@ -73,6 +74,163 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     const secondNode = screen.getByLabelText("Select quest Second Core");
     await fireEvent.click(secondNode);
     expect(screen.getAllByText(/Deliver ore/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("edits what the server reads of a crew hire and a passenger", async () => {
+    const npc = (name: string): JsonValue => ({
+      kind: "npc",
+      def: { name, tier: "minor", room_pack: "neighborhood.ceres_freeport", room: "room.c10_slack_line", profile: {} },
+    });
+    let doc = {
+      manifest: { id: "tacsim.crew.test", version: 1, requires: [] },
+      entries: {
+        "npc.hand": npc("Hand"),
+        "crew.hand": {
+          kind: "crew_offer",
+          def: { npc: "npc.hand", terms: { schema: 1, port: "ceres", mission_scope: "subordinate_operator", duties: ["recovery", "later_duty"] } },
+        },
+        "npc.rider": npc("Rider"),
+        "passenger.rider": {
+          kind: "passenger",
+          def: { npc: "npc.rider", origin: "ceres", destination: "stickney", opening_fare_minor: 30_000, max_fare_minor: 50_000, funding_minor: 50_000 },
+        },
+      },
+    };
+    const reply = vi.fn();
+    const [onStatus, onError] = [vi.fn(), vi.fn()];
+    const catalog = emptyCatalog();
+    catalog.ports = [{ id: "stickney_port", venue: "stickney", location: "stickney", area: "", rooms: {}, orgs: [], vendors: [] }];
+    const props = {
+      catalog,
+      rpc: { request: reply } as never,
+      onChange: (next: JsonValue) => void (doc = next as typeof doc),
+      onStatus,
+      onError,
+    };
+    const view = render(NpcStudio, { ...props, documentJson: doc });
+
+    expect(view.queryByText(/Sign-On Fee|Daily Wage|Deadline Days/)).toBeNull();
+    expect(view.getByLabelText(/later_duty/).closest("label")!.textContent).toContain("not a duty of the game");
+    await fireEvent.click(view.getByRole("checkbox", { name: "technician" }));
+    expect(doc.entries["crew.hand"].def.terms.duties).toEqual(["recovery", "later_duty", "technician"]);
+
+    await view.rerender({ ...props, documentJson: doc });
+    await fireEvent.click(view.getAllByRole("button", { name: /Rider/ })[0]!);
+    await fireEvent.change(view.getByLabelText(/^Opening Fare Minor/), { target: { value: "42000" } });
+    expect(doc.entries["passenger.rider"].def).toMatchObject({ opening_fare_minor: 42_000, max_fare_minor: 50_000 });
+
+    // The highest fare is never below the opening one, and the field shows what the pack holds.
+    await view.rerender({ ...props, documentJson: doc });
+    const highest = view.getByLabelText(/^Highest Fare Minor/) as HTMLInputElement;
+    await fireEvent.change(highest, { target: { value: "40000" } });
+    await view.rerender({ ...props, documentJson: doc });
+    expect(doc.entries["passenger.rider"].def.max_fare_minor).toBe(42_000);
+    await fireEvent.change(highest, { target: { value: "41000" } });
+    await tick();
+    expect(highest.value).toBe("42000");
+
+    // A draft with nothing in it is an error, and one with something is not.
+    const answer = async (patch: JsonValue): Promise<void> => {
+      reply.mockResolvedValueOnce({ status: "assisted", patch, model: "m", prompt_hash: "0".repeat(16) });
+      await fireEvent.click(view.getByRole("button", { name: "LLM Draft New NPC" }));
+      await new Promise((done) => setTimeout(done, 0));
+    };
+    onStatus.mockClear();
+    await answer({ note: "sorry" });
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("Nothing was changed"));
+    expect(onStatus).not.toHaveBeenCalled();
+    const draft = { slug: "ito", name: "Ito", profile: { persona: "Counts bolts twice." }, terms: { port: "stickney_port", duties: ["mining"] } };
+    await answer(draft);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Assisted"));
+    expect(doc.entries).toMatchObject({
+      "npc.ito": { def: { name: "Ito", profile: { persona: "Counts bolts twice." } } },
+      "crew.ito": { def: { terms: { port: "stickney", duties: ["mining"] } } },
+    });
+
+    // The server's draft without a model has one slug for everybody, and a second one is another person.
+    await view.rerender({ ...props, documentJson: doc });
+    await answer({ ...draft, name: "Second" });
+    expect(doc.entries).toMatchObject({
+      "npc.ito": { def: { name: "Ito" } },
+      "npc.ito_1": { def: { name: "Second" } },
+      "crew.ito_1": { def: { npc: "npc.ito_1" } },
+    });
+  });
+
+  it("offers the passenger charter only when the catalog has a traveler with a route", async () => {
+    const catalog = emptyCatalog();
+    const props = {
+      packId: "tacsim.quests.test",
+      latchedVersion: null,
+      documentJson: { manifest: { id: "tacsim.quests.test", version: 1, requires: [] }, entries: {} },
+      catalog,
+      rpc: null,
+      onChange: vi.fn(),
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    };
+    const view = render(QuestStudio, props);
+    const charter = () => view.getByRole("option", { name: /Passenger Charter/ }) as HTMLOptionElement;
+    const add = () => view.getByRole("button", { name: "Add From Template" }) as HTMLButtonElement;
+    expect(charter().disabled).toBe(true);
+    expect(add().disabled).toBe(false);
+
+    const traveler = {
+      pack_id: "tacsim.passengers.ceres", entry_id: "npc.nadia", name: "Nadia", room_pack: "neighborhood.ceres_freeport",
+      room: "room.c10_slack_line", tier: "minor", role: "passenger" as const, interfaces: [], command_refs: [], tags: [],
+      quest_count: 0, code_bound: false, code_bindings: [], latched: false, origin: "ceres", destination: "stickney",
+    };
+    await view.rerender({ ...props, catalog: { ...catalog, npcs: [traveler] } });
+    expect(charter().disabled).toBe(false);
+    await fireEvent.change(view.getByLabelText("Quest template preset"), { target: { value: "passenger_charter" } });
+    await fireEvent.click(add());
+    expect(JSON.stringify(props.onChange.mock.calls[0]![0])).toContain('"npc":"npc.nadia"');
+  });
+
+  it("a slow assist reply goes to its own quest, or nowhere once another pack is open", async () => {
+    const quest = (title: string): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title, prerequisite: { open: {} }, checkpoints: [] },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.quests.survey_work", version: 1, requires: [] },
+      entries: { "quest.first": quest("First"), "quest.second": quest("Second") },
+    };
+    const replies: Array<(r: unknown) => void> = [];
+    const [onChange, onError] = [vi.fn(), vi.fn()];
+    const props = {
+      packId: "tacsim.quests.survey_work",
+      latchedVersion: 1,
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      rpc: { request: () => new Promise((done) => replies.push(done)) } as never,
+      onChange,
+      onStatus: vi.fn(),
+      onError,
+    };
+    const view = render(QuestStudio, props);
+    const answer = async (): Promise<void> => {
+      replies.pop()!({ status: "assisted", patch: { introduction: "Drafted." }, model: "m", prompt_hash: "0".repeat(16) });
+      await new Promise((done) => setTimeout(done, 0));
+    };
+    const ask = (): Promise<unknown> => fireEvent.click(view.getByRole("button", { name: "LLM Draft into Active Quest" }));
+
+    await ask();
+    await fireEvent.click(view.getByLabelText("Select quest Second"));
+    await answer();
+    const next = onChange.mock.calls[0]![0] as { entries: Record<string, JsonValue> };
+    expect(JSON.stringify(next.entries["quest.first"])).toContain("Drafted.");
+    expect(next.entries["quest.second"]).toEqual(quest("Second"));
+
+    await ask();
+    await view.rerender({ ...props, packId: "tacsim.quests.other" });
+    await answer();
+    await ask();
+    view.unmount();
+    await answer();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("it was dropped"));
   });
 
   it("renders NPC Station Roster & Lore-Pool Network SVG and UTF-8 byte budget gauges", () => {
@@ -369,6 +527,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
 
     expect(screen.getByTestId("quest-pacing-pill").textContent).toContain("Pacing: 100%");
     await fireEvent.click(screen.getByRole("button", { name: "Auto-Wire Rooms" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     const wired = onChange.mock.calls[0]![0] as {
       entries: {
         "quest.intro": {
@@ -397,7 +558,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     );
   });
 
-  it("displays Campaign Progression & Playtime telemetry and qualifies bare prerequisites in one click", async () => {
+  it("displays Campaign Progression & Playtime telemetry and qualifies bare prerequisites once the author accepts", async () => {
     const catalog = emptyCatalog();
     const doc = {
       manifest: { id: "tacsim.quests.ceres_arc", version: 1, kind: "quests" },
@@ -449,6 +610,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(simBar.textContent).toContain("Campaign 85%");
     expect(simBar.textContent).toContain("Critical Path 2 quests");
     await fireEvent.click(screen.getByRole("button", { name: "Qualify Bare Prereqs (1)" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const fixed = onChange.mock.calls[0]![0] as {
       entries: { "quest.followup": { def: { prerequisite: { completed: { quest: string } } } } };
@@ -458,7 +622,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     );
   });
 
-  it("displays Charter Duty Coverage & Return Symmetry in NpcStudio and seeds missing duties/returns in one click", async () => {
+  it("displays Charter Duty Coverage & Return Symmetry in NpcStudio", async () => {
     const catalog = emptyCatalog();
     let doc: JsonValue = {
       manifest: { id: "tacsim.charters.ceres_mix", version: 1, kind: "campaign_seed" },
@@ -516,26 +680,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const yieldBar = screen.getByTestId("charter-coverage-yield");
-    expect(yieldBar.textContent).toContain("70% (Grade C)");
+    expect(yieldBar.textContent).toContain("Coverage advice score: 70%");
     expect(yieldBar.textContent).toContain("Duty Coverage 2/4 (50%)");
     expect(yieldBar.textContent).toContain("Return Symmetry 0%");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Seed Missing Duties & Returns" }));
-    await rerender({
-      documentJson: doc,
-      catalog,
-      rpc: null,
-      onChange: (next) => {
-        doc = next;
-      },
-      onStatus: vi.fn(),
-      onError: vi.fn(),
-    });
-
-    const yieldAfter = screen.getByTestId("charter-coverage-yield");
-    expect(yieldAfter.textContent).toContain("100% (Grade A)");
-    expect(yieldAfter.textContent).toContain("Duty Coverage 4/4 (100%)");
-    expect(yieldAfter.textContent).toContain("Return Symmetry 100%");
   });
 
   it("renders Catalog Cast Coverage Matrix strip inside NpcStudio (PR 253)", () => {
@@ -606,7 +753,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const bar = screen.getByTestId("catalog-cast-coverage-bar");
-    expect(bar.textContent).toContain("Catalog Cast Coverage:");
+    expect(bar.textContent).toContain("Catalog cast coverage advice score:");
     expect(bar.textContent).toContain("1/2 stations staffed");
     expect(bar.textContent).toContain("1 unstaffed port(s)");
   });
@@ -677,7 +824,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const bar = screen.getByTestId("catalog-quest-coverage-bar");
-    expect(bar.textContent).toContain("Quest Suite Grade");
+    expect(bar.textContent).toContain("Quest suite advice score");
     expect(bar.textContent).toContain("1/2 ports (50%)");
     expect(bar.textContent).toContain("Missing pillars: trade, field_industry, survey");
   });

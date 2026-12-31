@@ -20,7 +20,7 @@ use crate::object_read::{ObjectRead, PlainRead};
 use crate::output::{Outbox, name_span, primary_name};
 use crate::world::World;
 
-use super::{attr_text, narrative_emit, show_room};
+use super::{attr_text, narrative_emit, show_room, told_or};
 
 /// Find an exit matching `name` from `actor`'s position: the room's own
 /// exits, then exits attached to the room's Zone Master Object, then
@@ -143,7 +143,7 @@ pub fn traverse_exit(
     let from = w.get(actor).and_then(|o| o.location);
 
     if let Some(fail) = exit_lock_refusal(w, actor, exit) {
-        out.error(actor, fail);
+        out.cmd_error(actor, fail);
         if let Some(fr) = from
             && let Some(of) = attr_text(w, exit, "ofail")
         {
@@ -174,17 +174,17 @@ pub fn traverse_exit(
         return;
     }
     if let Some(fr) = from {
-        let leave = attr_text(w, exit, "osucc")
-            .map_or_else(|| format!(" goes {exit_name}."), |m| format!(" {m}"));
-        let text = RichText::new().span(name_span(w, actor)).text(leave);
+        let leave = told_or(attr_text(w, exit, "osucc"), || {
+            format!(" goes {exit_name}.")
+        });
+        let text = RichText::new().span(name_span(w, actor)).span(leave);
         out.to_room_from(fr, vec![actor], actor, narrative_emit(text));
     }
     if let Some(s) = attr_text(w, exit, "succ") {
-        out.info(actor, s);
+        out.player_text_to_actor(actor, "system", "", &s, "", None);
     }
-    let arrive = attr_text(w, exit, "odrop")
-        .map_or_else(|| " has arrived.".to_string(), |m| format!(" {m}"));
-    let text = RichText::new().span(name_span(w, actor)).text(arrive);
+    let arrive = told_or(attr_text(w, exit, "odrop"), || " has arrived.".to_string());
+    let text = RichText::new().span(name_span(w, actor)).span(arrive);
     out.to_room_from(dest, vec![actor], actor, narrative_emit(text));
     show_room(reg, w, actor, dest, out, lens);
     emit_world_event(
@@ -203,7 +203,7 @@ pub fn traverse_exit(
 /// The exit's `Basic` lock, refusing `actor`: its `fail` text (`You can't go
 /// that way.` when the exit has none). `None` when there is no lock or it
 /// passes.
-fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<String> {
+fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<CmdError> {
     let allowed = match exit_lock_allows_with(&mut PlainRead::new(w), actor, exit) {
         Ok(allowed) => allowed,
         Err(never) => match never {},
@@ -211,7 +211,10 @@ fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<String> {
     if allowed {
         return None;
     }
-    Some(attr_text(w, exit, "fail").unwrap_or_else(|| "You can't go that way.".to_string()))
+    Some(match attr_text(w, exit, "fail") {
+        Some(theirs) => CmdError::PlayerText(theirs),
+        None => CmdError::msg("You can't go that way."),
+    })
 }
 
 /// Basic-lock policy shared with inert admission. A missing object or unset
@@ -272,7 +275,7 @@ pub fn authorize_traversal(
     if let Some(exit) = exit
         && let Some(fail) = exit_lock_refusal(w, actor, exit)
     {
-        return Err(TraversalRefusal::Locked(fail));
+        return Err(TraversalRefusal::Locked(fail.to_string()));
     }
     check_move_attempt(reg, w, actor, exit, dest, lens).map_err(TraversalRefusal::Vetoed)
 }

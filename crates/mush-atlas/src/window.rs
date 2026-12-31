@@ -2219,6 +2219,18 @@ fn authorize_room_entry(
     room: ObjId,
 ) -> Result<(), String> {
     let exit = crossing_exit(&st.records, ctx.w, origin, room);
+    authorize_through(ctx, st, actor, staff, exit, room)
+}
+
+/// [`authorize_room_entry`] through the `exit` that the caller has.
+fn authorize_through(
+    ctx: &Ctx<'_>,
+    st: &AtlasState,
+    actor: ObjId,
+    staff: bool,
+    exit: Option<ObjId>,
+    room: ObjId,
+) -> Result<(), String> {
     if let Err(refusal) = ctx.authorize_traversal(actor, exit, room) {
         return Err(refusal.reason());
     }
@@ -2233,6 +2245,37 @@ fn authorize_room_entry(
     }
     Ok(())
 }
+
+/// The room beside the one that `exit` leaves, and the entry that made it, when `viewer` could step
+/// there now: through a public door, gate, ramp, hatch or open threshold between two rooms on one
+/// surface. `None` does not say why.
+#[must_use]
+pub fn next_through(ctx: &Ctx<'_>, viewer: ObjId, exit: ObjId) -> Option<(ObjId, RecordKey)> {
+    use crate::record::{Endpoint, PortalMode, TimePolicy, Visibility};
+    let st = state(ctx).ok()?;
+    let way = ctx.w.get(exit)?;
+    let (from, to) = (way.location?, way.destination?);
+    let mut portals = st.records.portals.values();
+    let portal = portals.find(|p| p.exits.contains(&exit))?;
+    let (Endpoint::Room(a), Endpoint::Room(b)) = (portal.from, portal.to) else {
+        return None;
+    };
+    let geo = &st.records.roomgeo;
+    let (here, there) = (geo.get(&from)?, geo.get(&to)?);
+    // The time first: whoever asks the `MoveAttempt` hooks about a timed way sets off on it.
+    if portal.time != TimePolicy::Instant
+        || portal.visibility != Visibility::Public
+        || matches!(portal.mode, PortalMode::Stair | PortalMode::Ladder)
+        || ![(a, b), (b, a)].contains(&(from, to))
+        || here.surface != there.surface
+    {
+        return None;
+    }
+    let staff = crate::module::is_staff(ctx.w, viewer);
+    authorize_through(ctx, st, viewer, staff, Some(exit), to).ok()?;
+    Some((to, there.key.clone()))
+}
+
 #[must_use]
 pub fn portal_between(records: &Records, from: Option<ObjId>, to: ObjId) -> Option<RecordKey> {
     let from = from?;
@@ -2475,13 +2518,15 @@ pub fn step(ctx: &mut Ctx<'_>, actor: ObjId, target: StepTarget) -> Result<StepR
         let (mut si, mut x, mut y) =
             locate(composite, &pose).ok_or_else(|| "you are off the map".to_string())?;
         // Everyone else's cells, on every surface (hiding `Flags::DARK` objects
-        // from non-staff movers without `Powers::SEE_HIDDEN`, P2-MOD-72).
+        // from non-staff movers without `Powers::SEE_HIDDEN`, P2-MOD-72, and
+        // whomever a `Perceive` hook hides from the mover).
         let see_dark =
             staff || mush_core::perm::has_power(ctx.w, actor, mush_core::Powers::SEE_HIDDEN);
         let taken: BTreeSet<(usize, u16, u16)> = mush_sim::participants(ctx.w, domain)
             .into_iter()
             .filter(|(o, _)| {
                 *o != actor
+                    && ctx.can_perceive(actor, *o)
                     && (see_dark
                         || !ctx
                             .w

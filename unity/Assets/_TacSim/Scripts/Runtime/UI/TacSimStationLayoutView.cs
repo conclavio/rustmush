@@ -15,16 +15,16 @@ namespace TacSim.UI
         private const int MaxDeckButtons = 8;
         private const int MaxRoomTiles = 32;
 
-        private static readonly string[] ConnectPortalModes = { "", "door", "open", "stair", "ladder", "hatch" };
-
         private readonly GameObject _root;
         private readonly Font _font;
         private readonly Action<JsonNode, string> _onCommitDoc;
         private readonly Action<string> _onRoomSelected;
-        private readonly Action<string, string, JsonNode, string> _onCommitCompanionDoc;
+        private readonly Action<string, string, JsonNode, JsonNode, string> _onCommitCompanionDoc;
+        private readonly Func<string, StagedContentFile> _stagedPack;
 
         private Text _headerText;
         private Text _diagText;
+        private Button _addPortRoomBtn;
         private Text _roomDetailText;
         private InputField _roomNameInput;
         private InputField _roomShortInput;
@@ -52,6 +52,14 @@ namespace TacSim.UI
         private string _companionLanePackId = string.Empty;
         private string _companionLaneRepoPath = string.Empty;
         private string _companionPortId = string.Empty;
+        // The station that the companion fields are for, and the texts that the server had of its packs.
+        private string _companionStationId = string.Empty;
+        private JsonNode _loadedCastDoc;
+        private JsonNode _loadedLaneDoc;
+        private JsonNode _castBaseline;
+        private JsonNode _laneBaseline;
+        // The room that a second press deletes, with what the author was told about it.
+        private string _armedDelete = string.Empty;
 
         public GameObject Root => _root;
         public int ActiveDeckIndex { get; private set; } = 1;
@@ -63,6 +71,9 @@ namespace TacSim.UI
         public JsonNode CompanionCastDoc => _companionCastDoc;
         public JsonNode CompanionLaneDoc => _companionLaneDoc;
         public string CompanionPortId => _companionPortId;
+        internal string DiagnosticsText => _diagText != null ? _diagText.text : string.Empty;
+        /// <summary>The cast and the lane of the open station are read, or the server has none.</summary>
+        internal bool HasCompanionDocs => _blueprint != null && string.Equals(_companionStationId, _blueprint.PackId, StringComparison.Ordinal);
         public StationBlueprint CurrentBlueprint => _blueprint;
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
         public TacSimStationWalkabilityModel.StudioStationEvacuationReport LastEvacuationReport { get; private set; }
@@ -92,12 +103,14 @@ namespace TacSim.UI
             Font font,
             Action<JsonNode, string> onCommitDoc,
             Action<string> onRoomSelected,
-            Action<string, string, JsonNode, string> onCommitCompanionDoc = null)
+            Action<string, string, JsonNode, JsonNode, string> onCommitCompanionDoc = null,
+            Func<string, StagedContentFile> stagedPack = null)
         {
             _font = font;
             _onCommitDoc = onCommitDoc;
             _onRoomSelected = onRoomSelected;
             _onCommitCompanionDoc = onCommitCompanionDoc;
+            _stagedPack = stagedPack;
 
             _root = CreatePanel(parent, "StationBlueprintView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
             BuildUi();
@@ -120,9 +133,13 @@ namespace TacSim.UI
             {
                 if (_headerText != null) _headerText.text = "Select a station neighborhood pack to visualize its decks.";
                 if (_diagText != null) _diagText.text = string.Empty;
+                _addPortRoomBtn.gameObject.SetActive(false);
                 HideAllTiles();
                 return;
             }
+            if (!string.Equals(_companionStationId, _blueprint.PackId, StringComparison.Ordinal))
+                ClearCompanionDocs();
+            TakeStagedCompanions();
 
             if (!string.IsNullOrEmpty(preferredRoomId))
             {
@@ -184,16 +201,50 @@ namespace TacSim.UI
         {
             appliedMoves = 0;
             if (_blueprint == null) return castDoc;
-            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, _catalog);
+            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, PeopleWith(castDoc));
             return TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(castDoc, LastOccupancyRebalancePlan, out appliedMoves);
         }
 
-        public int TriggerAutoSanitizeProse()
+        // The server's people, with those of the station's cast where castDoc has them.
+        private ContentStudioCatalog PeopleWith(JsonNode castDoc)
+        {
+            string castId = TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId);
+            var people = new ContentStudioCatalog();
+            var bound = new HashSet<string>(StringComparer.Ordinal);
+            if (_catalog != null)
+            {
+                foreach (var npc in _catalog.Npcs)
+                {
+                    if (!string.Equals(npc.PackId, castId, StringComparison.Ordinal)) people.Npcs.Add(npc);
+                    else if (npc.CodeBound) bound.Add(npc.EntryId);
+                }
+            }
+            var entries = castDoc != null ? castDoc["entries"].AsObject() : null;
+            if (entries == null) return people;
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "npc") continue;
+                var def = kv.Value["def"];
+                people.Npcs.Add(new StudioNpcCatalogEntry
+                {
+                    PackId = castId,
+                    EntryId = kv.Key,
+                    Name = def.Str("name", kv.Key),
+                    RoomPack = def.Str("room_pack", _blueprint.PackId),
+                    Room = def.Str("room", string.Empty),
+                    Tier = def.Str("tier", "minor"),
+                    CodeBound = bound.Contains(kv.Key),
+                });
+            }
+            return people;
+        }
+
+        public int TriggerCutLongProse()
         {
             if (_doc == null) return 0;
-            var sanitized = TacSimStationProseLinterModel.AutoSanitizeStationProse(_doc, out var res);
+            var cut = TacSimStationProseLinterModel.CutLongStationProse(_doc, out var res);
             if (res.TotalFixes > 0)
-                _onCommitDoc?.Invoke(sanitized, $"Sanitized {res.TotalFixes} theme prose issue(s) across {res.RoomsTouched} room(s).");
+                _onCommitDoc?.Invoke(cut, $"Cut {res.TotalFixes} overlong text(s) in {res.RoomsTouched} room(s).");
             return res.TotalFixes;
         }
 
@@ -220,30 +271,7 @@ namespace TacSim.UI
             return $"Path ({route.Steps.Count} {hopWord} · {route.TotalDistanceM.ToString("0.#", CultureInfo.InvariantCulture)}m · ~{route.EstimatedWalkSeconds.ToString("0.#", CultureInfo.InvariantCulture)}s{deckPart})";
         }
 
-        public int TriggerSeedMissingDetails()
-        {
-            if (_doc == null || _blueprint == null) return 0;
-            var updated = TacSimStationDetailAuditModel.SeedMissingDetails(_doc, _blueprint, out int seededRooms, out int addedDetails);
-            if (seededRooms > 0)
-                _onCommitDoc?.Invoke(updated, $"Seeded {addedDetails} starter detail(s) across {seededRooms} room(s).");
-            return seededRooms;
-        }
-
-        public TacSimStationDetailAuditModel.StudioStationDetailHealResult TriggerHealStationDetails()
-        {
-            if (_doc == null || _blueprint == null)
-            {
-                return new TacSimStationDetailAuditModel.StudioStationDetailHealResult
-                {
-                    Summary = "No active station blueprint to polish.",
-                };
-            }
-            var updated = TacSimStationDetailAuditModel.HealDetails(_doc, _blueprint, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
-            return res;
-        }
-
-        public Color GetTileColorForRoom(string roomId)
+        internal Color GetTileColorForRoom(string roomId)
         {
             for (int i = 0; i < _roomTileIds.Count; i++)
             {
@@ -318,8 +346,12 @@ namespace TacSim.UI
         public string TriggerDuplicateSelectedRoom()
         {
             if (_doc == null || string.IsNullOrEmpty(SelectedRoomId)) return string.Empty;
-            var updated = TacSimStationLayoutModel.DuplicateRoom(_doc, SelectedRoomId, out string newRoomId);
-            if (string.IsNullOrEmpty(newRoomId)) return string.Empty;
+            var updated = TacSimStationLayoutModel.DuplicateRoom(_doc, SelectedRoomId, out string newRoomId, out string error);
+            if (string.IsNullOrEmpty(newRoomId))
+            {
+                ShowRefusal(error);
+                return string.Empty;
+            }
             SelectedRoomId = newRoomId;
             _onCommitDoc?.Invoke(updated, $"Duplicated room -> {newRoomId}.");
             return newRoomId;
@@ -394,6 +426,22 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Added {roomId} on Deck {ActiveDeckIndex}.");
         }
 
+        /// <summary>
+        /// Add the first room that the port names and the station lacks, under the port's own id. The button is
+        /// shown while there is one.
+        /// </summary>
+        public void TriggerAddPortRoom()
+        {
+            if (_doc == null || LastPortBindingReport == null) return;
+            var missing = TacSimStationPortBindingAuditModel.MissingPortRooms(LastPortBindingReport);
+            if (missing.Count == 0) return;
+            var updated = TacSimStationPortBindingAuditModel.AddPortRoom(_doc, missing[0], ActiveDeckIndex, out string roomId, out string error);
+            ShowRefusal(error);
+            if (roomId.Length == 0) return;
+            SelectedRoomId = roomId;
+            _onCommitDoc?.Invoke(updated, $"Added {roomId} on Deck {ActiveDeckIndex}.");
+        }
+
         public void TriggerAddFeature(string featureKind)
         {
             var rm = FindRoom(SelectedRoomId);
@@ -433,14 +481,27 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Toggled port.dock marker on {rm.Id}.");
         }
 
+        /// <summary>Delete the selected room. When more goes or is left behind, the first press only says what.</summary>
         public void TriggerDeleteSelectedRoom()
         {
             var rm = FindRoom(SelectedRoomId);
             if (_doc == null || rm == null) return;
             string removed = rm.Id;
+            string bound = string.Join("; ", TacSimStationLayoutModel.RoomRemovalWarnings(
+                _blueprint, _catalog, _companionCastDoc, _companionLaneDoc, removed));
+            string armed = removed + ": " + bound;
+            if (bound.Length > 0 && !string.Equals(_armedDelete, armed, StringComparison.Ordinal))
+            {
+                _armedDelete = armed;
+                ShowRefusal($"Press Delete again to delete {removed}: {bound}.");
+                return;
+            }
+            _armedDelete = string.Empty;
             SelectedRoomId = string.Empty;
             var updated = TacSimStationLayoutModel.RemoveRoom(_doc, removed);
-            _onCommitDoc?.Invoke(updated, $"Removed room {removed} and its connected exits.");
+            _onCommitDoc?.Invoke(updated, bound.Length > 0
+                ? $"Removed room {removed} and its connected exits ({bound})."
+                : $"Removed room {removed} and its connected exits.");
         }
 
         public void ToggleConnectExitMode()
@@ -460,22 +521,6 @@ namespace TacSim.UI
             ConnectPortalMode = string.IsNullOrWhiteSpace(portalMode) ? string.Empty : portalMode.Trim();
             ConnectOneWay = oneWay;
             UpdateConnectModeLabel();
-        }
-
-        public string CycleConnectPortalMode()
-        {
-            int idx = 0;
-            for (int i = 0; i < ConnectPortalModes.Length; i++)
-            {
-                if (string.Equals(ConnectPortalModes[i], ConnectPortalMode, StringComparison.Ordinal))
-                {
-                    idx = (i + 1) % ConnectPortalModes.Length;
-                    break;
-                }
-            }
-            ConnectPortalMode = ConnectPortalModes[idx];
-            UpdateConnectModeLabel();
-            return ConnectPortalMode;
         }
 
         public string TriggerConnectRooms(string fromRoomId, string toRoomId, string portalMode = null, bool? oneWay = null)
@@ -505,6 +550,11 @@ namespace TacSim.UI
             return exitId;
         }
 
+        /// <summary>
+        /// Give the open station the cast and lane packs that were read from the server. A null text says
+        /// that the server has no such pack, so that an edit may start one. A baseline is the
+        /// repository's text where that is not the one that was read.
+        /// </summary>
         public void SetCompanionDocs(
             JsonNode castDoc,
             string castPackId,
@@ -512,8 +562,15 @@ namespace TacSim.UI
             JsonNode laneDoc,
             string lanePackId,
             string laneRepoPath,
-            string portId)
+            string portId,
+            JsonNode castBaseline = null,
+            JsonNode laneBaseline = null)
         {
+            _companionStationId = _blueprint != null ? _blueprint.PackId : string.Empty;
+            _loadedCastDoc = castDoc;
+            _loadedLaneDoc = laneDoc;
+            _castBaseline = castBaseline ?? castDoc;
+            _laneBaseline = laneBaseline ?? laneDoc;
             _companionCastDoc = castDoc;
             _companionCastPackId = castPackId ?? string.Empty;
             _companionCastRepoPath = castRepoPath ?? string.Empty;
@@ -521,6 +578,7 @@ namespace TacSim.UI
             _companionLanePackId = lanePackId ?? string.Empty;
             _companionLaneRepoPath = laneRepoPath ?? string.Empty;
             _companionPortId = portId ?? string.Empty;
+            TakeStagedCompanions();
             if (_blueprint != null)
             {
                 RenderFloorplanTiles();
@@ -528,11 +586,56 @@ namespace TacSim.UI
             }
         }
 
+        // B-049: the packs of the station that was open before are not this one's.
+        private void ClearCompanionDocs()
+        {
+            _companionStationId = string.Empty;
+            _loadedCastDoc = _loadedLaneDoc = null;
+            _castBaseline = _laneBaseline = null;
+            _companionCastDoc = _companionLaneDoc = null;
+            _companionCastPackId = _companionCastRepoPath = string.Empty;
+            _companionLanePackId = _companionLaneRepoPath = string.Empty;
+            _companionPortId = string.Empty;
+        }
+
+        // The workspace has the newest text of a pack, which another tab or a tool may have changed.
+        private void TakeStagedCompanions()
+        {
+            if (_blueprint == null || _stagedPack == null) return;
+            var cast = _stagedPack(string.IsNullOrEmpty(_companionCastPackId)
+                ? TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId)
+                : _companionCastPackId);
+            _companionCastDoc = cast?.CurrentDoc ?? _loadedCastDoc;
+            if (cast != null) _companionCastRepoPath = cast.RepoPath;
+            var lane = string.IsNullOrEmpty(_companionLanePackId) ? null : _stagedPack(_companionLanePackId);
+            _companionLaneDoc = lane?.CurrentDoc ?? _loadedLaneDoc;
+        }
+
+        /// <summary>
+        /// Add a person to the cast, or change one. A blank value leaves that part of a person who exists as it
+        /// is; a new one needs a name, and goes to the selected room.
+        /// </summary>
         public string TriggerUpsertStationNpc(string entryId, string name, string tier, string persona, string roomId = null)
         {
-            if (_blueprint == null || string.IsNullOrWhiteSpace(name)) return string.Empty;
-            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : SelectedRoomId;
-            if (string.IsNullOrEmpty(targetRoom)) return string.Empty;
+            if (_blueprint == null) return string.Empty;
+            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : string.Empty;
+            string knownId = TacSimStationLayoutModel.StationNpcId(entryId);
+            var known = _companionCastDoc != null && knownId.Length > 0 ? _companionCastDoc["entries"][knownId] : null;
+            if (known != null && known.IsObject)
+            {
+                if (string.IsNullOrWhiteSpace(name)) name = known["def"].Str("name", string.Empty);
+            }
+            else
+            {
+                if (targetRoom.Length == 0) targetRoom = SelectedRoomId;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(targetRoom)) return string.Empty;
+            }
+            if (_companionCastDoc == null && string.IsNullOrEmpty(_companionStationId))
+            {
+                // B-050: a pack started here would take the place of one that the server has.
+                if (_diagText != null) _diagText.text = "The cast of this station is not loaded, so its NPCs cannot be changed yet.";
+                return string.Empty;
+            }
             string packId = !string.IsNullOrEmpty(_companionCastPackId)
                 ? _companionCastPackId
                 : TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId);
@@ -566,7 +669,7 @@ namespace TacSim.UI
             _companionCastDoc = updated;
             _companionCastPackId = packId;
             _companionCastRepoPath = repoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Updated {createdId} in {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Updated {createdId} in {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return createdId;
@@ -587,7 +690,7 @@ namespace TacSim.UI
                 : "cast/" + (_blueprint.PackId.StartsWith("neighborhood.", StringComparison.Ordinal)
                     ? _blueprint.PackId.Substring("neighborhood.".Length)
                     : _blueprint.PackId) + ".json";
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Relocated {entryId} to {targetRoomId} in {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Relocated {entryId} to {targetRoomId} in {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -608,12 +711,16 @@ namespace TacSim.UI
                 : "cast/" + (_blueprint.PackId.StartsWith("neighborhood.", StringComparison.Ordinal)
                     ? _blueprint.PackId.Substring("neighborhood.".Length)
                     : _blueprint.PackId) + ".json";
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Removed {entryId} from {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Removed {entryId} from {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
         }
 
+        /// <summary>
+        /// Add a shop to the trade lane, or change one. A blank value leaves that part of a shop that exists as
+        /// it is. The good, its ask and its stock are for a new shop.
+        /// </summary>
         public bool TriggerUpsertStationVendor(
             int? vendorIndex,
             string org,
@@ -625,14 +732,19 @@ namespace TacSim.UI
         {
             if (_blueprint == null || _companionLaneDoc == null || string.IsNullOrWhiteSpace(_companionPortId))
                 return false;
-            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : SelectedRoomId;
-            if (string.IsNullOrEmpty(targetRoom)) return false;
-            string sfRef = TacSimStationLayoutModel.ResolveStorefrontRefForRoom(_blueprint, targetRoom);
+            var vendors = _companionLaneDoc["entries"][_companionPortId]["def"]["vendors"];
+            var known = vendorIndex.HasValue && vendors.IsArray && vendorIndex.Value >= 0 && vendorIndex.Value < vendors.Count ? vendors[vendorIndex.Value] : null;
+            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : known == null ? SelectedRoomId : string.Empty;
+            if (known == null && string.IsNullOrEmpty(targetRoom)) return false;
+            string sfRef = targetRoom.Length > 0
+                ? TacSimStationLayoutModel.ResolveStorefrontRefForRoom(_blueprint, targetRoom)
+                : known.Str("storefront", string.Empty);
+            if (known != null && string.IsNullOrWhiteSpace(org)) org = known.Str("org", string.Empty);
             string sig = !string.IsNullOrWhiteSpace(signatoryNpcId)
                 ? (signatoryNpcId.Contains(".") && signatoryNpcId.StartsWith(_blueprint.PackId + ".", StringComparison.Ordinal)
                     ? signatoryNpcId
                     : _blueprint.PackId + "." + signatoryNpcId.Trim())
-                : string.Empty;
+                : known != null ? known.Str("signatory", string.Empty) : string.Empty;
             var updated = TacSimStationLayoutModel.UpsertStationStorefrontInLaneDoc(
                 _companionLaneDoc,
                 _companionPortId,
@@ -647,7 +759,7 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Staged vendor {org} -> {sfRef} in {repoPath}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Staged vendor {org} -> {sfRef} in {repoPath}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -678,7 +790,7 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Reassigned vendor #{vendorIndex} -> {sfRef}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Reassigned vendor #{vendorIndex} -> {sfRef}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -693,10 +805,19 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Removed vendor #{vendorIndex} from {_companionPortId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Removed vendor #{vendorIndex} from {_companionPortId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
+        }
+
+        /// <summary>Stage a new text of the station's cast that a tool made.</summary>
+        internal void CommitCastDoc(JsonNode next, string message)
+        {
+            _companionCastDoc = next;
+            _onCommitCompanionDoc?.Invoke(_companionCastPackId, _companionCastRepoPath, next, _castBaseline, message);
+            RenderFloorplanTiles();
+            RenderDiagnosticsAndInspector();
         }
 
         private void UpdateConnectModeLabel()
@@ -732,6 +853,10 @@ namespace TacSim.UI
             var diagBg = CreatePanel(_root.transform, "DiagBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -76f), new Vector2(0f, -54f), new Color(0.06f, 0.09f, 0.14f, 0.94f), TacSimUiTheme.ChromeKind.Input);
             _diagText = CreateText(diagBg.transform, "Layout clean.", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.68f, 0.94f, 0.76f));
             SetRect(_diagText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            // Add Room numbers its rooms, and a port finds a room by the id that it names.
+            _addPortRoomBtn = CreateButton(diagBg.transform, "Add port room", new Color(0.14f, 0.34f, 0.24f), TriggerAddPortRoom);
+            SetRect(_addPortRoomBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), Vector2.one, Vector2.zero, Vector2.zero);
+            _addPortRoomBtn.gameObject.SetActive(false);
 
             // 2D proportional blueprint viewport
             var canvasFrame = CreatePanel(_root.transform, "BlueprintViewport", new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -80f), new Color(0.02f, 0.05f, 0.10f, 0.98f), TacSimUiTheme.ChromeKind.Card);
@@ -818,6 +943,7 @@ namespace TacSim.UI
             {
                 int captured = _roomTiles.Count;
                 var btn = CreateButton(_canvasArea, string.Empty, new Color(0.12f, 0.24f, 0.36f), () => OnRoomTileClicked(captured));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 lbl.fontSize = 10;
                 lbl.alignment = TextAnchor.MiddleCenter;
@@ -916,6 +1042,10 @@ namespace TacSim.UI
             LastCatalogAtmosphereBenchmark = _catalog != null ? TacSimStationDetailAuditModel.AuditCatalogAtmosphere(_catalog) : null;
             LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
             LastPortBindingReport = LastPortAccessReadiness.Audit;
+            var missingRooms = TacSimStationPortBindingAuditModel.MissingPortRooms(LastPortBindingReport);
+            _addPortRoomBtn.gameObject.SetActive(missingRooms.Count > 0);
+            if (missingRooms.Count > 0) _addPortRoomBtn.GetComponentInChildren<Text>(true).text = "Add " + missingRooms[0].RoomId;
+            SetRect(_diagText.rectTransform, Vector2.zero, new Vector2(missingRooms.Count > 0 ? 0.74f : 1f, 1f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
             LastReleaseGateReport = _doc != null ? TacSimStationReleaseGateModel.AnalyzeReleaseGate(_doc, _catalog) : null;
             if (_doc != null)
             {
@@ -941,19 +1071,19 @@ namespace TacSim.UI
             {
                 if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
                 string gatePart = LastReleaseGateReport != null
-                    ? $"Release Gate {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  "
+                    ? $"Station advice ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  "
                     : string.Empty;
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
-                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessGrade} {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
+                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
                     : string.Empty;
-                string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
-                string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
-                string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, Grade {LastDetailReadinessReport.ReadinessGrade} {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
+                string evacPart = $"  |  Evac {LastEvacuationReport.SafetyScore}% (max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
+                string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceScore}% ({LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
+                string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, advice score {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
                 string catAtmosPart = LastCatalogAtmosphereBenchmark != null && LastCatalogAtmosphereBenchmark.TotalStations > 0
-                    ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.OverallGrade} ({LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}%, {LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
+                    ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}% ({LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
                     : string.Empty;
                 string portfolioPart = LastCatalogStationPortfolio != null && LastCatalogStationPortfolio.TotalPacks > 0
-                    ? $"  |  {LastCatalogStationPortfolio.Summary}"
+                    ? $"  |  {LastCatalogStationPortfolio.Summary}{TacSimGunCatalogModel.SuiteScopeNote}"
                     : string.Empty;
                 string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}{catAtmosPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}{portfolioPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
@@ -1029,7 +1159,8 @@ namespace TacSim.UI
         public int TriggerAutoArrangeActiveDeck()
         {
             if (_doc == null) return 0;
-            var updated = TacSimStationAutoLayoutModel.AutoArrangeDeck(_doc, ActiveDeckIndex, out int moved);
+            var updated = TacSimStationAutoLayoutModel.AutoArrangeDeck(_doc, ActiveDeckIndex, out int moved, out string error);
+            ShowRefusal(error);
             if (moved > 0)
                 _onCommitDoc?.Invoke(updated, $"Auto-arranged {moved} room(s) on Deck {ActiveDeckIndex}.");
             return moved;
@@ -1052,7 +1183,7 @@ namespace TacSim.UI
             {
                 _doc = res.Doc;
                 _blueprint = TacSimStationLayoutModel.ParseBlueprint(_doc);
-                _onCommitDoc?.Invoke(res.Doc, $"Repaired station geometry ({res.FixesApplied} fix(es) -> Grade {res.AfterReport.Grade} {res.AfterReport.GeometryScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Repaired station geometry ({res.FixesApplied} fix(es) -> {res.AfterReport.GeometryScore}%).");
             }
             return res;
         }
@@ -1099,12 +1230,21 @@ namespace TacSim.UI
         {
             if (_doc == null) return null;
             var res = TacSimStationAutoLayoutModel.StampWingTemplate(_doc, ActiveDeckIndex, kind, SelectedRoomId);
+            ShowRefusal(res.Error);
             if (res.CreatedRoomIds.Count > 0)
             {
                 SelectedRoomId = res.CreatedRoomIds[0];
                 _onCommitDoc?.Invoke(res.Doc, $"Stamped {kind} ({res.CreatedRoomIds.Count} rooms) on Deck {ActiveDeckIndex}.");
             }
             return res;
+        }
+
+        /// <summary>Say on the diagnostics line why a press changed nothing.</summary>
+        private void ShowRefusal(string error)
+        {
+            if (_diagText == null || string.IsNullOrEmpty(error)) return;
+            _diagText.color = new Color(1f, 0.52f, 0.48f);
+            _diagText.text = error;
         }
 
         public string ExportActiveDeckSvg()
@@ -1222,16 +1362,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int fontSize, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.font = _font;
-            t.fontSize = fontSize;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
-            t.text = content;
-            return t;
+            return TacSimFonts.CreateText(parent, "Text", _font, content, fontSize, style, align, color);
         }
 
         private Button CreateButton(Transform parent, string label, Color bg, Action onClick)

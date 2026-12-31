@@ -2,11 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import {
   addShipInteriorRoom,
   addUnitComponent,
   computeShipPerformance,
   extractUnitShipModel,
+  refitUnitComponent,
   removeShipInteriorRoom,
   removeUnitComponent,
   updateSectionArmor,
@@ -16,6 +18,12 @@ import {
   updateUnitIdentity,
   updateUnitMobility,
   validateUnitShipModel,
+  ARMOR_DISTRIBUTION_PROFILES,
+  MAX_BERTHS,
+  applyArmorDistributionProfile,
+  scaleUnitArmor,
+  setPackVersion,
+  unitClassOf,
 } from "./unit-ship-editor";
 
 function sampleDrayDoc(): JsonValue {
@@ -112,8 +120,10 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(perf.wetMassT).toBeCloseTo(421, 1);
     expect(perf.loadedDeltaVKms).toBeGreaterThan(5000);
     expect(perf.ceresStickneyDays).not.toBeNull();
-    expect(perf.ceresStickneyDays!).toBeGreaterThan(4);
-    expect(perf.ceresStickneyDays!).toBeLessThan(6);
+    // B-394: the chip and the rail audit's table give one time for the leg.
+    const leg = auditShipLogisticsRail(sampleDrayDoc()).crossings.find((c) => c.legId === "ceres_phobos")!;
+    expect(Number(perf.ceresStickneyDays!.toFixed(1))).toBe(leg.durationDays);
+    expect(leg.durationDays).toBe(3.3);
   });
 
   it("mutates armor, internals, hardpoints, mobility, logistics, stowage, and interior compartments", () => {
@@ -217,5 +227,89 @@ describe("Ship & Combat Unit Designer model", () => {
     const addRes = addShipInteriorRoom(lineTankDoc, { name: "Bogus Deck" });
     expect(addRes.doc).toBe(lineTankDoc);
     expect(addRes.roomId).toBe("");
+  });
+
+  const shipped = (name: string): JsonValue =>
+    JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/units", name), "utf8"),
+    ) as JsonValue;
+  const defOf = (doc: JsonValue) =>
+    Object.values((doc as { entries: Record<string, { def: Record<string, unknown> }> }).entries)[0]!.def;
+
+  it("reads a legged unit with no class as a walker, by its first mobility mode", () => {
+    expect(unitClassOf({ mobility: { legged: {} } })).toBe("walker");
+    expect(unitClassOf({ mobility: { legged: {}, tracked: {} } })).toBe("armour");
+    expect(unitClassOf({ class: "drone", mobility: { legged: {} } })).toBe("drone");
+    expect(unitClassOf({})).toBe("armour");
+    expect(extractUnitShipModel(shipped("biped_mk1.json"))!.unitClass).toBe("walker");
+  });
+
+  it("keeps the interior's berth slot in step with the berths, within the loader's limit", () => {
+    for (const [asked, got] of [[4, 4], [0, 1], [40, MAX_BERTHS]] as const) {
+      const doc = updateShipLogistics(shipped("dray.json"), { berths: asked });
+      const def = defOf(doc) as { logistics: { berths: number }; interior: { berths_slot: { maximum_items: number } } };
+      expect(def.logistics.berths).toBe(got);
+      expect(def.interior.berths_slot.maximum_items).toBe(got);
+    }
+  });
+
+  it("never takes a facet below the one point that the loader needs", () => {
+    const front = (doc: JsonValue) => extractUnitShipModel(doc)!.sections[0]!.facets[0]!.armor;
+    expect(front(updateSectionArmor(sampleDrayDoc(), "hull", "front", 0))).toBe(1);
+    const shrunk = extractUnitShipModel(scaleUnitArmor(sampleDrayDoc(), 0.001))!;
+    expect(shrunk.sections.flatMap((s) => s.facets.map((f) => f.armor)).every((a) => a >= 1)).toBe(true);
+    for (const profile of ARMOR_DISTRIBUTION_PROFILES) {
+      const thin = JSON.parse(JSON.stringify(sampleDrayDoc())) as JsonValue;
+      const sections = defOf(thin).sections as Array<{ facets: Array<{ armor: number }> }>;
+      for (const f of sections[0]!.facets) f.armor = 1;
+      const facets = extractUnitShipModel(applyArmorDistributionProfile(thin, profile.id))!.sections[0]!.facets;
+      expect(facets.map((f) => f.armor), profile.id).toEqual([1, 1, 1, 1, 1]);
+    }
+    const bare = JSON.parse(JSON.stringify(sampleDrayDoc())) as JsonValue;
+    (defOf(bare).sections as Array<{ facets: Array<{ armor: number }> }>)[0]!.facets[0]!.armor = 0;
+    expect(validateUnitShipModel(extractUnitShipModel(bare)!).map((i) => i.code)).toContain("invalid_facet_armor");
+  });
+
+  it("mounts a thermal sight with the thermal channel the shipped units carry", () => {
+    const sensorOf = (doc: JsonValue) =>
+      (defOf(doc).components as Array<{ role: Record<string, unknown> }>).find(
+        (c) => c.role.sensor === "tacsim.sensor.thermal_mk1",
+      )!.role;
+    const mounted = addUnitComponent(shipped("line_tank.json"), {
+      id: "ir",
+      section: "turret",
+      roleKind: "sensor",
+      refId: "tacsim.sensor.thermal_mk1",
+    });
+    expect(sensorOf(mounted).thermal).toEqual(sensorOf(shipped("line_tank_thermal.json")).thermal);
+  });
+
+  it("puts another part in a component's place and keeps the rest of the component (Q-53-24)", () => {
+    type Comp = { id: string; section: string; role: Record<string, unknown> };
+    const compsOf = (doc: JsonValue) => defOf(doc).components as Comp[];
+    const tank = shipped("line_tank.json");
+    const at = (kind: string) => compsOf(tank).findIndex((c) => c.role.kind === kind);
+    const [gun, sight, core] = [at("weapon"), at("sensor"), at("core")];
+    compsOf(tank)[gun]!.role.arc_mdeg = 90_000;
+
+    const laser = refitUnitComponent(tank, gun, "tacsim.weapon.laser_mk1");
+    const was = compsOf(tank)[gun]!;
+    expect(compsOf(laser)[gun]).toEqual({ ...was, role: { ...was.role, weapon: "tacsim.weapon.laser_mk1" } });
+    // The loader refuses a laser on a unit without cooling.
+    expect(defOf(laser).heat_dissipation_per_s).toBeGreaterThan(0);
+
+    // B-176: the thermal channel comes and goes with the sight.
+    const thermal = refitUnitComponent(tank, sight, "tacsim.sensor.thermal_mk1");
+    expect(compsOf(thermal)[sight]!.role.thermal).toEqual({ powered_permille: 650, cold_permille: 120 });
+    expect("thermal" in compsOf(refitUnitComponent(thermal, sight, "tacsim.sensor.visual_mk1"))[sight]!.role).toBe(false);
+
+    expect(compsOf(refitUnitComponent(tank, core, "tacsim.core.command"))[core]!.role.core).toBe("tacsim.core.command");
+    expect(refitUnitComponent(tank, 99, "tacsim.core.command")).toBe(tank);
+  });
+
+  it("sets a pack's version, from 1", () => {
+    const versionOf = (doc: JsonValue) => (doc as { manifest: { version: number } }).manifest.version;
+    expect(versionOf(setPackVersion(sampleDrayDoc(), 6))).toBe(6);
+    expect(versionOf(setPackVersion(sampleDrayDoc(), 0))).toBe(1);
   });
 });

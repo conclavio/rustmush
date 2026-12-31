@@ -15,11 +15,14 @@ web/dist/
 web/src/lib/pixel/mush_pixel.wasm
 # Doc 31 cut UD.1: copied by the same script from crates/mush-pixel/models/
 web/src/lib/pixel/models/
-# Doc 31 cut UD.2: copied by the same script (the designer's catalogue)
+# Copied by the same script: the unit and gun packs that the studio reads
 web/src/lib/designer/content/
 # Doc 43 cut TS.9: the browser smoke's traces, screenshots and HTML report
 web/test-results/
 web/playwright-report/
+
+# The pictures of the clients' windows, from scripts/screens/run.mjs
+/screens/
 
 # Secrets & local config
 .env
@@ -133,3 +136,10 @@ unity/Assets/_TacSim/Resources.meta
 unity/CI~/[Bb]in/
 unity/CI~/[Oo]bj/
 unity/CI~/TestResults/
+
+# Windows TacSim screenshot utility build outputs and captured screenshot sessions
+tools/tacsim-shot/**/[Bb]in/
+tools/tacsim-shot/**/[Oo]bj/
+tools/tacsim-shot/**/TestResults/
+/tacsim_shots/
+

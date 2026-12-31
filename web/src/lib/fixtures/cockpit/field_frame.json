@@ -851,7 +851,7 @@
           4
         ],
         "seen": "now",
-        "words": "a crate of 2 metal_ore",
+        "words": "a crate with 2 of metal ore, run-of-mine",
         "m": 30,
         "dir": "E"
       },
@@ -878,7 +878,7 @@
         4
       ],
       "glyph": "&",
-      "words": "a crate of 2 metal_ore",
+      "words": "a crate with 2 of metal ore, run-of-mine",
       "m": 30,
       "dir": "E"
     }
@@ -892,7 +892,10 @@
     ],
     "charge_pct": 82,
     "hopper": "0.4 of 2 t",
+    "hopper_kg": 400,
+    "hopper_capacity_kg": 2000,
     "act": null,
+    "doing": null,
     "leg": null,
     "line": "Rig 1: (6, 4), charge 82 %, hopper 0.4 of 2 t.",
     "run": null,

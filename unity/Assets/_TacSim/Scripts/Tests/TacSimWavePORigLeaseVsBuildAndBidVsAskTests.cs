@@ -36,6 +36,7 @@ namespace TacSim.Tests
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
+                        ""charter_locked"": true,
                         ""cargo_kg"": 20000,
                         ""cargo_limit_kg"": 60000,
                         ""cargo_l"": 18000,
@@ -50,13 +51,6 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] CoopInForceLines =
-        {
-            "The Slack Water (FPC-D-04-01).",
-            "Charter: in force.",
-            "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-        };
-
         [Test]
         public void BuildRigLeaseVsBuildAdvisor_ComparesUpfrontDepositsAgainstBuildBomAndSmelt()
         {
@@ -64,22 +58,18 @@ namespace TacSim.Tests
             var plan = TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(trade);
 
             Assert.AreEqual(4, plan.Rows.Count);
-            Assert.AreEqual("build_beats_lease", plan.Status);
             Assert.IsNotNull(plan.ProspectorRow);
             Assert.AreEqual(640000L, plan.ProspectorRow.LeaseUpfrontCashMinor);
             Assert.AreEqual(329000L, plan.ProspectorRow.BuildFinishedBomMinor);
-            Assert.AreEqual(311000L, plan.ProspectorRow.UpfrontCashSavedByBuildingMinor);
             Assert.AreEqual("+tv/lease", plan.ProspectorRow.LeasePreviewCommand);
             Assert.AreEqual("+yard/quote tv_prospector", plan.ProspectorRow.YardQuoteCommand);
-            Assert.AreEqual("tv_escort", plan.BestBuildWin.HullId);
-            Assert.AreEqual(1, plan.BestBuildWin.BreakEvenTermsFinished);
         }
 
         [Test]
         public void BuildBidVsAskNetProceedsAdvisor_ModelsExactFivePercentExchangeFeesAndCoopShare()
         {
             var trade = BuildWavePOTradeFixture();
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(CoopInForceLines);
+            var coop = CharterFeed.Statement();
             var bva = TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(trade, coop);
 
             Assert.AreEqual(250, bva.CoopSharePermille);
@@ -106,19 +96,19 @@ namespace TacSim.Tests
             try
             {
                 var trade = BuildWavePOTradeFixture();
-                foreach (var l in CoopInForceLines) trade.CoopStatementLines.Add(l);
+                CharterFeed.Give(trade);
 
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestRigLeaseVsBuild);
-                Assert.AreEqual("build_beats_lease", panels.LatestRigLeaseVsBuild.Status);
                 Assert.IsNotNull(panels.LatestBidVsAskProceeds);
                 Assert.AreEqual("post_ask_edge", panels.LatestBidVsAskProceeds.Status);
 
@@ -129,10 +119,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+yard/quote tv_prospector", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bid_vs_ask_mine", string.Empty));
-                Assert.AreEqual("+market/mine", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bid_vs_ask_depth", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
             }
             finally
             {

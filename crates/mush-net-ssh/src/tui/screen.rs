@@ -69,9 +69,9 @@ pub const JUMP_KEYS: [char; 2] = ['g', 'G'];
 /// nothing; the probe in [`validate_screens`] holds every `Run` to this
 /// list by its first word.
 ///
-/// Four are bound today — `look`, `inventory`, `+roll/last`, `+contacts` —
-/// and the rest are reserved for the screens a ruleset declares. Look-back
-/// LB-16 took two off it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
+/// Three were bound first — `look`, `inventory`, `+contacts` — and the rest are
+/// reserved for the screens a ruleset declares. Look-back LB-16 took two off
+/// it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
 /// and `+orders` writes work orders, so neither belonged on a list whose
 /// whole promise is that a bare key mutates nothing. The list is one of two
 /// hand-kept copies (`web/src/lib/stores/screens.svelte.ts` is the other);
@@ -99,7 +99,6 @@ pub const RUN_ALLOWLIST: &[&str] = &[
     "+actions",
     "+scene",
     "+recap",
-    "+roll/last",
     "help",
     "view",
     "contacts",
@@ -126,14 +125,9 @@ pub const RUN_ALLOWLIST: &[&str] = &[
     "+tv/plan/show",
 ];
 
-/// The body of a declared-but-unproduced pane (interface plan I8), two rows
-/// that fit the narrowest pane. Each names the PRODUCER that is missing,
-/// never a cut number, so the pane says what would fill it and a reader can
-/// tell "nothing yet" from "broken". The pane's title is its plain name.
-/// (The grid pane's producer landed with S4: the `atlas.map` frame.)
-pub const AWAITING_WEAPONS: &str = "awaiting a weapons-cycle\nprojection (plan \u{a7}9)";
-/// The comms pane's declaration.
-pub const AWAITING_COMMS: &str = "awaiting a station comms\nprojection (plan \u{a7}9)";
+/// The body of a pane that no feed of this server fills, so that a reader can tell it from a broken one.
+/// The pane's title is its plain name.
+pub const NOT_PUBLISHED: &str = "(not published by this server)";
 
 /// A screen's hotkey digit, `0..=9` (16b cut Q.4 took `0` for the cockpit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -318,6 +312,10 @@ pub enum LocalAction {
     MarketPublish,
     /// **The market's `x`** (17g cut C3b): the withdrawal's confirm.
     MarketWithdraw,
+    /// The market screen's `f`: a working copy of the highlighted license's mind.
+    MarketFork,
+    /// The market screen's `o`: for whom the screen reads and acts.
+    MarketOrganization,
     /// **The market's `h`** (17g cut C3b): the holdings' other section, from
     /// its first page.
     MarketSection,
@@ -709,18 +707,11 @@ pub fn builtin_screens() -> Vec<Screen> {
                     selectable: false,
                 },
             ],
-            keys: vec![
-                KeyBinding {
-                    key: 'r',
-                    label: "roll",
-                    action: KeyAction::Prefill("+roll "),
-                },
-                KeyBinding {
-                    key: 'h',
-                    label: "history",
-                    action: KeyAction::Run("+roll/last"),
-                },
-            ],
+            keys: vec![KeyBinding {
+                key: 'r',
+                label: "roll",
+                action: KeyAction::Prefill("+roll "),
+            }],
             degrade: vec![PaneId("vitals")],
             exits_are_keys: false,
             on_enter: vec![],
@@ -959,7 +950,7 @@ pub fn builtin_screens() -> Vec<Screen> {
                     title: "weapons",
                     role: BorderRole::Neutral,
                     slot: PaneSlot::Right,
-                    content: PaneContent::Placeholder(AWAITING_WEAPONS),
+                    content: PaneContent::Placeholder(NOT_PUBLISHED),
                     min_w: 20,
                     min_h: 2,
                     selectable: false,
@@ -969,7 +960,7 @@ pub fn builtin_screens() -> Vec<Screen> {
                     title: "comms",
                     role: BorderRole::Neutral,
                     slot: PaneSlot::Right,
-                    content: PaneContent::Placeholder(AWAITING_COMMS),
+                    content: PaneContent::Placeholder(NOT_PUBLISHED),
                     min_w: 20,
                     min_h: 2,
                     selectable: false,
@@ -1174,6 +1165,8 @@ pub fn builtin_screens() -> Vec<Screen> {
             on_enter: vec![
                 (SITE_MAP_FEED, Value::Object(serde_json::Map::new())),
                 (BODY_GROUND_FEED, Value::Object(serde_json::Map::new())),
+                // How far the ports are that buy the ore.
+                (CHART_FEED, Value::Object(serde_json::Map::new())),
             ],
             right_shares_surplus: false,
             gate: Some(SITE_MAP_FEED),
@@ -1187,7 +1180,7 @@ pub fn builtin_screens() -> Vec<Screen> {
         // false), and both renderers drop whole columns from the right rather than wrap. Gated
         // on `mind.market`, which every launch format's manifest carries (17g C3a). `on_enter`
         // asks each feed by its own name — the holdings query REQUIRES a section — so the I8
-        // auto-subscribe doubles nothing. Every key is `Local`: `b k t a l x` open a form, `h`
+        // auto-subscribe doubles nothing. Every key is `Local`: `b k t a l x f o` open a form, `h`
         // flips the holdings section, `]` and `[` page the focused pane, `r` asks the two
         // pages again; only Enter inside a form sends, and what it sends is one typed
         // `MindRequest::Market` (`super::market::MarketDesk`), never a line. `m` stays the
@@ -1255,6 +1248,16 @@ pub fn builtin_screens() -> Vec<Screen> {
                     action: KeyAction::Local(LocalAction::MarketWithdraw),
                 },
                 KeyBinding {
+                    key: 'f',
+                    label: "fork",
+                    action: KeyAction::Local(LocalAction::MarketFork),
+                },
+                KeyBinding {
+                    key: 'o',
+                    label: "org",
+                    action: KeyAction::Local(LocalAction::MarketOrganization),
+                },
+                KeyBinding {
                     key: 'h',
                     label: "section",
                     action: KeyAction::Local(LocalAction::MarketSection),
@@ -1266,12 +1269,12 @@ pub fn builtin_screens() -> Vec<Screen> {
                 },
                 KeyBinding {
                     key: ']',
-                    label: "next page",
+                    label: "next",
                     action: KeyAction::Local(LocalAction::MarketPageNext),
                 },
                 KeyBinding {
                     key: '[',
-                    label: "first page",
+                    label: "first",
                     action: KeyAction::Local(LocalAction::MarketPageFirst),
                 },
             ],
@@ -1773,25 +1776,22 @@ mod tests {
                     "withdraw",
                     KeyAction::Local(LocalAction::MarketWithdraw)
                 ),
+                ('f', "fork", KeyAction::Local(LocalAction::MarketFork)),
+                (
+                    'o',
+                    "org",
+                    KeyAction::Local(LocalAction::MarketOrganization)
+                ),
                 ('h', "section", KeyAction::Local(LocalAction::MarketSection)),
                 ('r', "refresh", KeyAction::Local(LocalAction::Refresh)),
-                (
-                    ']',
-                    "next page",
-                    KeyAction::Local(LocalAction::MarketPageNext)
-                ),
-                (
-                    '[',
-                    "first page",
-                    KeyAction::Local(LocalAction::MarketPageFirst)
-                ),
+                (']', "next", KeyAction::Local(LocalAction::MarketPageNext)),
+                ('[', "first", KeyAction::Local(LocalAction::MarketPageFirst)),
             ]
         );
         for b in &market.keys {
             assert!(
                 !GLOBAL_KEYS.contains(&b.key)
                     && !JUMP_KEYS.contains(&b.key)
-                    && !RESERVED_EXIT_KEYS.contains(&b.key)
                     && !['c', 'q', 'm'].contains(&b.key),
                 "{:?}",
                 b.key
@@ -1932,7 +1932,6 @@ mod tests {
             [
                 "look",
                 "inventory",
-                "+roll/last",
                 "+contacts",
                 // Doc 19 cut A.3b: the chart screen's flat map, before the cockpit's.
                 "+chart/map",

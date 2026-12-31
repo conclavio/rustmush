@@ -1,6 +1,5 @@
-// Pure C# parity Quest Pack Integrity Auditor, Choice-Group Branch Validator,
-// Observation Detail & Trade Commodity Checker (parity with web
-// quest-integrity-audit.ts, Content Studio PR 37).
+// Quest pack audit: choice groups, room details, commodity links, and the mends for the few
+// faults that have one right answer. In parity with web quest-integrity-audit.ts.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -99,9 +98,8 @@ namespace TacSim.UI
                 if (!string.IsNullOrWhiteSpace(q.TurnInNpc) && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(q.TurnInNpc.Trim()))
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_TURN_IN_NPC", QuestId = q.EntryId, Message = $"Turn-in NPC '{q.TurnInNpc}' not found in catalog." });
 
-                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal))
+                foreach (string pre in q.NamedQuests)
                 {
-                    string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
                     if (string.IsNullOrEmpty(pre))
                     {
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' requires completed quest with empty target." });
@@ -146,7 +144,7 @@ namespace TacSim.UI
                             }
                             if (isIntraPack && !localQuestIds.Contains(localTarget))
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires missing intra-pack prerequisite '{pre}'." });
-                            else if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
+                            else if (q.PrerequisiteKind == "completed" && !string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
                                 localPrereqParent[q.EntryId] = localTarget;
                         }
                     }
@@ -156,8 +154,6 @@ namespace TacSim.UI
                 {
                     if (!npcByEntry.TryGetValue(q.Npc, out var giver))
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_GIVER_NPC", QuestId = q.EntryId, Message = $"Quest giver '{q.Npc}' not found in catalog." });
-                    else if (!giver.Interfaces.Contains("quest"))
-                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "GIVER_MISSING_QUEST_INTERFACE", QuestId = q.EntryId, Message = $"Giver '{giver.Name}' lacks 'quest' interface." });
                 }
 
                 if (q.Checkpoints.Count == 0)
@@ -206,7 +202,7 @@ namespace TacSim.UI
                                     Message = $"Checkpoint '{cp.Id}' references missing room '{cp.RoomEntry}'.",
                                     SuggestedRoomEntry = st.Rooms.Count > 0 ? st.Rooms[0].Id : string.Empty,
                                 });
-                            else if (objKind == "observation" && !string.IsNullOrWhiteSpace(cp.Detail) && rm.Details.Count > 0 && !rm.Details.Contains(cp.Detail.Trim()))
+                            else if (objKind == "observation" && !string.IsNullOrWhiteSpace(cp.Detail) && rm.Details.Count > 0 && !rm.Details.Exists(d => FoldDetailKeyword(d) == FoldDetailKeyword(cp.Detail)))
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "MISSING_OBSERVATION_DETAIL", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Detail '{cp.Detail}' is not on room '{rm.Name}'." });
                         }
                     }
@@ -226,6 +222,13 @@ namespace TacSim.UI
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_TRADE_COMMODITY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective references unknown good '{cp.Objective.Commodity}'." });
                             if (cp.Objective.Quantity <= 0)
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_TRADE_QTY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective on '{cp.Id}' requires positive quantity." });
+                        }
+                        if (objKind == "works_order")
+                        {
+                            if (!World.TacSimReference.RecipesOf("works").Exists(recipe => recipe.Id == cp.Objective.Recipe))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_WORKS_RECIPE", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Works order objective references unknown recipe '{cp.Objective.Recipe}'." });
+                            if (cp.Objective.Runs <= 0)
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_WORKS_RUNS", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Works order objective on '{cp.Id}' requires a positive number of runs." });
                         }
                         if (objKind == "ship_refit")
                         {
@@ -305,144 +308,60 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static int RepairQuestBrokenRooms(StudioQuestModel quest, ContentStudioCatalog catalog)
+        /// <summary>Fold a room-detail word the way the game does before it looks one up (`fold_detail_keyword`).</summary>
+        public static string FoldDetailKeyword(string keyword)
         {
-            if (quest == null || catalog == null || catalog.Stations.Count == 0) return 0;
-            var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
-            for (int i = 0; i < catalog.Stations.Count; i++) stationByPack[catalog.Stations[i].PackId] = catalog.Stations[i];
-
-            int fixedCount = 0;
-            for (int i = 0; i < quest.Checkpoints.Count; i++)
+            var sb = new StringBuilder();
+            char last = 'x';
+            foreach (char c in (keyword ?? string.Empty).Trim())
             {
-                var cp = quest.Checkpoints[i];
-                if (!stationByPack.TryGetValue(cp.RoomPack, out var st) || st.Rooms.Count == 0) continue;
-                string roomNorm = !string.IsNullOrEmpty(cp.RoomPack) && (cp.RoomEntry ?? string.Empty).StartsWith(cp.RoomPack + ".", StringComparison.Ordinal)
-                    ? cp.RoomEntry.Substring(cp.RoomPack.Length + 1)
-                    : (cp.RoomEntry ?? string.Empty);
-                bool exists = false;
-                for (int r = 0; r < st.Rooms.Count; r++)
-                    if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal) ||
-                        string.Equals(st.Rooms[r].Id, roomNorm, StringComparison.Ordinal))
-                    { exists = true; break; }
-                if (!exists)
-                {
-                    cp.RoomEntry = st.Rooms[0].Id;
-                    fixedCount++;
-                }
+                if (c != ' ') sb.Append(c >= 'A' && c <= 'Z' ? (char)(c + 32) : c);
+                else if (last != ' ') sb.Append('_');
+                last = c;
             }
-            return fixedCount;
+            return sb.ToString();
         }
 
-        public static int RepairQuestIntegrity(StudioQuestModel quest, ContentStudioCatalog catalog, string packId = null)
+        /// <summary>
+        /// Mend the faults in one quest that the server refuses and that have one right answer:
+        /// a blank or repeated checkpoint id, a prerequisite in this pack without its pack id,
+        /// or a turn-in destination with no turn-in person.
+        /// Every other finding needs the author. Without write, only count them.
+        /// </summary>
+        public static int RepairQuestIntegrity(StudioQuestModel quest, string packId, ISet<string> localQuestIds, bool write = true)
         {
-            if (quest == null) return 0;
-            string normalizedPackId = (packId ?? string.Empty).Trim();
-            var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
-            if (catalog != null)
-            {
-                for (int i = 0; i < catalog.Stations.Count; i++) stationByPack[catalog.Stations[i].PackId] = catalog.Stations[i];
-            }
-
             int fixedCount = 0;
-            if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal))
+            string pack = (packId ?? string.Empty).Trim();
+            string pre = (quest.PrerequisiteQuest ?? string.Empty).Trim();
+            if (quest.PrerequisiteKind == "completed" && pack.Length > 0 && pre != quest.EntryId && localQuestIds.Contains(pre))
             {
-                string pre = (quest.PrerequisiteQuest ?? string.Empty).Trim();
-                int slashIdx = pre.IndexOf('/');
-                string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx) : string.Empty;
-                string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1) : pre;
-                bool isSelfCycle = string.Equals(preEntry, quest.EntryId, StringComparison.Ordinal) &&
-                    (slashIdx < 0 || string.IsNullOrEmpty(normalizedPackId) || string.Equals(prePack, normalizedPackId, StringComparison.Ordinal));
-                if (string.IsNullOrEmpty(pre) || isSelfCycle)
-                {
-                    quest.PrerequisiteKind = "open";
-                    quest.PrerequisiteQuest = string.Empty;
-                    fixedCount++;
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(quest.ChoiceGroup) && string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
-            {
-                quest.PrerequisiteKind = "open";
+                if (write) quest.PrerequisiteQuest = $"{pack}/{pre}";
                 fixedCount++;
             }
             if (!string.IsNullOrWhiteSpace(quest.TurnInDestination) && string.IsNullOrWhiteSpace(quest.TurnInNpc))
             {
-                quest.TurnInDestination = string.Empty;
+                if (write) quest.TurnInDestination = string.Empty;
                 fixedCount++;
             }
 
-            if (quest.Checkpoints.Count > TacSimContentStudioModel.MaxQuestCheckpoints)
-            {
-                int excess = quest.Checkpoints.Count - TacSimContentStudioModel.MaxQuestCheckpoints;
-                quest.Checkpoints.RemoveRange(TacSimContentStudioModel.MaxQuestCheckpoints, excess);
-                fixedCount += excess;
-            }
-
+            // Keep every id that is already good, so a new id never takes one of them.
             var usedIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < quest.Checkpoints.Count; i++) usedIds.Add((quest.Checkpoints[i].Id ?? string.Empty).Trim());
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < quest.Checkpoints.Count; i++)
             {
                 var cp = quest.Checkpoints[i];
-                string baseId = string.IsNullOrWhiteSpace(cp.Id) ? $"step_{i + 1}" : cp.Id.Trim();
-                string unique = baseId;
-                int suffix = 2;
-                while (!usedIds.Add(unique))
-                    unique = $"{baseId}_{suffix++}";
-                if (!string.Equals(unique, cp.Id, StringComparison.Ordinal))
+                string id = (cp.Id ?? string.Empty).Trim();
+                if (id.Length == 0 || seenIds.Contains(id))
                 {
-                    cp.Id = unique;
+                    string baseId = id.Length > 0 ? id : $"step_{i + 1}";
+                    string unique = baseId;
+                    for (int suffix = 2; !usedIds.Add(unique); suffix++) unique = $"{baseId}_{suffix}";
+                    if (write) cp.Id = unique;
+                    id = unique;
                     fixedCount++;
                 }
-
-                if (stationByPack.TryGetValue(cp.RoomPack, out var st) && st.Rooms.Count > 0)
-                {
-                    string roomNorm = !string.IsNullOrEmpty(cp.RoomPack) && (cp.RoomEntry ?? string.Empty).StartsWith(cp.RoomPack + ".", StringComparison.Ordinal)
-                        ? cp.RoomEntry.Substring(cp.RoomPack.Length + 1)
-                        : (cp.RoomEntry ?? string.Empty);
-                    StudioRoomEntry rm = null;
-                    for (int r = 0; r < st.Rooms.Count; r++)
-                        if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal) ||
-                            string.Equals(st.Rooms[r].Id, roomNorm, StringComparison.Ordinal))
-                        { rm = st.Rooms[r]; break; }
-                    if (rm == null)
-                    {
-                        rm = st.Rooms[0];
-                        cp.RoomEntry = rm.Id;
-                        fixedCount++;
-                    }
-                    string kind = cp.Objective != null ? cp.Objective.Kind : "observation";
-                    if (kind == "observation" && rm.Details.Count > 0 &&
-                        (string.IsNullOrWhiteSpace(cp.Detail) || !rm.Details.Contains(cp.Detail.Trim())))
-                    {
-                        cp.Detail = rm.Details[0];
-                        fixedCount++;
-                    }
-                }
-
-                if (cp.Objective != null)
-                {
-                    string k = cp.Objective.Kind;
-                    if ((k == "trade" || k == "market_purchase" || k == "market_sale" || k == "surface_mine") && cp.Objective.Quantity <= 0)
-                    {
-                        cp.Objective.Quantity = 1;
-                        fixedCount++;
-                    }
-                    if ((k == "trade" || k == "paid_passage") &&
-                        !string.IsNullOrWhiteSpace(cp.Objective.Origin) &&
-                        string.Equals(cp.Objective.Origin.Trim(), (cp.Objective.Destination ?? string.Empty).Trim(), StringComparison.Ordinal))
-                    {
-                        cp.Objective.Destination = string.Equals(cp.Objective.Origin.Trim(), "ceres", StringComparison.Ordinal) ? "stickney" : "ceres";
-                        fixedCount++;
-                    }
-                    if (k == "survey")
-                    {
-                        string trimmedMode = (cp.Objective.Mode ?? string.Empty).Trim();
-                        string normalizedMode = trimmedMode == "sound" ? "sound" : "scan";
-                        if (!string.Equals(cp.Objective.Mode, normalizedMode, StringComparison.Ordinal))
-                        {
-                            cp.Objective.Mode = normalizedMode;
-                            fixedCount++;
-                        }
-                    }
-                }
+                seenIds.Add(id);
             }
             return fixedCount;
         }
@@ -466,7 +385,6 @@ namespace TacSim.UI
             public int OverCapGiverCount;
             public int UnbalancedChoiceGroupCount;
             public int CampaignReadinessScore = 100;
-            public string CampaignReadinessGrade = "A";
             public bool NeedsHealing;
         }
 
@@ -474,36 +392,10 @@ namespace TacSim.UI
         {
             public bool Healed;
             public int QuestsTouched;
-            public int StructuralFixes;
-            public int RefsRepaired;
-            public int ProseClamped;
-            public int PrereqsRepaired;
-            public int CyclesBroken;
-            public int GiversRebalanced;
             public int TotalFixes;
             public int ScoreBefore = 100;
             public int ScoreAfter = 100;
             public string Summary = string.Empty;
-        }
-
-        private static bool TryTruncateUtf8(string text, int maxBytes, out string truncated)
-        {
-            truncated = text ?? string.Empty;
-            if (string.IsNullOrEmpty(truncated) || Encoding.UTF8.GetByteCount(truncated) <= maxBytes)
-                return false;
-            var sb = new StringBuilder(truncated.Length);
-            int used = 0;
-            for (int i = 0; i < truncated.Length; i++)
-            {
-                int charLen = char.IsHighSurrogate(truncated[i]) && i + 1 < truncated.Length && char.IsLowSurrogate(truncated[i + 1]) ? 2 : 1;
-                int bytes = Encoding.UTF8.GetByteCount(truncated, i, charLen);
-                if (used + bytes > maxBytes) break;
-                sb.Append(truncated, i, charLen);
-                used += bytes;
-                if (charLen == 2) i++;
-            }
-            truncated = sb.ToString();
-            return true;
         }
 
         public static StudioQuestCampaignReadinessReport AnalyzeCampaignReadiness(
@@ -525,7 +417,7 @@ namespace TacSim.UI
                 {
                     var q = quests[i];
                     if (q.PrerequisiteKind == "open") rep.RootQuestCount++;
-                    else if (q.PrerequisiteKind == "completed") rep.ChainedQuestCount++;
+                    else if (q.PrerequisiteKind == "completed" || q.PrerequisiteKind == "any_of") rep.ChainedQuestCount++;
                     if (!string.IsNullOrWhiteSpace(q.ChoiceGroup)) rep.ChoiceQuestCount++;
                     rep.TotalCheckpoints += q.Checkpoints.Count;
                     for (int c = 0; c < q.Checkpoints.Count; c++)
@@ -544,7 +436,6 @@ namespace TacSim.UI
 
             var cycleSet = new HashSet<string>(StringComparer.Ordinal);
             int otherErrorCount = 0;
-            bool hasMissingObsDetail = false;
 
             for (int i = 0; i < audit.Findings.Count; i++)
             {
@@ -587,7 +478,6 @@ namespace TacSim.UI
                 {
                     otherErrorCount++;
                 }
-                if (f.Code == "MISSING_OBSERVATION_DETAIL") hasMissingObsDetail = true;
             }
 
             rep.CycleQuestIds.AddRange(cycleSet);
@@ -603,373 +493,71 @@ namespace TacSim.UI
             penalty += Math.Min(10, rep.UnbalancedChoiceGroupCount * 5 + Math.Max(0, audit.WarningCount - rep.UnbalancedChoiceGroupCount) * 3);
 
             rep.CampaignReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.CampaignReadinessGrade = rep.CampaignReadinessScore >= 90
-                ? "A"
-                : rep.CampaignReadinessScore >= 75
-                    ? "B"
-                    : rep.CampaignReadinessScore >= 60
-                        ? "C"
-                        : rep.CampaignReadinessScore >= 40
-                            ? "D"
-                            : "F";
-            rep.NeedsHealing = audit.ErrorCount > 0 || hasMissingObsDetail;
+            var localQuestIds = LocalIds(quests);
+            for (int i = 0; quests != null && i < quests.Count; i++)
+                rep.NeedsHealing |= RepairQuestIntegrity(quests[i], packId, localQuestIds, write: false) > 0;
             return rep;
         }
 
+        private static HashSet<string> LocalIds(IReadOnlyList<StudioQuestModel> quests)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; quests != null && i < quests.Count; i++) ids.Add(quests[i].EntryId);
+            return ids;
+        }
+
+        /// <summary>
+        /// Mend every quest of a pack with RepairQuestIntegrity. The pack comes back
+        /// unchanged when it has none of those faults.
+        /// </summary>
         public static JsonNode HealPackIntegrity(
             JsonNode doc,
             ContentStudioCatalog catalog,
             string packId,
             out StudioQuestPackHealResult result)
         {
-            string resolvedPackId = !string.IsNullOrWhiteSpace(packId)
-                ? packId.Trim()
-                : (doc != null && doc.IsObject && doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty).Trim() : string.Empty);
-
-            var working = TacSimContentStudioModel.ExtractQuestModels(doc);
-            working.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            var before = AnalyzeCampaignReadiness(working, catalog, resolvedPackId);
+            var manifest = doc != null && doc.IsObject ? doc["manifest"] : JsonNode.Null;
+            string resolvedPackId = !string.IsNullOrWhiteSpace(packId) ? packId.Trim() : manifest.Str("id", string.Empty).Trim();
+            var quests = TacSimContentStudioModel.ExtractQuestModels(doc);
+            int scoreBefore = AnalyzeCampaignReadiness(quests, catalog, resolvedPackId).CampaignReadinessScore;
             result = new StudioQuestPackHealResult
             {
-                ScoreBefore = before.CampaignReadinessScore,
-                ScoreAfter = before.CampaignReadinessScore,
-                Summary = "Quest pack prerequisite graph and catalog links are already healthy.",
+                ScoreBefore = scoreBefore,
+                ScoreAfter = scoreBefore,
+                Summary = "No fault here has an automatic mend.",
             };
-            if (!before.NeedsHealing || working.Count == 0 || doc == null || !doc.IsObject)
-                return doc;
 
-            var npcByEntry = new Dictionary<string, StudioNpcCatalogEntry>(StringComparer.Ordinal);
-            StudioNpcCatalogEntry defaultGiver = null;
-            string defaultNpcId = string.Empty;
-            if (catalog != null && catalog.Npcs != null)
+            var localQuestIds = LocalIds(quests);
+            var asRead = TacSimContentStudioModel.ExtractQuestModels(doc);
+            var nextDoc = doc != null ? doc.Clone() : JsonNode.Null;
+            for (int i = 0; i < quests.Count; i++)
             {
-                for (int i = 0; i < catalog.Npcs.Count; i++)
+                int fixedCount = RepairQuestIntegrity(quests[i], resolvedPackId, localQuestIds);
+                if (fixedCount == 0) continue;
+                // Only the mended fields are written. The editor's own write fills in and drops others.
+                var mended = quests[i];
+                var def = nextDoc["entries"][mended.EntryId]["def"];
+                if (mended.PrerequisiteQuest != asRead[i].PrerequisiteQuest)
+                    def["prerequisite"]["completed"]["quest"] = JsonNode.FromString(mended.PrerequisiteQuest);
+                if (mended.TurnInDestination != asRead[i].TurnInDestination) def.RemoveKey("turn_in_destination");
+                var checkpoints = def["checkpoints"].AsArray();
+                int at = 0;
+                for (int c = 0; checkpoints != null && c < checkpoints.Count; c++)
                 {
-                    var n = catalog.Npcs[i];
-                    npcByEntry[n.EntryId] = n;
-                    if (string.IsNullOrEmpty(defaultNpcId)) defaultNpcId = n.EntryId;
-                    if (defaultGiver == null && n.Interfaces.Contains("quest")) defaultGiver = n;
+                    if (!checkpoints[c].IsObject) continue;
+                    if (mended.Checkpoints[at].Id != asRead[i].Checkpoints[at].Id)
+                        checkpoints[c]["id"] = JsonNode.FromString(mended.Checkpoints[at].Id);
+                    at++;
                 }
-                if (defaultGiver == null && catalog.Npcs.Count > 0) defaultGiver = catalog.Npcs[0];
+                result.QuestsTouched++;
+                result.TotalFixes += fixedCount;
             }
+            if (result.TotalFixes == 0) return doc;
 
-            var goodIds = new HashSet<string>(StringComparer.Ordinal);
-            string defaultGoodId = string.Empty;
-            if (catalog != null && catalog.Goods != null)
-            {
-                for (int i = 0; i < catalog.Goods.Count; i++)
-                {
-                    goodIds.Add(catalog.Goods[i].Id);
-                    if (string.IsNullOrEmpty(defaultGoodId)) defaultGoodId = catalog.Goods[i].Id;
-                }
-                if (goodIds.Contains("metals")) defaultGoodId = "metals";
-            }
-
-            var unitIds = new HashSet<string>(StringComparer.Ordinal);
-            string defaultRefitUnit = string.Empty;
-            if (catalog != null && catalog.Units != null)
-            {
-                for (int i = 0; i < catalog.Units.Count; i++)
-                {
-                    unitIds.Add(catalog.Units[i].UnitId);
-                    if (string.IsNullOrEmpty(defaultRefitUnit) && catalog.Units[i].IsShip) defaultRefitUnit = catalog.Units[i].UnitId;
-                }
-                if (string.IsNullOrEmpty(defaultRefitUnit) && catalog.Units.Count > 0) defaultRefitUnit = catalog.Units[0].UnitId;
-            }
-
-            string defaultRoomPack = catalog != null && catalog.Stations.Count > 0 ? catalog.Stations[0].PackId : "neighborhood.ceres_freeport";
-            string defaultRoomEntry = catalog != null && catalog.Stations.Count > 0 && catalog.Stations[0].Rooms.Count > 0 ? catalog.Stations[0].Rooms[0].Id : "room.c05_registry";
-
-            var dirtyIds = new HashSet<string>(StringComparer.Ordinal);
-
-            // Step 1: Per-quest structural, catalog ref, and UTF-8 prose repair
-            for (int i = 0; i < working.Count; i++)
-            {
-                var q = working[i];
-                int sf = RepairQuestIntegrity(q, catalog, resolvedPackId);
-                if (sf > 0)
-                {
-                    result.StructuralFixes += sf;
-                    dirtyIds.Add(q.EntryId);
-                }
-
-                if (string.IsNullOrWhiteSpace(q.Title))
-                {
-                    q.Title = q.EntryId;
-                    result.StructuralFixes++;
-                    dirtyIds.Add(q.EntryId);
-                }
-
-                if (q.Checkpoints.Count == 0)
-                {
-                    q.Checkpoints.Add(new StudioQuestCheckpoint
-                    {
-                        Id = "step_1",
-                        Title = "Report in",
-                        RoomPack = defaultRoomPack,
-                        RoomEntry = defaultRoomEntry,
-                        Instructions = "Check in at the station desk.",
-                        Objective = new StudioQuestObjective
-                        {
-                            Kind = "contact",
-                            Origin = "ceres",
-                            Destination = "stickney",
-                            Commodity = string.IsNullOrEmpty(defaultGoodId) ? "metals" : defaultGoodId,
-                            Quantity = 1,
-                            NpcPack = defaultRoomPack,
-                            Npc = !string.IsNullOrEmpty(defaultNpcId) ? defaultNpcId : (!string.IsNullOrEmpty(q.Npc) ? q.Npc : "npc.oduya"),
-                            Mode = "scan",
-                        },
-                    });
-                    result.StructuralFixes++;
-                    dirtyIds.Add(q.EntryId);
-                }
-
-                if (npcByEntry.Count > 0)
-                {
-                    if (!npcByEntry.ContainsKey(q.Npc ?? string.Empty) && defaultGiver != null)
-                    {
-                        q.Npc = defaultGiver.EntryId;
-                        result.RefsRepaired++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                    if (!string.IsNullOrWhiteSpace(q.TurnInNpc) && !npcByEntry.ContainsKey(q.TurnInNpc.Trim()))
-                    {
-                        q.TurnInNpc = string.Empty;
-                        q.TurnInDestination = string.Empty;
-                        result.RefsRepaired++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                }
-
-                for (int c = 0; c < q.Checkpoints.Count; c++)
-                {
-                    var cp = q.Checkpoints[c];
-                    var obj = cp.Objective;
-                    if (obj != null)
-                    {
-                        string k = obj.Kind ?? string.Empty;
-                        if ((k == "contact" || k == "passenger" || k == "paid_passage") &&
-                            npcByEntry.Count > 0 && !npcByEntry.ContainsKey(obj.Npc ?? string.Empty) && !string.IsNullOrEmpty(defaultNpcId))
-                        {
-                            obj.Npc = defaultNpcId;
-                            result.RefsRepaired++;
-                            dirtyIds.Add(q.EntryId);
-                        }
-                        if ((k == "trade" || k == "market_purchase" || k == "market_sale" || k == "surface_mine") &&
-                            goodIds.Count > 0 && !goodIds.Contains(obj.Commodity ?? string.Empty) && !string.IsNullOrEmpty(defaultGoodId))
-                        {
-                            obj.Commodity = defaultGoodId;
-                            result.RefsRepaired++;
-                            dirtyIds.Add(q.EntryId);
-                        }
-                        if (k == "ship_refit" && unitIds.Count > 0 &&
-                            (string.IsNullOrWhiteSpace(obj.Unit) || !unitIds.Contains(obj.Unit.Trim())) && !string.IsNullOrEmpty(defaultRefitUnit))
-                        {
-                            obj.Unit = defaultRefitUnit;
-                            result.RefsRepaired++;
-                            dirtyIds.Add(q.EntryId);
-                        }
-                    }
-                    if (TryTruncateUtf8(cp.Instructions, TacSimContentStudioModel.MaxQuestInstructionsBytes, out string trInst))
-                    {
-                        cp.Instructions = trInst;
-                        result.ProseClamped++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                }
-
-                if (TryTruncateUtf8(q.Title, TacSimContentStudioModel.MaxQuestTitleBytes, out string trTitle))
-                {
-                    q.Title = trTitle;
-                    result.ProseClamped++;
-                    dirtyIds.Add(q.EntryId);
-                }
-                if (TryTruncateUtf8(q.Introduction, TacSimContentStudioModel.MaxQuestIntroBytes, out string trIntro))
-                {
-                    q.Introduction = trIntro;
-                    result.ProseClamped++;
-                    dirtyIds.Add(q.EntryId);
-                }
-                if (TryTruncateUtf8(q.Completion, TacSimContentStudioModel.MaxQuestCompletionBytes, out string trComp))
-                {
-                    q.Completion = trComp;
-                    result.ProseClamped++;
-                    dirtyIds.Add(q.EntryId);
-                }
-                if (!string.IsNullOrEmpty(q.RewardSummary) &&
-                    TryTruncateUtf8(q.RewardSummary, TacSimContentStudioModel.MaxQuestRewardSummaryBytes, out string trRew))
-                {
-                    q.RewardSummary = trRew;
-                    result.ProseClamped++;
-                    dirtyIds.Add(q.EntryId);
-                }
-            }
-
-            // Step 2a: Qualify bare prereqs & clear missing intra-pack prereqs
-            var localQuestIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < working.Count; i++) localQuestIds.Add(working[i].EntryId);
-
-            for (int i = 0; i < working.Count; i++)
-            {
-                var q = working[i];
-                if (q.PrerequisiteKind != "completed") continue;
-                string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
-                int slashIdx = pre.IndexOf('/');
-                if (slashIdx < 0)
-                {
-                    if (localQuestIds.Contains(pre) && !string.Equals(pre, q.EntryId, StringComparison.Ordinal) && !string.IsNullOrEmpty(resolvedPackId))
-                    {
-                        q.PrerequisiteQuest = resolvedPackId + "/" + pre;
-                        result.PrereqsRepaired++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                    else
-                    {
-                        q.PrerequisiteKind = "open";
-                        q.PrerequisiteQuest = string.Empty;
-                        result.PrereqsRepaired++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                }
-                else
-                {
-                    string prePack = pre.Substring(0, slashIdx).Trim();
-                    string preEntry = pre.Substring(slashIdx + 1).Trim();
-                    bool isMissingIntra =
-                        string.IsNullOrEmpty(prePack) ||
-                        string.IsNullOrEmpty(preEntry) ||
-                        (!string.IsNullOrEmpty(resolvedPackId) && string.Equals(prePack, resolvedPackId, StringComparison.Ordinal) && !localQuestIds.Contains(preEntry));
-                    if (isMissingIntra)
-                    {
-                        q.PrerequisiteKind = "open";
-                        q.PrerequisiteQuest = string.Empty;
-                        result.PrereqsRepaired++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                }
-            }
-
-            // Step 2b: Deterministic multi-hop prerequisite cycle breaking
-            for (int guard = 0; guard < working.Count + 1; guard++)
-            {
-                var parentMap = new Dictionary<string, string>(StringComparer.Ordinal);
-                for (int i = 0; i < working.Count; i++)
-                {
-                    var q = working[i];
-                    if (q.PrerequisiteKind != "completed") continue;
-                    string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
-                    int slashIdx = pre.IndexOf('/');
-                    string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx) : string.Empty;
-                    string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1) : pre;
-                    string localTarget = string.Empty;
-                    if (slashIdx < 0) localTarget = pre;
-                    else if (!string.IsNullOrEmpty(resolvedPackId) && string.Equals(prePack, resolvedPackId, StringComparison.Ordinal)) localTarget = preEntry;
-                    else if (string.IsNullOrEmpty(resolvedPackId) && localQuestIds.Contains(preEntry)) localTarget = preEntry;
-                    if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
-                        parentMap[q.EntryId] = localTarget;
-                }
-
-                string victimId = string.Empty;
-                for (int i = 0; i < working.Count; i++)
-                {
-                    string startId = working[i].EntryId;
-                    if (!parentMap.ContainsKey(startId)) continue;
-                    var pathIndex = new Dictionary<string, int>(StringComparer.Ordinal);
-                    var path = new List<string>();
-                    string cur = startId;
-                    while (!string.IsNullOrEmpty(cur) && !pathIndex.ContainsKey(cur))
-                    {
-                        pathIndex[cur] = path.Count;
-                        path.Add(cur);
-                        parentMap.TryGetValue(cur, out cur);
-                    }
-                    if (!string.IsNullOrEmpty(cur) && pathIndex.TryGetValue(cur, out int cycleStart))
-                    {
-                        var members = path.GetRange(cycleStart, path.Count - cycleStart);
-                        if (members.Count >= 2)
-                        {
-                            members.Sort(StringComparer.Ordinal);
-                            victimId = members[members.Count - 1];
-                            break;
-                        }
-                    }
-                }
-                if (string.IsNullOrEmpty(victimId)) break;
-                StudioQuestModel victim = null;
-                for (int i = 0; i < working.Count; i++)
-                    if (string.Equals(working[i].EntryId, victimId, StringComparison.Ordinal)) { victim = working[i]; break; }
-                if (victim == null) break;
-                victim.PrerequisiteKind = "open";
-                victim.PrerequisiteQuest = string.Empty;
-                result.CyclesBroken++;
-                dirtyIds.Add(victim.EntryId);
-            }
-
-            // Step 3: Rebalance over-cap quest givers across available catalog NPCs
-            if (catalog != null && catalog.Npcs != null && catalog.Npcs.Count > 1)
-            {
-                var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int i = 0; i < working.Count; i++)
-                {
-                    string g = working[i].Npc ?? string.Empty;
-                    counts.TryGetValue(g, out int c);
-                    counts[g] = c + 1;
-                }
-                var questNpcs = new List<string>();
-                for (int i = 0; i < catalog.Npcs.Count; i++)
-                    if (catalog.Npcs[i].Interfaces.Contains("quest")) questNpcs.Add(catalog.Npcs[i].EntryId);
-                var pool = new List<string>();
-                if (questNpcs.Count >= 2) pool.AddRange(questNpcs);
-                else for (int i = 0; i < catalog.Npcs.Count; i++) pool.Add(catalog.Npcs[i].EntryId);
-                pool.Sort(StringComparer.Ordinal);
-
-                for (int i = 0; i < working.Count; i++)
-                {
-                    var q = working[i];
-                    string curGiver = q.Npc ?? string.Empty;
-                    counts.TryGetValue(curGiver, out int curCnt);
-                    if (curCnt <= TacSimContentStudioModel.MaxQuestsPerNpc) continue;
-                    string bestCand = string.Empty;
-                    int bestCnt = TacSimContentStudioModel.MaxQuestsPerNpc;
-                    for (int p = 0; p < pool.Count; p++)
-                    {
-                        counts.TryGetValue(pool[p], out int c);
-                        if (c < bestCnt) { bestCnt = c; bestCand = pool[p]; }
-                    }
-                    if (!string.IsNullOrEmpty(bestCand) && !string.Equals(bestCand, curGiver, StringComparison.Ordinal))
-                    {
-                        counts[curGiver] = curCnt - 1;
-                        counts[bestCand] = bestCnt + 1;
-                        q.Npc = bestCand;
-                        result.GiversRebalanced++;
-                        dirtyIds.Add(q.EntryId);
-                    }
-                }
-            }
-
-            var current = doc.Clone();
-            for (int i = 0; i < working.Count; i++)
-            {
-                if (dirtyIds.Contains(working[i].EntryId))
-                    current = TacSimContentStudioModel.ApplyQuestModelToDoc(current, working[i]);
-            }
-
-            result.QuestsTouched = dirtyIds.Count;
-            result.TotalFixes =
-                result.StructuralFixes +
-                result.RefsRepaired +
-                result.ProseClamped +
-                result.PrereqsRepaired +
-                result.CyclesBroken +
-                result.GiversRebalanced;
-            result.Healed = result.TotalFixes > 0;
-            if (!result.Healed) return doc;
-
-            var after = AnalyzeCampaignReadiness(working, catalog, resolvedPackId);
-            result.ScoreAfter = after.CampaignReadinessScore;
-            result.Summary = $"Healed quest pack across {result.QuestsTouched} quest(s) ({result.TotalFixes} fix(es): cycles -{result.CyclesBroken}, prereqs {result.PrereqsRepaired}, refs {result.RefsRepaired}, struct {result.StructuralFixes}, prose {result.ProseClamped}; score {result.ScoreBefore}% -> {result.ScoreAfter}%).";
-            return current;
+            result.Healed = true;
+            result.ScoreAfter = AnalyzeCampaignReadiness(TacSimContentStudioModel.ExtractQuestModels(nextDoc), catalog, resolvedPackId).CampaignReadinessScore;
+            result.Summary = $"Mended {result.TotalFixes} fault(s) in {result.QuestsTouched} quest(s).";
+            return nextDoc;
         }
 
         // =========================================================================
@@ -1024,7 +612,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int Score = 100;
-            public string Grade = "A";
             public readonly List<StudioQuestSuitePortCoverageRow> PortRows = new List<StudioQuestSuitePortCoverageRow>();
             public readonly List<StudioQuestSuiteGiverCoverageRow> GiverRows = new List<StudioQuestSuiteGiverCoverageRow>();
             public readonly List<StudioQuestSuiteCoverageFinding> Findings = new List<StudioQuestSuiteCoverageFinding>();
@@ -1044,7 +631,7 @@ namespace TacSim.UI
         {
             if (kind == "trade" || kind == "market_purchase" || kind == "market_sale" || kind == "passenger")
                 return "trade";
-            if (kind == "surface_mine" || kind == "ship_refit")
+            if (kind == "surface_mine" || kind == "works_order" || kind == "ship_refit" || kind == "prospecting_license" || kind == "rig_aboard")
                 return "field_industry";
             if (kind == "survey_commission" || kind == "survey")
                 return "survey";
@@ -1221,7 +808,7 @@ namespace TacSim.UI
                         TouchPortToken(cp.Objective?.Origin, e.QualifiedId, giverId);
                         TouchPortToken(cp.Objective?.Destination, e.QualifiedId, giverId);
                     }
-                    else if (kind == "market_purchase" || kind == "market_sale")
+                    else if (kind == "market_purchase" || kind == "market_sale" || kind == "works_order")
                     {
                         TouchPortToken(cp.Objective?.Market, e.QualifiedId, giverId);
                     }
@@ -1522,16 +1109,17 @@ namespace TacSim.UI
             rep.ErrorCount = errCount;
             rep.WarningCount = warnCount;
             rep.Score = entries.Count == 0 ? 0 : Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 6));
-            rep.Grade = rep.Score >= 90 ? "A" : rep.Score >= 80 ? "B" : rep.Score >= 70 ? "C" : rep.Score >= 60 ? "D" : "F";
             rep.TotalPortCount = rep.PortRows.Count;
             rep.CoveredPortCount = coveredPortCount;
             rep.PortCoveragePct = RoundPctAwayQuest(coveredPortCount, rep.TotalPortCount);
-            rep.Summary = $"Quest Suite Grade {rep.Grade} ({rep.Score}%) · {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {coveredPortCount}/{rep.TotalPortCount} ports ({rep.PortCoveragePct}%) · {coveredPillarCount}/4 pillars · depth {maxChainDepth} · {errCount}e/{warnCount}w";
+            // The audit sees no other pack. A giver needs no `quest` interface: the server adds it (quest/content.rs).
+            rep.Summary = $"Open and staged packs only. Quest suite advice score {rep.Score}% · {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {coveredPortCount}/{rep.TotalPortCount} ports ({rep.PortCoveragePct}%) · {coveredPillarCount}/4 pillars · depth {maxChainDepth} · {errCount}e/{warnCount}w";
 
             var md = new StringBuilder();
             md.Append("## Catalog Quest Suite & Port Coverage Report\n");
             md.Append('\n');
-            md.Append($"- **Score:** Grade {rep.Grade} ({rep.Score}%) — {errCount} error(s), {warnCount} warning(s)\n");
+            md.Append("Open and staged packs only.\n\n");
+            md.Append($"- **Advice score:** {rep.Score}% — {errCount} error(s), {warnCount} warning(s)\n");
             md.Append($"- **Suite:** {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {crossPackEdgeCount} cross-pack edge(s) · max chain depth {maxChainDepth}\n");
             md.Append($"- **Port Coverage:** {coveredPortCount}/{rep.TotalPortCount} ({rep.PortCoveragePct}%)\n");
             string pillarSuffix = rep.MissingPillars.Count > 0

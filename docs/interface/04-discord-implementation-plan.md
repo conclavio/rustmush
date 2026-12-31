@@ -879,7 +879,8 @@ names no one but to the facilitator.
   Tally: 1 disagree.") — not in the plan, but the tally is useless if the facilitator has to poll
   for it. The participant sees "Recorded: disagree (end, scene #3)."; an abstention prints nothing.
 - **Lens P.** The keyframe carries `consent` as `{about: {choice: count}}` and `nudge_after_s`; names
-  appear only in `+timestop/who` for the facilitator and Royalty+.
+  appear only in `+timestop/who` for the facilitator and Royalty+, and since doc 53c's CL.29 in the
+  keyframe's `votes` for the same readers.
 - **No migration.** The four new fields are `#[serde(default)]`; a rollback drops advisory votes and
   a nudge setting, not a terminal record, so unlike E6b no version stamp was spent.
 - **Nothing blocks, as designed.** The end closes, the seal seals, the rewind moves before anyone is

@@ -19,6 +19,8 @@
     executeLiveStudioOneClickFix,
     type StudioWizardCoverageDomain,
   } from "$lib/content/studio-health-dashboard";
+  import HealPreview from "./HealPreview.svelte";
+  import { UNOFFERED_WIZARDS } from "$lib/content/studio-wizards";
 
   let {
     catalog,
@@ -31,9 +33,9 @@
     stagedFiles: readonly StagedWorkspaceFile[];
     onOpenPack: (packId: string) => void;
     onApplyWorkspaceFixes?: (
-      updates: Array<{ id: string; nextDoc: JsonValue }>,
+      updates: Array<{ id: string; nextDoc: JsonValue; preserveHistorical?: boolean }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onLaunchWizard?: (domain: StudioWizardCoverageDomain) => void;
   } = $props();
 
@@ -50,21 +52,33 @@
   const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
 
-  function runOneClickCommandCenterFix(): void {
-    const res = executeLiveStudioOneClickFix(catalog, stagedFiles);
-    if (res.applied && onApplyWorkspaceFixes) {
-      onApplyWorkspaceFixes(res.updatedDocs, res.summary);
+  let fixPreviewOpen = $state<boolean>(false);
+  const pendingFix = $derived(
+    fixPreviewOpen ? executeLiveStudioOneClickFix(catalog, stagedFiles) : null,
+  );
+
+  function showCommandCenterFix(): void {
+    fixPreviewOpen = true;
+    if (pendingFix && !pendingFix.applied) {
+      copyNotice = pendingFix.summary;
+      fixPreviewOpen = false;
     }
+  }
+
+  function acceptCommandCenterFix(): void {
+    const res = pendingFix;
+    if (!res?.applied || onApplyWorkspaceFixes?.(res.updatedDocs, res.summary) === false) return;
+    fixPreviewOpen = false;
     copyNotice = res.summary;
   }
 
   function runReconcileStagedDrift(): void {
     const res = reconcileStagedDriftVersions(report, stagedFiles);
     if (res.reconciledCount > 0 && onApplyWorkspaceFixes) {
-      onApplyWorkspaceFixes(
-        res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+      if (onApplyWorkspaceFixes(
+        res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc, preserveHistorical: u.preserveHistorical })),
         `Reconciled ${res.reconciledCount} drifted staged pack(s) (${res.afterPlan.summary}).`,
-      );
+      ) === false) return;
       copyNotice = `Reconciled ${res.reconciledCount} staged drift collision(s) -> ${res.afterPlan.summary}`;
     } else {
       copyNotice = res.afterPlan.summary;
@@ -147,7 +161,7 @@
       {#if !report.catalogLoaded}
         Catalog Not Loaded
       {:else}
-        Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
+        Advice score {report.readinessScore}% {report.releaseReady ? "· No error found here" : "· Action Needed"}
       {/if}
     </span>
     {#if dashboard.topPriorityPackId}
@@ -223,22 +237,33 @@
     <div class="triage-box" data-testid="studio-live-command-center">
       <div class="audit-head">
         <strong>
-          Live Workspace Command Center · Grade {commandCenter.liveGrade} ({commandCenter.liveReadinessScore}%) ·
+          Live Workspace Command Center · advice score {commandCenter.liveReadinessScore}% ·
           {commandCenter.auditedStagedCount}/{commandCenter.stagedPackCount} audited ·
           {commandCenter.regressedPackCount} regressed ·
-          Refs {commandCenter.crossPackAudit.grade}
+          {commandCenter.crossPackBrokenCount} broken reference(s)
         </strong>
         {#if commandCenter.oneClickFixAvailable && onApplyWorkspaceFixes}
           <button
             type="button"
             class="jump-btn priority-btn"
             data-testid="command-center-fix-btn"
-            onclick={runOneClickCommandCenterFix}
+            onclick={showCommandCenterFix}
           >
             {commandCenter.oneClickFixSummary}
           </button>
         {/if}
       </div>
+      {#if pendingFix?.applied}
+        <HealPreview
+          files={pendingFix.updatedDocs.map((u) => ({
+            id: u.id,
+            before: stagedFiles.find((s) => s.id === u.id)?.currentDoc ?? null,
+            after: u.nextDoc,
+          }))}
+          onAccept={acceptCommandCenterFix}
+          onCancel={() => (fixPreviewOpen = false)}
+        />
+      {/if}
       {#if commandCenter.liveHotspots.length > 0}
         <div class="triage-rows">
           {#each commandCenter.liveHotspots.slice(0, 6) as spot (spot.packId)}
@@ -314,7 +339,7 @@
               </span>
             </div>
           </div>
-          {#if onLaunchWizard}
+          {#if onLaunchWizard && !(row.domain in UNOFFERED_WIZARDS)}
             <button
               type="button"
               class="jump-btn"
@@ -356,11 +381,11 @@
                 type="button"
                 class="jump-btn priority-btn"
                 data-testid="backlog-autoheal-btn"
-                onclick={runOneClickCommandCenterFix}
+                onclick={showCommandCenterFix}
               >
-                Auto-Heal
+                Show Heals
               </button>
-            {:else if item.actionKind === "open_wizard" && item.wizardDomain && onLaunchWizard}
+            {:else if item.actionKind === "open_wizard" && item.wizardDomain && !(item.wizardDomain in UNOFFERED_WIZARDS) && onLaunchWizard}
               <button
                 type="button"
                 class="jump-btn"

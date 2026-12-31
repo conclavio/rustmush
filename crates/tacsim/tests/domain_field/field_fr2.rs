@@ -32,6 +32,7 @@ use crate::driving_rig::{
 use crate::field_host_rig::{
     armed_on, egress, frame, seat, second, site_record_at, task, tune, until, weapon_of,
 };
+use crate::operations_gates::{hints, offered, offers, pull};
 
 /// The raider the content ships on Ahuna Flank, and its organization (GC.11).
 const SKULKS: &str = "tacsim.raider.ahuna_skulks";
@@ -133,6 +134,23 @@ fn tallied(rig: &Rig, entry: &str, pa: PartyId, pb: PartyId) -> u32 {
         .unwrap_or(0)
 }
 
+/// The void offered to `who` in `port.operations`, null when none is.
+fn void_offer(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let frame = pull(&mut rig.tw, who, serde_json::json!({}));
+    // A pull of every gated section, each gate in the table.
+    let _ = offers(&frame);
+    frame["active_fields"]["void_offer"].clone()
+}
+
+/// `who`'s mark on `party` as `port.operations` tells it to them.
+fn mark_read(rig: &mut Rig, who: ObjId, party: PartyId) -> serde_json::Value {
+    let frame = pull(&mut rig.tw, who, serde_json::json!({}));
+    let rows = frame["active_fields"]["rows"][0]["parties"].as_array();
+    let letter = party.letter().to_string();
+    let row = rows.and_then(|rows| rows.iter().find(|row| row["party"] == *letter));
+    row.unwrap_or_else(|| panic!("no party {letter}: {frame}"))["mark"].clone()
+}
+
 /// **GC.10's void gate at `at`, with a restart mid-field**, then `then`.
 #[allow(clippy::too_many_lines)] // one field, in order
 async fn void_gate(at: &At, then: Then) {
@@ -152,6 +170,7 @@ async fn void_gate(at: &At, then: Then) {
         (at.venue, at.entry),
         1,
     );
+    let stranger = crate::driving_rig::pilot(&mut rig, "Stranger", 9);
     let hull_a = armed_on(&mut rig, at.entry, "Red Hound", at.a, 90_000);
     let hull_b = armed_on(&mut rig, at.entry, "Grey Hound", at.b, 270_000);
     seat(&mut rig, hull_a, a);
@@ -212,8 +231,21 @@ async fn void_gate(at: &At, then: Then) {
     );
     let before = tallied(&rig, entry, pa, pb);
 
+    // A mark, which the field's task alone keeps, and some snapshots with it.
+    let (out, _) = command(&mut rig, a, &format!("+field/mark {}=hostile", pb.letter()));
+    assert!(out.contains("now marks party"), "{out}");
+    let saved =
+        |rig: &Rig| tacsim::field::live_on(rig.tw.world(), &cid(entry)).map(|live| live.at_ms);
+    let marked = saved(&rig).expect("the field runs");
+    assert!(
+        until(&mut rig, &mut rx, &mut lines, 10, |rig, _| saved(rig)
+            >= Some(marked + 1_000))
+        .await,
+        "a snapshot holds the mark"
+    );
+
     // The restart, mid-field: the field resumes from its snapshot, the tally with it.
-    let mut rig = crash(rig, &mut rx, &[a, b]).await;
+    let mut rig = crash(rig, &mut rx, &[a, b, stranger]).await;
     let mut rx = egress(&mut rig);
     assert!(
         until(&mut rig, &mut rx, &mut lines, 30, |rig, _| task(rig)
@@ -230,6 +262,10 @@ async fn void_gate(at: &At, then: Then) {
         tallied(&rig, entry, pa, pb)
     );
 
+    // The feed reads the mark back out of the snapshot (doc 53c unit CL.26d). It is A's own.
+    assert_eq!(mark_read(&mut rig, a, pb), "hostile");
+    assert!(mark_read(&mut rig, b, pa).is_null());
+
     // Both leaders stand down with a Friendly mark, and the field demotes on its idle bound.
     let (out, _) = command(
         &mut rig,
@@ -243,6 +279,9 @@ async fn void_gate(at: &At, then: Then) {
         &format!("+field/mark {}=friendly", pa.letter()),
     );
     assert!(!out.contains("Usage"), "{out}");
+    assert_eq!(mark_read(&mut rig, a, pb), "friendly");
+    assert!(void_offer(&mut rig, a).is_null());
+    let _ = hints(&mut rig.tw);
     assert!(
         until(&mut rig, &mut rx, &mut lines, 90, |rig, _| task(rig)
             .is_none()
@@ -273,14 +312,40 @@ async fn void_gate(at: &At, then: Then) {
     // A wall second past the demotion, so what A types next is after the offer opened.
     let _ = second(&mut rig);
 
+    // The feed offers the void to A and to nobody else, the friend who was fired on least of all, and
+    // however often A asks for it, the offer stays open (doc 53c unit CL.26d).
+    let told = hints(&mut rig.tw);
+    assert!(
+        told[&a]["active_fields"] > 0 && !told.contains_key(&stranger),
+        "{told:?}"
+    );
+    for _ in 0..10 {
+        let offer = void_offer(&mut rig, a);
+        assert_eq!(
+            (&offer["can_void"], &offer["change_count"]),
+            (&true.into(), &1.into())
+        );
+        let change = &offer["changes"][0];
+        assert_eq!(change["party"], pb.letter().to_string(), "{offer}");
+        assert_eq!(change["effects"][0]["faction_name"], SYNDICATE);
+        assert_eq!(change["effects"][0]["delta"], delta);
+        assert_eq!(change["site"], entry);
+    }
+    for who in [b, stranger] {
+        assert!(void_offer(&mut rig, who).is_null());
+    }
+
     // B may not void A's change.
     let refused = run(&mut rig.tw, b, "+field/void");
     assert!(refused.contains(NOTHING_TO_VOID), "{refused}");
     assert_eq!(score(&rig, syndicate, a), delta);
     match then {
         Then::Void => {
-            let voided = run(&mut rig.tw, a, "+field/void");
+            let line = offered(&mut rig.tw, a, "void");
+            let voided = run(&mut rig.tw, a, &line);
             assert!(voided.contains("Voided as friendly fire"), "{voided}");
+            assert!(void_offer(&mut rig, a).is_null());
+            assert_eq!(hints(&mut rig.tw).into_keys().collect::<Vec<_>>(), [a]);
             assert_eq!(score(&rig, syndicate, a), 0, "the void cancels the change");
             let receipt =
                 mush_faction::standing_receipt(rig.tw.world(), &causes[0]).expect("the receipt");
@@ -293,6 +358,7 @@ async fn void_gate(at: &At, then: Then) {
         Then::OtherFirst => {
             let other = run(&mut rig.tw, a, "+field");
             assert!(!other.contains("Voided"), "{other}");
+            assert!(void_offer(&mut rig, a).is_null(), "it is closed");
             let late = run(&mut rig.tw, a, "+field/void");
             assert!(
                 late.contains(NOTHING_TO_VOID),

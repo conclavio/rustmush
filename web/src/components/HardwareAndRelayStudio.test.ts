@@ -118,7 +118,7 @@ describe("Hardware Governance & Entanglement Relay Studios", () => {
     expect(screen.getByText(/single point of failure/i)).toBeTruthy();
   });
 
-  it("displays Governed Hardware Readiness scorecard and heals missing governance recipes in 1 click", async () => {
+  it("displays the Governed Hardware Readiness score and offers no pack heal", async () => {
     const catalog = emptyCatalog();
     catalog.goods = [
       { id: "instrument_boards", label: "Instrument Boards", family: null, class: "manufactured", ledger_unit: "unit", quote_unit: "unit", stowage: "stow.general", measures: {}, reference_major: 500 },
@@ -152,7 +152,7 @@ describe("Hardware Governance & Entanglement Relay Studios", () => {
       },
     };
 
-    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+    const { getByTestId, queryByTestId } = render(CatalogStudio, {
       props: {
         documentJson: latestDoc,
         catalog,
@@ -164,18 +164,6 @@ describe("Hardware Governance & Entanglement Relay Studios", () => {
 
     const barBefore = getByTestId("governed-hardware-readiness-bar");
     expect(barBefore.textContent).toContain("1/3 governance processes");
-    await fireEvent.click(getByTestId("governed-hardware-heal-btn"));
-
-    await rerender({
-      documentJson: latestDoc,
-      catalog,
-      onChange: (next: JsonValue) => {
-        latestDoc = next;
-      },
-    });
-    const barAfter = getByTestId("governed-hardware-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("3/3 governance processes");
     expect(queryByTestId("governed-hardware-heal-btn")).toBeNull();
   });
 

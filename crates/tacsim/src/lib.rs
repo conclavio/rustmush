@@ -79,6 +79,11 @@
 #[macro_use]
 mod test_checks;
 
+#[cfg(test)]
+mod client_reference;
+#[cfg(test)]
+mod help_figures;
+
 /// 16b cut A: **the combat arena's core library** (doc 16 §3.1–§3.4, §4, §8).
 ///
 /// A library with no input and no output: `arena::Arena` holds a match's state
@@ -112,6 +117,16 @@ pub mod avatar;
 pub mod carrier_damage;
 pub mod client_sync;
 pub mod commands;
+pub(crate) mod people;
+mod port_feed_wire;
+pub mod port_finance_feed;
+pub mod port_fleet_feed;
+pub mod port_industry_feed;
+pub mod port_jobs_feed;
+pub mod port_network_feed;
+pub mod port_operations_feed;
+pub mod port_passage_feed;
+mod port_trade_feed;
 // Doc 50 cut OP.2: the Isidis fronts, the Assembly's monthly vote and a hull's flag.
 pub mod composition;
 pub mod concession;
@@ -148,6 +163,7 @@ pub mod ic_return;
 /// tables, the calendar's Julian Day, the two-body solver (D-19-2 … D-19-4).
 pub mod kepler;
 pub mod launch;
+pub mod marks;
 /// 16b cut T.3: **the match** — doc 16 §3.8's lifecycle, the persisted match-id
 /// counter, the RAM record of a match while it runs, the two custody transitions
 /// (`Boarding → Running` and the one check-in at `Ended | Aborted | Void`), the
@@ -173,6 +189,8 @@ pub mod op_page;
 // module's own docs say how).
 pub mod operations;
 pub mod pack;
+pub mod panel_marks;
+mod panel_offers;
 pub mod polity;
 pub mod port;
 pub mod port_tick;
@@ -214,6 +232,7 @@ pub mod store;
 /// **Doc 20 cut SM.1** — surface mining's ground: the keyed geology function, the reading
 /// rule, the geology key's boot and pin, the site ground cache and `@geology`.
 pub mod surface;
+mod time_skip;
 /// Bounded Safe Conduct underwriting terms; owner services opt in separately.
 pub mod underwriting;
 
@@ -500,6 +519,8 @@ pub struct TacsimRuleset {
     /// (which rebuilds the slot from the store). RAM only, never persisted;
     /// `None` only on a build fault, and every gauge then reads dark.
     goods: Option<std::sync::Arc<crate::definitions::GoodsTable>>,
+    /// The lode test's table, checked once, here. `None` with the test off or a table that fails.
+    lode: Option<std::sync::Arc<surface::lode::Lode>>,
 }
 
 pub use minds::ic_sortie::{
@@ -508,6 +529,40 @@ pub use minds::ic_sortie::{
     claim_closed as ic_claim_closed, claim_of as ic_claim_of,
     claim_path_composed as ic_claim_path_composed, claim_seal as ic_claim_seal,
 };
+/// **The lode test's table**, when the config names a trial site. A table that fails is one error in
+/// the log, and the site mines as every other one.
+fn lode_of(
+    cfg: &TacsimConfig,
+    goods: &definitions::GoodsTable,
+) -> Option<std::sync::Arc<surface::lode::Lode>> {
+    let trial = cfg.lode.as_ref()?;
+    let drills = definitions::tools::tools_table().unwrap_or_default();
+    let room_t = drills
+        .values()
+        .filter_map(|tool| tool.drill())
+        .map(surface::mine::blind_room_t)
+        .min()
+        .unwrap_or(0);
+    match surface::lode::Lode::load(trial, goods, room_t) {
+        Ok(lode) => {
+            tracing::info!(
+                site = %trial.site,
+                table = if trial.table.is_some() { "the operator's own" } else { "shipped" },
+                "tacsim: the lode test is on"
+            );
+            Some(std::sync::Arc::new(lode))
+        }
+        Err(error) => {
+            tracing::error!(
+                site = %trial.site,
+                %error,
+                "tacsim: the lode table is refused; the trial site mines as every other site"
+            );
+            None
+        }
+    }
+}
+
 impl TacsimRuleset {
     /// Request the live unit-authority reader as Tacsim, when composition also
     /// installs Org's configured provider and authorizes Tacsim as a requester.
@@ -604,6 +659,7 @@ impl TacsimRuleset {
                 None
             }
         };
+        let lode = goods.as_deref().and_then(|goods| lode_of(&cfg, goods));
         TacsimRuleset {
             governed_hardware: None,
             core_sale: None,
@@ -632,6 +688,7 @@ impl TacsimRuleset {
             unit_authority: false,
             inventory: None,
             goods,
+            lode,
         }
     }
 
@@ -852,6 +909,7 @@ impl GameModule for TacsimRuleset {
             test_world: self.test_world,
             seal_marks: self.seal_marks.clone(),
             goods: self.goods.clone(),
+            lode: self.lode.clone(),
             ..TacsimStore::default()
         };
         slot.install_packs(packs);
@@ -868,6 +926,8 @@ impl GameModule for TacsimRuleset {
         // Doc 20 cut SM.10 (D5): the claim orders the tenure authority re-plans at the offer, RAM
         // only (the `ActOrders` precedent).
         reg.state(port::claims::ClaimOrders::default());
+        // What a ship does now on her passage, for `+travel/status` (doc 54 unit DP.2).
+        reg.state(mush_sim::CarrierPhase(port::voyage::phase_text));
         reg.state(port::census::money_census_hook()); // Doc 48 cut EX.0: Q-48-17's categories
         reg.state(
             match_::mind_tape::TapeStore::new(self.cfg.arena.tape_retained_max_bytes)
@@ -1009,6 +1069,10 @@ impl GameModule for TacsimRuleset {
         content_studio::register(reg)?;
         // Structured graphical client sync & port trade feeds (`port.trade`, `tacsim.content`).
         client_sync::register(reg)?;
+        // Doc 53 unit CL.19b: who is told that a section of a port feed changed.
+        panel_marks::register(reg)?;
+        // Doc 53 unit CL.10a: the offers that stand for a player, for `panel.offers`.
+        panel_offers::register(reg);
         // 16b cut T.2: the arena's world side — the `arena.cockpit` and
         // `arena.map` feeds (16b cut Q.3 named the first for doc 16 and added the
         // second), the
@@ -1215,6 +1279,7 @@ impl GameModule for TacsimRuleset {
         // Doc 18 cut IC6: the goods table is RAM only, like the test-world
         // flag; the loaded slot takes it from the layer.
         loaded.goods = self.goods.clone();
+        loaded.lode = self.lode.clone();
         // Doc 17h cut M8g (the M8e seal mark): the Roll's seal-mark writer cell is RAM only,
         // like the goods table; without it the surface finish marks no licence's ring.
         loaded.seal_marks = self.seal_marks.clone();
@@ -1382,6 +1447,9 @@ impl GameModule for TacsimRuleset {
         // Doc 35 cut SF.R10 (`35b` §5 #6): re-assert custody marks for any active space bubbles
         // after `field::boot::phase` so mid-bubble restarts retain unit custody on close.
         space::reacquire_custody_after_boot(ctx);
+        // Doc 53c unit CL.26: what the sites hold now, so that only what changes later is told.
+        port_operations_feed::loaded(ctx);
+        detachment::crew::hires::fill(ctx);
         match_::selection_refs::reconcile(ctx);
         let ejected = match_::cockpit::eject_all_at_boot(ctx);
         if !ejected.is_empty() {

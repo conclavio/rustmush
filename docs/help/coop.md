@@ -85,8 +85,10 @@ charter ends. The stake stays yours. The reaction mass and stores aboard stay wi
 her, and anyone aboard is seen ashore to the berth gallery. A Dray-P goes back
 with an empty bay: return any rig to Occator first. The buyout waits for an empty
 bay too. If the Co-op takes a Dray-P back (a week without a departure, or staff),
-Occator takes its rigs back out of the bay first: a rig within its paid term
-returns your deposit, one past it keeps it.
+Occator takes its rigs back first. A rig within its paid term returns your deposit,
+less the repair of any damage and the cost of fetching a rig left on a site. For a
+wreck, or a rig past repair or past its term, Occator keeps it all. What the deposit
+does not cover is a debt (`+debts`).
 
 ## A week without a departure
 
@@ -134,10 +136,10 @@ you got over the Co-op's reference price for that good, times the tonnes. Sell
 at or under the reference price and the Co-op takes nothing. Your fuel, your
 stores and your buying costs are yours alone; the share does not come off them.
 The share is taken inside the sale: the sale line names it, and you receive the
-rest when the goods are in. On ore, which no port sells, the Co-op's reference is
-fixed at half the bid, so the share is a quarter of the margin over half the bid
-(`help trade`). Ore you mine is cargo like any other once it is in the hold: it
-sells from there, and the Trust's quarter of the margin over half the bid comes off
-that sale (`help mining`).
+rest when the goods are in. Ore you mine is cargo like any other once it is in the
+hold, and pays its share when it sells. The reference is fixed for metal ore
+(35.00cr) and ice ore (17.50cr), which no port sells. For carbon ore and strategic
+ore it is Freeport Works' asking price at Ceres, so the share on them is small or
+nothing (`help trade`).
 
 See also: `help trade`, `help ships`, `help ports`, `help mining`.

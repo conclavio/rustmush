@@ -1,0 +1,168 @@
+# 12 — The Unity HUD redesign: the second round of boards
+
+**2026-12-29.** The design session answered batches 1 and 2 of [the brief](unity-hud-brief/README.md): 22 new boards, and changes to
+all 13 of the first round. This page says what can be built, what has to be different from the drawing, and what comes next.
+[11](11-unity-hud-assessment.md) stays the page for the rulings and the first round.
+
+**How it was checked.** All 35 boards were rendered at 1600 by 900 in the real IBM Plex fonts. The design session had no web fonts and
+could not check the fit of its text: nothing is cut off. Seven readers compared the boards with the brief, the feeds and the
+code, and two more tried to refute what they found: of 97 findings, 79 stood, 17 stood in part, and one fell. Only the first
+state of each board was looked at as a picture. The others were read in the source.
+
+## 1. Verdict
+
+The round is good and answers nearly all that was asked. No ruling is broken in a way that needs a new drawing of a whole
+board. **The frame, the side panel, the Exchange and the chart can be built now**, with the changes of §3. Three parts of the
+Sailing tab and the chart need one short drawing first (§4). The runs list needs the server unit DP.3 for its money columns, and
+can ship its first step without them.
+
+Works, Helm, Rig, Combat, Simulator and Dossier got the new frame and nothing else, as planned. **Do not build those six
+from the present files.** Their rows in the correction table of the brief still stand, for batches 3 to 5.
+
+## 2. Decisions taken
+
+None of them changes a ruling. The owner can overrule each.
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | Esc on a question from the game sends nothing. The question goes back to its waiting card, and a button "Do not answer" says no. A question always arrives as a card | Today Esc counts as an answer: in a scene it abstains for good. The facts file said that the server waits for an answer. It does not |
+| 2 | Reconnecting is not amber. A dashed ring and the word carry it, and every act that sends is off with the reason | Rule 6. The facts file was wrong |
+| 3 | On the plan and in "Tonight": Check is the first press, File the second, no Confirm and no countdown | The server already refuses a stale file |
+| 4 | The runs list has a row for each trade run and one row for the mining grounds of a body | Ceres has six, all 4 minutes away |
+| 5 | A belt gets the warning that nothing is held back for the way home, with the fuel left on arrival. Nothing more for now | As the brief says |
+| 6 | The log search filters, as today. It does not jump from match to match | Nobody asked for jumping, and it costs more |
+
+## 3. Build it so
+
+### Frame and small windows
+
+| Board | Drawn | Build |
+|---|---|---|
+| All with a window | "Esc Close" and "Esc Menu" at once | Menu loses its cap while a window is open |
+| Esc menu | Quit over a fight says that the ship flies on | In a match: the unit goes to its mind, and BOARD takes it back. Quit sends `QUIT` first: a plain close leaves the character standing for 5 minutes |
+| Offers | Two of eight kinds, in new words | One row form for all: subject, second line, figure. The words stay the shared ones of `offer_buttons.json`, split into parts for all three clients. "5 more" opens the list in place |
+| Offers, header | "until 10:15" and "08:13 station time" beside a log in real time | Time left for an offer. The player's own time first in the header |
+| Input row | Only Command is drawn | The mode stays until changed. Page shows "Page to <name>". A line with `+`, `@` or `/` is always a command |
+| Quick actions | Four short entries | Up to nine with a quest step in front: two rows, short labels |
+| Deck map | The Public Deck of Ceres | Draw the rooms of the floor from the pack, on any port and in the ship. Short names are in no data: wrap, or add a field |
+| Update chip | 0.1.0 → 0.1.1 | There are no versions. "Update · 84 MB", with the build date. Add a failed state |
+| Marks over people | A diamond on Main, a box elsewhere | The box for people, the diamond for places |
+| Talk prompt | "Open her shop" | "Open shop". No feed says he or she, so no button and no label may |
+| Main | "E Talk to Maren" at 11 m | E reaches 4.2 m. Farther away: the target frame with "Walk closer" |
+
+### Talks, offers, questions
+
+| Board | Drawn | Build |
+|---|---|---|
+| Quest in hand | Bare titles of its steps | One step row for offer, quest and Journal: each opens to its instructions, the next one by itself. The introduction behind "What this is about" |
+| Closing words | A band of two lines, cut | The whole text as the first block that scrolls. Step 5 has 361 characters and an instruction |
+| Quest, Journal | Neither scrolls | Head and foot stand, the rest scrolls. Real texts reach 1,230 characters. Never shorten the server's words |
+| Checking | No way out | Refused: the server's line, and the button back. No answer after 5 seconds: Try again |
+| Questions | One, with "Scene #12 asks" | Up to 32 can wait: nearest deadline first, "N more". The frame carries no scene, place or total time, so the title is "A question for you". Opening a window must never answer one |
+| Shopkeeper | No sells, no readiness line | Sells in the same row as buys. The readiness line in the quest row. Keep 200 units for the talk |
+| Tour finished | Dov's quest is offered from anywhere | The feed knows the offers of this room only. Leave the row out until the server sends it |
+| Recover rig | "Ahuna Flank" on each step | The feed names the Exchange Hall. No place until the objective has a site |
+| Recover rig | The red outline of an end | The filled amber button: it is the next step |
+| Steps | Done, Recorded, Met, Ready | "Recorded" and "Ready" |
+| License step | "Exchange Hall" and "Anywhere" | "Anywhere", from `objective.kind`, in one place for all windows |
+| Journal, plan | "Once you depart she carries it out" | A filed plan runs by itself from its first order, also while the player is away. Title and state from `orders_plan` |
+| Journal, charter | A countdown to its end | Right before the first departure only. After it: "ends after 7 real days without a departure" |
+| Co-op desk | Signs with an empty name | Off: "Give the ship a name first." |
+
+### Choosing a trip
+
+| Board | Drawn | Build |
+|---|---|---|
+| Runs | Soonest flight beside the net of the 8 h arrival | All figures of a row belong to one arrival, and it is named |
+| Runs | The reason for the hour never changes | It follows the time that the player has, and goes when the player picks another |
+| Runs | "A night" leads to a plain draft | It opens Tonight |
+| Runs | One gain in green, long runs faded | One color for all gains. Nothing fades |
+| Runs | "Sells here at 60" | That is the house's asking price. "Sells at" is the best bid, 50 |
+| Runs, Tonight | Net figures | Of three different skies. Never use them as test values |
+| Tonight | "9,085 cr at most" with "fill" | A fill without a price limit has no bound. Buy 4 t, not over 40 cr, and show the server's `most_text` |
+| Tonight | Unsold cargo holds the plan | It is passed over today. Needs a new `short=` behavior |
+| Tonight | "The morning after" with amounts | The feed has sentences. Show them without a sum |
+| Plan | A draft or the filed plan | Both can stand: the filed orders, and "To file" under them. See §4 |
+| Plan | Fill and All for a buy of goods | All is for a sale, Fill for fuel and provisions |
+| Plan | "Load for the way back" ranks nothing | Today it picks the best profit. Make it a list to pick from |
+| Plan | UTC alone in the orders | `TacSimOwnTime.Said`, as today |
+| Plan | No Skip on a row | Add it |
+| Sailing | Transit duty 2% as a fact | Only while the Republic holds the lane. Show `duty_estimate_text` |
+| Sailing | The sentence about later arrivals is fixed | It follows the pick, by the client's rule |
+| Sailing | An hour more than 12 h away | The server asks for `go`. Send it with the second press |
+| Exchange | No room, tank or stores | The one line of the Sailing board, and "Buys go to your locker here" without a ship |
+| Exchange | Minerals and finds under For sale | Under Wanted: "22 bids at the Registry & Co-op Desk" |
+| Exchange | No seller and no other prices | A second line in each row |
+| In hold | Gains before the Co-op's share | `NetProceeds` less the cost. Nothing where the cost is not known |
+| In hold | No blocked sale, no buyer for a part | `can_sell`, `sell_blocked_text`, `bid_here.qty` |
+| Exchange | "Top up · 3,160 cr" without a trip | For the picked trip, by its name. No button without one |
+| Exchange | "Prices still show aboard" | Aboard there are none, only the bulletin |
+| Exchange | No search, no typed amount, no Refresh | All three exist today and stay |
+| Spreads | A sort by a figure that no column shows | Add "An hour". Say "with a full hold, at the soonest arrival". Cut the load by cash |
+| Exchange, Spreads | "Runs from here" | Only when the list exists. Until then Load plan stays |
+| Belts | "Time and fuel are not known" | They are: `port.passage` answers for a belt. The brief was wrong |
+| Belts | Dead or missing buttons for Pallas and Saturn | "Undock for <belt>" by `port.passage`, "Go to the port near it" by the routes |
+| Belts | Saturn pays in ice ore | Metal ore, by the class of its rocks |
+| Chart | Rheasilvia Commons as a port | A mining site: 68 t out and 40 t held back, more than her tank |
+| Chart | A site without fuel, stores or Queue depart | The card of a port, with survey, tenure and the way home |
+| Chart | "2 t held back" for Ahuna | 1 t out and 1 t held back |
+| Chart | "4 d" and "13 d" | Crew-days and real days. Say "crew-days" |
+| Chart | "Puts a departure on her plan" | Say that she leaves at once, or what she waits for |
+| All | "1 rig" in amber on the hull plan | Plain text |
+
+## 4. One short drawing first
+
+1. **Plan:** the filed orders with "To file" under them, and the three missing forms of the order builder: Sell, Wait for rigs, Depart.
+   Depart is the largest: where to, when to leave, when to be there, the route, and the most fuel to burn.
+2. **Sailing:** the open list "To" with its nine places, the layout for a landing site (one fuel bar in two parts, a button
+   for the throttle that fits), a picked "At an hour", and the card under way with the time left and the hour of arrival.
+3. **Chart:** the crowded case with 15 ports, labels of bodies that stand close, one card for ports and sites, and the view from a pad.
+
+Each can be one more state of an existing board.
+
+## 5. Server work
+
+Nothing here holds up the next cuts.
+
+| Item | For | Size |
+|---|---|---|
+| DP.3, the row of days: 14 values for a pair of ports. The planner already works them out and throws them away | Days | M |
+| DP.3, the runs: net with its parts, the hour to open at with its reason, how sure, the next runs | Runs, Tonight | XL |
+| What a draft lacks to leave, as a field of `port.plan`. Today it is a line in the log | Plan | M |
+| When a charter lapses | Journal | S |
+| The chart from the port ahead while under way | Chart | S |
+| Offers that wait in other rooms, and a site on the survey and mining objectives | Tour, quests | M |
+| Source, place and meaning of silence on a question | Questions | S |
+
+## 6. Order of work
+
+| Cut | What | Size | State |
+|---|---|---|---|
+| 1 | Scale of the board, smallest window, pictures at 1600x900 | S | written |
+| 2 | Palette, flat look, IBM Plex | M + M | written |
+| 3 | Typed log lines, panel bar and Esc menu, windows beside the left column | M + M + M | written |
+| 4 | Kit of buttons and lists, left column, deck map, offers, target frame, talk prompt | XL | written |
+| 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | ready |
+| 6 | Terminal shell, Exchange, Spreads | L + L | ready |
+| 7 | Chart and belts | L | after 4 and the drawing of §4 |
+| 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after 6 and the drawing of §4 |
+| 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
+
+## 7. What cuts 2 to 4 leave for the later ones
+
+- **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
+  rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
+- **Texts.** The colors inside rich text are the old ones. Figures are not in Plex Mono yet, since it is wider.
+- **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
+  ground and in the arena. On foot the header and the map of the deck stand in their place.
+- **The log.** The words before a line of the server (Quest, Ledger, Clearance) need a topic from the server. The player's half
+  of a page is found by its form, because a tag of its own would be dropped by the Discord bridge.
+- **People.** No feed says the role of the people of a quest, nor of those aboard, so the prompt says `Offers a quest` or
+  the distance alone.
+- **Short names of rooms** were in the data after all, as the labels of the exits (`Tycho` for `Tycho Mutual`). Compartments have the
+  names of the data. Rooms for the staff are left out of the map.
+- **The list of the kit** is built and has a picture (`kit-lists`), but no window uses it yet. The first one comes in cut 6. The
+  time that is left of an offer is in Unity only.
+- **The tracker** has its old look, and no badge for the step, until cut 5.
+- **The helm strip** has the new words and its old look, until the board of the helm.
+- **The fight.** The small buttons of the lock card still break inside a word. The Combat board replaces that card.

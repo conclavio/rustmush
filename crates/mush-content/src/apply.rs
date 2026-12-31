@@ -78,6 +78,8 @@ pub struct PlannedEntry {
 pub struct Plan {
     /// The pack.
     pub pack: CanonicalId,
+    /// The version that the latch holds; `None` without a live latch.
+    pub latched: Option<u32>,
     /// The version to apply.
     pub version: u32,
     /// The pack digest to apply.
@@ -98,10 +100,17 @@ impl Plan {
         self.at(step).count()
     }
 
-    /// Whether the plan changes nothing.
+    /// Whether no entry changes. The latch may still be behind.
+    #[must_use]
+    pub fn keeps_every_entry(&self) -> bool {
+        self.entries.iter().all(|e| e.step == Step::Unchanged)
+    }
+
+    /// Whether an apply would change nothing: no entry changes, and the latch is at this version.
+    /// Another pack pins the exact version, so a latch that is behind is work to do (B-570).
     #[must_use]
     pub fn is_noop(&self) -> bool {
-        self.entries.iter().all(|e| e.step == Step::Unchanged)
+        self.latched == Some(self.version) && self.keeps_every_entry()
     }
 
     /// A short content-address of this plan — the pack's digest and every step —
@@ -180,7 +189,6 @@ pub fn plan(pack: &Pack, previous: Option<&Applied>) -> Result<Plan, ApplyError>
         });
     }
     if let Some(prev) = live {
-        let mut carried_cast = false;
         for (id, applied) in prev.entries() {
             if pack.entry(id).is_none() {
                 // Doc 34 cut CS.0b (D-34-3): when a neighborhood pack splits its
@@ -190,7 +198,6 @@ pub fn plan(pack: &Pack, previous: Option<&Applied>) -> Result<Plan, ApplyError>
                 if pack.manifest().kind() == crate::pack::PackKind::Neighborhood
                     && matches!(applied.kind().as_str(), "npc" | "lore")
                 {
-                    carried_cast = true;
                     continue;
                 }
                 entries.push(PlannedEntry {
@@ -201,18 +208,10 @@ pub fn plan(pack: &Pack, previous: Option<&Applied>) -> Result<Plan, ApplyError>
                 });
             }
         }
-        if carried_cast
-            && prev.version() < manifest.version()
-            && entries.iter().all(|e| e.step == Step::Unchanged)
-            && let Some(nb) = entries
-                .iter_mut()
-                .find(|e| e.kind.as_str() == "neighborhood")
-        {
-            nb.step = Step::Update;
-        }
     }
     Ok(Plan {
         pack: manifest.id().clone(),
+        latched: live.map(Applied::version),
         version: manifest.version(),
         digest: manifest.digest(),
         entries,

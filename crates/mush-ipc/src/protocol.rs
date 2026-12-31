@@ -35,7 +35,9 @@
 //!   does not know and a new decoder defaults one that is absent
 //!   (`#[serde(default)]`). No bump; re-record the golden set. A field whose
 //!   ABSENCE changes the old peer's behaviour is not additive: bump, and gate
-//!   the variant that carries it.
+//!   the variant that carries it. Neither is any field of a
+//!   `deny_unknown_fields` type, such as the invoke replies of `mush-proto`:
+//!   there the old decoder errors, which tears the link down.
 //! - **A removal waits one release.** The server at N+1 must still decode
 //!   everything an N gateway sends, and the golden suite decodes the previous
 //!   version's set in both directions, so a variant or field that is to go is
@@ -125,13 +127,19 @@ pub use mush_core::ControlMsg;
 // sessions for that token on draining generations immediately. `ToGateway::
 // RevokeWebToken` is gated at version 15 in `ToGateway::introduced_at`, so a
 // 15 server serves a 14 gateway safely inside the one-step window.
-// Version 16 adds periodic `ToGateway::WorldMetricsSnapshot` forwarding of
+// Version 16 (doc 53 unit CL.23) widens what `WireInbound::Invoke` carries: the
+// mind requests `Rate`, `File`, `Update` and `Claim`, the market actions
+// `Attest` and `Fork`, and `organization` on seven of the older ones. A 15
+// server has no arm for them, and would tear the link down. The server goes
+// first, as at 14: it serves a 15 gateway, which refuses such a request at its
+// own decoder, and no `ToGateway` frame changed, so nothing is gated.
+// Version 17 adds periodic `ToGateway::WorldMetricsSnapshot` forwarding of
 // server-owned gauges, counters, and histograms so `mush-gateway`'s `/metrics`
 // Prometheus endpoint exposes live world/store/economy/market/LLM telemetry in
-// split mode. `ToGateway::WorldMetricsSnapshot` is gated at version 16 in
-// `ToGateway::introduced_at`, so a 16 server serves a 15 gateway safely inside
+// split mode. `ToGateway::WorldMetricsSnapshot` is gated at version 17 in
+// `ToGateway::introduced_at`, so a 17 server serves a 16 gateway safely inside
 // the one-step window.
-pub const IPC_VERSION: u32 = 16;
+pub const IPC_VERSION: u32 = 17;
 
 /// The oldest protocol version this build still serves: the floor of the
 /// window, one step below [`IPC_VERSION`]. A server at [`IPC_VERSION`] accepts
@@ -1315,7 +1323,7 @@ pub enum ToServer {
 }
 
 /// Wire representation of one cumulative per-`(feature, provider)` LLM metrics
-/// row carried inside [`WorldMetricsSnapshot`] (version 16).
+/// row carried inside [`WorldMetricsSnapshot`] (version 17).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorldLlmFeatureStat {
     pub feature: String,
@@ -1331,7 +1339,7 @@ pub struct WorldLlmFeatureStat {
 }
 
 /// Periodic snapshot of server-owned metrics forwarded to `mush-gateway` over
-/// IPC (version 16) so the gateway's `/metrics` endpoint exposes complete
+/// IPC (version 17) so the gateway's `/metrics` endpoint exposes complete
 /// world-loop, store, authoritative-lane, economy, merchant-settlement, NPC,
 /// server-IPC, and LLM telemetry in split mode.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1570,7 +1578,7 @@ pub enum ToGateway {
         /// SHA-256 hex digest of the revoked bearer token.
         token_hash: String,
     },
-    /// Periodic snapshot of server-owned metrics (version 16) so the split
+    /// Periodic snapshot of server-owned metrics (version 17) so the split
     /// gateway's `/metrics` endpoint renders complete server-side telemetry
     /// alongside its own transport/session counters.
     WorldMetricsSnapshot(Box<WorldMetricsSnapshot>),

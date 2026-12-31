@@ -529,7 +529,13 @@ fn ic0_a_lot_sale_settles_and_pages_nothing() {
         listing,
     } = rig();
 
-    let quoted = ok(&mut tw, pat, &format!("+market/quote {listing}=10"));
+    let quoted = tw.run(pat, &format!("+market/quote {listing}=10"));
+    assert_eq!(
+        mush_testkit::offered(&quoted),
+        ["+market/accept #0"],
+        "the quote marks its command as the server's own offer"
+    );
+    let quoted = tw.seen_by(&quoted, pat).join("\n");
     assert!(quoted.contains("Quote #0"), "{quoted}");
     let agreed = ok(
         &mut tw,

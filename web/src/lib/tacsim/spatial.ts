@@ -5,6 +5,9 @@
 import { exitCommand } from "../keys";
 import type { RoomView } from "../proto";
 import { plainText } from "../render";
+import { recoverRigCommand } from "../stores/quests.svelte";
+import type { BidHere } from "./fullHold";
+import { GO_TO_BAY, GO_TO_BRIDGE, type PadStep, type ShipRig } from "./pad";
 
 export interface Vec2 {
   x: number;
@@ -68,6 +71,8 @@ export interface AtlasFeatureDef {
   floorIndex: number;
   pointA: Vec2;
   pointB: Vec2;
+  /** How far above the deck it starts. */
+  bottomM: number;
   heightM: number;
   blocksMovement: boolean;
 }
@@ -156,6 +161,10 @@ export interface CargoLine {
   good: string;
   label: string;
   qty: number;
+  /** What one `@inv/move` can take: 0 for a part and for a sealed lot. */
+  movableQty?: number;
+  /** How much of `qty` is sold and has not left the hold yet. */
+  handingOverQty?: number;
   unit: string;
   massKg: number;
   category?: string;
@@ -169,13 +178,18 @@ export interface CargoLine {
   avgCostText?: string | null;
   totalCostMinor?: number | null;
   totalCostText?: string | null;
+  /** `purchased`, `mixed`, `mined` or `unknown`. With `unknown` the costs are null. */
   costSource?: string;
   isSupply?: boolean;
+  /** The best bid of this port for it that the player may sell into. Null for none, and not there when nobody has said. */
+  bidHere?: BidHere | null;
 }
 
 export interface StowageSnapshot {
   vaultId?: number | null;
   charterLocked?: boolean;
+  /** Why the cargo cannot go into a locker, in the server's words. */
+  staysAboard?: string | null;
   cargoKg: number;
   cargoMaxKg: number;
   cargoL: number;
@@ -216,6 +230,8 @@ export interface DecodedRoomAmbient {
   portEntry: string | null;
   docked: boolean;
   settledPad: boolean;
+  /** The rigs of a ship that the player commands. Null of any other ship, and ashore. */
+  rigs: ShipRig[] | null;
   ownHull: string | null;
   ownHullName: string | null;
   ownHullDockedHere: boolean;
@@ -499,6 +515,9 @@ export function computeInterFloorStairPlacement(
   };
 }
 
+/** What the desk of a shop does, with the id of the shop behind it. */
+export const SHOP_DESK = "ui:open_shop:";
+
 export interface StationDeskSpec {
   deskKey: string;
   title: string;
@@ -626,7 +645,46 @@ export function computePackGeometrySignature(pack: AtlasNeighborhoodPack): strin
     const r = pack.rooms.get(k);
     if (r) parts.push(`${r.entryId}:${r.floorIndex}:${r.minX},${r.minY},${r.maxX},${r.maxY}`);
   }
+  for (const f of pack.features) {
+    if (f.featureKind !== "window") continue;
+    parts.push(`${f.entryId}:${f.roomId}:${f.pointA.x},${f.pointA.y},${f.pointB.x},${f.pointB.y}:${f.bottomM},${f.heightM}`);
+  }
   return parts.join("|");
+}
+
+/** A window in one wall of a room, in atlas metres. Heights are above the deck. */
+export interface RoomWindow {
+  /** The wall runs east and west. */
+  alongX: boolean;
+  wall: number;
+  /** The way from the wall into the room, on the atlas. */
+  inward: 1 | -1;
+  from: number;
+  to: number;
+  bottom: number;
+  top: number;
+}
+
+/** The windows that the pack puts in the walls of `room`. */
+export function windowsOfRoom(pack: AtlasNeighborhoodPack, room: AtlasRoomDef, wallTop: number): RoomWindow[] {
+  const found: RoomWindow[] = [];
+  for (const f of pack.features) {
+    if (f.featureKind !== "window" || f.roomId !== room.entryId) continue;
+    const alongX = Math.abs(f.pointA.y - f.pointB.y) < 0.25;
+    if (!alongX && Math.abs(f.pointA.x - f.pointB.x) >= 0.25) continue;
+    const [wall, low, high] = alongX ? [f.pointA.y, room.minY, room.maxY] : [f.pointA.x, room.minX, room.maxX];
+    const atLow = Math.abs(wall - low) < 0.25;
+    if (!atLow && !(Math.abs(wall - high) < 0.25)) continue;
+    const [a, b] = alongX ? [f.pointA.x, f.pointB.x] : [f.pointA.y, f.pointB.y];
+    const from = Math.max(Math.min(a, b), alongX ? room.minX : room.minY);
+    const to = Math.min(Math.max(a, b), alongX ? room.maxX : room.maxY);
+    const bottom = Math.max(0, f.bottomM);
+    const top = Math.min(wallTop, f.bottomM + f.heightM);
+    if (to - from > 0.5 && top - bottom > 0.5) {
+      found.push({ alongX, wall: atLow ? low : high, inward: atLow ? 1 : -1, from, to, bottom, top });
+    }
+  }
+  return found;
 }
 
 export function computeShipTemplateSignature(tpl: ShipUnitTemplate): string {
@@ -916,6 +974,7 @@ export function parseNeighborhoodPack(
         floorIndex: floorIdx,
         pointA: { x: asNum(p0[0]), y: asNum(p0[1]) },
         pointB: { x: asNum(p1[0]), y: asNum(p1[1]) },
+        bottomM: zRange ? asNum(zRange[0], 0) : 0,
         heightM: h,
         blocksMovement: blocks ? asBool(blocks["movement"], false) : false,
       });
@@ -1143,7 +1202,7 @@ function findSameStationRoleRoom(
 
 /**
  * Resolve an active quest's target room onto the player's currently loaded station pack:
- * - Step 6 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget: true`).
+ * - Step 4 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget: true`).
  * - Same-station targets resolve directly (with same-station role-suffix fallback for fallback packs).
  * - Cross-port targets (e.g. Stickney while standing on Ceres) resolve to the local Exchange /
  *   Chandlery / Service Counter while `needsOriginExchangeFirst` is true, or to the local
@@ -1190,6 +1249,9 @@ export function resolveLocalStationQuestTarget(
   );
   return berth ? { roomEntry: berth.entryId, isBoardingTarget: true } : null;
 }
+
+/** How far a room is, in words: "1 room" or "3 rooms". */
+export const roomsAway = (hops: number): string => (hops === 1 ? "1 room" : `${hops} rooms`);
 
 export function computeNextQuestExitBreadcrumb(
   pack: AtlasNeighborhoodPack | null | undefined,
@@ -1726,6 +1788,21 @@ export interface StowageGoodMeta {
   referencePriceCr?: number;
 }
 
+function parseBidHere(raw: unknown): BidHere | null {
+  const bid = asObj(raw);
+  const listingId = Math.trunc(asNum(bid?.["listing"], 0));
+  const qty = Math.trunc(asNum(bid?.["qty"], 0));
+  if (!bid || listingId <= 0 || qty <= 0) return null;
+  const net = bid["net_unit_minor"];
+  return {
+    listingId,
+    unitPriceMinor: asNum(bid["unit_price_minor"], 0),
+    priceText: asStr(bid["price_text"]),
+    qty,
+    ...(typeof net === "number" ? { netUnitMinor: net } : {}),
+  };
+}
+
 export function parseStowageItem(
   lnVal: unknown,
   goodsLookup: ReadonlyMap<string, StowageGoodMeta> | undefined,
@@ -1760,7 +1837,7 @@ export function parseStowageItem(
         : null;
   const avgCostText = asStr(ln["avg_cost_text"]) || null;
   const totalCostText = asStr(ln["total_cost_text"]) || null;
-  const costSource = asStr(ln["cost_source"], "");
+  const costSource = asStr(ln["cost_source"], "unknown");
   const category = asStr(ln["category"], "");
   const stowage = asStr(ln["stowage"], meta?.stowage ?? (isSupply ? "stow.supply" : "stow.bulk"));
   const referenceMinor = Math.round(
@@ -1771,6 +1848,7 @@ export function parseStowageItem(
     good,
     label: asStr(ln["label"], meta?.label ?? good),
     qty,
+    movableQty: Math.max(0, Math.trunc(asNum(ln["movable_qty"], 0))),
     unit: asStr(ln["unit"], meta?.ledgerUnit ?? "t"),
     massKg,
     ...(category ? { category } : {}),
@@ -1784,8 +1862,10 @@ export function parseStowageItem(
     avgCostText,
     totalCostMinor,
     totalCostText,
-    ...(costSource ? { costSource } : {}),
+    costSource,
     isSupply,
+    ...("handing_over_qty" in ln ? { handingOverQty: asNum(ln["handing_over_qty"], 0) } : {}),
+    ...("bid_here" in ln ? { bidHere: parseBidHere(ln["bid_here"]) } : {}),
   };
 }
 
@@ -1828,6 +1908,7 @@ export function parseStowageNode(
   return {
     vaultId,
     charterLocked,
+    staysAboard: asStr(node["stays_aboard"]) || null,
     cargoKg: asNum(node["cargo_kg"], 0),
     cargoMaxKg: Math.max(
       1,
@@ -1937,6 +2018,11 @@ export function decodeTacsimRoomAmbient(view: RoomView | null): DecodedRoomAmbie
     portEntry: tac ? asStr(tac["port_entry"]) || null : null,
     docked: tac ? asBool(tac["docked"], true) : true,
     settledPad: tac ? asBool(tac["settled_pad"], false) : false,
+    rigs:
+      asArr(tac?.["rigs"])?.flatMap((raw) => {
+        const rig = asObj(raw);
+        return typeof rig?.["slot"] === "number" ? [{ slot: rig["slot"], state: asStr(rig["state"]) }] : [];
+      }) ?? null,
     ownHull: tac ? asStr(tac["own_hull"]) || null : null,
     ownHullName: tac ? asStr(tac["own_hull_name"]) || null : null,
     ownHullDockedHere: tac ? asBool(tac["own_hull_docked_here"], false) : false,
@@ -2652,17 +2738,35 @@ export interface QuickActionQuestContext {
   refitHoldBlocked?: boolean;
   wantsMiningLaunch?: boolean;
   needsRigRecovery?: boolean;
+  /** Brings that rig home. */
+  recoverCommand?: string;
   oreHoldReady?: boolean;
+  /** The ship stands on the pad of a landing site: her lock is sealed. */
+  onPad?: boolean;
+  /** The next act of the mining quest there. */
+  padStep?: PadStep | null;
+  /** The next step is the prospecting license, or the lease of a rig. */
+  wantsLicense?: boolean;
+  wantsRig?: boolean;
+  /** The next step is an order at the works of this port. */
+  wantsWorks?: boolean;
   needsOriginRestock?: boolean;
   dockedAtStationPort?: boolean;
   stepAshoreReason?: DockedStepAshoreReason | null;
   wantsTrade?: boolean;
   wantsSailing?: boolean;
   hasVehicleBay?: boolean;
+  /** The plan of the way to the landing site of the mining quest. */
+  planSite?: { label: string; command: string } | null;
   /** Estimated gross credit payout (whole credits) for cargo sellable at the currently docked station port. */
   dockedLocalCargoSellCr?: number;
-  /** Live `sky.chart` supply deficit when aboard & docked at a station port without a quest override. */
+  /** What the ship is short of for the next passage, as the server counts it, when aboard & docked at a station port without a quest override. */
   dockedRouteSupplyDeficit?: { kind: "fuel" | "stores"; addAmount: number } | null;
+}
+
+function recoverRigItem(questCtx: QuickActionQuestContext): QuickActionItem {
+  const action = questCtx.recoverCommand ?? recoverRigCommand(null);
+  return { label: `[!] Recover Rig ${/\d+/.exec(action)?.[0] ?? ""}`, action, accent: true, tone: "recover" };
 }
 
 function dockedCommercialStepAshoreAction(questCtx?: QuickActionQuestContext): QuickActionItem | null {
@@ -2777,6 +2881,31 @@ export function resolveDynamicDockTarget(sources: {
   return "ceres";
 }
 
+/** The quick bar aboard a ship on a pad. Nothing on it leads ashore, and Occator leases no rig there. */
+function padQuickActions(comp: string, isSeatedAtHelm: boolean, questCtx: QuickActionQuestContext): QuickActionItem[] {
+  const hasBay = questCtx.hasVehicleBay !== false;
+  const step = questCtx.padStep;
+  const inBay = comp.includes("bay");
+  const onBridge = isSeatedAtHelm || comp.includes("bridge");
+  const next: QuickActionItem[] = step?.command
+    ? [{ label: `[Q] ${step.label}`, action: step.command, accent: true, tone: step.home ? "ready" : "quest" }]
+    : questCtx.needsRigRecovery && !step
+      ? [recoverRigItem(questCtx)]
+      : !step && inBay
+        ? [{ label: "Launch Rig 1", action: "+tv/1 launch go", accent: true }]
+        : [];
+  return [
+    // The flight home is planned on the bridge.
+    ...(step?.home && !onBridge ? [{ ...GO_TO_BRIDGE, accent: true, tone: "ready" as const }] : next),
+    ...(hasBay && !inBay ? [{ ...GO_TO_BAY }] : []),
+    ...(!onBridge && !step?.home ? [{ ...GO_TO_BRIDGE }] : []),
+    ...(inBay ? [{ label: "Rig Status", action: "+tv" }, { label: "Back to Hold", action: "+tv/bay out" }] : []),
+    ...(isSeatedAtHelm ? [{ label: "Stand From Helm", action: "ui:stand_helm" }] : onBridge ? [{ label: "Take Bridge Helm", action: "ui:sit_helm" }] : []),
+    ...(onBridge ? [{ label: "Sailing Plan", action: "ui:open_sailing" }] : []),
+    { label: "Ship Status", action: "+ship" },
+  ];
+}
+
 export function contextualQuickActions(
   roomEntryOrComp: string | null,
   isAboardShip: boolean,
@@ -2786,17 +2915,13 @@ export function contextualQuickActions(
   questCtx?: QuickActionQuestContext,
 ): QuickActionItem[] {
   const safeDock = normalizePortVenueTarget(dockTarget) ?? "ceres";
+  if (questCtx?.onPad && isAboardShip) return padQuickActions((roomEntryOrComp ?? "").toLowerCase(), isSeatedAtHelm, questCtx);
   if (isSeatedAtHelm) {
     const actions: QuickActionItem[] = [
       { label: "Stand From Helm", action: "ui:stand_helm", accent: true },
     ];
     if (questCtx?.needsRigRecovery) {
-      actions.push({
-        label: "[!] Recover Rig 1",
-        action: "+tv/1 recover go",
-        accent: true,
-        tone: "recover",
-      });
+      actions.push(recoverRigItem(questCtx));
     } else if (questCtx?.needsOriginRestock) {
       actions.push({
         label: "[!] Step Ashore (Restock)",
@@ -2806,15 +2931,18 @@ export function contextualQuickActions(
       });
     } else if (questCtx?.stepAshoreReason) {
       actions.push(stepAshoreQuickAction(questCtx.stepAshoreReason));
-    } else if (questCtx?.oreHoldReady || questCtx?.wantsSailing) {
-      actions.push({
-        label: questCtx.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
-        action: "ui:open_sailing",
-        accent: true,
-        tone: questCtx.oreHoldReady ? "ready" : "quest",
-      });
     } else {
-      actions.push({ label: "Undock", action: "ui:open_sailing" });
+      // The way out is on the bar wherever she can be left.
+      if (questCtx?.dockedAtStationPort) {
+        actions.push(dockedCommercialStepAshoreAction(questCtx) ?? { label: "Step Ashore", action: "+ship/leave" });
+      }
+      actions.push({
+        label: questCtx?.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
+        action: "ui:open_sailing",
+        ...(questCtx?.oreHoldReady || questCtx?.wantsSailing
+          ? { accent: true, tone: questCtx.oreHoldReady ? ("ready" as const) : ("quest" as const) }
+          : {}),
+      });
     }
     // Docks at the resolved orbital site / sailing destination (48e L8, clients:G7), not always Ceres.
     actions.push(
@@ -2829,7 +2957,7 @@ export function contextualQuickActions(
     if (comp.includes("bridge")) {
       if (questCtx?.needsRigRecovery) {
         return [
-          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          recoverRigItem(questCtx),
           { label: "Take Bridge Helm", action: "ui:sit_helm" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
           { label: "Hold Manifest", action: "+ship/hold" },
@@ -2878,7 +3006,7 @@ export function contextualQuickActions(
       if (!questCtx?.needsRigRecovery && questCtx?.needsOriginRestock) {
         return [
           { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
-          { label: "Go to Bridge", action: "ui:goto_bridge" },
+          { ...GO_TO_BRIDGE },
           { label: "Ship Status", action: "+ship" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
@@ -2886,7 +3014,7 @@ export function contextualQuickActions(
       if (!questCtx?.needsRigRecovery && questCtx?.stepAshoreReason) {
         return [
           stepAshoreQuickAction(questCtx.stepAshoreReason),
-          { label: "Go to Bridge", action: "ui:goto_bridge" },
+          { ...GO_TO_BRIDGE },
           { label: "Ship Status", action: "+ship" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
@@ -2896,7 +3024,7 @@ export function contextualQuickActions(
         : null;
       return [
         airlockCommercial ?? { label: "Disembark Ashore", action: "+ship/leave", accent: true },
-        { label: "Go to Bridge", action: "ui:goto_bridge", accent: true },
+        { ...GO_TO_BRIDGE, accent: true },
         { label: "Ship Status", action: "+ship" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
       ];
@@ -2921,7 +3049,7 @@ export function contextualQuickActions(
     if (comp.includes("bay")) {
       if (questCtx?.needsRigRecovery) {
         return [
-          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          recoverRigItem(questCtx),
           { label: "Rig Status", action: "+tv" },
           { label: "Back to Hold", action: "+tv/bay out" },
         ];
@@ -2930,7 +3058,7 @@ export function contextualQuickActions(
         return [
           { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
           { label: "Back to Hold", action: "+tv/bay out" },
-          { label: "Lease Rig", action: "+tv/lease go" },
+          { label: "Lease Rig", action: "+tv/lease" },
           { label: "Launch Rig 1", action: "+tv/1 launch go" },
         ];
       }
@@ -2951,8 +3079,8 @@ export function contextualQuickActions(
       if (questCtx?.wantsMiningLaunch && questCtx.dockedAtStationPort) {
         return [
           {
-            label: "[Q] Plan: Freeport Commons",
-            action: "+ship/plan commons",
+            label: `[Q] ${questCtx.planSite?.label ?? "Sailing Plan"}`,
+            action: questCtx.planSite?.command ?? "ui:open_sailing",
             accent: true,
             tone: "ready",
           },
@@ -2967,7 +3095,7 @@ export function contextualQuickActions(
           accent: true,
           tone: questCtx?.wantsMiningLaunch ? "quest" : "default",
         },
-        { label: "Lease Rig", action: "+tv/lease go" },
+        { label: "Lease Rig", action: "+tv/lease" },
         { label: "Back to Hold", action: "+tv/bay out" },
       ];
     }
@@ -3045,14 +3173,14 @@ export function contextualQuickActions(
       if (questCtx?.wantsRefit && questCtx.refitHoldBlocked) {
         return [
           { label: "[!] Clear Hold (Exchange)", action: "ui:open_trade", accent: true, tone: "warn" },
-          { label: "Refit Dray-P", action: "+coop/refit prospector" },
+          { label: "Co-op Yard", action: "ui:open_yard" },
           { label: "Co-op Terms", action: "+coop" },
           { label: "Credits", action: "+credit" },
         ];
       }
       if (questCtx?.wantsRefit) {
         return [
-          { label: "[Q] Refit Dray-P", action: "+coop/refit prospector", accent: true, tone: "ready" },
+          { label: "[Q] Co-op Yard", action: "ui:open_yard", accent: true, tone: "ready" },
           { label: "Co-op Terms", action: "+coop" },
           { label: "Credits", action: "+credit" },
         ];
@@ -3083,13 +3211,22 @@ export function contextualQuickActions(
   ) {
     if (questCtx?.needsRigRecovery) {
       return [
-        { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+        recoverRigItem(questCtx),
         { label: "Port Exchange", action: "ui:open_trade" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
         { label: "Credits", action: "+credit" },
       ];
     }
     return [
+      ...(questCtx?.wantsWorks
+        ? [{ label: "[Q] Open the Works", action: "ui:open_works", accent: true, tone: "quest" as const }]
+        : []),
+      ...(questCtx?.wantsLicense && entry.includes("exchange")
+        ? [{ label: "[Q] Buy License", action: "ui:open_rig", accent: true, tone: "quest" as const }]
+        : []),
+      ...(questCtx?.wantsRig && entry.includes("exchange")
+        ? [{ label: "[Q] Lease Rig", action: "ui:open_rig", accent: true, tone: "quest" as const }]
+        : []),
       {
         label: questCtx?.wantsTrade ? "[Q] Port Exchange" : "Port Exchange",
         action: "ui:open_trade",

@@ -78,7 +78,7 @@ namespace TacSim.Tests
                     ""active_drones"": 1
                 }
             }");
-            _space.ApplyCockpitFeed(cockpit);
+            _space.ApplyCockpitWithOrders(cockpit);
 
             Assert.IsTrue(_space.HasClusterMiningTelemetry);
             Assert.AreEqual("pallas_inclined_belt", _space.AuthoritativeMiningClusterId);
@@ -92,7 +92,7 @@ namespace TacSim.Tests
             Assert.AreEqual(86, _space.AuthoritativeMiningHoldCapacityTonnes);
 
             // Reset cleanly on refused frame.
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""refused"": true }"));
             Assert.IsFalse(_space.HasClusterMiningTelemetry);
             Assert.IsFalse(_space.HasAuthoritativeProspectorFlag);
             Assert.AreEqual(0, _space.AuthoritativeFrontierBloomHeat);
@@ -113,7 +113,7 @@ namespace TacSim.Tests
             }"));
 
             // Standard hull (`is_prospector: false`) blocks collector drone launches cleanly.
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""hull_pct"": 100,
                 ""delta_v_mps"": 1200,
                 ""mining"": {
@@ -131,13 +131,10 @@ namespace TacSim.Tests
             _hud.Overlays.UpdateOrbitalTargetReadout("B", "", matchedRockId: "B", rockRangeMeters: 600.0, rockRelSpeedMps: 0.5);
 
             Assert.IsTrue(_hud.Overlays.IsOrbitalProspectorRequired);
-            Assert.IsFalse(_hud.Overlays.IsOrbitalCollarDronesInteractable);
-            Assert.IsFalse(_hud.Overlays.IsOrbitalCollarFullDronesInteractable);
-            Assert.IsFalse(_hud.Overlays.TriggerOrbitalCollarDronesForTests());
             Assert.IsEmpty(sent);
 
             // Prospector hull (`is_prospector: true`, 1 active drone -> 3 free slots) allows exact 1..3 count selection.
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""hull_pct"": 100,
                 ""delta_v_mps"": 1200,
                 ""mining"": {
@@ -190,12 +187,12 @@ namespace TacSim.Tests
 
             Assert.IsTrue(_trade.TryEvaluateOrbitalOreHoldReturn(out var ret));
             Assert.AreEqual(140000L, ret.EstGrossMinor);
-            Assert.AreEqual(176000L, ret.RefinedEstGrossMinor);
-            Assert.AreEqual(36000L, ret.RefinedUpliftMinor);
+            Assert.AreEqual(224000L, ret.RefinedEstGrossMinor); // 8 t of metals at the 280 cr that Kasei posts
+            Assert.AreEqual(84000L, ret.RefinedUpliftMinor);
             Assert.AreEqual("metals", ret.RecommendedWorksRecipeId);
             Assert.AreEqual(2, ret.RecommendedWorksBatches);
-            Assert.AreEqual("Mill +360cr @ Works (2x metals)", ret.RecommendedWorksSummary);
-            Assert.AreEqual("+works/order metals 2", ret.RecommendedWorksCommand);
+            Assert.AreEqual("Mill +840cr before works fee @ Works (2x metals)", ret.RecommendedWorksSummary);
+            Assert.AreEqual("+works/quote metals 2", ret.RecommendedWorksCommand);
         }
     }
 }

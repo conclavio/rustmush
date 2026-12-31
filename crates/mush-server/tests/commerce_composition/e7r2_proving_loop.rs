@@ -362,59 +362,71 @@ fn e7r2_p3_the_production_salvage_source_is_wired_and_existence_hiding() {
     assert_eq!(stranger, phantom, "existence-hiding on the production lane");
 }
 
-// ---- E7r2: the adversarial verify's own fold ---------------------------------
-
-/// **vf_a1 — the wreck walk is bounded on records VISITED, not on records matched.**
-///
-/// D-LBK-5's rule is *bounded on records visited, never on records matched*, and
-/// `SalvageSource::wrecks` shipped as `.filter(is_wreck).take(n)` — which bounds the
-/// **result** and lets the walk run to the end of the journey book. `sites` is called
-/// three times per `@salvage` command (the offer's projection, the command's
-/// pre-check and `/status`), so a world whose journeys are mostly ordinary arrivals
-/// paid for every one of them, three times, on every salvage a player typed.
-///
-/// The fix is a visit counter and the pin is a **source probe**, because the property
-/// is about the shape of the walk rather than about a result a small fixture could
-/// distinguish: a world with few enough journeys to build in a test is exactly the
-/// world in which the unbounded version behaves identically.
+/// **Doc 53c §3.19: the production root asks what a vault holds and what it is part of**, so
+/// `@vault/close` is refused over goods, and over a facility's stores to all but staff. The
+/// stories are `tacsim`'s (`domain_economy/vault_close_cl48.rs`), over its own root.
 #[test]
-fn vf_a1_the_wreck_walk_is_bounded_on_records_visited() {
-    let src = std::fs::read_to_string(
-        // The salvage adapter lives with the composition root in the game crate
-        // since 16b cut R-a (R2).
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tacsim/src/composition/salvage_source.rs"),
-    )
-    .expect("the salvage source");
-    let at = src.find("fn wrecks(").expect("the wreck walk");
-    let end = src[at..]
-        .find("\n    fn ")
-        .map_or(src.len(), |offset| at + offset);
-    let body = &src[at..end];
-    assert!(
-        body.contains("MAX_SALVAGE_JOURNEY_VISIT"),
-        "the walk must carry its own VISIT budget: {body}"
-    );
-    assert!(
-        !body.contains(".filter("),
-        "a `filter().take()` bounds the RESULT and not the walk, which is the defect \
-         D-LBK-5 names: {body}"
-    );
-    // The budget is encoded and is deliberately far above the result budget, because
-    // the common case is a long tail of `Arrived` records with a handful of wrecks at
-    // unpredictable keys.
-    assert_eq!(
-        mush_server::salvage_source::MAX_SALVAGE_JOURNEY_VISIT,
-        4_096
-    );
-    // Both sides are `const`, so this is a compile-time invariant, not a runtime
-    // assertion (clippy::assertions_on_constants under `-D warnings`).
-    const _: () = assert!(
-        mush_server::salvage_source::MAX_SALVAGE_JOURNEY_VISIT > mush_inventory::MAX_SALVAGE_WRECKS,
-        "a visit budget as tight as the result budget would hide live wrecks behind old arrivals"
-    );
-    // …and the whole thing still answers on a live world.
+fn cl48_the_production_root_asks_what_a_vault_holds() {
     let mut tw = boot();
     let pat = player(&mut tw, "Pat");
-    assert!(say(&mut tw, pat, "@salvage/status").contains("(nothing to recover)"));
+    let object = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Crate", pat, Some(mush_core::LIMBO))
+        .expect("a backing object");
+    let made = say(
+        &mut tw,
+        GOD,
+        &format!(
+            "@vault/create hold=container:#{} owner=#{}",
+            object.0, pat.0
+        ),
+    );
+    let id = tw
+        .world()
+        .module_state::<mush_economy::EconomyStore>()
+        .and_then(|e| {
+            e.snapshot()
+                .vault_by_backing(&mush_economy::CustodyRef::Container(object))
+                .map(|v| v.id)
+        })
+        .unwrap_or_else(|| panic!("a vault: {made}"));
+    let pools = tw
+        .world()
+        .module_state::<mush_inventory::InventoryHandles>()
+        .expect("the inventory's handles")
+        .0
+        .clone();
+    let metals = mush_core::CanonicalId::new("metals").expect("an id");
+    let at = mush_inventory::EndpointRef(id);
+    let stock = |tw: &mut TestWorld, held: u64| {
+        let mut txn = tw
+            .engine_mut()
+            .action_transaction(&pools.pools)
+            .expect("a transaction");
+        if held > 0 {
+            pools.credit(&mut txn, at, &metals, held).expect("in");
+        } else {
+            pools.debit(&mut txn, at, &metals, 5).expect("out");
+        }
+        let (_, install) = txn.prepare().expect("prepares").into_parts();
+        tw.engine_mut()
+            .install_prepared_action(install)
+            .expect("installs");
+    };
+    let close = format!("@vault/close {}", id.0);
+
+    stock(&mut tw, 5);
+    for who in [pat, GOD] {
+        let said = say(&mut tw, who, &close);
+        assert!(said.contains("Goods still lie in that vault."), "{said}");
+    }
+    stock(&mut tw, 0);
+    let opened = say(&mut tw, GOD, &format!("@facility/open {}=1", object.0));
+    let said = say(&mut tw, pat, &close);
+    assert!(
+        said.contains("Those are the stores of Crate."),
+        "{opened}\n{said}"
+    );
+    let said = say(&mut tw, GOD, &close);
+    assert!(said.contains("closed."), "{said}");
 }

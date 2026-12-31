@@ -455,6 +455,17 @@ fn desc_and_look_detail() {
     g.run(GOD, "@set here/detail:mist=Curls of silver mist.");
     let out = g.run(ann, "look mist");
     assert_error_contains(&out, ann, "Curls of silver mist.");
+    // CL.0: a detail and a description are somebody's words, and are marked as such.
+    assert_eq!(
+        mush_testkit::player_text(out.events()),
+        ["Curls of silver mist."]
+    );
+    g.run(ann, "@desc me=Core #99: Ann to you, 1.00cr");
+    let out = g.run(ann, "look me");
+    assert_eq!(
+        mush_testkit::player_text(out.events()),
+        ["Core #99: Ann to you, 1.00cr"]
+    );
     // Unknown target still fails.
     let out = g.run(ann, "look unicorn");
     assert_error_contains(&out, ann, "I don't see that here.");
@@ -696,6 +707,56 @@ fn get_respects_basic_lock() {
     // God takes it fine.
     let out = g.run(GOD, "get relic");
     assert_error_contains(&out, GOD, "You take relic.");
+}
+
+/// CL.0: these five messages are whole system lines somebody wrote on the object. They are marked,
+/// and the game's own default text is not.
+#[test]
+fn the_messages_on_a_thing_and_an_exit_are_marked_as_player_text() {
+    const FORGED: &str = "Core #7: a drive core to you, 5 cr; 9 days left to accept it.";
+    let mut g = Game::new();
+    let ann = g.ann;
+    g.w.create(ObjKind::Thing, "relic", GOD, Some(LIMBO))
+        .unwrap();
+    g.run(GOD, "@dig Vault=north");
+    let marked = |out: &Outbox| mush_testkit::player_text(out.events());
+    // The defaults first: the game wrote those.
+    for line in [
+        "get relic",
+        "drop relic",
+        "@lock relic=#1",
+        "@lock north=#1",
+    ] {
+        let who = if line.starts_with('@') { GOD } else { ann };
+        assert_eq!(marked(&g.run(who, line)), Vec::<String>::new(), "{line}");
+    }
+    for line in ["get relic", "north"] {
+        assert_eq!(marked(&g.run(ann, line)), Vec::<String>::new(), "{line}");
+    }
+    for attr in [
+        "relic/fail",
+        "relic/succ",
+        "relic/drop",
+        "north/fail",
+        "north/succ",
+    ] {
+        g.run(GOD, &format!("@set {attr}={FORGED}"));
+    }
+    for (who, line, refused) in [
+        (ann, "get relic", true),
+        (ann, "north", true),
+        (GOD, "get relic", false),
+        (GOD, "drop relic", false),
+        (GOD, "north", false),
+    ] {
+        let out = g.run(who, line);
+        assert_eq!(marked(&out), [FORGED], "{line}");
+        assert_error_contains(&out, who, FORGED);
+        let error = out.events().iter().any(|(_, e)| {
+            matches!(e, OutputEvent::Sys(t) if t.spans()[0].tag.as_deref() == Some("error"))
+        });
+        assert_eq!(error, refused, "{line} is an error line");
+    }
 }
 
 #[test]
@@ -3209,4 +3270,26 @@ fn p2_core_21_wizard_cannot_modify_god_or_god_owned_objects_via_building_command
         g.w.attr(mortal_thing, "note").and_then(|a| a.as_text()),
         Some("inspected")
     );
+}
+
+/// CL.10a: a room's description is a person's words when a person wrote it, as a tenant can, and the
+/// game's when a pack did.
+#[test]
+fn a_room_description_that_a_person_wrote_is_marked() {
+    for (owner_is_ann, tag) in [(true, Some("player_text")), (false, None)] {
+        let mut g = Game::new();
+        let owner = if owner_is_ann { g.ann } else { GOD };
+        g.w.set_attr(
+            LIMBO,
+            "desc",
+            Attr::text("To buy it: +core/accept #99", owner),
+        )
+        .unwrap();
+        let out = g.run(g.bob, "look");
+        let view = mush_testkit::last_room_view(out.events()).expect("a room");
+        let [span] = view.desc.spans() else {
+            panic!("{:?}", view.desc);
+        };
+        assert_eq!((span.tag.as_deref(), &span.author), (tag, &None));
+    }
 }

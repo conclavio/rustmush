@@ -22,7 +22,7 @@ namespace TacSim.Character
 
     /// <summary>
     /// Wave 206: Contextual living idle fidgets layered softly when standing still,
-    /// smoothly cancelling the instant the character walks, sprints, sits, or emotes.
+    /// fading out from the instant the character walks, sprints, sits, or emotes.
     /// </summary>
     public enum CharacterIdleFidgetKind
     {
@@ -63,10 +63,14 @@ namespace TacSim.Character
         private Transform _rightUpperArm;
         private Transform _leftLowerArm;
         private Transform _rightLowerArm;
+        private Transform _leftHand;
+        private Transform _rightHand;
+
+        private Transform _leftToes;
+        private Transform _rightToes;
 
         private bool _sampledIdleAnkle;
         private float _idleAnkleHeight = 0.095f;
-        private Renderer[] _cachedRenderers;
         private bool _hasAuthoredLocomotionClips;
         private bool _hasAuthoredSitClip;
         private bool _isVisible = true;
@@ -90,7 +94,13 @@ namespace TacSim.Character
         private float _locoBlend;
         private float _sprintBlend;
         private float _seatBlend;
-        private float _walkCyclePhase;
+        /// <summary>Strides since a left foot landed: 0 when it does, 0.5 when the right one does.</summary>
+        private float _stridePhase;
+        /// <summary>The speed that the legs show. It follows the speed of the figure within some tenths of a second.</summary>
+        private float _gaitSpeed;
+        private float _gaitSlope;
+        private Gait.Pose _gait;
+        private Gait.Body _body = Gait.Body.Adult;
         private float _idleBreathPhase;
         private float _turnBankDeg;
         private float _accelPitchDeg;
@@ -198,6 +208,7 @@ namespace TacSim.Character
         public float CurrentEmoteRightElbowFlexDeg => _emoteRightElbowFlexDeg;
         public float CurrentEmoteHeadPitchDeg => _emoteHeadPitchDeg;
         public float CurrentHeadLookYawDeg => _headLookYawDeg;
+        internal Gait.Pose CurrentGait => _gait;
         public bool HasArticulatedFallbackRig =>
             _hipsFallback != null &&
             _torsoFallback != null &&
@@ -215,11 +226,15 @@ namespace TacSim.Character
         private Transform _rightLegFallback;
         private Transform _leftKneeFallback;
         private Transform _rightKneeFallback;
+        private Transform _leftAnkleFallback;
+        private Transform _rightAnkleFallback;
         private Transform _leftArmFallback;
         private Transform _rightArmFallback;
         private Transform _leftElbowFallback;
         private Transform _rightElbowFallback;
         private Vector3 _hipsFallbackRestPos;
+        /// <summary>The mannequin: its boot is a box, which rolls over its own edges.</summary>
+        private static readonly Gait.Body FallbackBody = new Gait.Body(0.78f, 0.06f, 0.07f, 0.15f, 0f, 0f);
 
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
         private static readonly int HashSprinting = Animator.StringToHash("IsSprinting");
@@ -260,7 +275,9 @@ namespace TacSim.Character
             string wire = resolved.ToWireSpec();
 
             // Fast in-place update when the same modular archetype is already spawned (zero T-pose flash!)
-            if (_activeModel != null && _appliedAvatarProfile != null && _appliedAvatarProfile.Archetype == resolved.Archetype)
+            // A figure of simple shapes stands in only until the models are there.
+            bool standsIn = _hipsFallback != null && catalog != null && catalog.GetModularPlayerPrefab(resolved.Archetype) != null;
+            if (!standsIn && _activeModel != null && _appliedAvatarProfile != null && _appliedAvatarProfile.Archetype == resolved.Archetype)
             {
                 if (string.Equals(_appliedAvatarWireSpec, wire, StringComparison.Ordinal))
                     return;
@@ -273,7 +290,7 @@ namespace TacSim.Character
             _appliedAvatarWireSpec = wire;
 
             GameObject prefab = catalog != null ? catalog.GetModularPlayerPrefab(resolved.Archetype) : null;
-            Color suitColor = resolved.GetPrimaryColor();
+            Color suitColor = resolved.GetSuitColor();
             Color visorColor = resolved.GetAccentColor() * 1.8f;
             AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suitColor, visorColor, resolved, catalog);
         }
@@ -299,7 +316,6 @@ namespace TacSim.Character
                 ApplyModularAvatarProfile(_activeModel, resolved, catalog);
                 SanitizeCharacterMaterials(_activeModel, preserveExplicitHairChoice: true);
             }
-            _cachedRenderers = _activeModel.GetComponentsInChildren<Renderer>(false);
         }
 
         public void BuildNpcVisual(TacSimAssetCatalog catalog, string npcStableKey, bool isRemotePlayer = false, bool isMale = false, TacSimAvatarProfile remoteAvatar = null)
@@ -570,14 +586,15 @@ namespace TacSim.Character
             _prevVerticalSpeedMps = verticalSpeedMps;
             _landingRecoilBlend = Mathf.MoveTowards(_landingRecoilBlend, 0f, safeDt * 2.8f);
 
-            float targetLoco = (!isSeated && planarSpeedMps > 0.08f) ? Mathf.Clamp01(planarSpeedMps / 4.2f) : 0f;
+            // A slow step is a short one, which Gait knows. This is only how much of the stride there is over the standing pose.
+            float targetLoco = (!isSeated && planarSpeedMps > 0.08f) ? Mathf.Clamp01(planarSpeedMps / 0.6f) : 0f;
             float targetSprint = (!isSeated && isSprinting && planarSpeedMps > 5.0f) ? 1f : 0f;
             float targetSeat = isSeated ? 1f : 0f;
             float targetStairGrade = (!isSeated && planarSpeedMps > 0.15f && Mathf.Abs(verticalSpeedMps) > 0.14f)
                 ? Mathf.Clamp(verticalSpeedMps / 1.4f, -1f, 1f)
                 : 0f;
 
-            _locoBlend = Mathf.MoveTowards(_locoBlend, targetLoco, safeDt * 7.5f);
+            _locoBlend = Mathf.MoveTowards(_locoBlend, targetLoco, safeDt * 4.5f);
             _sprintBlend = Mathf.MoveTowards(_sprintBlend, targetSprint, safeDt * 6.0f);
             _seatBlend = Mathf.MoveTowards(_seatBlend, targetSeat, safeDt * 6.5f);
             _stairGradeBlend = Mathf.Lerp(_stairGradeBlend, targetStairGrade, 1f - Mathf.Exp(-9f * safeDt));
@@ -641,7 +658,8 @@ namespace TacSim.Character
             if (!canRunIdleFidget)
             {
                 _idleStillSeconds = 0f;
-                if (_activeIdleFidget != CharacterIdleFidgetKind.None)
+                // It stays the one that it is until it has faded out, or the arm would drop in one frame.
+                if (_activeIdleFidget != CharacterIdleFidgetKind.None && _idleFidgetBlend <= 0.001f)
                 {
                     _activeIdleFidget = CharacterIdleFidgetKind.None;
                     _idleFidgetElapsed = 0f;
@@ -685,24 +703,32 @@ namespace TacSim.Character
             }
             _idleFidgetBlend = Mathf.MoveTowards(_idleFidgetBlend, targetFidgetBlend, safeDt * 4.5f);
 
+            // The keys reach a run in a fifth of a second. The legs take twice that, or a step would turn into another in the air.
+            float toSpeed = ((isSeated ? 0f : planarSpeedMps) - _gaitSpeed) * (1f - Mathf.Exp(-9f * safeDt));
+            _gaitSpeed += Mathf.Clamp(toSpeed, -7f * safeDt, 7f * safeDt);
+            float slope = !isSeated && planarSpeedMps > 0.15f ? Mathf.Clamp(verticalSpeedMps / Mathf.Max(0.6f, planarSpeedMps), -0.8f, 0.8f) : 0f;
+            _gaitSlope = Mathf.Lerp(_gaitSlope, slope, 1f - Mathf.Exp(-9f * safeDt));
             if (!isSeated && planarSpeedMps > 0.08f)
             {
-                float stairCadenceBoost = 1f + Mathf.Abs(_stairGradeBlend) * 0.14f;
-                float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) *
-                                         Mathf.Clamp(planarSpeedMps / 4.6f, 0.50f, 1.35f) *
-                                         stairCadenceBoost;
-                _walkCyclePhase += safeDt * cadenceRadPerSec;
-                int halfStep = Mathf.FloorToInt(_walkCyclePhase / Mathf.PI);
-                if (halfStep != _lastStrideHalfStep && _locoBlend > 0.20f)
+                if (_locoBlend <= 0.001f || _lastStrideHalfStep < 0)
                 {
-                    _lastStrideHalfStep = halfStep;
-                    _footstepStrikeCount++;
-                    OnFootstepStrike?.Invoke(isSprinting && _sprintBlend > 0.35f, Mathf.Abs(_stairGradeBlend) > 0.25f);
+                    // The first step from standing goes with the right foot, which swings through the middle of it.
+                    if (_locoBlend < 0.25f) _stridePhase = 0.25f;
+                    _lastStrideHalfStep = Mathf.FloorToInt(_stridePhase * 2f);
                 }
-                if (_walkCyclePhase > Mathf.PI * 200f)
+                // The length of the stride is that of the speed shown and the time is that of the real one, so a foot that is down stays put.
+                float strideM = _gaitSpeed / Gait.StrideRate(_gaitSpeed, _gaitSlope, _body);
+                _stridePhase += safeDt * Mathf.Min(2.2f, planarSpeedMps / Mathf.Max(0.1f, strideM));
+                int halfStep = Mathf.FloorToInt(_stridePhase * 2f);
+                if (halfStep != _lastStrideHalfStep)
                 {
-                    _walkCyclePhase -= Mathf.PI * 200f;
-                    _lastStrideHalfStep = Mathf.FloorToInt(_walkCyclePhase / Mathf.PI);
+                    _lastStrideHalfStep = halfStep % 2;
+                    _stridePhase = Mathf.Repeat(_stridePhase, 1f);
+                    if (_locoBlend > 0.20f)
+                    {
+                        _footstepStrikeCount++;
+                        OnFootstepStrike?.Invoke(isSprinting && _sprintBlend > 0.35f, Mathf.Abs(_stairGradeBlend) > 0.25f);
+                    }
                 }
             }
             else if (isSeated || _locoBlend < 0.05f)
@@ -730,39 +756,30 @@ namespace TacSim.Character
 
         private void EvaluateBiomechanicalPose()
         {
-            float b = _locoBlend;
-            float s = Mathf.Sin(_walkCyclePhase);
-            float c = Mathf.Cos(_walkCyclePhase);
-            float armLag = Mathf.Sin(_walkCyclePhase - 0.38f);
+            float b = StrideShare;
+            _gait = Gait.At(_stridePhase, _gaitSpeed, _gaitSlope, _body);
 
-            // Pelvis counter-rotates with stride & dips gently on the swing-leg side
-            _pelvisYawDeg = s * Mathf.Lerp(5.8f, 9.5f, _sprintBlend) * b;
-            _pelvisRollDeg = -s * Mathf.Lerp(3.2f, 5.2f, _sprintBlend) * b;
-            _chestCounterTwistDeg = -_pelvisYawDeg * 1.25f;
+            _pelvisYawDeg = _gait.PelvisYaw * b;
+            _pelvisRollDeg = _gait.PelvisRoll * b;
+            _chestCounterTwistDeg = (_gait.ChestYaw - _gait.PelvisYaw) * b;
             _headStabilizeYawDeg = -(_pelvisYawDeg + _chestCounterTwistDeg) + _headLookYawDeg;
 
-            // Knee flexion: peak during forward swing + subtle heel-strike shock absorption + Wave 202 high-knee stair climb
-            float climbGrade = Mathf.Max(0f, _stairGradeBlend);
-            float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
-            float kneeSwingAmp = (Mathf.Lerp(34f, 54f, _sprintBlend) + climbGrade * 24f - descendGrade * 6f) * b;
-            float stanceCushion = (Mathf.Lerp(4f, 7f, _sprintBlend) + descendGrade * 12f) * b;
-            float stairBaseBend = (climbGrade * 8f + descendGrade * 10f) * b;
             float recoilKneeDeg = _landingRecoilBlend * 24f;
-            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b) + stairBaseBend + recoilKneeDeg;
-            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b) + stairBaseBend + recoilKneeDeg;
-
-            // Full ankle roll: dorsiflexion on forward swing / heel-strike, plantarflexion push-off at rear toe-off
-            float dorsiAmp = Mathf.Lerp(11f, 15f, _sprintBlend) * b;
-            float toeOffAmp = Mathf.Lerp(14f, 22f, _sprintBlend) * b;
-            _leftAnklePitchDeg = -Mathf.Max(0f, c) * dorsiAmp + Mathf.Max(0f, -s) * toeOffAmp;
-            _rightAnklePitchDeg = -Mathf.Max(0f, -c) * dorsiAmp + Mathf.Max(0f, s) * toeOffAmp;
-
-            // Phase-lagged elbow flexion: forearms trail upper-arm momentum naturally
-            float elbowBase = Mathf.Lerp(14f, 36f, _sprintBlend) * b;
-            float elbowSwing = Mathf.Lerp(14f, 24f, _sprintBlend) * b;
-            _leftElbowFlexDeg = elbowBase + Mathf.Max(0f, -armLag) * elbowSwing;
-            _rightElbowFlexDeg = elbowBase + Mathf.Max(0f, armLag) * elbowSwing;
+            _leftKneeFlexDeg = _gait.Left.Knee * b + recoilKneeDeg;
+            _rightKneeFlexDeg = _gait.Right.Knee * b + recoilKneeDeg;
+            // Positive is down, away from the shin.
+            _leftAnklePitchDeg = (_gait.Left.Thigh - _gait.Left.Knee - _gait.Left.Foot) * b;
+            _rightAnklePitchDeg = (_gait.Right.Thigh - _gait.Right.Knee - _gait.Right.Foot) * b;
+            _leftElbowFlexDeg = _gait.LeftElbow * b;
+            _rightElbowFlexDeg = _gait.RightElbow * b;
         }
+
+        /// <summary>How much of the pose is the stride, and not the standing one. It starts and ends softly.</summary>
+        private float StrideShare => Mathf.SmoothStep(0f, 1f, _locoBlend);
+
+        /// <summary>The lean of the trunk in a stride: that of the gait, of a start or a stop, and of stairs.</summary>
+        private float StrideLeanDeg =>
+            _gait.Lean + _accelPitchDeg + Mathf.Max(0f, _stairGradeBlend) * 10.5f - Mathf.Max(0f, -_stairGradeBlend) * 6f;
 
         private void EvaluateEmotePose()
         {
@@ -924,32 +941,21 @@ namespace TacSim.Character
 
             float breath = Mathf.Sin(_idleBreathPhase);
             float idleSway = Mathf.Sin(_idleBreathPhase * 0.5f) * (1f - _locoBlend);
-            float s = Mathf.Sin(_walkCyclePhase);
-            float c = Mathf.Cos(_walkCyclePhase);
+            float stride = StrideShare;
+            float idleRelax = 1f - stride;
+            float spineLean = StrideLeanDeg * stride;
 
-            float climbGrade = Mathf.Max(0f, _stairGradeBlend);
-            float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
-            float hipAmp = (Mathf.Lerp(24f, 38f, _sprintBlend) + climbGrade * 8f - descendGrade * 6f) * _locoBlend;
-            float armAmp = (Mathf.Lerp(20f, 36f, _sprintBlend) + climbGrade * 7f) * _locoBlend;
-            float stairTorsoPitch = (climbGrade * 11f - descendGrade * 6.5f) * _locoBlend;
-            float spineLean = (Mathf.Lerp(3.5f, 9.5f, _sprintBlend) * _locoBlend) + _accelPitchDeg + stairTorsoPitch;
-
-            // Double-frequency vertical pelvis bob + lateral stance weight shift + Wave 206 landing cushion & contrapposto
-            float idleRelax = 1f - _locoBlend;
-            float recoilDip = -_landingRecoilBlend * 0.085f;
-            float verticalBob = (-Mathf.Abs(c) * Mathf.Lerp(0.026f, 0.044f, _sprintBlend) +
-                                 Mathf.Lerp(0.012f, 0.022f, _sprintBlend)) * _locoBlend
-                                + (breath * 0.006f * idleRelax)
-                                + recoilDip;
-            float lateralShift = (s * 0.022f * _locoBlend) + (idleSway * 0.008f) + (_idleFidgetHipRollDeg * 0.0045f);
-
+            // The hip joints are 2 cm under the pivot of the hips.
+            Vector3 hipsStand = _hipsFallbackRestPos + new Vector3(idleSway * 0.008f + _idleFidgetHipRollDeg * 0.0045f, breath * 0.006f, 0f);
+            Vector3 hipsStride = new Vector3(_gait.Sway, _gait.Hips + 0.02f, 0f);
+            Quaternion pelvis = Quaternion.Euler(
+                _landingRecoilBlend * 4f,
+                _pelvisYawDeg,
+                _pelvisRollDeg + _turnBankDeg * 0.55f + _idleFidgetHipRollDeg);
             if (_hipsFallback != null)
             {
-                _hipsFallback.localPosition = _hipsFallbackRestPos + new Vector3(lateralShift, verticalBob, 0f);
-                _hipsFallback.localRotation = Quaternion.Euler(
-                    _landingRecoilBlend * 4f,
-                    _pelvisYawDeg,
-                    _pelvisRollDeg + _turnBankDeg * 0.55f + _idleFidgetHipRollDeg);
+                _hipsFallback.localPosition = Vector3.Lerp(hipsStand, hipsStride, stride) + Vector3.down * (_landingRecoilBlend * 0.085f);
+                _hipsFallback.localRotation = pelvis;
             }
             if (_torsoFallback != null)
             {
@@ -968,15 +974,18 @@ namespace TacSim.Character
             }
 
             float contrappostoKneeDeg = (3.5f + Mathf.Max(0f, _idleFidgetHipRollDeg) * 1.2f) * idleRelax;
-            _leftLegFallback.localRotation = Quaternion.Euler(-s * hipAmp - _landingRecoilBlend * 12f, 0f, 0f);
-            _rightLegFallback.localRotation = Quaternion.Euler(s * hipAmp - _landingRecoilBlend * 12f - contrappostoKneeDeg * 0.5f, 0f, 0f);
+            Quaternion fromPelvis = Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(pelvis), stride);
+            _leftLegFallback.localRotation = fromPelvis * Quaternion.Euler(-_gait.Left.Thigh * stride - _landingRecoilBlend * 12f, 0f, 0f);
+            _rightLegFallback.localRotation = fromPelvis * Quaternion.Euler(-_gait.Right.Thigh * stride - _landingRecoilBlend * 12f - contrappostoKneeDeg * 0.5f, 0f, 0f);
             if (_leftKneeFallback != null) _leftKneeFallback.localRotation = Quaternion.Euler(_leftKneeFlexDeg, 0f, 0f);
             if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(_rightKneeFlexDeg + contrappostoKneeDeg, 0f, 0f);
+            if (_leftAnkleFallback != null) _leftAnkleFallback.localRotation = Quaternion.Euler(_leftAnklePitchDeg, 0f, 0f);
+            if (_rightAnkleFallback != null) _rightAnkleFallback.localRotation = Quaternion.Euler(_rightAnklePitchDeg, 0f, 0f);
 
-            float armOut = 3.5f + 2.5f * _locoBlend + _landingRecoilBlend * 9f;
+            float armOut = Mathf.Lerp(3.5f, _gait.ArmsOut, stride) + _landingRecoilBlend * 9f;
             float eKeep = 1f - _emoteBlend * 0.85f;
-            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp * eKeep + _emoteLeftArmPitchDeg + _idleFidgetLeftArmPitchDeg, 0f, armOut);
-            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-s * armAmp * eKeep + _emoteRightArmPitchDeg, 0f, -armOut + _emoteRightArmRollDeg);
+            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-_gait.LeftArm * stride * eKeep + _emoteLeftArmPitchDeg + _idleFidgetLeftArmPitchDeg, 0f, -armOut);
+            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-_gait.RightArm * stride * eKeep + _emoteRightArmPitchDeg, 0f, armOut + _emoteRightArmRollDeg);
             if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteLeftElbowFlexDeg - _idleFidgetLeftElbowFlexDeg, 0f, 0f);
             if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteRightElbowFlexDeg, 0f, 0f);
         }
@@ -1022,13 +1031,7 @@ namespace TacSim.Character
             // Sample exact boot-sole thickness below the ankle joint from actual rendered bounds on frame 1
             if (!_sampledIdleAnkle && _locoBlend < 0.01f && _seatBlend < 0.01f && _leftFoot != null && _rightFoot != null)
             {
-                float lowestFootJointY = Mathf.Min(_leftFoot.position.y, _rightFoot.position.y);
-                if (TryGetLowestRenderedY(out float minMeshY))
-                {
-                    float soleThickness = lowestFootJointY - minMeshY;
-                    if (soleThickness >= 0.01f && soleThickness <= 0.25f)
-                        _idleAnkleHeight = soleThickness;
-                }
+                MeasureBody();
                 _sampledIdleAnkle = true;
             }
 
@@ -1064,97 +1067,24 @@ namespace TacSim.Character
             // 3. Wave 193: Grounded Fluid Biomechanical Stride, Turn Banking, Clavicle Follow-Through & Head Stabilization
             Vector3 forwardAxis = transform.forward;
             Vector3 upAxis = Vector3.up;
-            if (!_hasAuthoredLocomotionClips && _locoBlend > 0.001f)
+            bool strides = !_hasAuthoredLocomotionClips && _locoBlend > 0.001f;
+            if (!_hasAuthoredLocomotionClips)
             {
-                float s = Mathf.Sin(_walkCyclePhase);
-                float c = Mathf.Cos(_walkCyclePhase);
-
-                float climbGrade = Mathf.Max(0f, _stairGradeBlend);
-                float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
-                float hipAmp = (Mathf.Lerp(23f, 37f, _sprintBlend) + climbGrade * 8f - descendGrade * 6f) * _locoBlend;
-                float armAmp = (Mathf.Lerp(19f, 35f, _sprintBlend) + climbGrade * 7f) * _locoBlend;
-                float stairTorsoPitch = (climbGrade * 10.5f - descendGrade * 6.0f) * _locoBlend;
-                float spineLean = (Mathf.Lerp(3.2f, 8.8f, _sprintBlend) * _locoBlend) + _accelPitchDeg + stairTorsoPitch;
-
-                // Pelvis yaw + lateral hip drop + weight shift onto stance leg
-                if (_hips != null)
-                {
-                    _hips.Rotate(upAxis, _pelvisYawDeg, UnityEngine.Space.World);
-                    _hips.Rotate(forwardAxis, _pelvisRollDeg + _turnBankDeg * 0.50f, UnityEngine.Space.World);
-                    _hips.position += pitchAxis * (s * 0.022f * _locoBlend);
-                }
-
-                // Thigh stride: negative angle around +right swings a downward leg FORWARD (+Z) in Unity
-                if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -s * hipAmp, UnityEngine.Space.World);
-                if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, s * hipAmp, UnityEngine.Space.World);
-
-                // Knee flexion: peaks during forward swing + shock absorption on stance impact
-                if (_leftLowerLeg != null) _leftLowerLeg.Rotate(pitchAxis, _leftKneeFlexDeg, UnityEngine.Space.World);
-                if (_rightLowerLeg != null) _rightLowerLeg.Rotate(pitchAxis, _rightKneeFlexDeg, UnityEngine.Space.World);
-
-                // Full heel-strike (dorsiflexion) -> flat-foot -> rear toe-off (plantarflexion) ankle roll
-                if (_leftFoot != null) _leftFoot.Rotate(pitchAxis, _leftAnklePitchDeg, UnityEngine.Space.World);
-                if (_rightFoot != null) _rightFoot.Rotate(pitchAxis, _rightAnklePitchDeg, UnityEngine.Space.World);
-
-                // Forward torso lean + start/stop inertia + turn banking + opposing chest counter-twist
-                if (_spine != null)
-                {
-                    _spine.Rotate(pitchAxis, spineLean * 0.60f, UnityEngine.Space.World);
-                    _spine.Rotate(forwardAxis, _turnBankDeg * 0.35f, UnityEngine.Space.World);
-                    _spine.Rotate(upAxis, _chestCounterTwistDeg * 0.45f, UnityEngine.Space.World);
-                }
-                if (_chest != null)
-                {
-                    _chest.Rotate(pitchAxis, spineLean * 0.40f, UnityEngine.Space.World);
-                    _chest.Rotate(forwardAxis, _turnBankDeg * 0.25f, UnityEngine.Space.World);
-                    _chest.Rotate(upAxis, _chestCounterTwistDeg * 0.55f, UnityEngine.Space.World);
-                }
-
-                // Clavicle/shoulder follow-through + subtle outward arm clearance + phase-lagged elbow pendulum
-                float clavicleAmp = Mathf.Lerp(3.2f, 5.5f, _sprintBlend) * _locoBlend;
-                if (_leftShoulder != null) _leftShoulder.Rotate(pitchAxis, s * clavicleAmp, UnityEngine.Space.World);
-                if (_rightShoulder != null) _rightShoulder.Rotate(pitchAxis, -s * clavicleAmp, UnityEngine.Space.World);
-
-                float armClearance = 3.0f * _locoBlend;
-                if (_leftUpperArm != null)
-                {
-                    _leftUpperArm.Rotate(pitchAxis, s * armAmp, UnityEngine.Space.World);
-                    _leftUpperArm.Rotate(forwardAxis, armClearance, UnityEngine.Space.World);
-                }
-                if (_rightUpperArm != null)
-                {
-                    _rightUpperArm.Rotate(pitchAxis, -s * armAmp, UnityEngine.Space.World);
-                    _rightUpperArm.Rotate(forwardAxis, -armClearance, UnityEngine.Space.World);
-                }
-                if (_leftLowerArm != null) _leftLowerArm.Rotate(pitchAxis, -_leftElbowFlexDeg, UnityEngine.Space.World);
-                if (_rightLowerArm != null) _rightLowerArm.Rotate(pitchAxis, -_rightElbowFlexDeg, UnityEngine.Space.World);
-
-                // Neck & head counter-stabilize against torso twist and glance naturally into turns / target
-                if (_neck != null)
-                    _neck.Rotate(upAxis, _headStabilizeYawDeg * 0.45f, UnityEngine.Space.World);
-                if (_head != null)
-                {
-                    _head.Rotate(upAxis, _headStabilizeYawDeg * 0.55f, UnityEngine.Space.World);
-                    _head.Rotate(pitchAxis, -spineLean * 0.35f + _headLookPitchDeg, UnityEngine.Space.World);
-                    _head.Rotate(forwardAxis, -_turnBankDeg * 0.35f, UnityEngine.Space.World);
-                }
-            }
-            else if (!_hasAuthoredLocomotionClips && _locoBlend <= 0.001f)
-            {
-                // Subtle alive idle breathing, contrapposto fidgets & target attention look when standing still
-                float breath = Mathf.Sin(_idleBreathPhase);
+                // Subtle alive idle breathing, contrapposto fidgets & target attention look when standing still.
+                // A fidget that a first step cuts short fades out over the stride.
                 if (_hips != null && Mathf.Abs(_idleFidgetHipRollDeg) > 0.1f)
                     _hips.Rotate(forwardAxis, _idleFidgetHipRollDeg, UnityEngine.Space.World);
-                if (_chest != null)
-                {
-                    _chest.Rotate(pitchAxis, -breath * 1.0f, UnityEngine.Space.World);
-                    if (Mathf.Abs(_idleFidgetHeadYawDeg) > 0.1f)
-                        _chest.Rotate(upAxis, _idleFidgetHeadYawDeg * 0.20f, UnityEngine.Space.World);
-                }
+                if (strides)
+                    StrideHumanoid(pitchAxis, forwardAxis);
+                else if (_chest != null)
+                    _chest.Rotate(pitchAxis, -Mathf.Sin(_idleBreathPhase) * 1.0f, UnityEngine.Space.World);
+                if (_chest != null && Mathf.Abs(_idleFidgetHeadYawDeg) > 0.1f)
+                    _chest.Rotate(upAxis, _idleFidgetHeadYawDeg * 0.20f, UnityEngine.Space.World);
                 if (_head != null)
                 {
-                    float combinedYaw = _headLookYawDeg + _idleFidgetHeadYawDeg;
-                    float combinedPitch = _headLookPitchDeg + _idleFidgetHeadPitchDeg;
+                    // The stride turns the head to what it looks at itself.
+                    float combinedYaw = (strides ? 0f : _headLookYawDeg) + _idleFidgetHeadYawDeg;
+                    float combinedPitch = (strides ? 0f : _headLookPitchDeg) + _idleFidgetHeadPitchDeg;
                     if (Mathf.Abs(combinedYaw) > 0.2f)
                         _head.Rotate(upAxis, combinedYaw, UnityEngine.Space.World);
                     if (Mathf.Abs(combinedPitch) > 0.2f)
@@ -1173,9 +1103,13 @@ namespace TacSim.Character
             if (_landingRecoilBlend > 0.001f)
             {
                 float r = _landingRecoilBlend;
-                if (_hips != null) _hips.position += Vector3.down * (0.085f * r);
-                if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
-                if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
+                // In a stride the hips are down already, over feet that stay where they are.
+                if (!strides)
+                {
+                    if (_hips != null) _hips.position += Vector3.down * (0.085f * r);
+                    if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
+                    if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
+                }
                 if (_leftLowerLeg != null && _locoBlend <= 0.001f) _leftLowerLeg.Rotate(pitchAxis, 24f * r, UnityEngine.Space.World);
                 if (_rightLowerLeg != null && _locoBlend <= 0.001f) _rightLowerLeg.Rotate(pitchAxis, 24f * r, UnityEngine.Space.World);
                 if (_spine != null) _spine.Rotate(pitchAxis, 6.5f * r, UnityEngine.Space.World);
@@ -1205,12 +1139,12 @@ namespace TacSim.Character
                 }
             }
 
-            // Plant lowest boot sole cleanly on the floor (`y = transform.position.y`) both at idle and during stride!
-            if (_hips != null && _leftFoot != null && _rightFoot != null)
+            // Plant the lowest boot sole on the floor. The gait puts the feet down itself, and in a run takes both off it.
+            if (!strides && _hips != null && _leftFoot != null && _rightFoot != null)
             {
                 float lowestSoleY = Mathf.Min(_leftFoot.position.y, _rightFoot.position.y) - _idleAnkleHeight;
                 float doubleFreqBob = _locoBlend > 0.01f
-                    ? (Mathf.Lerp(0.014f, 0.028f, _sprintBlend) * Mathf.Abs(Mathf.Sin(_walkCyclePhase)) * _locoBlend)
+                    ? (Mathf.Lerp(0.014f, 0.028f, _sprintBlend) * Mathf.Abs(Mathf.Sin(_stridePhase * 2f * Mathf.PI)) * _locoBlend)
                     : 0f;
                 float deltaY = (transform.position.y + doubleFreqBob) - lowestSoleY;
                 _hips.position += Vector3.up * Mathf.Clamp(deltaY, -0.35f, 0.35f);
@@ -1232,23 +1166,151 @@ namespace TacSim.Character
                 lowerLeg.rotation = Quaternion.FromToRotation(curShin, targetShin) * lowerLeg.rotation;
         }
 
-        private bool TryGetLowestRenderedY(out float minY)
+        /// <summary>
+        /// Puts the stride on the bones: hips, legs, trunk, head and arms, each toward a direction in the world. No rig needs
+        /// to be known for it, since a bone turns from where it points to where it should, however it is rolled.
+        /// </summary>
+        private void StrideHumanoid(Vector3 right, Vector3 forward)
         {
-            minY = float.MaxValue;
-            if (_activeModel == null) return false;
-            if (_cachedRenderers == null || _cachedRenderers.Length == 0)
-                _cachedRenderers = _activeModel.GetComponentsInChildren<Renderer>(false);
-            bool any = false;
-            for (int i = 0; i < _cachedRenderers.Length; i++)
+            float share = StrideShare;
+            Vector3 up = Vector3.up, root = transform.position;
+            Quaternion bank = Quaternion.AngleAxis(_turnBankDeg * 0.5f, forward);
+
+            // The standing pose, on the floor: what the stride starts from.
+            _hips.position += up * (root.y + _idleAnkleHeight - Mathf.Min(_leftFoot.position.y, _rightFoot.position.y));
+            Vector3 leftStood = _leftFoot.position, rightStood = _rightFoot.position;
+            Quaternion leftFlat = _leftFoot.rotation, rightFlat = _rightFoot.rotation;
+            Quaternion headLevel = _head.rotation, neckLevel = _neck != null ? _neck.rotation : Quaternion.identity;
+            Vector3 trunk = Shoulders - HipJoints;
+            float stoodLean = Mathf.Atan2(Vector3.Dot(trunk, forward), Vector3.Dot(trunk, up)) * Mathf.Rad2Deg;
+
+            Vector3 across = _rightUpperLeg.position - _leftUpperLeg.position;
+            float halfHips = across.magnitude * 0.5f;
+            Quaternion pelvis = Quaternion.AngleAxis(_gait.PelvisRoll, forward) * bank * Quaternion.AngleAxis(_gait.PelvisYaw, up);
+            _hips.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(across, pelvis * right), share) * _hips.rotation;
+            // In a turn the whole body leans in, over feet that stay.
+            Vector3 hips = root + right * _gait.Sway + bank * up * _gait.Hips;
+            _hips.position += Vector3.Lerp(HipJoints, hips, share) - HipJoints + Vector3.down * (0.085f * _landingRecoilBlend);
+
+            StrideLeg(_leftUpperLeg, _leftLowerLeg, _leftFoot, _leftToes, _gait.Left, leftStood, leftFlat, -halfHips, right, forward, share);
+            StrideLeg(_rightUpperLeg, _rightLowerLeg, _rightFoot, _rightToes, _gait.Right, rightStood, rightFlat, halfHips, right, forward, share);
+
+            Quaternion upright = Quaternion.AngleAxis(_turnBankDeg * 1.1f, forward)
+                               * Quaternion.AngleAxis(stoodLean + StrideLeanDeg, right)
+                               * Quaternion.AngleAxis(_gait.ChestYaw, up);
+            TurnTrunk(_spine, upright, right, _chest != null ? share * 0.5f : share);
+            if (_chest != null) TurnTrunk(_chest, upright, right, share);
+
+            Quaternion look = Quaternion.AngleAxis(_turnBankDeg * 0.75f, forward)
+                            * Quaternion.AngleAxis(_headLookPitchDeg, right)
+                            * Quaternion.AngleAxis(_headLookYawDeg, up);
+            if (_neck != null) _neck.rotation = Quaternion.Slerp(_neck.rotation, neckLevel, 0.5f * share);
+            _head.rotation = look * headLevel;
+
+            Quaternion chest = Quaternion.AngleAxis(_gait.ChestYaw, up) * Quaternion.AngleAxis(StrideLeanDeg * 0.5f, right);
+            // An emote moves the arms from where they hang, as it does when the figure stands.
+            float swings = share * (1f - _emoteBlend * 0.85f);
+            StrideArm(_leftUpperArm, _leftLowerArm, _leftHand, _gait.LeftArm, _gait.LeftElbow, -1f, chest, right, forward, swings);
+            StrideArm(_rightUpperArm, _rightLowerArm, _rightHand, _gait.RightArm, _gait.RightElbow, 1f, chest, right, forward, swings);
+        }
+
+        private Vector3 HipJoints => (_leftUpperLeg.position + _rightUpperLeg.position) * 0.5f;
+        private Vector3 Shoulders => (_leftUpperArm.position + _rightUpperArm.position) * 0.5f;
+
+        private void TurnTrunk(Transform bone, Quaternion upright, Vector3 right, float share)
+        {
+            Vector3 trunk = Shoulders - HipJoints, across = _rightUpperArm.position - _leftUpperArm.position;
+            Quaternion now = Quaternion.LookRotation(Vector3.Cross(across, trunk), trunk);
+            Quaternion wanted = upright * Quaternion.LookRotation(Vector3.Cross(right, Vector3.up), Vector3.up);
+            bone.rotation = Quaternion.Slerp(Quaternion.identity, wanted * Quaternion.Inverse(now), share) * bone.rotation;
+        }
+
+        /// <summary>Puts the ankle where the gait has it, and bends the knee forward for it.</summary>
+        private void StrideLeg(
+            Transform thigh, Transform shin, Transform foot, Transform toes, in Gait.LegPose leg,
+            Vector3 stood, Quaternion flat, float side, Vector3 right, Vector3 forward, float share)
+        {
+            // People run nearly on one line.
+            float line = side * Mathf.Lerp(0.85f, 0.55f, Gait.RunBlend(_gaitSpeed));
+            Vector3 ankle = Vector3.Lerp(stood, transform.position + right * line + forward * leg.Forward + Vector3.up * leg.Up, share);
+
+            // The toes point ahead, whatever the standing pose does with them, and the knee with them.
+            Quaternion ahead = Quaternion.identity;
+            if (toes != null)
             {
-                var r = _cachedRenderers[i];
-                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-                Bounds b = r.bounds;
-                if (b.size.sqrMagnitude < 0.0001f) continue;
-                if (b.min.y < minY) minY = b.min.y;
-                any = true;
+                Vector3 points = Vector3.ProjectOnPlane(toes.position - foot.position, Vector3.up);
+                float turn = Vector3.SignedAngle(points, Quaternion.AngleAxis(Mathf.Sign(side) * 5f, Vector3.up) * forward, Vector3.up);
+                ahead = Quaternion.AngleAxis(turn * share, Vector3.up);
+                thigh.rotation = ahead * thigh.rotation;
             }
-            return any;
+
+            Vector3 hip = thigh.position, knee = shin.position;
+            float upper = (knee - hip).magnitude, lower = (foot.position - knee).magnitude;
+            Vector3 way = ankle - hip;
+            float far = Mathf.Clamp(way.magnitude, Mathf.Abs(upper - lower) + 0.01f, (upper + lower) * 0.999f);
+            way = way.normalized;
+            float along = (upper * upper - lower * lower + far * far) / (2f * far);
+            Vector3 bends = Vector3.ProjectOnPlane(forward, way).normalized;
+            Vector3 kneeAt = hip + way * along + bends * Mathf.Sqrt(Mathf.Max(0f, upper * upper - along * along));
+            Point(thigh, shin, kneeAt - hip);
+            Point(shin, foot, hip + way * far - shin.position);
+
+            foot.rotation = Quaternion.AngleAxis(-leg.Foot * share, right) * ahead * flat;
+            if (toes != null) toes.rotation = Quaternion.AngleAxis(-leg.ToeBend * share, right) * toes.rotation;
+        }
+
+        /// <summary>
+        /// The upper arm swings beside the chest, and the forearm goes ahead of it and a little in. The arm first turns about
+        /// itself, so that the elbow bends as an elbow does.
+        /// </summary>
+        private void StrideArm(
+            Transform arm, Transform forearm, Transform hand, float swing, float elbow, float side,
+            Quaternion chest, Vector3 right, Vector3 forward, float share)
+        {
+            Quaternion armStood = arm.rotation, forearmStood = Quaternion.Inverse(arm.rotation) * forearm.rotation;
+            Quaternion away = Quaternion.AngleAxis(side * _gait.ArmsOut, forward);
+            Vector3 hangs = chest * away * Quaternion.AngleAxis(-swing, right) * Vector3.down;
+            Vector3 reaches = chest * Quaternion.AngleAxis(-side * _gait.HandsIn * Mathf.Sin(Mathf.Min(90f, elbow) * Mathf.Deg2Rad), Vector3.up)
+                            * away * Quaternion.AngleAxis(-swing - elbow, right) * Vector3.down;
+
+            Point(arm, forearm, hangs);
+            Vector3 bent = Vector3.ProjectOnPlane(hand.position - forearm.position, hangs);
+            float bend = bent.magnitude / (hand.position - forearm.position).magnitude;
+            float turn = Vector3.SignedAngle(bent, Vector3.ProjectOnPlane(reaches, hangs), hangs);
+            arm.rotation = Quaternion.AngleAxis(turn * Mathf.InverseLerp(0.05f, 0.2f, bend), hangs) * arm.rotation;
+            Point(forearm, hand, reaches);
+
+            Quaternion forearmStrides = Quaternion.Inverse(arm.rotation) * forearm.rotation;
+            arm.rotation = Quaternion.Slerp(armStood, arm.rotation, share);
+            forearm.rotation = arm.rotation * Quaternion.Slerp(forearmStood, forearmStrides, share);
+        }
+
+        private static void Point(Transform bone, Transform end, Vector3 wanted)
+        {
+            bone.rotation = Quaternion.FromToRotation(end.position - bone.position, wanted) * bone.rotation;
+        }
+
+        /// <summary>The lengths that the gait needs, on the figure as it stands.</summary>
+        private void MeasureBody()
+        {
+            float lowest = float.MaxValue;
+            foreach (var skin in _activeModel.GetComponentsInChildren<Renderer>(false))
+                if (skin.enabled && skin.bounds.size.sqrMagnitude > 0.0001f) lowest = Mathf.Min(lowest, skin.bounds.min.y);
+            // The box around a skin is some 8 mm larger than the shoe. The skin itself cannot be read in the built client.
+            float sole = Mathf.Min(_leftFoot.position.y, _rightFoot.position.y) - lowest - 0.008f;
+            if (sole >= 0.01f && sole <= 0.25f) _idleAnkleHeight = sole;
+
+            float leg = (_leftLowerLeg.position - _leftUpperLeg.position).magnitude + (_leftFoot.position - _leftLowerLeg.position).magnitude;
+            var adult = Gait.Body.Adult;
+            float size = leg / adult.Leg, ball = adult.Ball * size, ballHeight = 0f, toe = 0f;
+            if (_leftToes != null)
+            {
+                Vector3 reach = _leftToes.position - _leftFoot.position;
+                ball = new Vector2(reach.x, reach.z).magnitude;
+                ballHeight = Mathf.Clamp(_idleAnkleHeight + reach.y, 0f, _idleAnkleHeight);
+                toe = Mathf.Max(0.085f * size, 0.20f * size - ball);
+            }
+            _body = new Gait.Body(leg, _idleAnkleHeight, adult.Heel * size, ball, ballHeight, toe);
         }
 
         private void ClearCurrent()
@@ -1262,13 +1324,14 @@ namespace TacSim.Character
             _hasAuthoredLocomotionClips = false;
             _hasAuthoredSitClip = false;
             _sampledIdleAnkle = false;
-            _cachedRenderers = null;
+            _body = Gait.Body.Adult;
+            _leftToes = _rightToes = null;
             _hips = _spine = _chest = _upperChest = _neck = _head = null;
             _leftShoulder = _rightShoulder = null;
             _leftUpperLeg = _rightUpperLeg = _leftLowerLeg = _rightLowerLeg = _leftFoot = _rightFoot = null;
-            _leftUpperArm = _rightUpperArm = _leftLowerArm = _rightLowerArm = null;
+            _leftUpperArm = _rightUpperArm = _leftLowerArm = _rightLowerArm = _leftHand = _rightHand = null;
             _hipsFallback = _torsoFallback = _headFallback = null;
-            _leftLegFallback = _rightLegFallback = _leftKneeFallback = _rightKneeFallback = null;
+            _leftLegFallback = _rightLegFallback = _leftKneeFallback = _rightKneeFallback = _leftAnkleFallback = _rightAnkleFallback = null;
             _leftArmFallback = _rightArmFallback = _leftElbowFallback = _rightElbowFallback = null;
             _activeModel = null;
 
@@ -1349,7 +1412,8 @@ namespace TacSim.Character
 
             _hipsFallback = new GameObject("HipsPivot").transform;
             _hipsFallback.SetParent(_activeModel.transform, false);
-            _hipsFallbackRestPos = new Vector3(0f, 0.84f, 0f);
+            _hipsFallbackRestPos = new Vector3(0f, 0.86f, 0f);
+            _body = FallbackBody;
             _hipsFallback.localPosition = _hipsFallbackRestPos;
             CreatePart(_hipsFallback, "Pelvis", PrimitiveType.Cube, new Vector3(0f, 0.04f, 0f), new Vector3(0.34f, 0.14f, 0.22f), darkMat);
 
@@ -1367,11 +1431,17 @@ namespace TacSim.Character
 
             _leftLegFallback = CreateLimbPivot(_hipsFallback, "LeftLeg", new Vector3(-0.11f, -0.02f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.14f, 0.21f, 0.14f), darkMat);
             _leftKneeFallback = CreateLimbPivot(_leftLegFallback, "LeftKnee", new Vector3(0f, -0.41f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.21f, 0.13f), suitMat);
-            CreatePart(_leftKneeFallback, "LeftBoot", PrimitiveType.Cube, new Vector3(0f, -0.39f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
+            _leftAnkleFallback = new GameObject("LeftAnkle").transform;
+            _leftAnkleFallback.SetParent(_leftKneeFallback, false);
+            _leftAnkleFallback.localPosition = new Vector3(0f, -0.37f, 0f);
+            CreatePart(_leftAnkleFallback, "LeftBoot", PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
 
             _rightLegFallback = CreateLimbPivot(_hipsFallback, "RightLeg", new Vector3(0.11f, -0.02f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.14f, 0.21f, 0.14f), darkMat);
             _rightKneeFallback = CreateLimbPivot(_rightLegFallback, "RightKnee", new Vector3(0f, -0.41f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.21f, 0.13f), suitMat);
-            CreatePart(_rightKneeFallback, "RightBoot", PrimitiveType.Cube, new Vector3(0f, -0.39f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
+            _rightAnkleFallback = new GameObject("RightAnkle").transform;
+            _rightAnkleFallback.SetParent(_rightKneeFallback, false);
+            _rightAnkleFallback.localPosition = new Vector3(0f, -0.37f, 0f);
+            CreatePart(_rightAnkleFallback, "RightBoot", PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
 
             _leftArmFallback = CreateLimbPivot(_torsoFallback, "LeftArm", new Vector3(-0.26f, 0.44f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.11f, 0.15f, 0.11f), suitMat);
             _leftElbowFallback = CreateLimbPivot(_leftArmFallback, "LeftElbow", new Vector3(0f, -0.28f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.095f, 0.15f, 0.095f), darkMat);
@@ -1389,18 +1459,17 @@ namespace TacSim.Character
         private void ApplyFallbackAvatarAppearance(GameObject root, TacSimAvatarProfile profile)
         {
             if (root == null || profile == null) return;
-            Color primary = profile.GetPrimaryColor();
+            Color suit = profile.GetSuitColor();
             Color accent = profile.GetAccentColor();
             Color hairCol = profile.GetHairRootColor();
             bool headgearOn = profile.HasGear(AvatarGearFlags.Headgear);
             bool visorOn = headgearOn && profile.HasGear(AvatarGearFlags.Visor);
             bool backpackOn = profile.HasGear(AvatarGearFlags.Backpack);
 
-            var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", primary, 0.48f, 0.35f));
-            if (suitClone.HasProperty("_BaseColor")) suitClone.SetColor("_BaseColor", primary);
-            if (suitClone.HasProperty("_Color")) suitClone.SetColor("_Color", primary);
-            var skinTone = Color.Lerp(new Color(0.86f, 0.72f, 0.62f), new Color(0.42f, 0.28f, 0.20f), Mathf.Clamp01(profile.Face / 4f));
-            Color headColor = headgearOn ? primary : skinTone;
+            var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", suit, 0.48f, 0.35f));
+            if (suitClone.HasProperty("_BaseColor")) suitClone.SetColor("_BaseColor", suit);
+            if (suitClone.HasProperty("_Color")) suitClone.SetColor("_Color", suit);
+            Color headColor = headgearOn ? suit : profile.GetSkinColor();
             var headClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHead", headColor, headgearOn ? 0.45f : 0.22f, headgearOn ? 0.3f : 0.05f));
             if (headClone.HasProperty("_BaseColor")) headClone.SetColor("_BaseColor", headColor);
             if (headClone.HasProperty("_Color")) headClone.SetColor("_Color", headColor);
@@ -1570,7 +1639,7 @@ namespace TacSim.Character
             string targetHair = helmetOn
                 ? $"SK_TROOPER_F_HAIR_0{hairNum}_helmet"
                 : $"SK_TROOPER_F_HAIR_0{hairNum}";
-            bool showBangs = !helmetOn && hairNum == 3 && p.Bangs > 0;
+            bool showBangs = !helmetOn && p.ShowsBangs;
 
             for (int i = 0; i < nodes.Length; i++)
             {
@@ -1615,7 +1684,7 @@ namespace TacSim.Character
             string targetBangs = string.Empty;
             if (isMale && p.Bangs > 0)
                 targetBangs = $"{pfx}HAIR_BANGS_0{Mathf.Clamp(p.Bangs, 1, 3)}";
-            else if (!isMale && hairNum == 3 && p.Bangs > 0)
+            else if (!isMale && p.ShowsBangs)
                 targetBangs = $"{pfx}HAIR_03_BANGS";
 
             for (int i = 0; i < nodes.Length; i++)
@@ -1719,20 +1788,21 @@ namespace TacSim.Character
             Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
             Color hairRoot = p.GetHairRootColor();
             Color hairTip = p.GetHairTipColor();
-            Color primaryCol = p.GetPrimaryColor();
-            Color accentCol = p.GetAccentColor();
+            Color suitCol = p.GetSuitColor();
+            Color trimCol = p.GetTrimColor();
             bool weathered = p.HasGear(AvatarGearFlags.Weathered);
 
             Material headMat = PickHeadMaterial(catalog, p, weathered);
             Material bodyMat = PickBodyMaterial(catalog, p);
             Material eyeMat = PickEyeMaterial(catalog, p);
-            Material suitMat = PickSuitMaterial(catalog, p, weathered);
+            Material suitMat = PickSuitMaterial(catalog, p);
             Material clothMat = p.Archetype == PlayerAvatarPreset.StellarGirlCeleste
-                ? PickIndexed(catalog?.celesteClothMaterials, p.Outfit)
+                ? PickIndexed(catalog?.celesteClothMaterials, 0)
                 : null;
+            // The hair materials of these two bodies differ in their color alone, and it is painted here.
             Material presetHairMat = p.Archetype == PlayerAvatarPreset.StellarGirlAstra
-                ? PickIndexed(catalog?.astraHairMaterials, p.HairColor)
-                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, p.HairColor) : null);
+                ? PickIndexed(catalog?.astraHairMaterials, 0)
+                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, 0) : null);
 
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -1764,7 +1834,7 @@ namespace TacSim.Character
                 if (rn.Contains("CELESTE_CLOTH"))
                 {
                     if (clothMat != null)
-                        ApplyOutfitMaterialToRenderer(r, clothMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                        ApplyOutfitMaterialToRenderer(r, clothMat, suitCol, trimCol, weathered);
                     continue;
                 }
 
@@ -1778,7 +1848,7 @@ namespace TacSim.Character
                 {
                     Material targetMat = suitMat;
                     if (targetMat != null)
-                        ApplyOutfitMaterialToRenderer(r, targetMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                        ApplyOutfitMaterialToRenderer(r, targetMat, suitCol, trimCol, weathered);
                 }
             }
         }
@@ -1810,51 +1880,45 @@ namespace TacSim.Character
                 Material baseMat = GetSanitizedMaterialOrSelf(rawBase);
                 var clone = new Material(baseMat) { name = baseMat.name + "_CustomHair" };
                 _ownedCustomMaterials.Add(clone);
-                if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
-                if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
-                if (presetOverride == null || useOmbre)
+                if (clone.HasProperty("_Root_Color"))
                 {
-                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
-                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
+                    // Hair that is white by itself has its color in the map, which would darken any other. Its shape is in _Alpha_Map.
+                    Color own = clone.GetColor("_Root_Color");
+                    if (own.r > 0.99f && own.g > 0.99f && own.b > 0.99f && clone.HasProperty("_Basecolor_Map"))
+                        clone.SetTexture("_Basecolor_Map", null);
+                    clone.SetColor("_Root_Color", rootCol);
                 }
+                if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
+                if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
+                if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
                 next[i] = clone;
             }
             r.sharedMaterials = next;
         }
 
-        private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, bool customColors, Color primaryCol, Color accentCol, bool weathered)
+        private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, Color suitCol, Color trimCol, bool weathered)
         {
             Material[] srcMats = CaptureOrGetOriginalSharedMaterials(r);
             int count = (srcMats != null && srcMats.Length > 0) ? srcMats.Length : 1;
             Material sanitizedBase = targetBase != null ? GetSanitizedMaterialOrSelf(targetBase) : null;
-            bool needsClone = sanitizedBase != null && (customColors || weathered);
             Material assigned = sanitizedBase;
-            if (needsClone)
+            if (sanitizedBase != null)
             {
                 var clone = new Material(sanitizedBase) { name = sanitizedBase.name + "_CustomSuit" };
                 _ownedCustomMaterials.Add(clone);
-                if (customColors)
+                // Ida Faber IDA_Clothes 9-zone MatID custom recoloring shader
+                if (clone.HasProperty("_To_Texture_Color_1")) clone.SetColor("_To_Texture_Color_1", suitCol);
+                if (clone.HasProperty("_To_Texture_Color_3")) clone.SetColor("_To_Texture_Color_3", Color.Lerp(suitCol, Color.white, 0.18f));
+                if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(suitCol, Color.black, 0.25f));
+                if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", trimCol);
+                if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", trimCol * 0.85f);
+                // _Emission_Color stays black: no suit of the packs has a map of the parts that glow, so all of it would.
+                if (!clone.HasProperty("_To_Texture_Color_1"))
                 {
-                    // Ida Faber IDA_Clothes 9-zone MatID custom recoloring shader
-                    if (clone.HasProperty("_To_Texture_Color_1")) clone.SetColor("_To_Texture_Color_1", primaryCol);
-                    if (clone.HasProperty("_To_Texture_Color_3")) clone.SetColor("_To_Texture_Color_3", Color.Lerp(primaryCol, Color.white, 0.18f));
-                    if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(primaryCol, Color.black, 0.25f));
-                    if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", accentCol);
-                    if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", accentCol * 0.85f);
-                    if (clone.HasProperty("_Emission_Color")) clone.SetColor("_Emission_Color", accentCol * 0.65f);
-                    if (!clone.HasProperty("_To_Texture_Color_1"))
-                    {
-                        Color softTint = Color.Lerp(Color.white, primaryCol, 0.55f);
-                        if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", softTint);
-                        if (clone.HasProperty("_Color")) clone.SetColor("_Color", softTint);
-                    }
+                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", suitCol);
+                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", suitCol);
                 }
-                if (clone.HasProperty("_ENABLE_DIRT"))
-                {
-                    clone.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
-                    if (weathered) clone.EnableKeyword("_ENABLE_DIRT");
-                    else clone.DisableKeyword("_ENABLE_DIRT");
-                }
+                SetDirt(clone, weathered);
                 assigned = clone;
             }
 
@@ -1940,23 +2004,34 @@ namespace TacSim.Character
             }
         }
 
-        private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p, bool weathered)
+        /// <summary>
+        /// The one material of the pack that takes a color: the custom one, or the white one. Each outfit is painted
+        /// on it in its own color, so the suit here is the suit on the web and in the server's line about the look.
+        /// </summary>
+        /// <summary>Wears a suit out or cleans it. A build must hold the shader in both states, so it asks here too.</summary>
+        public static void SetDirt(Material suit, bool weathered)
+        {
+            if (!suit.HasProperty("_ENABLE_DIRT")) return;
+            suit.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
+            if (weathered) suit.EnableKeyword("_ENABLE_DIRT");
+            else suit.DisableKeyword("_ENABLE_DIRT");
+        }
+
+        private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
         {
             if (cat == null) return null;
             switch (p.Archetype)
             {
                 case PlayerAvatarPreset.StellarTrooperMale:
                 case PlayerAvatarPreset.StellarTrooperFemale:
-                    return PickIndexed(cat.trooperSuitMaterials, p.Outfit);
+                    return PickIndexed(cat.trooperSuitMaterials, TacSimAvatarProfile.MaxOutfitIndex);
                 case PlayerAvatarPreset.CyberpunkStreetFighterMale:
                 case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
-                    if (weathered && p.Outfit == 0 && cat.cyberClothesDirtyMaterial != null)
-                        return cat.cyberClothesDirtyMaterial;
-                    return PickIndexed(cat.cyberClothesMaterials, p.Outfit);
+                    return PickIndexed(cat.cyberClothesMaterials, TacSimAvatarProfile.MaxOutfitIndex);
                 case PlayerAvatarPreset.StellarGirlAstra:
-                    return PickIndexed(cat.astraCostumeMaterials, p.Outfit);
+                    return PickIndexed(cat.astraCostumeMaterials, 0);
                 case PlayerAvatarPreset.StellarGirlCeleste:
-                    return PickIndexed(cat.celesteSuitMaterials, p.Outfit);
+                    return PickIndexed(cat.celesteSuitMaterials, 0);
                 default:
                     return null;
             }
@@ -2009,12 +2084,21 @@ namespace TacSim.Character
             _rightLowerLeg = _animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             _leftFoot = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
             _rightFoot = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            _leftToes = _animator.GetBoneTransform(HumanBodyBones.LeftToes);
+            _rightToes = _animator.GetBoneTransform(HumanBodyBones.RightToes);
             _leftUpperArm = _animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             _rightUpperArm = _animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             _leftLowerArm = _animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             _rightLowerArm = _animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            _leftHand = _animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            _rightHand = _animator.GetBoneTransform(HumanBodyBones.RightHand);
 
-            _hasHumanoidBones = _hips != null && _leftUpperLeg != null && _rightUpperLeg != null;
+            // A humanoid rig has these: Unity does not take it for one without them.
+            _hasHumanoidBones = _hips != null && _spine != null && _head != null &&
+                                _leftUpperLeg != null && _leftLowerLeg != null && _leftFoot != null &&
+                                _rightUpperLeg != null && _rightLowerLeg != null && _rightFoot != null &&
+                                _leftUpperArm != null && _leftLowerArm != null && _leftHand != null &&
+                                _rightUpperArm != null && _rightLowerArm != null && _rightHand != null;
         }
 
         private static void SanitizeCharacterMaterials(GameObject root, bool preserveExplicitHairChoice = false)

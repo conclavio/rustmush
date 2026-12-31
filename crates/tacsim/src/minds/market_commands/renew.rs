@@ -75,8 +75,8 @@ pub(crate) enum Renew {
 pub(super) struct RenewSelection {
     pub(super) licence: u64,
     pub(super) which: Renew,
-    /// M8c B3: the organisation of a trailing `org=<org>`, as typed; the
-    /// typed steps act for the character alone.
+    /// M8c B3: the organization of a trailing `org=<org>`, as typed
+    /// (a typed step's by its number).
     pub(super) org: Option<String>,
 }
 

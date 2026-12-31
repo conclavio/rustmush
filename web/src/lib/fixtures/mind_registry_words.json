@@ -1,0 +1,16 @@
+{
+ "about": "What the Mind Workshop asks of the Registry in every client, and what the second press says (doc 53 unit CL.36). `names` is empty for an act that goes out at once, and `missing` is what the player has yet to enter.",
+ "cases": [
+  { "kind": "rate", "form": { "name": "scout", "revision": "4" }, "request": { "op": "rate", "name": "scout", "revision": "4" }, "names": "" },
+  { "kind": "rate", "form": { "name": "scout", "revision": "" }, "missing": "Open a mind of yours and name one of its saved revisions." },
+  { "kind": "rate", "form": { "name": "scout@4", "revision": "4" }, "missing": "Open a mind of yours and name one of its saved revisions." },
+  { "kind": "file", "form": { "name": "scout", "revision": "4", "charter": " Belt Scout " }, "request": { "op": "file", "name": "scout", "revision": "4", "charter_name": "Belt Scout" }, "names": "File scout@4 under the charter Belt Scout. The Registry takes its filing fee, and the server does not say how much that is" },
+  { "kind": "file", "form": { "name": "scout", "revision": "4" }, "request": { "op": "file", "name": "scout", "revision": "4", "charter_name": null }, "names": "File scout@4 under the charter scout. The Registry takes its filing fee, and the server does not say how much that is" },
+  { "kind": "update", "form": { "name": "scout", "revision": "5", "filed": "#12" }, "request": { "op": "update", "filed": 12, "name": "scout", "revision": "5" }, "names": "File scout@5 on the line of filed mind 12. The Registry takes its filing fee, and the server does not say how much that is" },
+  { "kind": "update", "form": { "name": "scout", "revision": "5", "filed": "twelve" }, "missing": "Enter the number of the filed mind." },
+  { "kind": "claim", "form": { "hulls": "#77, 91", "text": " Matches my Line quirk " }, "request": { "op": "claim", "hulls": [77, 91], "text": "Matches my Line quirk" }, "names": "Claim that #77, #91 may run your mind. The Registry may inspect them, and the claim confirms nothing" },
+  { "kind": "claim", "form": { "hulls": "#0", "text": "x" }, "missing": "Name one to eight hulls by number, as #77 #91." },
+  { "kind": "claim", "form": { "hulls": "1 2 3 4 5 6 7 8 9", "text": "x" }, "missing": "Name one to eight hulls by number, as #77 #91." },
+  { "kind": "claim", "form": { "hulls": "#77", "text": " " }, "missing": "Write what you claim." }
+ ]
+}

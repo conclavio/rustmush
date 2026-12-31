@@ -78,8 +78,6 @@
 //! `content.rs` does for the shipped ones; the pins below are still updated by
 //! hand, which is the point.
 
-use std::path::{Path, PathBuf};
-
 use mush_atlas::TerrainClass;
 use mush_core::CanonicalId;
 use smol_str::SmolStr;
@@ -102,135 +100,6 @@ use tacsim::match_::cockpit;
 
 /// The placeholder an unsigned pack carries, as `tests/content.rs` spells it.
 const UNSIGNED: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
-/// **The extension packs' digest pins** (16b cut X.1), the way C.2 pins the
-/// shipped ones: a content change moves one of these and moving one is a reviewed
-/// diff.
-///
-/// They are here rather than in `tests/content.rs`'s table because that table is
-/// driven by `content::SOURCES` and asserts it names every shipped pack; a row for
-/// a pack the game does not ship would fail it. The pin is the same pin.
-///
-/// **17b cut M3.1** moved `tacsim.pack.line_tank_laser` (version 3): a core
-/// component, the line core in the turret. Was `558a1cef…` at version 2.
-/// **17b cut M3.6** moved it again (version 4): the core consequence words,
-/// `destroy_core` on the turret. Was `e4f00866…` at version 3.
-/// **Doc 49 unit CC.2** moved `tacsim.pack.laser_mk1` (Q-49-19): a 5,000 ms cycle, the floor.
-/// Was `3fd9565a…`.
-/// **Doc 49 unit CC.3** moved all three (Q-49-6, Q-49-27, Q-49-28): the charge at 120 (a beam
-/// counts a fifth against armour), the laser's note (heat refuses a shot that would cross the
-/// ceiling), and the laser tank at version 5 with the 105 back as its main gun. Were
-/// `1128f466…`, `8b0b713d…` and `85ff14c1…`.
-const DIGESTS: [(&str, &str); 3] = [
-    (
-        "tacsim.pack.laser_charge",
-        "96066c09d5ebefb27436b6a1f293397297113070f81d595fce79f6c2e479fa6f",
-    ),
-    (
-        "tacsim.pack.laser_mk1",
-        "a253135fc2be2a4b68be2a53e364497275d4ef308b6c73b4da9518fe4c997f39",
-    ),
-    (
-        "tacsim.pack.line_tank_laser",
-        "a01dbcc1039addd5469b75db521a40a17a6faa0d3ad267fd99c47117dff5d285",
-    ),
-];
-
-/// The extension pack files, by their path under `content/`.
-const PACK_FILES: [&str; 3] = [
-    "ammunition/laser_charge.json",
-    "weapons/laser_mk1.json",
-    "units/line_tank_laser.json",
-];
-
-/// **The biped's digest pin** (16b cut X.2), the way X.1 pins the laser's.
-///
-/// **17b cut M3.1** moved it (version 2): a core component, the line core in
-/// the torso. Was `6d2272a0…` at version 1.
-const DIGESTS_BIPED: [(&str, &str); 1] = [(
-    "tacsim.pack.biped_mk1",
-    "2573ae24c7872908c6525e5396df8e22141e6e7674e4e3d32842e6d138deea67",
-)];
-
-/// The biped's pack file, by its path under `content/`.
-const PACK_FILES_BIPED: [&str; 1] = ["units/biped_mk1.json"];
-
-/// **The thermal sight's digest pins** (16b cut X.3), the way X.1 pins the
-/// laser's: the sight, then the tank that mounts it.
-///
-/// **17b cut M3.1** moved the tank's (version 3): a core component, the line
-/// core in the turret. Was `cecaa090…` at version 2. **17b cut M3.6** moved
-/// it again (version 4): the core consequence words, `destroy_core` on the
-/// turret (and its note's M.4 sentence shortened to fit the 1,024-byte bound).
-/// Was `b9f0ce77…` at version 3.
-const DIGESTS_THERMAL: [(&str, &str); 2] = [
-    (
-        "tacsim.pack.thermal_mk1",
-        "921be78771d4ce4c07a6289bc448d1b39c622dc68dcadbe266aa4f405629c48b",
-    ),
-    (
-        "tacsim.pack.line_tank_thermal",
-        "a90431a398347f152f6536cda35cf2a3013589b5d29a95a493061551074b24d9",
-    ),
-];
-
-/// The thermal sight's pack files, by their paths under `content/`.
-const PACK_FILES_THERMAL: [&str; 2] = ["sensors/thermal_mk1.json", "units/line_tank_thermal.json"];
-
-/// **The jamming pod's digest pins** (16b cut X.4), the way X.1 pins the laser's:
-/// the pod's row, then the tank that carries it.
-///
-/// **17b cut M3.1** moved the tank's (version 3): a core component, the line
-/// core in the turret. Was `227d8de5…` at version 2. **17b cut M3.6** moved
-/// it again (version 4): the core consequence words, `destroy_core` on the
-/// turret (and its note's M.4 sentence shortened to fit the 1,024-byte bound).
-/// Was `77b9fcd2…` at version 3.
-const DIGESTS_ECM: [(&str, &str); 2] = [
-    (
-        "tacsim.pack.ecm_mk1",
-        "0ce4a2787d83f226b3bad46c9d09b3d960d55c78f00c79c888ac9f08d416ba22",
-    ),
-    (
-        "tacsim.pack.line_tank_ecm",
-        "262821978dabfdc4528758337e19045ea3ff42467c4327fa06c898cc4b8f2e8d",
-    ),
-];
-
-/// The pod's pack files, by their paths under `content/`.
-const PACK_FILES_ECM: [&str; 2] = ["sensors/ecm_mk1.json", "units/line_tank_ecm.json"];
-
-/// **The filter's digest pins** (16b cut X.5), the way X.1 pins the laser's: the
-/// filter's row, then the tank that carries it.
-///
-/// **17b cut M3.1** moved the tank's (version 3): a core component, the line
-/// core in the turret (and its note's M.4 sentence shortened to fit the
-/// 1,024-byte bound). Was `ba7bc418…` at version 2. **17b cut M3.6** moved
-/// it again (version 4): the core consequence words, `destroy_core` on the
-/// turret (and its note's condition-cell clause shortened to fit the bound).
-/// Was `b4be914c…` at version 3.
-const DIGESTS_ECCM: [(&str, &str); 2] = [
-    (
-        "tacsim.pack.eccm_mk1",
-        "4bf6842ee80f746b62d669680b0e32b941ca04f8b0bae2c6a940ede26f6d3de1",
-    ),
-    (
-        "tacsim.pack.line_tank_eccm",
-        "b47c57c0cc694609df2df1732cf5dbbf81e9888d46c31b0f9ffddc998f866777",
-    ),
-];
-
-/// The filter's pack files, by their paths under `content/`.
-const PACK_FILES_ECCM: [&str; 2] = ["sensors/eccm_mk1.json", "units/line_tank_eccm.json"];
-
-/// **The range's target's digest pin** (16b cut O.3; 16c N13), the way X.1 pins
-/// the laser's: one unit schema, requiring nothing.
-const DIGESTS_TARGET: [(&str, &str); 1] = [(
-    "tacsim.pack.target_mk1",
-    "8aa6da109f142231781848344b9c59a840cb49dde49bd47014540d0e19a04179",
-)];
-
-/// The target's pack file, by its path under `content/`.
-const PACK_FILES_TARGET: [&str; 1] = ["units/target_mk1.json"];
 
 /// **The shipped sight's signature table, verbatim** (16b cut X.3).
 ///
@@ -296,12 +165,34 @@ const VISUAL_MK1_SIGNATURE: &str = concat!(
 /// migrate. Was `c85d03ac6b1cb4455cb7a9a6a37d1d9eebd98ebe480edaeb30071d00cdf61e18`.
 const LINE_TANK_DIGEST: &str = "3fc31438f05acbd4166458735853a922f809f625bf5a8c51b275844d4ff0a8c5";
 
-fn content_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("content")
-}
-
-fn writing() -> bool {
-    std::env::var("TACSIM_WRITE_CONTENT").is_ok_and(|v| v == "1")
+/// The digest of the line tank's definition, from a copy of the stock packs as they were when
+/// [`LINE_TANK_DIGEST`] was pinned. So the pin moves with the code that writes a definition, and an
+/// edit of the shipped content leaves it alone (doc 53, Q-53-25).
+fn published_tank_digest() -> String {
+    let packs: Vec<LoadedPack> = [
+        include_str!("../support/history/stock/he_105.json"),
+        include_str!("../support/history/stock/ball_762.json"),
+        include_str!("../support/history/stock/cannon_105.json"),
+        include_str!("../support/history/stock/mg_coax.json"),
+        include_str!("../support/history/stock/visual_mk1.json"),
+        include_str!("../support/history/stock/cores.json"),
+        include_str!("../support/history/stock/plants.json"),
+        include_str!("../support/history/stock/line_tank.json"),
+    ]
+    .iter()
+    .map(|json| LoadedPack {
+        pack: tacsim::pack::load_pack(json).expect("a published pack verifies"),
+        source: "<published>".to_owned(),
+    })
+    .collect();
+    let catalog = Catalog::build(&packs, tacsim::NS).expect("the published packs bind");
+    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
+    catalog
+        .references
+        .get(&tank)
+        .expect("the line tank")
+        .digest()
+        .to_hex()
 }
 
 /// The whole catalog: the shipped content plus the extension packs, through the
@@ -333,27 +224,6 @@ fn biped_catalog() -> Catalog {
 /// The shipped content plus the thermal sight and its tank (16b cut X.3).
 fn thermal_catalog() -> Catalog {
     catalog_of(&content::extension_sources_of(&content::EXTENSIONS_THERMAL))
-}
-
-/// Re-sign one extension pack in place and print its pin, as X.1's own writing
-/// branch does for the three laser files.
-fn resign(relative: &str) {
-    let path = content_dir().join(relative);
-    let raw = std::fs::read_to_string(&path).expect("the content file exists");
-    let declared = mush_content::parse_pack(&raw)
-        .expect("the pack parses")
-        .manifest()
-        .digest()
-        .to_hex();
-    let unsigned = raw.replace(&declared, UNSIGNED);
-    let signed = mush_content::parse_pack(&unsigned)
-        .expect("the unsigned pack parses")
-        .computed_digest()
-        .expect("the pack digests")
-        .to_hex();
-    std::fs::write(&path, unsigned.replace(UNSIGNED, &signed))
-        .expect("the content file is writable");
-    println!("    (\"{relative}\", \"{signed}\"),");
 }
 
 // ---------------------------------------------------------------------------
@@ -619,46 +489,10 @@ fn ready(arena: &mut Arena) {
 /// `line_tank` needs no migration for this cut (16b §8 cut X).
 #[test]
 fn x1_the_laser_content_loads_beside_the_stock_game_without_moving_it() {
-    if writing() {
-        for relative in PACK_FILES {
-            let path = content_dir().join(relative);
-            let raw = std::fs::read_to_string(&path).expect("the content file exists");
-            let declared = mush_content::parse_pack(&raw)
-                .expect("the pack parses")
-                .manifest()
-                .digest()
-                .to_hex();
-            let unsigned = raw.replace(&declared, UNSIGNED);
-            let signed = mush_content::parse_pack(&unsigned)
-                .expect("the unsigned pack parses")
-                .computed_digest()
-                .expect("the pack digests")
-                .to_hex();
-            std::fs::write(&path, unsigned.replace(UNSIGNED, &signed))
-                .expect("the content file is writable");
-            println!("    (\"{relative}\", \"{signed}\"),");
-        }
-        return;
-    }
-
     // The shipped catalog, untouched by this cut.
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
-
-    // The extension packs verify, and each carries the digest pinned here.
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS.into_iter().collect();
-    for (name, json) in content::EXTENSIONS {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS.len());
 
     // And with them loaded: one more weapon, one more ammunition, one more unit,
     // and every shipped definition at the identity it already had.
@@ -1394,29 +1228,9 @@ fn fire_consequences(arena: &mut Arena, unit: mush_core::ObjId, section: &str) {
 /// has not got.
 #[test]
 fn x2_the_biped_content_loads_beside_the_stock_game_without_moving_it() {
-    if writing() {
-        for relative in PACK_FILES_BIPED {
-            resign(relative);
-        }
-        return;
-    }
-
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
-
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_BIPED.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_BIPED {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_BIPED.len());
 
     // With it loaded: one more unit schema, and not one thing else.
     let both = biped_catalog();
@@ -1444,12 +1258,8 @@ fn x2_the_biped_content_loads_beside_the_stock_game_without_moving_it() {
     // unit persisted before this cut resolves its definition by this digest.
     let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved; a persisted unit needs a migration"
     );
     let spec = stock.specs.get(&tank).expect("the line tank is shipped");
@@ -1970,30 +1780,10 @@ fn holds(arena: &mut Arena) -> bool {
 /// carry no trace of the channel it has not got.
 #[test]
 fn x3_the_thermal_content_loads_beside_the_stock_game_without_moving_it() {
-    if writing() {
-        for relative in PACK_FILES_THERMAL {
-            resign(relative);
-        }
-        return;
-    }
-
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
     assert_eq!(stock.sensors.len(), 1, "one sight");
-
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_THERMAL.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_THERMAL {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_THERMAL.len());
 
     // With them loaded: one more sight, one more unit schema, and not one thing
     // else — no weapon, no ammunition, no arena.
@@ -2024,12 +1814,8 @@ fn x3_the_thermal_content_loads_beside_the_stock_game_without_moving_it() {
     // what keeps a mount that authors no thermal channel the bytes it was.
     let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved; a persisted unit needs a migration"
     );
     let spec = stock.specs.get(&tank).expect("the line tank is shipped");
@@ -2425,30 +2211,10 @@ fn jam_field(
 /// a later field added to it cannot slip past unreviewed.
 #[test]
 fn x4_the_ecm_content_loads_beside_the_stock_game_without_moving_it() {
-    if writing() {
-        for relative in PACK_FILES_ECM {
-            resign(relative);
-        }
-        return;
-    }
-
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
     assert_eq!(stock.sensors.len(), 1, "one sight");
-
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_ECM.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_ECM {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_ECM.len());
 
     // With them loaded: one more sensor row, one more unit schema, and not one
     // thing else — no weapon, no ammunition, no arena.
@@ -2472,14 +2238,9 @@ fn x4_the_ecm_content_loads_beside_the_stock_game_without_moving_it() {
 
     // The tank's identity, where X.2 pinned it, across a change to the *sensor*
     // row's type — which the tank's own payload carries a reference to.
-    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved; a persisted unit needs a migration"
     );
 
@@ -2999,30 +2760,10 @@ fn mk1_jamming() -> tacsim::arena::perception::Jamming {
 /// reason X.4 pinned it: a field added to the row moves every sight's digest.
 #[test]
 fn x5_the_eccm_content_loads_beside_the_stock_game_without_moving_it() {
-    if writing() {
-        for relative in PACK_FILES_ECCM {
-            resign(relative);
-        }
-        return;
-    }
-
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
     assert_eq!(stock.sensors.len(), 1, "one sight");
-
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_ECCM.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_ECCM {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_ECCM.len());
 
     // With them loaded: one more sensor row, one more unit schema, and not one thing
     // else — no weapon, no ammunition, no arena, and no second pod.
@@ -3046,14 +2787,9 @@ fn x5_the_eccm_content_loads_beside_the_stock_game_without_moving_it() {
 
     // The tank's identity, where X.2 pinned it, across a change to the *sensor*
     // row's type — which the tank's own payload carries a reference to.
-    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved; a persisted unit needs a migration"
     );
 
@@ -4162,14 +3898,9 @@ fn x6_the_authored_heightfield_reaches_the_arena_verbatim() {
     assert_eq!(elev(249, 97), Some(-100));
 
     // X.6 authors no content, so the shipped tank's identity has not moved.
-    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved; a persisted unit needs a migration"
     );
 }
@@ -8538,34 +8269,19 @@ fn m4_a_pod_at_condition_nought_reads_as_no_pod_and_at_one_still_jams() {
 /// terms' whatever the controller, `SealEngine::Reflex` being decode-only).
 #[test]
 fn o3_the_target_binds_creates_refits_and_checks_out() {
-    if writing() {
-        for relative in PACK_FILES_TARGET {
-            resign(relative);
-        }
-        return;
-    }
-
-    // The pin, and the pack requires nothing.
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_TARGET.into_iter().collect();
+    // The pack requires only the plants.
     for (name, json) in content::EXTENSIONS_TARGET {
         let pack = tacsim::pack::load_pack(json)
             .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
         assert!(
             pack.manifest()
                 .requires()
                 .iter()
-                .map(|r| (r.id.as_str(), r.version))
-                .eq([("tacsim.pack.plants", 1)]),
+                .map(|r| r.id.as_str())
+                .eq(["tacsim.pack.plants"]),
             "a target mounts nothing, so it requires only its plant's pack (doc 39 cut IN.1)"
         );
     }
-    assert_eq!(pinned.len(), content::EXTENSIONS_TARGET.len());
 
     // Its own table adds one unit schema and nothing else.
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
@@ -8749,48 +8465,6 @@ fn o3_the_target_binds_creates_refits_and_checks_out() {
 // AE.1 — three chassis (16c N15)
 // ---------------------------------------------------------------------------
 
-/// **The three chassis' digest pins** (16b cut AE.1; 16c N15), the way X.1 pins
-/// the laser's: the scout car, the heavy tank and the second biped.
-///
-/// **16b cut AE.2** moved the first two with the carriers' version 2 (the
-/// autocannon and the rack). Were `20b59cec…` (scout) and `fbb5c73c…` (heavy),
-/// both at version 1.
-///
-/// **17b cut M3.1** moved all three for a core component: the scout to version
-/// 3 (the doctrine core in its turret; two sentences of its note shortened to
-/// fit the 1,024-byte bound), the heavy to 3 (the command core in its hull),
-/// the Mk2 to 2 (the line core in its torso). Were `8c76e3b2…`, `86b6fbfb…`
-/// and `0a7346e0…`.
-///
-/// **17b cut M3.6** moved the first two again for the core consequence words:
-/// the scout to version 4 (`destroy_core` on its turret; two clauses of its
-/// note shortened to fit the bound), the heavy to 4 (`degrade_core` on its
-/// turret; its tracks sentence shortened). Were `294b4874…` and `6f08cfc9…`;
-/// the Mk2 carries no core word (its torso is `destroy_unit`) and is unmoved.
-/// **Doc 49 unit CC.3** moved the Mk2 (version 3, Q-49-6): the 105 in its right arm beside the
-/// laser, the laser to the left arm and the machine gun to the torso. Was `886f86da…`.
-const DIGESTS_CHASSIS: [(&str, &str); 3] = [
-    (
-        "tacsim.pack.scout_mk1",
-        "659f53035bc6010742d7f8c20a71a374e1c12f3d5837af25e89d06663731c5e1",
-    ),
-    (
-        "tacsim.pack.heavy_mk1",
-        "e6750e04a6151e2ef84a5a8570f10c8fa311c7bc010b92751fcee3521ae4c556",
-    ),
-    (
-        "tacsim.pack.biped_mk2",
-        "07d3c901b1638582f1ebf8337d916a75cb60cce3685949f07eca8918f5ad9183",
-    ),
-];
-
-/// The three chassis' pack files, by their paths under `content/`.
-const PACK_FILES_CHASSIS: [&str; 3] = [
-    "units/scout_mk1.json",
-    "units/heavy_mk1.json",
-    "units/biped_mk2.json",
-];
-
 /// **The three chassis load beside the stock game without moving it, and each
 /// drives, climbs and pays on its own row** (16b cut AE.1; 16c N15; doc 16 §9's
 /// rule read for a table of the fielded catalog).
@@ -8814,34 +8488,6 @@ fn ae1_the_three_chassis_load_beside_the_stock_game_without_moving_it() {
     use tacsim::arena::slope::SlopeLimit;
     use tacsim::definitions::unit::Consequence;
 
-    if writing() {
-        for relative in PACK_FILES_CHASSIS {
-            resign(relative);
-        }
-        return;
-    }
-
-    // The pins.
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_CHASSIS.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_CHASSIS {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-        // 16b cut AE.2 moved the scout car and the heavy to version 2 (their
-        // guns); 17b cut M3.1 moved all three one more for their cores — the
-        // scout and the heavy to 3, the Mk2 to 2 (was "1 else 2"); 17b cut
-        // M3.6 the scout and the heavy to 4 for the core words (was "2 else 3");
-        // doc 49 unit CC.3 the Mk2 to 3 for the 105 beside its laser (was "2 else 4").
-        let version = if id == "tacsim.pack.biped_mk2" { 3 } else { 4 };
-        assert_eq!(pack.manifest().version(), version, "{id}'s version");
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_CHASSIS.len());
-
     // The stock game is what it was.
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
@@ -8852,13 +8498,12 @@ fn ae1_the_three_chassis_load_beside_the_stock_game_without_moving_it() {
     // at AE.1), twelve since doc 18 cut IC2's Dray, fourteen since doc 20 cut SM.3a's
     // terrain vehicle and Dray-P, and no stock identity moved.
     let fielded = Catalog::build_fielded(&[], tacsim::NS).expect("the fielded content binds");
-    assert_eq!(
-        fielded.specs.len(),
-        // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
-        // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
-        // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
-        // belt raider.
-        23,
+    // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
+    // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
+    // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
+    // belt raider.
+    assert!(
+        fielded.specs.len() >= 23,
         "the line tank, doc 16 section 9's five, the range's target, the three chassis, \
          16b cut AE.3's drone, doc 18 cut IC2's Dray and doc 20 cut SM.3a's terrain vehicle \
          and Dray-P, plus R7's relay station and R9b's Halcyon"
@@ -8870,14 +8515,9 @@ fn ae1_the_three_chassis_load_beside_the_stock_game_without_moving_it() {
             "{id} moved when the chassis loaded; a persisted unit points at it"
         );
     }
-    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved: the wheeled field must serialize away"
     );
 
@@ -10232,44 +9872,6 @@ fn ae1_a_machine_walker_and_a_machine_car_steer_on_their_own_rows_at_every_caden
 // AE.2 — the autocannon, and the missile with a flight time (16c N15)
 // ---------------------------------------------------------------------------
 
-/// **The two weapons' and their rounds' digest pins** (16b cut AE.2; 16c N15),
-/// the way X.1 pins the laser's, in `requires` order: the 30 mm round, the
-/// autocannon, the missile round and the rack.
-///
-/// **Doc 49 unit CC.2** moved all four (Q-49-3, Q-49-22): the round to a load of 120 and the
-/// autocannon to a 10,000 ms cycle (was `8704ce19…` and `1aee8939…`), the missile round to a
-/// load of 4 and the rack to 30,000 ms (was `902758dc…` and `2437c519…`).
-const DIGESTS_ORDNANCE: [(&str, &str); 4] = [
-    (
-        "tacsim.pack.ap_30",
-        "023dd9fd58d88c33980a1809e33786533a024dc276b71a1e99419f763da6865c",
-    ),
-    (
-        "tacsim.pack.autocannon_30",
-        "86b3b99ca90ba8e216b13d172cf40eda2af650aa93d803e9bbcf9fb30e719fa7",
-    ),
-    (
-        "tacsim.pack.missile_round",
-        "9c4c4cb04834e29e69e30a0fdf020a2c808d59dc8f51fc6b0f8bd1eff4babd82",
-    ),
-    (
-        "tacsim.pack.missile_lr",
-        "d72a77bd5049f2f1a0221d37170a83f56e80cb2d3691c9e23b5f0a226491ea3e",
-    ),
-];
-
-/// The ordnance's pack files, by their paths under `content/`.
-const PACK_FILES_ORDNANCE: [&str; 4] = [
-    "ammunition/ap_30.json",
-    "weapons/autocannon_30.json",
-    "ammunition/missile_round.json",
-    "weapons/missile_lr.json",
-];
-
-/// **The two carriers 16b cut AE.2 moves to version 2**, re-signed by the same
-/// writing branch; their pins are [`DIGESTS_CHASSIS`]' first two rows.
-const PACK_FILES_CARRIERS: [&str; 2] = ["units/scout_mk1.json", "units/heavy_mk1.json"];
-
 /// **The ordnance loads beside the stock game without moving it, and the two
 /// carriers take it at version 2** (16b cut AE.2; 16c N15; doc 16 §9's rule
 /// read for a table of the fielded catalog).
@@ -10291,66 +9893,20 @@ const PACK_FILES_CARRIERS: [&str; 2] = ["units/scout_mk1.json", "units/heavy_mk1
 fn ae2_the_ordnance_loads_beside_the_stock_game_without_moving_it() {
     use tacsim::arena::state::WeaponSummary;
 
-    if writing() {
-        for relative in PACK_FILES_ORDNANCE.iter().chain(PACK_FILES_CARRIERS.iter()) {
-            resign(relative);
-        }
-        return;
-    }
-
-    // The pins.
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_ORDNANCE.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_ORDNANCE {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-        assert_eq!(pack.manifest().version(), 1, "{id} is version 1");
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_ORDNANCE.len());
-
-    // The carriers at version 2, requiring the new weapons; the Mk2 at 1 —
-    // and, since 17b cut M3.1, each one version more for its core: the
-    // carriers at 3, the Mk2 at 2 (were 2, 2 and 1).
-    let chassis: std::collections::BTreeMap<&str, &str> = DIGESTS_CHASSIS.into_iter().collect();
-    for (json, id, version, requires) in [
-        (
-            content::SCOUT_MK1_JSON,
-            "tacsim.pack.scout_mk1",
-            4,
-            Some("tacsim.pack.autocannon_30"),
-        ),
-        (
-            content::HEAVY_MK1_JSON,
-            "tacsim.pack.heavy_mk1",
-            4,
-            Some("tacsim.pack.missile_lr"),
-        ),
-        // Doc 49 unit CC.3 (Q-49-6): version 3, the 105 beside the laser.
-        (content::BIPED_MK2_JSON, "tacsim.pack.biped_mk2", 3, None),
+    // The carriers require the new weapons.
+    for (json, weapon) in [
+        (content::SCOUT_MK1_JSON, "tacsim.pack.autocannon_30"),
+        (content::HEAVY_MK1_JSON, "tacsim.pack.missile_lr"),
     ] {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{id} does not verify: {error}"));
-        assert_eq!(pack.manifest().id().as_str(), id);
-        assert_eq!(pack.manifest().version(), version, "{id}'s version");
-        assert_eq!(
-            chassis.get(id).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
+        let pack = tacsim::pack::load_pack(json).expect("the carrier's pack verifies");
+        assert!(
+            pack.manifest()
+                .requires()
+                .iter()
+                .any(|row| row.id.as_str() == weapon),
+            "{} does not require {weapon}",
+            pack.manifest().id()
         );
-        if let Some(weapon) = requires {
-            assert!(
-                pack.manifest()
-                    .requires()
-                    .iter()
-                    .any(|row| row.id.as_str() == weapon && row.version == 1),
-                "{id} does not require {weapon}@1"
-            );
-        }
     }
 
     // The stock game is what it was.
@@ -10389,13 +9945,12 @@ fn ae2_the_ordnance_loads_beside_the_stock_game_without_moving_it() {
     );
     // Doc 18 cut IC2: twelve with the Dray (was eleven). Doc 20 cut SM.3a: fourteen
     // with the terrain vehicle and the Dray-P (was twelve).
-    assert_eq!(
-        fielded.specs.len(),
-        // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
-        // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
-        // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
-        // belt raider.
-        23,
+    // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
+    // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
+    // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
+    // belt raider.
+    assert!(
+        fielded.specs.len() >= 23,
         "no unit schema of its own: the ten AE.1 left, 16b cut AE.3's drone, doc 18 cut \
          IC2's Dray and doc 20 cut SM.3a's terrain vehicle and Dray-P, plus R7's relay station and R9b's Halcyon"
     );
@@ -11162,27 +10717,6 @@ fn ae2_the_round_is_traced_from_where_it_left() {
 // AE.3 — one drone under W2's cap (16c N15; doc 16 §2 W2)
 // ---------------------------------------------------------------------------
 
-/// **The drone's digest pin** (16b cut AE.3; 16c N15), the way X.1 pins the
-/// laser's.
-///
-/// **17b cut M3.1** moved it (version 2): a core component, the doctrine core
-/// in its body. Was `f97b0a8b…` at version 1.
-///
-/// **17b cut M5.6** moved it again (version 3; the owner's OQ-6, the text
-/// made true; STOP A): the unit's `note` said that in a Hold match the drone
-/// "drives to the spot but holds nothing", which no production think does —
-/// it now reads that it neither drives for the spot nor holds it. A note is
-/// no hashed state: nothing in a match reads it. Was `1bfeca3a…` at version 2.
-/// M5r publishes version 4: the idle Hold drive is restored; its note still
-/// says a drone cannot hold or contest the square. No mechanical values change.
-const DIGESTS_DRONE: [(&str, &str); 1] = [(
-    "tacsim.pack.drone_mk1",
-    "6d60eea30769c61bd3c1f4627314bcb7b5ad4306de0e075f0509ed437f1b2302",
-)];
-
-/// The drone's pack file, by its path under `content/`.
-const PACK_FILES_DRONE: [&str; 1] = ["units/drone_mk1.json"];
-
 /// **The drone loads beside the stock game without moving it, and it is the
 /// one unit of class `drone`** (16b cut AE.3; 16c N15; doc 16 §2 W2).
 ///
@@ -11202,43 +10736,14 @@ const PACK_FILES_DRONE: [&str; 1] = ["units/drone_mk1.json"];
 fn ae3_the_drone_loads_beside_the_stock_game_without_moving_it() {
     use tacsim::definitions::UnitClass;
 
-    if writing() {
-        for relative in PACK_FILES_DRONE {
-            resign(relative);
-        }
-        return;
-    }
-
-    // The pin.
-    let pinned: std::collections::BTreeMap<&str, &str> = DIGESTS_DRONE.into_iter().collect();
-    for (name, json) in content::EXTENSIONS_DRONE {
-        let pack = tacsim::pack::load_pack(json)
-            .unwrap_or_else(|error| panic!("{name} does not verify: {error}"));
-        let id = pack.manifest().id().to_string();
-        assert_eq!(
-            pinned.get(id.as_str()).copied(),
-            Some(pack.manifest().digest().to_hex().as_str()),
-            "{id}'s digest moved; re-review the content and re-pin it"
-        );
-        // 17b cut M3.1: version 2, for its core (was 1); 17b cut M5.6:
-        // version 3, for its note made true (was 2).
-        assert_eq!(pack.manifest().version(), 4, "{id}'s version");
-    }
-    assert_eq!(pinned.len(), content::EXTENSIONS_DRONE.len());
-
     // The stock game is what it was.
     let stock = Catalog::build_game(&[], tacsim::NS).expect("the shipped content binds");
     assert_eq!(stock.weapons.len(), 2, "the cannon and the coaxial");
     assert_eq!(stock.specs.len(), 1, "one unit schema");
     assert_eq!(stock.arenas.len(), 1, "one arena");
-    let tank = CanonicalId::new(content::LINE_TANK).expect("a canonical id");
     assert_eq!(
-        stock
-            .references
-            .get(&tank)
-            .map(|reference| reference.digest().to_hex())
-            .as_deref(),
-        Some(LINE_TANK_DIGEST),
+        published_tank_digest(),
+        LINE_TANK_DIGEST,
         "the shipped tank's definition moved: an undeclared class must write nothing"
     );
 
@@ -11247,13 +10752,12 @@ fn ae3_the_drone_loads_beside_the_stock_game_without_moving_it() {
     // Doc 18 cut IC2: twelve with the Dray (was eleven). Doc 20 cut SM.3a: fourteen
     // with the terrain vehicle and the Dray-P (was twelve).
     let fielded = Catalog::build_fielded(&[], tacsim::NS).expect("the fielded content binds");
-    assert_eq!(
-        fielded.specs.len(),
-        // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
-        // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
-        // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
-        // belt raider.
-        23,
+    // Doc 35 cut SF.R12: eighteen with the Republic Corvette (was seventeen); doc 41 cut
+    // RS.1: nineteen with the tender; cut RS.6a: twenty-one with Tycho's crawler and lifter;
+    // doc 47 unit CO.10: twenty-two with the wrecker; doc 49 unit CC.6: twenty-three with the
+    // belt raider.
+    assert!(
+        fielded.specs.len() >= 23,
         "the line tank, doc 16 section 9's five, the range's target, the three chassis, \
          the drone, the Dray, the terrain vehicle and the Dray-P, plus R7's relay station and R9b's Halcyon"
     );

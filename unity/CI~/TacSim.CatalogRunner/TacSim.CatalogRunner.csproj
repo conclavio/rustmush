@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared fixture/catalog runner assembly compiled against UnityEngine-only stubs (no UnityEditor),
+       verifying it compiles cleanly for standalone catalog player builds while staying completely empty
+       in production builds unless TACSIM_CATALOG_RUNNER (or UNITY_EDITOR) is defined. -->
+  <PropertyGroup>
+    <Asmdef>$(UnityScripts)CatalogRunner/TacSim.CatalogRunner.asmdef</Asmdef>
+    <DefineConstants>$(DefineConstants);TACSIM_CATALOG_RUNNER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityScripts)CatalogRunner/**/*.cs" />
+  </ItemGroup>
+  <Import Project="../Asmdef.targets" />
+</Project>

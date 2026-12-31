@@ -1,0 +1,350 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.Space;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace TacSim.Tests
+{
+    /// <summary>Faults of the desks, the star chart and the shell from docs/design/53a, by their B number.</summary>
+    [TestFixture]
+    public sealed class TacSimDeskAndChartFixTests
+    {
+        private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        private GameObject _root;
+
+        [SetUp]
+        public void SetUp()
+        {
+            TacSimSecondPress.DropWaiting();
+            _root = new GameObject("DeskFixTests");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            TacSimSecondPress.DropWaiting();
+            Object.DestroyImmediate(_root);
+            var es = Object.FindAnyObjectByType<EventSystem>();
+            if (es != null) Object.DestroyImmediate(es.gameObject);
+        }
+
+        /// <summary>A file that the web client's tests read too.</summary>
+        private static string WebFixture(string folder, string name)
+        {
+            string dir = TestContext.CurrentContext.TestDirectory;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                string path = Path.Combine(dir, "web", "src", "lib", "fixtures", folder, name);
+                if (File.Exists(path)) return File.ReadAllText(path);
+                dir = Path.GetDirectoryName(dir);
+            }
+            Assert.Fail($"{name} was not found above the test directory");
+            return string.Empty;
+        }
+
+        private static T Part<T>(object of, string name) where T : class =>
+            of.GetType().GetField(name, Hidden)?.GetValue(of) as T;
+
+        private Button Named(string label) => _root.GetComponentsInChildren<Button>(true)
+            .FirstOrDefault(b => b.GetComponentInChildren<Text>(true)?.text == label);
+
+        private TacSimHudController BuildHud(out TacSimTradeAndShipState trade)
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            trade = new TacSimTradeAndShipState();
+            hud.BindTradeState(trade);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(WebFixture("port", "port_trade.json")));
+            hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(WebFixture("chart", "sky_chart.json"))));
+            return hud;
+        }
+
+        [Test]
+        public void B323_TheDepartButtonNamesTheAnchorPortOfASelectedBelt()
+        {
+            var map = BuildHud(out var trade).SolarMap;
+            var sent = new List<string>();
+            map.OnCommandRequested += sent.Add;
+            var depart = Part<Button>(map, "_departBtn");
+            // The chart shows a route by itself. Nobody picked it, so no ship leaves for it (B-338).
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.IsFalse(depart.interactable);
+            map.DispatchQueueDepart();
+            CollectionAssert.IsEmpty(sent);
+            map.SelectBody("phobos");
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            // The server's frame names the port "Stickney Yards" and gives its id beside that.
+            Assert.IsTrue(depart.interactable);
+            depart.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, sent);
+
+            // The belt's anchor is where the ship is. No other port on Ceres stands in for it.
+            map.SelectOrbitalCluster("ceres_halo");
+            Assert.AreEqual("AT ANCHOR PORT", map.DepartButtonLabelSnapshot);
+            Assert.IsFalse(depart.interactable);
+            map.DispatchQueueDepart();
+            Assert.AreEqual(1, sent.Count);
+            map.ApplyChartFrame(ChartFromStickney());
+            map.SelectOrbitalCluster("ceres_halo");
+            Assert.AreEqual("ANCHOR PORT (CERES)", map.DepartButtonLabelSnapshot);
+            depart.onClick.Invoke();
+            Assert.AreEqual("+ship/order depart ceres", sent[1]);
+
+            // The player boards. The server's chart then names Ceres, but the ship is still at Stickney.
+            ShipFeed(trade, "stickney_port");
+            map.ApplyChartFrame(ChartFromCeres());
+            Assert.AreEqual("ceres_halo", map.SelectedClusterId);
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            Assert.IsFalse(depart.interactable);
+        }
+
+        /// <summary>The pills show the voyage with the arrival of the sailing desk, so the buttons below them must mean the same one.</summary>
+        [Test]
+        public void TheButtonsOfTheChartsAskForTheVoyageThatIsPickedOnTheSailingDesk()
+        {
+            var hud = BuildHud(out var trade);
+            var sent = new List<string>();
+            hud.SolarMap.OnCommandRequested += sent.Add;
+            hud.GroundChart.OnCommandRequested += sent.Add;
+            trade.SelectedDestinationPort = "stickney";
+            trade.Passages.Arrive = "+8h";
+            hud.SolarMap.SelectBody("phobos");
+            hud.SolarMap.DispatchPlotCourse();
+            hud.SolarMap.DispatchQueueDepart();
+            hud.GroundChart.SelectSite("stickney", string.Empty);
+            hud.GroundChart.DispatchPlanPassage();
+            CollectionAssert.AreEqual(new[] { "+ship/plan stickney arrive=+8h", "+ship/order depart stickney arrive=+8h", "+ship/plan stickney arrive=+8h" }, sent);
+        }
+
+        /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>
+        private static void ShipFeed(TacSimTradeAndShipState trade, string port) =>
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#411"", " + (port != null
+                ? @"""docked"": true, ""voyage"": null, ""port"": """ + port + @""" } }"
+                : @"""docked"": false, ""berth_state"": ""under_way"", ""voyage"": { ""status"": ""under_way"" } } }")));
+
+        private static void Sail(TacSimTradeAndShipState trade, string to)
+        {
+            ShipFeed(trade, null);
+            ShipFeed(trade, to);
+        }
+
+        private static TacSimSolarChartFrame ChartFromCeres() =>
+            TacSimSolarChartFrame.FromJson(JsonNode.Parse(WebFixture("chart", "sky_chart.json")));
+
+        /// <summary>From Stickney the server lists Ceres Freeport too, after the first site on Ceres.</summary>
+        private static TacSimSolarChartFrame ChartFromStickney()
+        {
+            var frame = ChartFromCeres();
+            frame.Vantage.Port = "Stickney Yards";
+            frame.Vantage.Body = "phobos";
+            frame.Routes.RemoveAll(r => r.Venue == "stickney");
+            frame.Routes.Add(new SolarChartRoute { To = "Ceres Freeport", Venue = "ceres", Body = "ceres" });
+            return frame;
+        }
+
+        [Test]
+        public void B338_APickMeansThePortItselfAndEndsWithTheTrip()
+        {
+            var map = BuildHud(out var trade).SolarMap;
+            var sent = new List<string>();
+            map.OnCommandRequested += sent.Add;
+            map.ApplyChartFrame(ChartFromStickney());
+            // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
+            map.SelectBody("ceres");
+            StringAssert.Contains("CERES FREEPORT", map.DossierSnapshot.ToUpperInvariant());
+            map.DispatchQueueDepart();
+            CollectionAssert.AreEqual(new[] { "+ship/order depart ceres" }, sent);
+
+            // The ship arrives, and the player opens the chart again.
+            Sail(trade, "ceres_port");
+            map.ApplyChartFrame(ChartFromCeres());
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            // Neither the body that the ship is at nor a quest that leads to this port names another one.
+            map.SelectBody("ceres");
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.FocusPort("ceres");
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.DispatchQueueDepart();
+            Assert.AreEqual(1, sent.Count);
+            map.SelectBody("vesta");
+            map.ApplyChartFrame(ChartFromCeres());
+            map.DispatchQueueDepart();
+            Assert.AreEqual("+ship/order depart rheasilvia", sent[1]);
+            // The chart of a player who boards can name another port, but the ship did not move.
+            map.ApplyChartFrame(ChartFromStickney());
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            // After the trip a chart that names the same port as before does not bring the pick back.
+            Sail(trade, "vesta_port");
+            map.ApplyChartFrame(ChartFromStickney());
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.ApplyChartFrame(ChartFromCeres());
+
+            // A quest focuses a port while the chart is still the one from before the trip.
+            map.FocusPort("stickney");
+            map.ApplyChartFrame(ChartFromStickney());
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.FocusPort("stickney");
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.ApplyChartFrame(ChartFromCeres());
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            map.DispatchQueueDepart();
+            Assert.AreEqual("+ship/order depart stickney", sent[2]);
+        }
+
+        [Test]
+        public void B473_ALotThatIsSoldOnlyWholeIsOfferedWholeAndNoPlanTakesAPartOfIt()
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            var trade = new TacSimTradeAndShipState();
+            hud.BindTradeState(trade);
+            var bought = new List<(ulong, int)>();
+            hud.OnMarketBuyRequested += (r, qty, _) => bought.Add((r.ListingId, qty));
+            void Feed(int bidQty) => trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""balance_minor"": 5000000, ""listings"": [
+                { ""id"": 90, ""side"": ""ask"", ""good"": ""metals"", ""available_qty"": 40, ""unit_price_minor"": 1500, ""is_exact_lot"": true },
+                { ""id"": 80, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 40, ""unit_price_minor"": 3000, ""is_exact_lot"": true },
+                { ""id"": 65, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 5000, ""unit_price_minor"": 4000, ""is_exact_lot"": false }],
+                ""ship"": { ""hull_id"": ""#411"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                    ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""items"": [] } },
+                ""market_bulletins"": { ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"",
+                    ""best_bid_minor"": 31000, ""best_bid_qty"": " + bidQty + @" }] } } }"));
+            Feed(10);
+            trade.SelectedTradeQuantity = 10;
+            hud.OpenTradeAndSailingModal("EXCHANGE", false);
+
+            Transform Row(int id) => _root.GetComponentsInChildren<Transform>(true).First(t => t.name == $"Listing_{id}");
+            Button Part(int id, string text) => Row(id).GetComponentsInChildren<Button>(true)
+                .First(b => b.name == text || (b.GetComponentInChildren<Text>(true)?.text ?? string.Empty).StartsWith(text));
+            StringAssert.Contains("(sold whole)", Row(90).GetComponentsInChildren<Text>(true).Select(t => t.text).First(t => t.Contains("#90")));
+            foreach (string step in new[] { "QtyDecBtn", "QtyIncBtn", "QtyMaxBtn" })
+            {
+                Assert.IsFalse(Part(90, step).interactable, step);
+                Assert.IsTrue(Part(65, step).interactable, step);
+            }
+            Part(90, "BUY 40").onClick.Invoke();
+            CollectionAssert.IsEmpty(bought, "the first press shows the total");
+            Part(90, "CONFIRM (600.00cr)").onClick.Invoke();
+            Part(65, "BUY 10").onClick.Invoke();
+            Part(65, "CONFIRM (400.00cr)").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { (90UL, 40), (65UL, 10) }, bought);
+
+            // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
+            Assert.AreEqual(65UL, trade.ComputeDockedTurnaroundPlan().FuelBuy.Ask.ListingId);
+            Assert.IsTrue(trade.TryComputeRouteSupplyTopUps(50, 0, "Stickney", out var topUp));
+            Assert.AreEqual(65UL, topUp.Fuel.Ask.ListingId);
+            // The cargo load holds back what those 40 t cost at that ask.
+            Assert.AreEqual(160_000L, trade.EstimateRouteSupplyReserveMinor(50, 0));
+            var vendor = typeof(TacSimGameCoordinator).GetMethod("FindBestVendorAskListing", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.AreEqual(65UL, ((MarketListingRow)vendor.Invoke(null, new object[] { trade.Listings, "propellant", "" })).ListingId);
+            Assert.IsFalse(trade.TryFindBestOutboundArbitrageForPort("stickney", out _));
+            CollectionAssert.IsEmpty(trade.ComputeBulletinArbitrageOpportunities());
+            Feed(50);
+            Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var run));
+            Assert.AreEqual(40, run.LoadableQty);
+            Assert.AreEqual(40, trade.ComputeBulletinArbitrageOpportunities().Single().Quantity);
+        }
+
+        [Test]
+        public void B466_AClosedChartIsDrawnOnceWhenItOpensAndNotOnEachTradeUpdate()
+        {
+            var map = BuildHud(out var trade).SolarMap;
+            map.SelectBody("phobos");
+            var list = Part<Transform>(map, "_routeListRoot");
+            GameObject[] Rows() => Enumerable.Range(0, list.childCount).Select(i => list.GetChild(i).gameObject).ToArray();
+            void Trade(string voyage) => trade.ApplyPortTradeFeed(JsonNode.Parse(
+                WebFixture("port", "port_trade.json").Replace(@"""voyage"": null", @"""voyage"": " + voyage)));
+
+            var before = Rows();
+            Assert.IsNotEmpty(before);
+            Assert.IsFalse(map.IsOpen);
+            Trade(@"{ ""status"": ""under_way"", ""destination"": ""stickney"" }");
+            CollectionAssert.AreEqual(before, Rows(), "a closed chart keeps its rows");
+            map.SetOpen(true);
+            CollectionAssert.IsEmpty(before.Intersect(Rows()));
+            Assert.AreEqual("UNDER WAY", map.DepartButtonLabelSnapshot);
+
+            // Nothing new: the chart opens as it was. While it is open, it follows the trade.
+            map.SetOpen(false);
+            before = Rows();
+            map.SetOpen(true);
+            CollectionAssert.AreEqual(before, Rows());
+            Trade("null");
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+        }
+
+        [Test]
+        public void B474_ThePaletteNamesBidsOnlyWhenABulletinListsThem()
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            var trade = new TacSimTradeAndShipState();
+            hud.CommandPalette.BindTradeState(trade);
+            hud.CommandPalette.SetActiveStage(TacSimActiveStage.StationWalk);
+            string Sale(string bulletins)
+            {
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""listings"": []" + bulletins + @",
+                    ""ship"": { ""hull_id"": ""#411"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": { ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                        ""items"": [{ ""good"": ""industrial_parts"", ""label"": ""Yard Fittings"", ""qty"": 10 }] } } }"));
+                hud.CommandPalette.SetOpen(false);
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("sell cargo");
+                return hud.CommandPalette.GetFilteredSubtitlesSnapshot().FirstOrDefault(s => s.Contains("Yard Fittings"));
+            }
+            Assert.AreEqual("10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read", Sale(""));
+            Assert.AreEqual("10t Yard Fittings — Funded bids in the daily bulletin at Ceres Freeport Exchange", Sale(@",
+                ""market_bulletins"": { ""by_good"": { ""industrial_parts"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 20000, ""best_bid_qty"": 50 }] } }"));
+        }
+
+        private static MushServerRequest Prompt(ulong id, string kind = "confirm") => MushProtocol.ParseRequest(JsonNode.Parse(
+            $@"{{ ""epoch"": ""ep-1"", ""id"": {id}, ""kind"": ""{kind}"", ""prompt"": ""Prompt {id}?"" }}"));
+
+        [Test]
+        public void B476_APromptThatAnotherWindowReplacesIsCanceled()
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            var answers = new List<(ulong, string)>();
+            hud.OnRequestChoiceSubmitted += (r, c) => answers.Add((r.Id, c));
+
+            hud.ShowServerRequestModal(Prompt(77));
+            hud.ShowServerRequestModal(Prompt(78));
+            CollectionAssert.AreEqual(new[] { (77UL, "__cancel__") }, answers);
+            Named("Confirm").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { (77UL, "__cancel__"), (78UL, "true") }, answers);
+
+            // The same prompt sent again is still open.
+            answers.Clear();
+            hud.ShowServerRequestModal(Prompt(79));
+            hud.ShowServerRequestModal(Prompt(79));
+            CollectionAssert.IsEmpty(answers);
+            hud.ShowDetailModal("DOV AKINTOLA", "The chandler looks up.");
+            CollectionAssert.AreEqual(new[] { (79UL, "__cancel__") }, answers);
+            hud.CloseDetailModal();
+            Assert.AreEqual(1, answers.Count);
+        }
+
+        [Test]
+        public void B477_ADestroyedHudLetsGoOfTheTradeState()
+        {
+            var hud = BuildHud(out var trade);
+            IEnumerable<object> Listeners() => new[] { "OnStateChanged", "OnTradeDeltasDetected" }
+                .SelectMany(name => Part<Delegate>(trade, name)?.GetInvocationList() ?? new Delegate[0])
+                .Select(d => d.Target);
+            Assert.AreEqual(2, Listeners().Count(t => ReferenceEquals(t, hud)));
+            // The headless engine calls no OnDestroy, so the test does.
+            typeof(TacSimHudController).GetMethod("OnDestroy", Hidden).Invoke(hud, null);
+            CollectionAssert.IsEmpty(Listeners().Where(t => ReferenceEquals(t, hud)));
+        }
+    }
+}

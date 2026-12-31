@@ -79,3 +79,6 @@ pub use run::{Fault, Outcome, Think};
 /// (`rhai::Engine`, `Dynamic`, `EvalAltResult`, …) and without a second
 /// spelling of the pin (D-UM-24).
 pub use rhai;
+
+#[cfg(test)]
+mod help_figures;

@@ -146,6 +146,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       quests: {
         roomMarkers: [],
         trackedKey: "q.walk",
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "q.walk",
@@ -197,6 +200,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       quests: {
         roomMarkers: [],
         trackedKey: "q.stickney",
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "q.stickney",
@@ -341,6 +347,9 @@ describe("room band exit buttons submit safe goto commands", () => {
             questCount: 1,
           },
         ],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
@@ -402,7 +411,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(markerBtns[0]!.getAttribute("title")).toContain("(+2 more)");
   });
 
-  it("renders a clickable ★ Enter Vehicle Bay (+tv/bay in) exit chip when in Hold on Step 6 surface mining", async () => {
+  it("renders a clickable ★ Enter Vehicle Bay (+tv/bay in) exit chip when in Hold on Step 3 surface mining", async () => {
     const onCmd = vi.fn();
     const holdView: RoomView = {
       id: "#70",
@@ -419,6 +428,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       presence: { prune: vi.fn(), thinking: [], composing: [] },
       quests: {
         roomMarkers: [],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -471,7 +483,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(onCmd).toHaveBeenCalledWith("+tv/bay in");
   });
 
-  it("tie-breaks guided tour markers ahead of optional markers at equal urgency and shows Step n/7 badges", () => {
+  it("tie-breaks guided tour markers ahead of optional markers at equal urgency and shows Step n/8 badges", () => {
     const onCmd = vi.fn();
     const view: RoomView = {
       id: "#12",
@@ -529,21 +541,21 @@ describe("room band exit buttons submit safe goto commands", () => {
     const { container } = render(RoomBand, { props: { app, onCmd } });
     const markerBtns = Array.from(container.querySelectorAll("button.qmarker"));
     expect(markerBtns).toHaveLength(2);
-    // Guided Step 1/7 offer sorts ahead of optional Dockside Broker at equal 'available' urgency
+    // Guided Step 1/8 offer sorts ahead of optional Dockside Broker at equal 'available' urgency
     // and wins the per-NPC tie-break on Maren Halvorsen (#42) with ×2 count.
     expect(markerBtns[0]!.textContent).toContain("Maren Halvorsen");
     expect(markerBtns[0]!.textContent).toContain("Offer");
-    expect(markerBtns[0]!.textContent).toContain("Step 1/7");
+    expect(markerBtns[0]!.textContent).toContain("Step 1/8");
     expect(markerBtns[0]!.textContent).toContain("×2");
     expect(markerBtns[0]!.getAttribute("title")).toContain("First Papers at the Registry");
-    expect(markerBtns[0]!.getAttribute("title")).toContain("[Step 1/7]");
+    expect(markerBtns[0]!.getAttribute("title")).toContain("[Step 1/8]");
     expect(markerBtns[0]!.getAttribute("title")).toContain("(+1 more)");
 
     expect(markerBtns[1]!.textContent).toContain("Dockside Broker");
     expect(markerBtns[1]!.textContent).not.toContain("Step ");
   });
 
-  it("renders a clickable between-steps Next Guided pill or Corridor Captain 7/7 mastery pill when no room markers are present", async () => {
+  it("renders a clickable between-steps Next Guided pill or Corridor Captain 8/8 mastery pill when no room markers are present", async () => {
     const openLog = vi.fn();
     const betweenApp = {
       roomView: HALL,
@@ -563,7 +575,7 @@ describe("room band exit buttons submit safe goto commands", () => {
           locationLabel: "Ceres Freeport",
           status: "available",
         },
-        guidedTourProgress: { completed: 1, total: 7, currentStep: 2, allDone: false },
+        guidedTourProgress: { completed: 1, total: 8, currentStep: 2, allDone: false },
         openLog,
       },
       tacsim: null,
@@ -573,10 +585,29 @@ describe("room band exit buttons submit safe goto commands", () => {
     const nextBtn = screen.getByRole("button", { name: "next guided quest step" });
     expect(nextBtn.textContent).toContain("Next: Ilse");
     expect(nextBtn.textContent).toContain("Registry & Co-op Desk");
-    expect(nextBtn.textContent).toContain("Step 2/7");
+    expect(nextBtn.textContent).toContain("Step 2/8");
     await fireEvent.click(nextBtn);
     expect(openLog).toHaveBeenCalledWith("completed");
     first.unmount();
+
+    // B-340: a passenger or a hand for hire in the room is no quest, and the tour comes before another offer.
+    const marked = (marker: string, symbol: string) =>
+      ({
+        ...betweenApp,
+        quests: {
+          ...betweenApp.quests,
+          roomMarkers: [{ npcId: "#31", npcName: "Leila", marker, symbol, questKey: "", questTitle: "", category: "service", questCount: 1 }],
+        },
+      }) as unknown as GameApp;
+    for (const [marker, symbol] of [
+      ["passenger", "$"],
+      ["crew_hire", "#"],
+      ["available", "!"],
+    ] as const) {
+      const room = render(RoomBand, { props: { app: marked(marker, symbol), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: "next guided quest step" }), marker).not.toBeNull();
+      room.unmount();
+    }
 
     const masterApp = {
       ...betweenApp,
@@ -585,14 +616,14 @@ describe("room band exit buttons submit safe goto commands", () => {
         active: [],
         trackedKey: null,
         nextGuidedOffer: null,
-        guidedTourProgress: { completed: 7, total: 7, currentStep: null, allDone: true },
+        guidedTourProgress: { completed: 8, total: 8, currentStep: null, allDone: true },
         openLog,
       },
     } as unknown as GameApp;
     const second = render(RoomBand, { props: { app: masterApp, onCmd: vi.fn() } });
     const masterBtn = screen.getByRole("button", { name: "guided tour mastered" });
     expect(masterBtn.textContent).toContain("Corridor Captain");
-    expect(masterBtn.textContent).toContain("7/7");
+    expect(masterBtn.textContent).toContain("8/8");
     await fireEvent.click(masterBtn);
     expect(openLog).toHaveBeenCalledTimes(2);
     second.unmount();
@@ -688,8 +719,8 @@ describe("channel colorHex inline style sanitization", () => {
   });
 });
 
-describe("RoomBand Step 6 rig-recovery guard", () => {
-  it("flips premature Step 6 turn_in NPC pill and bay exit chip to crimson recover state until mined ore is stowed", () => {
+describe("RoomBand Step 3 rig-recovery guard", () => {
+  it("shows a turn-in as the server marks it and flips the bay exit chip to recover until mined ore is stowed", () => {
     const ownStowage = {
       cargoKg: 0,
       propellantKg: 10_000,
@@ -714,12 +745,16 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
             questCount: 1,
           },
         ],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
             title: "Scan, Sound, and Mine a Landing Site",
             readyToFinish: true,
-            canFinishNow: true,
+            canFinishNow: false,
+            rigOut: 1,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", instructions: "", checked: true, liveReady: true },
               { id: "sound_mineral_pocket", title: "Sound", instructions: "", checked: true, liveReady: true },
@@ -757,16 +792,7 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
       },
     } as unknown as GameApp;
 
-    // 1. 0t carbon_ore stowed -> Rosalind pill shows crimson data-marker="recover" & "Recover Rig" (no Turn In)
-    const first = render(RoomBand, { props: { app, onCmd: vi.fn() } });
-    const recBtn = first.container.querySelector("button.qmarker") as HTMLButtonElement;
-    expect(recBtn).toBeTruthy();
-    expect(recBtn.getAttribute("data-marker")).toBe("recover");
-    expect(recBtn.textContent).toContain("Recover Rig");
-    expect(recBtn.textContent).not.toContain("Turn In");
-    first.unmount();
-
-    // 2. Aboard ship in Cargo Hold with 0t ore -> Enter Vehicle Bay chip renders crimson data-recover="true"
+    // 1. Aboard ship in Cargo Hold with 0t ore -> Enter Vehicle Bay chip renders crimson data-recover="true"
     (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
     (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.settledPad = true;
     (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.docked = false;
@@ -776,10 +802,8 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
     expect(bayChip.textContent).toContain("Enter Vehicle Bay (Recover)");
     holdView.unmount();
 
-    // 3. 1t carbon_ore stowed at Exchange -> Rosalind pill flips back to turn_in / Turn In
+    // 2. At the Exchange with an empty hold, Rosalind still takes the quest
     (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = false;
-    ownStowage.cargoKg = 1000;
-    ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     const ready = render(RoomBand, { props: { app, onCmd: vi.fn() } });
     const turnInBtn = ready.container.querySelector("button.qmarker") as HTMLButtonElement;
     expect(turnInBtn.getAttribute("data-marker")).toBe("turn_in");
@@ -809,6 +833,9 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
         },
         quests: {
           roomMarkers: [],
+          get trackedQuest() {
+            return this.active[0] ?? null;
+          },
           active: [
             {
               key: "tacsim.quests.guided_onboarding/quest.guide_01_first_berth",

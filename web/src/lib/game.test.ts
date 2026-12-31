@@ -11,6 +11,7 @@
 // extracted, matching ws.test.ts's convention — a shared file is premature
 // until a second consumer wants one.
 
+import { noOrders, withOrders } from "./fixtures/bridgeOrders";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -20,9 +21,11 @@ import { cockpitView, cockpitViewLines, composeWindow, NOTICE_SENTENCE_TAG } fro
 import { GameApp, type ComposerHandle } from "./game.svelte";
 import type { Envelope, OutputEvent, Query, ViewEnvelope } from "./proto";
 import { MAP_ASK_MS } from "./stores/cockpit.svelte";
+import { GUIDED_TOUR_KEYS } from "./stores/quests.svelte";
 import { LIVE_STALE_MS, REPLAY_ASK_MS } from "./stores/replay.svelte";
 import { UNIT_RESYNC_MS } from "./stores/unit.svelte";
 import { CLOSE_TOKEN_COOLOFF, type WebSocketLike } from "./ws";
+import { answerPassages } from "./fixtures/passages";
 
 /** The feeds the fixture manifest advertises. */
 const UNIT_FEED = "tactics.unit";
@@ -272,6 +275,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** The guns are refused, each with a line of the server's. */
+const HOLD_FIRE = { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." };
 
 describe("the hello pass", () => {
   it("declares caps, hydrates the manifest, and registers the unit screen once", () => {
@@ -2326,6 +2332,39 @@ describe("the quarry (doc 20 cut SM.9)", () => {
     expect(paramsOf(last)).toEqual({ view: "site", rig: 1, family: "strategic" });
   });
 
+  it("the keys of a busy rig say what it does, and order only what the server allows", () => {
+    const { app, ws } = boot(QUARRY_PANELS);
+    app.act({ kind: "screenKey", key: "q" });
+    const site = ws.reqs().filter((r) => feedOf(r) === "site.map").at(-1)!;
+    ws.deliver(reply(5, site.id, panelEvent("site.map", "keyframe", siteFixture())));
+    app.quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state: "out" }] });
+    const focus = vi.spyOn(app, "focusComposer");
+    const press = (kind: string) => {
+      ws.deliver(panel(6, "tv.status", "keyframe", { rig: { slot: 1, state: "out", doing: { kind, started_ic: 0, due_ic: 600 } } }));
+      focus.mockClear();
+      app.toasts = [];
+      for (const key of ["s", "d", "x", "m"]) app.runBinding(key);
+      return [focus.mock.calls.map(([line]) => line), app.toasts.map((t) => t.text)];
+    };
+    expect(press("mine")).toEqual([["+tv/1 scan", "+tv/1 drive ", "+tv/1 sound"], ["Rig 1: Mining."]]);
+    expect(press("scan")).toEqual([[], Array(4).fill("Rig 1: Scanning.")]);
+  });
+
+  it("a find that a tv.status brings is told on every screen, and the key to drill takes the next core", () => {
+    const { app, ws } = boot(QUARRY_PANELS);
+    const status = (find: unknown) => ({ rig: { tv: 4711, slot: 1, state: "out", doing: null, find } });
+    ws.deliver(panel(6, "tv.status", "keyframe", status(null)));
+    expect(app.toasts).toEqual([]);
+    const echoes = JSON.parse(readFileSync(resolve(__dirname, "fixtures/site/site_map_echoes.json"), "utf8")) as { site: { rigs: { find: unknown }[] } };
+    ws.deliver(panel(7, "tv.status", "keyframe", status(echoes.site.rigs[0]!.find)));
+    ws.deliver(panel(8, "site.map", "keyframe", echoes));
+    expect(app.toasts.map((t) => t.text)).toEqual(["Rig 1 brought up a find: SEALED CRATE"]);
+    app.act({ kind: "screenKey", key: "q" });
+    const focus = vi.spyOn(app, "focusComposer");
+    app.runBinding("m");
+    expect(focus).toHaveBeenCalledWith("+tv/1 mine metals at=N241:5 go");
+  });
+
   it("a tv.status keyframe re-pulls the site map on the quarry, and nowhere else", () => {
     const { app, ws } = boot(QUARRY_PANELS);
     const status = { schema: { id: "tv.status", shape: "status", version: 1 }, rig: {} };
@@ -2983,13 +3022,11 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       setText: () => {},
     };
 
-    // Steps 1-3 complete -> Step 4 (Return Load) offered by Jonas at Stickney Yards (room.p07_receiving)
+    // Steps 1-6 complete -> Step 7 (Return Load) offered by Jonas at Stickney Yards (room.p07_receiving)
     app.quests.applyFrame({
       schema: 1,
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "S1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "S2" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -3016,7 +3053,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/guided");
     const nextIdx = app.paletteEntries.findIndex((e) => e.questAction?.kind === "nextGuided");
     expect(nextIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[nextIdx]?.label).toContain("Next Guided (4/7): Return Load");
+    expect(app.paletteEntries[nextIdx]?.label).toContain("Next Guided (8/8): Return Load");
     expect(app.paletteEntries[nextIdx]?.detail).toContain("Jonas Achterberg-Nkemelu");
     app.paletteSelected = nextIdx;
     app.palettePick(false);
@@ -3096,11 +3133,11 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const questToasts = app.notifications.list.filter((n) => n.category === "quest");
     expect(questToasts).toHaveLength(1);
     expect(questToasts[0]?.text[0]?.text).toBe(
-      "Next Guided Step (2/7) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk",
+      "Next Guided Step (2/8) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk",
     );
   });
 
-  it("fires local station procurement and Berth Gallery boarding arrival toasts for cross-port Step 3 quests", () => {
+  it("fires local station procurement and Berth Gallery boarding arrival toasts for cross-port Step 6 quests", () => {
     const { app, ws } = boot(["tacsim.quests"]);
     ws.deliver(
       panel(10, "tacsim.quests", "keyframe", {
@@ -3169,9 +3206,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const afterExch = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterExch).toHaveLength(1);
-    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective [Step 3/7]: Exchange Hall");
+    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective [Step 7/8]: Exchange Hall");
 
-    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with [Step 3/7] and +ship/board prefill
+    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with [Step 7/8] and +ship/board prefill
     app.tacsim.trade.stowage = {
       ...app.tacsim.trade.stowage,
       cargoKg: 5000,
@@ -3193,11 +3230,12 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterBerth = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterBerth).toHaveLength(2);
     expect(afterBerth[0]?.text[0]?.text).toBe(
-      "Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)",
+      "Board Ship Here [Step 7/8]: Visiting Berth Gallery (+ship/board)",
     );
     expect(afterBerth[0]?.action).toEqual({ label: "Board Ship", prefill: "+ship/board" });
 
-    // 3. Step 6 post-mine with 0t ore stowed: entering Vehicle Bay aboard a Dray-P emits Recover Rig arrival toast with +tv/1 recover go prefill
+    // 3. Step 3 post-mine with 0t ore stowed: entering Vehicle Bay aboard a Dray-P emits Recover Rig arrival toast with +tv/1 recover go prefill
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3240,6 +3278,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
               hull_name: "SS Prospector",
               unit: "dray_p",
               settled_pad: true,
+              rigs: [{ slot: 1, state: "out" }],
             },
           },
         },
@@ -3248,7 +3287,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterBay = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterBay).toHaveLength(3);
     expect(afterBay[0]?.text[0]?.text).toBe(
-      "Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)",
+      "Recover Rig Here [Step 4/8]: Vehicle Bay (+tv/1 recover go)",
     );
     expect(afterBay[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
@@ -3325,7 +3364,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sent[sent.length - 1]).toEqual({ t: "line", d: "+quest/finish #50=tok2" });
   });
 
-  it("command palette prioritizes guided offers first, appends [Step n/7] badges, and labels +tv/bay as Enter Vehicle Bay", () => {
+  it("command palette prioritizes guided offers first, appends [Step n/8] badges, and labels +tv/bay as Enter Vehicle Bay", () => {
     const { app } = boot();
     app.quests.applyFrame({
       schema: 1,
@@ -3360,7 +3399,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       completed: [],
     });
 
-    // Aboard ship in hold with Step 6 active -> +tv/bay route labeled "Enter Vehicle Bay"
+    // Aboard ship in hold with Step 3 active -> +tv/bay route labeled "Enter Vehicle Bay"
     app.tacsim.isAboardShip = true;
     app.tacsim.seatedAtBridgeHelm = false;
     app.tacsim.serverShipCompartment = "hold";
@@ -3390,8 +3429,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/quest");
     const labels = app.paletteEntries.map((e) => e.label);
     const bayIdx = labels.findIndex((l) => l.includes("Enter Vehicle Bay"));
-    const step6Idx = labels.findIndex((l) => l.includes("Scan, Sound, and Mine a Landing Site [Step 6/7]"));
-    const guidedOfferIdx = labels.findIndex((l) => l.includes("[!] First Papers at the Registry [Step 1/7]"));
+    const step6Idx = labels.findIndex((l) => l.includes("Scan, Sound, and Mine a Landing Site [Step 4/8]"));
+    const guidedOfferIdx = labels.findIndex((l) => l.includes("[!] First Papers at the Registry [Step 1/8]"));
     const sideOfferIdx = labels.findIndex((l) => l.includes("[!] Side Barge Audit"));
     expect(bayIdx).toBeGreaterThanOrEqual(0);
     expect(step6Idx).toBeGreaterThanOrEqual(0);
@@ -3399,7 +3438,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sideOfferIdx).toBeGreaterThan(guidedOfferIdx);
   });
 
-  it("command palette surfaces Step 6 Ground Chart, post-mine Ceres Return, and Corridor Captain (7/7) Jobs Board", () => {
+  it("command palette surfaces Step 3 Ground Chart, post-mine Ceres Return, and Corridor Captain (8/8) Jobs Board", () => {
     const { app } = boot();
     let focused = "";
     app.composer = {
@@ -3412,7 +3451,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       setText: () => {},
     };
 
-    // 1. Step 6 pre-mine -> Ground Chart shortcut (+chart/ground)
+    // 1. Step 3 pre-mine -> Ground Chart shortcut (+chart/ground)
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3455,7 +3494,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.palettePick(false);
     expect(focused).toBe("+chart/ground");
 
-    // 2. Step 6 post-mine (off-station on surface pad) -> Return -> Ceres Freeport (+ship/plan ceres)
+    // 2. Step 3 post-mine (off-station on surface pad) -> Return -> Ceres Freeport (+ship/plan ceres)
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3500,7 +3539,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.palettePick(false);
     expect(focused).toBe("+ship/plan ceres");
 
-    // 3. All 7 guided quests completed -> Corridor Captain (7/7) Jobs Board (+market/jobs)
+    // 3. All 7 guided quests completed -> Corridor Captain (8/8) Jobs Board (+market/jobs)
     app.quests.applyFrame({
       schema: 1,
       active: [],
@@ -3521,13 +3560,13 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+market/jobs",
     );
     expect(jobsIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[jobsIdx]?.label).toContain("Corridor Captain (7/7) — Jobs Board");
+    expect(app.paletteEntries[jobsIdx]?.label).toContain("Corridor Captain (8/8) — Jobs Board");
     app.paletteSelected = jobsIdx;
     app.palettePick(false);
     expect(focused).toBe("+market/jobs");
   });
 
-  it("command palette surfaces stowage-aware Next action, pre-flight tag, and Step 6 [RECOVER RIG FIRST] guard", () => {
+  it("command palette surfaces stowage-aware Next action, pre-flight tag, and Step 3 [RECOVER RIG FIRST] guard", () => {
     const { app } = boot();
     let focused = "";
     app.composer = {
@@ -3548,7 +3587,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     };
     app.tacsim.ambient = { ownStowage } as unknown as typeof app.tacsim.ambient;
 
-    // 1. Step 3 with 0/5 metals stowed -> Buy Cargo (+market/list) + [CHECK BEFORE UNDOCK]
+    // 1. Step 6 with 0/5 metals stowed -> Buy Cargo (+market/list) + [CHECK BEFORE UNDOCK]
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3571,14 +3611,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       completed: [],
     });
 
+    answerPassages(app);
     app.paletteQuery("/next");
     const buyEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+market/list",
     );
     expect(buyEntry?.label).toContain("Buy Cargo (+market/list)");
-    expect(buyEntry?.detail).toContain("[CHECK BEFORE UNDOCK]");
+    expect(buyEntry?.detail).toContain("[CARGO MISSING]");
 
-    // 2. Step 3 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [PRE-FLIGHT OK]
+    // 2. Step 6 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [READY TO LEAVE]
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     app.paletteQuery("/next");
@@ -3586,9 +3627,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
     expect(sailEntry?.label).toContain("Plan Stickney Yards");
-    expect(sailEntry?.detail).toContain("[PRE-FLIGHT OK]");
+    expect(sailEntry?.detail).toContain("[READY TO LEAVE]");
 
-    // 3. Step 6 post-mine with 0t ore in ship hold -> blocks premature Return with [RECOVER RIG FIRST] (+tv/1 recover go)
+    // 3. Step 3 post-mine with 0t ore in ship hold -> blocks premature Return with [RECOVER RIG FIRST] (+tv/1 recover go)
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
     app.quests.applyFrame({
@@ -3628,7 +3669,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       ),
     ).toBe(false);
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
+    // 4. Step 3 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     app.paletteQuery("/return");
@@ -3638,7 +3679,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(readyRet?.label).toContain("Return → Ceres Freeport [ORE HOLD READY]");
   });
 
-  it("co-surfaces stowage-aware Next step alongside active ship route with [Step n/7] and readiness badges", () => {
+  it("co-surfaces stowage-aware Next step alongside active ship route with [Step n/8] and readiness badges", () => {
     const { app } = boot();
     app.tacsim.isAboardShip = true;
     app.tacsim.seatedAtBridgeHelm = false;
@@ -3691,19 +3732,76 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       completed: [],
     });
 
+    answerPassages(app);
     app.paletteQuery("/quest");
     const routeEntry = app.paletteEntries.find((e) => e.questAction?.kind === "route");
-    expect(routeEntry?.label).toContain("[Step 3/7]");
-    expect(routeEntry?.detail).toContain("[PRE-FLIGHT OK]");
+    expect(routeEntry?.label).toContain("[Step 7/8]");
+    expect(routeEntry?.detail).toContain("[READY TO LEAVE]");
     const nextPlanEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
-    expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 3/7]");
-    expect(nextPlanEntry?.detail).toContain("[PRE-FLIGHT OK]");
-    expect(nextPlanEntry?.questTone).toBe("ready");
+    expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 7/8]");
+    expect(nextPlanEntry?.detail).toContain("[READY TO LEAVE]");
+    expect(nextPlanEntry?.questTone).toBe("quest");
   });
 
-  it("guards Command Palette against premature Step 6 +quest/finish while 0t mined ore is stowed", () => {
+  it("says of the way to the next guided port what the server says", () => {
+    const { app } = boot();
+    const ownStowage = { cargoKg: 0, propellantKg: 80_000, provisionsCrewDays: 120, cargoLines: [] };
+    app.tacsim.ambient = { ownStowage, port: "ceres" } as unknown as typeof app.tacsim.ambient;
+    app.quests.applyFrame({
+      schema: 1,
+      active: [],
+      available: [],
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key) => ({ key, title: key })),
+    });
+    answerPassages(app);
+    app.paletteQuery("/next");
+    const sail = () => app.paletteEntries.find((e) => e.label.includes("Sail → Stickney Yards"));
+    expect(sail()?.detail).toContain("[READY TO LEAVE]");
+    expect(sail()?.questTone).toBe("quest");
+
+    ownStowage.provisionsCrewDays = 0;
+    app.paletteQuery("/next");
+    expect(sail()?.detail).toContain("[PROVISIONS SHORT]");
+    expect(sail()?.questTone).toBe("warn");
+  });
+
+  it("B-474: offers a sale at the bids that the bulletin lists, and says when it read none", () => {
+    const { app } = boot();
+    app.tacsim.isAboardShip = false;
+    const trade = (bulletins: object | undefined) => {
+      app.tacsim.observePortTrade({
+        enabled: true,
+        venue: "ceres",
+        ship: {
+          hull_id: "#110",
+          hull_name: "Drift Kestrel",
+          docked: true,
+          port: "ceres",
+          stowage: { cargo_kg: 10_000, cargo_limit_kg: 100_000, items: [{ good: "industrial_parts", label: "Yard Fittings", qty: 10 }] },
+        },
+        ...(bulletins && { market_bulletins: { published_ic_day: 21, published_ic_secs: 0, age_ic_hours: 2, cadence: "daily", by_good: bulletins } }),
+      });
+      app.paletteQuery("/sell");
+      const row = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_local");
+      return row?.detail;
+    };
+    const bid = (venue: string, port_name: string) => ({
+      venue, port_id: venue, port_name, best_bid_minor: 20_000, best_bid_text: "200.00cr", best_bid_qty: 50, bid_qty: 50,
+      best_ask_minor: null, best_ask_text: null, best_ask_qty: 0, ask_qty: 0, is_current_port: venue === "ceres",
+    });
+    expect(trade(undefined)).toBe(
+      "10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read",
+    );
+    expect(trade({ industrial_parts: [bid("ceres", "Ceres Freeport")] })).toBe(
+      "10t Yard Fittings — Funded bids in the daily bulletin at Ceres Freeport Exchange",
+    );
+    // The bids at Ceres are filled: no sale is offered there.
+    expect(trade({ industrial_parts: [bid("stickney", "Stickney Yards")] })).toBeUndefined();
+  });
+
+  it("guards Command Palette against premature Step 3 +quest/finish while 0t mined ore is stowed", () => {
     const { app } = boot();
     const ownStowage = {
       cargoKg: 0,
@@ -3719,6 +3817,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
 
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3729,7 +3828,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           turn_in_here: true,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
@@ -3748,7 +3847,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+quest/finish #31=tok6")).toBe(false);
     const recRow = app.paletteEntries.find((e) => e.insert === "+tv/1 recover go");
     expect(recRow).toBeTruthy();
-    expect(recRow?.label).toContain("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]");
+    expect(recRow?.label).toContain("[!] Recover Rig First [RECOVER RIG FIRST] [Step 4/8]");
     expect(recRow?.questTone).toBe("recover");
     const activeRow = app.paletteEntries.find((e) => e.questAction?.kind === "active");
     expect(activeRow?.label).not.toMatch(/^\[\?\]/);
@@ -3756,20 +3855,48 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(activeRow?.questTone).toBe("recover");
 
     // 2. Rig recovered (1t carbon_ore stowed) -> emerald +quest/finish #31=tok6 resumes
+    app.quests.active[0]!.canFinishNow = true;
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     app.paletteQuery("/quest");
     const finRow = app.paletteEntries.find((e) => e.insert === "+quest/finish #31=tok6");
     expect(finRow).toBeTruthy();
-    expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 6/7]");
+    expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 4/8]");
     expect(finRow?.questTone).toBe("ready");
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
   });
 
-  it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
-    const { app, ws } = boot(["tacsim.quests", "port.trade"]);
+  it("names a message by its id, and closes a void offer with every mail line (B-457)", () => {
+    const { app, ws } = boot();
+    let open = false;
+    vi.spyOn(app.voidOffer, "commandSent").mockImplementation(() => void (open = false));
+    const offer = () => void (open = true);
+    ws.sent.length = 0;
+    offer();
+    app.mailOpen(42);
+    expect(ws.sent.some((raw) => raw.includes('"@mail id:42"'))).toBe(true);
+    expect(open).toBe(false);
+    offer();
+    app.mailSwitchFolder("sent");
+    expect(open).toBe(false);
+  });
 
-    // 1. Hydrate with Step 6 active (not yet mined) and empty hold
+  it("tells the quests where the server puts each rig (B-456, B-469)", () => {
+    const { app, ws } = boot(["tacsim.quests"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "bay" } }));
+    expect(app.quests.active[0]?.rigOut).toBeNull();
+    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "parked" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(1);
+    ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
+    expect(app.quests.active[0]?.rigOut).toBeNull();
+  });
+
+  it("defers Step 3 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
+    const { app, ws } = boot(["tacsim.quests", "port.trade"]);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
+
+    // 1. Hydrate with Step 3 active (not yet mined) and empty hold
     ws.deliver(
       panel(10, "port.trade", "keyframe", {
         enabled: true,
@@ -3828,7 +3955,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
             next_room_name: "Exchange Hall",
             next_step: "Recover rig and report back",
             ready_to_finish: true,
-            can_finish_now: true,
+            can_finish_now: false,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
               { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
@@ -3843,7 +3970,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterMine = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterMine).toHaveLength(1);
     expect(afterMine[0]?.severity).toBe("warn");
-    expect(afterMine[0]?.text[0]?.text).toContain("Recover Rig First [!] [Step 6/7]");
+    expect(afterMine[0]?.text[0]?.text).toContain("Recover Rig First [!] [Step 4/8]");
     expect(afterMine[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
 
     // 3. Walking into Exchange Hall while 0t ore stowed must emit Recover Rig Here, NOT Quest Turn-In Here
@@ -3876,7 +4003,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const arrivalToast = app.notifications.list.find(
       (n) => n.category === "quest" && n.text[0]?.text.includes("Exchange Hall"),
     );
-    expect(arrivalToast?.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Exchange Hall (+tv/1 recover go)");
+    expect(arrivalToast?.text[0]?.text).toBe("Recover Rig Here [Step 4/8]: Exchange Hall (+tv/1 recover go)");
     expect(arrivalToast?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
 
     // 4. Live port.trade stowage delivers 1t carbon_ore -> immediately fires deferred Ready to Turn In [?]
@@ -3901,7 +4028,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const readyToast = app.notifications.list[0];
     expect(readyToast?.text[0]?.text).toBe(
-      "Ready to Turn In [?] [Step 6/7]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
+      "Ready to Turn In [?] [Step 4/8]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
     );
   });
 
@@ -3917,7 +4044,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
     app.tacsim.seatedAtBridgeHelm = true;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 0,
       emcon: "combat",
@@ -3931,7 +4058,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }, { ...HOLD_FIRE, "+helm/approach": "Her tank is dry." }));
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [
@@ -3951,7 +4078,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(dryCmds).not.toContain("+helm/match raider_gc");
 
     // Ready mounts + positive dV restore Space weapon & maneuver entries
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 250,
       emcon: "combat",
@@ -3964,7 +4091,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }));
     app.paletteQuery("/");
     const readyCmds = app.paletteEntries.map((e) => e.insert);
     expect(readyCmds).toContain("+tac/beam raider_gc");
@@ -4128,7 +4255,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
     app.tacsim.seatedAtBridgeHelm = true;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       speed_mps: 120,
@@ -4140,7 +4267,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "hulk_gf", label: "Hulk", range_m: 8_000, facet: "front" },
         mounts: [],
       },
-    });
+    }));
     app.paletteQuery("/");
     const preClampCmds = app.paletteEntries.map((e) => e.insert);
     expect(preClampCmds).toContain("+helm/dock hulk_gf");
@@ -4160,8 +4287,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/release salvage");
     expect(app.paletteEntries.some((e) => e.insert === "+helm/tow release")).toBe(true);
 
-    // 2. Active 6-DOF Docking mode surfaces dampeners, closure brake, and abort dock
-    app.picture.spaceMode = "docking";
+    // 2. A live 6-DOF docking frame surfaces dampeners, closure brake, and abort dock
+    app.picture.observeSpaceDocking({ active: true, session_id: "dock.gf.1" });
     app.paletteQuery("/dock");
     const dockCmds = app.paletteEntries.map((e) => e.insert);
     expect(dockCmds).toContain("+helm/dock DOCK DAMPENERS TOGGLE");
@@ -4169,7 +4296,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(dockCmds).toContain("+helm/dock abort");
 
     // 3. Live Observer mode surfaces Follow Unit and Stop Live Match Watch
-    app.picture.spaceMode = null;
+    app.picture.clear();
     app.tacsim.seatedAtBridgeHelm = false;
     app.replay.applyObserver(
       {
@@ -4219,7 +4346,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", x_km: 60, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4232,7 +4359,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_hv", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, HOLD_FIRE));
     app.paletteQuery("/");
     const allySpaceCmds = app.paletteEntries.map((e) => e.insert);
     expect(allySpaceCmds).not.toContain("+tac/beam ally_hv");
@@ -4248,7 +4375,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 60, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4261,7 +4388,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_hv", family: "tubes", state: "past_reach", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { "+tac/railgun": "Past reach.", "+tac/torp": "Past reach." }));
     app.paletteQuery("/");
     const farSpaceCmds = app.paletteEntries.map((e) => e.insert);
     expect(farSpaceCmds).toContain("+tac/beam raider_hv");
@@ -4331,6 +4458,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
   it("Wave HY: Docking command palette promotes Emergency Closure Brake on over-speed and reports live dampener state", () => {
     const { app } = boot();
+    app.tacsim.observeSpaceCockpit(withOrders({ seated: true }));
     app.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.pal",
@@ -4392,7 +4520,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_in", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -18, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       emcon: "combat",
@@ -4401,7 +4529,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "raider_in", label: "Corsair", range_m: 12_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
-    });
+    }));
     app.paletteQuery("/");
     const hostileCmds = app.paletteEntries.map((e) => e.insert);
     expect(hostileCmds).not.toContain("+helm/tow raider_in");
@@ -4411,9 +4539,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
     // Switching lock to clamped derelict restores Attach Salvage Tow (requires Command/Helm seat for movement),
     // while holding tactical exposes Vacate and omits self-claim
-    app.tacsim.spaceClampedDerelict = "hulk_in";
-    app.tacsim.spaceBridgeSeat = "command";
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       emcon: "combat",
@@ -4422,7 +4548,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "hulk_in", label: "Drifter", range_m: 18_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
-    });
+      bridge: { seat: "command", assigned: true, guidance: null, autopilot: null },
+    }));
+    app.tacsim.spaceClampedDerelict = "hulk_in";
     app.paletteQuery("/");
     const hulkCmds = app.paletteEntries.map((e) => e.insert);
     expect(hulkCmds).toContain("+helm/tow hulk_in");
@@ -4535,14 +4663,14 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_ix", label: "Crippled Foe", kind: "ship", relation: "hostile", disabled: true, x_km: 10, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({ seated: true, delta_v_mps: 200, emcon: "combat", fire: { mounts: [] } });
+    app.tacsim.observeSpaceCockpit(withOrders({ seated: true, delta_v_mps: 200, emcon: "combat", fire: { mounts: [] } }));
     app.paletteQuery("/");
     const hulkRow = app.paletteEntries.find((e) => e.insert === "+tac/lock hulk_ix");
     expect(hulkRow?.detail).toContain("derelict");
     expect(hulkRow?.detail).not.toContain("hostile");
 
     app.picture.spaceHolotankData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4555,7 +4683,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_ix", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { ...HOLD_FIRE, "+helm/tow": "Nothing is clamped." }));
     app.paletteQuery("/");
     const allyCmds = app.paletteEntries.map((e) => e.insert);
     expect(allyCmds).not.toContain("+tac/beam wing_ix");
@@ -4597,7 +4725,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_jp", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
@@ -4610,7 +4738,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_jp", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, "This ship is disabled."));
     app.paletteQuery("/");
     const cmds = app.paletteEntries.map((e) => e.insert);
     expect(cmds).not.toContain("+tac/beam raider_jp");
@@ -4620,10 +4748,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(cmds).not.toContain("+helm/match raider_jp");
   });
 
-  it("Wave JX: Command Palette blocks neutral ground fire, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
-    const { app } = boot();
+  it("Wave JX + B-115: Command Palette asks once before it fires on a neutral, and lists no order that the server refuses", () => {
+    const { app, ws } = boot();
 
-    // 1. Ground Arena: locked neutral contact suppresses Fire Main Weapon & Volley All Weapons
+    // 1. Ground Arena: the first run on a locked neutral names the relation, and the next one fires
     app.cockpit.frame = {
       seated: true,
       match: 241,
@@ -4690,26 +4818,39 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     } as unknown as typeof app.cockpit.frame;
     app.paletteQuery("/");
     const groundCmds = app.paletteEntries.map((e) => e.insert);
-    expect(groundCmds).not.toContain("fire");
-    expect(groundCmds).not.toContain("fire all");
+    expect(groundCmds).toContain("fire");
+    expect(groundCmds).toContain("fire all");
+    const run = (command: string) => {
+      app.paletteQuery("/");
+      app.paletteSelected = app.paletteEntries.findIndex((e) => e.insert === command);
+      const before = ws.sentJson().length;
+      app.palettePick(true);
+      return ws.sentJson().slice(before);
+    };
+    expect(run("fire")).toEqual([]);
+    expect(app.cockpit.notices).toEqual([
+      "N1 is neutral. Nothing was fired: press again to fire on them.",
+    ]);
+    expect(run("fire all")).toEqual([{ t: "line", d: "fire all" }]);
+    expect(run("fire")).toEqual([{ t: "line", d: "fire" }]);
+    expect(app.cockpit.notices).toHaveLength(1);
 
-    // 2. Wrecked ship during active 6-DOF docking: omits brake/dampener RCS commands, keeps Abort 6-DOF Docking
+    // 2. One row stands for a docking session, so its pulses and its end are on or off together
     app.cockpit.frame = null;
     app.tacsim.seatedAtBridgeHelm = true;
     app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
-    app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 0, delta_v_mps: 200, fire: { mounts: [] } });
+    app.tacsim.observeSpaceCockpit(noOrders({ seated: true, bridge: { seat: "tactical", assigned: true }, fire: { mounts: [] } }, "Her drive is down."));
     app.picture.spaceMode = "docking";
     app.picture.spaceDockingData = { active: true, dz_mm: 800, vz_mmps: 1050, dampeners_on: true };
     app.paletteQuery("/");
     const dockCmds = app.paletteEntries.map((e) => e.insert);
     expect(dockCmds).not.toContain("+helm/dock DOCK CLOSURE REVERSE");
     expect(dockCmds).not.toContain("+helm/dock DOCK DAMPENERS TOGGLE");
-    expect(dockCmds).toContain("+helm/dock abort");
+    expect(dockCmds).not.toContain("+helm/dock abort");
 
-    // 3. Wrecked ship at orbital helm holding a bridge station: keeps Vacate Bridge Station while suppressing Claim/combat
+    // 3. Whoever holds a station can leave it, whatever else is refused
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
-    app.tacsim.spaceBridgeSeat = "tactical";
     app.paletteQuery("/");
     const seatCmds = app.paletteEntries.map((e) => e.insert);
     expect(seatCmds).not.toContain("+helm/station helm");
@@ -4730,7 +4871,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_kk", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
@@ -4743,7 +4884,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
         ],
       },
-    });
+    }));
 
     // 1. Active 6-DOF docking stays in docking palette even when player peeks at space_cockpit view
     app.picture.observeSpaceDocking({ active: true, dz_mm: 900, vz_mmps: 450, dampeners_on: true });
@@ -4778,7 +4919,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     ]);
 
     // Switching lock to derelict omits Alpha Strike while preserving Clear Target Lock
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
@@ -4791,7 +4932,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
         ],
       },
-    });
+    }, HOLD_FIRE));
     app.paletteQuery("/");
     expect(app.paletteEntries.some((e) => e.label.startsWith("Alpha Strike"))).toBe(false);
     expect(app.paletteEntries.map((e) => e.insert)).toContain("+tac/lock off");
@@ -4889,6 +5030,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     } as unknown as typeof app.chart.frame;
 
     app.tacsim.spaceFire.hullPct = 90;
+    answerPassages(app);
     app.paletteQuery("/");
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(true);
 
@@ -4906,9 +5048,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
 
-    // Departing voyage renders Voyage → ... (Departing) and suppresses Step Ashore / Sail →
+    // A clearance shows as the strip has it, and suppresses Step Ashore / Sail →
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
+    app.tacsim.trade.berthState = "docked";
     app.tacsim.trade.voyage = {
       status: "departing",
       origin: "Ceres Freeport",
@@ -4918,12 +5061,80 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       progressPermille: 0,
       etaIcDays: "1",
       etaRealSeconds: 600,
-      etaUtc: "",
-      summary: "Departing for Stickney Yards",
     };
     app.paletteQuery("/");
-    expect(app.paletteEntries.some((e) => e.label.includes("Voyage → Stickney Yards (Departing)"))).toBe(true);
+    expect(app.paletteEntries.some((e) => e.label.includes("Cleared for Stickney Yards"))).toBe(true);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
+  });
+});
+
+describe("the pad of a landing site", () => {
+  const MINING = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining";
+  const STEPS = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
+  const quest = (done: number) => ({
+    schema: 1,
+    active: [{ key: MINING, title: "Mine", next_room_entry: "room.c07_exchange", checkpoints: STEPS.map((id, at) => ({ id, title: id, instructions: "+ship/plan ahuna", live_ready: at < done })) }],
+  });
+  const bridge = (tacsim: object): OutputEvent => ({
+    t: "room",
+    d: { id: "#201", name: "Salt Moth - Bridge", desc: [{ text: "The bridge." }], exits: [], contents: [], zone: null, ambient: { tacsim: { mode: "interior", hull_id: "#411", hull_name: "Salt Moth", room: "bridge", ...tacsim } } },
+  } as unknown as OutputEvent);
+  const ship = (berth_state: string, port: string | null, hull_id = "#411") => ({ ship: { hull_id, docked: port !== null, berth_state, port, port_name: port } });
+  /** A map of the ground: each reading is a target and how many meters off it lies. */
+  const ground = (family: string, readings: [string, number][]) => ({
+    schema: { shape: "grid" }, window: 0, title: "Ahuna Flank", width: 1, height: 1, rows: ["@"], legend: [], units: [], you: null,
+    site: {
+      view: "drive", site: "Ahuna Flank", family, family_word: family, families: ["carbon", "metals"],
+      readings: readings.map(([target, m]) => ({ target, m, grade: "fair", family, cell: [100 + m / 10, 100], text: target, dir: "E" })),
+      rigs: [{ slot: 1, mark: "R1", cell: [100, 100], line: "Rig 1: there.", act: null }],
+    },
+  });
+  const asks = (ws: FakeSocket) => ws.reqs().flatMap((r) => (r.q.t === "panel_subscribe" && feedOf(r) === "site.map" ? [(r.q.d as { params: { family?: string } }).params.family] : []));
+  const aboard = (done: number) => {
+    const { app, ws } = boot(["tacsim.quests", "port.trade", "site.map", "tv.status", "tacsim.people"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", quest(done)));
+    ws.deliver(env(11, bridge({ docked: true, settled_pad: false, port: "ceres_port", rigs: [{ slot: 1, state: "bay" }] })));
+    return { app, ws };
+  };
+
+  it("begins when she lands, although no room is shown then", () => {
+    const { app, ws } = aboard(0);
+    expect(app.quests.suggestedAction?.command).toBe("+ship/plan ahuna");
+    ws.deliver(panel(12, "port.trade", "keyframe", ship("under_way", null)));
+    expect([app.quests.suggestedAction, app.quests.activeDestinationPort, app.tacsim.ambient.docked]).toEqual([null, null, false]);
+    // Another ship that lands is not hers, and an answer of the balance moves nobody.
+    ws.deliver(panel(13, "port.trade", "keyframe", ship("settled", "ahuna_port", "#7")));
+    ws.deliver(panel(14, "port.trade", "keyframe", { balance_minor: 5 }));
+    expect([app.quests.padStep, asks(ws)]).toEqual([null, []]);
+    ws.deliver(panel(15, "port.trade", "keyframe", ship("settled", "ahuna_port")));
+    expect(app.quests.padStep).toMatchObject({ label: "Launch and Scan", command: "+tv/1 scan go" });
+    expect(asks(ws)).toEqual(["carbon"]);
+    // Somebody who comes in brings the words of the room back, and they are of Ceres.
+    ws.deliver(panel(16, "tacsim.people", "keyframe", { rooms: [{ room_id: "#201", contents: [], occupants: {} }] }));
+    expect(app.tacsim.ambient).toMatchObject({ docked: true, settledPad: true, port: "ahuna_port" });
+  });
+
+  it("reads the ore of the quest while the quarry shows another one", () => {
+    const { app, ws } = aboard(1);
+    ws.deliver(panel(12, "port.trade", "keyframe", ship("settled", "ahuna_port")));
+    ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    ws.deliver(panel(14, "site.map", "keyframe", ground("carbon", [["C-NE", 330]])));
+    app.act({ kind: "screenKey", key: "q" });
+    app.quarry.family = "metals";
+    ws.deliver(panel(15, "site.map", "keyframe", ground("metals", [["M-N", 90]])));
+    expect(app.quests.padStep?.label).toBe("Drive to Carbon");
+    const before = asks(ws).length;
+    ws.deliver(panel(16, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    expect(asks(ws).slice(before)).toEqual(["metals", "carbon"]);
+    ws.deliver(panel(17, "site.map", "keyframe", ground("carbon", [["C-NE", 0]])));
+    expect(app.quests.padStep?.label).toBe("Sound Pockets");
+    expect(app.quarry.site?.site?.family_word).toBe("metals");
+    // With the ore of the quest on the screen one map serves both.
+    app.quarry.family = "carbon";
+    ws.deliver(panel(18, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    expect(asks(ws).slice(before + 2)).toEqual(["carbon"]);
+    ws.deliver(panel(19, "site.map", "keyframe", ground("carbon", [["C-NE", 0]])));
+    expect(app.quarry.site?.site?.family_word).toBe("carbon");
   });
 });

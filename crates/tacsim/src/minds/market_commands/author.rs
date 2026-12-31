@@ -39,8 +39,8 @@ const MAX_CHARTER_NAME: usize = mush_roll::commerce::records::MAX_CHARTER_NAME_B
 fn usage(line: &str) -> CmdError {
     CmdError::msg(line)
 }
-fn not_open() -> CmdError {
-    CmdError::msg(words::NOT_OPEN)
+fn not_open() -> Refusal {
+    Refusal::not_open()
 }
 
 /// A decimal `u64`, nonzero, with no sign, padding, leading zero or any
@@ -184,25 +184,41 @@ pub(crate) fn author(ctx: &mut Ctx<'_>, switch: &str, text: &str) -> Result<(), 
         "withdraw" => withdraw(ctx, text),
         "attest" => attest(ctx, text),
         "fork" => fork(ctx, text),
-        _ => Err(not_open()),
+        _ => Err(not_open().into()),
+    }
+}
+
+/// Doc 53 unit CL.23: a saved revision as the player named it, in a line or in a typed request.
+pub(super) struct Named {
+    reference: MindRef,
+    /// The text of its revision, for the refusal that repeats it.
+    typed: String,
+}
+impl Named {
+    /// `reference`, which `text` named as `<name>@<rev>`.
+    fn of(reference: MindRef, text: &str) -> Self {
+        let typed = text.trim().split_once('@').map_or("", |(_, rev)| rev);
+        Self {
+            reference,
+            typed: typed.to_owned(),
+        }
+    }
+    /// The revision that a typed request names, or the refusal of a line that names none.
+    pub(super) fn typed(name: &str, revision: &str, line: &str) -> Result<Self, Refusal> {
+        let text = format!("{name}@{revision}");
+        let reference = revision_reference(&text).ok_or_else(|| Refusal::usage(line))?;
+        Ok(Self::of(reference, &text))
     }
 }
 
 /// The resolved own revision and its canonical `name@rev`, or `NO_REVISION`.
 fn own_revision(
     ctx: &Ctx<'_>,
-    reference: &MindRef,
-    typed: &str,
-) -> Result<(mush_roll::Revision, String), CmdError> {
+    Named { reference, typed }: &Named,
+) -> Result<(mush_roll::Revision, String), Refusal> {
     let refuse = || {
-        let typed = typed
-            .trim()
-            .split_once('@')
-            .map_or(String::new(), |(_, rev)| rev.to_owned());
-        CmdError::msg(fill(
-            words::NO_REVISION,
-            &[("reference", &format!("{}@{typed}", reference.name()))],
-        ))
+        let reference = format!("{}@{typed}", reference.name());
+        word!(NO_REVISION, &[("reference", &reference)])
     };
     let roll = ctx
         .w
@@ -254,22 +270,37 @@ fn rating(
     ctx: &Ctx<'_>,
     revision: &mush_roll::Revision,
     shown: &str,
-) -> Result<mush_roll::commerce::rating::RatingRef, CmdError> {
+) -> Result<mush_roll::commerce::rating::RatingRef, Refusal> {
     crate::minds::bulk::registry_service::completed_rating(ctx, revision)
         .ok()
         .flatten()
-        .ok_or_else(|| CmdError::msg(fill(words::NOT_RATED, &[("reference", shown)])))
+        .ok_or_else(|| word!(NOT_RATED, &[("reference", shown)]))
 }
 
 /// `@mind/rate <name>@<rev>`: the Registry's own rating job, started by name.
 /// It needs no player market (it works wherever `@registry` does).
+///
+/// The Registry prints its own line here, so `run_rate`'s is for the typed reply alone.
 fn rate(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let reference = revision_reference(text).ok_or_else(|| usage(USAGE_RATE_FILE))?;
-    let (revision, _) = own_revision(ctx, &reference, text)?;
+    run_rate(ctx, &Named::of(reference, text))?;
+    Ok(())
+}
+
+/// Doc 53 unit CL.23: `@mind/rate` after its parse, for the line and the typed `Rate` alike.
+pub(super) fn run_rate(ctx: &mut Ctx<'_>, named: &Named) -> Result<Outcome, Refusal> {
+    let (revision, shown) = own_revision(ctx, named)?;
     let key = revision.reference().key;
     let started = crate::minds::bulk::registry_service::start_revision(ctx, key.mind, key.number);
     let held = || crate::minds::bulk::registry_service::rating_held(ctx.w, ctx.actor);
-    started.map_err(|error| CmdError::msg(rate_refusal(&error, held)))
+    started.map_err(|error| match rate_refusal(&error, held) {
+        words::RATING_BUSY => word!(RATING_BUSY),
+        text => Refusal::of("RATING_UNAVAILABLE", text),
+    })?;
+    Ok(Outcome::Staged(fill(
+        words::RATING_HANDED,
+        &[("reference", &shown)],
+    )))
 }
 
 /// `@mind/rate`'s refusal (reviewer F2): `RATING_BUSY` only when the Busy is
@@ -291,10 +322,38 @@ pub(crate) fn rate_refusal(
 /// when the actor has none open, else file the rated revision with it.
 fn file(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let (reference, charter) = file_arguments(text).ok_or_else(|| usage(USAGE_RATE_FILE))?;
+    let named = Named::of(reference, text.split('=').next().unwrap_or(text));
+    super::market::staged(ctx, |ctx| run_file(ctx, &named, charter, text.trim()))
+}
+
+/// Doc 53 unit CL.23: the typed `File`: the line's selection, with the same bounds on the charter's
+/// name.
+pub(super) fn typed_file(
+    ctx: &mut Ctx<'_>,
+    named: &Named,
+    charter: Option<&str>,
+) -> Result<Outcome, Refusal> {
+    let name = charter_name(charter).map_err(|()| Refusal::usage(USAGE_RATE_FILE))?;
+    let reference = format!("{}@{}", named.reference.name(), named.typed);
+    let arguments = match &name {
+        Some(name) => format!("{reference}={name}"),
+        None => reference,
+    };
+    run_file(ctx, named, name, &arguments)
+}
+
+/// Doc 53 unit CL.23: `@mind/file` after its parse, for the line and the typed `File` alike.
+/// `arguments` is what the line would be typed with again.
+fn run_file(
+    ctx: &mut Ctx<'_>,
+    named: &Named,
+    charter: Option<String>,
+    arguments: &str,
+) -> Result<Outcome, Refusal> {
     let service = super::service(ctx)?;
     let roll = service.roll.clone();
     let actions = actions(ctx)?;
-    let (revision, shown) = own_revision(ctx, &reference, text.split('=').next().unwrap_or(text))?;
+    let (revision, shown) = own_revision(ctx, named)?;
     let key = revision.reference().key;
     let subject = format!("{}.{}", key.mind, key.number);
     let open = ctx
@@ -308,37 +367,42 @@ fn file(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
         .ok_or_else(not_open)?;
     let Some(shell) = open else {
         let reserve = actions.reserve().ok_or_else(not_open)?;
-        let line = fill(words::RESERVING, &[("arguments", text.trim())]);
-        return super::submit(
+        let line = fill(words::RESERVING, &[("arguments", arguments)]);
+        return super::stage(
             ctx,
             "reserve",
             &subject,
             reserve,
             reserve_parameters(),
-            &line,
+            line,
         );
     };
     let rated = rating(ctx, &revision, &shown)?;
     let dependent = revision.require_original_access().is_err();
     let action = actions.file(dependent).ok_or_else(not_open)?;
     let payer = super::personal_account(ctx)?;
-    let charter = charter.unwrap_or_else(|| reference.name().to_owned());
+    let charter = charter.unwrap_or_else(|| named.reference.name().to_owned());
     let parameters = file_parameters(shell, &revision.reference(), &rated, payer, &charter);
     let line = fill(
         words::FILING,
         &[("reference", &shown), ("charter", &charter)],
     );
-    super::submit(ctx, "file", &subject, action, parameters, &line)
+    super::stage(ctx, "file", &subject, action, parameters, line)
 }
 
 /// `@mind/update <filed> <name>@<rev>`: file a newer rated revision on the
 /// line of a filed mind the actor owns.
 fn update(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let (filed, reference) = update_arguments(text).ok_or_else(|| usage(USAGE_FILED))?;
+    let named = Named::of(reference, text);
+    super::market::staged(ctx, |ctx| run_update(ctx, filed, &named))
+}
+
+/// Doc 53 unit CL.23: `@mind/update` after its parse, for the line and the typed `Update` alike.
+pub(super) fn run_update(ctx: &mut Ctx<'_>, filed: u64, named: &Named) -> Result<Outcome, Refusal> {
     let actions = actions(ctx)?;
     let view = own_filed(ctx, filed)?;
-    let typed = text.trim().split_once(' ').map_or("", |(_, rest)| rest);
-    let (revision, shown) = own_revision(ctx, &reference, typed)?;
+    let (revision, shown) = own_revision(ctx, named)?;
     let rated = rating(ctx, &revision, &shown)?;
     let action = actions.update(view.dependent()).ok_or_else(not_open)?;
     let payer = super::personal_account(ctx)?;
@@ -347,7 +411,7 @@ fn update(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let filed = filed.to_string();
     let line = fill(words::UPDATING, &[("reference", &shown), ("filed", &filed)]);
     let subject = format!("{filed}.{}.{}", reference.key.mind, reference.key.number);
-    super::submit(ctx, "update", &subject, action, parameters, &line)
+    super::stage(ctx, "update", &subject, action, parameters, line)
 }
 
 /// `@mind/withdraw <filed>`: stop new sales of a filed revision the actor
@@ -385,13 +449,22 @@ pub(super) fn run_withdraw(ctx: &mut Ctx<'_>, filed: u64) -> Result<Outcome, Ref
 fn attest(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let (text, org) = super::org_argument(text).ok_or_else(|| usage(USAGE_FILED))?;
     let filed = number(text).ok_or_else(|| usage(USAGE_FILED))?;
+    super::market::staged(ctx, |ctx| run_attest(ctx, filed, org))
+}
+
+/// Doc 53 unit CL.23: `@mind/attest` after its parse, for the line and the typed `Attest` alike.
+pub(super) fn run_attest(
+    ctx: &mut Ctx<'_>,
+    filed: u64,
+    org: Option<&str>,
+) -> Result<Outcome, Refusal> {
     let actions = actions(ctx)?;
     let org = super::org_for(ctx, org, super::OrgScope::Title)?;
     let view = own_filed_for(ctx, filed, org)?;
     // The owner's ruling (17g C2h story part 3): a recalled revision, or a withdrawn one the term
     // does not pin, is not attested; it reads as no filed mind, as before the ruling's fix.
     if !view.held() {
-        return Err(word!(NO_FILED, &[("filed", &filed.to_string())]).into());
+        return Err(word!(NO_FILED, &[("filed", &filed.to_string())]));
     }
     let action = if org.is_some() {
         actions.attest_house()
@@ -402,7 +475,7 @@ fn attest(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let filed = filed.to_string();
     let line = fill(words::ATTESTING, &[("filed", &filed)]);
     let parameters = attest_parameters_for(view.owner_licence().get(), org);
-    super::submit(ctx, "attest", &filed, action, parameters, &line)
+    super::stage(ctx, "attest", &filed, action, parameters, line)
 }
 
 /// `@mind/fork <licence>=<name>`: the paid fork of a mind the actor holds an
@@ -410,14 +483,19 @@ fn attest(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
 /// actor holds it, and a refusal is the driver's one line.
 fn fork(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let (licence, name) = fork_arguments(text).ok_or_else(|| usage(USAGE_FORK))?;
+    super::market::staged(ctx, |ctx| run_fork(ctx, licence, &name))
+}
+
+/// Doc 53 unit CL.23: `@mind/fork` after its parse, for the line and the typed `Fork` alike.
+pub(super) fn run_fork(ctx: &mut Ctx<'_>, licence: u64, name: &str) -> Result<Outcome, Refusal> {
     super::service(ctx)?;
     let actions = actions(ctx)?;
     let action = actions.fork().ok_or_else(not_open)?;
     let parent = LicenceId::new(licence)
-        .map_err(|_| usage(USAGE_FORK))?
+        .map_err(|_| Refusal::usage(USAGE_FORK))?
         .get();
-    let parameters = fork_parameters(parent, &name);
+    let parameters = fork_parameters(parent, name);
     let licence = parent.to_string();
-    let line = fill(words::FORKING, &[("licence", &licence), ("name", &name)]);
-    super::submit(ctx, "fork", &licence, action, parameters, &line)
+    let line = fill(words::FORKING, &[("licence", &licence), ("name", name)]);
+    super::stage(ctx, "fork", &licence, action, parameters, line)
 }

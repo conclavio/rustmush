@@ -22,16 +22,18 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{GOD, ObjId};
+use mush_core::{Audience, GOD, ObjId};
 use mush_org::PrincipalId;
+use mush_proto::OutputEvent;
 use tacsim::port::commission::{Step, YardCommission};
+use tacsim::port::voyage::SETTLES_NO_RIG;
 
 use crate::driving_rig::{
-    Rig, cid, file_and_launch, fire, land_quietly, pilot, run, seed_pool, station_room, stocked,
-    teleport, to_ic,
+    Rig, board, cid, drain, file_and_launch, fire, land_quietly, open_site, pilot, run, said,
+    seed_pool, station_room, stocked, teleport, to_ic,
 };
 
-const MARK: &str = "MER-01";
+pub(crate) const MARK: &str = "MER-01";
 
 fn org_named(rig: &Rig, name: &str) -> mush_org::OrgId {
     let store = rig
@@ -53,6 +55,39 @@ fn seeded(rig: &Rig) -> Option<YardCommission> {
         .find(|record| record.mark == MARK)
 }
 
+/// The hull seeded under [`MARK`], once the port's fires have laid her up.
+pub(crate) fn laid_up(rig: &mut Rig) -> YardCommission {
+    for _ in 0..30 {
+        let (_, queued) = fire(rig);
+        land_quietly(rig, &queued);
+        if seeded(rig).is_some_and(|record| record.step == Step::Done) {
+            break;
+        }
+    }
+    let record = seeded(rig).expect("the seed's commission");
+    assert_eq!(
+        record.step,
+        Step::Done,
+        "laid up within 30 fires: {record:?}"
+    );
+    record
+}
+
+/// The station that the last `space.cockpit` frame of `events` gave `who`, null for none.
+fn seat_told(events: &[(Audience, OutputEvent)], who: ObjId) -> Option<serde_json::Value> {
+    events
+        .iter()
+        .rev()
+        .find_map(|(audience, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if *audience == Audience::Actor(who) && feed.as_str() == "space.cockpit" =>
+            {
+                Some(data["bridge"]["seat"].clone())
+            }
+            _ => None,
+        })
+}
+
 /// Every title a character holds, by object.
 fn player_titles(rig: &Rig) -> BTreeMap<ObjId, PrincipalId> {
     rig.tw
@@ -64,6 +99,16 @@ fn player_titles(rig: &Rig) -> BTreeMap<ObjId, PrincipalId> {
         .filter(|asset| matches!(asset.title_owner, PrincipalId::Object(_)))
         .map(|asset| (asset.object, asset.title_owner.clone()))
         .collect()
+}
+
+/// Whether `port.fleet` says that `who` commands `hull` with `+ship`, and that they are her captain:
+/// by the second `@op/join` goes (doc 53 unit CL.58).
+fn told_of(rig: &mut Rig, who: ObjId, hull: ObjId) -> [bool; 2] {
+    let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+    let row = &frame["hulls"]["rows"][0];
+    ["is_commanded", "is_captain"].map(|key| row[key].as_bool().expect(key))
 }
 
 fn helm(rig: &Rig, who: ObjId) -> Option<ObjId> {
@@ -129,19 +174,7 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         again.contains("already a hull's"),
         "a mark seeds once: {again}"
     );
-    for _ in 0..30 {
-        let (_, queued) = fire(&mut rig);
-        land_quietly(&mut rig, &queued);
-        if seeded(&rig).is_some_and(|record| record.step == Step::Done) {
-            break;
-        }
-    }
-    let record = seeded(&rig).expect("the seed's commission");
-    assert_eq!(
-        record.step,
-        Step::Done,
-        "laid up within 30 fires: {record:?}"
-    );
+    let record = laid_up(&mut rig);
     let dray = record.object().expect("the Dray");
     let asset = rig
         .tw
@@ -217,6 +250,8 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         Some(dray),
         "the pilot's helm is the Dray"
     );
+    // In port with nothing filed she answers to any member who may take her out, and has no captain.
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, false]);
     let hold = mush_economy::VaultId(record.hold.expect("her hold"));
     seed_pool(
         &mut rig,
@@ -235,12 +270,24 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
     teleport(&mut rig.tw, flyer, gallery);
     let out = run(&mut rig.tw, flyer, "+ship/board");
     assert!(out.contains("You cycle the lock into the "), "{out}");
+    // Another member who may take her out has her command too, until the pilot files a passage, and
+    // again when staff stand it down. Their client is told both times (doc 53 unit CL.8).
+    let grant = format!("@org/grant #{}=Meridiani unit.deploy", officer.0);
+    assert!(run(&mut rig.tw, GOD, &grant).contains("Granted "));
+    let airlock = rig.tw.world().get(flyer).and_then(|o| o.location);
+    teleport(&mut rig.tw, officer, airlock.expect("her airlock"));
+    let events = rig.tw.run(flyer, "+ship/undock stickney");
+    let _ = drain(&mut rig.tw);
+    assert_eq!(seat_told(&events, officer), Some(serde_json::Value::Null));
+    let events = rig.tw.run(GOD, &format!("@tacsim/port clear #{}", dray.0));
+    assert_eq!(seat_told(&events, officer), Some("command".into()));
     let ticket = file_and_launch(&mut rig, flyer, dray, "+ship/undock stickney");
     assert_eq!(
         tacsim::port::coop::helm_holder(rig.tw.world(), dray),
         Some(flyer),
         "the member flying her commands her"
     );
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, true]);
     assert_eq!(helm(&rig, deckhand), None, "the deckhand still has no helm");
     let _ = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
     let _ = to_ic(
@@ -252,6 +299,17 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
             tacsim::port::ship::Berth::Docked { map, .. } if map.entry == cid("stickney_port")),
         "the House's Dray docked at Stickney Yards"
     );
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, false]);
+    // Aboard her, the sky chart is of the port where she lies, with the passages that
+    // `+ship/plan` takes from there (53a B-063).
+    let chart = tacsim::port::chart_panel::chart_frame(rig.tw.world(), flyer).expect("a chart");
+    let vantage = |chart: &serde_json::Value| chart["chart"]["vantage"]["port"].clone();
+    assert_eq!(vantage(&chart), "Stickney Yards", "the chart from aboard");
+    for route in chart["chart"]["routes"].as_array().expect("routes") {
+        let venue = route["venue"].as_str().expect("a venue word");
+        let plan = run(&mut rig.tw, flyer, &format!("+ship/plan {venue}"));
+        assert!(!plan.contains("No passage leaves"), "{venue}: {plan}");
+    }
     // The pilot flies her and trades nothing from the House's hold: a part in her hold, and the
     // Yards' bid for it, refused to the pilot without office.
     const PLANT: &str = "tacsim.part.plant.light_mk1";
@@ -259,6 +317,16 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
     crate::in10_pools::settle(&mut rig, 4);
     let ashore = run(&mut rig.tw, flyer, "+ship/leave");
     assert!(!ashore.contains("Usage"), "{ashore}");
+    let berth = rig.tw.world().get(flyer).and_then(|o| o.location);
+    let counter = crate::driving_rig::station_room(&rig.tw, "stickney_port", "room.p11_service");
+    teleport(&mut rig.tw, flyer, counter);
+    let chart = tacsim::port::chart_panel::chart_frame(rig.tw.world(), flyer).expect("a chart");
+    assert_eq!(
+        vantage(&chart),
+        "Stickney Yards",
+        "the chart from a room of the port"
+    );
+    teleport(&mut rig.tw, flyer, berth.expect("the berth gallery"));
     let bid = crate::driving_rig::port_map(&rig.tw, "stickney_port").vendors
         [&cid("stickney_yards")]
         .bids[&cid(PLANT)]
@@ -268,6 +336,27 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         !sold.contains("Sold ") && sold.contains("Name the inventory endpoint"),
         "a pilot without office is offered no House hold to sell from: {sold}"
     );
+    // `port.fleet` says who may trade her hold, and `+ship/order` has it so.
+    let line = format!("@org/grant #{}=Meridiani economy.account.post", officer.0);
+    let out = run(&mut rig.tw, GOD, &line);
+    assert!(out.contains("Granted "), "{out}");
+    teleport(&mut rig.tw, officer, berth.expect("the berth gallery"));
+    for (who, may) in [(flyer, false), (officer, true)] {
+        let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+        let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": dray.to_string() });
+        let fleet = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+        assert_eq!(fleet["hulls"]["rows"][0]["may_trade_hold"], may, "{fleet}");
+        // A plan that is filed whole asks the same of each of its orders.
+        let said = run(&mut rig.tw, who, "+ship/order check stop; sell metals 1");
+        let refused = said.contains("Order 2 of these: You may fly the ");
+        assert_eq!(refused, !may, "{said}");
+        let said = run(&mut rig.tw, who, "+ship/order sell metals 1");
+        let taken = [
+            said.contains(" filed: "),
+            said.contains("not trade her hold"),
+        ];
+        assert_eq!(taken, [may, !may], "{said}");
+    }
 
     // ---- (6) Nothing a player owns changed ----
     assert_eq!(
@@ -292,6 +381,44 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         ),
         "the captain's charter ends only by its own clock: {ended:?}"
     );
+}
+
+/// **The pilot who lands a House's Dray-P at a site is told what is in her bay**, though nobody holds
+/// the helm of a House's docked ship. Another member aboard is not told.
+#[test]
+fn the_pilot_of_a_house_is_told_of_the_bay_at_a_landing() {
+    let mut rig = stocked();
+    let _ = run(&mut rig.tw, GOD, "@org/create Meridiani");
+    let seed = format!("@tacsim/port seed ceres_port dray_p {MARK}=org:Meridiani");
+    let out = run(&mut rig.tw, GOD, &seed);
+    assert!(out.contains("Seeded order "), "{out}");
+    let record = laid_up(&mut rig);
+    let hull = record.object().expect("the Dray-P");
+    let hold = mush_economy::VaultId(record.hold.expect("her hold"));
+    for (good, tonnes, lot) in [("propellant", 5, 9_900), ("provisions", 10, 9_901)] {
+        seed_pool(&mut rig, hold, good, tonnes, mush_inventory::LotId(lot));
+    }
+    let [flyer, member] = [("Housepilot", 2), ("Housemate", 3)].map(|(name, seed)| {
+        let who = pilot(&mut rig, name, seed);
+        let grant = format!("@org/grant #{}=Meridiani unit.deploy", who.0);
+        let out = run(&mut rig.tw, GOD, &grant);
+        assert!(out.contains("Granted "), "{out}");
+        board(&mut rig, who);
+        who
+    });
+    open_site(&mut rig, "ahuna_port");
+    let ticket = file_and_launch(&mut rig, flyer, hull, "+ship/undock ahuna");
+    let events = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
+    assert_eq!(tacsim::port::coop::helm_holder(rig.tw.world(), hull), None);
+    assert_eq!(helm(&rig, flyer), Some(hull));
+    for (who, told) in [(flyer, true), (member, false)] {
+        let heard = said(&rig.tw, &events, who);
+        assert!(
+            heard.contains("settles onto the pad at Ahuna Flank."),
+            "{heard}"
+        );
+        assert_eq!(heard.contains(SETTLES_NO_RIG), told, "{heard}");
+    }
 }
 
 fn title_of(rig: &Rig, obj: ObjId) -> Option<PrincipalId> {

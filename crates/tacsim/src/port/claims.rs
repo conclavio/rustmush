@@ -152,6 +152,9 @@ pub const CONTEST_SHUT: &str = "Block {block}'s claim was registered more than {
 pub const CONTEST_OPEN: &str = "Block {block} is not under claim; stake it instead.";
 /// An org's: `{block}`, `{org}`.
 pub const CONTEST_HELD: &str = "Block {block} is held by {org}; it cannot be contested.";
+/// A claim at another site than the one the ship stands at: `{site}`. `+claim/contest` takes no
+/// site, so it never says this; a panel feed does.
+pub const CONTEST_ELSEWHERE: &str = "A claim at {site} is contested from aboard your ship there.";
 /// The contest filed: `{block}`, `{site}`, `{total}`.
 pub const CONTEST_FILED: &str =
     "You contest block {block} at {site}; {total} is held until the Registry records it.";
@@ -400,11 +403,50 @@ pub(crate) fn tenure_parts_now(
     site: &crate::port::def::SiteDef,
     now: i64,
 ) -> String {
+    tenure_now(w, reads, entry, site, now).words(pack)
+}
+
+/// A site's blocks, counted by who has them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TenureCounts {
+    /// Commons.
+    pub commons: usize,
+    /// Open to stake.
+    pub open: usize,
+    /// Under a player's claim.
+    pub claimed: usize,
+    /// Held, by the lane id of the organization.
+    pub held: BTreeMap<CanonicalId, usize>,
+}
+
+impl TenureCounts {
+    /// The counts in words.
+    pub(crate) fn words(&self, pack: &crate::pack::RulesPack) -> String {
+        let held = self.held.iter().map(|(id, n)| (id, *n)).collect();
+        crate::port::site::tenure_words(pack, self.commons, self.open, self.claimed, &held)
+    }
+}
+
+/// [`tenure_parts_now`] as numbers.
+pub(crate) fn tenure_now(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    entry: &CanonicalId,
+    site: &crate::port::def::SiteDef,
+    now: i64,
+) -> TenureCounts {
     use crate::port::def::Tenure;
-    let mut commons = 0_usize;
-    let mut open = 0_usize;
-    let mut claimed = 0_usize;
-    let mut held_ids: Vec<CanonicalId> = Vec::new();
+    let mut counts = TenureCounts::default();
+    let TenureCounts {
+        commons,
+        open,
+        claimed,
+        held,
+    } = &mut counts;
+    let mut hold = |id: CanonicalId| {
+        let n = held.entry(id).or_insert(0);
+        *n = n.saturating_add(1);
+    };
     for letter in crate::port::def::BLOCK_LETTERS {
         let live = reads
             .block_tenure(&BlockKey {
@@ -417,12 +459,12 @@ pub(crate) fn tenure_parts_now(
             .filter(|claim| claim.live(now));
         match live.as_ref().map(|claim| &claim.holder) {
             Some(PrincipalId::Object(_)) => {
-                claimed = claimed.saturating_add(1);
+                *claimed = claimed.saturating_add(1);
                 continue;
             }
             Some(PrincipalId::Organization(org)) => {
                 if let Some(id) = lane_org_id(w, org) {
-                    held_ids.push(id);
+                    hold(id);
                     continue;
                 }
             }
@@ -430,17 +472,12 @@ pub(crate) fn tenure_parts_now(
         }
         let block = site.block(letter);
         match (block.tenure, block.holder) {
-            (Tenure::Commons, _) => commons = commons.saturating_add(1),
-            (Tenure::Open, _) | (Tenure::Held, None) => open = open.saturating_add(1),
-            (Tenure::Held, Some(holder)) => held_ids.push(holder.clone()),
+            (Tenure::Commons, _) => *commons = commons.saturating_add(1),
+            (Tenure::Open, _) | (Tenure::Held, None) => *open = open.saturating_add(1),
+            (Tenure::Held, Some(holder)) => hold(holder.clone()),
         }
     }
-    let mut held: BTreeMap<&CanonicalId, usize> = BTreeMap::new();
-    for id in &held_ids {
-        let n = held.entry(id).or_insert(0);
-        *n = n.saturating_add(1);
-    }
-    crate::port::site::tenure_words(pack, commons, open, claimed, &held)
+    counts
 }
 
 /// An org's name by its lane id.
@@ -737,6 +774,9 @@ pub(crate) enum Phase {
     Go,
     /// The authority's re-plan of an order at the offer.
     Offer,
+    /// A panel feed's question. Whose soundings were heard is not counted: that walks the charts of
+    /// everybody, and refuses nothing.
+    Panel,
 }
 
 /// The act a plan makes.
@@ -1090,16 +1130,12 @@ fn plan_stake(
     }
     let site_name = stand.site_name.clone();
     // 3. The block and the site.
-    let letter = stand
-        .scheme
-        .pocket_of_cell(stand.cell)
-        .and_then(|(px, py)| stand.scheme.block_letter(px, py))
-        .ok_or_else(|| {
-            dark_because(
-                &site_name,
-                &"a site, block place or issuer does not resolve",
-            )
-        })?;
+    let letter = block_of(&stand).ok_or_else(|| {
+        dark_because(
+            &site_name,
+            &"a site, block place or issuer does not resolve",
+        )
+    })?;
     let site = crate::surface::act::site_def_of(w, &stand.site).ok_or_else(|| {
         dark_because(
             &site_name,
@@ -1189,7 +1225,7 @@ fn plan_stake(
         .and_then(|row| evidence_at(row, letter, since))
         .ok_or_else(|| STAKE_NO_EVIDENCE.replace("{block}", &block))?;
     // 11. The heard count, in the command's phases only (D12).
-    let (heard, heard_truncated) = if phase == Phase::Offer {
+    let (heard, heard_truncated) = if matches!(phase, Phase::Offer | Phase::Panel) {
         (0, false)
     } else {
         let (rows, truncated) = reads
@@ -1269,6 +1305,104 @@ fn plan_stake(
             ..PlanView::default()
         },
     })
+}
+
+/// The block that a rig stands in.
+fn block_of(stand: &crate::surface::act::Stand) -> Option<char> {
+    let (px, py) = stand.scheme.pocket_of_cell(stand.cell)?;
+    stand.scheme.block_letter(px, py)
+}
+
+/// **What `actor` could file now**, as `+claim/... go` would: the plan, and for one that costs
+/// something the money.
+///
+/// # Errors
+///
+/// The refusal of the command.
+fn may_file(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    ask: &ClaimAsk,
+) -> Result<(), String> {
+    let plan = plan_claim(w, reads, actor, ask, Phase::Panel, w.world_ic_now().at)?;
+    if plan.core.fee_minor > 0 {
+        payer(w, actor, plan.core.fee_minor)?;
+    }
+    Ok(())
+}
+
+/// Whether `+claim/renew` takes `actor`'s own claim on a block now.
+pub(crate) fn may_renew(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    let (site, letter) = (Some(block.site.clone()), Some(block.letter));
+    may_file(w, reads, actor, &ClaimAsk::Renew { site, letter })
+}
+
+/// Whether `+claim/release` takes `actor`'s own claim on a block now.
+pub(crate) fn may_release(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    let (site, letter) = (Some(block.site.clone()), Some(block.letter));
+    may_file(w, reads, actor, &ClaimAsk::Release { site, letter })
+}
+
+/// Whether `+claim/contest` takes another's claim on a block from `actor` now. The command takes a
+/// block of the site where their ship stands, so no other is asked for.
+pub(crate) fn may_contest(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    if hull_site(w, actor).is_none_or(|(here, _)| here != block.site) {
+        return Err(CONTEST_ELSEWHERE.replace("{site}", &site_name_of(w, &block.site)));
+    }
+    let letter = block.letter;
+    may_file(w, reads, actor, &ClaimAsk::Contest { letter })
+}
+
+/// **One rig that could stake.**
+pub(crate) struct StakeFrom {
+    /// The rig.
+    pub rig: crate::surface::act::RigAt,
+    /// The block it stands in, when it is on a site's ground.
+    pub block: Option<BlockKey>,
+    /// Whether `+claim/stake <n>` files a claim on it now.
+    pub stake: Result<(), String>,
+}
+
+/// **Each rig that `actor` works**, with what a stake from it would be answered.
+pub(crate) fn stakes_of(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Vec<StakeFrom> {
+    let rigs = crate::surface::act::operator_rigs(w, actor);
+    rigs.into_iter()
+        .map(|rig| {
+            let stand = crate::surface::act::stand_of(w, actor, &rig).ok();
+            let block = stand.filter(|stand| !stand.from_bay).and_then(|stand| {
+                Some(BlockKey {
+                    letter: block_of(&stand)?,
+                    site: stand.site,
+                })
+            });
+            let (slot, declared) = (Some(rig.slot), None);
+            let stake = may_file(w, reads, actor, &ClaimAsk::Stake { slot, declared });
+            StakeFrom { rig, block, stake }
+        })
+        .collect()
+}
+
+/// **How many claims the cap counts for `actor`**: those their account holds and those it is filing.
+/// `None` when they have no account, or a block does not read.
+pub(crate) fn claims_held(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Option<usize> {
+    let account = crate::port::licence::gateway_account(w, actor)?;
+    account_claims(w, reads, &account, w.world_ic_now().at, None).ok()
 }
 
 /// Say once a boot that the heard count's scan stopped at its bound (D12).
@@ -2117,6 +2251,21 @@ fn refuse_after_writes(ctx: &mut Ctx<'_>, line: String) -> CmdError {
     CmdError::msg(line)
 }
 
+/// **The account that pays `fee_minor` for `actor`** (reviewer F1), once it has the money.
+fn payer(w: &World, actor: ObjId, fee_minor: i64) -> Result<AccountId, String> {
+    let credit = crate::port::credit::own_account(w, actor);
+    let available = credit.and_then(Account::available).map_or(0, Amount::minor);
+    let money = |minor| crate::port::board::money(w, Amount::from_minor(minor));
+    credit
+        .filter(|_| available >= fee_minor)
+        .map(|credit| credit.id)
+        .ok_or_else(|| {
+            CLAIM_FUNDS
+                .replace("{total}", &money(fee_minor))
+                .replace("{available}", &money(available))
+        })
+}
+
 /// **`go`** — the plan, the funds, the offer, the escrow, the order and ONE submission (the
 /// brief's 3.6 item 17).
 #[allow(clippy::too_many_lines)]
@@ -2142,23 +2291,7 @@ fn go(ctx: &mut Ctx<'_>, ask: ClaimAsk) -> Result<(), CmdError> {
     let block = plan.core.letter.to_ascii_lowercase();
     let mut contract: Option<ContractId> = None;
     if plan.core.kind != ClaimKind::Release {
-        // The funds (reviewer F1).
-        let Some(credit) = crate::port::credit::own_account(ctx.w, actor) else {
-            return Err(CmdError::msg(
-                CLAIM_FUNDS
-                    .replace("{total}", &money_minor(ctx, plan.core.fee_minor))
-                    .replace("{available}", &money_minor(ctx, 0)),
-            ));
-        };
-        let pilot_account = credit.id;
-        let available = credit.available().map_or(0, Amount::minor);
-        if available < plan.core.fee_minor {
-            return Err(CmdError::msg(
-                CLAIM_FUNDS
-                    .replace("{total}", &money_minor(ctx, plan.core.fee_minor))
-                    .replace("{available}", &money_minor(ctx, available)),
-            ));
-        }
+        let pilot_account = payer(ctx.w, actor, plan.core.fee_minor).map_err(CmdError::msg)?;
         // The offer, as the pilot.
         let spec = claim_fee_spec(
             pilot_account,
@@ -2267,7 +2400,7 @@ fn go(ctx: &mut Ctx<'_>, ask: ClaimAsk) -> Result<(), CmdError> {
 }
 
 /// The worked tonnes and the floor of one block claim.
-fn worked_and_floor(
+pub(crate) fn worked_and_floor(
     w: &World,
     reads: &dyn SurfaceReads,
     entry: &CanonicalId,
@@ -2354,6 +2487,54 @@ pub(crate) fn registry_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The claim that the Registry has on a block, standing or past its term; not one that has lapsed.
+fn unlapsed(record: &BlockTenure) -> Option<&BlockClaim> {
+    record
+        .claim
+        .as_ref()
+        .filter(|claim| claim.lapsed_ic.is_none())
+}
+
+/// **The blocks of one site that nobody claims**, as `+registry` counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Unclaimed {
+    /// Those that can be staked.
+    pub open: usize,
+    /// Those that anybody licensed works and nobody stakes.
+    pub commons: usize,
+}
+
+/// Count them. A block that an organization holds and the clerk has not written down yet is in
+/// neither.
+///
+/// # Errors
+///
+/// A block record that does not read.
+pub(crate) fn unclaimed(
+    reads: &dyn SurfaceReads,
+    entry: &CanonicalId,
+    site: &crate::port::def::SiteDef,
+) -> Result<Unclaimed, String> {
+    use crate::surface::act::{Authored, authored_of};
+    let mut found = Unclaimed::default();
+    for letter in crate::port::def::BLOCK_LETTERS {
+        let record = reads.block_tenure(&BlockKey {
+            site: entry.clone(),
+            letter,
+        })?;
+        if record.as_ref().and_then(unlapsed).is_some() {
+            continue;
+        }
+        let count = match authored_of(site, letter) {
+            Authored::Open => &mut found.open,
+            Authored::Commons => &mut found.commons,
+            Authored::Held => continue,
+        };
+        *count = count.saturating_add(1);
+    }
+    Ok(found)
+}
+
 /// The registry's lines for one site (pure over the reads).
 fn registry_lines(
     w: &World,
@@ -2370,19 +2551,13 @@ fn registry_lines(
             .replace("{site}", name),
     ];
     let mut rows = 0_usize;
-    let (mut open, mut commons) = (0_usize, 0_usize);
     for letter in crate::port::def::BLOCK_LETTERS {
         let block = letter.to_string();
         let record = reads.block_tenure(&BlockKey {
             site: entry.clone(),
             letter,
         })?;
-        let claim = record
-            .as_ref()
-            .and_then(|record| record.claim.as_ref())
-            .filter(|claim| claim.lapsed_ic.is_none());
-        let authored = crate::surface::act::authored_of(&site, letter);
-        match claim {
+        match record.as_ref().and_then(unlapsed) {
             Some(claim) if !claim.player_held() => {
                 lines.push(
                     REGISTRY_HELD
@@ -2433,21 +2608,20 @@ fn registry_lines(
                 );
                 rows = rows.saturating_add(1);
             }
-            None => match authored {
-                crate::surface::act::Authored::Commons => commons = commons.saturating_add(1),
-                crate::surface::act::Authored::Held => {
-                    // R5's fallback: a held block the clerk has not seeded yet.
-                    if let Some(holder) = site.block(letter).holder {
-                        lines.push(
-                            REGISTRY_HELD
-                                .replace("{block}", &block)
-                                .replace("{org}", &org_word(w, holder)),
-                        );
-                        rows = rows.saturating_add(1);
-                    }
+            None if crate::surface::act::authored_of(&site, letter)
+                == crate::surface::act::Authored::Held =>
+            {
+                // R5's fallback: a held block the clerk has not seeded yet.
+                if let Some(holder) = site.block(letter).holder {
+                    lines.push(
+                        REGISTRY_HELD
+                            .replace("{block}", &block)
+                            .replace("{org}", &org_word(w, holder)),
+                    );
+                    rows = rows.saturating_add(1);
                 }
-                crate::surface::act::Authored::Open => open = open.saturating_add(1),
-            },
+            }
+            None => {}
         }
         if let Some(paper) = record.as_ref().and_then(|record| record.paper.as_ref()) {
             let state = match paper.state {
@@ -2466,6 +2640,7 @@ fn registry_lines(
     if rows == 0 {
         lines.push(REGISTRY_NONE.to_owned());
     } else {
+        let Unclaimed { open, commons } = unclaimed(reads, entry, &site)?;
         lines.push(
             REGISTRY_TAIL
                 .replace("{open}", &open.to_string())

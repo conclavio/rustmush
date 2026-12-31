@@ -3,11 +3,6 @@
 # fails on a row no client line uses.
 
 [[allow]]
-head = "+roll"
-switch = "last"
-reason = "KNOWN DEAD END (found by TS.7): both clients' dice screens bind a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` Owed: give `+roll` a `/last` switch or drop the key, then remove this row."
-
-[[allow]]
 head = "+act"
 reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs, the legal-action offer), before the server's registry"
 
@@ -16,12 +11,17 @@ head = "+actions"
 reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs), before the server's registry"
 
 [[allow]]
-head = "+crew"
-reason = "a content reference the content studio lists (`command_refs`, tacsim content_studio.rs), not a line the client sends"
+head = "QUIT"
+reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs, `quit`), before the server's registry: Unity's menu sends it to leave"
+
 
 [[allow]]
 head = "ARMOR"
 reason = "a cockpit label in a format string (\"ARMOR {}\"), not a command"
+
+[[allow]]
+head = "PDC"
+reason = "the label of the point defense button on the web, not a command"
 
 [[allow]]
 head = "PIXEL"
@@ -62,7 +62,3 @@ reason = "a works recipe label (`ECCM pods`, recipes-v2.json) in the web works p
 [[allow]]
 head = "ECM"
 reason = "a works recipe label (`ECM pods`, recipes-v2.json) in the web works picker (48e L8, clients:G11), not a line the client sends"
-
-[[allow]]
-head = "ETA"
-reason = "a voyage arrival countdown HUD label (`ETA <days>d · <clock> real`) in TacsimSceneDeck.svelte, not a command"

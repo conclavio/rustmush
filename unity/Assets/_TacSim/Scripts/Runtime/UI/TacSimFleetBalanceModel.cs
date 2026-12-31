@@ -146,7 +146,7 @@ namespace TacSim.UI
                 double med = classMedians.TryGetValue(r.UnitClass, out double m) ? m : 0.0;
                 if (med > 0.0 && r.TotalArmor > med * 2.2)
                     r.Anomalies.Add(string.Format(CultureInfo.InvariantCulture, "Armor {0:0.0}x class median", r.TotalArmor / med));
-                if (!r.IsShip && r.WeaponCount == 0 && !IsNonCombatGroundId(r.UnitId))
+                if (!r.IsShip && r.WeaponCount == 0 && !IsUnarmedByDesign(r))
                     r.Anomalies.Add("Combat unit has 0 mounted weapons");
                 if (r.IsShip && r.InteriorRoomCount == 0 && !r.UnitId.ToLowerInvariant().Contains("relay"))
                     r.Anomalies.Add("Spacecraft has no authored interior rooms");
@@ -230,10 +230,14 @@ namespace TacSim.UI
             return sb.ToString().TrimEnd();
         }
 
-        private static bool IsNonCombatGroundId(string unitId)
+        private static bool IsUtilityGroundId(string unitId) =>
+            ContainsAnyIgnoreCase(unitId, "target", "tender", "prospector", "wrecker", "crawler", "conduct");
+
+        /// <summary>Stations, drones and the utility and proving rigs carry no guns.</summary>
+        private static bool IsUnarmedByDesign(StudioFleetBalanceRow r)
         {
-            string lower = (unitId ?? string.Empty).ToLowerInvariant();
-            return lower.Contains("target") || lower.Contains("tender") || lower.Contains("prospector") || lower.Contains("wrecker") || lower.Contains("crawler");
+            string unitClass = (r.UnitClass ?? string.Empty).ToLowerInvariant();
+            return unitClass == "station" || unitClass == "drone" || IsUtilityGroundId(r.UnitId);
         }
 
         private static double Median(List<int> values)
@@ -312,14 +316,6 @@ namespace TacSim.UI
                 res.TotalOvertuned += summary.OvertunedIds.Count;
                 res.TotalUndertuned += summary.UndertunedIds.Count;
 
-                int outliers = summary.OvertunedIds.Count + summary.UndertunedIds.Count;
-                summary.BalanceGrade = members.Count <= 1
-                    ? "A"
-                    : (outliers == 0 && spread <= 1.8
-                        ? "A"
-                        : (outliers <= 1 && spread <= 2.4
-                            ? "B"
-                            : (spread <= 3.2 ? "C" : "D")));
                 res.Classes.Add(summary);
             }
 
@@ -531,15 +527,6 @@ namespace TacSim.UI
         private static double Round1Away(double v) =>
             v >= 0 ? Math.Floor(v * 10.0 + 0.5) / 10.0 : -Math.Floor(-v * 10.0 + 0.5) / 10.0;
 
-        private static string GradeFromCoverageScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         private static bool ContainsAnyIgnoreCase(string text, params string[] tokens)
         {
             if (string.IsNullOrEmpty(text)) return false;
@@ -618,10 +605,12 @@ namespace TacSim.UI
                     groundEhpSum += r.TotalEhp;
                 }
 
-                bool isUtility = ContainsAnyIgnoreCase(r.UnitId, "target", "tender", "prospector", "wrecker", "crawler");
+                bool isUtility = IsUtilityGroundId(r.UnitId);
                 bool isRelay = ContainsAnyIgnoreCase(r.UnitId, "relay");
 
-                if (r.DryMassT <= 0)
+                // The mass is part of the logistics block, which only ships and vehicles must have
+                // (UnitSpec::check in crates/tacsim/src/definitions/unit.rs). The server sends 0 for the rest.
+                if (r.DryMassT <= 0 && (r.IsShip || string.Equals(r.UnitClass, "vehicle", StringComparison.OrdinalIgnoreCase)))
                 {
                     res.Findings.Add(new StudioFleetRosterCoverageFinding
                     {
@@ -631,7 +620,7 @@ namespace TacSim.UI
                         Message = $"Unit '{r.UnitId}' has non-positive dry mass ({r.DryMassT.ToString(System.Globalization.CultureInfo.InvariantCulture)} t).",
                     });
                 }
-                if (!r.IsShip && r.WeaponCount == 0 && !isUtility)
+                if (!r.IsShip && r.WeaponCount == 0 && !IsUnarmedByDesign(r))
                 {
                     res.Findings.Add(new StudioFleetRosterCoverageFinding
                     {
@@ -687,9 +676,8 @@ namespace TacSim.UI
             res.ErrorCount = errCount;
             res.WarnCount = warnCount;
             res.Score = Math.Max(0, Math.Min(100, 100 - errCount * 15 - warnCount * 8));
-            res.Grade = GradeFromCoverageScore(res.Score);
             res.ReadyForCampaign = errCount == 0 && coveredRoles == res.Roles.Count;
-            res.Summary = $"Fleet Coverage {res.Grade} ({res.Score}%) \u00b7 {res.CoveredRoleCount}/{res.TotalRoleCount} roles ({res.RoleCoveragePct}%) \u00b7 {res.ShipCount} ships / {res.GroundUnitCount} ground \u00b7 {res.ErrorCount}e/{res.WarnCount}w";
+            res.Summary = $"Fleet Coverage: advice score {res.Score}% \u00b7 {res.CoveredRoleCount}/{res.TotalRoleCount} roles ({res.RoleCoveragePct}%) \u00b7 {res.ShipCount} ships / {res.GroundUnitCount} ground \u00b7 {res.ErrorCount}e/{res.WarnCount}w";
             return res;
         }
     }
@@ -706,7 +694,6 @@ namespace TacSim.UI
         public double SpreadRatio;
         public readonly List<string> OvertunedIds = new List<string>();
         public readonly List<string> UndertunedIds = new List<string>();
-        public string BalanceGrade = "A";
     }
 
     public sealed class StudioFleetClassTierAuditReport
@@ -765,7 +752,6 @@ namespace TacSim.UI
         public int ErrorCount;
         public int WarnCount;
         public int Score = 100;
-        public string Grade = "A";
         public bool ReadyForCampaign;
         public string Summary = string.Empty;
     }

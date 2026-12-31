@@ -1,0 +1,72 @@
+{
+  "next": [
+    {
+      "contents": [
+        {
+          "id": "#893",
+          "name": "Neighbor"
+        }
+      ],
+      "entry": "room.c04_concourse",
+      "looks": {
+        "#893": "v1:a=astra;f=0;h=0;b=0;hc=1;ht=0;e=1;o=0;g=16;p=365a82;x=33ddff"
+      },
+      "name": "Freeport Concourse",
+      "occupants": {
+        "players": [
+          "#893"
+        ]
+      },
+      "pack": "neighborhood.ceres_freeport",
+      "room_id": "#104"
+    }
+  ],
+  "rooms": [
+    {
+      "contents": [
+        {
+          "id": "#325",
+          "name": "Yusra \"Ma\" Petrossian"
+        },
+        {
+          "id": "#803",
+          "name": "Ilya Mendes"
+        },
+        {
+          "id": "#804",
+          "name": "Rook Adeyemi"
+        },
+        {
+          "id": "#805",
+          "name": "Sana Okonkwo"
+        },
+        {
+          "id": "#806",
+          "name": "Nadia Okafor-Sato"
+        },
+        {
+          "id": "#892",
+          "name": "Guest"
+        }
+      ],
+      "occupants": {
+        "npcs": [
+          "#325",
+          "#803",
+          "#804",
+          "#805",
+          "#806"
+        ],
+        "players": [
+          "#892"
+        ]
+      },
+      "room_id": "#110"
+    }
+  ],
+  "schema": {
+    "id": "tacsim.people",
+    "retain": "latest",
+    "version": 1
+  }
+}

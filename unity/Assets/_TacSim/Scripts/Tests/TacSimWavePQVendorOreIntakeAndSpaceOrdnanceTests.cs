@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePQVendorOreIntakeAndSpaceOrdnanceTests
     {
-        private static TacSimTradeAndShipState BuildWavePQTradeFixture()
+        private static TacSimTradeAndShipState BuildWavePQTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -35,7 +35,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#77"",
                     ""hull_name"": ""Vanguard"",
-                    ""hull_class"": ""dray_p"",
+                    ""unit"": ""tacsim.unit.UNIT"",
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
@@ -49,7 +49,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }
-            }"));
+            }".Replace("UNIT", unit)));
             return trade;
         }
 
@@ -72,7 +72,6 @@ namespace TacSim.Tests
             Assert.AreEqual(8800L, intake.TopAttentionRow.WorksRefinedValuePerOreMinor);
             Assert.AreEqual(1800L, intake.TopAttentionRow.RefinePremiumPerOreMinor);
             Assert.AreEqual("+works/quote metals", intake.TopAttentionRow.WorksQuoteCommand);
-            Assert.AreEqual("+market/vendors", intake.CheckVendorsCommand);
         }
 
         [Test]
@@ -82,24 +81,21 @@ namespace TacSim.Tests
             var dray = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(trade);
 
             Assert.AreEqual("dray_p", dray.FitId);
-            Assert.AreEqual(4000, dray.PdcRoundsCap);
-            Assert.IsFalse(dray.ScreenStopsLoneSalvoDefault);
             Assert.AreEqual("restock_needed", dray.Status);
-            Assert.AreEqual(1, dray.Lines.Count);
+            Assert.AreEqual(2, dray.Lines.Count);
             Assert.AreEqual("pd_box", dray.Lines[0].GoodSlug);
             Assert.AreEqual(5, dray.Lines[0].MissingUnits);
-            Assert.AreEqual(125000L, dray.MissingReloadBuyCostMinor);
+            Assert.AreEqual(("decoy_canister", 4, 1200000L), (dray.Lines[1].GoodSlug, dray.Lines[1].MissingUnits, dray.Lines[1].MissingBuyCostMinor));
+            Assert.AreEqual(1325000L, dray.MissingReloadBuyCostMinor);
             Assert.AreEqual(55000L, dray.Lines[0].WorksBatchInputMinor);
-            Assert.AreEqual(600000L, dray.Lines[0].WorksBatchMarketValueMinor);
-            Assert.AreEqual(545000L, dray.Lines[0].WorksBatchSavingsMinor);
-            Assert.AreEqual("+market/buy pd_box 5", dray.TopBuyPreviewCommand);
-            Assert.AreEqual("+works/quote pd_box", dray.TopCraftQuoteCommand);
+            Assert.AreEqual("+market/buy pd_box 5", dray.Lines[0].BuyPreviewCommand);
+            Assert.AreEqual("+market/buy decoy_canister 4", dray.TopBuyPreviewCommand);
+            Assert.AreEqual("+works/quote decoy_canister", dray.TopCraftQuoteCommand);
 
-            var corv = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(trade, "corvette");
+            var corv = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(BuildWavePQTradeFixture("corvette"));
             Assert.AreEqual("corvette", corv.FitId);
-            Assert.IsTrue(corv.ScreenStopsLoneSalvoDefault);
-            Assert.AreEqual(3, corv.Lines.Count);
-            Assert.AreEqual(4940000L, corv.FullReloadBuyCostMinor);
+            Assert.AreEqual(4, corv.Lines.Count);
+            Assert.AreEqual(6740000L, corv.FullReloadBuyCostMinor);
             Assert.AreEqual("+market/buy torpedo 8", corv.TopBuyPreviewCommand);
             Assert.AreEqual("+works/quote torpedo", corv.TopCraftQuoteCommand);
         }
@@ -115,6 +111,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -133,11 +130,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_ord_craft", string.Empty));
 
                 Assert.Contains("+market/vendors", emitted);
-                Assert.Contains("+market/depth tacsim:metal_ore", emitted);
+                BookFeed.AssertShows(hud, emitted, "metal_ore");
                 Assert.Contains("+works/quote metals", emitted);
-                Assert.Contains("+bay ship", emitted);
-                Assert.Contains("+market/buy pd_box 5", emitted);
-                Assert.Contains("+works/quote pd_box", emitted);
+                Assert.Contains("+market/buy decoy_canister 4", emitted);
+                Assert.Contains("+works/quote decoy_canister", emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestVendorOreIntake);

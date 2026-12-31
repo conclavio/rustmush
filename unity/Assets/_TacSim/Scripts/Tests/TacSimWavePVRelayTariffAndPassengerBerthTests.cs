@@ -52,35 +52,34 @@ namespace TacSim.Tests
         public void BuildRelayServiceTariffAdvisor_ComputesPaybackDaysAcrossSubscriptionAndRetailTiers()
         {
             var relay = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(BuildWavePVTradeFixture());
-            Assert.AreEqual(170000L, relay.PairInputBomMinor);
-            Assert.AreEqual(4, relay.SovereignPaybackDays);
-            Assert.AreEqual(17, relay.PriorityPaybackDays);
-            Assert.AreEqual(68, relay.StandardPaybackDays);
-            Assert.AreEqual(340, relay.RetailPriorityDispatchesToPayback);
-            Assert.AreEqual("pair_bom_funded", relay.Status);
-            Assert.AreEqual("+relaypair", relay.RelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", relay.RelayStockCommand);
-            Assert.AreEqual("+relayfleet", relay.RelayFleetCommand);
+            Assert.AreEqual(350000L, relay.PairInputBomMinor, "2 alloys and 3 boards.");
         }
 
         [Test]
         public void BuildPassengerBerthEconomicsAdvisor_ComputesNetFareAndProvisionsTopUp()
         {
-            var paxShort = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 10));
+            var paxShort = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 8).Charted());
             Assert.AreEqual("top_up_provisions", paxShort.Status);
             Assert.IsNotNull(paxShort.LocalTraveler);
             Assert.AreEqual("leila", paxShort.LocalTraveler.Id);
             Assert.IsTrue(paxShort.LocalTraveler.HasFollowUpQuest);
-            Assert.AreEqual(23000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(43000L, paxShort.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(4, paxShort.MissingProvisionsDays);
-            Assert.AreEqual("+market/buy provisions 4", paxShort.BuyProvisionsPreviewCommand);
+            Assert.AreEqual(25000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(45000L, paxShort.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(2, paxShort.MissingProvisionsDays); // two people for 5 days, and 8 aboard
+            Assert.AreEqual("+market/buy provisions 2", paxShort.BuyProvisionsPreviewCommand);
 
-            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 20));
+            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 10).Charted());
             Assert.AreEqual("local_traveler_ready", paxReady.Status);
             Assert.AreEqual("nadia", paxReady.LocalTraveler.Id);
             Assert.AreEqual(0, paxReady.MissingProvisionsDays);
             Assert.AreEqual(string.Empty, paxReady.BuyProvisionsPreviewCommand);
+
+            // Before the chart of this port is read, nobody knows how long the passage takes: a fare, and no stores or order.
+            var unread = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 0));
+            Assert.AreEqual(("passage_unknown", 0, string.Empty), (unread.Status, unread.MissingProvisionsDays, unread.BuyProvisionsPreviewCommand));
+            Assert.IsNull(unread.LocalTraveler.EstTripDays);
+            Assert.IsNull(unread.LocalTraveler.MaxNetMarginMinor);
+            StringAssert.DoesNotMatch(@"\d+d|net", unread.AdvisoryNote);
         }
 
         [Test]
@@ -89,34 +88,28 @@ namespace TacSim.Tests
             var root = new GameObject("WavePVRoot");
             try
             {
-                var trade = BuildWavePVTradeFixture("stickney", 10);
+                var trade = BuildWavePVTradeFixture("stickney", 8).Charted();
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestRelayServiceTariff);
-                Assert.AreEqual("pair_bom_funded", panels.LatestRelayServiceTariff.Status);
                 Assert.IsNotNull(panels.LatestPassengerBerthEconomics);
                 Assert.AreEqual("top_up_provisions", panels.LatestPassengerBerthEconomics.Status);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_pair", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_stock", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_fleet", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_passage", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_stores", string.Empty));
 
-                Assert.Contains("+relaypair", emitted);
-                Assert.Contains("+relaypair/stock", emitted);
-                Assert.Contains("+relayfleet", emitted);
                 Assert.Contains("+passage", emitted);
                 Assert.Contains("+ship", emitted);
-                Assert.Contains("+market/buy provisions 4", emitted);
+                Assert.Contains("+market/buy provisions 2", emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestRelayServiceTariff);

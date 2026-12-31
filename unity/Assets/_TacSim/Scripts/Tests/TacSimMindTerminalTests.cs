@@ -356,15 +356,23 @@ namespace TacSim.Tests
         [Test]
         public void MindTerminal_OwnerSealing_UsesOwnerLicenceNeverFiledId_AndRespectsServerActions()
         {
-            using var ws = new MushWsClient();
+            // The ship takes a mind: without that no row can be sealed (CL.36b).
+            using var server = new RecordedPortServer();
+            var ship = server.Frames["port.fleet"]["hulls"]["rows"][0];
+            ship["can_seal"] = JsonNode.FromBool(true);
+            ship["seal_blocked_text"] = JsonNode.Null;
+            var ws = server.Client;
+            void Read() => server.Pass(PortFeedStore.GatherMs + RecordedPortServer.UsualLatencyMs);
             var go = new GameObject("TestMindSeal");
             try
             {
                 var term = go.AddComponent<TacSimMindTerminal>();
                 term.BuildTerminalUi();
                 term.BindClient(ws);
+                term.SwitchTab(MindTerminalTab.HoldingsAndSealing);
                 term.SetTerminalOpen(true);
-                DrainOutboundFrames(ws);
+                Read();
+                server.Commands.Clear();
 
                 // Inject owner holdings panel with 1 valid `owner_licence` and 1 null `owner_licence`.
                 ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
@@ -405,18 +413,8 @@ namespace TacSim.Tests
                 ws.PumpMainThread();
 
                 Assert.AreEqual(2, term.VisibleHoldingRowCount);
-                // Direct helper must refuse null `owner_licence` and NEVER send `filed:42`.
-                Assert.IsFalse(term.TrySealHoldingRow(term.HoldingsPage.Rows[1]));
-                Assert.AreEqual(0, DrainOutboundFrames(ws).Count);
-
-                // Direct helper on valid `owner_licence` emits `+ship/mind filed:7000003 go`, NOT `filed:41`!
-                Assert.IsTrue(term.TrySealHoldingRow(term.HoldingsPage.Rows[0]));
-                var frames = DrainOutboundFrames(ws);
-                Assert.AreEqual(1, frames.Count);
-                Assert.AreEqual("+ship/mind filed:7000003 go", frames[0].Str("d"));
-
-                // Verify UI row buttons: row 0 has two-click Seal Ship + Publish (NO Withdraw since server omitted it),
-                // row 1 has disabled "No Lic" button + Withdraw (NO Publish).
+                // Verify UI row buttons: row 0 has two-click Seal Ship (NO Withdraw since server omitted it),
+                // row 1 has disabled "No Lic" button + Withdraw.
                 var row0 = FindPath(go.transform, "MindTerminalCanvas/MindTerminalWindow/HoldingsAndSealingPane/HoldingsRowsViewport/HoldingsRowsViewport_Content/HoldRow_0");
                 var row1 = FindPath(go.transform, "MindTerminalCanvas/MindTerminalWindow/HoldingsAndSealingPane/HoldingsRowsViewport/HoldingsRowsViewport_Content/HoldRow_1");
                 Assert.IsNotNull(row0);
@@ -429,21 +427,22 @@ namespace TacSim.Tests
 
                 var row0Btns = row0.GetComponentsInChildren<Button>(true);
                 Assert.IsTrue(row0Btns[0].interactable, "Row 0 with owner_licence must allow Seal Ship");
-                Assert.IsTrue(row0Btns[1].gameObject.activeSelf, "Row 0 advertised publish");
+                Assert.IsFalse(row0Btns[1].gameObject.activeSelf, "a filed mind is listed in the bar above the rows");
                 Assert.IsFalse(row0Btns[2].gameObject.activeSelf, "Row 0 did NOT advertise withdraw");
 
                 // Two-click confirmation on row 0 Seal Ship (`U-M15`): click 1 arms, click 2 commits.
                 row0Btns[0].onClick.Invoke();
-                Assert.AreEqual(0, DrainOutboundFrames(ws).Count, "First click must arm confirm without sealing");
+                Read();
+                CollectionAssert.IsEmpty(server.Commands, "First click must arm confirm without sealing");
+                StringAssert.StartsWith("Seal license 7000003 aboard the ", term.StatusBanner);
                 row0Btns[0].onClick.Invoke();
-                frames = DrainOutboundFrames(ws);
-                Assert.AreEqual(1, frames.Count);
-                Assert.AreEqual("+ship/mind filed:7000003 go", frames[0].Str("d"));
+                Read();
+                // The owner's license, and never the number of the filed mind.
+                CollectionAssert.AreEqual(new[] { "+ship/mind filed:7000003 go" }, server.Commands);
 
                 var row1Btns = row1.GetComponentsInChildren<Button>(true);
                 Assert.IsFalse(row1Btns[0].interactable, "Row 1 with null owner_licence must disable Seal button");
                 Assert.AreEqual("No Lic", row1Btns[0].GetComponentInChildren<Text>().text);
-                Assert.IsFalse(row1Btns[1].gameObject.activeSelf, "Row 1 did NOT advertise publish");
                 Assert.IsTrue(row1Btns[2].gameObject.activeSelf, "Row 1 advertised withdraw");
 
                 // Verify paid row with `actions: ["renew_pay", "renew_decline"]` hides "Renew" and shows Pay Renew + Decline (`48d H-43`).
@@ -779,7 +778,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MindTerminal_LoginBlocking_TopStripPill_FocusChecks_LiveTraceUnfollow_AndSessionReset()
+        public void MindTerminal_LoginBlocking_FocusChecks_LiveTraceUnfollow_AndSessionReset()
         {
             using var ws = new MushWsClient();
             var hudGo = new GameObject("TestHudForMind");
@@ -794,11 +793,6 @@ namespace TacSim.Tests
                 term.BuildTerminalUi();
                 term.BindClient(ws);
                 term.BindHud(hud);
-
-                // Launcher pill sits docked inside TopStrip (`y = -58..-16`), strictly above top-right gameplay cards (`y <= -74`) (`U-H29`).
-                Assert.IsNotNull(term.LauncherPillRect);
-                Assert.GreaterOrEqual(term.LauncherPillRect.offsetMin.y, -64f, "Launcher pill must stay inside TopStrip above gameplay cards");
-                Assert.LessOrEqual(term.LauncherPillRect.offsetMax.y, -10f);
 
                 // While Login Overlay is active (`ShowLoginOverlay(true)`), F10 & SetTerminalOpen(true) are blocked and sortingOrder < 20 (`U-H29`).
                 Assert.IsTrue(hud.IsLoginOverlayVisible);
@@ -933,8 +927,7 @@ namespace TacSim.Tests
                 }"));
                 ws.PumpMainThread();
 
-                var commsTxt = typeof(TacSimHudController).GetField("_commsLogText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
-                StringAssert.Contains("[CONNECTED] Attached as Captain", commsTxt.text, "Transient hello/reconnect must preserve comms log");
+                StringAssert.Contains("[CONNECTED] Attached as Captain", hud.CommsLog.Shown, "Transient hello/reconnect must preserve comms log");
                 Assert.AreEqual("#77", hud.ActiveHullRef, "Transient hello/reconnect must preserve active hull ref");
                 Assert.IsTrue(term.IsTerminalOpen, "Transient hello/reconnect must keep Mind Terminal open");
                 Assert.IsNotNull(term.LoadedDraft, "Transient hello/reconnect must preserve loaded draft");
@@ -948,7 +941,7 @@ namespace TacSim.Tests
                 }"));
                 ws.PumpMainThread();
 
-                Assert.AreEqual(string.Empty, commsTxt.text, "Fatal session disconnect must wipe comms log");
+                Assert.AreEqual(string.Empty, hud.CommsLog.Shown, "Fatal session disconnect must wipe comms log");
                 Assert.IsNull(hud.ActiveHullRef, "Fatal session disconnect must clear active hull ref");
                 Assert.IsFalse(term.IsTerminalOpen, "Fatal session disconnect must close Mind Terminal");
                 Assert.IsNull(term.LoadedDraft, "Fatal session disconnect must clear loaded draft");
@@ -1297,7 +1290,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MindTerminal_HidesLauncherPillAndYieldsZOrder_WhenSolarMapOrHudModalOpens()
+        public void MindTerminal_YieldsZOrder_WhenSolarMapOrHudModalOpens()
         {
             using var ws = new MushWsClient();
             var hudGo = new GameObject("TestHudForMindZOrder");
@@ -1317,22 +1310,19 @@ namespace TacSim.Tests
                 term.BindClient(ws);
                 term.BindHud(hud);
 
-                // Online with no HUD modal open -> pill visible in TopStrip, canvas at 22.
+                // Online with no HUD modal open -> canvas at 22.
                 term.SyncPresentationLayer();
-                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill should be visible online with no HUD modal open");
                 Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
 
-                // Opening SolarMap (TacSimCanvas sortingOrder 20) hides pill & lowers MindTerminalCanvas < 20 so CLOSE [ESC] is unobstructed.
+                // Opening SolarMap (TacSimCanvas sortingOrder 20) lowers MindTerminalCanvas < 20 so CLOSE [ESC] is unobstructed.
                 hud.SolarMap.SetOpen(true);
                 term.SyncPresentationLayer();
                 Assert.IsTrue(hud.HasHudCanvasModalOpen);
-                Assert.IsFalse(term.IsLauncherPillVisible, "[F10] launcher pill must hide while SolarMap is open");
                 Assert.Less(term.TerminalCanvas.sortingOrder, 20, "Closed MindTerminal canvas must drop below TacSimCanvas while HUD modal is open");
 
-                // Closing SolarMap restores launcher pill and z-order.
+                // Closing SolarMap restores the z-order.
                 hud.SolarMap.SetOpen(false);
                 term.SyncPresentationLayer();
-                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill must reappear after closing SolarMap");
                 Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
 
                 // Explicitly opening MindTerminal (F10) while SolarMap is open still brings MindTerminal above TacSimCanvas.

@@ -52,6 +52,8 @@ Source is limited to 32 KiB of UTF-8. Card metadata is bounded separately. Sourc
 no filesystem, network, wall clock, or access to hidden opponents: it sees its
 public picture, its own card, and bounded persistent memory. It must stay
 within the declared class's operations, contacts, rules, and memory budget.
+`help mindcraft-reference` has those budgets, the calls a mind can make, and
+the three rule terms that need a thinking mind.
 Rules use the shared cockpit grammar and canonical weapon IDs; an all-weapons
 rule binds to the fitted weapons when sealed. Invalid rules are refused.
 
@@ -102,4 +104,5 @@ and that exact `base`. For a saved pull, set `revision` to a string such as
 optional version. Closing standard input is required; the exit status reports
 the final operation result. The complete JSON frame is bounded to 272 KiB.
 
-See also: `help minds`, `help proving`, `help cockpit`.
+See also: `help mindcraft-reference`, `help minds`, `help proving`,
+`help cockpit`.

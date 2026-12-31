@@ -58,7 +58,7 @@ fn cf1_the_ground_survives_a_restart_and_a_promoted_site_refuses() {
         GroundKind::Cargo { manifest, .. } if manifest.get(&cid("metal_ore")) == Some(&2)
     ));
     assert_eq!(record.open_field(), None);
-    let ground = "On the ground: a crate of 2 metal_ore 20 m E; a wreck 80 m W.";
+    let ground = "On the ground: a crate with 2 of metal ore, run-of-mine 20 m E; a wreck 80 m W.";
     let check_prints = |rig: &mut Rig, s: ObjId| {
         let print_a = run(&mut rig.tw, a, "+tv/map");
         assert!(print_a.contains(ground), "{print_a}");
@@ -75,7 +75,7 @@ fn cf1_the_ground_survives_a_restart_and_a_promoted_site_refuses() {
             "{truth}"
         );
         assert!(
-            truth.contains("Object 1: a crate of 2 metal_ore at (130, 124)"),
+            truth.contains("Object 1: a crate with 2 of metal ore, run-of-mine at (130, 124)"),
             "{truth}"
         );
     };

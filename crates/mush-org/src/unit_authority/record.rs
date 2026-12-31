@@ -49,6 +49,16 @@ pub enum UnitCapability {
 }
 
 impl UnitCapability {
+    /// All six, in the order of their declaration.
+    pub const ALL: [Self; 6] = [
+        Self::OperateCrew,
+        Self::Deploy,
+        Self::CommandAssignedAi,
+        Self::RecoverLoad,
+        Self::MaintainRefit,
+        Self::TransferAbandonTitle,
+    ];
+
     /// Organization capability vocabulary; no generic `use` or financial right.
     #[must_use]
     pub fn as_str(self) -> &'static str {

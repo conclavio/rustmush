@@ -10,6 +10,7 @@ import {
   channelLine,
   colorToCss,
   fmtClock,
+  fmtSent,
   fmtDuration,
   idx256ToHex,
   narrativeLine,
@@ -308,5 +309,13 @@ describe("formatters", () => {
   it("fmtClock pads and tolerates garbage", () => {
     expect(fmtClock(Number.NaN)).toBe("");
     expect(fmtClock(new Date(2026, 7, 27, 9, 5).getTime())).toBe("09:05");
+  });
+
+  it("fmtSent has the day for a letter of another day, and the year for one of another year", () => {
+    const now = new Date(2026, 7, 27, 9, 5).getTime();
+    expect(fmtSent(new Date(2026, 7, 27, 0, 1).getTime(), now)).toBe("00:01");
+    expect(fmtSent(new Date(2026, 7, 26, 23, 59).getTime(), now)).toBe("Aug 26 23:59");
+    expect(fmtSent(new Date(2025, 11, 3, 8, 0).getTime(), now)).toBe("Dec 3, 2025 08:00");
+    expect(fmtSent(Number.NaN, now)).toBe("");
   });
 });

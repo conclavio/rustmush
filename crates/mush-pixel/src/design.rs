@@ -5,7 +5,7 @@
 //!
 //! [`check_look`] is the one implementation of doc 22 §6's look-against-unit
 //! rules: `mush-contract-tests`' `unit_looks` holds every shipped look to it,
-//! and the designer refuses a draft with the same sentences before export.
+//! and the web studio publishes no design whose look it refuses.
 
 use std::collections::BTreeMap;
 
@@ -80,11 +80,13 @@ pub struct LookCheck {
 /// **Check `look` against the units it draws and the model it names** (doc 22
 /// §6, doc 31 D-31-1 and D-31-5): every section of every unit is in its doll;
 /// every doll part names a section — and a facet of it — each unit has; every
-/// weapon short name, and every muzzle of the sheet it draws, names a weapon
+/// weapon short name, and every muzzle of the look's own sheet, names a weapon
 /// component of one of them; its model is in the catalogue, its `size_cm`
 /// within the matrix check's bounds of the model's (height within 2 %, width
 /// within half to twice). A weapon of the unit the model shows no muzzle for is
-/// a note, not a refusal: a hull-internal launcher has no barrel to see.
+/// a note, not a refusal: a hull-internal launcher has no barrel to see. A
+/// muzzle of the model's sheet that these units have no weapon for is no fault
+/// either: other looks draw the same model, with other weapons.
 #[must_use]
 pub fn check_look(look: &Look, units: &[(&str, &UnitShape)]) -> LookCheck {
     let mut out = LookCheck::default();
@@ -133,12 +135,17 @@ pub fn check_look(look: &Look, units: &[(&str, &UnitShape)]) -> LookCheck {
             .iter()
             .any(|(_, s)| s.weapons.iter().any(|w| w == weapon))
     };
+    let own: &[&str] = if look.sprites.is_some() {
+        &muzzles
+    } else {
+        &[]
+    };
     let mut said: Vec<&str> = Vec::new();
     for weapon in look
         .weapons
         .keys()
         .map(String::as_str)
-        .chain(muzzles.iter().copied())
+        .chain(own.iter().copied())
     {
         if !fitted(weapon) && !said.contains(&weapon) {
             said.push(weapon);
@@ -288,6 +295,24 @@ mod tests {
     fn the_shipped_tank_look_fits_a_tank() {
         let found = check_draft(&tank_look(), &tank_def());
         // The look names the laser too, which this tank does not fit.
+        assert_eq!(
+            found.refusals,
+            vec!["Tracked tank: weapon laser is fitted to none of its units".to_string()]
+        );
+    }
+
+    /// The model shows a muzzle for the laser too. A design that starts from the line tank has no laser, and
+    /// must be able to keep that model. A sheet of its own must not name it.
+    #[test]
+    fn a_muzzle_of_the_model_needs_no_gun_and_one_of_the_looks_own_sheet_does() {
+        let mut look: Value = serde_json::from_str(&tank_look()).expect("JSON");
+        look["weapons"] = serde_json::json!({ "cannon": "105" });
+        let found = check_draft(&look.to_string(), &tank_def());
+        assert_eq!(found.refusals, Vec::<String>::new());
+        look["sprites"] =
+            serde_json::from_str(include_str!("../models/mc.st.tank_lvl2.sheet.json"))
+                .expect("JSON");
+        let found = check_draft(&look.to_string(), &tank_def());
         assert_eq!(
             found.refusals,
             vec!["Tracked tank: weapon laser is fitted to none of its units".to_string()]

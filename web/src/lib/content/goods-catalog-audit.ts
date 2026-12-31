@@ -47,6 +47,9 @@ function asRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
+/** A good counted in cases, or a find: a core or a drill brings up a few of them, and nobody mills them or fills a hold. */
+const isCasesOrFind = (good: Record<string, unknown>): boolean => good["ledger_unit"] === "case" || good["is_find"] === true;
+
 /**
  * Audit every row of `market/goods.json` for pricing integrity, physical mass/volume
  * density bounds, stowage distribution, and full Dray hold credit valuation.
@@ -154,6 +157,7 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
       : Math.round(stow.drayMaxUnits * Math.max(0, referenceMajor));
     if (
       !isHullKit &&
+      !isCasesOrFind(g) &&
       (stowage === "stow.bulk" || stowage === "stow.ore") &&
       goodClass === "trade" &&
       drayHoldValueCr > 250_000
@@ -294,6 +298,8 @@ export interface GoodArchetypePreset {
   stowage: string;
   referenceMajor: number;
   note: string;
+  /** The ammunition that a unit of a munitions good loads. The server refuses one without it. */
+  munitions?: { ammunition: string; rounds_per_unit: number };
 }
 
 export const GOOD_ARCHETYPE_PRESETS: readonly GoodArchetypePreset[] = [
@@ -356,6 +362,7 @@ export const GOOD_ARCHETYPE_PRESETS: readonly GoodArchetypePreset[] = [
     stowage: "stow.bulk",
     referenceMajor: 60,
     note: "Canistered munitions lot (25 kg / 35 L per round, within Dray value bounds).",
+    munitions: { ammunition: "tacsim.ammunition.he_105", rounds_per_unit: 1 },
   },
 ];
 
@@ -391,6 +398,7 @@ export function stampGoodPreset(
     },
     stowage: preset.stowage,
     consumable: null,
+    ...(preset.munitions ? { munitions: preset.munitions } : {}),
     reference_major: preset.referenceMajor,
     note: preset.note,
   });
@@ -619,7 +627,6 @@ export const TARGET_REFINED_MARGIN_MULT = 2.85;
 export const DRAY_HOLD_VALUE_CEILING_CR = 250_000;
 
 export type GoodsValueChainStatus = "healthy" | "under_break_even" | "inverted";
-export type GoodsValueChainGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface GoodsValueChainLink {
   family: string;
@@ -657,16 +664,6 @@ export interface GoodsValueChainReport {
   invertedLinkCount: number;
   holdOutlierCount: number;
   valueChainScore: number;
-  valueChainGrade: GoodsValueChainGrade;
-  needsNormalization: boolean;
-}
-
-export interface GoodsPriceNormalizeResult {
-  doc: JsonValue;
-  adjustedCount: number;
-  adjustedGoodIds: string[];
-  scoreBefore: number;
-  scoreAfter: number;
 }
 
 function round1Goods(val: number): number {
@@ -705,8 +702,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     invertedLinkCount: 0,
     holdOutlierCount: 0,
     valueChainScore: 100,
-    valueChainGrade: "A",
-    needsNormalization: false,
   };
   const root = asRecord(doc);
   const rawGoods = Array.isArray(root.goods) ? root.goods : [];
@@ -739,7 +734,7 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     if (goodClass === "kit" || stowage === "stow.kit") continue;
     const isMunitions =
       family === "munitions" || (g.munitions !== undefined && g.munitions !== null);
-    if (isMunitions) continue;
+    if (isMunitions || isCasesOrFind(g)) continue;
 
     const measures = asRecord(g.measures);
     const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;
@@ -858,18 +853,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
   const penalty =
     invertedLinkCount * 25 + underBreakEvenCount * 15 + holdOutlierCount * 12;
   const valueChainScore = Math.max(0, Math.min(100, 100 - penalty));
-  const valueChainGrade: GoodsValueChainGrade =
-    valueChainScore >= 90
-      ? "A"
-      : valueChainScore >= 75
-        ? "B"
-        : valueChainScore >= 60
-          ? "C"
-          : valueChainScore >= 40
-            ? "D"
-            : "F";
-  const needsNormalization =
-    invertedLinkCount > 0 || underBreakEvenCount > 0 || holdOutlierCount > 0;
 
   return {
     totalAnalyzedGoods: parsed.length,
@@ -885,102 +868,13 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     invertedLinkCount,
     holdOutlierCount,
     valueChainScore,
-    valueChainGrade,
-    needsNormalization,
-  };
-}
-
-/**
- * 1-click reference price tier normalizer: fixes inverted or sub-break-even ore->refined
- * milling spreads to a healthy 2.85x (5:2 mill + ~14% margin) and clamps Dray hold-value
- * outliers within the 250,000 cr trade ceiling without re-inverting upstream ore tiers.
- */
-export function normalizeGoodsPriceTiers(doc: JsonValue): GoodsPriceNormalizeResult {
-  const before = analyzeGoodsValueChain(doc);
-  if (!before.needsNormalization) {
-    return {
-      doc,
-      adjustedCount: 0,
-      adjustedGoodIds: [],
-      scoreBefore: before.valueChainScore,
-      scoreAfter: before.valueChainScore,
-    };
-  }
-
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const rawGoods = Array.isArray(next.goods) ? next.goods : [];
-  const goodById = new Map<string, Record<string, unknown>>();
-  for (const item of rawGoods) {
-    const g = asRecord(item);
-    const id = typeof g.id === "string" ? g.id.trim() : "";
-    if (id && !goodById.has(id)) goodById.set(id, g);
-  }
-
-  const adjustedSet = new Set<string>();
-
-  // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
-  const targetRefFloor = new Map<string, number>();
-  for (const link of before.links) {
-    if (link.status === "healthy") continue;
-    const prev = targetRefFloor.get(link.refinedId) ?? 0;
-    if (link.recommendedRefMajor > prev) {
-      targetRefFloor.set(link.refinedId, link.recommendedRefMajor);
-    }
-  }
-  for (const [refId, floorCr] of targetRefFloor.entries()) {
-    const g = goodById.get(refId);
-    if (!g) continue;
-    const cur = typeof g.reference_major === "number" ? g.reference_major : 0;
-    if (cur < floorCr) {
-      g.reference_major = floorCr;
-      adjustedSet.add(refId);
-    }
-  }
-
-  // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
-  const afterP1 = analyzeGoodsValueChain(next as JsonValue);
-  for (const outlier of afterP1.holdOutliers) {
-    const g = goodById.get(outlier.goodId);
-    if (!g) continue;
-    if (Number(g.reference_major) > outlier.maxSafeRefMajor) {
-      g.reference_major = outlier.maxSafeRefMajor;
-      adjustedSet.add(outlier.goodId);
-    }
-  }
-
-  // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
-  const afterP2 = analyzeGoodsValueChain(next as JsonValue);
-  for (const link of afterP2.links) {
-    if (link.status === "healthy") continue;
-    const ore = goodById.get(link.oreId);
-    if (!ore) continue;
-    const oreMeasures = asRecord(ore.measures);
-    const oreMassKg = typeof oreMeasures["si.mass_kg"] === "number" ? oreMeasures["si.mass_kg"] : 1000;
-    const maxOreCr = floorTick5((link.refinedCrPerTonne / TARGET_REFINED_MARGIN_MULT) * (oreMassKg / 1000));
-    if (Number(ore.reference_major) > maxOreCr) {
-      ore.reference_major = maxOreCr;
-      adjustedSet.add(link.oreId);
-    }
-  }
-
-  const adjustedGoodIds = [...adjustedSet].sort(compareOrdinal);
-  const nextDoc = adjustedGoodIds.length > 0 ? (next as JsonValue) : doc;
-  const after = analyzeGoodsValueChain(nextDoc);
-  return {
-    doc: nextDoc,
-    adjustedCount: adjustedGoodIds.length,
-    adjustedGoodIds,
-    scoreBefore: before.valueChainScore,
-    scoreAfter: after.valueChainScore,
   };
 }
 
 // =========================================================================
 // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard
-// & 1-Click 4-Stage Full Catalog Healer (PR 212 / Engine #94)
+// (PR 212 / Engine #94)
 // =========================================================================
-
-export type GoodsCatalogReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface GoodsCatalogReadinessFinding {
   severity: "error" | "warning";
@@ -1008,29 +902,8 @@ export interface GoodsCatalogReadinessReport {
   autoFixableCount: number;
   manualActionCount: number;
   readinessScore: number;
-  grade: GoodsCatalogReadinessGrade;
   readyForRelease: boolean;
   findings: GoodsCatalogReadinessFinding[];
-}
-
-export interface GoodsCatalogFullHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  synthesizedMeasuresAndConsumables: number;
-  repairedMeasuresAndIds: number;
-  clampedExtremeDensities: number;
-  normalizedPriceTiers: number;
-  totalActions: number;
-  beforeReadiness: GoodsCatalogReadinessReport;
-  afterReadiness: GoodsCatalogReadinessReport;
-}
-
-function goodsReadinessGrade(score: number): GoodsCatalogReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /**
@@ -1059,7 +932,6 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
       autoFixableCount: 0,
       manualActionCount: 0,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       findings: [],
     };
@@ -1131,7 +1003,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
         "error",
         "INVERTED_VALUE_CHAIN",
         link.refinedId,
-        true,
+        false,
         `${link.family}: refined '${link.refinedId}' (${link.refinedCrPerTonne} cr/t) is priced at or below raw ore '${link.oreId}' (${link.oreCrPerTonne} cr/t).`,
         18,
       );
@@ -1140,7 +1012,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
         "warning",
         "UNDER_BREAK_EVEN_VALUE_CHAIN",
         link.refinedId,
-        true,
+        false,
         `${link.family}: '${link.oreId}' -> '${link.refinedId}' spread (${link.millRatio}x) is below 2.5x milling break-even.`,
         10,
       );
@@ -1151,7 +1023,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
       "warning",
       "HOLD_VALUE_OUTLIER",
       outlier.goodId,
-      true,
+      false,
       `${outlier.label} fills a Dray hold to ${outlier.drayHoldValueCr} cr (> 250,000 cr trade ceiling).`,
       10,
     );
@@ -1162,7 +1034,6 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const manualActionCount = findings.length - autoFixableCount;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = goodsReadinessGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1183,168 +1054,8 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
     autoFixableCount,
     manualActionCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
-  };
-}
-
-/**
- * 1-Click 4-Stage Full Goods Catalog Healer:
- * 1) Synthesizes missing required measures (`si.mass_kg`, `si.volume_l`), starter goods when empty, and voyage consumables (`propellant`, `provisions`)
- * 2) Repairs blank/duplicate IDs, non-canonical stowage, and non-positive prices & mass/volume measures
- * 3) Clamps extreme bulk densities (< 0.01 or > 25 kg/L) into realistic physical packing bounds
- * 4) Normalizes ore->refined 5:2 value-chain spreads and Dray hold-value outliers
- */
-export function healGoodsCatalogFull(doc: JsonValue): GoodsCatalogFullHealResult {
-  const beforeReadiness = analyzeGoodsCatalogReadiness(doc);
-  if (!beforeReadiness.isGoodsTable || beforeReadiness.autoFixableCount === 0) {
-    return {
-      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
-      changed: false,
-      synthesizedMeasuresAndConsumables: 0,
-      repairedMeasuresAndIds: 0,
-      clampedExtremeDensities: 0,
-      normalizedPriceTiers: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-    };
-  }
-
-  let workingDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  let synthesizedMeasuresAndConsumables = 0;
-  let repairedMeasuresAndIds = 0;
-  let clampedExtremeDensities = 0;
-  let normalizedPriceTiers = 0;
-
-  // Stage 1: Required measures, empty catalog starter set, and voyage consumables
-  {
-    const root = workingDoc as Record<string, unknown>;
-    if (!Array.isArray(root.measures)) root.measures = [];
-    const measures = root.measures as Array<Record<string, unknown>>;
-    const mIds = new Set(measures.map((m) => String(asRecord(m).id ?? "").trim()));
-    if (!mIds.has("si.mass_kg")) {
-      measures.push({ id: "si.mass_kg", unit: "kg", word: "mass" });
-      synthesizedMeasuresAndConsumables++;
-    }
-    if (!mIds.has("si.volume_l")) {
-      measures.push({ id: "si.volume_l", unit: "L", word: "packed volume" });
-      synthesizedMeasuresAndConsumables++;
-    }
-
-    if (!Array.isArray(root.goods)) root.goods = [];
-    if ((root.goods as unknown[]).length === 0) {
-      workingDoc = stampGoodPreset(workingDoc, "dense_bulk_trade").doc;
-      workingDoc = stampGoodPreset(workingDoc, "bulky_crated_trade").doc;
-      workingDoc = stampGoodPreset(workingDoc, "raw_hopper_ore").doc;
-      synthesizedMeasuresAndConsumables += 3;
-    }
-
-    const r2 = workingDoc as Record<string, unknown>;
-    const goods = r2.goods as Array<Record<string, unknown>>;
-    const hasProp = goods.some((g) => String(asRecord(g).consumable ?? "").trim() === "propellant");
-    const hasProv = goods.some((g) => String(asRecord(g).consumable ?? "").trim() === "provisions");
-    const usedIds = new Set(goods.map((g) => String(asRecord(g).id ?? "").trim()).filter(Boolean));
-    const pickUniqueId = (base: string): string => {
-      let cand = base;
-      let n = 2;
-      while (usedIds.has(cand)) cand = `${base}_${n++}`;
-      usedIds.add(cand);
-      return cand;
-    };
-
-    if (!hasProp) {
-      goods.push({
-        id: pickUniqueId("propellant"),
-        label: "reaction mass",
-        family: "propellant",
-        class: "trade",
-        ledger_unit: "t",
-        quote_unit: "t",
-        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
-        stowage: "stow.propellant",
-        consumable: "propellant",
-        reference_major: 40,
-        note: "Reaction mass burned at departure.",
-      });
-      synthesizedMeasuresAndConsumables++;
-    }
-    if (!hasProv) {
-      goods.push({
-        id: pickUniqueId("provisions"),
-        label: "voyage provisions",
-        family: null,
-        class: "ship_supply",
-        ledger_unit: "crew_day",
-        quote_unit: "crew_day",
-        measures: { "si.mass_kg": 4, "si.volume_l": 10 },
-        stowage: "stow.provisions",
-        consumable: "provisions",
-        reference_major: 10,
-        note: "One crew-day of voyage provisions.",
-      });
-      synthesizedMeasuresAndConsumables++;
-    }
-  }
-
-  // Stage 2: Repair blank/dup IDs, non-canonical stowage, non-positive prices & measures
-  const repRes = repairInvalidGoodMeasures(workingDoc);
-  if (repRes.fixedCount > 0) {
-    workingDoc = repRes.updated;
-    repairedMeasuresAndIds += repRes.fixedCount;
-  }
-
-  // Stage 3: Clamp extreme bulk densities (< 0.01 or > 25 kg/L) into physical bounds
-  {
-    const root = workingDoc as Record<string, unknown>;
-    const goods = Array.isArray(root.goods) ? (root.goods as Array<Record<string, unknown>>) : [];
-    for (const raw of goods) {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const stow = typeof raw.stowage === "string" ? raw.stowage.trim() : "stow.bulk";
-      const cls = typeof raw.class === "string" ? raw.class : "trade";
-      if (cls === "kit" || stow === "stow.kit") continue;
-      const m = asRecord(raw.measures);
-      const massKg = typeof m["si.mass_kg"] === "number" ? m["si.mass_kg"] : 0;
-      const volL = typeof m["si.volume_l"] === "number" ? m["si.volume_l"] : 0;
-      if (massKg <= 0 || volL <= 0) continue;
-      const density = massKg / volL;
-      if (density > 25) {
-        m["si.volume_l"] = Math.max(1, Math.ceil(massKg / 20));
-        raw.measures = m;
-        clampedExtremeDensities++;
-      } else if (density < 0.01) {
-        m["si.volume_l"] = Math.max(1, Math.floor(massKg / 0.05));
-        raw.measures = m;
-        clampedExtremeDensities++;
-      }
-    }
-  }
-
-  // Stage 4: Normalize value-chain price tiers and Dray hold-value outliers
-  const normRes = normalizeGoodsPriceTiers(workingDoc);
-  if (normRes.adjustedCount > 0) {
-    workingDoc = normRes.doc;
-    normalizedPriceTiers += normRes.adjustedCount;
-  }
-
-  const afterReadiness = analyzeGoodsCatalogReadiness(workingDoc);
-  const totalActions =
-    synthesizedMeasuresAndConsumables +
-    repairedMeasuresAndIds +
-    clampedExtremeDensities +
-    normalizedPriceTiers;
-
-  return {
-    doc: workingDoc,
-    changed: totalActions > 0,
-    synthesizedMeasuresAndConsumables,
-    repairedMeasuresAndIds,
-    clampedExtremeDensities,
-    normalizedPriceTiers,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
   };
 }
 
@@ -1392,7 +1103,6 @@ export interface GoodsEconomyDensityBenchmark {
   medianCrPerTonne: number;
   priceSpreadRatio: number;
   diversityScore: number;
-  diversityGrade: GoodsCatalogReadinessGrade;
   stowageRows: GoodsStowageBenchmarkRow[];
   entries: GoodsDensityEntryMetric[];
   summary: string;
@@ -1587,21 +1297,11 @@ export function benchmarkGoodsEconomyDensity(
     const stowPts = Math.min(20, stowageRows.length * 5);
     diversityScore = Math.max(0, Math.min(100, tierPts + axisPts + stowPts));
   }
-  const diversityGrade: GoodsCatalogReadinessGrade =
-    diversityScore >= 90
-      ? "A"
-      : diversityScore >= 75
-        ? "B"
-        : diversityScore >= 60
-          ? "C"
-          : diversityScore >= 40
-            ? "D"
-            : "F";
 
   const summary =
     totalBenchmarkedGoods === 0
       ? "No valid priced commodities to benchmark."
-      : `Economy Density ${diversityGrade} (${diversityScore}%): ${totalBenchmarkedGoods} goods · Tiers ${tiersCoveredCount}/4 (${stapleCount} staple / ${industrialCount} ind / ${specialtyCount} spec / ${luxuryHighCount} high) · Axis ${massLimitedCount}M/${volumeLimitedCount}V · Spread ${priceSpreadRatio.toFixed(2)}x`;
+      : `Economy Density: advice score ${diversityScore}% · ${totalBenchmarkedGoods} goods · Tiers ${tiersCoveredCount}/4 (${stapleCount} staple / ${industrialCount} ind / ${specialtyCount} spec / ${luxuryHighCount} high) · Axis ${massLimitedCount}M/${volumeLimitedCount}V · Spread ${priceSpreadRatio.toFixed(2)}x`;
 
   const mdLines: string[] = [
     "### Goods Economy Value-Density & Stowage Benchmark",
@@ -1639,7 +1339,6 @@ export function benchmarkGoodsEconomyDensity(
     medianCrPerTonne,
     priceSpreadRatio,
     diversityScore,
-    diversityGrade,
     stowageRows,
     entries,
     summary,

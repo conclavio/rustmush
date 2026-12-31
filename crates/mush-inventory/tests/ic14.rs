@@ -307,6 +307,20 @@ fn ic14_a_full_young_ring_refuses_the_next_move() {
     }
 }
 
+/// One hold sells twenty kinds of goods, one marked move each, fifteen times in a real day.
+#[test]
+fn a_hold_sells_twenty_kinds_fifteen_times_a_day() {
+    let (mut world, families) = boot();
+    let engine = world.engine_mut();
+    let (hold, store) = (endpoint(1), endpoint(2));
+    seed(engine, &families, &[hold], 1_000);
+    for n in 0..20 * 15 {
+        let id = marker(hold, n);
+        let at = T0 + i64::try_from(n).expect("fits") * 280;
+        go(engine, &families, hold, store, &id, at).expect("a sale of the day");
+    }
+}
+
 #[test]
 fn ic14_the_mirror_stays_complete_past_4096_lifetime_markers() {
     let (mut world, families) = boot();
@@ -870,7 +884,7 @@ fn sm12c_a_horizon_past_the_default_is_refused() {
 }
 
 /// **A default entry ahead holds the ring** (head of line): one default-horizon entry ahead of
-/// 127 kept ones, all stamped `T0`; past the kept hour a push still refuses `MarkerRingFull`
+/// a ring of kept ones, all stamped `T0`; past the kept hour a push still refuses `MarkerRingFull`
 /// (eviction is FIFO from the front), and once the front entry is a day old the push evicts it and
 /// up to seven kept ones behind it.
 #[test]
@@ -881,13 +895,13 @@ fn sm12c_a_default_entry_ahead_holds_the_ring() {
     let later = T0 + 2 * HOUR;
     assert!(!ring.admits(1, later));
     assert!(
-        ring.push(ring_entry(500, later, Some(HOUR)), later)
+        ring.push(ring_entry(MAX_MARKER_RING, later, Some(HOUR)), later)
             .is_err()
     );
     let day = T0 + MARKER_RETENTION_SECS;
     assert!(ring.admits(1, day));
     let (next, evicted) = ring
-        .push(ring_entry(500, day, Some(HOUR)), day)
+        .push(ring_entry(MAX_MARKER_RING, day, Some(HOUR)), day)
         .expect("the front aged");
     assert_eq!(evicted.len(), MAX_RING_EVICTIONS_PER_PUSH);
     assert_eq!(evicted[0], SmolStr::new(format!("{:080x}", 0)));

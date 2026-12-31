@@ -43,6 +43,7 @@ use crate::frame::Rgb;
 use crate::fx::CombatFxKind;
 use crate::fx::{self, CombatFx, ContactTracker};
 use crate::heightfield::Terrain;
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{
     BORDER, DIM, FRIEND, GONE, HEALTH_PIPS, HOSTILE, LOCK, TEXT, WRECK, YOU, draw_card, ground_rgb,
@@ -230,6 +231,8 @@ type KittyGroundPlacement = ((u16, u16, u16, u16), u32, u32);
 /// last scale.
 #[derive(Debug, Default)]
 pub struct OverheadPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     /// What `map` was built from: the held `arena.map`'s [`MapStamp`].
     built_for: Option<MapStamp>,
     /// The held map's cells, if any.
@@ -306,7 +309,9 @@ impl OverheadPicture {
         }
         self.ensure_map(held);
         let mut sub = Frame::new(side, side);
-        overhead_scene(&sub, cockpit, held, look, self, Dress::Inset { up }).draw(&mut sub);
+        let scene = overhead_scene(&sub, cockpit, held, look, self, Dress::Inset { up });
+        scene.draw(&mut sub);
+        self.marks = scene.marks;
         for y in 0..side {
             for x in 0..side {
                 let (fx, fy) = (at.0 + x as i64, at.1 + y as i64);
@@ -468,6 +473,7 @@ impl OverheadPicture {
         cell: Option<crate::caps::CellSize>,
         step_down: bool,
     ) -> Option<(crate::iso25d::Viewport25D, Vec<u8>)> {
+        self.marks.clear();
         let cockpit = feeds.feed(COCKPIT_FEED)?;
         let vp = crate::cockpit_kitty::viewport_fp(area.2, area.3, cell, step_down);
         let (vw, vh) = (vp.width_px, vp.height_px);
@@ -646,6 +652,7 @@ impl OverheadPicture {
         let mut hud_frame = Frame::new(vw, vh);
         let scene = overhead_scene(&hud_frame, cockpit, held, look, self, Dress::CameraHud);
         scene.draw(&mut hud_frame);
+        self.marks = scene.marks;
         let mut rgba = frame_to_rgba_chroma(&hud_frame, CHROMA_KEY_OH);
         self.paint_overhead_fx_rgba(&mut rgba, (vw, vh), cockpit, base_you, you, px_per_m);
 
@@ -736,6 +743,7 @@ impl Picture for OverheadPicture {
     }
 
     fn draw(&mut self, frame: &mut Frame, feeds: &dyn Feeds, look: &Look) -> bool {
+        self.marks.clear();
         let Some(cockpit) = feeds.feed(COCKPIT_FEED) else {
             return false;
         };
@@ -782,6 +790,7 @@ impl Picture for OverheadPicture {
         self.blit_camera_ground(frame, you, px_per_m);
         let scene = overhead_scene(frame, cockpit, held, look, self, Dress::Camera);
         scene.draw(frame);
+        self.marks = scene.marks;
         if !self.active_fx.is_empty() {
             let (w, h) = (frame.width() as i64, frame.height() as i64);
             let base_you = (
@@ -1094,10 +1103,16 @@ fn overhead_scene(
     for (at, c) in &placed {
         let kind = contact_kind(c);
         let colour = relation_rgb(kind);
+        let half = if kind == SpriteKind::Wreck {
+            2 * s
+        } else {
+            3 * s
+        };
+        scene.mark(c.get("designator").and_then(Value::as_str), *at, half);
         if kind == SpriteKind::Wreck {
             scene.push(Item::Marker {
                 at: *at,
-                half: 2 * s,
+                half,
                 shape: Shape::Square,
                 colour,
             });
@@ -1113,7 +1128,7 @@ fn overhead_scene(
         }
         scene.push(Item::Marker {
             at: *at,
-            half: 3 * s,
+            half,
             shape: Shape::Disc,
             colour,
         });

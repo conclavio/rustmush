@@ -5,8 +5,6 @@ import type { JsonValue } from "../proto";
 import {
   analyzeCorridorServiceReadiness,
   auditCorridorNetwork,
-  healCorridorNetworkServices,
-  symmetrizeAsymmetricRoutes,
 } from "./corridor-network-audit";
 
 function buildCorridorFixture(): JsonValue {
@@ -83,7 +81,7 @@ function buildCorridorFixture(): JsonValue {
   };
 }
 
-describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
+describe("auditCorridorNetwork", () => {
   it("flags isolated ports, dangling route refs, thin capital, missing supplies, vendor org mismatch, and asymmetric pairs", () => {
     const doc = buildCorridorFixture();
     const report = auditCorridorNetwork(doc);
@@ -107,27 +105,7 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     expect(codes).toContain("ASYMMETRIC_ROUTE_PAIR");
   });
 
-  it("symmetrizes asymmetric opposing routes in one click", () => {
-    const doc = buildCorridorFixture();
-    const { doc: repaired, fixedCount } = symmetrizeAsymmetricRoutes(doc);
-    expect(fixedCount).toBe(1);
-
-    const after = auditCorridorNetwork(repaired);
-    expect(after.asymmetricPairs).toHaveLength(0);
-    expect(
-      after.findings.some((f) => f.code === "ASYMMETRIC_ROUTE_PAIR"),
-    ).toBe(false);
-
-    const entries = (repaired as Record<string, Record<string, unknown>>).entries ?? {};
-    const fwdDef = (entries.ceres_stickney as Record<string, Record<string, unknown>>)?.def ?? {};
-    const revDef = (entries.stickney_ceres as Record<string, Record<string, unknown>>)?.def ?? {};
-    expect((fwdDef.legs as Array<{ base_s: number }>)[0]?.base_s).toBe(130000);
-    expect((revDef.legs as Array<{ base_s: number }>)[0]?.base_s).toBe(130000);
-    expect(fwdDef.propellant).toBe(6);
-    expect(revDef.propellant).toBe(6);
-  });
-
-  it("proportionally rescales multi-leg routes when prefixSum exceeds avgSec, and flags self-loops and zero-duration routes", () => {
+  it("sums a route's legs, and flags self-loops and zero-duration routes", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.lane.multileg", version: 1 },
       entries: {
@@ -162,16 +140,6 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     expect(before.findings.some((f) => f.code === "SELF_LOOP_ROUTE")).toBe(true);
     expect(before.findings.some((f) => f.code === "NON_POSITIVE_ROUTE_DURATION")).toBe(true);
     expect(before.asymmetricPairs).toHaveLength(1);
-
-    const { doc: sym, fixedCount } = symmetrizeAsymmetricRoutes(doc);
-    expect(fixedCount).toBe(1);
-    const after = auditCorridorNetwork(sym);
-    expect(after.asymmetricPairs).toHaveLength(0);
-    const entries = (sym as Record<string, Record<string, unknown>>).entries ?? {};
-    const legs = (((entries.a_to_b as Record<string, Record<string, unknown>>)?.def?.legs ?? []) as Array<{ base_s: number }>);
-    const sum = legs.reduce((acc, l) => acc + l.base_s, 0);
-    expect(sum).toBe(90000);
-    expect(legs.every((l) => l.base_s >= 1)).toBe(true);
   });
 
   it("flags UNASSIGNED_VENDOR_ORG even when port orgs is empty and ignores 0s broken routes during fastest-pair selection", () => {
@@ -206,27 +174,14 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     };
     const rep = auditCorridorNetwork(doc);
     expect(rep.asymmetricPairs).toHaveLength(0);
-    const sym = symmetrizeAsymmetricRoutes(doc);
-    expect(sym.fixedCount).toBe(0);
   });
 
-  it("heals shipped ceres_phobos.json one-way legs and reaches 100% service readiness idempotently", () => {
+  it("reports the shipped lane's one-way legs and leaves them alone", () => {
     const lanePath = path.resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json");
     const shipped = JSON.parse(fs.readFileSync(lanePath, "utf-8")) as JsonValue;
-    const before = analyzeCorridorServiceReadiness(shipped);
-    expect(before.hubCount).toBeGreaterThanOrEqual(5);
-    expect(before.networkErrorCount).toBe(0);
-
-    const healed = healCorridorNetworkServices(shipped);
-    if (before.needsHealing) {
-      expect(healed.healed).toBe(true);
-    }
-    const after = analyzeCorridorServiceReadiness(healed.doc);
-    expect(after.routeSymmetryPct).toBe(100);
-    expect(after.fuelCoveragePct).toBe(100);
-    expect(after.provisionsCoveragePct).toBe(100);
-    expect(after.readinessScore).toBe(100);
-    expect(after.readinessGrade).toBe("A");
-    expect(healCorridorNetworkServices(healed.doc).healed).toBe(false);
+    const report = analyzeCorridorServiceReadiness(shipped);
+    expect(report.hubCount).toBeGreaterThanOrEqual(5);
+    expect(report.networkErrorCount).toBe(0);
+    expect(report.oneWayLegs.length).toBeGreaterThan(0);
   });
 });

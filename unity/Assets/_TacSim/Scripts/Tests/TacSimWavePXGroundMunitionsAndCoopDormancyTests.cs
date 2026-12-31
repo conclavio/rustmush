@@ -51,7 +51,7 @@ namespace TacSim.Tests
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -61,53 +61,38 @@ namespace TacSim.Tests
             Assert.AreEqual(55000L, plan.WorksBatchBomMinor); // 40k + 5k + 10k
             Assert.AreEqual(4, plan.AmmoRows.Count);
             Assert.AreEqual(4, plan.ChassisRows.Count);
-            Assert.AreEqual(338000L, plan.ScoutFullLoadMarketMinor); // 240*12 + 20*25 = 3,380cr
-            Assert.AreEqual(650000L, plan.LineTankFullLoadMarketMinor); // 40*150 + 20*25 = 6,500cr
-            Assert.AreEqual(1550000L, plan.HeavyTankFullLoadMarketMinor); // 6,000 + 500 + 9,000 = 15,500cr
+            Assert.AreEqual(159000L, plan.ScoutFullLoadMarketMinor); // 120*12 + 6*25 = 1,590cr
+            Assert.AreEqual(375000L, plan.LineTankFullLoadMarketMinor); // 24*150 + 6*25 = 3,750cr
+            Assert.AreEqual(975000L, plan.HeavyTankFullLoadMarketMinor); // 3,600 + 150 + 6,000 = 9,750cr
             Assert.IsNotNull(plan.BestCraftAmmo);
             Assert.AreEqual(545000L, plan.BestCraftAmmo.BatchSavingsMinor); // 600k - 55k
-            Assert.AreEqual("works_craft_saves", plan.Status);
+            Assert.AreEqual("restock", plan.Status);
             Assert.AreEqual($"+works/quote {plan.BestCraftAmmo.WorksRecipeId}", plan.QuoteWorksCommand);
-            Assert.AreEqual("+market", plan.CheckMarketCommand);
-            Assert.AreEqual("+bay ship", plan.CheckBayCommand);
         }
 
         [Test]
         public void CoopDormancyAndReleaseGuard_AuditsReturnGatesAndFuelForfeitRisk()
         {
-            var activeCoop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-                "Charter: in force.",
-                "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-            });
+            var activeCoop = CharterFeed.Statement();
 
             var highForfeit = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("ceres", 50000L, 30, withCargo: false),
                 activeCoop,
-                null);
-            Assert.AreEqual(7, highForfeit.DormancyRealDays);
-            Assert.AreEqual(168, highForfeit.DormancyIcDays);
+                TacSimBayRows.Of());
             Assert.AreEqual(0, highForfeit.BlockerCount);
             Assert.AreEqual(230000L, highForfeit.ForfeitValueMinor); // 50*4,000 + 30*1,000
             Assert.AreEqual("high_forfeit_exposure", highForfeit.Status);
-            Assert.AreEqual("+coop", highForfeit.CheckCoopCommand);
-            Assert.AreEqual("+ship/orders", highForfeit.CheckOrdersCommand);
             Assert.AreEqual(string.Empty, highForfeit.PlanCeresCommand);
 
             var blockedAway = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("stickney", 10000L, 5, withCargo: true),
                 activeCoop,
-                null);
+                TacSimBayRows.Of());
             Assert.AreEqual("release_blocked", blockedAway.Status);
             Assert.AreEqual(2, blockedAway.BlockerCount);
             Assert.AreEqual("+ship/plan ceres", blockedAway.PlanCeresCommand);
 
-            var graduatedCoop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-                "Charter: bought out — the hull is yours."
-            });
+            var graduatedCoop = CharterFeed.Statement(@"{""status"":""graduated"",""in_force"":false,""title_is_own"":true}");
             var owned = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("stickney"),
                 graduatedCoop,
@@ -126,13 +111,14 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestGroundMunitionsRefit);
-                Assert.AreEqual("works_craft_saves", panels.LatestGroundMunitionsRefit.Status);
+                Assert.AreEqual("restock", panels.LatestGroundMunitionsRefit.Status);
                 Assert.IsNotNull(panels.LatestCoopDormancyGuard);
                 Assert.AreEqual("release_blocked", panels.LatestCoopDormancyGuard.Status);
 
@@ -149,7 +135,6 @@ namespace TacSim.Tests
                     {
                         panels.LatestGroundMunitionsRefit.QuoteWorksCommand,
                         "+market",
-                        "+bay ship",
                         "+coop",
                         "+ship/orders",
                         "+ship/plan ceres"

@@ -24,7 +24,8 @@ use mush_industry::core_production::DieClass;
 use mush_org::{PrincipalId, SystemPrincipalId};
 use serde_json::json;
 use tacsim::launch::end_user::{
-    END_USER_DONE, END_USER_FEE_MINOR, END_USER_LISTED, END_USER_PREVIEW, END_USER_UNLISTED,
+    END_USER_DONE, END_USER_FAILED, END_USER_FEE_MINOR, END_USER_LISTED, END_USER_PREVIEW,
+    END_USER_UNLISTED,
 };
 
 use crate::excursions::{economy, god, run};
@@ -76,6 +77,15 @@ pub(crate) fn fund(world: &mut M8World, who: ObjId, minor: i64) {
         &mut world.rig,
         &format!("@econ/mint {}={} {minor}", faucet.0, payer.0),
     );
+}
+
+/// How often `act` writes in the server's log that the Registry could not register somebody.
+fn failures_logged(act: impl FnOnce()) -> usize {
+    let log = crate::error_log::Capture::default();
+    let lines = crate::error_log::capture_dispatch(log.clone());
+    tracing::dispatcher::with_default(&lines, act);
+    let text = log.text();
+    text.matches("could not register an end user").count()
 }
 
 /// The stock agent issues a certified Class III die and offers its integration to
@@ -136,6 +146,43 @@ fn mw23_a_registered_end_user_has_a_class_three_core_built_and_delivered() {
         "{stands}"
     );
 
+    // A client reads the same, with the fee and whether they may apply (doc 53 unit CL.23).
+    let register = crate::port_feed_gates_core::register_agrees;
+    let shown = register(&mut world, pilot);
+    assert_eq!(shown["status"], "unlisted", "{shown}");
+    assert_eq!(shown["status_text"], stands.trim(), "{shown}");
+    assert_eq!(shown["can_apply"], true, "{shown}");
+    assert_eq!(shown["fee_minor"], fee, "{shown}");
+    crate::port_feed_gates_core::register_sample(&mut world, pilot);
+    let poor = world.rig.tw.spawn_player("Pauper");
+    let shown = register(&mut world, poor);
+    assert_eq!(
+        shown["apply_blocked_text"],
+        tacsim::launch::end_user::END_USER_NO_CREDIT
+    );
+
+    // While their account wants a second hand for a payment, the register is closed to them. A client
+    // that asks where they stand writes nothing in the log: only an application that failed does.
+    let rule = |world: &mut M8World, rule: &str| {
+        god(
+            &mut world.rig,
+            &format!("@account/approval {}={rule}", payer.0),
+        );
+    };
+    rule(&mut world, "1 threshold:2");
+    let mut asked = serde_json::Value::Null;
+    let logged = failures_logged(|| {
+        asked = crate::port_feed_gates_core::register_of(&mut world.rig.tw, pilot)
+    });
+    assert_eq!(asked["apply_blocked_text"], END_USER_FAILED, "{asked}");
+    assert_eq!(logged, 0);
+    let logged = failures_logged(|| {
+        let said = run(&mut world.rig.tw, pilot, "+enduser/apply go");
+        assert!(said.contains(END_USER_FAILED), "{said}");
+    });
+    assert_eq!(logged, 1);
+    rule(&mut world, "none");
+
     // 2. Today's refusal: the Class III integration is offered and its acceptance refused,
     //    with nothing charged.
     let refused = order_class_three(&mut world, pilot, payer)
@@ -170,6 +217,10 @@ fn mw23_a_registered_end_user_has_a_class_three_core_built_and_delivered() {
     let issuer = PrincipalId::System(world.deployment.registry_issuer.clone());
     let (_, issued, _) = holding(&world, &issuer, CORE3_ENTITLEMENT).expect("the issuer's source");
     assert_eq!(issued, -1, "one unit issued");
+    let shown = register(&mut world, pilot);
+    assert_eq!(shown["status"], "registered", "{shown}");
+    assert_eq!(shown["entitlement_account_id"], own.0, "{shown}");
+    assert_eq!(shown["can_apply"], false, "{shown}");
 
     // 4. Once. A second registration, and its preview, are refused with the standing; no fee
     //    is taken and no unit issued.
@@ -362,6 +413,10 @@ fn mw23_the_route_exists_only_on_an_active_launch() {
         let said = run(&mut rig.tw, who, line);
         assert!(said.contains(END_USER_NOT_OPEN), "{line}: {said}");
     }
+    let feed = tacsim::port_operations_feed::PORT_OPERATIONS_FEED;
+    let asked = serde_json::json!({ "sections": ["end_user"] });
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+    assert!(frame["end_user"].is_null(), "{frame}");
     assert!(
         economy(&rig.tw)
             .snapshot()

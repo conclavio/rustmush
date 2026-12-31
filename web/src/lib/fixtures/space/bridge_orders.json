@@ -1,0 +1,78 @@
+{
+  "about": "Which row of space.cockpit answers a line of the bridge. The three clients read this table in their tests. `on` may be given, `off` is refused with `reason`, and `none` is no order for this player now. A frame is one of `frames`, or a sample beside this file.",
+  "frames": {
+    "no_frame": null,
+    "no_orders": { "mode": "bubble" },
+    "salvage": {
+      "mode": "bubble",
+      "bridge": { "seat": "command", "assigned": false, "can_intercept": true, "can_match": false, "match_blocked_text": "Lock a contact first." },
+      "contacts": [
+        { "id": "raider.14.2", "kind": "ship" },
+        { "id": "derelict.7", "kind": "derelict" }
+      ],
+      "order_refusals": ["The drive is locked.", "No clamp holds her."],
+      "orders": [
+        { "order": "+helm/thrust", "can_give": false, "refusal": 0 },
+        { "order": "+helm/thrust 0", "can_give": true },
+        { "order": "+helm/approach derelict", "can_give": true },
+        { "order": "+helm/dock derelict", "can_give": false, "refusal": 0 },
+        { "order": "+helm/dock abort", "can_give": true },
+        { "order": "+helm/tow", "can_give": false, "refusal": 1 },
+        { "order": "+tac/lock", "can_give": true }
+      ]
+    },
+    "unread_hold": {
+      "mode": "cluster",
+      "bridge": null,
+      "contacts": [],
+      "order_refusals": [],
+      "orders": [
+        { "order": "+helm/approach", "can_give": true },
+        { "order": "+mine/laser", "can_give": null }
+      ]
+    }
+  },
+  "cases": [
+    { "frame": "no_frame", "line": "+tac/scan", "state": "off", "reason": "The server did not say whether you can." },
+    { "frame": "no_frame", "line": "+mine/status", "state": "on" },
+    { "frame": "no_orders", "line": "+tac/scan", "state": "off", "reason": "The server did not say whether you can." },
+
+    { "frame": "space_cockpit.json", "line": "+tac/scan", "state": "on" },
+    { "frame": "space_cockpit.json", "line": "+tac/beam picket.14.1", "state": "on" },
+    { "frame": "space_cockpit.json", "line": "+tac/torp picket.14.1=2", "state": "off", "reason": "No torpedo left her tubes: she carries none." },
+    { "frame": "space_cockpit.json", "line": "+tac/pdc laser_dorsal=point", "state": "on" },
+    { "frame": "space_cockpit.json", "line": "+tac/lock off", "state": "on" },
+    { "frame": "space_cockpit.json", "line": "+helm/thrust 500,port", "state": "off", "reason": "Your bridge station (tactical) does not control the movement channel." },
+    { "frame": "space_cockpit.json", "line": "+helm/thrust 0", "state": "off", "reason": "Your bridge station (tactical) does not control the movement channel." },
+    { "frame": "space_cockpit.json", "line": "+helm/guidance intercept", "state": "off", "reason": "Your bridge station (tactical) does not control the movement channel." },
+    { "frame": "space_cockpit.json", "line": "+helm/guidance prograde", "state": "none" },
+    { "frame": "space_cockpit.json", "line": "+helm/station helm", "state": "off", "reason": "Only the ship's captain or command station may assign bridge stations." },
+    { "frame": "space_cockpit.json", "line": "+helm/station off", "state": "on" },
+    { "frame": "space_cockpit.json", "line": "+helm/dock abort", "state": "none" },
+    { "frame": "space_cockpit.json", "line": "+helm/submit", "state": "none" },
+    { "frame": "space_cockpit.json", "line": "+helm/approach picket.14.1", "state": "none" },
+
+    { "frame": "space_cluster_cockpit.json", "line": "+helm/approach B", "state": "on" },
+    { "frame": "space_cluster_cockpit.json", "line": "+mine/laser A metals", "state": "off", "reason": "Mining needs a prospecting license: +license/buy takes the Freeport Registry's, from anywhere." },
+    { "frame": "space_cluster_cockpit.json", "line": "+helm/station off", "state": "none" },
+    { "frame": "space_cluster_cockpit.json", "line": "+tac/scan", "state": "none" },
+
+    { "frame": "salvage", "line": "+helm/thrust 0", "state": "on" },
+    { "frame": "salvage", "line": "+helm/thrust 250", "state": "off", "reason": "The drive is locked." },
+    { "frame": "salvage", "line": "+helm/guidance intercept", "state": "on" },
+    { "frame": "salvage", "line": "+helm/guidance match", "state": "off", "reason": "Lock a contact first." },
+    { "frame": "salvage", "line": "+helm/approach DERELICT.7", "state": "on" },
+    { "frame": "salvage", "line": "+helm/approach raider.14.2", "state": "none" },
+    { "frame": "salvage", "line": "+helm/dock derelict.7", "state": "off", "reason": "The drive is locked." },
+    { "frame": "salvage", "line": "+helm/dock abort", "state": "on" },
+    { "frame": "salvage", "line": "+helm/dock tape s1 AAAA", "state": "on" },
+    { "frame": "salvage", "line": "+helm/dock DOCK TRANS UP", "state": "on" },
+    { "frame": "salvage", "line": "+helm/tow derelict.7", "state": "off", "reason": "No clamp holds her." },
+    { "frame": "salvage", "line": "+helm/tow release", "state": "none" },
+    { "frame": "salvage", "line": "+tac/lock off", "state": "none" },
+
+    { "frame": "unread_hold", "line": "+mine/laser A", "state": "off", "reason": "The server did not say whether you can." },
+    { "frame": "unread_hold", "line": "+helm/guidance match", "state": "none" },
+    { "frame": "unread_hold", "line": "+helm/dock stickney", "state": "none" }
+  ]
+}

@@ -5,7 +5,7 @@ import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 
 describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
-  it("flags CC.2 cycle floor and beam muzzle violations and normalizes them in one click", async () => {
+  it("flags CC.2 cycle floor and beam muzzle violations and normalizes them once the author accepts", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.laser_mk1", version: 1 },
       entries: {
@@ -37,6 +37,8 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(box.textContent).toContain("BANDS_NOT_ASCENDING");
 
     await fireEvent.click(screen.getByRole("button", { name: "Normalize Weapon Bounds" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     const entries = updated.entries as Record<string, Record<string, unknown>>;
@@ -49,7 +51,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(bands[1]?.dispersion_mrad).toBe(1);
   });
 
-  it("displays thermal duty-cycle envelope and auto-tunes heat to 100% duty cycle in one click", async () => {
+  it("shows the first minute's lockouts as information, with no button that cuts the heat", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.laser_hot", version: 1 },
       entries: {
@@ -73,20 +75,16 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     };
     const onChange = vi.fn();
 
-    const { rerender } = render(CatalogStudio, { props: { documentJson: doc, onChange } });
+    render(CatalogStudio, { props: { documentJson: doc, onChange } });
     const envBox = screen.getByTestId("weapon-thermal-envelope");
-    expect(envBox.textContent).toContain("66.7%");
-    expect(envBox.textContent).toContain("4 lockouts/min");
-
-    await fireEvent.click(screen.getByTestId("weapon-tune-heat-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const tunedDoc = onChange.mock.calls[0]?.[0] as JsonValue;
-    await rerender({ documentJson: tunedDoc, onChange });
-    expect(screen.getByTestId("weapon-thermal-envelope").textContent).toContain("100%");
-    expect(screen.queryByTestId("weapon-tune-heat-btn")).toBeNull();
+    expect(envBox.textContent).toContain("91.7%");
+    expect(envBox.textContent).toContain("3 lockouts/min");
+    expect(envBox.textContent).toContain("60/60 · cools 3/s");
+    expect(envBox.textContent).toMatch(/advice score (9\d|100)%/);
+    expect(envBox.querySelector("button")).toBeNull();
   });
 
-  it("renders weapon arsenal readiness bar and heals pull-overheat and missing ammo pack requires in one click", async () => {
+  it("renders weapon arsenal readiness bar and pins the missing ammo pack once the author accepts, leaving the heat", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.arsenal_ui", version: 1, requires: [] },
       entries: {
@@ -100,7 +98,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
             ammunition: "tacsim.ammunition.laser_charge",
             burst_rounds: 2,
             muzzle_speed_cms: 0,
-            heat_per_shot: 45,
+            heat_per_shot: 61,
           },
         },
       },
@@ -109,17 +107,19 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     render(CatalogStudio, { props: { documentJson: doc, onChange } });
 
     const bar = screen.getByTestId("weapon-arsenal-readiness-bar");
-    expect(bar.textContent).toContain("Arsenal Readiness Grade");
+    expect(bar.textContent).toMatch(/Arsenal advice score \d+%/);
     expect(bar.textContent).toContain("Missing requires: tacsim.pack.laser_charge");
     expect(bar.textContent).toContain("1 pull-overheat");
 
     await fireEvent.click(screen.getByTestId("weapon-heal-arsenal-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const healed = onChange.mock.calls[0]?.[0] as {
       manifest: { requires: Array<{ id: string; version: number }> };
       entries: { "tacsim.weapon.laser_over": { def: { heat_per_shot: number } } };
     };
-    expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(30);
+    expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(61);
     expect(healed.manifest.requires).toEqual([{ id: "tacsim.pack.laser_charge", version: 1 }]);
   });
 

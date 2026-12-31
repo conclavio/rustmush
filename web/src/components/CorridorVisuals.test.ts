@@ -192,7 +192,7 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(visibleCards[0]!.textContent).toContain("ceres_stickney");
   });
 
-  it("adjusts voyage fuel/fill sensitivity live and applies balanced trade legs from Arbitrage tab", async () => {
+  it("applies a quick trade leg from the Arbitrage tab", async () => {
     const onChange = vi.fn();
     const catalog = emptyCatalog();
     catalog.goods = [
@@ -266,13 +266,6 @@ describe("CorridorStudio.svelte visuals", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: /Trade Arbitrage/i }));
-    expect(screen.getByTestId("voyage-sensitivity-controls")).toBeTruthy();
-    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("1/1 profitable");
-
-    const fillSlider = screen.getByLabelText("Hold fill percentage") as HTMLInputElement;
-    await fireEvent.input(fillSlider, { target: { value: "20" } });
-    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("0/1 profitable");
-
     const goodSelect = screen.getByLabelText("Trade leg commodity") as HTMLSelectElement;
     await fireEvent.change(goodSelect, { target: { value: "water" } });
     await fireEvent.click(screen.getByRole("button", { name: "Apply Trade Leg" }));
@@ -329,6 +322,9 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(screen.getByTestId("relay-failover-detail").textContent).toContain("24/32 u/s retained (75%)");
 
     await fireEvent.click(screen.getByRole("button", { name: "Harden Redundancy Ring" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]![0] as {
       entries: { network: { def: { pairs: Record<string, unknown> } } };
@@ -336,7 +332,7 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(Object.keys(updated.entries.network.def.pairs)).toHaveLength(8);
   });
 
-  it("renders the live arbitrage stability gate and auto-stabilizes intra-port loops in 1 click", async () => {
+  it("shows the spread advice with no letter and no button that changes prices", async () => {
     const onChange = vi.fn();
     const exploitableDoc = {
       manifest: { id: "tacsim.lane.ui_arb_test", version: 1 },
@@ -382,11 +378,7 @@ describe("CorridorStudio.svelte visuals", () => {
     const card = screen.getByTestId("corridor-arbitrage-stability");
     expect(card.textContent).toContain("INTRA_PORT_ARBITRAGE_LOOP");
 
-    await fireEvent.click(screen.getByTestId("corridor-stabilize-arbitrage-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const fixed = onChange.mock.calls[0]![0] as {
-      entries: { ceres_port: { def: { vendors: Array<{ bids: Array<{ price_major: number }> }> } } };
-    };
-    expect(fixed.entries.ceres_port.def.vendors[0]!.bids[0]!.price_major).toBe(190);
+    expect(card.textContent).not.toMatch(/Grade|ready/i);
+    expect(card.querySelector("button")).toBeNull();
   });
 });

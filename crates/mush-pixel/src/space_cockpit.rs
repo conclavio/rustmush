@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::Frame;
 use crate::frame::Rgb;
 use crate::holotank::{SPACE_HOLOTANK_FEED, draw_holotank_inset};
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{
     BAD, BORDER, DIM, FRIEND, GOOD, HOSTILE, LOCK, ORE, PANEL, TEXT, WARN, draw_card, fill_rect,
@@ -25,6 +26,16 @@ use crate::ship_shader::{ShipModelStyle, ShipSpriteDraw, draw_ship_sprite};
 
 /// The first-person space bridge cockpit feed.
 pub const SPACE_COCKPIT_FEED: &str = "space.cockpit";
+
+/// A ship's own speed: in km/s from 10,000 m/s up, as on any passage.
+#[must_use]
+pub fn ship_speed_text(mps: f64) -> String {
+    if mps >= 10_000.0 {
+        format!("{:.1} km/s", mps / 1_000.0)
+    } else {
+        format!("{mps:.0} m/s")
+    }
+}
 
 /// Horizontal field of view of the bridge canopy camera, degrees.
 pub const CANOPY_FOV_DEG: f64 = 70.0;
@@ -55,6 +66,8 @@ const Z_SPACE_COCKPIT: i32 = -50;
 /// The First-Person Space Bridge Canopy as a [`Picture`].
 #[derive(Debug, Default)]
 pub struct SpaceCockpitPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     #[cfg(feature = "encode")]
     kitty_hash: Option<u64>,
     #[cfg(feature = "encode")]
@@ -150,6 +163,7 @@ impl Picture for SpaceCockpitPicture {
     }
 
     fn draw(&mut self, frame: &mut Frame, feeds: &dyn Feeds, look: &Look) -> bool {
+        self.marks.clear();
         let Some(cockpit) = feeds.feed(SPACE_COCKPIT_FEED) else {
             return false;
         };
@@ -157,7 +171,7 @@ impl Picture for SpaceCockpitPicture {
             draw_card(frame, "NO BRIDGE VIEW");
             return true;
         }
-        draw_space_cockpit(frame, cockpit, feeds, look);
+        self.marks = draw_space_cockpit(frame, cockpit, feeds, look);
         true
     }
 }
@@ -361,8 +375,15 @@ pub fn project_canopy(
     Some((w / 2 + rx.round() as i64, h / 2 + ry.round() as i64))
 }
 
-/// Render the full First-Person Space Bridge Canopy into `frame`.
-pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds, look: &Look) {
+/// Render the full First-Person Space Bridge Canopy into `frame`, and say where it drew the
+/// contacts.
+pub fn draw_space_cockpit(
+    frame: &mut Frame,
+    cockpit: &Value,
+    feeds: &dyn Feeds,
+    look: &Look,
+) -> ContactMarks {
+    let mut marks = ContactMarks::default();
     let (w, h) = (frame.width() as i64, frame.height() as i64);
     let sc = scale_for(frame);
     let s = sc as i64;
@@ -510,6 +531,7 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
                         burning: false,
                     },
                 );
+                marks.about(id_str, (cx, cy), r_px);
             } else {
                 let half_px = c
                     .get("radius_px")
@@ -540,6 +562,7 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
                     box_h * 2 + 1,
                     if locked { LOCK } else { col },
                 );
+                marks.about(id_str, (cx, cy), half_px.max(box_h));
             }
 
             if let Some(label) = c.get("label").and_then(Value::as_str) {
@@ -589,22 +612,26 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
 
     // 6. Bridge canopy structural struts & cowling instrument strip
     draw_canopy_frame_and_cowling(frame, cockpit, (cam_yaw, cam_pitch), s, sc);
+    marks.panel((0, 0, w, 12 * s));
+    marks.panel((0, h - 22 * s, w, 22 * s));
 
     // 6b. Doc 49 unit CC.9: the fire rows over the cowling, bottom left
-    draw_fire_panel(frame, cockpit, s);
+    if let Some(panel) = draw_fire_panel(frame, cockpit, s) {
+        marks.panel(panel);
+    }
 
     // 7. Top-left Mini 3D Holo-Tank inset
     let inset_side = (w.min(h) / 4).max(48);
-    draw_holotank_inset(frame, (8 * s, 16 * s, inset_side, inset_side), feeds, look);
+    let rect = (8 * s, 16 * s, inset_side, inset_side);
+    marks.inset(&draw_holotank_inset(frame, rect, feeds, look), rect);
+    marks
 }
 
 /// **The fire rows over the cowling** (doc 49 unit CC.9): [`fire_rows`] of the feed's `fire`
 /// object, at the font's own size so every row fits a 640-pixel canopy, coloured by its tone.
-/// A feed without one (outside a bubble) draws nothing here.
-fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) {
-    let Some(fire) = cockpit.get("fire").filter(|fire| fire.is_object()) else {
-        return;
-    };
+/// A feed without one (outside a bubble) draws nothing here. Returns the panel's box.
+fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) -> Option<(i64, i64, i64, i64)> {
+    let fire = cockpit.get("fire").filter(|fire| fire.is_object())?;
     let rows = fire_rows(fire);
     let (w, h) = (frame.width() as i64, frame.height() as i64);
     let line_h = 9;
@@ -630,6 +657,7 @@ fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) {
         };
         let _ = text(frame, x + 4, y + 4 + i as i64 * line_h, &row.text, col, 1);
     }
+    Some((x, y, panel_w, panel_h))
 }
 
 fn draw_starfield_star(frame: &mut Frame, x: i64, y: i64, tier: u64) {
@@ -720,9 +748,10 @@ fn draw_canopy_frame_and_cowling(
         .unwrap_or("BRIDGE");
     let speed_mps = cockpit
         .get("speed_mps")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    let header = format!("{callsign}  HDG:{cam_yaw:03.0} PIT:{cam_pitch:+03.0}  V:{speed_mps}M/S");
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let speed = ship_speed_text(speed_mps).replace(' ', "").to_uppercase();
+    let header = format!("{callsign}  HDG:{cam_yaw:03.0} PIT:{cam_pitch:+03.0}  V:{speed}");
     let _ = text(frame, 6 * s, 2 * s, &header, TEXT, sc);
 
     // Bottom cowling instrument strip
@@ -800,6 +829,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_ship_under_way_is_clocked_in_kilometers_a_second() {
+        assert_eq!(ship_speed_text(9_999.0), "9999 m/s");
+        assert_eq!(ship_speed_text(62_412.0), "62.4 km/s");
+    }
 
     #[test]
     fn space_cockpit_renders_neptune_triton_hud_and_holotank_inset_under_256_colours() {

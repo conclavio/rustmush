@@ -10,7 +10,6 @@ import {
   analyzeWorkspaceQualityRollup,
   healWorkspaceStagedPacks,
   type WorkspaceQualityDeltaReport,
-  type WorkspaceQualityGrade,
   type WorkspaceQualityRollupReport,
 } from "./workspace-quality-rollup";
 import {
@@ -18,6 +17,7 @@ import {
   syncWorkspaceCrossPackRefs,
   type WorkspaceCrossPackAuditReport,
 } from "./staged-catalog-overlay";
+import { UNOFFERED_WIZARDS } from "./studio-wizards";
 import { auditFleetRosterCoverage, buildFleetBalanceReport } from "./fleet-balance";
 
 export type HealthPillarId =
@@ -590,7 +590,7 @@ export function buildStudioTriageQueue(
 
   const gateLabel =
     releaseGateStatus === "ship_ready"
-      ? "Ship Ready"
+      ? "No findings"
       : releaseGateStatus === "blocked"
         ? "Blocked"
         : "Needs Triage";
@@ -663,7 +663,6 @@ export interface LiveStudioCommandCenterReport {
   autoFixableTotal: number;
   blockerCount: number;
   liveReadinessScore: number;
-  liveGrade: WorkspaceQualityGrade;
   releaseVerdict: LiveStudioVerdict;
   oneClickFixAvailable: boolean;
   oneClickFixSummary: string;
@@ -679,8 +678,6 @@ export interface LiveStudioOneClickFixResult {
   updatedDocs: Array<{ id: string; nextDoc: JsonValue }>;
   beforeScore: number;
   afterScore: number;
-  beforeGrade: WorkspaceQualityGrade;
-  afterGrade: WorkspaceQualityGrade;
   beforeVerdict: LiveStudioVerdict;
   afterVerdict: LiveStudioVerdict;
   beforeReport: LiveStudioCommandCenterReport;
@@ -690,14 +687,6 @@ export interface LiveStudioOneClickFixResult {
 
 function cmpOrdinalHealth(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function qualityGradeForScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function domainToPillar(domain: string): HealthPillarId {
@@ -940,8 +929,6 @@ export function buildLiveStudioCommandCenter(
       scorecard.blockerPackCount > 0;
     liveReadinessScore = hasHardBlocker ? Math.min(penalized, 74) : penalized;
   }
-
-  const liveGrade = qualityGradeForScore(liveReadinessScore);
   const releaseVerdict: LiveStudioVerdict =
     liveHotspots.length === 0 && workspaceRollup.totalErrors === 0 && crossPackBrokenCount === 0
       ? "ship_ready"
@@ -955,25 +942,25 @@ export function buildLiveStudioCommandCenter(
 
   const oneClickFixAvailable = autoFixableTotal > 0;
   const oneClickFixSummary = oneClickFixAvailable
-    ? `Fix ${autoFixableTotal} auto-healable issue(s) (${workspaceRollup.totalAutoFixable} domain heal + ${crossPackAudit.autoSyncableCount} cross-pack sync)`
+    ? `${autoFixableTotal} fix(es) to look at (${workspaceRollup.totalAutoFixable} domain heal + ${crossPackAudit.autoSyncableCount} cross-pack sync)`
     : "No automated workspace fixes pending.";
 
   const verdictLabel =
     releaseVerdict === "ship_ready"
-      ? "Ship Ready"
+      ? "No findings"
       : releaseVerdict === "auto_healable"
-        ? "Auto-Healable"
+        ? "Fixes to show"
         : releaseVerdict === "blocked"
-          ? "Blocked"
-          : "Needs Triage";
+          ? "Needs work"
+          : "Needs triage";
   const md: string[] = [
     "## Live Content Studio Command Center",
     "",
-    `- **Live Readiness:** Grade ${liveGrade} (${liveReadinessScore}%) · **Verdict:** ${verdictLabel}`,
-    `- **Workspace 31-Domain Gate:** Grade ${workspaceRollup.overallGrade} (${workspaceRollup.overallScore}% across ${auditedStagedCount}/${stagedPackCount} staged)`,
+    `- **Advice score:** ${liveReadinessScore}% · **Findings:** ${verdictLabel}`,
+    `- **Workspace advice score:** ${workspaceRollup.overallScore}% (${auditedStagedCount}/${stagedPackCount} staged)`,
     `- **Quality Delta:** ${improvedPackCount} improved · ${regressedPackCount} regressed`,
-    `- **Cross-Pack Consistency:** Grade ${crossPackAudit.grade} (${crossPackAudit.consistencyScore}% · ${crossPackBrokenCount} broken link(s))`,
-    `- **1-Click Remediation:** ${oneClickFixSummary}`,
+    `- **Cross-Pack Consistency:** ${crossPackAudit.consistencyScore}% (${crossPackBrokenCount} broken link(s))`,
+    `- **Fixes:** ${oneClickFixSummary}`,
   ];
 
   return {
@@ -990,7 +977,6 @@ export function buildLiveStudioCommandCenter(
     autoFixableTotal,
     blockerCount,
     liveReadinessScore,
-    liveGrade,
     releaseVerdict,
     oneClickFixAvailable,
     oneClickFixSummary,
@@ -999,9 +985,9 @@ export function buildLiveStudioCommandCenter(
 }
 
 /**
- * 1-Click Unified Command Center Remediation: runs 31-domain batch quality heal
- * followed by cross-pack staged reference sync, and returns merged updated docs
- * along with before-vs-after Live Command Center reports.
+ * What the Command Center would fix: Heal All's changes
+ * and then the cross-pack staged reference sync, as merged documents with the reports before and
+ * after. Nothing is applied here. The caller shows the changes and asks.
  */
 export function executeLiveStudioOneClickFix(
   catalog: CatalogData | null,
@@ -1018,8 +1004,6 @@ export function executeLiveStudioOneClickFix(
       updatedDocs: [],
       beforeScore: beforeReport.liveReadinessScore,
       afterScore: beforeReport.liveReadinessScore,
-      beforeGrade: beforeReport.liveGrade,
-      afterGrade: beforeReport.liveGrade,
       beforeVerdict: beforeReport.releaseVerdict,
       afterVerdict: beforeReport.releaseVerdict,
       beforeReport,
@@ -1068,14 +1052,12 @@ export function executeLiveStudioOneClickFix(
     updatedDocs,
     beforeScore: beforeReport.liveReadinessScore,
     afterScore: afterReport.liveReadinessScore,
-    beforeGrade: beforeReport.liveGrade,
-    afterGrade: afterReport.liveGrade,
     beforeVerdict: beforeReport.releaseVerdict,
     afterVerdict: afterReport.releaseVerdict,
     beforeReport,
     afterReport,
     summary: applied
-      ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): Grade ${beforeReport.liveGrade} ${beforeReport.liveReadinessScore}% -> Grade ${afterReport.liveGrade} ${afterReport.liveReadinessScore}%.`
+      ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): advice score ${beforeReport.liveReadinessScore}% -> ${afterReport.liveReadinessScore}%.`
       : "No automated workspace fixes needed.",
   };
 }
@@ -1119,7 +1101,6 @@ export interface StudioAuthoringBacklogPlan {
   autoHealCount: number;
   estimatedTotalMinutes: number;
   coverageScore: number;
-  coverageGrade: WorkspaceQualityGrade;
   nextRecommendedActionId: string;
   items: AuthoringBacklogItem[];
   summary: string;
@@ -1419,17 +1400,16 @@ export function buildAuthoringBacklogPlan(
   const coverageScore = clampScore(
     100 - criticalCount * 20 - highCount * 10 - mediumCount * 5 - lowCount * 2,
   );
-  const coverageGrade = qualityGradeForScore(coverageScore);
   const nextRecommendedActionId = items[0]?.id ?? "";
   const summary =
     items.length === 0
-      ? "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered."
-      : `Backlog Grade ${coverageGrade} (${coverageScore}%) · ${items.length} action(s) (${criticalCount} critical, ${wizardLaunchCount} wizard, ${inspectPackCount} inspect) · ~${estimatedTotalMinutes} min`;
+      ? "Backlog clear (advice score 100%) — all catalog pillars & workspace gates covered."
+      : `Backlog: advice score ${coverageScore}% · ${items.length} action(s) (${criticalCount} critical, ${wizardLaunchCount} wizard, ${inspectPackCount} inspect) · ~${estimatedTotalMinutes} min`;
 
   const mdLines: string[] = [
     "## Studio Authoring Backlog Plan",
     "",
-    `- **Coverage:** Grade ${coverageGrade} (${coverageScore}%)`,
+    `- **Coverage advice score:** ${coverageScore}%`,
     `- **Actions:** ${items.length} total (${criticalCount} critical, ${highCount} high, ${mediumCount} medium, ${lowCount} low)`,
     `- **Routes:** ${autoHealCount} auto-heal · ${inspectPackCount} inspect · ${wizardLaunchCount} wizard (~${estimatedTotalMinutes} min)`,
   ];
@@ -1463,7 +1443,6 @@ export function buildAuthoringBacklogPlan(
     autoHealCount,
     estimatedTotalMinutes,
     coverageScore,
-    coverageGrade,
     nextRecommendedActionId,
     items,
     summary,
@@ -1509,7 +1488,6 @@ export interface CatalogDomainCoverageReport {
   thinDomainCount: number;
   missingDomainCount: number;
   coverageScore: number;
-  coverageGrade: WorkspaceQualityGrade;
   recommendedNextWizardDomain: StudioWizardCoverageDomain | "";
   rows: CatalogDomainCoverageRow[];
   summary: string;
@@ -1708,6 +1686,7 @@ export function auditCatalogDomainCoverage(
   let firstThin: StudioWizardCoverageDomain | "" = "";
 
   for (const spec of DOMAIN_COVERAGE_SPECS) {
+    const offered = !(spec.domain in UNOFFERED_WIZARDS);
     const existingCount = existingCounts[spec.domain];
     const stagedCount = stagedCounts[spec.domain];
     const totalCount = existingCount + stagedCount;
@@ -1722,17 +1701,19 @@ export function auditCatalogDomainCoverage(
     const nextAction =
       status === "covered"
         ? `Covered (${totalCount}/${spec.targetMin})`
-        : status === "thin"
-          ? `Expand via ${spec.domain} wizard (${totalCount}/${spec.targetMin})`
-          : `Create via ${spec.domain} wizard (0/${spec.targetMin})`;
+        : !offered
+          ? `Edit the shipped pack (${totalCount}/${spec.targetMin})`
+          : status === "thin"
+            ? `Expand via ${spec.domain} wizard (${totalCount}/${spec.targetMin})`
+            : `Create via ${spec.domain} wizard (0/${spec.targetMin})`;
 
     if (status === "covered") coveredDomainCount += 1;
     else if (status === "thin") {
       thinDomainCount += 1;
-      if (!firstThin) firstThin = spec.domain;
+      if (offered && !firstThin) firstThin = spec.domain;
     } else {
       missingDomainCount += 1;
-      if (!firstMissing) firstMissing = spec.domain;
+      if (offered && !firstMissing) firstMissing = spec.domain;
     }
     scoreSum += domainScore;
 
@@ -1751,14 +1732,13 @@ export function auditCatalogDomainCoverage(
 
   const totalDomains = DOMAIN_COVERAGE_SPECS.length;
   const coverageScore = roundIntAwayHealth(scoreSum / totalDomains);
-  const coverageGrade = qualityGradeForScore(coverageScore);
   const recommendedNextWizardDomain: StudioWizardCoverageDomain | "" = firstMissing || firstThin;
-  const summary = `12-Domain Coverage Grade ${coverageGrade} (${coverageScore}%) · ${coveredDomainCount}/${totalDomains} covered · ${thinDomainCount} thin · ${missingDomainCount} missing${recommendedNextWizardDomain ? ` · Next: ${recommendedNextWizardDomain} wizard` : " · All 12 covered"}`;
+  const summary = `12-Domain Coverage: advice score ${coverageScore}% · ${coveredDomainCount}/${totalDomains} covered · ${thinDomainCount} thin · ${missingDomainCount} missing${recommendedNextWizardDomain ? ` · Next: ${recommendedNextWizardDomain} wizard` : " · All 12 covered"}`;
 
   const mdLines: string[] = [
     "## 12-Domain Content Studio Catalog Coverage Matrix",
     "",
-    `- **Score:** Grade ${coverageGrade} (${coverageScore}%) — ${coveredDomainCount}/${totalDomains} covered, ${thinDomainCount} thin, ${missingDomainCount} missing`,
+    `- **Advice score:** ${coverageScore}% — ${coveredDomainCount}/${totalDomains} covered, ${thinDomainCount} thin, ${missingDomainCount} missing`,
     `- **Recommended Next Wizard:** ${recommendedNextWizardDomain ? `\`${recommendedNextWizardDomain}\`` : "None (all 12 domains covered)"}`,
     "",
     "| Domain | Wizard | Existing | Staged | Target | Status | Score |",
@@ -1777,7 +1757,6 @@ export function auditCatalogDomainCoverage(
     thinDomainCount,
     missingDomainCount,
     coverageScore,
-    coverageGrade,
     recommendedNextWizardDomain,
     rows,
     summary,

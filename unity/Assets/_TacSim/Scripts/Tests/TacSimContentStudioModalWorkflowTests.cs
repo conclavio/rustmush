@@ -68,7 +68,7 @@ namespace TacSim.Tests
                     Assert.GreaterOrEqual(modal.Workspace.Count, 5);
 
                     // Clone active document
-                    bool cloned = modal.CloneActiveDocument("clipper_look_v2", "Clipper Look Mk2");
+                    bool cloned = modal.CloneActiveDocumentWithFreshEntryIds("clipper_look_v2", "Clipper Look Mk2") != null;
                     Assert.IsTrue(cloned);
 
                     // Workspace exports: combined diff, PR markdown, DAG summary, release notes, audit, PR bundle JSON
@@ -113,7 +113,7 @@ namespace TacSim.Tests
                     modal.OpenToWorkspace();
                     modal.OpenPackInEditor(createdUnitPackId);
                     Assert.AreEqual(createdUnitPackId, modal.SelectedDocumentId);
-                    modal.SetActivePreserveHistorical(true);
+                    modal.SetPreserveHistorical(createdUnitPackId, true);
 
                     bool jumpedUnit = modal.OpenToUnit("line_tank");
                     Assert.IsTrue(jumpedUnit);
@@ -168,12 +168,12 @@ namespace TacSim.Tests
 
                     // Mark checked with digest -> status pill becomes "checked"
                     var staged = modal.Workspace.Get(modal.SelectedDocumentId);
-                    modal.Workspace.MarkChecked(staged.Id, staged.RepoPath, staged.CurrentDoc, "abcdef1234567890", null, null);
+                    modal.Workspace.MarkChecked(staged.Id, staged.RepoPath, staged.CurrentDoc, "abcdef1234567890", null, null, modal.Workspace.RevisionOf(staged.Id));
                     Assert.AreEqual("checked", modal.ActiveCheckStatusKind);
                     Assert.AreEqual("Server Checked (abcdef12)", modal.ActiveCheckStatusLabel);
                     Assert.AreEqual(0, modal.UncheckedStagedCount);
 
-                    // UnitDesignerView catalog duel target picker & facet cycling
+                    // UnitDesignerView catalog duel target
                     var unitHost = new GameObject("UnitDuelHost");
                     try
                     {
@@ -200,9 +200,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(1200.0, view.LastDuelResult.RangeM, 0.01);
                         Assert.AreEqual(100, view.LastDuelResult.TargetArmor); // 1600/4=400 per sec * 0.25 side = 100
 
-                        Assert.AreEqual("rear", view.CycleDuelFacet());
-                        string nextTarget = view.CycleDuelTarget();
-                        Assert.IsFalse(string.IsNullOrEmpty(nextTarget));
                     }
                     finally
                     {
@@ -272,7 +269,6 @@ namespace TacSim.Tests
                     view.ToggleConnectExitMode();
                     Assert.IsTrue(view.ConnectExitMode);
                     Assert.AreEqual("room.c01_berth", view.ConnectSourceRoomId);
-                    Assert.AreEqual("door", view.CycleConnectPortalMode());
                     view.SetConnectExitOptions("hatch", true);
                     Assert.AreEqual("hatch", view.ConnectPortalMode);
                     Assert.IsTrue(view.ConnectOneWay);
@@ -350,7 +346,7 @@ namespace TacSim.Tests
                                 Pack = cascadePack,
                                 Baseline = cascadeBase,
                             }
-                        });
+                        }, modal.Workspace.RevisionOf("neighborhood.ceres_freeport"));
 
                     // ReviewCascadeInWorkspace focuses cascade pack, sets status filter to cascade, and switches to Workspace tab
                     Assert.IsTrue(modal.ReviewCascadeInWorkspace());
@@ -369,8 +365,7 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("unchanged_field", diff);
                     StringAssert.DoesNotContain("neighborhood.ceres_freeport", diff);
 
-                    // TriggerResignCascadeAndUnchecked dispatches check requests in dependency order
-                    int sent = modal.TriggerResignCascadeAndUnchecked();
+                    int sent = modal.RequestCheckAllStaged();
                     Assert.AreEqual(2, sent);
                 }
             }
@@ -441,10 +436,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("| Total Armor |", md);
                 StringAssert.Contains("| Head-to-Head TTK |", md);
 
-                string nextId = view.CycleCompareTarget();
-                Assert.IsFalse(string.IsNullOrEmpty(nextId));
-                Assert.IsNotNull(view.LastComparisonReport);
-
                 // Tactical loadout preset replaces hardpoint rack, tunes thermal sink, and syncs requires
                 JsonNode presetDoc = null;
                 var presetView = new TacSimUnitDesignerView(host.transform, null, (d, _) => presetDoc = d);
@@ -452,7 +443,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(presetView.TriggerApplyLoadoutPreset("ew_recon"));
                 Assert.IsNotNull(presetDoc);
                 var parsedPreset = TacSimUnitDesignerModel.Parse(presetDoc);
-                Assert.AreEqual(7, parsedPreset.Components.Count);
+                Assert.AreEqual(6, parsedPreset.Components.Count);
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "ecm"));
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "eccm"));
                 Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(presetDoc).MissingRequires.Count);
@@ -640,7 +631,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_VoyageSensitivityAndTradeLegBuilder_MatchWebParity()
+        public void CorridorView_TradeLegBuilder_MatchWebParity()
         {
             var host = new GameObject("CorridorSensitivityHost");
             try
@@ -661,16 +652,6 @@ namespace TacSim.Tests
 
                 view.Refresh(laneDoc, "ceres_port", cat);
                 view.SetMode(CorridorVisualMode.Arbitrage);
-                view.SetVoyageSensitivity(60, 1.5);
-                Assert.IsNotNull(view.LastVoyageReport);
-                Assert.AreEqual(60, view.LastVoyageReport.HoldFillPct);
-                Assert.AreEqual(1.5, view.LastVoyageReport.FuelCostMultiplier, 0.001);
-                Assert.AreEqual(1200, view.LastVoyageReport.BestLeg.NetProfitCr);
-                Assert.AreEqual(20.0, view.LastVoyageReport.BestLeg.RoiPct, 0.01);
-                Assert.AreEqual(48, view.LastVoyageReport.BestLeg.BreakEvenFillPct.Value);
-                StringAssert.Contains("Fill 60%", view.TelemetryText);
-                StringAssert.Contains("Fuel 1.5x", view.TelemetryText);
-
                 Assert.IsTrue(view.TriggerUpsertTradeLeg("ceres_port", "stickney_port", "water", 30.0, 90.0));
                 Assert.IsNotNull(committed);
                 Assert.AreEqual(2, committed["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].Count);
@@ -754,9 +735,21 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, view.LastArenaReport.BlueCount);
                 Assert.IsNotNull(view.LastArenaRouteAudit);
                 Assert.AreEqual(100, view.LastArenaRouteAudit.RouteHealthScore);
-                Assert.AreEqual(2, view.LastArenaRouteAudit.Objectives.Count);
+                Assert.AreEqual(1, view.LastArenaRouteAudit.Objectives.Count);
                 Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[0].RoadDeltaM);
-                Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[1].RoadDeltaM);
+
+                // B-017: the server knows one mode, an arena declares each mode once, and a slot names a shipped unit.
+                var shipped = new[] { "tacsim.unit.line_tank", "tacsim.unit.scout_mk1", "tacsim.unit.biped_mk2" };
+                foreach (var preset in TacSimArenaStudioModel.ArenaScenarioPresets)
+                {
+                    view.Refresh(arenaDoc, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                    Assert.IsTrue(view.TriggerApplyArenaScenarioPreset(preset.Id));
+                    var def = committed["entries"]["tacsim.arena.test"]["def"];
+                    Assert.AreEqual(1, def["modes"].Count, preset.Id);
+                    Assert.AreEqual("hold", def["modes"][0].Str("mode"), preset.Id);
+                    foreach (var tank in def["tanks"].AsArray())
+                        CollectionAssert.Contains(shipped, tank.Str("unit"), preset.Id);
+                }
             }
             finally
             {
@@ -813,7 +806,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_EncounterWavePresetsAndProvingFormations_ComputeThreatBudgetAndCommitCleanly()
+        public void ComponentStudioView_EncounterWavePresets_ComputeThreatBudgetAndCommitCleanly()
         {
             var host = new GameObject("EncounterPresetHost");
             try
@@ -830,20 +823,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastRaiderBudget);
                 Assert.AreEqual(4788, view.LastRaiderBudget.ThreatBudgetScore);
                 Assert.AreEqual("extreme", view.LastRaiderBudget.DifficultyTier);
-                Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
-
-                committed = null;
-                var scDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
-                view.Refresh(scDoc, "", ContentStudioCatalog.Empty());
-                string scName = view.TriggerAddProvingFormationPreset("ridge_hold");
-                Assert.AreEqual("ridge_hold", scName);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(1, view.LastScenariosReport.Scenarios.Count);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].RedCount);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].BlueCount);
-                Assert.AreEqual(560, view.LastScenariosReport.Scenarios[0].EngagementDistanceM);
                 Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
             }
             finally
@@ -933,7 +912,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_MindDoctrineTemplatesAndEnvelopePostures_CommitValidZeroWarningDocs()
+        public void ComponentStudioView_MindTemplate_CommitsAZeroWarningDoc()
         {
             var host = new GameObject("MindPostureHost");
             try
@@ -947,26 +926,7 @@ namespace TacSim.Tests
                 var analysis = TacSimMindScriptModel.Analyze(committed.Str("source", ""));
                 Assert.AreEqual(0, analysis.Warnings.Count);
                 Assert.AreEqual("I", analysis.RecommendedClass);
-                Assert.AreEqual(474, analysis.EstimatedOps);
-
-                committed = null;
-                var envDoc = JsonNode.Parse(@"{
-                    ""declared_class"": ""II"",
-                    ""mind_abi"": ""tacsim.mind.v2"",
-                    ""schema"": { ""sections"": [{ ""id"": ""combat"", ""label"": ""Combat"", ""station"": ""weapons"", ""fields"": [
-                        { ""id"": ""stand_off_m"", ""label"": ""Stand-Off"", ""widget"": { ""kind"": ""slider"", ""min"": 200, ""max"": 1000, ""step"": 100, ""default"": 600, ""unit"": ""m"" } },
-                        { ""id"": ""doctrine_mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""screen"", ""assault""], ""default"": ""screen"" } },
-                        { ""id"": ""emcon_auto"", ""label"": ""EMCON"", ""widget"": { ""kind"": ""toggle"", ""default"": true } }
-                    ] }] },
-                    ""presets"": {}
-                }");
-                view.Refresh(envDoc, "", ContentStudioCatalog.Empty());
-                string pname = view.TriggerGenerateEnvelopePosturePreset("aggressive");
-                Assert.AreEqual("aggressive", pname);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastMindEnvelopeReport.Score);
-                Assert.AreEqual(800, view.LastMindEnvelopeReport.Presets["aggressive"]["stand_off_m"].AsInt(-1));
+                Assert.AreEqual(1177, analysis.EstimatedOps);
             }
             finally
             {
@@ -990,8 +950,9 @@ namespace TacSim.Tests
                             ""def"": {
                                 ""venue"": ""Pallas Outpost"",
                                 ""area"": ""neighborhood.pallas_outpost"",
-                                ""orgs"": [],
-                                ""vendors"": []
+                                ""orgs"": [{ ""id"": ""pallas_yards"", ""name"": ""Pallas Yards"", ""capital_major"": 1000000, ""faction"": ""freeport"" }],
+                                ""vendors"": [],
+                                ""refinery"": { ""operator"": ""pallas_yards"" }
                             }
                         }
                     }
@@ -1004,7 +965,8 @@ namespace TacSim.Tests
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 string org2 = view.TriggerStampStorefrontPreset("alloy_foundry");
-                Assert.AreEqual("alloy_foundry", org2);
+                // The server lets only the operator of the port's refinery refine.
+                Assert.AreEqual("pallas_yards", org2);
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastStorefrontEconomics);
@@ -1089,13 +1051,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyBottlenecks);
                 Assert.AreEqual(1, view.LastSupplyBottlenecks.BottleneckCount);
                 Assert.AreEqual(80, view.LastSupplyBottlenecks.BalancedChainScore);
-
-                var balRep = view.TriggerAutoBalanceIndustryWorkUnits(120.0);
-                Assert.AreEqual(2, balRep.AdjustedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ore_milling", cat);
-                Assert.AreEqual(0, view.LastSupplyBottlenecks.BottleneckCount);
-                Assert.AreEqual(100, view.LastSupplyBottlenecks.BalancedChainScore);
 
                 string stampedId = view.TriggerStampIndustryRecipePreset("cannon_assembly");
                 Assert.AreEqual("cannon_assembly", stampedId);
@@ -1279,14 +1234,11 @@ namespace TacSim.Tests
                 }");
                 compView.Refresh(svcDoc, string.Empty, ContentStudioCatalog.Empty());
                 Assert.IsNotNull(compView.LastRelayThroughput);
-                Assert.IsTrue(compView.LastRelayThroughput.Congested);
-                Assert.AreEqual(320, compView.LastRelayThroughput.BacklogUnits);
+                StringAssert.DoesNotContain("Congested", compView.TelemetryText);
 
                 compView.TriggerAction(3); // priority_express
                 Assert.IsNotNull(committedComp);
                 compView.Refresh(committedComp, string.Empty, ContentStudioCatalog.Empty());
-                Assert.IsFalse(compView.LastRelayThroughput.Congested);
-                Assert.AreEqual(0, compView.LastRelayThroughput.BacklogUnits);
                 Assert.AreEqual(2500.0, compView.LastRelayThroughput.DailyRetailRevenueCr, 0.01);
             }
             finally
@@ -1320,14 +1272,6 @@ namespace TacSim.Tests
                 view.SetMiningShiftParams(8, 2.0, "rich");
                 Assert.AreEqual(36, view.LastMiningShift.TotalTonnes);
                 Assert.AreEqual(2520, view.LastMiningShift.GrossRevenueCr);
-
-                committed = null;
-                var resDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [{ ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""MET"", ""label"": ""Metals"", ""scale"": 0 }] }");
-                view.Refresh(resDoc, string.Empty, ContentStudioCatalog.Empty());
-                view.TriggerAction(2); // + Raw Ore
-                Assert.IsNotNull(committed);
-                Assert.AreEqual(2, committed["resources"].AsArray().Count);
-                Assert.AreEqual("ORE", committed["resources"].AsArray()[1].Str("code", ""));
             }
             finally
             {
@@ -1423,7 +1367,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
                 Assert.AreEqual(970, view.LastResolutionAnalysis.PMax);
-                StringAssert.Contains("1 km Tank: 52.3%", view.TelemetryText);
+                StringAssert.Contains("1 km Tank: 39.3%", view.TelemetryText);
             }
             finally
             {
@@ -1470,12 +1414,14 @@ namespace TacSim.Tests
                 committed = null;
                 var conductDoc = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"", ""cases"": [""convoy""], ""escort_cases"": [""convoy""], ""transit_cases"": [""convoy""] }");
                 view.Refresh(conductDoc, string.Empty, cat);
-                view.TriggerAction(4); // contested_corridor
+                view.TriggerAction(4); // no such button
+                Assert.IsNull(committed);
+                view.TriggerAction(2); // standard convoy
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, string.Empty, cat);
-                Assert.AreEqual(8, view.LastProvingConductReport.EscortCount);
-                Assert.AreEqual(7, view.LastProvingConductReport.SeedCount);
-                Assert.AreEqual(240, view.LastProvingConductReport.MaximumS);
+                Assert.AreEqual(6, view.LastProvingConductReport.EscortCount);
+                Assert.AreEqual(5, view.LastProvingConductReport.SeedCount);
+                Assert.AreEqual(120, view.LastProvingConductReport.MaximumS);
             }
             finally
             {
@@ -1484,7 +1430,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_PicketEngagementManifestClassAndArenaQuickActions_ApplyCleanly()
+        public void ComponentStudioView_PicketEngagementAndArenaQuickActions_ApplyCleanly()
         {
             var host = new GameObject("PicketManifestArenaHost");
             try
@@ -1508,16 +1454,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
                 Assert.AreEqual("laser_brawl", view.LastPicketEngagementSim.Verdict);
                 Assert.AreEqual(1257.2, view.LastPicketEngagementSim.TimeToTorpedoS, 0.01);
-
-                committed = null;
-                var manifestDoc = JsonNode.Parse(@"{ ""name"": ""picket.doctrine"", ""mind_abi"": ""v1"", ""declared_class"": ""I"", ""ops_ceiling"": 1500 }");
-                view.Refresh(manifestDoc, string.Empty, ContentStudioCatalog.Empty());
-                view.TriggerAction(4); // class_3_command
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-                Assert.AreEqual("III", view.LastDoctrineManifestReport.DeclaredClass);
-                Assert.AreEqual(4500L, view.LastDoctrineManifestReport.OpsCeiling);
-                Assert.AreEqual(4, view.LastDoctrineManifestReport.ProfileCount);
 
                 committed = null;
                 var arenaDoc = JsonNode.Parse(@"{
@@ -1612,7 +1548,6 @@ namespace TacSim.Tests
                 view.Refresh(stationDoc, ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastEvacuationReport);
                 Assert.AreEqual(1, view.LastEvacuationReport.TrappedRoomIds.Count);
-                Assert.AreEqual("B", view.LastEvacuationReport.SafetyGrade);
 
                 string exitId = view.TriggerAddEmergencyBulkheadEscape();
                 Assert.IsFalse(string.IsNullOrEmpty(exitId));
@@ -1620,7 +1555,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, ContentStudioCatalog.Empty());
                 Assert.AreEqual(0, view.LastEvacuationReport.TrappedRoomIds.Count);
                 Assert.AreEqual(100, view.LastEvacuationReport.SafetyScore);
-                Assert.AreEqual("A", view.LastEvacuationReport.SafetyGrade);
             }
             finally
             {
@@ -1700,7 +1634,8 @@ namespace TacSim.Tests
                 var before = modal.AnalyzeWorkspacePrImpact();
                 Assert.AreEqual(3, before.Domains.Count);
                 Assert.AreEqual(3, before.AutoFixableStepCount);
-                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test unit_catalog"));
+                // B-378: the binaries of the commands exist. `pr-readiness.test.ts` checks each on disk.
+                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test domain_arena definitions"));
 
                 int totalFixes = modal.AutoRemediateWorkspacePrIssues(out int snaps, out int pruned, out int synced);
                 Assert.AreEqual(1, snaps);
@@ -1771,54 +1706,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_MultiHopTradeLoopPlannerAndBackhaulSeeder_ClosesDeadhead()
-        {
-            var host = new GameObject("CorridorLoopsHost");
-            try
-            {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
-                var doc = JsonNode.Parse(@"{
-                    ""manifest"": { ""id"": ""tacsim.lane.ui_loop"", ""version"": 1 },
-                    ""entries"": {
-                        ""ceres_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Ceres Freeport"", ""location"": ""ceres"",
-                                ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }], ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }], ""bids"": [] }]
-                            }
-                        },
-                        ""stickney_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Stickney Yards"", ""location"": ""stickney"",
-                                ""vendors"": [{ ""asks"": [], ""stock"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 200 }] }]
-                            }
-                        },
-                        ""route.cs"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.sc"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } }
-                    }
-                }");
-                view.Refresh(doc, "ceres_port", ContentStudioCatalog.Empty());
-                view.SetMode(CorridorVisualMode.Arbitrage);
-                Assert.IsNotNull(view.LastTradeLoopReport);
-                Assert.AreEqual(0, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.DeadheadRoutes.Count);
-
-                Assert.IsTrue(view.TriggerSeedBestBackhaulLeg("industrial_parts", 180.0, 35.0));
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ceres_port", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.RoundTripCount);
-                Assert.AreEqual(0, view.LastTradeLoopReport.DeadheadRoutes.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(host);
-            }
-        }
-
-        [Test]
         public void ComponentStudioView_ArenaMatchFairnessAndAutoBalance_RestoresParity()
         {
             var host = new GameObject("ArenaFairnessHost");
@@ -1869,7 +1756,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, view.LastArenaMatchFairness.SpawnDelta);
                 Assert.AreEqual(0, view.LastArenaMatchFairness.EntryAreaDeltaPct);
                 Assert.AreEqual(85, view.LastArenaMatchFairness.MatchFairnessScore);
-                Assert.AreEqual("B", view.LastArenaMatchFairness.FairnessGrade);
             }
             finally
             {
@@ -2156,9 +2042,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void StationLayoutView_AutoSanitizeProse_ReplacesBannedClichesAndRestoresFullScore()
+        public void StationLayoutView_CutLongProse_CutsTheOverlongTextAndKeepsABannedTerm()
         {
-            var host = new GameObject("StationProseSanitizeHost");
+            var host = new GameObject("StationProseCutHost");
             try
             {
                 JsonNode committed = null;
@@ -2171,7 +2057,7 @@ namespace TacSim.Tests
                             ""kind"": ""room"",
                             ""def"": {
                                 ""name"": ""Berth"", ""kind"": ""indoor"",
-                                ""short_desc"": ""Docking berth."",
+                                ""short_desc"": """ + new string('A', 270) + @""",
                                 ""desc"": ""You see a warp ship docked on gravity plating."",
                                 ""surface"": { ""floor"": [""structure.hub"", 0] },
                                 ""footprint"": { ""rect"": [[0, 0], [10, 10]] },
@@ -2183,12 +2069,13 @@ namespace TacSim.Tests
                 view.Refresh(stDoc, ContentStudioCatalog.Empty());
                 Assert.Less(view.LastProseLintReport.ProseScore, 100);
 
-                int fixes = view.TriggerAutoSanitizeProse();
-                Assert.AreEqual(3, fixes);
-                Assert.IsNotNull(committed);
+                Assert.AreEqual(1, view.TriggerCutLongProse());
+                var berth = committed["entries"]["room.berth"]["def"];
+                Assert.AreEqual(256, berth.Str("short_desc", string.Empty).Length);
+                // The server only warns of a banned term, so the author finds the word (B-055).
+                Assert.AreEqual("You see a warp ship docked on gravity plating.", berth.Str("desc", string.Empty));
                 view.Refresh(committed, ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastProseLintReport.ProseScore);
-                Assert.AreEqual(0, view.LastProseLintReport.Findings.Count);
+                Assert.AreEqual(0, view.TriggerCutLongProse());
             }
             finally
             {
@@ -2251,13 +2138,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyChainBom);
                 Assert.AreEqual(2, view.LastSupplyChainBom.ChainDepth);
                 Assert.AreEqual(4.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
-
-                int fixedCount = view.TriggerRebalanceUnderwaterRecipes(25.0);
-                Assert.AreEqual(1, fixedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "rec.alloy", cat);
-                Assert.AreEqual(0, view.LastSupplyChainGraph.UnderwaterRecipeIds.Count);
-                Assert.AreEqual(2.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
             }
             finally
             {

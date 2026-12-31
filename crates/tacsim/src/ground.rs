@@ -3689,7 +3689,7 @@ pub fn stage_in_world(
 /// staged or checked-in `<id>.draft.json` metadata when the cells and furniture
 /// match it), falls back to an operator-staged draft on the shelf before apply,
 /// or serves the checked-in `<id>.draft.json` directly when the world has not
-/// composed its content store yet.
+/// composed its content store or has not applied the arena's ground yet.
 ///
 /// # Errors
 ///
@@ -3735,7 +3735,7 @@ pub fn draft_from_world(w: &mush_core::World, id: &str) -> Result<GroundDraft, G
         });
     };
     match draft_from_records(short_id, &arena_def, records) {
-        Ok(rebuilt) => {
+        Ok(mut rebuilt) => {
             if let Some(staged) = staged
                 && staged.classes == rebuilt.classes
                 && staged.elev == rebuilt.elev
@@ -3746,11 +3746,26 @@ pub fn draft_from_world(w: &mush_core::World, id: &str) -> Result<GroundDraft, G
             {
                 return Ok(staged);
             }
+            // A region's revision counts its documents in this world. A draft names the pack's version.
+            if rebuilt.provenance.source == GroundSource::Pack
+                && let Some(applied) = w
+                    .module_state::<mush_content::ContentState>()
+                    .and_then(|content| content.latches.applied(&arena_def.region_key().pack))
+            {
+                rebuilt.atlas_version = applied.version();
+            }
             Ok(rebuilt)
         }
         Err(err) => {
             if let Some(staged) = staged {
                 return Ok(staged);
+            }
+            if matches!(
+                err,
+                GroundError::ArenaBuild(ArenaBuildError::NoRegion { .. })
+            ) && let Some(shipped) = shipped_draft(short_id)
+            {
+                return shipped;
             }
             Err(err)
         }
@@ -5842,6 +5857,8 @@ mod tests {
     #[test]
     fn wg_rooms_hangar_and_building_link_map_cells_to_mush_rooms_and_base()
     -> Result<(), Box<dyn std::error::Error>> {
+        let malapert =
+            mush_content::parse_pack(crate::relay_content::MALAPERT_EXCHANGE_JSON).expect("a pack");
         let mut draft = proving_ground_draft()?;
         draft.id = "hangar_ground".to_owned();
         draft.label = "Hangar Ground".to_owned();
@@ -5896,7 +5913,7 @@ mod tests {
                 connects_to: Some(DraftRoomLink {
                     pack: "neighborhood.malapert_exchange".to_owned(),
                     room: "room.counter".to_owned(),
-                    pack_version: Some(1),
+                    pack_version: Some(malapert.manifest().version()),
                     exit_name: "Base Concourse;concourse;base".to_owned(),
                     back_name: "Hangar Bay;hangar;arena".to_owned(),
                 }),

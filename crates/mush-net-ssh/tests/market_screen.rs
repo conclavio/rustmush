@@ -138,6 +138,7 @@ fn paid_page() -> Value {
             { "kind": "paid", "licence": 41, "house": false, "name": "Kestrel Line", "form": "open",
               "transferable": true, "phase": { "state": "grace", "days_left": 4 }, "revoked": false,
               "selling": false, "renewal": "offered",
+              "renewal_offer": { "price_text": "21.00cr", "term_days": 90, "expires_in_ic_seconds": 100_000 },
               "actions": ["renew_pay", "renew_decline", "resell"],
               "renewal_operation": TOKEN, "seller": ACCOUNT },
             { "kind": "paid", "licence": 42, "house": true, "name": "House Pin", "form": "sealed",
@@ -452,7 +453,7 @@ fn market_rows_at_the_floor_fit_and_leak_nothing() {
             );
             // The legend keeps every form key at the floor — the keys the server's own words
             // (`Accept it with ...`, the offer lines) correspond to — and drops only from the
-            // right (`[ first page`, `Enter type` at 120), with `? help` last.
+            // right (`[ first`, `Enter type` at 120), with `? help` last.
             for entry in [
                 "b buy",
                 "k renew",
@@ -462,7 +463,9 @@ fn market_rows_at_the_floor_fit_and_leak_nothing() {
                 "x withdraw",
                 "h section",
                 "r refresh",
-                "] next page",
+                "f fork",
+                "o org",
+                "] next",
                 "? help",
             ] {
                 assert!(frame.contains(entry), "{entry} in the legend:\n{frame}");
@@ -487,7 +490,7 @@ fn market_rows_at_the_floor_fit_and_leak_nothing() {
 }
 
 /// **A bare key sends nothing; Enter in a form sends one valid typed request** (17g cut C3b;
-/// D-I-18): `b k t a l x h` on the market screen queue no invoke (a form opens, a sentence
+/// D-I-18): `b k t a l x f o h` on the market screen queue no invoke (a form opens, a sentence
 /// shows, or — `h` — a page is asked); Enter in each form sends exactly one
 /// `MindRequest::Market` that passes `validate`, naming the selected row's code, licence or
 /// filed number and the step the form shows; the buy form's default step follows `own` (a live
@@ -528,7 +531,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Pay {
-            code: "0a1b2c3d".try_into().expect("a code")
+            code: "0a1b2c3d".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -539,7 +543,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "99aa77bb".try_into().expect("a code")
+            code: "99aa77bb".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -549,7 +554,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Refund {
-            code: "99aa77bb".try_into().expect("a code")
+            code: "99aa77bb".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -635,7 +641,13 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     // `k` over licence 41, whose renewal offer waits: `pay`.
     let _ = app.feed_input(b"k");
     let (id, action) = one_market(&app.feed_input(b"\r"));
-    assert_eq!(action, MarketAction::RenewPay { licence: 41 });
+    assert_eq!(
+        action,
+        MarketAction::RenewPay {
+            licence: 41,
+            organization: None
+        }
+    );
     refused(&mut app, id);
     // `t` over licence 41: a resale offer.
     let _ = app.feed_input(b"t");
@@ -843,7 +855,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -853,7 +866,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Refund {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -870,7 +884,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Quote {
-            code: "c0ffee00".try_into().expect("a code")
+            code: "c0ffee00".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -884,7 +899,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Quote {
-            code: "deadbeef".try_into().expect("a code")
+            code: "deadbeef".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -900,7 +916,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
 }

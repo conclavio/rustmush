@@ -13,6 +13,7 @@ use mush_economy::{
     AccountId, AccountStatus, Amount, CatalogRef, EconomicClock, EconomicDeadline, EconomyStore,
     InstrumentId, VaultId, VaultStatus,
 };
+use mush_inventory::Reads;
 use mush_org::{OrgId, PrincipalId};
 use smol_str::SmolStr;
 
@@ -37,6 +38,10 @@ pub const NO_SUCH_QUOTE: &str = "No such quote.";
 pub const NO_SUCH_VENDOR: &str = "No such vendor.";
 /// The same, for a market maker.
 pub const NO_SUCH_SOURCE: &str = "No such market source.";
+/// A lot listing out of a vault that is not the vendor's organization's, which is paid for it.
+/// Said only to an actor who may take from the vault.
+pub const NOT_VENDORS_GOODS: &str = "A house lists only its own organization's goods; sell \
+     your own with +market/post.";
 /// The same, for a catalogue entry.
 pub const NO_SUCH_ENTRY: &str = "No such catalog entry.";
 
@@ -65,6 +70,18 @@ impl MarketError {
     #[must_use]
     pub fn bad(msg: impl Into<String>) -> MarketError {
         MarketError::Bad(msg.into())
+    }
+}
+
+/// The refusal as the command prints it, for a check that is only asked and counts nothing.
+impl std::fmt::Display for MarketError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MarketError::NoStanding(why) => f.write_str(why),
+            MarketError::Bad(why) => f.write_str(why),
+            MarketError::Contract(error) => write!(f, "{error}"),
+            MarketError::Economy(error) => write!(f, "{error}"),
+        }
     }
 }
 
@@ -106,12 +123,12 @@ pub fn is_staff(w: &World, who: ObjId) -> bool {
 /// rule is "the principal's own live account in this instrument, lowest id first".
 #[must_use]
 pub fn principal_account(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     instrument: &InstrumentId,
     who: &PrincipalId,
 ) -> Option<AccountId> {
     let personal = matches!(who, PrincipalId::Object(_));
-    ctx.w
+    ctx.world()
         .module_state::<EconomyStore>()?
         .snapshot()
         .accounts_of(who)
@@ -125,8 +142,8 @@ pub fn principal_account(
 
 /// The instrument one account holds.
 #[must_use]
-pub fn account_instrument(ctx: &Ctx<'_>, account: AccountId) -> Option<InstrumentId> {
-    ctx.w
+pub fn account_instrument(ctx: &impl Reads, account: AccountId) -> Option<InstrumentId> {
+    ctx.world()
         .module_state::<EconomyStore>()?
         .snapshot()
         .account(account)
@@ -154,8 +171,8 @@ pub fn account_instrument(ctx: &Ctx<'_>, account: AccountId) -> Option<Instrumen
 /// fires; the walk is bounded by `MAX_LISTINGS` + `MAX_QUOTES`, which are already the
 /// load caps.
 #[must_use]
-pub fn hidden_seller_orgs(ctx: &Ctx<'_>) -> Vec<OrgId> {
-    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+pub fn hidden_seller_orgs(w: &World) -> Vec<OrgId> {
+    let Some(store) = w.module_state::<MarketStore>() else {
         return Vec::new();
     };
     let sellers: std::collections::BTreeSet<OrgId> = store
@@ -176,7 +193,7 @@ pub fn hidden_seller_orgs(ctx: &Ctx<'_>) -> Vec<OrgId> {
         .collect();
     sellers
         .into_iter()
-        .filter(|org| is_hidden_org(ctx.w, *org))
+        .filter(|org| is_hidden_org(w, *org))
         .collect()
 }
 
@@ -795,6 +812,10 @@ pub fn list_goods(ctx: &mut Ctx<'_>, spec: ListingSpec) -> Result<ListingId, Mar
         if !mush_inventory::may_take(ctx.w, ctx.actor, *endpoint) {
             return Err(MarketError::NoStanding(NO_SUCH_LISTING));
         }
+        let owner = PrincipalId::Organization(vendor.org);
+        if !crate::seller::owns_goods_at(ctx.w, &owner, *endpoint) {
+            return Err(MarketError::bad(NOT_VENDORS_GOODS));
+        }
         // **One live listing per pool** (the one-live-listing-per-lot index). Two
         // listings over one `(endpoint, commodity)` would each hold their own share of
         // the same pool — legal for K's contention set, and an oversell of the same
@@ -1262,6 +1283,31 @@ pub(crate) fn retry_withdrawn_release(ctx: &mut Ctx<'_>, id: ListingId) -> Resul
     Ok(())
 }
 
+/// **Whether `actor` may take `listing`'s goods back out of it**: they may take from where the
+/// goods lie, and no sale of them is under way. A listing that holds no lot has none to take.
+///
+/// # Errors
+///
+/// [`MarketError`]; render it with [`refuse_market`].
+pub(crate) fn may_release_lot(
+    w: &World,
+    actor: ObjId,
+    listing: &Listing,
+) -> Result<(), MarketError> {
+    let Some((endpoint, _, _)) = listing.source.lot() else {
+        return Ok(());
+    };
+    if !mush_inventory::may_take(w, actor, endpoint) {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    if crate::lot::sale_in_force(w, listing.id) {
+        return Err(MarketError::bad(
+            "That listing's stock is sold and on its way; it cannot be withdrawn.",
+        ));
+    }
+    Ok(())
+}
+
 /// Take a listing down.
 ///
 /// # Errors
@@ -1275,18 +1321,11 @@ pub fn withdraw_listing(ctx: &mut Ctx<'_>, id: ListingId) -> Result<(), MarketEr
     else {
         return retry_withdrawn_release(ctx, id);
     };
-    if let Some((endpoint, _, _)) = listing.source.lot() {
-        // P2-MOD-29: custody and authoritative-queue prechecks run BEFORE any state
-        // mutation so an actor who cannot take from the endpoint (or whose submission
-        // would collide/drop) never deletes the listing into an unreleasable state.
-        if !mush_inventory::may_take(ctx.w, ctx.actor, endpoint) {
-            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-        }
-        if crate::lot::sale_in_force(ctx.w, id) {
-            return Err(MarketError::bad(
-                "That listing's stock is sold and on its way; it cannot be withdrawn.",
-            ));
-        }
+    // P2-MOD-29: custody and authoritative-queue prechecks run BEFORE any state
+    // mutation so an actor who cannot take from the endpoint (or whose submission
+    // would collide/drop) never deletes the listing into an unreleasable state.
+    may_release_lot(ctx.w, ctx.actor, &listing)?;
+    if listing.source.lot().is_some() {
         if ctx.authoritative_pending(ctx.actor) {
             return Err(MarketError::bad(crate::seller::POST_BUSY));
         }
@@ -1806,12 +1845,7 @@ pub fn may_view_listing(w: &World, viewer: ObjId, l: &Listing) -> bool {
     if is_staff(w, viewer) {
         return true;
     }
-    if mush_economy::acts_for(w, viewer, &l.seller) {
-        return true;
-    }
-    // Doc 48 cut EX.1a (Q-48-5): a private offer is `Hidden`, and its one counterparty may
-    // see it.
-    if l.private_to.as_ref() == Some(&PrincipalId::Object(viewer)) {
+    if deals_in(w, viewer, l) {
         return true;
     }
     if !matches!(l.visibility, MarketVisibility::Public) {
@@ -1824,6 +1858,29 @@ pub fn may_view_listing(w: &World, viewer: ObjId, l: &Listing) -> bool {
         PrincipalId::Object(_) => true,
         PrincipalId::System(_) => false,
     }
+}
+
+/// **Whether everybody at its market reads `l` on the board** (B-494), an ask or a bid: it is
+/// public and offered to nobody alone, its seller is not hidden, and it has not lapsed or sold
+/// out. It asks nothing of who reads, so what is made of these listings alone tells nobody more
+/// than it tells the rest.
+#[must_use]
+pub fn is_public_listing(w: &World, l: &Listing) -> bool {
+    let hidden = match &l.seller {
+        PrincipalId::Organization(org) if is_hidden_org(w, *org) => vec![*org],
+        _ => Vec::new(),
+    };
+    w.module_state::<MarketStore>()
+        .is_some_and(|store| store.on_public_board(l, &hidden, w.now()))
+}
+
+/// Whether `l` is the viewer's own business, wherever they stand: they act for its seller, or
+/// it is offered to them alone (doc 48 cut EX.1a, Q-48-5: a private offer is `Hidden`, and its
+/// one counterparty may see it).
+#[must_use]
+pub(crate) fn deals_in(w: &World, viewer: ObjId, l: &Listing) -> bool {
+    mush_economy::acts_for(w, viewer, &l.seller)
+        || l.private_to.as_ref() == Some(&PrincipalId::Object(viewer))
 }
 
 /// Whether `viewer` may see this **vendor** at all — the same rule as a listing's,
@@ -1853,6 +1910,8 @@ pub struct MarketPage {
     pub next: Option<ListingId>,
     /// How many records the walk **visited** — what [`MARKET_PAGE_VISIT`] bounds.
     pub visited: usize,
+    /// Whether a listing that matched stands where the viewer may not read the live board.
+    pub withheld: bool,
 }
 
 /// The listings `viewer` may see, newest first (§5.3's per-viewer half).
@@ -1868,6 +1927,20 @@ pub fn visible(
     filter: Option<&MarketFilter>,
     page: usize,
     after: Option<ListingId>,
+) -> MarketPage {
+    visible_from(w, viewer, filter, page, after, &mut |_| false)
+}
+
+/// [`visible`] from where the viewer stands (Q-53-10): of a venue that `remote` answers for, the
+/// page holds only the listings they deal in ([`deals_in`]). The rest are passed over before the
+/// page is counted, so they never fill it and never name its cursor.
+pub(crate) fn visible_from(
+    w: &World,
+    viewer: ObjId,
+    filter: Option<&MarketFilter>,
+    page: usize,
+    after: Option<ListingId>,
+    remote: &mut dyn FnMut(&MarketId) -> bool,
 ) -> MarketPage {
     let Some(store) = w.module_state::<MarketStore>() else {
         return MarketPage::default();
@@ -1886,24 +1959,31 @@ pub fn visible(
         ),
         None => Box::new(store.live_ids_desc().filter_map(|id| store.listing(id))),
     };
+    // **The page and the projection agree about what is gone** (independent verify
+    // fold, R3 and R6). `MarketStore::reindex` builds `live` from `quantity > 0`
+    // (and, since doc 18 cut IC10, an exhausted bid at 0, rendered " — not
+    // buying"), so a lapsed listing stayed in it and the page rendered it as buyable
+    // while `quote` refused it; and a pack reload that dropped an entry left
+    // listings nothing can define, quote or deliver. The sweep deletes both, and
+    // this is what makes the render honest between two fires.
+    let matches = |l: &Listing| {
+        !crate::projection::lapsed(l.expires.at, l.expires.clock, now)
+            && store.entry_of(&l.catalog).is_some()
+            && filter.is_none_or(|f| f.matches(w, store, l))
+            && may_view_listing(w, viewer, l)
+    };
     for l in walk {
+        if remote(&l.market) && !deals_in(w, viewer, l) {
+            out.withheld = out.withheld || matches(l);
+            continue;
+        }
         if out.visited >= MARKET_PAGE_VISIT || out.ids.len() >= page {
             out.next = last;
             return out;
         }
         out.visited = out.visited.saturating_add(1);
         last = Some(l.id);
-        // **The page and the projection agree about what is gone** (independent verify
-        // fold, R3 and R6). `MarketStore::reindex` builds `live` from `quantity > 0`
-        // (and, since doc 18 cut IC10, an exhausted bid at 0, rendered " — not
-        // buying"), so a lapsed listing stayed in it and the page rendered it as buyable
-        // while `quote` refused it; and a pack reload that dropped an entry left
-        // listings nothing can define, quote or deliver. The sweep deletes both, and
-        // this is what makes the render honest between two fires.
-        let closed = crate::projection::lapsed(l.expires.at, l.expires.clock, now)
-            || store.entry_of(&l.catalog).is_none();
-        let matches = !closed && filter.is_none_or(|f| f.matches(store, l));
-        if matches && may_view_listing(w, viewer, l) {
+        if matches(l) {
             out.ids.push(l.id);
         }
     }
@@ -1923,15 +2003,26 @@ pub enum MarketFilter {
     Tag(SmolStr),
     /// Only this market.
     Market(MarketId),
+    /// The whole board of this market as `+market/list` prints it: without the goods that its gate
+    /// lists in their own shop only ([`crate::VenueGate::own_list`]).
+    Board(MarketId),
+    /// Only the goods of this shop of this market.
+    Shop(MarketId, SmolStr),
     /// A filter the actor may not use, or one this server does not know.
     Nothing,
 }
 
 impl MarketFilter {
-    /// Parse one `key=value` filter word.
+    /// Parse one `key=value` filter word of a reader who stands at `venue`, whose shops
+    /// `shop=<id>` names. Away from every venue it names none.
     #[must_use]
-    pub fn parse(s: &str) -> MarketFilter {
+    pub fn parse(s: &str, venue: Option<&MarketId>) -> MarketFilter {
         let s = s.trim();
+        if let Some(rest) = s.strip_prefix("shop=") {
+            return venue.map_or(MarketFilter::Nothing, |venue| {
+                MarketFilter::Shop(venue.clone(), SmolStr::new(rest))
+            });
+        }
         if let Some(rest) = s.strip_prefix("legal=") {
             return Legality::parse(rest).map_or(MarketFilter::Nothing, MarketFilter::Legal);
         }
@@ -1948,10 +2039,20 @@ impl MarketFilter {
         MarketFilter::Nothing
     }
 
-    fn matches(&self, store: &MarketStore, l: &Listing) -> bool {
+    fn matches(&self, w: &World, store: &MarketStore, l: &Listing) -> bool {
         match self {
             MarketFilter::Nothing => false,
             MarketFilter::Market(m) => l.market == *m,
+            MarketFilter::Board(m) => {
+                l.market == *m
+                    && !crate::module::venue_gate(w)
+                        .is_some_and(|gate| gate.own_list(w, m, &l.catalog))
+            }
+            MarketFilter::Shop(m, shop) => {
+                l.market == *m
+                    && crate::module::venue_gate(w)
+                        .is_some_and(|gate| gate.shop_takes(w, m, shop, &l.catalog))
+            }
             MarketFilter::Legal(want) => store
                 .entry_of(&l.catalog)
                 .is_some_and(|e| e.legality == *want),

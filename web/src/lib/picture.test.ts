@@ -16,6 +16,7 @@ import {
   canvasClickHeadingDeg,
   dockOrderToFrameInput,
   dockOrderToInputMask,
+  fireRuleLine,
   gateLine,
   gateWord,
   lockOrder,
@@ -200,6 +201,8 @@ describe("the weapons gate (doc 21 cut G.12c)", () => {
     expect(gateLine(false)).toBe("FIRE FREE");
     expect(gateLine(true)).toBe("FIRE HOLD");
     expect(gateLine(null)).toBe("FIRE HOLD");
+    // Q-53-14: the rule asks nothing before it fires, so it names a hostile lock.
+    expect(fireRuleLine("ALL", 60)).toBe("FIRE ALL WHEN odds >= 60 AND target = best_hostile");
     expect(gateWord(false)).toBe("weapons HOLD");
     expect(gateWord(true)).toBe("weapons free");
     expect(gateWord(null)).toBe("weapons free");
@@ -355,9 +358,10 @@ describe("the keyframes the picture is drawn from here (doc 21 cut G.3b)", () =>
   });
 
   it("cycles space cameras and maps non-colliding 6-DOF docking and space bridge keys (SF.18, D-35-16)", () => {
-    expect(nextSpaceCamera("holotank")).toBe("space_cockpit");
-    expect(nextSpaceCamera("space_cockpit")).toBe("docking");
-    expect(nextSpaceCamera("docking")).toBe("holotank");
+    expect(nextSpaceCamera("holotank", true)).toBe("space_cockpit");
+    expect(nextSpaceCamera("space_cockpit", true)).toBe("docking");
+    expect(nextSpaceCamera("space_cockpit", false)).toBe("holotank");
+    expect(nextSpaceCamera("docking", true)).toBe("holotank");
 
     // 6-DOF docking keys match `crates/mush-net-ssh/src/tui/pixel.rs` and leave digits 0..9 free.
     expect(spacePictureKey("w", "docking")).toEqual({ kind: "dockOrder", cmd: "+helm/dock DOCK TRANS UP" });
@@ -398,62 +402,13 @@ describe("the keyframes the picture is drawn from here (doc 21 cut G.3b)", () =>
     expect(spacePictureKey("0", "docking")).toBeNull();
     expect(spacePictureKey("9", "docking")).toBeNull();
 
-    // Holo-Tank orbit & Space Canopy camera + tactical fire keys (`SF.R13`, matching TUI `pixel.rs`).
-    expect(spacePictureKey("a", "holotank")).toEqual({
-      kind: "holotankOrbit",
-      deltaMdeg: -15_000,
-    });
-    expect(spacePictureKey("d", "holotank")).toEqual({
-      kind: "holotankOrbit",
-      deltaMdeg: 15_000,
-    });
-    expect(spacePictureKey("z", "holotank")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/beam",
-    });
-    expect(spacePictureKey("x", "holotank")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/torp",
-    });
-    expect(spacePictureKey("c", "holotank")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/railgun",
-    });
-    expect(spacePictureKey("r", "holotank")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/scan",
-    });
-    expect(spacePictureKey("q", "space_cockpit")).toEqual({
-      kind: "look",
-      dir: -1,
-    });
-    expect(spacePictureKey("z", "space_cockpit")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/beam",
-    });
-    expect(spacePictureKey("x", "space_cockpit")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/torp",
-    });
-    expect(spacePictureKey("c", "space_cockpit")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/railgun",
-    });
-    expect(spacePictureKey("r", "space_cockpit")).toEqual({
-      kind: "spaceOrder",
-      cmd: "+tac/scan",
-    });
-    expect(spacePictureKey("w", "space_cockpit")).toBeNull();
-    expect(spacePictureKey("g", "space_cockpit")).toBeNull();
-    // A letter's case is the TUI's: the holo-tank's and the canopy's are lower
-    // case only, the docking camera's read either.
-    for (const k of ["A", "D", "Z", "X", "C", "R", "V"]) {
-      expect(spacePictureKey(k, "holotank"), k).toBeNull();
-    }
-    for (const k of ["Q", "E", "Z", "X", "C", "R", "V"]) {
+    // The orders of the bridge are the scene deck's (`lib/tacsim/bridgeKeys.test.ts`).
+    expect(spacePictureKey(",", "space_cockpit")).toEqual({ kind: "look", dir: -1 });
+    expect(spacePictureKey(".", "space_cockpit")).toEqual({ kind: "look", dir: 1 });
+    for (const k of ["z", "x", "c", "r", "p", "g", "F1"]) {
       expect(spacePictureKey(k, "space_cockpit"), k).toBeNull();
     }
-    expect(spacePictureKey("V", "docking")).toBeNull();
+    expect(spacePictureKey("V", "docking")).toEqual({ kind: "spaceView" });
     expect(spacePictureKey("W", "docking")).toEqual(spacePictureKey("w", "docking"));
     expect(spacePictureKey("v", "docking")).toEqual({ kind: "spaceView" });
 

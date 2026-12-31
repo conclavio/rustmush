@@ -459,6 +459,41 @@ impl AccountIdentity for PilotAccount {
     }
 }
 
+/// **The `parent_id` with which `actor` can lend `capability` of `unit`**, as their client reads it in
+/// `unit_grants` of `port.fleet` (doc 53 unit CL.48c).
+fn parent_to_lend(
+    world: &mut TestWorld,
+    actor: ObjId,
+    unit: ObjId,
+    capability: &str,
+) -> TestResult<u64> {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    let query = mush_core::Inbound::Query {
+        conn: 1,
+        actor,
+        id: 1,
+        name: "port.fleet".into(),
+        args: json!({ "sections": ["unit_grants"] }),
+    };
+    world.engine_mut().step(query, &mut out, &mut fx);
+    let frame = out.events().iter().find_map(|(_, event)| match event {
+        mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+            mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    let frame = frame.ok_or("the fleet feed answers")?;
+    let rows = frame["unit_grants"]["can_lend"]["rows"].as_array();
+    let row = rows.into_iter().flatten().find(|row| {
+        let words = row["capabilities"].as_array();
+        row["unit_id"] == unit.to_string()
+            && words.is_some_and(|words| words.contains(&json!(capability)))
+    });
+    let parent = row.and_then(|row| row["parent_id"].as_u64());
+    Ok(parent.ok_or_else(|| format!("nothing to lend of {unit}: {frame}"))?)
+}
+
 fn ordinary(world: &mut TestWorld, actor: ObjId, command: &str) -> TestResult {
     let events = world.run(actor, command);
     if events.iter().any(|(_, event)| {
@@ -1252,24 +1287,7 @@ async fn pair_field_fixture(
         &format!("+sortie/board #{}", rig.invitee.0),
     )?;
     persist_legacy(&mut rig.world, store).await?;
-    let loan = {
-        let h = rig
-            .world
-            .world()
-            .module_state::<mush_org::unit_authority::runtime::UnitAuthorityHandles>()
-            .ok_or("grants")?;
-        rig.world
-            .engine()
-            .action_state()
-            .get(&h.registry, &())?
-            .ok_or("owner loans")?
-            .grants
-            .values()
-            .find(|g| g.capability == mush_org::unit_authority::UnitCapability::OperateCrew)
-            .ok_or("operate loan")?
-            .id
-            .0
-    };
+    let loan = parent_to_lend(&mut rig.world, rig.organizer, rig.unit, "unit.operate_crew")?;
     commit(
         &mut rig.world,
         store,

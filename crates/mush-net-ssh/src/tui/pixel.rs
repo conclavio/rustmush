@@ -83,6 +83,8 @@ use serde_json::Value;
 use super::helm::{Helm, Throttle, arc, lock_next, lock_order};
 use super::keys::{Arrow, Key};
 
+mod click;
+
 /// The rendered frame's width; its height is the picture box's shape
 /// ([`frame_size`]). A kitty terminal scales the frame into the cell box,
 /// and a sixel frame is this or the largest of its shape that fits.
@@ -250,12 +252,24 @@ pub enum CockpitCamera {
 /// to zoom out twice to see stuff").
 pub const ZOOM_25D_DEFAULT_PERMILLE: u16 = 500;
 
-/// A camera's index into the per-camera zoom table.
-fn zoom_slot(camera: CockpitCamera) -> usize {
-    match camera {
-        CockpitCamera::FirstPerson => 0,
-        CockpitCamera::Overhead => 1,
-        CockpitCamera::Tactical25D => 2,
+/// How long the first press of a fire key on a friendly or neutral lock waits for the second.
+const FIRE_CONFIRM_WINDOW: Duration = Duration::from_secs(10);
+
+/// Where the terminal does not report held letters, presses of one fire key closer together than
+/// this are that key held down. It is longer than the usual wait before a key starts to repeat.
+const FIRE_HELD_GAP: Duration = Duration::from_millis(800);
+
+/// How many cameras the cockpit has: the zoom table's first slots.
+const CAMERAS: usize = 3;
+
+/// A picture's index into the zoom table: each of the cockpit's cameras has a slot, and every
+/// other kind of picture has one of its own.
+fn zoom_slot(kind: PictureKind, camera: CockpitCamera) -> usize {
+    match (kind, camera) {
+        (PictureKind::Cockpit, CockpitCamera::FirstPerson) => 0,
+        (PictureKind::Cockpit, CockpitCamera::Overhead) => 1,
+        (PictureKind::Cockpit, CockpitCamera::Tactical25D) => 2,
+        (kind, _) => CAMERAS - 1 + kind as usize,
     }
 }
 
@@ -415,10 +429,11 @@ pub struct PixelView {
     throttle: Throttle,
     /// The cockpit's camera, `v` (G.12b).
     camera: CockpitCamera,
-    /// Each camera's zoom, permille, indexed by [`zoom_slot`]: `+`/`-` step
-    /// the current camera's own, so the 2.5D opens at its half-zoom default
-    /// ([`ZOOM_25D_DEFAULT_PERMILLE`]) whatever the first-person was left at.
-    zoom_by_camera: [u16; 3],
+    /// Each camera's and each other picture's zoom, permille, indexed by
+    /// [`zoom_slot`]: `+`/`-` step the current one's own, so the 2.5D opens at its
+    /// half-zoom default ([`ZOOM_25D_DEFAULT_PERMILLE`]) whatever the first-person was
+    /// left at, and the holo-tank's zoom never moves the cockpit's.
+    zooms: [u16; CAMERAS + PictureKind::StationWalk as usize],
     /// The first-person picture and retained Kitty compositor.
     cockpit_fp: CockpitPicture,
     /// The overhead picture the camera swaps in (G.12b).
@@ -489,6 +504,8 @@ pub struct PixelView {
     /// (`col`, `row` 1-based, `cols`, `rows`): what a close or a resize has
     /// to clean up after.
     shown: Option<(Encoder, (u16, u16, u16, u16))>,
+    /// Where the last picture drew its contacts, for a click on one.
+    clickable: Option<click::Shown>,
     /// A sixel box moved or shrank: the next frame goes out under a full
     /// text repaint, which wipes the old picture's pixels.
     wipe_pending: bool,
@@ -548,6 +565,8 @@ pub struct PixelView {
     docking_active: bool,
     /// Session ID of the most recently submitted `+helm/dock tape` command.
     docking_submitted_session: Option<String>,
+    /// The thruster key held down, which the clock steps on with until its release.
+    docking_held: Option<Key>,
     /// Retained Kitty cache disabled after repeated `GraphicsImageErr` replies
     /// (HIGH-14): falls back to the bounded single-frame Kitty path.
     retained_disabled: bool,
@@ -568,23 +587,32 @@ pub struct PixelView {
     ground_immobile: bool,
     ground_armed: bool,
     ground_all_dry: bool,
-    ground_locked_non_threat: bool,
+    /// The lock's name and why it is no plain target, when it is a wreck, friendly or neutral.
+    ground_lock_reason: Option<(String, super::ground_tactics::NonThreatReason)>,
     ground_weapon_loaded: Vec<bool>,
     ground_live_hostiles: Vec<String>,
     ground_volley_cmds: Vec<String>,
     ground_ambush_cmds: Vec<String>,
     ground_assault_cmds: Vec<String>,
-    ground_evade_cmds: Vec<String>,
+    /// The evade break's heading (degrees) and speed (kph), or `None` when the hull cannot.
+    ground_evade: Option<(i64, i64)>,
     ground_ship_sim: Option<String>,
     ground_alert_badge: Option<String>,
     ground_force_tally: (usize, usize, usize),
     /// Waves Z–LR Space Combat tactical state cached from `space.cockpit` + `space.holotank`.
-    space_observed: bool,
+    /// The last `space.cockpit`, for the rows of its orders (Q-53-1).
+    space_frame: Option<Value>,
     space_snap: super::space_tactics::SpaceFireSnapshot,
     space_contacts: Vec<super::space_tactics::OrbitalContact>,
     space_torp: super::space_tactics::TorpedoThreatSummary,
-    space_locked_non_threat: bool,
     space_salvo: u8,
+    /// The cluster rock `Tab` chose for `h` and `y`.
+    rock_chosen: Option<String>,
+    /// The fire key that asked about the friendly or neutral lock (Q-53-14), and when it asked
+    /// or was last held down since.
+    fire_asked: Option<(char, Instant)>,
+    /// Lines for the scrollback, until the app takes them.
+    notices: Vec<String>,
     /// Counters.
     pub stats: Stats,
 }
@@ -618,6 +646,72 @@ impl Feeds for DockingFeedsOverride<'_> {
     }
 }
 
+/// The keys the app acts on over every picture: the palette, the desks, the mind workshop, the
+/// quests, the help, and the page keys, which scroll the text beside the picture.
+fn is_global_key(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Ctrl('k' | 'b' | 'f') | Key::F(10..=12) | Key::Char('?') | Key::PgUp | Key::PgDn
+    )
+}
+
+/// What one docking key asks of the thrusters for a frame, or `None` for any other key.
+fn docking_input(key: Key, vz_mmps: i64) -> Option<mush_pixel::docking::DockingClientInput> {
+    use mush_pixel::docking::DockingClientInput;
+    let none = DockingClientInput::default();
+    let overspeed = vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
+    Some(match key {
+        Key::Char('w' | 'W') => DockingClientInput { trans_y: 1, ..none },
+        Key::Char('s' | 'S') => DockingClientInput {
+            trans_y: -1,
+            ..none
+        },
+        Key::Char('a' | 'A') => DockingClientInput {
+            trans_x: -1,
+            ..none
+        },
+        Key::Char('d' | 'D') => DockingClientInput { trans_x: 1, ..none },
+        Key::Up => DockingClientInput {
+            pitch_trim: 1,
+            ..none
+        },
+        Key::Down => DockingClientInput {
+            pitch_trim: -1,
+            ..none
+        },
+        Key::Left => DockingClientInput {
+            yaw_trim: -1,
+            ..none
+        },
+        Key::Right => DockingClientInput {
+            yaw_trim: 1,
+            ..none
+        },
+        Key::Char('q' | 'Q') => DockingClientInput {
+            roll_trim: -1,
+            ..none
+        },
+        Key::Char('e' | 'E') => DockingClientInput {
+            roll_trim: 1,
+            ..none
+        },
+        // Wave FI / FZ: block Closure Forward when already exceeding 800 mm/s!
+        Key::Char('r' | 'R') if !overspeed => DockingClientInput {
+            closure_pulse: 1,
+            ..none
+        },
+        Key::Char('f' | 'F') => DockingClientInput {
+            closure_pulse: -1,
+            ..none
+        },
+        Key::Char('x' | 'X') => DockingClientInput {
+            toggle_dampeners: true,
+            ..none
+        },
+        _ => return None,
+    })
+}
+
 impl Default for PixelView {
     fn default() -> Self {
         Self::new()
@@ -640,7 +734,12 @@ impl PixelView {
             helm: Helm::new(),
             throttle: Throttle::new(),
             camera: CockpitCamera::FirstPerson,
-            zoom_by_camera: [1000, 1000, ZOOM_25D_DEFAULT_PERMILLE],
+            zooms: {
+                let mut zooms = [1000; CAMERAS + PictureKind::StationWalk as usize];
+                zooms[zoom_slot(PictureKind::Cockpit, CockpitCamera::Tactical25D)] =
+                    ZOOM_25D_DEFAULT_PERMILLE;
+                zooms
+            },
             cockpit_fp: CockpitPicture::new(),
             overhead: OverheadPicture::new(),
             iso25d: Iso25DPicture::new(),
@@ -670,6 +769,7 @@ impl PixelView {
             shown_size: (FRAME_W, FRAME_W * 3 / 4),
             frame: Frame::new(FRAME_W, FRAME_W * 3 / 4),
             shown: None,
+            clickable: None,
             wipe_pending: false,
             picture: Box::new(CockpitPicture::new()),
             kind: PictureKind::Cockpit,
@@ -694,6 +794,7 @@ impl PixelView {
             docking_session: None,
             docking_active: false,
             docking_submitted_session: None,
+            docking_held: None,
             retained_disabled: false,
             image_err_window: None,
             last_image_err_rebake: None,
@@ -705,22 +806,24 @@ impl PixelView {
             ground_immobile: false,
             ground_armed: true,
             ground_all_dry: false,
-            ground_locked_non_threat: false,
+            ground_lock_reason: None,
             ground_weapon_loaded: Vec::new(),
             ground_live_hostiles: Vec::new(),
             ground_volley_cmds: Vec::new(),
             ground_ambush_cmds: Vec::new(),
             ground_assault_cmds: Vec::new(),
-            ground_evade_cmds: Vec::new(),
+            ground_evade: None,
             ground_ship_sim: None,
             ground_alert_badge: None,
             ground_force_tally: (0, 0, 0),
-            space_observed: false,
+            space_frame: None,
             space_snap: super::space_tactics::SpaceFireSnapshot::default(),
             space_contacts: Vec::new(),
             space_torp: super::space_tactics::TorpedoThreatSummary::default(),
-            space_locked_non_threat: false,
             space_salvo: 1,
+            rock_chosen: None,
+            fire_asked: None,
+            notices: Vec::new(),
             stats: Stats::default(),
         }
     }
@@ -772,7 +875,7 @@ impl PixelView {
     /// Synchronize cached Space Combat / Orbital Radar / Mining state from the
     /// latest `space.cockpit` and `space.holotank` keyframes (Waves Z–LR).
     pub fn observe_space(&mut self, space: Option<&Value>, holotank: Option<&Value>) {
-        self.space_observed = space.is_some();
+        self.space_frame = space.cloned();
         self.space_snap = space
             .map(super::space_tactics::SpaceFireSnapshot::decode)
             .unwrap_or_default();
@@ -783,13 +886,132 @@ impl PixelView {
             holotank,
             self.docking_active,
         );
-        // B-07 / B-30: treat missing lock or any non-hostile contact as non-threat.
-        self.space_locked_non_threat = self.space_snap.lock_id.as_deref().is_none_or(|lid| {
+    }
+
+    /// The cluster rock `h` and `y` act on in `contacts`: the held lock when it is one, the
+    /// rock `Tab` chose, or the nearest (B-143: outside a bubble the feed carries no lock).
+    #[must_use]
+    pub fn target_rock<'a>(
+        &self,
+        contacts: &'a [super::space_tactics::OrbitalContact],
+        snap: &super::space_tactics::SpaceFireSnapshot,
+    ) -> Option<&'a str> {
+        super::space_tactics::target_rock(
+            contacts,
+            snap.lock_id.as_deref(),
+            self.rock_chosen.as_deref(),
+        )
+    }
+
+    /// The locked derelict, which `+helm/approach` takes. It takes no other lock.
+    fn locked_derelict(&self) -> Option<&str> {
+        self.space_snap.lock_id.as_deref().filter(|lid| {
             self.space_contacts
                 .iter()
-                .find(|c| c.id.eq_ignore_ascii_case(lid))
-                .is_none_or(super::space_tactics::OrbitalContact::is_non_threat)
-        });
+                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.is_derelict())
+        })
+    }
+
+    /// Whether the server takes `line` now. When it does not, the notice says why, in its words.
+    fn may_order(&mut self, line: &str) -> bool {
+        let refusal = super::space_orders::order_refusal(self.space_frame.as_ref(), line);
+        let open = refusal.is_none();
+        self.notices.extend(refusal);
+        open
+    }
+
+    /// Give an order of the bridge, or say why it is off and send nothing (Q-53-1).
+    fn order(&mut self, line: impl Into<String>) {
+        let line = line.into();
+        if self.may_order(&line) {
+            self.orders.push(line);
+        }
+    }
+
+    /// Give `verb` for the cluster rock, if there is one. She pays for a burn to the rock she is
+    /// matched to already, and an approach drops the match (B-321), so then it only says so. Too near
+    /// that rock for a drone launch, the approach is what the server asks for, so it goes out.
+    fn order_rock(&mut self, verb: &str, rock: Option<String>) {
+        let Some(rock) = rock else { return };
+        let mining = self.space_snap.mining.as_ref();
+        let matched = mining.and_then(|m| m.matched_rock.as_deref());
+        let stands_off = verb == "approach"
+            && self.space_contacts.iter().any(|c| {
+                c.id.eq_ignore_ascii_case(&rock)
+                    && c.range_km < super::space_tactics::DRONE_LAUNCH_STANDOFF_KM
+            });
+        if matched.is_some_and(|id| id.eq_ignore_ascii_case(&rock)) && !stands_off {
+            self.notices
+                .push(format!("Already matched to rock {rock}."));
+        } else {
+            self.order(format!("+helm/{verb} {rock}"));
+        }
+    }
+
+    /// Choose the next (`dir` 1) or previous rock of the cluster, by name.
+    fn choose_rock(&mut self, dir: i8) {
+        let mut rocks: Vec<&str> = self
+            .space_contacts
+            .iter()
+            .filter(|c| c.is_rock() && super::space_tactics::is_cluster_pocket_id(&c.id))
+            .map(|c| c.id.as_str())
+            .collect();
+        rocks.sort_unstable();
+        let Some(now) = self.target_rock(&self.space_contacts, &self.space_snap) else {
+            return;
+        };
+        let at = rocks.iter().position(|id| *id == now).unwrap_or(0);
+        let next = if dir < 0 {
+            at + rocks.len() - 1
+        } else {
+            at + 1
+        } % rocks.len();
+        self.rock_chosen = Some(rocks[next].to_string());
+        self.last_sent = None;
+    }
+
+    /// Whether a fire key fires now. At a wreck it says why not; at a friendly or a neutral
+    /// the first press names the relation and the second fires (Q-53-14).
+    fn fire_confirmed(&mut self, key: char, held_down: bool, now: Instant) -> bool {
+        use super::ground_tactics::NonThreatReason;
+        let Some((name, reason)) = self.ground_lock_reason.clone() else {
+            return true;
+        };
+        if reason == NonThreatReason::Wreck {
+            self.notices
+                .push(format!("{name} is {}. Nothing was fired.", reason.words()));
+            return false;
+        }
+        // `g` and `G` are one key: letting go of Shift turns a held `G` into `g`.
+        let key = key.to_ascii_lowercase();
+        let asked = self
+            .fire_asked
+            .map(|(by, at)| (by, now.saturating_duration_since(at)))
+            .filter(|(_, since)| *since <= FIRE_CONFIRM_WINDOW);
+        if let Some((by, since)) = asked {
+            // A key held down is still its first press. A terminal that does not report held
+            // letters sends the same key again and again.
+            if held_down || (!self.letters_held() && by == key && since < FIRE_HELD_GAP) {
+                self.fire_asked = Some((key, now));
+                return false;
+            }
+            self.fire_asked = None;
+            return true;
+        }
+        self.fire_asked = Some((key, now));
+        let again = if self.letters_held() {
+            "Press a fire key again to fire on it."
+        } else {
+            "Let go, then press a fire key again after a second to fire on it."
+        };
+        self.notices
+            .push(format!("{name} is {}. {again}", reason.words()));
+        false
+    }
+
+    /// Take the lines the keys had to say, for the scrollback.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// Current selected torpedo salvo count (`1`, `2`, or `4`).
@@ -1174,6 +1396,7 @@ impl PixelView {
     pub fn chat_opened(&mut self, now: Instant) {
         self.helm.stop(now);
         self.look_turn = 0;
+        self.docking_held = None;
     }
 
     /// The camera's heading as the view draws it, millidegrees: the frame's
@@ -1227,6 +1450,7 @@ impl PixelView {
             self.term_bytes.extend_from_slice(&cleanup_sw);
         }
         self.kind = kind;
+        self.docking_held = None;
         self.picture = match kind {
             PictureKind::Cockpit => Box::new(CockpitPicture::new()),
             PictureKind::Chart => Box::new(ChartPicture::new()),
@@ -1352,8 +1576,13 @@ impl PixelView {
         } else {
             false
         };
-        self.ground_locked_non_threat =
-            super::ground_tactics::locked_non_threat_reason(cockpit).is_some();
+        let lock_reason = super::ground_tactics::locked_non_threat_reason(cockpit)
+            .map(|reason| (self.frame_lock.clone().unwrap_or_default(), reason));
+        if lock_reason != self.ground_lock_reason {
+            // Another lock, or another relation: the question starts over.
+            self.fire_asked = None;
+            self.ground_lock_reason = lock_reason;
+        }
         self.ground_weapon_loaded = cockpit
             .get("weapons")
             .and_then(Value::as_array)
@@ -1376,7 +1605,7 @@ impl PixelView {
             super::ground_tactics::build_ground_stance_commands(cockpit, "ambush");
         self.ground_assault_cmds =
             super::ground_tactics::build_ground_stance_commands(cockpit, "assault");
-        self.ground_evade_cmds = super::ground_tactics::build_evade_break_commands(cockpit);
+        self.ground_evade = super::ground_tactics::evade_break(cockpit);
         self.ground_ship_sim = super::ground_tactics::format_ship_sim_banner(cockpit);
         self.ground_alert_badge = super::ground_tactics::evaluate_ground_alerts(cockpit)
             .into_iter()
@@ -1419,14 +1648,10 @@ impl PixelView {
         })
     }
 
-    /// The current camera's zoom factor in permille (`1000` = `1.0x`).
+    /// The current picture's zoom factor in permille (`1000` = `1.0x`).
     #[must_use]
     pub fn zoom_permille(&self) -> u16 {
-        self.zoom_by_camera[zoom_slot(self.camera)]
-    }
-
-    fn set_zoom_permille(&mut self, zoom_permille: u16) {
-        self.zoom_by_camera[zoom_slot(self.camera)] = zoom_permille;
+        self.zooms[zoom_slot(self.kind, self.camera)]
     }
 
     /// Whether the first-person cockpit canopy glass overlay is enabled.
@@ -1533,6 +1758,7 @@ impl PixelView {
     fn close(&mut self) {
         self.active = false;
         self.look_turn = 0;
+        self.docking_held = None;
         // A turn in progress stops where the picture showed the tank, and a
         // speed step still inside its gap goes now (G.12b): the frame clock
         // that would have sent it stops with the view.
@@ -1604,47 +1830,45 @@ impl PixelView {
         self.shown.map(|(e, _)| e)
     }
 
+    /// The least zoom of the picture in permille, or `None` for one that does not zoom. A view
+    /// that already shows everything stops at 1.0x.
+    fn zoom_floor(&self) -> Option<u16> {
+        use mush_pixel::replay::ReplayCamera;
+        match self.kind {
+            PictureKind::Cockpit if self.camera == CockpitCamera::FirstPerson => Some(1000),
+            PictureKind::Replay if self.replay.view != ReplayCamera::Iso25d => Some(1000),
+            PictureKind::Cockpit
+            | PictureKind::Replay
+            | PictureKind::Holotank
+            | PictureKind::StationWalk => Some(500),
+            _ => None,
+        }
+    }
+
+    /// Whether the picture zooms at all: over one that does not, the wheel scrolls the text.
+    #[must_use]
+    pub fn has_zoom(&self) -> bool {
+        self.zoom_floor().is_some()
+    }
+
     /// Adjust optical/viewport zoom by `delta` permille (used by keyboard `+`/`-`
     /// and SGR mouse wheel events over the pixel viewport).
     pub fn zoom_delta(&mut self, delta: i16) -> bool {
-        match self.kind {
-            PictureKind::Cockpit => {
-                let slot = zoom_slot(self.camera);
-                let min_z = if self.camera == CockpitCamera::FirstPerson {
-                    1000
-                } else {
-                    500
-                };
-                let cur = self.zoom_by_camera[slot];
-                let next = if delta >= 0 {
-                    cur.saturating_add(delta as u16).min(2000)
-                } else {
-                    cur.saturating_sub(delta.unsigned_abs()).max(min_z)
-                };
-                if next != cur {
-                    self.zoom_by_camera[slot] = next;
-                    self.last_sent = None;
-                    return true;
-                }
-                false
-            }
-            PictureKind::Holotank | PictureKind::Replay => {
-                let slot = 1;
-                let cur = self.zoom_by_camera[slot];
-                let next = if delta >= 0 {
-                    cur.saturating_add(delta as u16).min(2000)
-                } else {
-                    cur.saturating_sub(delta.unsigned_abs()).max(500)
-                };
-                if next != cur {
-                    self.zoom_by_camera[slot] = next;
-                    self.last_sent = None;
-                    return true;
-                }
-                false
-            }
-            _ => false,
+        let Some(floor) = self.zoom_floor() else {
+            return false;
+        };
+        let cur = self.zoom_permille();
+        let next = cur
+            .max(floor)
+            .saturating_add_signed(delta)
+            .clamp(floor, 2000);
+        if next == cur {
+            return false;
         }
+        self.zooms[zoom_slot(self.kind, self.camera)] = next;
+        self.last_sent = None;
+        self.station_walk_last_paint = None;
+        true
     }
 
     /// The text frame wrote into the picture's cell box ([`sixel_box`](Self::sixel_box))
@@ -1722,8 +1946,9 @@ impl PixelView {
     /// ([`KeyUse::Used`]), the app's as on every screen ([`KeyUse::Passed`]),
     /// or a line to open the chat with ([`KeyUse::Prefill`]).
     ///
-    /// The chart's, the replay's and the doll's pictures (`^G`, modal) keep
-    /// every key: Esc and `q` close them. **The cockpit's** (doc 21 §7.3, cut
+    /// Every picture passes the global keys (`is_global_key`). The chart's, the
+    /// replay's and the doll's pictures (`^G`, modal) keep every other key: Esc
+    /// and `q` close them. **The cockpit's** (doc 21 §7.3, cut
     /// G.12b — screen `0`'s own rendering, not a modal) are the flight keys:
     ///
     /// - `a` / `d` and ←/→ **turn the tank**: a helm order, the authority the
@@ -1743,7 +1968,8 @@ impl PixelView {
     ///   contact ([`lock_order`]).
     /// - `l` arms the auto-target rule (`LOCK nearest WHEN nolock`) or
     ///   removes the slot the frame's `rules` shows holding a lock rule; `F`
-    ///   arms auto-fire (`FIRE ALL WHEN odds >= 60`, the gate freed first) or
+    ///   arms auto-fire at a hostile lock (`FIRE ALL WHEN odds >= 60 AND target =
+    ///   best_hostile`, the gate freed first: a rule cannot ask about a neutral) or
     ///   removes the frame's fire-rule slots. Whether either is armed is the
     ///   frame's word, the press's flip assumed until the next frame says.
     /// - `F1` … `F6` prefill `ORDER ALL ` / `ORDER 2 ` … `ORDER 6 `.
@@ -1754,10 +1980,13 @@ impl PixelView {
     /// to the app; anything else is swallowed, so no pane the picture hides
     /// acts unseen.
     pub fn key(&mut self, key: Key, now: Instant) -> KeyUse {
+        if is_global_key(key) {
+            return KeyUse::Passed;
+        }
         // The replay's own keys (G.8, Waves AB, HR, IG, LR): zero-duration guards block
         // timeline playback when `end_ms <= 0`; `Space` plays/pauses, `f`/`<`/`>` speed,
         // `0`/`Home`/`End`/`Left`/`Right`/`r` seek/restart, `+`/`-` zoom, `v` camera,
-        // `q`/`Esc` close, and global overlays (`Ctrl+K`/`F10`/`F11`/`?`) pass through.
+        // `q`/`Esc` close.
         if self.kind == PictureKind::Replay {
             let has_timeline = self.replay.end_ms > 0;
             match key {
@@ -1814,21 +2043,12 @@ impl PixelView {
                     self.last_sent = None;
                 }
                 Key::Esc | Key::Char('q') => self.close(),
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?') => {
-                    return KeyUse::Passed;
-                }
                 _ => {}
             }
             return KeyUse::Used;
         }
         // The doll's (G.6a): Esc and `q` close; it has nothing to steer.
         if self.kind == PictureKind::Doll {
-            if matches!(
-                key,
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?')
-            ) {
-                return KeyUse::Passed;
-            }
             if matches!(key, Key::Esc | Key::Char('q')) {
                 self.close();
             }
@@ -1839,39 +2059,48 @@ impl PixelView {
         if self.kind == PictureKind::Chart {
             match key {
                 Key::Char('r') => self.chart_asked = None,
-                Key::Char('v') => self.cycle_space_view(),
+                Key::Char('v' | 'V') => self.cycle_space_view(),
                 Key::Esc | Key::Char('q') => self.close(),
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?') => {
-                    return KeyUse::Passed;
-                }
                 _ => {}
             }
             return KeyUse::Used;
         }
-        // The 3D Holo-Tank's keys (doc 35 cut SF.7, SF.R3, D-35-16, Waves Z–LR):
-        // `,`/`.` or `a`/`d` rotate azimuth, `+`/`-` zoom, full guarded space fire-control &
-        // helm hotkeys, `v` cycles space views, Esc/`q` close, global chords pass through.
-        if self.kind == PictureKind::Holotank {
-            let wrecked = self.space_snap.is_wrecked();
-            let docking = self.docking_active;
-            let zero_dv = self.space_snap.is_zero_dv();
-            let non_threat = self.space_locked_non_threat;
+        // The keys of the bridge, the same on all three clients (`fixtures/space/bridge_keys.json`). A
+        // letter means the same with Shift. `m` is the terminal's own: the others have a button for it.
+        if matches!(self.kind, PictureKind::Holotank | PictureKind::SpaceCockpit) {
+            let tank = self.kind == PictureKind::Holotank;
             match key {
-                Key::Char(',' | 'a') => {
+                Key::Char(',') => {
                     self.look_mdeg = (self.look_mdeg - 15_000).rem_euclid(360_000);
                     self.last_sent = None;
                 }
-                Key::Char('.' | 'd') => {
+                Key::Char('.') => {
                     self.look_mdeg = (self.look_mdeg + 15_000).rem_euclid(360_000);
                     self.last_sent = None;
                 }
-                Key::Char('=') => {
+                Key::Char('a' | 'A') if tank => {
+                    self.look_mdeg = (self.look_mdeg - 15_000).rem_euclid(360_000);
+                    self.last_sent = None;
+                }
+                Key::Char('d' | 'D') if tank => {
+                    self.look_mdeg = (self.look_mdeg + 15_000).rem_euclid(360_000);
+                    self.last_sent = None;
+                }
+                Key::Char('=') if tank => {
                     let _ = self.zoom_delta(250);
                 }
-                Key::Char('-' | '_') => {
+                Key::Char('-' | '_') if tank => {
                     let _ = self.zoom_delta(-250);
                 }
-                Key::Tab | Key::BackTab if !wrecked && !docking => {
+                Key::Char('z' | 'Z') if tank => {
+                    let delta = match self.zoom_permille() {
+                        at @ ..1500 => 1500 - i32::from(at),
+                        at @ 1500..2000 => 2000 - i32::from(at),
+                        _ => -1000,
+                    };
+                    let _ = self.zoom_delta(delta as i16);
+                }
+                Key::Tab | Key::BackTab => {
                     let dir = if key == Key::Tab { 1 } else { -1 };
                     // B-94: never cycle rocks into `+helm/approach` on Tab; only cycle lockable targets.
                     if let Some(target) = super::space_tactics::pick_next_orbital_target(
@@ -1880,235 +2109,96 @@ impl PixelView {
                         dir,
                         true,
                     ) {
-                        self.orders.push(format!("+tac/lock {}", target.id));
-                    }
-                }
-                // B-104: Space bar no longer fires beams (keep `z` and `F1`).
-                Key::Char('z') | Key::F(1)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "laser",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    self.orders.push("+tac/beam".to_string());
-                }
-                Key::Char('x' | 't') | Key::F(2)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "tubes",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    if self.space_salvo > 1 {
-                        self.orders.push(format!("+tac/torp ={}", self.space_salvo));
+                        self.order(format!("+tac/lock {}", target.id));
                     } else {
-                        self.orders.push("+tac/torp".to_string());
+                        // Nothing here takes a lock: `Tab` chooses the rock `h` and `y` act on.
+                        self.choose_rock(dir);
                     }
                 }
-                Key::Char('c' | 'f') | Key::F(3)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "spinal",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    self.orders.push("+tac/railgun".to_string());
+                Key::Char(' ') | Key::F(1) => self.order("+tac/beam"),
+                Key::Char('t' | 'T') | Key::F(2) => {
+                    if self.space_salvo > 1 {
+                        self.order(format!("+tac/torp ={}", self.space_salvo));
+                    } else {
+                        self.order("+tac/torp");
+                    }
                 }
+                Key::Char('f' | 'F') | Key::F(3) => self.order("+tac/railgun"),
                 Key::Char('g' | 'G') => {
-                    let alpha = super::space_tactics::evaluate_space_alpha_strike(
+                    let volley = super::space_tactics::evaluate_space_alpha_strike(
                         &self.space_snap,
-                        non_threat,
-                        docking,
                         self.space_salvo,
                     );
-                    self.orders.extend(alpha);
+                    // The orders that are on. With none, the lasers' row says why.
+                    let frame = self.space_frame.as_ref();
+                    let volley: Vec<String> = volley
+                        .into_iter()
+                        .filter(|line| super::space_orders::order_refusal(frame, line).is_none())
+                        .collect();
+                    if volley.is_empty() {
+                        let _ = self.may_order("+tac/beam");
+                    }
+                    self.orders.extend(volley);
                 }
-                Key::Char('r' | 'R') if !wrecked => self.orders.push("+tac/scan".to_string()),
+                Key::Char('r' | 'R') => self.order("+tac/scan"),
                 // B-04: toggling out of Auto sends `+tac/pdc manual`, not `+tac/pdc point`.
-                Key::Char('P') if !wrecked && !docking => {
-                    let cmd = if self.space_snap.pdc_mode
-                        == Some(super::space_tactics::SpacePdcMode::Auto)
-                    {
+                Key::Char('p' | 'P') => {
+                    let auto = Some(super::space_tactics::SpacePdcMode::Auto);
+                    self.order(if self.space_snap.pdc_mode == auto {
                         "+tac/pdc manual"
                     } else {
                         "+tac/pdc auto"
-                    };
-                    self.orders.push(cmd.to_string());
+                    });
                 }
-                Key::Char('k' | 'K') if !wrecked && !docking => {
+                Key::Char('k' | 'K') => {
                     let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
-                    self.orders.push(format!("+helm/emcon {next}"));
+                    self.order(format!("+helm/emcon {next}"));
                 }
-                Key::Char('X') if !wrecked && !docking => {
-                    self.orders.push("+helm/thrust 0".to_string());
-                }
-                Key::Char('u' | 'U') if !wrecked && !docking => {
-                    self.orders.push("+helm/decouple".to_string());
-                }
-                Key::Char('o' | 'O') if !wrecked && !docking && !zero_dv => {
-                    self.orders.push("+helm/guidance prograde".to_string());
-                }
-                Key::Char('b' | 'B') if !wrecked && !docking && !zero_dv => {
-                    self.orders.push("+helm/guidance retrograde".to_string());
-                }
-                // B-09: `+helm/match` only accepts cluster asteroid pockets (`A|B|C`), never ships.
-                Key::Char('h' | 'H') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id
-                        && super::space_tactics::is_cluster_pocket_id(lid)
-                    {
-                        self.orders.push(format!("+helm/match {lid}"));
-                    }
-                }
-                // B-30: `+helm/approach` only accepts disabled derelicts or cluster pockets (`A|B|C`).
-                Key::Char('y' | 'Y') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id
-                        && (super::space_tactics::is_cluster_pocket_id(lid)
-                            || self
-                                .space_contacts
-                                .iter()
-                                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach()))
-                    {
-                        self.orders.push(format!("+helm/approach {lid}"));
-                    }
-                }
-                Key::Char('m' | 'M') => {
-                    self.space_salvo = match self.space_salvo {
-                        1 => 2,
-                        2 => 4,
-                        _ => 1,
-                    };
-                }
-                Key::Char('v') => self.cycle_space_view(),
-                Key::Esc | Key::Char('q') => self.close(),
-                Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+' | 'p')
-                | Key::Enter
-                | Key::F(7..=12)
-                | Key::Ctrl(_)
-                | Key::Alt(_) => return KeyUse::Passed,
-                _ => {}
-            }
-            return KeyUse::Used;
-        }
-        // The First-Person Space Canopy Cockpit's keys (SF.R3, D-35-16, Waves Z–LR):
-        // Full guarded fire-control, helm, PDC, EMCON, target lock cycling, and salvo selector.
-        if self.kind == PictureKind::SpaceCockpit {
-            let wrecked = self.space_snap.is_wrecked();
-            let docking = self.docking_active;
-            let zero_dv = self.space_snap.is_zero_dv();
-            let non_threat = self.space_locked_non_threat;
-            match key {
-                Key::Tab | Key::BackTab if !wrecked && !docking => {
-                    let dir = if key == Key::Tab { 1 } else { -1 };
-                    // B-94: never cycle rocks into `+helm/approach` on Tab; only cycle lockable targets.
-                    if let Some(target) = super::space_tactics::pick_next_orbital_target(
-                        &self.space_contacts,
-                        self.space_snap.lock_id.as_deref(),
-                        dir,
-                        true,
-                    ) {
-                        self.orders.push(format!("+tac/lock {}", target.id));
-                    }
-                }
-                // B-104: Space bar no longer fires beams (keep `z` and `F1`).
-                Key::Char('z') | Key::F(1)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "laser",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    self.orders.push("+tac/beam".to_string());
-                }
-                Key::Char('x' | 't') | Key::F(2)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "tubes",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    if self.space_salvo > 1 {
-                        self.orders.push(format!("+tac/torp ={}", self.space_salvo));
-                    } else {
-                        self.orders.push("+tac/torp".to_string());
-                    }
-                }
-                Key::Char('c' | 'f') | Key::F(3)
-                    if !self.space_observed
-                        || super::space_tactics::has_ready_offensive_family(
-                            &self.space_snap,
-                            "spinal",
-                            non_threat,
-                            docking,
-                        ) =>
-                {
-                    self.orders.push("+tac/railgun".to_string());
-                }
-                Key::Char('g' | 'G') => {
-                    let alpha = super::space_tactics::evaluate_space_alpha_strike(
-                        &self.space_snap,
-                        non_threat,
-                        docking,
-                        self.space_salvo,
+                Key::Char(c @ ('w' | 'W' | 's' | 'S')) => {
+                    let (at, more) = (
+                        self.space_snap.thrust_permille,
+                        c.eq_ignore_ascii_case(&'w'),
                     );
-                    self.orders.extend(alpha);
-                }
-                Key::Char('r' | 'R') if !wrecked => self.orders.push("+tac/scan".to_string()),
-                // B-04 + B-104: toggling out of Auto sends `+tac/pdc manual`; unlabeled `d`/`D` removed.
-                Key::Char('P') if !wrecked && !docking => {
-                    let cmd = if self.space_snap.pdc_mode
-                        == Some(super::space_tactics::SpacePdcMode::Auto)
+                    if self.space_snap.bridge.flown_by_hand()
+                        && let Some(line) = super::space_tactics::throttle_step_order(at, more)
                     {
-                        "+tac/pdc manual"
-                    } else {
-                        "+tac/pdc auto"
-                    };
-                    self.orders.push(cmd.to_string());
-                }
-                Key::Char('k' | 'K') if !wrecked && !docking => {
-                    let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
-                    self.orders.push(format!("+helm/emcon {next}"));
-                }
-                Key::Char('X') if !wrecked && !docking => {
-                    self.orders.push("+helm/thrust 0".to_string());
-                }
-                Key::Char('u' | 'U') if !wrecked && !docking => {
-                    self.orders.push("+helm/decouple".to_string());
-                }
-                Key::Char('o' | 'O') if !wrecked && !docking && !zero_dv => {
-                    self.orders.push("+helm/guidance prograde".to_string());
-                }
-                Key::Char('b' | 'B') if !wrecked && !docking && !zero_dv => {
-                    self.orders.push("+helm/guidance retrograde".to_string());
-                }
-                // B-09: `+helm/match` only accepts cluster asteroid pockets (`A|B|C`), never ships.
-                Key::Char('h' | 'H') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id
-                        && super::space_tactics::is_cluster_pocket_id(lid)
-                    {
-                        self.orders.push(format!("+helm/match {lid}"));
+                        self.order(line);
                     }
                 }
-                // B-30: `+helm/approach` only accepts disabled derelicts or cluster pockets (`A|B|C`).
-                Key::Char('y' | 'Y') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id
-                        && (super::space_tactics::is_cluster_pocket_id(lid)
-                            || self
-                                .space_contacts
-                                .iter()
-                                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach()))
+                Key::Char('x' | 'X') => self.order("+helm/thrust 0"),
+                Key::Char('u' | 'U') => self.order("+helm/decouple"),
+                Key::Char(c @ ('o' | 'O' | 'b' | 'B')) => {
+                    let against = c.eq_ignore_ascii_case(&'b');
+                    if let Some(line) =
+                        super::space_tactics::course_order(&self.space_snap, against)
                     {
-                        self.orders.push(format!("+helm/approach {lid}"));
+                        self.order(line);
+                    }
+                }
+                Key::Char('j' | 'J') => {
+                    let (snap, contacts) = (&self.space_snap, &self.space_contacts);
+                    if let Some(line) = super::space_tactics::aim_order(snap, contacts) {
+                        self.order(line);
+                    }
+                }
+                // Q-53-15: in an encounter `h` matches the lock and `y` intercepts it, or approaches a
+                // locked derelict. At a cluster both act on a rock (B-09, B-30).
+                Key::Char('h' | 'H') => {
+                    if self.space_snap.bridge.in_encounter() {
+                        self.order("+helm/guidance match");
+                    } else {
+                        let rock = self.target_rock(&self.space_contacts, &self.space_snap);
+                        self.order_rock("match", rock.map(str::to_owned));
+                    }
+                }
+                Key::Char('y' | 'Y') => {
+                    let rock = self.target_rock(&self.space_contacts, &self.space_snap);
+                    if let Some(hulk) = self.locked_derelict() {
+                        self.order(format!("+helm/approach {hulk}"));
+                    } else if rock.is_none() && self.space_snap.bridge.in_encounter() {
+                        self.order("+helm/guidance intercept");
+                    } else {
+                        self.order_rock("approach", rock.map(str::to_owned));
                     }
                 }
                 Key::Char('m' | 'M') => {
@@ -2118,9 +2208,9 @@ impl PixelView {
                         _ => 1,
                     };
                 }
-                Key::Char('v') => self.cycle_space_view(),
-                Key::Esc | Key::Char('q') => self.close(),
-                Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+' | 'p')
+                Key::Char('v' | 'V') => self.cycle_space_view(),
+                Key::Esc => self.close(),
+                Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+')
                 | Key::Enter
                 | Key::F(7..=12)
                 | Key::Ctrl(_)
@@ -2145,16 +2235,10 @@ impl PixelView {
                     self.station_walk_last_paint = None;
                 }
                 Key::Char('+' | '=') => {
-                    let next = self.zoom_permille().saturating_add(250).min(2000);
-                    self.set_zoom_permille(next);
-                    self.last_sent = None;
-                    self.station_walk_last_paint = None;
+                    let _ = self.zoom_delta(250);
                 }
                 Key::Char('-' | '_') => {
-                    let next = self.zoom_permille().saturating_sub(250).max(500);
-                    self.set_zoom_permille(next);
-                    self.last_sent = None;
-                    self.station_walk_last_paint = None;
+                    let _ = self.zoom_delta(-250);
                 }
                 Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?')
                 | Key::Enter
@@ -2166,8 +2250,8 @@ impl PixelView {
             return KeyUse::Used;
         }
         // The Out-of-Time-Loop 6-DOF Docking Camera's keys (doc 35 cut SF.7, SF.R16 & SF.R24,
-        // Waves AF, FI, LF, LL, LP, LR): supports Kitty held-key continuous RCS thrust, enforces
-        // wrecked-hull RCS lockout (keeping Backspace abort live) and over-speed closure guard (`vz > 800 mm/s`).
+        // Waves AF, FI, LF, LL, LP, LR): supports Kitty held-key continuous RCS thrust, and enforces the
+        // row of the session and the over-speed closure guard (`vz > 800 mm/s`).
         if self.kind == PictureKind::Docking {
             if matches!(
                 key,
@@ -2180,12 +2264,12 @@ impl PixelView {
             ) {
                 return KeyUse::Passed;
             }
-            if key == Key::Char('v') {
+            if matches!(key, Key::Char('v' | 'V')) {
                 self.cycle_space_view();
                 return KeyUse::Used;
             }
             if key == Key::Backspace {
-                if self.docking_session.is_some() || self.docking_active {
+                if self.docking_active() && self.may_order("+helm/dock abort") {
                     self.orders.push("+helm/dock abort".to_string());
                     self.docking_session = None;
                     self.docking_active = false;
@@ -2193,83 +2277,31 @@ impl PixelView {
                 }
                 return KeyUse::Used;
             }
-            // Wave LF / LL: wrecked ship hull locks out 6-DOF RCS while keeping Abort Dock live.
-            if self.space_snap.is_wrecked() {
+            // A held key thrusts on the clock until its release. A held `x` is one press: each
+            // repeat would flip the dampeners again.
+            if matches!(
+                key,
+                Key::CharRepeat(_) | Key::Repeat(_) | Key::CharRelease(_) | Key::Release(_)
+            ) {
+                self.docking_held = match key {
+                    Key::CharRepeat(c) if !matches!(c, 'x' | 'X') => Some(Key::Char(c)),
+                    Key::Repeat(Arrow::Up) => Some(Key::Up),
+                    Key::Repeat(Arrow::Down) => Some(Key::Down),
+                    Key::Repeat(Arrow::Left) => Some(Key::Left),
+                    Key::Repeat(Arrow::Right) => Some(Key::Right),
+                    _ => None,
+                };
                 return KeyUse::Used;
             }
-            let norm_key = match key {
-                Key::CharRepeat(c) => Key::Char(c),
-                Key::Repeat(Arrow::Up) => Key::Up,
-                Key::Repeat(Arrow::Down) => Key::Down,
-                Key::Repeat(Arrow::Left) => Key::Left,
-                Key::Repeat(Arrow::Right) => Key::Right,
-                Key::CharRelease(_) | Key::Release(_) => return KeyUse::Used,
-                other => other,
-            };
+            // One row stands for the whole session: its pulses, its tape and its end. It is asked only
+            // for a key that flies, and only while a session is open (`SSH-M-07`).
+            let flies = docking_input(key, 0).is_some();
+            if !flies || !self.docking_active() || !self.may_order("+helm/dock tape") {
+                return KeyUse::Used;
+            }
             if let Some(ref mut session) = self.docking_session {
-                use mush_pixel::docking::DockingClientInput;
-                let overspeed =
-                    session.pose.vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
-                let mut stepped = true;
-                match norm_key {
-                    Key::Char('w' | 'W') => session.step_60fps(DockingClientInput {
-                        trans_y: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('s' | 'S') => session.step_60fps(DockingClientInput {
-                        trans_y: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('a' | 'A') => session.step_60fps(DockingClientInput {
-                        trans_x: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('d' | 'D') => session.step_60fps(DockingClientInput {
-                        trans_x: 1,
-                        ..Default::default()
-                    }),
-                    Key::Up => session.step_60fps(DockingClientInput {
-                        pitch_trim: 1,
-                        ..Default::default()
-                    }),
-                    Key::Down => session.step_60fps(DockingClientInput {
-                        pitch_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Left => session.step_60fps(DockingClientInput {
-                        yaw_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Right => session.step_60fps(DockingClientInput {
-                        yaw_trim: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('q' | 'Q') => session.step_60fps(DockingClientInput {
-                        roll_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('e' | 'E') => session.step_60fps(DockingClientInput {
-                        roll_trim: 1,
-                        ..Default::default()
-                    }),
-                    // Wave FI / FZ: block Closure Forward when already exceeding 800 mm/s!
-                    Key::Char('r' | 'R') if !overspeed => session.step_60fps(DockingClientInput {
-                        closure_pulse: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('f' | 'F') => session.step_60fps(DockingClientInput {
-                        closure_pulse: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('x' | 'X') => session.step_60fps(DockingClientInput {
-                        toggle_dampeners: true,
-                        ..Default::default()
-                    }),
-                    _ => {
-                        stepped = false;
-                    }
-                }
-                if stepped {
+                if let Some(input) = docking_input(key, session.pose.vz_mmps) {
+                    session.step_60fps(input);
                     self.last_sent = None;
                     if session.clamped()
                         && self.docking_submitted_session.as_deref()
@@ -2279,11 +2311,6 @@ impl PixelView {
                         self.orders.push(session.format_tape_command());
                     }
                 }
-                return KeyUse::Used;
-            }
-            // Only emit legacy single-frame text DOCK orders when an active unclosed
-            // `space.docking` session is open (`SSH-M-07`).
-            if !self.docking_active {
                 return KeyUse::Used;
             }
             match key {
@@ -2315,6 +2342,7 @@ impl PixelView {
         // A held letter's repeats: nothing to a turn already running, the
         // key again to everything else (a held `w` steps on, as a terminal's
         // own repeat always did).
+        let held_down = matches!(key, Key::CharRepeat(_));
         let key = match key {
             Key::CharRepeat('a' | 'd') => return KeyUse::Used,
             Key::CharRepeat(c) => Key::Char(c),
@@ -2333,7 +2361,12 @@ impl PixelView {
         let steer_blocked = self.ground_wrecked || self.ground_power_not_online;
         let motion_blocked = steer_blocked || self.ground_immobile;
         let weapons_blocked = steer_blocked || !self.ground_armed || self.ground_all_dry;
-        let fire_blocked = weapons_blocked || self.ground_locked_non_threat;
+        if !weapons_blocked
+            && let Key::Char(c @ ('g' | 'G' | '!' | '@' | '#' | '$')) = key
+            && !self.fire_confirmed(c, held_down, now)
+        {
+            return KeyUse::Used;
+        }
         match key {
             Key::Left if !steer_blocked => steer(&mut self.helm, -1, !held),
             Key::Right if !steer_blocked => steer(&mut self.helm, 1, !held),
@@ -2393,16 +2426,16 @@ impl PixelView {
                 self.weapons_free = !self.weapons_free;
             }
             // Wave BF / LT: Thermally-safe coordinated volley (or FIRE ALL when safe),
-            // guarded on wreck / cold / unarmed / all-dry / non-threat IFF lock.
-            Key::Char('g') if !fire_blocked => {
+            // guarded on wreck / cold / unarmed / all-dry; `fire_confirmed` has the lock's say.
+            Key::Char('g') if !weapons_blocked => {
                 if !self.ground_volley_cmds.is_empty() {
                     self.orders.extend(self.ground_volley_cmds.iter().cloned());
                 } else {
                     self.orders.push("FIRE ALL".to_string());
                 }
             }
-            Key::Char('G') if !fire_blocked => self.orders.push("FIRE ALL".to_string()),
-            Key::Char(c @ ('!' | '@' | '#' | '$')) if !fire_blocked => {
+            Key::Char('G') if !weapons_blocked => self.orders.push("FIRE ALL".to_string()),
+            Key::Char(c @ ('!' | '@' | '#' | '$')) if !weapons_blocked => {
                 let slot = match c {
                     '!' => 0,
                     '@' => 1,
@@ -2432,15 +2465,14 @@ impl PixelView {
                 }
             }
             // Wave BX / LO: Evade Break (180° + max speed) and Ambush / Assault stance presets.
-            Key::Char('K') if !motion_blocked && !self.ground_evade_cmds.is_empty() => {
-                self.orders.extend(self.ground_evade_cmds.iter().cloned());
+            Key::Char('K') if !motion_blocked => {
+                if let Some((deg, kph)) = self.ground_evade {
+                    self.helm.steer_to(deg * 1_000, now);
+                    self.throttle.set(kph, now);
+                }
             }
-            Key::Char('A') if !self.ground_ambush_cmds.is_empty() => {
-                self.orders.extend(self.ground_ambush_cmds.iter().cloned());
-            }
-            Key::Char('S') if !self.ground_assault_cmds.is_empty() => {
-                self.orders.extend(self.ground_assault_cmds.iter().cloned());
-            }
+            Key::Char('A') => self.order_stance(self.ground_ambush_cmds.clone(), now),
+            Key::Char('S') => self.order_stance(self.ground_assault_cmds.clone(), now),
             // The standing rules: guarded on wreck / power / armed state.
             Key::Char('l') if !self.ground_wrecked => {
                 if self.auto_lock_armed {
@@ -2469,7 +2501,8 @@ impl PixelView {
                         self.orders.push("FIRE FREE".to_string());
                         self.weapons_free = true;
                     }
-                    self.orders.push("FIRE ALL WHEN odds >= 60".to_string());
+                    self.orders
+                        .push("FIRE ALL WHEN odds >= 60 AND target = best_hostile".to_string());
                 }
             }
             Key::Char('y') if !self.ground_wrecked => {
@@ -2545,24 +2578,10 @@ impl PixelView {
                 self.station_walk_pic.invalidate_placements();
             }
             Key::Char('+' | '=') => {
-                let base = if self.camera == CockpitCamera::FirstPerson {
-                    self.zoom_permille().max(1000)
-                } else {
-                    self.zoom_permille()
-                };
-                let next = base.saturating_add(250).min(2000);
-                self.set_zoom_permille(next);
-                self.last_sent = None;
+                let _ = self.zoom_delta(250);
             }
             Key::Char('-' | '_') => {
-                let floor = if self.camera == CockpitCamera::FirstPerson {
-                    1000
-                } else {
-                    500
-                };
-                let next = self.zoom_permille().saturating_sub(250).max(floor);
-                self.set_zoom_permille(next);
-                self.last_sent = None;
+                let _ = self.zoom_delta(-250);
             }
             Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | 'p')
             | Key::Enter
@@ -2573,6 +2592,25 @@ impl PixelView {
             _ => {}
         }
         KeyUse::Used
+    }
+
+    /// Send a stance's orders, and have the gate, the pod and the throttle follow them: `f` and
+    /// `m` go on from there, and no speed step still waiting undoes the stop.
+    fn order_stance(&mut self, cmds: Vec<String>, now: Instant) {
+        for cmd in cmds {
+            match cmd.as_str() {
+                "SPEED 0" => {
+                    self.throttle.stop(now);
+                    continue;
+                }
+                "FIRE HOLD" => self.weapons_free = false,
+                "FIRE FREE" => self.weapons_free = true,
+                "EMCON off" => self.ecm = Some(false),
+                "EMCON on" => self.ecm = Some(true),
+                _ => {}
+            }
+            self.orders.push(cmd);
+        }
     }
 
     /// The look's offset from the tank's heading, millidegrees in
@@ -2607,7 +2645,14 @@ impl PixelView {
             && let Some(ref mut session) = self.docking_session
             && !session.clamped()
         {
-            session.step_60fps(mush_pixel::docking::DockingClientInput::default());
+            let held = self
+                .docking_held
+                .filter(|_| {
+                    let frame = self.space_frame.as_ref();
+                    super::space_orders::order_refusal(frame, "+helm/dock tape").is_none()
+                })
+                .and_then(|key| docking_input(key, session.pose.vz_mmps));
+            session.step_60fps(held.unwrap_or_default());
             self.last_sent = None;
             self.docking_pic.invalidate_placements();
             if session.clamped()
@@ -2794,6 +2839,11 @@ impl PixelView {
                 vp.cols,
                 vp.rows,
             );
+            self.keep_marks(
+                (placed_box.0, placed_box.1),
+                (vp.cols.into(), vp.rows.into()),
+                shown_px,
+            );
             self.last_25d_size = Some(shown_px);
             self.shown_size = shown_px;
             if wire.is_empty() {
@@ -2870,6 +2920,15 @@ impl PixelView {
         }
         let render_us = t0.elapsed().as_micros();
         let (col, row, c, r) = placed;
+        // A kitty image fills its box; a sixel one is as many cells as its pixels are.
+        let cells = match encoder {
+            Encoder::Kitty => (c.into(), r.into()),
+            Encoder::Sixel => (
+                shown.0 as f64 / f64::from(cell.width.max(1)),
+                shown.1 as f64 / f64::from(cell.height.max(1)),
+            ),
+        };
+        self.keep_marks((col, row), cells, size);
 
         let key = (self.frame.hash(), c, r, encoder, shown);
         if self.last_sent == Some(key) {
@@ -2962,7 +3021,7 @@ impl PixelView {
             } else {
                 ""
             };
-            let reticle_suffix = if self.space_observed {
+            let reticle_suffix = if self.space_frame.is_some() {
                 let reticle = super::space_tactics::evaluate_space_reticle_line(
                     &self.space_snap,
                     &self.space_contacts,
@@ -2974,13 +3033,32 @@ impl PixelView {
                 String::new()
             };
             let salvo = self.space_salvo;
+            // What `Tab` moves, and the rock `h` and `y` act on.
+            let rock = self.target_rock(&self.space_contacts, &self.space_snap);
+            let tab = if rock.is_some()
+                && !self
+                    .space_contacts
+                    .iter()
+                    .any(|c| !c.is_rock() && !c.is_torpedo())
+            {
+                "rock"
+            } else {
+                "lock"
+            };
+            let rock = rock.map(|id| format!(" {id}")).unwrap_or_default();
+            let approach =
+                if self.space_snap.bridge.in_encounter() && self.locked_derelict().is_none() {
+                    "intercept"
+                } else {
+                    "appr"
+                };
             if let Some(hud) = match self.kind {
                 PictureKind::SpaceCockpit => Some((
                     format!(
                         "Bridge Canopy{reticle_suffix}  |  {probe}, drawing {drawing}  {w}x{h} {clock}{slow}"
                     ),
                     format!(
-                        "Tab:lock  z/F1:beam  x/F2:torp(x{salvo})  c/F3:rail  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  o/b:pro/retro  h/y:match/appr  m:salvo  L:copy  v:view"
+                        "Tab:{tab}  h/y:match/{approach}{rock}  Space:beam  t:torp(x{salvo})  f:rail  g:alpha  r:scan  p:PDC  k:EMCON  v:view  x:cut  j:aim  o/b:pro/retro  m:salvo  L:copy  Esc:close"
                     ),
                 )),
                 PictureKind::Holotank => Some((
@@ -2989,7 +3067,7 @@ impl PixelView {
                         self.look_mdeg() / 1_000
                     ),
                     format!(
-                        ",/. a/d:rot  =/-:zoom  Tab:lock  z/x/c:fire(x{salvo})  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  L:copy  v:view"
+                        ",/.:rot  z:zoom  Tab:{tab}  h/y:match/{approach}{rock}  Space/t/f:fire(x{salvo})  g:alpha  r:scan  p:PDC  k:EMCON  v:view  x:cut  L:copy  Esc:close"
                     ),
                 )),
                 PictureKind::Docking => {
@@ -3010,7 +3088,7 @@ impl PixelView {
                             ""
                         };
                         format!(
-                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  {drawing}",
+                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  drawing {drawing}",
                             tel.gates_green,
                             s.pose.dz_mm as f64 / 1000.0,
                             s.pose.vz_mmps as f64 / 1000.0,
@@ -3123,8 +3201,11 @@ impl PixelView {
             .as_deref()
             .map(|s| format!("  |  {s}"))
             .unwrap_or_default();
+        // With the diagnostics on, the size and the clock answer `r` and `u`, so they are no part of what a narrow
+        // terminal loses first.
+        let gap = if self.cfg.diagnostics { "  |  " } else { "  " };
         let mut top = format!(
-            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}  {size} {clock}{slow}",
+            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}{gap}{size} {clock}{slow}",
             match self.camera {
                 CockpitCamera::FirstPerson => "PIXEL VIEW",
                 CockpitCamera::Overhead => "PIXEL OVERHEAD",
@@ -3181,7 +3262,7 @@ impl PixelView {
             }
         };
         let top = format!("REPLAY  {state}  |  {probe}, drawing {drawing}");
-        let bottom = ",/.:kf  [/]:±10s  n/N:hit  w/W:wreck  g:top gun  space: play  f/<>:spd  Home/End  v:view  u/Tab:focus  C:copy AAR  x:close  Esc:back".to_string();
+        let bottom = ",/.:kf  [/]:±10s  n/N:hit  w/W:wreck  g:top gun  space: play  f/<>:spd  Home/End  v:view  u/Tab:focus  x:close  C:copy AAR  Esc:back".to_string();
         (top, bottom)
     }
 
@@ -3367,10 +3448,14 @@ pub fn image_box(area: CellBox, size: Pixels, cell: CellSize) -> CellBox {
 }
 
 #[cfg(test)]
+mod bridge_keys;
+#[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use super::super::panels::{ARENA_MAP_FEED, COCKPIT_FEED};
+    use super::super::space_orders::NO_SUCH_ORDER;
+    use super::super::space_orders::testing::with_orders;
     use super::*;
 
     const COCKPIT: &str =
@@ -4338,7 +4423,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["LOCK nearest WHEN nolock", "FIRE ALL WHEN odds >= 60"]
+            [
+                "LOCK nearest WHEN nolock",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // And again before a frame shows the armings: `l` has no slot to
         // name; `F`'s blanket `OFF` reaches the arming still in flight.
@@ -4359,7 +4447,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["MIND RULE 5 OFF", "FIRE ALL WHEN odds >= 60"]
+            [
+                "MIND RULE 5 OFF",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // A frame without `rules` leaves the flips standing.
         let mut bare = next.clone();
@@ -4667,7 +4758,10 @@ mod tests {
         );
         v.key(Key::Char('l'), t0);
         v.key(Key::Char('F'), t0);
-        assert_eq!(v.take_orders(), ["FIRE ALL WHEN odds >= 60"]);
+        assert_eq!(
+            v.take_orders(),
+            ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]
+        );
 
         // `y` and `N` send detachment WILCO and NEGATIVE directly.
         v.key(Key::Char('y'), t0);
@@ -4798,13 +4892,14 @@ mod tests {
         assert!(!v.paint(&space_feeds, 120, 40, t0).is_empty());
         v.close();
 
-        // 2. Space Bridge Canopy paints Neptune & Triton in Kitty and dispatches z/x/c (F1-F3)
+        v.observe_space(Some(&with_orders(serde_json::json!({}), &[])), None);
+        // 2. Space Bridge Canopy paints Neptune & Triton in Kitty and dispatches Space, t and f (F1-F3)
         // weapon groups (`D-35-16`)
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
         assert!(!v.paint(&space_feeds, 120, 40, t0).is_empty());
-        assert_eq!(v.key(Key::Char('z'), t0), KeyUse::Used);
-        assert_eq!(v.key(Key::Char('x'), t0), KeyUse::Used);
-        assert_eq!(v.key(Key::Char('c'), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char(' '), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char('t'), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char('f'), t0), KeyUse::Used);
         assert_eq!(v.take_orders(), ["+tac/beam", "+tac/torp", "+tac/railgun"]);
         // `v` cycles SpaceCockpit -> Docking -> Chart -> Holotank -> SpaceCockpit (`D-35-16`)
         assert_eq!(v.key(Key::Char('v'), t0), KeyUse::Used);
@@ -4893,6 +4988,11 @@ mod tests {
             Some("dock-42-1")
         );
 
+        // Without a frame that says that the session is the player's to fly, nothing thrusts.
+        assert_eq!(v.key(Key::Char('d'), t0), KeyUse::Used);
+        assert_eq!(v.docking_session().map(|s| s.pose.vx_mmps), Some(0));
+        assert_eq!(v.take_notices().len(), 1);
+        v.observe_space(Some(&with_orders(serde_json::json!({}), &[])), None);
         // Step one manual 60 Hz frame (`d` -> +X translation) and verify local pose advances:
         assert_eq!(v.key(Key::Char('d'), t0), KeyUse::Used);
         assert_eq!(v.docking_session().map(|s| s.pose.vx_mmps), Some(32));
@@ -5115,69 +5215,491 @@ mod tests {
         );
     }
 
+    /// **Each key of the bridge asks the row of its order** (CL.8e, Q-53-1): an order that is off sends
+    /// nothing and says why, in the server's words. The frame is the server's own, of a gunner.
     #[test]
-    fn b94_b04_b09_b30_b104_b145_space_key_safety_guards() {
+    fn cl8e_a_key_whose_order_is_off_says_why_and_sends_nothing() {
         let t0 = Instant::now();
         let mut v = PixelView::new();
         v.probe_sent(t0);
         v.graphics_reply(true);
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        let frame = super::super::space_orders::testing::space_sample("space_cockpit.json");
+        v.observe_space(Some(&frame), None);
+        let mut press = |key: Key| {
+            let _ = v.key(key, t0);
+            (v.take_orders(), v.take_notices())
+        };
+        let gives = |line: &str| (vec![line.to_owned()], Vec::<String>::new());
+        let says = |line: &str| (Vec::<String>::new(), vec![line.to_owned()]);
+        let helm = "Your bridge station (tactical) does not control the movement channel.";
+        for (key, wants) in [
+            (' ', gives("+tac/beam")),
+            ('g', gives("+tac/beam")),
+            ('r', gives("+tac/scan")),
+            ('P', gives("+tac/pdc auto")),
+            ('k', gives("+helm/emcon ghost")),
+            ('t', says("No torpedo left her tubes: she carries none.")),
+            ('f', says("No round left her spinal gun: she carries none.")),
+            ('x', says(helm)),
+            ('h', says(helm)),
+            ('y', says(helm)),
+            ('o', says(helm)),
+            ('b', says(helm)),
+            ('j', says(helm)),
+            // Free flight and a passage have this one, and a fight has not.
+            ('u', says(NO_SUCH_ORDER)),
+        ] {
+            assert_eq!(press(Key::Char(key)), wants, "{key}");
+        }
+        // These are no orders at all.
+        for key in ['z', 'c', 'q', 'd', 'D'] {
+            assert_eq!(press(Key::Char(key)), (vec![], vec![]), "{key}");
+        }
+    }
 
-        // Server-shaped cockpit with a rock, a neutral ship, a hostile ship (locked), Auto PDC, no fire block
-        let space_no_fire = serde_json::json!({
-            "hull_pct": 100,
-            "delta_v_mps": 500.0,
-            "pdc_mode": "AUTO",
-            "emcon": "STD",
+    /// B-94, B-04: `Tab` locks the next ship and never a rock, and `P` leaves the automatic mode.
+    #[test]
+    fn b94_b04_the_lock_and_the_point_defense_keys() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        let frame = serde_json::json!({
+            "hull_pct": 100, "pdc_mode": "AUTO",
             "contacts": [
                 { "id": "rock-1", "kind": "rock", "relation": "neutral" },
-                { "id": "merchant-1", "kind": "ship", "relation": "neutral" },
-                { "id": "corsair-1", "kind": "ship", "relation": "hostile", "locked": true }
+                { "id": "merchant-1", "kind": "ship", "relation": "neutral" }
             ]
         });
-        v.observe_space(Some(&space_no_fire), None);
-
-        // B-145: no fire block -> z/x/c/g must not emit fire commands
-        let _ = v.key(Key::Char('z'), t0);
-        let _ = v.key(Key::Char('x'), t0);
-        let _ = v.key(Key::Char('c'), t0);
-        let _ = v.key(Key::Char('g'), t0);
-        // B-104: Space bar and d/D must emit nothing
-        let _ = v.key(Key::Char(' '), t0);
-        let _ = v.key(Key::Char('d'), t0);
-        let _ = v.key(Key::Char('D'), t0);
-        // B-09 & B-30: h (+helm/match) and y (+helm/approach) blocked on operational hostile ship
-        let _ = v.key(Key::Char('h'), t0);
-        let _ = v.key(Key::Char('y'), t0);
-        assert!(v.take_orders().is_empty());
-
-        // B-04: P in Auto sends `+tac/pdc manual`
+        v.observe_space(Some(&with_orders(frame.clone(), &[])), None);
         let _ = v.key(Key::Char('P'), t0);
-        assert_eq!(v.take_orders(), ["+tac/pdc manual"]);
-
-        // B-103: k from STD sends `+helm/emcon combat`
-        let _ = v.key(Key::Char('k'), t0);
-        assert_eq!(v.take_orders(), ["+helm/emcon combat"]);
-
-        // B-94: Tab skips rocks and only sends `+tac/lock`
         let _ = v.key(Key::Tab, t0);
-        let orders = v.take_orders();
-        assert_eq!(orders.len(), 1);
-        assert!(orders[0].starts_with("+tac/lock "));
-        assert!(!orders[0].contains("rock-1"));
+        assert_eq!(v.take_orders(), ["+tac/pdc manual", "+tac/lock merchant-1"]);
+        // The server's word on a lock that is not hostile.
+        let friendly = "Cannot fire on a non-hostile contact.";
+        v.observe_space(Some(&with_orders(frame, &[("+tac/beam", friendly)])), None);
+        let _ = v.key(Key::Char('g'), t0);
+        assert_eq!(v.take_notices(), [friendly]);
+        assert!(v.take_orders().is_empty());
+    }
 
-        // B-09 & B-30: cluster pocket A permits match and approach
-        let space_pocket = serde_json::json!({
-            "hull_pct": 100,
-            "delta_v_mps": 500.0,
-            "fire": { "lock_id": "A", "mounts": [] },
+    /// B-143: in a cluster the feeds carry no `fire`, no lock and no cockpit contacts; the
+    /// rocks stand in `space.holotank` alone (`tacsim::space`'s cluster branch).
+    #[test]
+    fn b143_the_match_and_approach_keys_act_on_a_cluster_rock() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        let space = serde_json::json!({
+            "hull_pct": 100, "disabled": false, "delta_v_mps": 500.0, "emcon": "STD",
+            "contacts": [],
+            "mining": { "cluster": "belt-7", "matched_rock": null, "approaching_rock": null }
+        });
+        let space = with_orders(space, &[]);
+        let holo = serde_json::json!({
+            "range_km": 5.0,
             "contacts": [
-                { "id": "A", "kind": "rock", "relation": "neutral", "locked": true }
+                { "id": "me", "kind": "ship", "you": true, "x_km": 3.8, "y_km": 0.0, "z_km": 0.0 },
+                { "id": "A", "kind": "rock", "label": "ROCK A", "locked": false,
+                  "x_km": 1.2, "y_km": 0.0, "z_km": 0.0 },
+                { "id": "B", "kind": "rock", "label": "ROCK B", "locked": false,
+                  "x_km": 3.0, "y_km": 0.0, "z_km": 0.0 },
+                { "id": "C", "kind": "rock", "label": "ROCK C", "locked": false,
+                  "x_km": -2.0, "y_km": 0.0, "z_km": 0.0 }
             ]
         });
-        v.observe_space(Some(&space_pocket), None);
-        let _ = v.key(Key::Char('h'), t0);
+        v.observe_space(Some(&space), Some(&holo));
+        // The nearest rock first, and the key line names it.
         let _ = v.key(Key::Char('y'), t0);
-        assert_eq!(v.take_orders(), ["+helm/match A", "+helm/approach A"]);
+        let _ = v.key(Key::Char('h'), t0);
+        assert_eq!(v.take_orders(), ["+helm/approach B", "+helm/match B"]);
+        assert!(v.hud(None, t0).1.contains("Tab:rock  h/y:match/appr B"));
+        // `Tab` and `Shift+Tab` choose another and send nothing.
+        let _ = v.key(Key::Tab, t0);
+        assert!(v.take_orders().is_empty());
+        assert!(v.hud(None, t0).1.contains("h/y:match/appr C"));
+        let _ = v.key(Key::BackTab, t0);
+        let _ = v.key(Key::BackTab, t0);
+        assert!(v.take_orders().is_empty());
+        v.observe_space(Some(&space), Some(&holo));
+        let _ = v.key(Key::Char('h'), t0);
+        assert_eq!(
+            v.take_orders(),
+            ["+helm/match A"],
+            "the choice outlives a frame"
+        );
+        // The tank's keys are the same.
+        v.kind = PictureKind::Holotank;
+        let _ = v.key(Key::Char('y'), t0);
+        assert_eq!(v.take_orders(), ["+helm/approach A"]);
+    }
+
+    /// B-137: the feed carries the ordered posture in a bubble and out of one, so the key
+    /// always goes on from it.
+    #[test]
+    fn b137_the_emcon_key_cycles_from_the_feeds_posture() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        for (held, next) in [
+            ("STD", "combat"),
+            ("COMBAT", "ghost"),
+            ("GHOST", "passive"),
+            ("GHOST", "passive"),
+            ("PASSIVE", "standard"),
+        ] {
+            let feed = serde_json::json!({ "hull_pct": 100, "emcon": held, "contacts": [] });
+            v.observe_space(Some(&with_orders(feed, &[])), None);
+            let _ = v.key(Key::Char('k'), t0);
+            assert_eq!(v.take_orders(), [format!("+helm/emcon {next}")], "{held}");
+        }
+    }
+
+    /// A ship that hardly moves has no course to point her nose along.
+    #[test]
+    fn the_course_keys_need_a_course() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        for (speed, orders) in [(4, vec![]), (5, vec!["+helm/heading 20,0"])] {
+            let feed = serde_json::json!({
+                "hull_pct": 100, "mode": "free_flight", "contacts": [], "speed_mps": speed,
+                "prograde_bearing_deg": 20, "prograde_pitch_deg": 0
+            });
+            v.observe_space(Some(&with_orders(feed, &[])), None);
+            let _ = v.key(Key::Char('o'), t0);
+            assert_eq!(v.take_orders(), orders, "{speed} m/s");
+        }
+    }
+
+    /// Q-53-15: in an encounter `h` and `y` order `match` and `intercept` against the lock when the
+    /// frame opens them, and say the server's reason when it does not. A locked derelict is approached.
+    #[test]
+    fn cl8b_the_match_and_approach_keys_steer_against_the_lock() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        let why = "Guidance needs a locked contact that your sensors hold.";
+        let frame = |can: bool, kind: &str| {
+            let blocked = if can { None } else { Some(why) };
+            serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble",
+                "bridge": {
+                    "seat": "helm", "assigned": true, "guidance": "manual", "autopilot": null,
+                    "can_intercept": can, "intercept_blocked_text": blocked,
+                    "can_match": can, "match_blocked_text": blocked
+                },
+                "contacts": [{ "id": "corsair-1", "kind": kind, "relation": "hostile", "locked": true }],
+                "fire": { "lock_id": "corsair-1", "mounts": [] }
+            })
+        };
+        for (can, kind, orders) in [
+            (
+                true,
+                "ship",
+                vec!["+helm/guidance match", "+helm/guidance intercept"],
+            ),
+            (
+                true,
+                "derelict",
+                vec!["+helm/guidance match", "+helm/approach corsair-1"],
+            ),
+            (false, "ship", vec![]),
+        ] {
+            v.observe_space(Some(&with_orders(frame(can, kind), &[])), None);
+            let _ = v.key(Key::Char('h'), t0);
+            let _ = v.key(Key::Char('y'), t0);
+            assert_eq!(v.take_orders(), orders, "{kind}");
+            assert_eq!(v.take_notices(), vec![why; 2 - orders.len()]);
+            let hint = v.hud(None, t0).1;
+            assert_eq!(
+                hint.contains("h/y:match/intercept"),
+                kind == "ship",
+                "{hint}"
+            );
+        }
+    }
+
+    /// B-146: the holo-tank and the replay have zooms of their own.
+    #[test]
+    fn b146_the_tank_and_the_replay_zoom_by_themselves() {
+        let t0 = Instant::now();
+        let mut v = supported(t0);
+        for kind in [
+            PictureKind::Holotank,
+            PictureKind::Replay,
+            PictureKind::StationWalk,
+        ] {
+            v.kind = kind;
+            v.active = true;
+            assert_eq!(v.zoom_permille(), 1000, "{kind:?}");
+            let _ = v.key(Key::Char('='), t0);
+            assert_eq!(v.zoom_permille(), 1250, "{kind:?}");
+        }
+        v.kind = PictureKind::Cockpit;
+        for (camera, zoom) in [
+            (CockpitCamera::FirstPerson, 1000),
+            (CockpitCamera::Overhead, 1000),
+            (CockpitCamera::Tactical25D, ZOOM_25D_DEFAULT_PERMILLE),
+        ] {
+            v.camera = camera;
+            assert_eq!(v.zoom_permille(), zoom, "{camera:?}");
+        }
+    }
+
+    /// B-115: a terminal that does not report held letters repeats the key itself. However long
+    /// it is held, that is one press; one that does report them takes a quick second press.
+    #[test]
+    fn b115_a_held_fire_key_never_fires_on_a_neutral() {
+        let neutral = |c: &mut Value| {
+            c["lock_designator"] = "BA".into();
+            for c in c["contacts"].as_array_mut().expect("contacts") {
+                c["relation"] = "neutral".into();
+                c["friendly"] = false.into();
+            }
+        };
+        let (mut v, _, mut now) = flying(neutral);
+        v.key(Key::Char('g'), now);
+        now += Duration::from_millis(660);
+        for _ in 0..400 {
+            v.key(Key::Char('g'), now);
+            now += Duration::from_millis(30);
+        }
+        assert!(v.take_orders().is_empty());
+        // The question says to pause, because a quick second press looks like a held key.
+        assert_eq!(
+            v.take_notices(),
+            ["BA is neutral. Let go, then press a fire key again after a second to fire on it."]
+        );
+        // Letting go of Shift does not make a held key another key.
+        v.key(Key::Char('G'), now);
+        assert!(v.take_orders().is_empty());
+        v.key(Key::Char('g'), now + FIRE_HELD_GAP);
+        assert!(!v.take_orders().is_empty());
+
+        // Another fire key is no repeat of the first, so it is the second press at once.
+        let (mut v, _, now) = flying(neutral);
+        v.key(Key::Char('g'), now);
+        v.key(Key::Char('!'), now + Duration::from_millis(300));
+        assert_eq!(v.take_orders(), ["FIRE cannon"]);
+        assert_eq!(v.take_notices().len(), 1);
+
+        let (mut v, _, now) = flying(neutral);
+        v.keyboard_pushed = true;
+        v.letters_held = true;
+        v.key(Key::Char('G'), now);
+        assert_eq!(
+            v.take_notices(),
+            ["BA is neutral. Press a fire key again to fire on it."]
+        );
+        v.key(Key::Char('G'), now);
+        assert_eq!(v.take_orders(), ["FIRE ALL"]);
+    }
+
+    /// B-115 (Q-53-14): on a friendly or a neutral the first press names the relation and the
+    /// second fires; a wreck is never fired on, and says so.
+    #[test]
+    fn b115_a_second_press_fires_on_a_neutral() {
+        let relation = |cockpit: &mut Value, relation: &str| {
+            for c in cockpit["contacts"].as_array_mut().expect("contacts") {
+                if c["designator"] == "BA" {
+                    c["relation"] = relation.into();
+                    c["friendly"] = (relation == "friend").into();
+                }
+            }
+        };
+        let (mut v, mut cockpit, t0) = flying(|c| {
+            c["lock_designator"] = "BA".into();
+            relation(c, "neutral");
+        });
+        let ask =
+            "BA is neutral. Let go, then press a fire key again after a second to fire on it.";
+        v.key(Key::Char('G'), t0);
+        assert!(v.take_orders().is_empty());
+        assert_eq!(v.take_notices(), [ask]);
+        // The next frame says the same: the question stands, and a held key does not answer it.
+        v.observe(&cockpit, t0);
+        v.key(Key::CharRepeat('G'), t0);
+        assert!(v.take_orders().is_empty() && v.take_notices().is_empty());
+        let again = t0 + FIRE_HELD_GAP;
+        v.key(Key::Char('G'), again);
+        assert_eq!(v.take_orders(), ["FIRE ALL"]);
+        assert!(v.take_notices().is_empty());
+        // The volley and the single mounts ask too, and an old question lapses.
+        v.key(Key::Char('g'), again);
+        assert_eq!(v.take_notices(), [ask]);
+        let late = again + FIRE_CONFIRM_WINDOW + Duration::from_secs(1);
+        v.key(Key::Char('!'), late);
+        assert_eq!(v.take_notices(), [ask]);
+        let late = late + FIRE_HELD_GAP;
+        v.key(Key::Char('!'), late);
+        assert_eq!(v.take_orders(), ["FIRE cannon"]);
+        // Another relation under the same name starts over.
+        v.key(Key::Char('G'), late);
+        let _ = v.take_notices();
+        relation(&mut cockpit, "friend");
+        v.observe(&cockpit, late);
+        v.key(Key::Char('G'), late);
+        assert!(v.take_orders().is_empty());
+        assert_eq!(
+            v.take_notices(),
+            ["BA is friendly. Let go, then press a fire key again after a second to fire on it."]
+        );
+        // A hostile fires at once; a wreck never does.
+        relation(&mut cockpit, "hostile");
+        v.observe(&cockpit, late);
+        v.key(Key::Char('G'), late);
+        assert_eq!(v.take_orders(), ["FIRE ALL"]);
+        for c in cockpit["contacts"].as_array_mut().expect("contacts") {
+            c["reads_dead"] = true.into();
+        }
+        v.observe(&cockpit, late);
+        v.key(Key::Char('G'), late);
+        v.key(Key::Char('G'), late);
+        assert!(v.take_orders().is_empty());
+        assert_eq!(
+            v.take_notices(),
+            [
+                "BA is a wreck. Nothing was fired.",
+                "BA is a wreck. Nothing was fired."
+            ]
+        );
+    }
+
+    /// B-364: the palette, the desks, the workshop, the quests and the help answer their keys
+    /// over every picture.
+    #[test]
+    fn every_picture_passes_the_global_keys() {
+        let t0 = Instant::now();
+        for kind in [
+            PictureKind::Replay,
+            PictureKind::Doll,
+            PictureKind::Chart,
+            PictureKind::Cockpit,
+            PictureKind::StationWalk,
+            PictureKind::SpaceCockpit,
+            PictureKind::Holotank,
+            PictureKind::Docking,
+        ] {
+            let mut v = PixelView::new();
+            v.probe_sent(t0);
+            v.graphics_reply(true);
+            assert!(v.toggle_for(kind, t0));
+            for key in [
+                Key::Ctrl('k'),
+                Key::Ctrl('b'),
+                Key::Ctrl('f'),
+                Key::F(10),
+                Key::F(11),
+                Key::F(12),
+                Key::Char('?'),
+                Key::PgUp,
+                Key::PgDn,
+            ] {
+                assert_eq!(v.key(key, t0), KeyUse::Passed, "{kind:?} {key:?}");
+            }
+        }
+    }
+
+    /// B-375: the evade break ends a turn in hand and a speed step still waiting, and `f` goes on
+    /// from what a stance ordered.
+    #[test]
+    fn evade_ends_the_turn_and_a_stance_moves_the_gate() {
+        let gap = super::super::helm::ORDER_GAP;
+        let frame = |free: bool| {
+            flying(move |c| {
+                c["heading_mdeg"] = 90_000.into();
+                c["heading_deg"] = 90.into();
+                c["max_speed_kph"] = 43.into();
+                c["weapons_free"] = free.into();
+            })
+        };
+        let (mut v, _, t0) = frame(true);
+        v.key(Key::Char('a'), t0);
+        v.key(Key::Char('w'), t0);
+        v.key(Key::Char('w'), t0);
+        let _ = v.take_orders();
+        let t1 = t0 + Duration::from_millis(100);
+        v.key(Key::Char('K'), t1);
+        assert_eq!(v.take_orders(), ["HEADING 270 QUIET", "SPEED 43 QUIET"]);
+        for n in 1..=4 {
+            v.tick(t1 + gap * n);
+        }
+        assert_eq!(
+            v.take_orders(),
+            Vec::<String>::new(),
+            "nothing steers it off"
+        );
+
+        let (mut v, _, t0) = frame(true);
+        v.key(Key::Char('w'), t0);
+        v.key(Key::Char('w'), t0);
+        let _ = v.take_orders();
+        v.key(Key::Char('A'), t0);
+        let ambush = v.take_orders();
+        assert!(ambush.contains(&"FIRE HOLD".to_string()), "{ambush:?}");
+        assert!(ambush.contains(&"SPEED 0 QUIET".to_string()), "{ambush:?}");
+        v.tick(t0 + gap);
+        v.key(Key::Char('f'), t0 + gap);
+        assert_eq!(v.take_orders(), ["FIRE FREE"]);
+
+        let (mut v, _, t0) = frame(false);
+        v.key(Key::Char('S'), t0);
+        let assault = v.take_orders();
+        assert!(assault.contains(&"FIRE FREE".to_string()), "{assault:?}");
+        v.key(Key::Char('f'), t0);
+        assert_eq!(v.take_orders(), ["FIRE HOLD"]);
+    }
+
+    /// B-376: a held `x` flips the dampeners once, and a held thrust key adds no frame of its
+    /// own: the clock thrusts on until the release, or until the chat line opens.
+    #[test]
+    fn a_held_docking_key_thrusts_on_the_clock_and_x_flips_once() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::Docking, t0));
+        v.observe_space(Some(&with_orders(serde_json::json!({}), &[])), None);
+        v.observe_docking(&serde_json::json!({
+            "session_id": "dock-42-1", "dy_mm": -420, "dz_mm": 2400, "dampeners": true,
+            "rcs_authority": { "trans_dv_mmps_per_frame": 32 }
+        }));
+        // The frames stepped, the vertical speed, and the dampeners.
+        let now = |v: &PixelView| {
+            let s = v.docking_session().expect("the session");
+            (s.frames_stepped(), s.pose.vy_mmps, s.dampeners_on)
+        };
+        v.key(Key::Char('x'), t0);
+        for _ in 0..3 {
+            v.key(Key::CharRepeat('x'), t0);
+        }
+        assert_eq!(now(&v), (1, 0, false));
+
+        v.key(Key::Char('w'), t0);
+        assert_eq!(now(&v), (2, 32, false), "the press thrusts at once");
+        v.key(Key::CharRepeat('w'), t0);
+        v.key(Key::CharRepeat('w'), t0);
+        assert_eq!(now(&v), (2, 32, false), "a repeat adds no frame");
+        v.tick(t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (4, 96, false), "the clock thrusts on");
+        v.key(Key::CharRelease('w'), t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (5, 96, false), "until the release");
+        v.key(Key::CharRepeat('w'), t0);
+        v.chat_opened(t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (6, 96, false), "or the chat line");
     }
 }

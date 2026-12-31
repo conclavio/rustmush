@@ -26,6 +26,8 @@ use mush_org::PrincipalId;
 
 use crate::isidis_op::{ISIDIS_PLACE, IsidisOp};
 use crate::operations::{OperationOutcome, OperationPhase, OperationStatus};
+use crate::services::escort::{self, EscortJob, EscortStage};
+use crate::services::haul::{self, HaulJob, HaulStage};
 
 /// The verb.
 pub const OPERATION_VERB: &str = "+operation";
@@ -74,7 +76,7 @@ fn real_hours(w: &World, at: i64) -> i64 {
 
 /// A good's label, as the catalog names it.
 fn good_label(w: &World, good: &CanonicalId) -> String {
-    crate::services::haul::label(w, good)
+    haul::label(w, good)
 }
 
 /// A per-mille rate as a percent: `5%`, `2.5%`.
@@ -139,25 +141,23 @@ pub fn stake(w: &World) -> String {
     )
 }
 
-/// The polity tag that holds Isidis de facto, when it is the Republic or the Freeport.
-fn holder_tag(w: &World) -> Option<&'static str> {
+/// The polity tag that holds Isidis de facto, when it is the Republic or the Freeport, and since when
+/// (an IC second).
+pub(crate) fn holder(w: &World) -> Option<(&'static str, Option<i64>)> {
     let place = CanonicalId::new(ISIDIS_PLACE).ok()?;
-    let holder = crate::polity::control_at(w, &place)?.de_facto?;
+    let control = crate::polity::control_at(w, &place)?;
+    let holder = control.de_facto?;
     ["republic", "freeport"]
         .into_iter()
         .find(|tag| crate::polity::polity(w, tag) == Some(holder))
+        .map(|tag| (tag, control.de_facto_since_ic))
 }
 
 /// **Who holds Isidis now, and what that puts on a sale there**: the line a newcomer reads.
 #[must_use]
 pub fn holder_line(w: &World) -> String {
-    let place = CanonicalId::new(ISIDIS_PLACE).ok();
-    let since = place
-        .as_ref()
-        .and_then(|p| crate::polity::control_at(w, p))
-        .and_then(|c| c.de_facto_since_ic);
-    match holder_tag(w) {
-        Some(tag) => format!(
+    match holder(w) {
+        Some((tag, since)) => format!(
             "Isidis now: {} administers the Concession{}, and {}.",
             side_name(tag),
             since.map_or_else(String::new, |at| format!(
@@ -170,6 +170,12 @@ pub fn holder_line(w: &World) -> String {
     }
 }
 
+/// `text` with its first letter large.
+pub(crate) fn capitalized(text: &str) -> String {
+    let (first, rest) = text.split_at_checked(1).unwrap_or(("", text));
+    first.to_uppercase() + rest
+}
+
 /// A finished operation's result, in words.
 fn result_words(outcome: &str) -> &'static str {
     match outcome {
@@ -179,8 +185,8 @@ fn result_words(outcome: &str) -> &'static str {
     }
 }
 
-/// The line for a decided outcome, from the frame.
-fn outcome_word(outcome: OperationOutcome) -> &'static str {
+/// The record's word for a decided outcome, from the frame.
+pub(crate) fn outcome_word(outcome: OperationOutcome) -> &'static str {
     match outcome {
         OperationOutcome::DeclarerSucceeded => "republic",
         OperationOutcome::DeclarerFailed => "freeport",
@@ -195,33 +201,60 @@ pub fn live(w: &World) -> Option<OperationStatus> {
         .filter(|s| matches!(s.phase, OperationPhase::Notice | OperationPhase::Running))
 }
 
-/// **The board's tag for contract `contract`** (Q-50-30): [`JOB_TAG`] for one of the Freeport
-/// arm's hauls or escorts while the operation is live; otherwise nothing.
+/// **The operation that contract `contract` is work for** (Q-50-30), by its number: one of the
+/// Freeport arm's hauls or escorts while the operation is live.
+#[must_use]
+pub fn operation_of_job(w: &World, contract: u64) -> Option<u64> {
+    let ours = crate::stockpile::arm(w)?
+        .posts
+        .iter()
+        .any(|p| p.haul == contract || p.escort == Some(contract));
+    if !ours || live(w).is_none() {
+        return None;
+    }
+    crate::isidis_op::record(w)?.operation
+}
+
+/// **The board's tag for contract `contract`**: [`JOB_TAG`] for the work of an operation.
 #[must_use]
 pub fn job_tag(w: &World, contract: u64) -> &'static str {
-    let ours = crate::stockpile::arm(w).is_some_and(|arm| {
-        arm.posts
-            .iter()
-            .any(|p| p.haul == contract || p.escort == Some(contract))
-    });
-    if ours && live(w).is_some() {
+    if operation_of_job(w, contract).is_some() {
         JOB_TAG
     } else {
         ""
     }
 }
 
+/// Each post of the arm, with its haul and its escort while they wait for a taker.
+fn open_posts(w: &World) -> impl Iterator<Item = (u64, Option<HaulJob>, Option<EscortJob>)> {
+    let posts = crate::stockpile::arm(w).map_or(&[][..], |arm| arm.posts.as_slice());
+    posts.iter().map(move |post| {
+        let haul = haul::haul_of(w, post.haul).filter(|j| j.stage == HaulStage::Posted);
+        let escort = post.escort.and_then(|e| escort::escort_of(w, e));
+        let escort = escort.filter(|j| j.stage == EscortStage::Posted);
+        (post.haul, haul, escort)
+    })
+}
+
+/// The arm's work still open, as the job board of its port has it.
+pub(crate) fn open_work(w: &World) -> Vec<mush_market::Service> {
+    let at = |venue: &str| mush_market::MarketId::new(venue);
+    open_posts(w)
+        .flat_map(|(_, haul, escort)| {
+            let haul = haul.and_then(|j| Some(haul::service_of(w, &j, at(&j.origin)?)));
+            let escort = escort.and_then(|j| Some(escort::service_of(w, &j, at(&j.venue)?)));
+            [haul, escort]
+        })
+        .flatten()
+        .collect()
+}
+
 /// The arm's work still open: one line a haul or escort waiting for a taker.
 fn work_lines(ctx: &Ctx<'_>) -> Vec<String> {
     let w: &World = ctx.w;
-    let Some(arm) = crate::stockpile::arm(w) else {
-        return Vec::new();
-    };
     let mut out = Vec::new();
-    for post in &arm.posts {
-        if let Some(job) = crate::services::haul::haul_of(w, post.haul)
-            .filter(|j| j.stage == crate::services::haul::HaulStage::Posted)
-        {
+    for (posted, haul, escort) in open_posts(w) {
+        if let Some(job) = haul {
             out.push(format!(
                 "  Haul {} for the Freeport: carry {} t of {} from {} to {}; pays {}. Take it at \
                  {}: +haul/accept {}",
@@ -235,16 +268,12 @@ fn work_lines(ctx: &Ctx<'_>) -> Vec<String> {
                 job.job()
             ));
         }
-        if let Some(job) = post
-            .escort
-            .and_then(|e| crate::services::escort::escort_of(w, e))
-            .filter(|j| j.stage == crate::services::escort::EscortStage::Posted)
-        {
+        if let Some(job) = escort {
             out.push(format!(
                 "  Escort {} for the Freeport: guard the hauler of haul {}; pays {}. Take it at \
                  {}: +escort/accept {} with=<hull>",
                 job.job(),
-                post.haul,
+                posted,
                 crate::port::coop::money_minor(ctx, job.fee_minor),
                 crate::services::venue_name(w, &job.venue),
                 job.job()
@@ -452,11 +481,7 @@ pub(crate) fn tell_resolved(ctx: &mut Ctx<'_>, outcome: &str) {
         ),
         _ => format!("{}.", result_words(outcome)),
     };
-    let mut result = result;
-    if let Some(first) = result.get(..1) {
-        result = first.to_uppercase() + result.get(1..).unwrap_or_default();
-    }
-    let line = RESOLVED_NOTICE.replace("{result}", &result);
+    let line = RESOLVED_NOTICE.replace("{result}", &capitalized(&result));
     for who in lane_audience(ctx.w) {
         crate::port_tick::notify(ctx, who, &line);
     }
@@ -514,21 +539,24 @@ pub(crate) fn withdraw_republic_bid(ctx: &mut Ctx<'_>, listing: u64) {
     }
 }
 
+/// **The Republic's bid**, while it stands.
+pub(crate) fn republic_bid(w: &World) -> Option<&mush_market::Listing> {
+    let listing = crate::isidis_op::record(w)?.bid?;
+    w.module_state::<mush_market::MarketStore>()?
+        .listing(mush_market::ListingId(listing))
+}
+
 /// The Republic's bid, while it stands: its line on the page.
 fn bid_line(ctx: &Ctx<'_>) -> Option<String> {
-    let listing = crate::isidis_op::record(ctx.w)?.bid?;
-    let l = ctx
-        .w
-        .module_state::<mush_market::MarketStore>()?
-        .listing(mush_market::ListingId(listing))?
-        .clone();
+    let l = republic_bid(ctx.w)?;
     Some(format!(
         "  The Republic's bid: Republic Customs Office buys up to {} t of {} at {} a tonne at \
-         {}. Sell into it there: +market/sell {listing}=<qty>",
+         {}. Sell into it there: +market/sell {}=<qty>",
         l.quantity,
         CanonicalId::new(BID_GOOD).map_or_else(|_| BID_GOOD.to_owned(), |g| good_label(ctx.w, &g)),
         crate::port::coop::money_minor(ctx, l.price.minor()),
-        crate::services::venue_name(ctx.w, "stickney")
+        crate::services::venue_name(ctx.w, l.market.as_str()),
+        l.id.0
     ))
 }
 

@@ -1,37 +1,50 @@
 <script lang="ts">
   // Collapsible HUD Quest Tracker bar mounted on the Scene screen.
-  // Shows the currently tracked active quest, 7-step Guided Tour progress pill,
+  // Shows the currently tracked active quest, Guided Tour progress pill,
   // turn-by-turn 1-click station route step, objective checklist, 1-click Verify/Complete/Abandon,
   // or a quick-accept prompt when a quest NPC in the room has an available quest.
   import type { GameApp } from "$lib/game.svelte";
   import {
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
-    evaluateSailingPreflightReadiness,
+    departureCheck,
+    extractActiveTradeNeeds,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
+    findReadyToHandIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    questRoom,
+    readyToHandInWords,
+    resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
     resolveQuestShipTargetCompartment,
-    resolveStowageObjectiveRoom,
+    tourStep,
+    windowOf,
+    worksStep,
   } from "$lib/stores/quests.svelte";
   import {
     computeNextQuestExitBreadcrumb,
     computeShipQuestBreadcrumb,
     normalizePortVenueTarget,
+    roomsAway,
   } from "$lib/tacsim/spatial";
-  import {
-    estimateDestinationCargoPayout,
-    formatRealTransitDuration,
-  } from "$lib/tacsim/trade";
+  import { passageFor, showPassages } from "$lib/tacsim/passage";
+  import { inTheWay } from "$lib/tacsim/fullHold";
+  import { INDUSTRY_FEED } from "$lib/tacsim/bayDesk";
+  import { worksWords } from "$lib/tacsim/questProgress";
+  import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
+  import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
+  import { EVERY_ORDER } from "$lib/tacsim/worksDesk";
+
+  import PassageCheck from "./PassageCheck.svelte";
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
@@ -62,15 +75,14 @@
       (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
   );
   const otherReadyHere = $derived(
-    tracked
-      ? q.active.filter(
-          (item) =>
-            item.key !== tracked.key &&
-            item.canFinishNow &&
-            formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
-        )
-      : [],
+    q.active.filter(
+      (item) =>
+        item.key !== tracked?.key &&
+        item.canFinishNow &&
+        formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+    ),
   );
+  const readyElsewhere = $derived(findReadyToHandIn(q.active, tracked?.key, liveStowage));
   const nextOffer = $derived(q.nextGuidedOffer);
   const currentPort = $derived(
     app.tacsim?.ambient?.port ??
@@ -81,13 +93,17 @@
       ),
   );
   const nextOfferDest = $derived(
-    !tracked && !firstOffer && nextOffer && (currentPort || app.tacsim?.isAboardShip)
+    nextOffer && (currentPort || app.tacsim?.isAboardShip)
       ? resolveNextGuidedOfferDestination(nextOffer, currentPort)
       : null,
   );
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const nextOfferPort = $derived((atBerth && nextOfferDest?.portId) || null);
+  const nextOfferPassage = $derived(passageFor(app.portFeeds, nextOfferPort ? { to: nextOfferPort } : null));
   const nextOfferPreflight = $derived(
     nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
-      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      ? departureCheck(nextOfferDest, null, liveStowage, nextOfferPassage)
       : null,
   );
   const aboardDockingActive = $derived(
@@ -102,7 +118,8 @@
   const aboardUnderWay = $derived(
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
-  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const onPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay || onPad);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   function isBlockedTrackerCmd(rawCmd: string | null | undefined): boolean {
     if (!rawCmd) return false;
@@ -126,9 +143,11 @@
     }
     return false;
   }
+  const payoutAt = (portId: string): number | null =>
+    (liveStowage && estimateDestinationCargoPayout(portId, liveStowage, app.tacsim?.trade?.marketBulletins)?.estGrossMinor) || null;
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
-      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer, nextOfferPassage)
       : null,
   );
   const doneCount = $derived(
@@ -138,6 +157,22 @@
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
   const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
+  const tradeNeed = $derived(
+    tracked && app.tacsim?.trade
+      ? resolveContextualTradeNeed(
+          extractActiveTradeNeeds([tracked], tracked.key), liveStowage, app.tacsim.trade.asks, app.tacsim.trade.bids,
+        )
+      : null,
+  );
+  const purchase = $derived(
+    tradeNeed && questPurchase(tradeNeed, liveStowage, app.tacsim.trade, app.tacsim.goodsById, currentPort),
+  );
+  const buysHere = $derived(
+    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
+  );
+  // What lies in the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
+  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined));
+  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort)));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
@@ -149,77 +184,23 @@
       Boolean(app.tacsim?.ambient?.settledPad),
     ),
   );
+  const trackedPort = $derived((atBerth && !needsRigRecovery && trackedDest?.portId) || null);
+  $effect(() => showPassages(app.portFeeds, [trackedPort, nextOfferPort]));
+  const trackedPassage = $derived(passageFor(app.portFeeds, trackedPort ? { to: trackedPort } : null));
   const trackedPreflight = $derived(
-    tracked && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
-      ? evaluateSailingPreflightReadiness(
+    tracked && trackedDest && !needsRigRecovery
+      ? departureCheck(
           trackedDest,
           extractActiveTradeNeed([tracked], tracked.key),
           liveStowage,
+          trackedPassage,
+          q.rigs,
         )
       : null,
   );
-  function resolveTrackerRouteTelemetry(destPortId: string | null | undefined) {
-    if (!destPortId) return null;
-    const targetLow = destPortId.toLowerCase();
-    const routes = app.chart?.frame?.chart?.routes ?? [];
-    const matched = routes.find(
-      (r) =>
-        r.venue.toLowerCase() === targetLow ||
-        r.body.toLowerCase() === targetLow ||
-        r.to.toLowerCase().includes(targetLow),
-    );
-    if (!matched) return null;
-    const passage = matched.loaded ?? matched.empty ?? null;
-    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
-    const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-    const transitDays = passage && passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null;
-    const cargoPayout = liveStowage ? estimateDestinationCargoPayout(destPortId, liveStowage) : null;
-    return { needFuelT, needStoresD, realEta, transitDays, cargoPayout };
-  }
-  const trackedRoute = $derived(
-    trackedDest ? resolveTrackerRouteTelemetry(trackedDest.portId) : null,
-  );
-  const trackedFuelOk = $derived(
-    trackedPreflight
-      ? trackedRoute && trackedRoute.needFuelT > 0
-        ? trackedPreflight.propellantTonnes >= trackedRoute.needFuelT
-        : trackedPreflight.propellantOk
-      : false,
-  );
-  const trackedProvOk = $derived(
-    trackedPreflight
-      ? trackedRoute && trackedRoute.needStoresD > 0
-        ? trackedPreflight.provisionsDays >= trackedRoute.needStoresD
-        : trackedPreflight.provisionsOk
-      : false,
-  );
-  const trackedPreflightReady = $derived(
-    Boolean(trackedPreflight && trackedPreflight.ready && trackedFuelOk && trackedProvOk),
-  );
-  const nextOfferRoute = $derived(
-    nextOfferDest ? resolveTrackerRouteTelemetry(nextOfferDest.portId) : null,
-  );
-  const nextOfferFuelOk = $derived(
-    nextOfferPreflight
-      ? nextOfferRoute && nextOfferRoute.needFuelT > 0
-        ? nextOfferPreflight.propellantTonnes >= nextOfferRoute.needFuelT
-        : nextOfferPreflight.propellantOk
-      : false,
-  );
-  const nextOfferProvOk = $derived(
-    nextOfferPreflight
-      ? nextOfferRoute && nextOfferRoute.needStoresD > 0
-        ? nextOfferPreflight.provisionsDays >= nextOfferRoute.needStoresD
-        : nextOfferPreflight.provisionsOk
-      : false,
-  );
-  const nextOfferPreflightReady = $derived(
-    Boolean(nextOfferPreflight && nextOfferPreflight.ready && nextOfferFuelOk && nextOfferProvOk),
-  );
   const trackedRestockNeed = $derived(
-    tracked && trackedPreflight && !trackedPreflightReady && !aboardAshoreBlocked
-      ? resolveOriginPortRestockNeed([tracked], tracked.key, liveStowage, currentPort)
+    tracked && trackedPreflight && !trackedPreflight.stocked && !aboardAshoreBlocked
+      ? resolveOriginPortRestockNeed([tracked], tracked.key, liveStowage, currentPort, null, trackedPassage)
       : null,
   );
   const trackedMining = $derived(
@@ -232,13 +213,34 @@
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
   );
+  // An order at the works, with the player's orders there as the works desk reads them.
+  const atWorks = $derived(worksStep(tracked));
+  const worksHere = $derived(Boolean(atWorks?.objective && currentPort?.toLowerCase().includes(atWorks.objective.market)));
+  $effect(() => (worksHere ? app.portFeeds.show(INDUSTRY_FEED, ["orders"], EVERY_ORDER) : undefined));
+  const isWorking = $derived(worksHere && atWorks?.progress?.stage === "working");
+  $effect(() => {
+    if (!isWorking) return;
+    q.tick();
+    const ticks = setInterval(() => q.tick(), 1_000);
+    return () => clearInterval(ticks);
+  });
+  const nextStep = $derived.by(() => {
+    if (!tracked) return "";
+    const view = worksHere ? app.portFeeds.view(INDUSTRY_FEED, "orders", EVERY_ORDER) : null;
+    const facts = view?.state === "data" ? { orders: view.data, answeredIc: view.frame["now_ic"], nowIc: q.nowIc } : null;
+    // Another line of the server stands: what the step asks for may be done, and only wait to be recorded.
+    const isWorksLine = atWorks !== null && tracked.nextStep === worksWords(atWorks);
+    return (isWorksLine && facts && worksWords(atWorks, facts)) || tracked.nextStep;
+  });
+  /** Whoever sits at the helm is where the way to the bridge ends, and is shown the way out alone. */
+  const isWayFromHelm = (to: string | null): boolean => to === "airlock" || !app.tacsim?.seatedAtBridgeHelm;
   const routeCrumb = $derived.by(() => {
     const tacsim = app.tacsim;
     if (!tacsim) return null;
     if (!tracked) {
-      if (firstOffer || !nextOffer) return null;
+      if (!nextOffer) return null;
       if (tacsim.isAboardShip) {
-        if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
+        if (aboardDockingActive || aboardHullWrecked) return null;
         const settledPad = Boolean(tacsim.ambient?.settledPad);
         const dockedPortId =
           tacsim.ambient?.docked && !settledPad
@@ -252,6 +254,7 @@
           nextOffer,
           liveStowage,
         );
+        if (!isWayFromHelm(targetComp)) return null;
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
         const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -267,7 +270,7 @@
       );
     }
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
+      if (aboardDockingActive || aboardHullWrecked) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -281,19 +284,16 @@
         null,
         liveStowage,
       );
+      if (!isWayFromHelm(targetComp)) return null;
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
       if (crumb && isBlockedTrackerCmd(crumb.nextExitCommand)) return null;
       return crumb;
     }
-    const targetEntry =
-      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage, currentPort) ||
-      tracked.nextRoomEntry ||
-      tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-      null;
     const currentEntry =
       (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
+    const targetEntry = questRoom(q.active, q.trackedKey, liveStowage, currentPort, { entry: currentEntry, id: q.roomId });
     const needsOriginExchange = needsOriginPortProcurement(q.active, q.trackedKey, liveStowage);
     const needsShipExpedition = needsSurfaceExpeditionBoarding(
       q.active,
@@ -310,6 +310,65 @@
     );
   });
 </script>
+
+{#snippet readyHere()}
+  {#if otherReadyHere.length > 0}
+    <button
+      type="button"
+      class="ready-here-pill"
+      onclick={() => {
+        const target = otherReadyHere[0]!;
+        if (otherReadyHere.length === 1 && target.finishCmd) {
+          onCmd(target.finishCmd);
+        } else if (otherReadyHere.length === 1) {
+          q.track(target.key);
+          q.openQuestDialog(target.key);
+        } else {
+          q.openLog("active");
+        }
+      }}
+      title={otherReadyHere.length === 1
+        ? `Complete ${otherReadyHere[0]!.title} in this room`
+        : `${otherReadyHere.length} other quests ready to turn in here`}
+    >
+      [?] {otherReadyHere.length === 1
+        ? `Turn In: ${otherReadyHere[0]!.title}`
+        : `${otherReadyHere.length} ready to turn in`}
+    </button>
+  {/if}
+  {#if readyElsewhere.length > 0}
+    <button
+      type="button"
+      class="ready-here-pill"
+      onclick={() => q.track(readyElsewhere[0]!.key)}
+      title="Track this quest and show the way"
+    >
+      [?] {readyToHandInWords(readyElsewhere)}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet questLog(tab: "active" | "completed")}
+  <button type="button" class="tbtn" onclick={() => q.openLog(tab)}>
+    Quest Log ({q[tab].length})
+  </button>
+{/snippet}
+
+{#snippet offersHere()}
+  {#if firstOffer}
+    <button
+      type="button"
+      class="offer-pill"
+      onclick={() =>
+        q.available.length === 1 && firstOffer.giverId
+          ? q.openNpcDialog(firstOffer.giverId)
+          : q.openLog("available")}
+      title="Available quest offers in this room"
+    >
+      [!] {q.available.length === 1 ? "1 offer here" : `${q.available.length} offers here`}
+    </button>
+  {/if}
+{/snippet}
 
 {#if tracked}
   <section class="tracker" aria-label="Quest tracker">
@@ -331,19 +390,19 @@
         {tracked.title}
       </button>
       {#if trackedStep !== null}
-        <span class="step-pill">Step {trackedStep}/7</span>
+        <span class="step-pill">Step {tourStep(trackedStep)}</span>
       {/if}
       <span class="progress">
         ({doneCount}/{tracked.checkpoints.length})
       </span>
-      {#if q.active.length > 1}
+      {#if q.trackable.length > 1}
         <button
           type="button"
           class="cycle-pill"
           onclick={() => q.cycleTracked()}
           title="Cycle tracked active quest"
         >
-          {trackedIndex + 1}/{q.active.length} ▸
+          {trackedIndex + 1}/{q.trackable.length} ▸
         </button>
       {/if}
       {#if tour}
@@ -357,49 +416,16 @@
           {tour.allDone ? `Corridor Captain ${tour.completed}/${tour.total}` : `Tour ${tour.completed}/${tour.total}`}
         </button>
       {/if}
-      {#if otherReadyHere.length > 0}
-        <button
-          type="button"
-          class="ready-here-pill"
-          onclick={() => {
-            const target = otherReadyHere[0]!;
-            if (otherReadyHere.length === 1 && target.finishCmd) {
-              onCmd(target.finishCmd);
-            } else if (otherReadyHere.length === 1) {
-              q.track(target.key);
-              q.openQuestDialog(target.key);
-            } else {
-              q.openLog("active");
-            }
-          }}
-          title={otherReadyHere.length === 1
-            ? `Complete ${otherReadyHere[0]!.title} in this room`
-            : `${otherReadyHere.length} other quests ready to turn in here`}
-        >
-          [?] {otherReadyHere.length === 1
-            ? `Turn In: ${otherReadyHere[0]!.title}`
-            : `${otherReadyHere.length} ready to turn in`}
-        </button>
-      {/if}
-      {#if firstOffer}
-        <button
-          type="button"
-          class="offer-pill"
-          onclick={() =>
-            q.available.length === 1 && firstOffer.giverId
-              ? q.openNpcDialog(firstOffer.giverId)
-              : q.openLog("available")}
-          title="Available quest offers in this room"
-        >
-          [!] {q.available.length === 1 ? "1 offer here" : `${q.available.length} offers here`}
-        </button>
-      {/if}
+      {@render readyHere()}
+      {@render offersHere()}
       {#if q.trackerCollapsed}
-        <span class="inline-next">{tracked.nextStep}</span>
+        <span class="inline-next">{nextStep}</span>
+        {#if blocked}
+          <span class="hold-pill" role="status" aria-label="What is in the way">{blocked}</span>
+        {/if}
         {#if holdReadiness}
           <span
             class="hold-pill"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -409,10 +435,9 @@
         {#if trackedPreflight && trackedDest}
           <span
             class="hold-pill"
-            class:ready={trackedPreflightReady}
             aria-label="Tracked quest sailing preflight"
           >
-            {trackedPreflightReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {#if trackedRoute && trackedRoute.needFuelT > 0}{trackedPreflight.propellantTonnes}/{trackedRoute.needFuelT}t{#if !trackedFuelOk}{" "}(+{trackedRoute.needFuelT - trackedPreflight.propellantTonnes}t){/if}{:else}{trackedPreflight.propellantTonnes}t{/if} · Provisions {#if trackedRoute && trackedRoute.needStoresD > 0}{trackedPreflight.provisionsDays}/{trackedRoute.needStoresD}d{#if !trackedProvOk}{" "}(+{trackedRoute.needStoresD - trackedPreflight.provisionsDays}d){/if}{:else}{trackedPreflight.provisionsDays}d{/if}{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRoute?.realEta}{" "}· {trackedRoute.realEta}{#if trackedRoute.transitDays}{" "}(~{trackedRoute.transitDays}d){/if}{/if}{#if trackedRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(trackedRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
+            <PassageCheck check={trackedPreflight} dest={trackedDest.portLabel} payoutMinor={payoutAt(trackedDest.portId)} restock={trackedRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
           </span>
         {/if}
       {/if}
@@ -421,7 +446,7 @@
         <button type="button" class="tbtn complete" onclick={() => onCmd(tracked.finishCmd)}>
           Complete
         </button>
-      {:else if tracked.canCheckNow && !needsRigRecovery}
+      {:else if tracked.canCheckNow && !needsRigRecovery && !q.padStep}
         <button type="button" class="tbtn primary" onclick={() => onCmd(tracked.checkCmd)}>
           Verify Step
         </button>
@@ -440,35 +465,44 @@
           {:else if routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"}
             Enter Vehicle Bay
           {:else}
-            Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
+            Walk → {routeCrumb.nextRoomName} ({roomsAway(routeCrumb.hops)})
           {/if}
         </button>
+      {:else if suggested?.command.startsWith("+coop/refit")}
+        <button type="button" class="tbtn primary" onclick={() => app.tacsim.executeUiOrMushAction("ui:open_yard")}>Show the Co-op Yard</button>
+      {:else if windowOf(suggested)}
+        <button type="button" class="tbtn primary" onclick={() => app.tacsim.executeUiOrMushAction(windowOf(suggested)!)}>{suggested!.label}</button>
       {:else if suggested && !isBlockedTrackerCmd(suggested.command)}
         <button
           type="button"
           class="tbtn primary"
           class:recover={needsRigRecovery}
           title={`Prefill ${suggested.command}`}
+          {...q.rigOrder(suggested.command)}
           onclick={() => app.focusComposer?.(suggested.command)}
         >
           {suggested.label}
         </button>
       {/if}
-      <button type="button" class="tbtn" onclick={() => q.openLog("active")}>
-        Quest Log ({q.active.length})
-      </button>
+      {#if q.padStep && tracked.canCheckNow}
+        <button type="button" class="tbtn" onclick={() => onCmd(tracked.checkCmd)}>Verify Step</button>
+      {/if}
+      {#if q.padStep?.line}
+        <span class="inline-next" role="status" aria-label="rig on the pad">{q.padStep.line}</span>
+      {/if}
+      {@render questLog("active")}
     </div>
 
     {#if !q.trackerCollapsed}
       <div class="tracker-body">
         <ul class="obj-list">
           {#each tracked.checkpoints as cp (cp.id)}
-            {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+            {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
             <li
               class:done={cp.checked}
-              class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+              class:ready={!cp.checked && cp.liveReady}
             >
-              <span class="icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+              <span class="icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
               <span class="label">{cp.title}</span>
               {#if liveBadge}
                 <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -482,7 +516,6 @@
         {#if holdReadiness}
           <div
             class="hold-strip"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -493,15 +526,9 @@
         {#if trackedPreflight && trackedDest}
           <div
             class="hold-strip"
-            class:ready={trackedPreflightReady}
             aria-label="Tracked quest sailing preflight"
           >
-            <span class="hold-tag">
-              {trackedPreflightReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
-            </span>
-            <span>
-              {trackedFuelOk ? "✓" : "✗"} Propellant {#if trackedRoute && trackedRoute.needFuelT > 0}{trackedPreflight.propellantTonnes}/{trackedRoute.needFuelT}t{#if !trackedFuelOk}{" "}(+{trackedRoute.needFuelT - trackedPreflight.propellantTonnes}t){/if}{:else}{trackedPreflight.propellantTonnes}t{/if} · {trackedProvOk ? "✓" : "✗"} Provisions {#if trackedRoute && trackedRoute.needStoresD > 0}{trackedPreflight.provisionsDays}/{trackedRoute.needStoresD}d{#if !trackedProvOk}{" "}(+{trackedRoute.needStoresD - trackedPreflight.provisionsDays}d){/if}{:else}{trackedPreflight.provisionsDays}d{/if}{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRoute?.realEta}{" "}· {trackedRoute.realEta}{#if trackedRoute.transitDays}{" "}(~{trackedRoute.transitDays}d){/if}{/if}{#if trackedRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(trackedRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
-            </span>
+            <PassageCheck check={trackedPreflight} dest={trackedDest.portLabel} payoutMinor={payoutAt(trackedDest.portId)} restock={trackedRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
           </div>
         {/if}
         {#if trackedMiningPrep.length > 0}
@@ -521,9 +548,10 @@
         {/if}
         <div class="next-row">
           <span class="next-text">
-            <strong>Next:</strong> {tracked.nextStep}
-            {#if needsRigRecovery}
-              {" "}— recover rig in Vehicle Bay (+tv/1 recover go)
+            <strong>Next:</strong> {nextStep}
+            {#if blocked}{" "}<strong role="status" aria-label="What is in the way">{blocked}</strong>{/if}
+            {#if needsRigRecovery && q.padStep?.command !== null}
+              {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}
               {" "}— speak with {tracked.turnInName}
             {/if}
@@ -535,12 +563,12 @@
       </div>
     {/if}
   </section>
-{:else if firstOffer}
+{:else if firstOffer && !nextOffer}
   <section class="tracker offer-hint" aria-label="Available quest">
     <div class="tracker-bar">
       <span class="qmark" data-marker="available">!</span>
       {#if firstOfferStep !== null}
-        <span class="step-pill">Step {firstOfferStep}/7</span>
+        <span class="step-pill">Step {tourStep(firstOfferStep)}</span>
       {/if}
       <span class="inline-next">
         <strong>{firstOffer.giverName}</strong> offers: <em>{firstOffer.title}</em>{#if extraOfferCount > 0}{" "}<span class="extra-count">(+{extraOfferCount} more)</span>{/if}
@@ -551,6 +579,7 @@
         </span>
       {/if}
       <span class="grow"></span>
+      {@render readyHere()}
       {#if firstOffer.acceptCmd}
         <button type="button" class="tbtn primary" onclick={() => onCmd(firstOffer.acceptCmd)}>
           Accept Quest
@@ -564,7 +593,9 @@
           All Offers ({q.available.length})
         </button>
       {/if}
-      {#if q.completed.length > 0}
+      {#if q.active.length > 0}
+        {@render questLog("active")}
+      {:else if q.completed.length > 0}
         <button type="button" class="tbtn" onclick={() => q.openLog("completed")}>
           Completed ({q.completed.length})
         </button>
@@ -576,15 +607,14 @@
     <div class="tracker-bar">
       <span class="qmark" data-marker="available">!</span>
       <span class="inline-next">
-        <strong>Next Guided ({nextOffer.step}/7):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
+        <strong>Next Guided ({tourStep(nextOffer.step)}):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
       </span>
       {#if nextOfferPreflight && nextOfferDest}
         <span
           class="hold-pill"
-          class:ready={nextOfferPreflightReady}
           aria-label="Next guided quest sailing preflight"
         >
-          {nextOfferPreflightReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {#if nextOfferRoute && nextOfferRoute.needFuelT > 0}{nextOfferPreflight.propellantTonnes}/{nextOfferRoute.needFuelT}t{#if !nextOfferFuelOk}{" "}(+{nextOfferRoute.needFuelT - nextOfferPreflight.propellantTonnes}t){/if}{:else}{nextOfferPreflight.propellantTonnes}t{/if} · Provisions {#if nextOfferRoute && nextOfferRoute.needStoresD > 0}{nextOfferPreflight.provisionsDays}/{nextOfferRoute.needStoresD}d{#if !nextOfferProvOk}{" "}(+{nextOfferRoute.needStoresD - nextOfferPreflight.provisionsDays}d){/if}{:else}{nextOfferPreflight.provisionsDays}d{/if} → {nextOfferDest.portLabel}{#if nextOfferRoute?.realEta}{" "}· {nextOfferRoute.realEta}{#if nextOfferRoute.transitDays}{" "}(~{nextOfferRoute.transitDays}d){/if}{/if}{#if nextOfferRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(nextOfferRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+          <PassageCheck check={nextOfferPreflight} dest={nextOfferDest.portLabel} payoutMinor={payoutAt(nextOfferDest.portId)} restock={nextOfferRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
         </span>
       {/if}
       {#if tour}
@@ -598,6 +628,8 @@
         </button>
       {/if}
       <span class="grow"></span>
+      {@render readyHere()}
+      {@render offersHere()}
       {#if routeCrumb}
         <button
           type="button"
@@ -612,7 +644,7 @@
           {:else if routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"}
             Enter Vehicle Bay
           {:else}
-            Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
+            Walk → {routeCrumb.nextRoomName} ({roomsAway(routeCrumb.hops)})
           {/if}
         </button>
       {/if}
@@ -633,9 +665,7 @@
           Sail → {nextOfferDest.portLabel}
         </button>
       {/if}
-      <button type="button" class="tbtn" onclick={() => q.openLog("completed")}>
-        Quest Log ({q.completed.length})
-      </button>
+      {@render questLog(q.active.length > 0 ? "active" : "completed")}
     </div>
   </section>
 {:else if tour?.allDone}
@@ -924,12 +954,6 @@
     font-size: 0.72rem;
     align-self: flex-start;
   }
-  .hold-strip.ready,
-  .hold-pill.ready {
-    border-color: rgba(52, 211, 153, 0.6);
-    background: rgba(16, 74, 52, 0.38);
-    color: #a7f3d0;
-  }
   .hold-strip.recover,
   .hold-pill.recover {
     border-color: rgba(248, 113, 113, 0.72);
@@ -940,9 +964,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .hold-strip.ready .hold-tag {
-    color: #6ee7b7;
   }
   .hold-strip.recover .hold-tag {
     color: #f87171;
@@ -993,11 +1014,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

@@ -99,6 +99,9 @@ export interface NpcCatalogEntry {
   code_bound: boolean;
   code_bindings: string[];
   latched: boolean;
+  /** A traveler's authored route, when the server sends it. */
+  origin?: string;
+  destination?: string;
 }
 
 export interface LorePoolCatalogEntry {
@@ -129,6 +132,8 @@ export interface PackSummary {
   entry_count: number;
   latched_version: number | null;
   retired: boolean;
+  /** Only this world has the pack: the repository that the server was built from does not. */
+  live_only?: boolean;
 }
 
 export interface SpaceClusterCatalogEntry {
@@ -187,6 +192,14 @@ export interface ModelCatalogEntry {
   has_sheet: boolean;
 }
 
+/** The server's gun, ammunition and space mount packs. The catalog lists packs without their text,
+ * so the studio reads these beside it. */
+export interface ServerGunPacks {
+  docs: JsonValue[];
+  /** Set until every one of them is read. */
+  unread: boolean;
+}
+
 export interface CatalogData {
   ports: PortCatalogEntry[];
   stations: StationCatalogEntry[];
@@ -202,6 +215,7 @@ export interface CatalogData {
   outer_bodies: string[];
   packs: PackSummary[];
   audit?: ProjectAuditSummary;
+  server_packs?: ServerGunPacks;
 }
 
 export function emptyCatalog(): CatalogData {
@@ -215,7 +229,7 @@ export function emptyCatalog(): CatalogData {
     looks: [],
     models: [],
     interfaces: ["hire", "passenger", "quest", "help"],
-    command_refs: ["+crew", "+passage", "+ship", "+quest", "+market", "+coop"],
+    command_refs: ["+sortie", "+passage", "+ship", "+quest", "+market", "+coop"],
     space_clusters: [],
     outer_bodies: [],
     packs: [],
@@ -377,7 +391,7 @@ export function buildTabDocumentPickerList(
 
 /** Bounded undo/redo stack for studio document edits. */
 export class DocumentHistory<T> {
-  #undo: string[] = [];
+  #undo: Array<{ text: string; batch: boolean }> = [];
   #redo: string[] = [];
   readonly #limit: number;
 
@@ -385,10 +399,12 @@ export class DocumentHistory<T> {
     this.#limit = limit;
   }
 
-  record(snapshot: T): void {
-    const encoded = JSON.stringify(snapshot);
-    if (this.#undo[this.#undo.length - 1] === encoded) return;
-    this.#undo.push(encoded);
+  /** `batch` marks the step of an edit that changed other packs too. */
+  record(snapshot: T, batch = false): void {
+    const text = JSON.stringify(snapshot);
+    const last = this.#undo[this.#undo.length - 1];
+    if (!batch && last?.batch === false && last.text === text) return;
+    this.#undo.push({ text, batch });
     if (this.#undo.length > this.#limit) {
       this.#undo.shift();
     }
@@ -399,14 +415,24 @@ export class DocumentHistory<T> {
     const prev = this.#undo.pop();
     if (prev === undefined) return null;
     this.#redo.push(JSON.stringify(current));
-    return JSON.parse(prev) as T;
+    return JSON.parse(prev.text) as T;
   }
 
   redo(current: T): T | null {
     const next = this.#redo.pop();
     if (next === undefined) return null;
-    this.#undo.push(JSON.stringify(current));
+    this.#undo.push({ text: JSON.stringify(current), batch: false });
     return JSON.parse(next) as T;
+  }
+
+  /** An undone batch edit cannot be redone for one document alone. */
+  dropRedo(): void {
+    this.#redo = [];
+  }
+
+  /** Whether the step that Undo takes back next is that of a batch edit. */
+  get atBatch(): boolean {
+    return this.#undo[this.#undo.length - 1]?.batch ?? false;
   }
 
   get canUndo(): boolean {
@@ -439,18 +465,27 @@ export function historicalSnapshotPath(repoPath: string, oldVersion: number): st
   return `${base}${separator}${safeVer}.json`;
 }
 
+/** The prefix of the pack that a unit design ships in (doc 31 D-31-9). Its file is `units/design_<name>.json`. */
+export const DESIGN_PACK_PREFIX = "tacsim.pack.design.";
+
+/** The content folders that hold no signed pack. */
+const NO_PACK_FOLDERS = /^(field|ground|market|minds|proving|tools)\//;
+
 /**
- * Generate the 3-line Rust registration snippet when a staffer authors a brand-new
- * pack file rather than adding entries to an existing compiled-in pack (D-34-5).
+ * What the repository needs for a brand-new file (D-34-5, Q-53-25). `content-pr` lists and pins a pack, so
+ * nothing is left to write by hand. A look is one row of a list in the picture crate. The other documents
+ * that are no packs are read by name.
  */
 export function newPackRegistrationSnippet(packId: string, repoPath: string): string {
-  const constName = packId
-    .replace(/[^a-zA-Z0-9]+/g, "_")
-    .toUpperCase();
-  return [
-    `// D-34-5: Register new compiled-in pack \`${packId}\` (\`crates/tacsim/content/${repoPath}\`):`,
-    `pub const ${constName}_PACK: &str = "${packId}";`,
-    `pub const ${constName}_JSON: &str = include_str!("../../content/${repoPath}");`,
-    `// And bless test digest pins with: TACSIM_WRITE_CONTENT=1 cargo test -p tacsim`,
-  ].join("\n");
+  const look = /^crates\/mush-pixel\/looks\/(.+\.json)$/.exec(repoPath)?.[1];
+  if (look) {
+    return [
+      "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:",
+      `("${look}", include_str!("../looks/${look}")),`,
+    ].join("\n");
+  }
+  if (NO_PACK_FOLDERS.test(repoPath)) {
+    return `crates/tacsim/content/${repoPath} is no pack, so content-pr does not list it. The game loads it only once a developer names it in the code.`;
+  }
+  return `content-pr puts ${packId} (crates/tacsim/content/${repoPath}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.`;
 }

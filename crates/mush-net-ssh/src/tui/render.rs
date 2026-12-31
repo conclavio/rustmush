@@ -12,6 +12,7 @@
 //! a placeholder rather than panicking (invariant T6).
 
 use std::collections::{HashMap, VecDeque};
+use std::time::Instant;
 
 use mush_ansi::{AnsiTheme, fmt_duration, merge_styles};
 use mush_proto::{
@@ -23,10 +24,14 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
+use super::fit::{column, cut};
 use super::panels::{ARENA_MAP_FEED, ChanMsg, PanelStore, rich_plain};
+use super::place_about::Places;
 use super::port_walk::QuestExitBreadcrumb;
+use super::quests::{QuestMarker, recover_rig_command};
 use super::replay::{self, Picture};
 use super::sheet::{Glyphs, SheetRow, sheet_rows};
+use super::voyage_strip::ShipPlace;
 
 /// The speaker gutter's width (plan §7).
 pub const GUTTER_W: usize = 10;
@@ -339,24 +344,11 @@ pub fn render_event(
     theme: &AnsiTheme,
     now: i64,
 ) -> Vec<Entry> {
-    render_event_with_quest_exit(event, caps, theme, now, None)
+    render_event_with_quest_context(event, caps, theme, now, None, &[], false)
 }
 
-/// Render one event to scrollback entries, highlighting any room exit that leads
-/// directly along the tracked quest's shortest station path.
-#[must_use]
-pub fn render_event_with_quest_exit(
-    event: &OutputEvent,
-    caps: &ClientCaps,
-    theme: &AnsiTheme,
-    now: i64,
-    quest_exit: Option<&QuestExitBreadcrumb>,
-) -> Vec<Entry> {
-    render_event_with_quest_context(event, caps, theme, now, quest_exit, false)
-}
-
-/// Render one event to scrollback entries with both quest exit highlighting and Step 6
-/// rig-recovery guarding for room NPC markers & Vehicle Bay hatch hints.
+/// Render one event to scrollback entries with both quest exit highlighting and Step 4
+/// rig-recovery guarding for the `marks` over people & Vehicle Bay hatch hints.
 #[must_use]
 pub fn render_event_with_quest_context(
     event: &OutputEvent,
@@ -364,11 +356,14 @@ pub fn render_event_with_quest_context(
     theme: &AnsiTheme,
     now: i64,
     quest_exit: Option<&QuestExitBreadcrumb>,
+    marks: &[QuestMarker],
     step6_rig_recovery_blocked: bool,
 ) -> Vec<Entry> {
     let mut w = EntryAcc::new(theme, caps.color, now);
     match event {
-        OutputEvent::Room(view) => render_room(&mut w, view, quest_exit, step6_rig_recovery_blocked),
+        OutputEvent::Room(view) => {
+            render_room(&mut w, view, quest_exit, marks, step6_rig_recovery_blocked);
+        },
         OutputEvent::Narrative { kind, actor, text } => {
             render_narrative(&mut w, *kind, actor.as_ref(), text, caps.utf8);
         }
@@ -499,6 +494,7 @@ fn render_room(
     w: &mut EntryAcc<'_>,
     view: &RoomView,
     quest_exit: Option<&QuestExitBreadcrumb>,
+    marks: &[QuestMarker],
     step6_rig_recovery_blocked: bool,
 ) {
     w.clock_gutter();
@@ -518,7 +514,7 @@ fn render_room(
             }
             w.plain(&flat(&obj.name));
             if let Some((badge, style)) = super::quests::marker_badge_with_count_for_npc_guarded(
-                view,
+                marks,
                 &obj.id,
                 step6_rig_recovery_blocked,
             ) {
@@ -852,7 +848,7 @@ pub fn render_who_rail(
     let player_style = to_ratatui_style(theme.style_for(Some("player")), depth);
     let here_mark = if utf8 { "\u{2022}" } else { "*" };
     for e in entries {
-        let name = truncate_chars(&clean(&e.name), 13);
+        let name = cut(&clean(&e.name), 13);
         let idle = fmt_duration(e.idle_s);
         let mark = if e.here { here_mark } else { " " };
         lines.push(Line::from(vec![
@@ -877,7 +873,7 @@ pub fn render_who_rail(
 
 /// The `mail.list` keyframe: a folder header, then one selectable row per
 /// message (`index`, an unread marker, sender, subject) prefilling
-/// `@mail <index>`.
+/// `@mail id:<id>`. The server counts a bare number in its own current folder.
 #[must_use]
 pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     let system = ctx.tag("system");
@@ -914,6 +910,7 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     }
     for e in entries {
         let index = e.get("index").and_then(Value::as_u64).unwrap_or(0);
+        let id = e.get("id").and_then(Value::as_u64).unwrap_or(0);
         let status = e.get("status").and_then(Value::as_str).unwrap_or("read");
         let marker = match status {
             "urgent" => "!",
@@ -932,8 +929,8 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         rows.push(PaneRow::selectable(
             Line::from(vec![
                 Span::raw(format!("{index:>3}{marker} ")),
-                Span::styled(format!("{:<12} ", truncate_chars(&clean(from), 12)), player),
-                Span::raw(truncate_chars(&clean(subject), 60)),
+                Span::styled(format!("{} ", column(&clean(from), 12)), player),
+                Span::raw(cut(&clean(subject), 60)),
                 Span::styled(
                     e.get("delivery")
                         .and_then(Value::as_str)
@@ -941,8 +938,8 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
                     system,
                 ),
             ]),
-            format!("@mail {index}"),
-            index.to_string(),
+            format!("@mail id:{id}"),
+            format!("id:{id}"),
         ));
     }
     PaneRows { rows }
@@ -1119,10 +1116,9 @@ fn lay(
         let cell = clean(cell);
         let text = match widths.get(i) {
             Some(w) if right == Some(i) => {
-                let cut = truncate_chars(&cell, *w);
-                format!("{cut:>w$}")
+                format!("{:>w$}", cut(&cell, *w))
             }
-            Some(w) => truncate_chars(&cell, *w),
+            Some(w) => cut(&cell, *w),
             None => cell,
         };
         used += text.chars().count();
@@ -1135,7 +1131,7 @@ fn lay(
 fn fitted(text: &str, width: Option<usize>) -> String {
     let text = clean(text);
     match width {
-        Some(w) => truncate_chars(&text, w),
+        Some(w) => cut(&text, w),
         None => text,
     }
 }
@@ -1143,6 +1139,13 @@ fn fitted(text: &str, width: Option<usize>) -> String {
 /// Whole IC days, rounded up (C2's `market::days`).
 fn ic_days(seconds: i64) -> i64 {
     seconds.max(0).saturating_add(IC_DAY_SECONDS - 1) / IC_DAY_SECONDS
+}
+
+/// For whom a pane of the market has its rows, while that is an organization.
+fn acts_for_row(organization: Option<u64>, width: Option<usize>) -> Option<PaneRow> {
+    let whose = super::market::acts_for(organization)?;
+    let line = Span::styled(fitted(&whose, width), Style::default().fg(Color::Yellow));
+    Some(PaneRow::plain(Line::from(line)))
 }
 
 /// **The `mind.market` pane** (17g cut C3b; the C3 plan §2.4): a header and
@@ -1163,6 +1166,7 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         return PaneRows::one(super::market::NO_PAGE);
     };
     let width = ctx.pane.map(|(w, _)| usize::from(w));
+    let whose = acts_for_row(view.organization, width);
     // The own strip: a line per quote, then per waiting purchase. A code this
     // page lists is reached by its listing row, so its strip line is plain;
     // a code off the page — a purchase paid into escrow whose listing was
@@ -1202,7 +1206,8 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         // The plan's "notice alone", unless the actor has something of its
         // own here: then the strip follows the notice.
         let notice = view.notice.as_deref().unwrap_or(super::market::NO_PAGE);
-        let mut rows = PaneRows::one(&fitted(notice, width)).rows;
+        let mut rows: Vec<PaneRow> = whose.into_iter().collect();
+        rows.extend(PaneRows::one(&fitted(notice, width)).rows);
         rows.extend(strip);
         return PaneRows { rows };
     }
@@ -1253,7 +1258,7 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
             Some(4),
         )
     };
-    let mut rows = Vec::new();
+    let mut rows: Vec<PaneRow> = whose.into_iter().collect();
     if let Some(notice) = &view.notice {
         rows.push(PaneRow::plain(Line::from(dim_span_owned(&fitted(
             notice, width,
@@ -1304,6 +1309,16 @@ pub fn render_holdings_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         fitted(&format!("{this} section (h: {other})"), width),
         Style::default().add_modifier(Modifier::BOLD),
     )))];
+    rows.extend(acts_for_row(view.organization, width));
+    let more = view
+        .more_offers
+        .then(|| super::market::MORE_OFFERS.to_owned());
+    let offers = view.offers.iter().map(super::market::license_offer_text);
+    rows.extend(
+        offers
+            .chain(more)
+            .map(|offer| PaneRow::plain(Line::from(dim_span_owned(&fitted(&offer, width))))),
+    );
     if view.rows.is_empty() {
         rows.push(PaneRow::plain(Line::from(dim_span_owned(&fitted(
             "(nothing in this section)",
@@ -1464,6 +1479,10 @@ pub fn render_scene_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         clean(&format!("{} \u{00b7} {}", s("kind"), s("status"))),
         system,
     ))));
+    // Nobody is asked to act in one that is over.
+    if s("status") == "closed" {
+        return PaneRows { rows };
+    }
     rows.push(PaneRow::plain(Line::from(Span::raw(format!(
         "round {}  turn {}",
         n("round"),
@@ -3167,10 +3186,24 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
     } else {
         ""
     };
-    rows.push(PaneRow::plain(Line::from(Span::raw(format!(
+    let mut power = vec![Span::raw(format!(
         "power {}{held}",
         clean(data.get("power").and_then(Value::as_str).unwrap_or("?"))
-    )))));
+    ))];
+    // The time left rides this row, because the pane is sized at seven. The longest,
+    // `power starting  HELD  LEFT 14:59`, is the pane's 32 inner columns.
+    if let Some(left) = ctx.store.match_seconds_left(data) {
+        let style = match left {
+            0..=30 => Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            31..=120 => Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+            _ => Style::default(),
+        };
+        let clock = format!("  LEFT {}:{:02}", left / 60, left % 60);
+        power.push(Span::styled(clock, style));
+    }
+    rows.push(PaneRow::plain(Line::from(power)));
     // **16b cut B.1** (`T-86`): the pilot's own two limits (16b cut D.2's
     // `wreck` and `immobile`) on the speed line, the web's words in the web's
     // place — a wreck says only `DESTROYED`, because it is immobile as well.
@@ -3256,6 +3289,9 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
         None => "No lock".to_string(),
     };
     rows.push(PaneRow::plain(Line::from(Span::raw(lock))));
+    if let Some(score) = score_words(data) {
+        rows.push(PaneRow::plain(Line::from(Span::raw(score))));
+    }
     // Doc 32 cut CF.4 (Q-CF-49): a rig's cab is a cockpit — its quarry-screen
     // line rides the status pane, the web's words in the web's place.
     if let Some(rig) = data.pointer("/rig/line").and_then(Value::as_str) {
@@ -3563,6 +3599,14 @@ pub fn render_cockpit_weapons_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRow
     // 17b cut M5.5: the mind's rows, last.
     rows.extend(tail.rows);
     PaneRows { rows }
+}
+
+/// **What the server has counted of the pilot's own fire** (doc 53 unit CL.16), in its words:
+/// `5/9 shots hit (55%), 2 kills`. `None` until a round of theirs has come down.
+pub(crate) fn score_words(data: &Value) -> Option<String> {
+    data.pointer("/score/text")
+        .and_then(Value::as_str)
+        .map(clean)
 }
 
 /// **A weapon's readiness, the web's `weaponLines` word**: `ready`, or the
@@ -4990,9 +5034,11 @@ pub fn render_chart_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         Some((w, h)) => (usize::from(w).max(8), usize::from(h).max(4)),
         None => (width, height + 2),
     };
-    // The title is one clipped row; the legend wraps at entry boundaries over
-    // as many rows as it needs; the grid takes what is left, windowed around
+    // The title and the legend take as many rows as they need, and the legend
+    // breaks between its entries; the grid takes what is left, windowed around
     // the viewer's port.
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let title = wrap_spans(&[Span::styled(clean(title), bold)], pane_w);
     let clip = |text: &str| -> String { clean(text).chars().take(pane_w).collect() };
     let entries: Vec<String> = data
         .get("legend")
@@ -5021,14 +5067,14 @@ pub fn render_chart_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
             _ => legend_rows.push(clip(&entry)),
         }
     }
-    let grid_h = pane_h.saturating_sub(1 + legend_rows.len()).max(1);
+    let grid_h = pane_h
+        .saturating_sub(title.len() + legend_rows.len())
+        .max(1);
     let you = chart_cell(data.get("you"));
     let (x0, y0, w, h) = mush_ansi::viewport(width, height, you, pane_w, grid_h);
     let grid = mush_ansi::window_rows(runs, width, height, x0, y0, w, h);
-    let mut rows = vec![PaneRow::plain(Line::from(Span::styled(
-        clip(title),
-        Style::default().add_modifier(Modifier::BOLD),
-    )))];
+    let title = title.into_iter().map(|row| PaneRow::plain(Line::from(row)));
+    let mut rows: Vec<PaneRow> = title.collect();
     // North up: the grid's row 0 is the south edge.
     for row in grid.iter().rev() {
         rows.push(PaneRow::plain(Line::from(row.iter().collect::<String>())));
@@ -5056,9 +5102,11 @@ pub struct ChartQuestContext<'a> {
     pub arrived: bool,
     pub aboard_ship: bool,
     pub can_finish_now: bool,
-    pub preflight_line: Option<(String, bool)>,
+    pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
+    /// For a pane without room for what each port and site is: the keys that show it. The pane then has only its kind.
+    pub places_keys: Option<&'static str>,
 }
 
 /// Wave 215: Classifies practical Belt comms link regime from one-way light lag (seconds).
@@ -5185,16 +5233,9 @@ pub fn format_chart_comms_and_window_briefs(data: &Value) -> Vec<String> {
     out
 }
 
-/// Format a compact flip-and-burn corridor transit bar with a 50% flip midpoint marker
-/// for the SSH TUI Solar Chart pane (Wave 201).
+/// The phase of the burn with a gauge, which has a marker where the ship turns.
 #[must_use]
-pub fn format_chart_transit_bar(
-    origin: &str,
-    destination: &str,
-    progress_pct: u8,
-    eta_str: &str,
-    utf8: bool,
-) -> String {
+pub fn format_chart_transit_bar(progress_pct: u8, utf8: bool) -> String {
     let pct = progress_pct.min(100);
     let phase = if pct < 47 {
         "Accel Burn"
@@ -5205,37 +5246,26 @@ pub fn format_chart_transit_bar(
     } else {
         "Decel Burn"
     };
+    let gauge = transit_gauge(pct, &[500], utf8);
+    format!("{phase} [{gauge}] {pct}% (Flip @ 50%)")
+}
+
+/// The way made in 20 steps, with a marker at each of these thousandths of it.
+fn transit_gauge(pct: u8, marks: &[i64], utf8: bool) -> String {
     let cursor = ((usize::from(pct)) * 19) / 100;
-    let flip_glyph = if utf8 { '◆' } else { '|' };
-    let mut gauge = String::with_capacity(20);
-    for idx in 0..20 {
-        if idx == cursor {
-            gauge.push('>');
-        } else if idx == 10 {
-            gauge.push(flip_glyph);
-        } else if idx < cursor {
-            gauge.push('=');
-        } else {
-            gauge.push('-');
+    let marker = if utf8 { '◆' } else { '|' };
+    let step = |idx: usize| match idx {
+        _ if idx == cursor => '>',
+        _ if marks
+            .iter()
+            .any(|mark| usize::try_from(mark / 50) == Ok(idx)) =>
+        {
+            marker
         }
-    }
-    let arrow = if utf8 { "→" } else { "->" };
-    let orig = if origin.trim().is_empty() {
-        "Origin"
-    } else {
-        origin.trim()
+        _ if idx < cursor => '=',
+        _ => '-',
     };
-    let dest = if destination.trim().is_empty() {
-        "Corridor"
-    } else {
-        destination.trim()
-    };
-    let eta_tail = if eta_str.trim().is_empty() {
-        String::new()
-    } else {
-        format!(" · ETA {}", eta_str.trim())
-    };
-    format!("{phase} · {orig} {arrow} {dest} [{gauge}] {pct}% (Flip @ 50%){eta_tail}")
+    (0..20).map(step).collect()
 }
 
 /// Wave 210: Compute a compact brachistochrone midpoint flip-burn countdown from live
@@ -5249,14 +5279,7 @@ pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) ->
             let frac_rem = f64::from(100_u8.saturating_sub(pct).max(1));
             let secs = (rem as f64 * (frac_to_flip / frac_rem)).round() as u64;
             if secs > 0 {
-                let h = secs / 3600;
-                let m = (secs % 3600) / 60;
-                let s = secs % 60;
-                return if h > 0 {
-                    format!("Flip in {h:02}:{m:02}:{s:02}")
-                } else {
-                    format!("Flip in {m:02}:{s:02}")
-                };
+                return format!("Flip in {}", super::voyage_strip::countdown(secs));
             }
         }
         let pct_left = 50_u8.saturating_sub(pct).max(1);
@@ -5271,41 +5294,39 @@ pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) ->
     }
 }
 
-/// Extract a live underway flip-burn transit bar from a `port.trade` panel frame, if underway.
+/// The strip of the ship over the tables of the chart, with the gauge of the burn while she is on her
+/// passage, or `None` while she only lies at a berth.
 #[must_use]
-pub fn chart_transit_bar_from_trade_panel(trade: &Value, utf8: bool) -> Option<String> {
-    let voyage = trade.pointer("/ship/voyage")?;
-    let status = voyage.get("status").and_then(Value::as_str)?;
-    if !status.eq_ignore_ascii_case("under_way") {
+pub fn chart_transit_bar(
+    place: &ShipPlace,
+    ic_rate: i64,
+    now: Instant,
+    utf8: bool,
+) -> Option<String> {
+    if !place.away_or_cleared() {
         return None;
     }
-    let origin = voyage.get("origin").and_then(Value::as_str).unwrap_or("");
-    let dest = voyage
-        .get("destination")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let permille = voyage
-        .get("progress_permille")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .min(1000);
-    let pct = (permille / 10) as u8;
-    let eta = voyage
-        .get("eta_ic_days")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let eta_real_seconds = voyage.get("eta_real_seconds").and_then(Value::as_u64);
-    let mut bar = format_chart_transit_bar(origin, dest, pct, eta, utf8);
-    if eta_real_seconds.is_some() {
-        let flip_cue = format_flip_countdown(pct, eta_real_seconds);
-        bar.push_str(" · ");
-        bar.push_str(&flip_cue);
+    let mut bar = place.line(now);
+    if let Some(voyage) = place.on_passage() {
+        let permille = place.progress_permille(now);
+        let pct = u8::try_from(permille / 10).unwrap_or(100);
+        let phases = &voyage.phases;
+        if let Some(words) = super::trade_desk::flight_words(phases, permille, ic_rate) {
+            let gauge = transit_gauge(pct, &super::trade_desk::phase_ends(phases), utf8);
+            bar.push_str(&format!(" · {words} [{gauge}] {pct}%"));
+            return Some(bar);
+        }
+        let flip = format_flip_countdown(pct, place.secs_to_arrival(now));
+        bar.push_str(&format!(
+            " · {} · {flip}",
+            format_chart_transit_bar(pct, utf8)
+        ));
     }
     Some(bar)
 }
 
 /// Quest-aware variant of [`render_chart_table_rows`] that prepends the active
-/// destination (`+ship/plan <port>`) or Step 6 surface-mining banner and highlights
+/// destination (`+ship/plan <port>`) or Step 4 surface-mining banner and highlights
 /// matching passage rows in bold gold.
 pub fn render_chart_table_rows_with_quest(
     data: &Value,
@@ -5325,7 +5346,7 @@ pub fn render_chart_table_rows_with_quest(
 }
 
 /// Full quest-aware variant of [`render_chart_table_rows`] supporting `[QUEST ARRIVED]`,
-/// cargo-aware pre-flight readiness, and Step 6 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
+/// cargo-aware pre-flight readiness, and Step 4 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
 pub fn render_chart_table_rows_with_quest_context(
     data: &Value,
     ctx: &RenderCtx<'_>,
@@ -5343,9 +5364,6 @@ pub fn render_chart_table_rows_with_quest_context(
         .add_modifier(Modifier::BOLD);
     let ready_style = Style::default()
         .fg(Color::Green)
-        .add_modifier(Modifier::BOLD);
-    let warn_style = Style::default()
-        .fg(Color::LightYellow)
         .add_modifier(Modifier::BOLD);
     let recover_style = Style::default()
         .fg(Color::LightRed)
@@ -5365,6 +5383,7 @@ pub fn render_chart_table_rows_with_quest_context(
         ])));
     }
     if qc.ore_stowed == Some(false) {
+        let recover = recover_rig_command(qc.quest_mining.and_then(|m| m.rig_out));
         let ore = qc
             .quest_mining
             .map(|m| m.target_ore_slug.replace('_', " "))
@@ -5377,7 +5396,7 @@ pub fn render_chart_table_rows_with_quest_context(
             Span::styled("[RECOVER RIG FIRST] ", recover_style),
             Span::styled(
                 clean(&format!(
-                    "Stow mined {ore} (+tv/1 recover go) before returning to {port}{step_badge}"
+                    "Stow mined {ore} ({recover}) before returning to {port}{step_badge}"
                 )),
                 recover_style,
             ),
@@ -5414,11 +5433,9 @@ pub fn render_chart_table_rows_with_quest_context(
                     style,
                 ),
             ])));
-            if let Some((ref pf_line, pf_ready)) = qc.preflight_line {
-                rows.push(PaneRow::plain(Line::from(Span::styled(
-                    clean(pf_line),
-                    if pf_ready { ready_style } else { warn_style },
-                ))));
+            if let Some(ref pf_line) = qc.preflight_line {
+                let style = super::passage::departure_style(pf_line);
+                rows.push(PaneRow::plain(Line::styled(clean(pf_line), style)));
             }
         }
     } else if qc.ore_stowed == Some(true) {
@@ -5452,11 +5469,21 @@ pub fn render_chart_table_rows_with_quest_context(
         let plabel = dest.port_label.to_ascii_lowercase();
         (!pid.is_empty() && low.contains(&pid)) || (!plabel.is_empty() && low.contains(&plabel))
     };
+    let routes = data["chart"]["routes"].as_array().into_iter().flatten();
+    let mut places = Places::new(routes.map(|route| {
+        let name = route["to"].as_str().unwrap_or_default();
+        let lines = [format!("The window for {name} from"), format!("{name}:")];
+        (route, name.to_owned(), lines.to_vec())
+    }));
+    let mut rest = qc
+        .places_keys
+        .map(|keys| places.only_kinds(keys))
+        .unwrap_or_default();
     let mut body_rows = 0usize;
     // The window first — the trader's question — then the sky table, which the
     // picture beside it already draws.
     for (key, head) in [
-        ("window", "the window"),
+        ("window", "the window, hold full"),
         ("sky", "the sky and the passages now"),
     ] {
         let Some(list) = lines.get(key).and_then(Value::as_array) else {
@@ -5466,11 +5493,12 @@ pub fn render_chart_table_rows_with_quest_context(
             continue;
         }
         rows.push(PaneRow::plain(Line::from(Span::styled(
-            head.to_owned(),
+            format!("{head}{}", std::mem::take(&mut rest)),
             system,
         ))));
         for line in list.iter().filter_map(Value::as_str) {
             body_rows += 1;
+            rows.extend(places.over(line));
             if matches_dest(line) {
                 rows.push(PaneRow::plain(Line::from(vec![
                     Span::styled("[Q] ", quest_style),
@@ -5487,7 +5515,7 @@ pub fn render_chart_table_rows_with_quest_context(
     let comms_briefs = format_chart_comms_and_window_briefs(data);
     if !comms_briefs.is_empty() {
         rows.push(PaneRow::plain(Line::from(Span::styled(
-            "comms & launch savings".to_owned(),
+            "comms & launch savings with a full hold".to_owned(),
             system,
         ))));
         for brief in comms_briefs {
@@ -5702,23 +5730,22 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
     let Some(block) = frame.pointer("/site/marks") else {
         return marks;
     };
-    let mut letter_grades: HashMap<char, super::trade_desk::SoundingYieldGrade> = HashMap::new();
+    let mut letter_grades: HashMap<char, usize> = HashMap::new();
     for reading in frame
         .pointer("/site/readings")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
     {
-        let line = reading.get("line").and_then(Value::as_str).unwrap_or("");
-        let ch = reading
-            .get("letter")
-            .and_then(Value::as_str)
-            .and_then(|s| s.chars().next())
-            .or_else(|| line.trim().chars().next())
-            .filter(|c| c.is_ascii_alphabetic());
-        if let Some(c) = ch {
-            let grade = super::trade_desk::classify_sounding_yield_grade(line);
-            letter_grades.insert(c.to_ascii_uppercase(), grade);
+        // A pocket or a field begins with the letter of its block.
+        let target = reading["target"].as_str().unwrap_or_default();
+        if let Some(block) = target.chars().next() {
+            let rank = super::trade_desk::grade_rank(reading);
+            // A block shows the best of its readings.
+            letter_grades
+                .entry(block)
+                .and_modify(|best| *best = rank.min(*best))
+                .or_insert(rank);
         }
     }
     for letter in block
@@ -5734,16 +5761,13 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
                 .and_then(Value::as_str)
                 .and_then(|s| s.chars().next()),
         ) {
-            let style = match letter_grades.get(&glyph.to_ascii_uppercase()) {
-                Some(super::trade_desk::SoundingYieldGrade::Rich) => Style::default()
+            let grade = letter_grades.get(&glyph.to_ascii_uppercase());
+            let style = match grade {
+                Some(0) => Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD),
-                Some(super::trade_desk::SoundingYieldGrade::Moderate) => {
-                    Style::default().fg(Color::Yellow)
-                }
-                Some(super::trade_desk::SoundingYieldGrade::Barren) => {
-                    Style::default().fg(Color::Red).add_modifier(Modifier::DIM)
-                }
+                Some(1) => Style::default().fg(Color::Yellow),
+                Some(3) => Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
                 _ => Style::default().add_modifier(Modifier::DIM),
             };
             marks.insert(at, (glyph, style));
@@ -5908,6 +5932,15 @@ fn quarry_text(frame: &Value, pointer: &str) -> Option<String> {
 /// line, under a rig working a plan its author's plan line (`plan.text`, doc 20 cut SM.11); then
 /// the hold's line, dim. No frame or a reason frame: a sentence.
 pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    render_quarry_rigs_rows_with_key(data, ctx, None)
+}
+
+/// The rigs pane, with the order that the key `m` gives now.
+pub fn render_quarry_rigs_rows_with_key(
+    data: &Value,
+    ctx: &RenderCtx<'_>,
+    key: Option<&str>,
+) -> PaneRows {
     if data.is_null() {
         return PaneRows::one(QUARRY_NO_MAP);
     }
@@ -5946,6 +5979,11 @@ pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         if let Some(run) = quarry_text(rig, "/run/text") {
             rows.push(PaneRow::plain(Line::from(format!("    {run}"))));
         }
+        rows.extend(
+            super::lode::rig_lines(rig, key)
+                .into_iter()
+                .map(PaneRow::plain),
+        );
         if let Some(queued) = rig.get("queued").and_then(Value::as_str) {
             rows.push(PaneRow::plain(Line::from(format!("    {}", clean(queued)))));
         }
@@ -5971,19 +6009,6 @@ pub fn render_quarry_side_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     render_quarry_side_rows_with_quest(data, ctx, None)
 }
 
-fn matches_quest_ore_text(text: &str, m: &super::quests::QuestSurfaceMiningStatus) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let low = text.to_ascii_lowercase();
-    let slug = m.target_ore_slug.to_ascii_lowercase();
-    let spaced = slug.replace('_', " ");
-    let fam = m.recommended_family.to_ascii_lowercase();
-    (!slug.is_empty() && low.contains(&slug))
-        || (!spaced.is_empty() && low.contains(&spaced))
-        || (!fam.is_empty() && low.contains(&fam))
-}
-
 /// Quest guidance context for the TUI Quarry & Ground Chart side pane.
 #[derive(Default)]
 pub struct QuarryQuestContext<'a> {
@@ -5993,11 +6018,11 @@ pub struct QuarryQuestContext<'a> {
     pub ore_stowed: Option<bool>,
     /// Show the 4-stage surface mining pipeline & nearest rich pocket hint (Waves D, M, LV).
     pub show_pipeline: bool,
-    /// Optional multi-port ore payout alert from daily bulletins (Wave LV).
-    pub ore_payout_hint: Option<&'a str>,
+    /// What each port pays for the ore aboard, from daily bulletins (Wave LV).
+    pub ore_payouts: &'a [String],
 }
 
-/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 6 landing sites
+/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 4 landing sites
 /// (`+ship/plan <venue>`) and mineral readings first in bold gold `[QUEST]` rows.
 pub fn render_quarry_side_rows_with_quest(
     data: &Value,
@@ -6014,7 +6039,7 @@ pub fn render_quarry_side_rows_with_quest(
     )
 }
 
-/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 6 post-mine
+/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 4 post-mine
 /// `[RECOVER RIG FIRST]` and `[ORE HOLD READY]` return banners on both Ground and Site views.
 pub fn render_quarry_side_rows_with_quest_context(
     data: &Value,
@@ -6034,6 +6059,7 @@ pub fn render_quarry_side_rows_with_quest_context(
     let active_mine = qc.quest_mining.filter(|m| !m.mine_done);
     let post_mine_banner = || -> Option<PaneRow> {
         let m = qc.quest_mining.filter(|m| m.mine_done)?;
+        let recover = recover_rig_command(m.rig_out);
         let ore = m.target_ore_slug.replace('_', " ");
         let port_label = qc
             .return_dest
@@ -6049,7 +6075,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled("[RECOVER RIG FIRST] ", recover_style),
                 Span::styled(
                     clean(&format!(
-                        "Stow mined {ore} (+tv/1 recover go) before returning to {port_label}{step_badge}"
+                        "Stow mined {ore} ({recover}) before returning to {port_label}{step_badge}"
                     )),
                     recover_style,
                 ),
@@ -6067,7 +6093,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled("[QUEST] ", quest_style),
                 Span::styled(
                     clean(&format!(
-                        "Recover rig (+tv/1 recover go) then return: {port_label} (+ship/plan {port_id}){step_badge}"
+                        "Recover rig ({recover}) then return: {port_label} (+ship/plan {port_id}){step_badge}"
                     )),
                     quest_style,
                 ),
@@ -6080,6 +6106,11 @@ pub fn render_quarry_side_rows_with_quest_context(
             .iter()
             .map(|line| PaneRow::plain(Line::from(clean(line))))
             .collect()
+    };
+    // An echo has the color of its group.
+    let reading_row = |(reading, line): (&Value, String)| -> PaneRow {
+        let style = super::lode::echo_style(reading).unwrap_or_default();
+        PaneRow::plain(Line::from(Span::styled(clean(&line), style)))
     };
     if ctx.store.quarry().mode == super::panels::QuarryMode::Ground {
         let Some(frame) = ctx.store.get(BODY_GROUND_FEED) else {
@@ -6097,9 +6128,7 @@ pub fn render_quarry_side_rows_with_quest_context(
         {
             let mut matched: Vec<&Value> = Vec::new();
             for s in sites {
-                let best = s.get("best").and_then(Value::as_str).unwrap_or("");
-                let best_line = s.get("best_line").and_then(Value::as_str).unwrap_or("");
-                if matches_quest_ore_text(best_line, m) || matches_quest_ore_text(best, m) {
+                if m.wants(&s["best_family"]) {
                     matched.push(s);
                 }
             }
@@ -6110,22 +6139,12 @@ pub fn render_quarry_side_rows_with_quest_context(
                         !s.get("here").and_then(Value::as_bool).unwrap_or(false)
                             && s.get("venue")
                                 .and_then(Value::as_str)
-                                .is_some_and(|v| v.eq_ignore_ascii_case("commons"))
+                                .is_some_and(|v| v.eq_ignore_ascii_case(m.site))
                     })
                     .or_else(|| {
                         sites.iter().find(|s| {
                             !s.get("here").and_then(Value::as_bool).unwrap_or(false)
-                                && s.get("venue")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|v| v.eq_ignore_ascii_case("ahuna"))
-                        })
-                    })
-                    .or_else(|| {
-                        sites.iter().find(|s| {
-                            !s.get("here").and_then(Value::as_bool).unwrap_or(false)
-                                && s.get("tenure")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|t| t.to_ascii_lowercase().contains("open"))
+                                && super::quests::has_free_block(s)
                         })
                     })
             {
@@ -6157,7 +6176,16 @@ pub fn render_quarry_side_rows_with_quest_context(
                     .collect()
             })
             .unwrap_or_default();
-        rows.extend(line_rows(&lines));
+        let sites = frame["ground"]["sites"].as_array().into_iter().flatten();
+        let mut places = Places::new(sites.map(|site| {
+            let said = |key: &str| site[key].as_str().unwrap_or_default();
+            let name = format!("{} {}", said("letter"), said("site"));
+            (site, name.clone(), vec![name])
+        }));
+        for line in &lines {
+            rows.extend(places.over(line));
+            rows.push(PaneRow::plain(Line::from(clean(line))));
+        }
         return PaneRows { rows };
     }
     if data.is_null() {
@@ -6187,22 +6215,23 @@ pub fn render_quarry_side_rows_with_quest_context(
             ))));
         }
     }
-    if let Some(payout) = qc.ore_payout_hint.filter(|s| !s.is_empty()) {
-        rows.push(PaneRow::plain(Line::from(Span::styled(
-            clean(payout),
-            ready_style,
-        ))));
+    if !qc.ore_payouts.is_empty() {
+        let head = Span::styled("Your ore brings, before fuel:", system);
+        rows.push(PaneRow::plain(Line::from(head)));
+    }
+    for payout in qc.ore_payouts {
+        rows.push(PaneRow::plain(Line::from(clean(payout))));
     }
     rows.push(PaneRow::plain(Line::from(Span::styled(
         format!("readings, {family}"),
         system,
     ))));
-    let readings: Vec<String> = data
+    let readings: Vec<(&Value, String)> = data
         .pointer("/site/readings")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|r| r.get("line").and_then(Value::as_str).map(str::to_owned))
+        .filter_map(|r| Some((r, r["line"].as_str()?.to_owned())))
         .collect();
     if readings.is_empty() {
         // The frame's own sentence for no readings (`site.no_readings`, `MAP_NO_READINGS`
@@ -6211,17 +6240,17 @@ pub fn render_quarry_side_rows_with_quest_context(
             rows.push(PaneRow::plain(Line::from(line)));
         }
     } else if let Some(m) = active_mine {
-        let fam_match = family.eq_ignore_ascii_case(&m.recommended_family);
+        let fam_match = m.wants(&data["site"]["family_word"]);
         let mut direct = Vec::new();
         let mut family_only = Vec::new();
         let mut rest = Vec::new();
-        for line in readings {
-            if matches_quest_ore_text(&line, m) {
+        for (reading, line) in readings {
+            if m.wants(&reading["family"]) {
                 direct.push(line);
             } else if fam_match {
                 family_only.push(line);
             } else {
-                rest.push(line);
+                rest.push((reading, line));
             }
         }
         for line in direct.into_iter().chain(family_only) {
@@ -6230,9 +6259,9 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled(clean(&line), quest_style),
             ])));
         }
-        rows.extend(line_rows(&rest));
+        rows.extend(rest.into_iter().map(reading_row));
     } else {
-        rows.extend(line_rows(&readings));
+        rows.extend(readings.into_iter().map(reading_row));
     }
     // The other-rigs sentence whole (`site.other_rigs`; `site.lines` holds it wrapped for line
     // mode): one row, which the pane wraps at its own width.
@@ -6563,15 +6592,15 @@ mod tests {
         let data = serde_json::json!({
             "folder": "inbox",
             "entries": [
-                { "index": 1, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
-                { "index": 2, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
+                { "index": 1, "id": 7, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
+                { "index": 2, "id": 9, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
             ],
         });
         let rows = render_mail_rows(&data, &ctx);
         assert_eq!(rows.rows.len(), 3);
         assert!(!rows.rows[0].selectable);
-        assert_eq!(rows.rows[1].prefill.as_deref(), Some("@mail 1"));
-        assert_eq!(rows.rows[1].row_key.as_deref(), Some("1"));
+        assert_eq!(rows.rows[1].prefill.as_deref(), Some("@mail id:7"));
+        assert_eq!(rows.rows[1].row_key.as_deref(), Some("id:7"));
         let chans = serde_json::json!({ "channels": [
             { "name": "Public", "alias": "pub", "unread": 3, "gagged": false },
             { "name": "Staff", "alias": "", "unread": 0, "gagged": true },
@@ -9628,6 +9657,11 @@ mod tests {
 
     #[test]
     fn render_room_prioritizes_multi_quest_npc_badge_and_appends_board_ship_exit_hint() {
+        let (_, marks) = super::super::quests::parse_marks_frame(&serde_json::json!({ "marks": [
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "in_progress", "quest_key": "q.wip", "title": "Wip" },
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "available", "quest_key": "q.offer", "title": "Offer" },
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q.turnin", "title": "Turn In" }
+                ] }));
         let view = RoomView {
             id: "#19".into(),
             name: "Visiting Berth Gallery".into(),
@@ -9640,14 +9674,7 @@ mod tests {
                 name: "Concourse".into(),
                 aliases: vec!["concourse".into()],
             }],
-            ambient: std::collections::BTreeMap::from([(
-                mush_proto::SmolStr::new_static("quest_markers"),
-                serde_json::json!([
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "in_progress", "symbol": "?", "quest_key": "q.wip", "quest_title": "Wip" },
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "available", "symbol": "!", "quest_key": "q.offer", "quest_title": "Offer" },
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "symbol": "?", "quest_key": "q.turnin", "quest_title": "Turn In" }
-                ]),
-            )]),
+            ambient: std::collections::BTreeMap::new(),
             zone: None,
         };
         let crumb = QuestExitBreadcrumb {
@@ -9657,12 +9684,14 @@ mod tests {
             target_room_name: "Visiting Berth Gallery".into(),
             hops: 1,
         };
-        let entries = render_event_with_quest_exit(
+        let entries = render_event_with_quest_context(
             &OutputEvent::Room(view),
             &caps(ColorDepth::Ansi16),
             &AnsiTheme::classic(),
             0,
             Some(&crumb),
+            &marks,
+            false,
         );
         let text = entries.iter().map(body_text).collect::<Vec<_>>().join("\n");
         assert!(
@@ -9681,7 +9710,7 @@ mod tests {
             target_room_name: "Vehicle Bay".into(),
             hops: 1,
         };
-        let bay_entries = render_event_with_quest_exit(
+        let bay_entries = render_event_with_quest_context(
             &OutputEvent::Room(RoomView {
                 id: "#70".into(),
                 name: "Cargo Hold".into(),
@@ -9698,6 +9727,8 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
+            false,
         );
         let bay_text = bay_entries
             .iter()
@@ -9719,6 +9750,11 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let row_texts = |rows: PaneRows| -> Vec<String> {
             rows.rows
@@ -9740,8 +9776,8 @@ mod tests {
             "site": {
                 "family": "volatiles",
                 "readings": [
-                    { "target": "A", "line": "A · 90 m W — lean water_ice trace" },
-                    { "target": "C", "line": "C · 170 m NE — rich carbon_ore pocket" }
+                    { "target": "A", "family": "volatiles", "line": "A · 90 m W — lean water_ice trace" },
+                    { "target": "C", "family": "carbon", "line": "C · 170 m NE — rich carbon_ore pocket" }
                 ],
                 "log": []
             }
@@ -9781,8 +9817,8 @@ mod tests {
                 "width": 56,
                 "ground": {
                     "sites": [
-                        { "letter": "A", "site": "Occator Rim", "venue": "occator", "here": false, "best": "water_ice", "best_line": "lean water_ice" },
-                        { "letter": "B", "site": "Freeport Commons", "venue": "commons", "here": false, "best": "carbon_ore", "best_line": "rich carbon_ore" }
+                        { "letter": "A", "site": "Occator Rim", "venue": "occator", "here": false, "best_family": "volatiles" },
+                        { "letter": "B", "site": "Freeport Commons", "venue": "commons", "here": false, "best_family": "carbon" }
                     ],
                     "lines": ["A Occator Rim", "B Freeport Commons"]
                 }
@@ -9862,7 +9898,7 @@ mod tests {
         assert_eq!(rows[2], "Aitken Highport — 18h, 1.2t");
         assert_eq!(rows[3], "[Q] Stickney Yards — 42h, 3.8t");
 
-        // Step 6 surface mining quest without port dest -> shows surface mining banner
+        // Step 3 surface mining quest without port dest -> shows surface mining banner
         let mine = super::super::quests::QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -9870,6 +9906,11 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let mine_rows = row_texts(render_chart_table_rows_with_quest(
             &chart_data,
@@ -9924,27 +9965,26 @@ mod tests {
             port_label: "Stickney Yards".into(),
         };
 
-        // 1. Step 3 departure with missing cargo pre-flight line
+        // 1. Step 6 departure with missing cargo pre-flight line
         let pf_rows = row_texts(render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 3/7]",
-                preflight_line: Some((
-                    "[CHECK BEFORE UNDOCK] Fuel 10t OK | Provisions 10d OK | metals 0/5! -> Stickney Yards"
+                step_badge: " [Step 7/8]",
+                preflight_line: Some(
+                    "[CARGO MISSING] Fuel 10/5 t · Provisions 10/3 d · ✗ metals 0/5 → Stickney Yards"
                         .into(),
-                    false,
-                )),
+                ),
                 ..Default::default()
             },
         ));
         assert_eq!(
             pf_rows[0],
-            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 3/7]"
+            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 7/8]"
         );
-        assert!(pf_rows[1].contains("[CHECK BEFORE UNDOCK]"), "{pf_rows:?}");
-        assert!(pf_rows[1].contains("metals 0/5!"), "{pf_rows:?}");
+        assert!(pf_rows[1].contains("[CARGO MISSING]"), "{pf_rows:?}");
+        assert!(pf_rows[1].contains("metals 0/5"), "{pf_rows:?}");
 
         // 2. Arrived aboard ship -> [QUEST ARRIVED] Step ashore (+ship/leave)
         let arr_rows = row_texts(render_chart_table_rows_with_quest_context(
@@ -9952,7 +9992,7 @@ mod tests {
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 7/8]",
                 arrived: true,
                 aboard_ship: true,
                 ..Default::default()
@@ -9960,10 +10000,10 @@ mod tests {
         ));
         assert_eq!(
             arr_rows[0],
-            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 3/7]"
+            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 7/8]"
         );
 
-        // 3. Step 6 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] (+tv/1 recover go)
+        // 3. Step 3 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] (+tv/1 recover go)
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),
             port_id: "ceres".into(),
@@ -9976,6 +10016,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let rec_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
@@ -9983,7 +10028,7 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -9995,17 +10040,17 @@ mod tests {
         let rec_rows = row_texts(rec_pane);
         assert_eq!(
             rec_rows[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
 
-        // 4. Step 6 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
+        // 4. Step 3 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
         let ready_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10017,7 +10062,7 @@ mod tests {
         let ready_rows = row_texts(ready_pane);
         assert_eq!(
             ready_rows[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 6/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 4/8]"
         );
     }
 
@@ -10043,6 +10088,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),
@@ -10055,7 +10105,7 @@ mod tests {
             "width": 16,
             "site": {
                 "family": "carbon",
-                "readings": [{ "target": "A", "line": "A · 90 m W — carbon_ore pocket" }],
+                "readings": [{ "target": "A", "family": "carbon", "line": "A · 90 m W — carbon_ore pocket" }],
                 "log": []
             }
         });
@@ -10075,7 +10125,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -10087,7 +10137,7 @@ mod tests {
         let site_rec = row_texts(site_rec_pane);
         assert_eq!(
             site_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
 
         let site_ready_pane = render_quarry_side_rows_with_quest_context(
@@ -10096,7 +10146,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10108,7 +10158,7 @@ mod tests {
         let site_ready = row_texts(site_ready_pane);
         assert_eq!(
             site_ready[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 6/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 4/8]"
         );
 
         // 2. Ground view: post-mine 0t stowed -> [RECOVER RIG FIRST] at top of ground side pane
@@ -10144,32 +10194,27 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
         ));
         assert_eq!(
             g_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
     }
 
     #[test]
     fn render_room_guards_step6_npc_badge_and_bay_exit_in_lightred() {
-        let mut ex_amb = std::collections::BTreeMap::new();
-        ex_amb.insert(
-            "quest_markers".into(),
-            serde_json::json!([{
+        let (_, marks) = super::super::quests::parse_marks_frame(&serde_json::json!({ "marks": [{
                 "npc_id": "#31",
                 "npc_name": "Rosalind Qureshi-Mbeki",
                 "marker": "turn_in",
-                "symbol": "?",
                 "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided"
-            }]),
-        );
+            }] }));
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -10179,7 +10224,7 @@ mod tests {
                 name: "Rosalind Qureshi-Mbeki".into(),
             }],
             exits: vec![],
-            ambient: ex_amb,
+            ambient: std::collections::BTreeMap::new(),
             zone: None,
         };
         let bay_crumb = QuestExitBreadcrumb {
@@ -10197,6 +10242,7 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
             true,
         );
         let blocked_txt = blocked.iter().map(body_text).collect::<Vec<_>>().join("\n");
@@ -10230,6 +10276,7 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
             false,
         );
         let ready_txt = ready.iter().map(body_text).collect::<Vec<_>>().join("\n");
@@ -10291,37 +10338,48 @@ mod tests {
 
     #[test]
     fn wave201_chart_transit_bar_shows_accel_flip_decel_phases_and_prepends_in_chart_table() {
-        let accel = format_chart_transit_bar("Ceres", "Stickney Yards", 28, "2.1d", true);
+        let accel = format_chart_transit_bar(28, true);
         assert!(accel.contains("Accel Burn"), "{accel}");
         assert!(accel.contains("28%"), "{accel}");
         assert!(accel.contains("Flip @ 50%"), "{accel}");
         assert!(accel.contains('◆'), "{accel}");
-        assert!(accel.contains("ETA 2.1d"), "{accel}");
 
-        let flip = format_chart_transit_bar("Ceres", "Stickney Yards", 50, "1.4d", true);
+        let flip = format_chart_transit_bar(50, true);
         assert!(flip.contains("Flip & Turnover"), "{flip}");
 
-        let decel = format_chart_transit_bar("Ceres", "Stickney Yards", 75, "0.6d", false);
+        let decel = format_chart_transit_bar(75, false);
         assert!(decel.contains("Decel Burn"), "{decel}");
-        assert!(decel.contains("->"), "{decel}");
         assert!(decel.contains('|'), "{decel}");
 
-        let trade = serde_json::json!({
-            "ship": {
-                "voyage": {
-                    "status": "under_way",
-                    "origin": "Ceres",
-                    "destination": "Stickney Yards",
-                    "progress_permille": 280,
-                    "eta_ic_days": "2.1d"
-                }
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way",
+                "destination": "Stickney Yards",
+                "progress_permille": 280,
+                "eta_ic_days": "2.1"
             }
         });
-        let bar = chart_transit_bar_from_trade_panel(&trade, true);
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true);
+        let text = bar.as_deref().expect("a bar");
         assert!(
-            bar.as_deref()
-                .is_some_and(|s| s.contains("Accel Burn") && s.contains("28%"))
+            text.starts_with(
+                "Under way for Stickney Yards · arrives in 2.1 IC days · Accel Burn ["
+            ),
+            "{text}"
         );
+        assert!(text.contains("28%"), "{text}");
+        // A ship that has stopped keeps her line over the chart, and one that lies at a berth has none.
+        let of = |berth: &str| {
+            let ship = serde_json::json!({ "berth_state": berth, "voyage": null });
+            chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true)
+        };
+        assert_eq!(
+            of("elsewhere").as_deref(),
+            Some("Stopped, at no port and on no passage")
+        );
+        assert_eq!(of("docked"), None);
 
         let theme = AnsiTheme::classic();
         let store = PanelStore::new();
@@ -10404,21 +10462,42 @@ mod tests {
         assert_eq!(format_flip_countdown(70, Some(1200)), "Decel Burn");
         assert_eq!(format_flip_countdown(95, Some(120)), "Final Approach");
 
-        let trade = serde_json::json!({
-            "ship": {
-                "voyage": {
-                    "status": "under_way",
-                    "origin": "Ceres",
-                    "destination": "Stickney Yards",
-                    "progress_permille": 250,
-                    "eta_ic_days": "2.1d",
-                    "eta_real_seconds": 5400
-                }
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way",
+                "destination": "Stickney Yards",
+                "progress_permille": 250,
+                "eta_real_seconds": 5400
             }
         });
-        let bar = chart_transit_bar_from_trade_panel(&trade, true).expect("transit bar");
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true).expect("a bar");
         assert!(bar.contains("Flip @ 50%"), "{bar}");
         assert!(bar.contains("Flip in 30:00"), "{bar}");
+    }
+
+    /// Her own plan says when the drive goes off and when she brakes, and the gauge has a marker at each.
+    #[test]
+    fn a_ship_that_coasts_says_so_over_the_chart() {
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way", "destination": "Stickney Yards", "progress_permille": 500,
+                "eta_real_seconds": 14_400,
+                "phases": [
+                    { "kind": "burn", "until_ic_secs": 105_988 },
+                    { "kind": "coast", "until_ic_secs": 585_212 },
+                    { "kind": "brake", "until_ic_secs": 691_200 },
+                ]
+            }
+        });
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true).expect("a bar");
+        assert!(
+            bar.ends_with(" · Coast, brakes in 2h 46m [===◆=====>------◆---] 50%"),
+            "{bar}"
+        );
     }
 
     #[test]
@@ -10472,5 +10551,21 @@ mod tests {
             "{}",
             briefs[0]
         );
+    }
+
+    /// B-369: a block takes the color of its best reading, not of its farthest.
+    #[test]
+    fn a_quarry_block_shows_its_best_reading() {
+        let color = |readings: [(&str, &str); 2]| {
+            let readings = readings
+                .map(|(target, grade)| serde_json::json!({ "target": target, "grade": grade }));
+            let frame = serde_json::json!({
+                "site": { "marks": { "letters": [[4, 2, "A"]] }, "readings": readings }
+            });
+            quarry_marks(&frame)[&(4, 2)].1.fg
+        };
+        let (fair, lean) = (("A12", "fair"), ("A-NE", "lean"));
+        assert_eq!(color([fair, lean]), Some(Color::Yellow));
+        assert_eq!(color([lean, fair]), Some(Color::Yellow));
     }
 }

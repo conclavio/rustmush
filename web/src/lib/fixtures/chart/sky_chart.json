@@ -345,104 +345,115 @@
         "  jupiter r  5.452 AU  lon  188.7  lat  +1.3  8.266 AU from here, 68m 45s light",
         "  titan r 10.071 AU  lon  268.8  lat  +1.0  9.905 AU from here, 82m 23s light  moon of saturn",
         "  saturn r 10.077 AU  lon  268.8  lat  +1.0  9.910 AU from here, 82m 26s light",
-        "  Ahuna Flank: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Ahuna Flank: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open.",
-        "  Freeport Commons: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Freeport Commons: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 commons.",
-        "  Juling Shadow: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Juling Shadow: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open.",
-        "  Kerwan Floor: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Kerwan Floor: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open.",
-        "  Aitken Highport: 85 h 53 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 44 t, 4 crew-days); empty 85 h 53 min and 44 t; the direct chord 2.808 AU would be 86 h 49 min and 44 t.",
-        "  Occator Rim: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Aitken Highport: 110 h 6 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 49 t, 5 crew-days); the direct chord 2.808 AU would be 110 h 32 min and 57 t.",
+        "  Occator Rim: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 12 open; 4 held by Occator Water & Propellant.",
-        "  Rheasilvia Commons: 112 h 12 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 55 t, 5 crew-days); empty 112 h 12 min and 55 t; the direct chord 4.718 AU would be 112 h 33 min and 55 t.",
+        "  Rheasilvia Commons: 147 h 23 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 75 t, 7 crew-days); the direct chord 4.718 AU would be 148 h 0 min and 75 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 16 commons.",
-        "  Stickney Yards: 99 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 50 t, 5 crew-days); empty 99 h 0 min and 50 t; the direct chord 3.699 AU would be 99 h 39 min and 50 t.",
-        "  Urvara Reach: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
+        "  Stickney Yards: 128 h 24 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 56 t, 6 crew-days); the direct chord 3.699 AU would be 128 h 0 min and 65 t.",
+        "  Urvara Reach: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open."
       ],
       "window": [
-        "The window for Ahuna Flank from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "The window for Freeport Commons from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "The window for Juling Shadow from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "The window for Kerwan Floor from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "The window for Aitken Highport from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 85 h 53 min, burn 44 t, 4 crew-days.",
-        "  Cabeus Works bids metals: list 270, posts 270 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
-        "  Lunar Habitat Board bids volatiles: list 195, posts 195 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
-        "  Lunar Habitat Board bids carbon_feedstock: list 380, posts 380 (+0 permille; reach 156 h 12 min now against a median of 164 h 31 min).",
-        "  Crisium Instruments bids strategic_ore: list 650, posts 650 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
-        "  Crisium Instruments bids metals: list 260, posts 260 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "The window for Ahuna Flank from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "The window for Freeport Commons from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "The window for Juling Shadow from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "The window for Kerwan Floor from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "The window for Aitken Highport from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 110 h 6 min, burn 49 t, 5 crew-days.",
+        "  Cabeus Works bids metal concentrate: list 270, posts 270 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Lunar Habitat Board bids water ice: list 195, posts 195 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Lunar Habitat Board bids carbon billet, pressed: list 380, posts 380 (+0 permille; reach 156 h 12 min now against a median of 164 h 31 min).",
+        "  Crisium Instruments bids strategic ore, run-of-mine: list 650, posts 650 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Crisium Instruments bids metal concentrate: list 260, posts 260 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
         "  emergency bids (at 1500 permille of the median): none due; reach is 959 permille of the median.",
-        "  fastest: 0000-03-27 (in 85 IC days): 72 h 49 min, burn 38 t (-13 h 3 min and -6 t against now).",
-        "  worst: 0000-11-05 (in 308 IC days): 101 h 59 min, burn 51 t (+16 h 5 min and +7 t against now).",
-        "The window for Occator Rim from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "The window for Rheasilvia Commons from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 112 h 12 min, burn 55 t, 5 crew-days.",
-        "  fastest: 0001-01-01 (in 365 IC days): 96 h 10 min, burn 48 t (-16 h 1 min and -7 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 112 h 12 min, burn 55 t (+under a minute and +0 t against now).",
-        "The window for Stickney Yards from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 99 h 0 min, burn 50 t, 5 crew-days.",
-        "  Kasei Metals bids metals: list 280, posts 285 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
-        "  Kasei Metals bids volatiles: list 200, posts 203 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
-        "  Stickney Yards bids strategic_ore: list 700, posts 713 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
-        "  Stickney Yards bids carbon_ore: list 60, posts 61 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
-        "  Stickney Yards bids structural_alloys: list 460, posts 460 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.weapon.cannon_105: list 16800, posts 16800 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.weapon.autocannon_30: list 7200, posts 7200 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.weapon.laser_mk1: list 21600, posts 21600 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.weapon.missile_lr: list 10800, posts 10800 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.weapon.mg_coax: list 1500, posts 1500 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.sensor.visual_mk1: list 5400, posts 5400 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.sensor.thermal_mk1: list 10800, posts 10800 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.sensor.ecm_mk1: list 14400, posts 14400 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.sensor.eccm_mk1: list 12000, posts 12000 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.plant.light_mk1: list 3000, posts 3000 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.plant.vehicle_mk1: list 13200, posts 13200 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.plant.walker_mk1: list 15600, posts 15600 (no port supplies it).",
-        "  Stickney Yards bids tacsim.part.plant.hauler_mk1: list 18000, posts 18000 (no port supplies it).",
+        "  fastest: 0000-03-27 (in 85 IC days): 92 h 43 min, burn 42 t (-17 h 23 min and -7 t against now).",
+        "  worst: 0000-11-04 (in 307 IC days): 132 h 48 min, burn 58 t (+22 h 41 min and +9 t against now).",
+        "The window for Occator Rim from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "The window for Rheasilvia Commons from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 147 h 23 min, burn 75 t, 7 crew-days.",
+        "  fastest: 0001-01-01 (in 365 IC days): 124 h 35 min, burn 64 t (-22 h 47 min and -11 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 147 h 23 min, burn 75 t (+under a minute and +0 t against now).",
+        "The window for Stickney Yards from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 128 h 24 min, burn 56 t, 6 crew-days.",
+        "  Kasei Metals bids metal concentrate: list 280, posts 285 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Kasei Metals bids water ice: list 200, posts 203 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Stickney Yards bids strategic ore, run-of-mine: list 700, posts 713 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Stickney Yards bids carbon ore, run-of-mine: list 60, posts 61 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Stickney Yards bids structural alloy stock: list 460, posts 460 (no port supplies it).",
+        "  Stickney Yards bids 105 mm cannon mount: list 16800, posts 16800 (no port supplies it).",
+        "  Stickney Yards bids 30 mm autocannon mount: list 7200, posts 7200 (no port supplies it).",
+        "  Stickney Yards bids laser mount, mark 1: list 21600, posts 21600 (no port supplies it).",
+        "  Stickney Yards bids long-range missile rack: list 10800, posts 10800 (no port supplies it).",
+        "  Stickney Yards bids coaxial machine gun: list 1500, posts 1500 (no port supplies it).",
+        "  Stickney Yards bids visual sight, mark 1: list 5400, posts 5400 (no port supplies it).",
+        "  Stickney Yards bids thermal sight, mark 1: list 10800, posts 10800 (no port supplies it).",
+        "  Stickney Yards bids jamming pod, mark 1: list 14400, posts 14400 (no port supplies it).",
+        "  Stickney Yards bids counter-jamming pod, mark 1: list 12000, posts 12000 (no port supplies it).",
+        "  Stickney Yards bids light power plant: list 3000, posts 3000 (no port supplies it).",
+        "  Stickney Yards bids vehicle power plant: list 13200, posts 13200 (no port supplies it).",
+        "  Stickney Yards bids walker power plant: list 15600, posts 15600 (no port supplies it).",
+        "  Stickney Yards bids hauler power plant: list 18000, posts 18000 (no port supplies it).",
         "  emergency bids (at 1500 permille of the median): none due; reach is 1066 permille of the median.",
-        "  fastest: 0000-09-29 (in 271 IC days): 62 h 2 min, burn 33 t (-36 h 57 min and -17 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 99 h 0 min, burn 50 t (+under a minute and +0 t against now).",
-        "The window for Urvara Reach from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
-        "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now)."
+        "  fastest: 0000-09-28 (in 270 IC days): 78 h 20 min, burn 36 t (-50 h 4 min and -20 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 128 h 24 min, burn 56 t (+under a minute and +0 t against now).",
+        "The window for Urvara Reach from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
+        "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
+        "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now)."
       ]
     },
     "model": "kepler",
     "rate_permille": 1000,
     "routes": [
       {
+        "about": {
+          "about": "The lower slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain of its kind on Ceres. It was built by salty slush in place of lava, and bright salt still streaks its sides.",
+          "kind": "Mining ground, ice volcano",
+          "why": "Open ground where what came up from deep below lies within reach of a drill."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -453,18 +464,29 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Ahuna Flank",
         "venue": "ahuna"
       },
       {
+        "about": {
+          "about": "The oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone with a license may dig, and everyone has: much of the ore is gone.",
+          "kind": "Mining ground, Freeport",
+          "why": "Close, open to all and never claimed: good ground to learn on."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -475,18 +497,29 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Freeport Commons",
         "venue": "commons"
       },
       {
+        "about": {
+          "about": "The foot of a crater wall far in the south, where the sun hangs low and bare ice survives in the shadow. In winter there is more of it.",
+          "kind": "Mining ground, Ceres",
+          "why": "The coldest open ground on the Registry's books, where ice lies at the surface."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -497,18 +530,29 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Juling Shadow",
         "venue": "juling"
       },
       {
+        "about": {
+          "about": "The floor of Kerwan, the largest crater on Ceres, almost 300 kilometers wide. A thin gray dust lies over ground so hard that it rings under the drill.",
+          "kind": "Mining ground, Ceres",
+          "why": "Stony, open ground with room to stake a claim."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -519,22 +563,33 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Kerwan Floor",
         "venue": "kerwan"
       },
       {
+        "about": {
+          "about": "The Concord's port in low orbit over the Moon, named for the South Pole-Aitken basin below, the largest and oldest known there. A loaded Dray could never lift off from the ground, so nothing lands: the port is as close as you get.",
+          "kind": "Orbital port over the Moon",
+          "why": "The Moon buys the Belt's ice and metal and sells alloy and instrument boards. There is no direct way back to Ceres: the way home is by Deimos and Stickney."
+        },
         "body": "luna",
         "direct": {
-          "burn_t": 44,
+          "burn_t": 57,
           "km": 420011046,
-          "total_s": 312576
+          "total_s": 397925
         },
         "empty": {
           "burn_t": 44,
           "crew_days": 4,
           "total_s": 309205
+        },
+        "full": {
+          "burn_t": 49,
+          "cargo_t": 100,
+          "crew_days": 5,
+          "total_s": 396419
         },
         "legs": [
           {
@@ -543,20 +598,31 @@
           }
         ],
         "loaded": {
-          "burn_t": 44,
-          "crew_days": 4,
-          "total_s": 309205
+          "burn_t": 49,
+          "crew_days": 5,
+          "total_s": 396419
         },
         "to": "Aitken Highport",
         "venue": "luna"
       },
       {
+        "about": {
+          "about": "The northern rim of Occator crater, high above the Freeport. Occator Water & Propellant holds the middle; the ground around it is for whoever stakes it.",
+          "kind": "Mining ground, Ceres",
+          "why": "Richer than the crater floor, and people know it: expect neighbors."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -567,22 +633,33 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Occator Rim",
         "venue": "occator"
       },
       {
+        "about": {
+          "about": "The floor of a crater almost as wide as Vesta itself. The mountain in its middle is one of the tallest known in the solar system. Nothing is built here but the pad.",
+          "kind": "Mining ground, Vesta",
+          "why": "Metal ground that is never surveyed below fair, open to all. It is days away, and nothing is sold there: carry everything you need."
+        },
         "body": "vesta",
         "direct": {
-          "burn_t": 55,
+          "burn_t": 75,
           "km": 705854726,
-          "total_s": 405213
+          "total_s": 532817
         },
         "empty": {
           "burn_t": 55,
           "crew_days": 5,
           "total_s": 403931
+        },
+        "full": {
+          "burn_t": 75,
+          "cargo_t": 100,
+          "crew_days": 7,
+          "total_s": 530593
         },
         "legs": [
           {
@@ -591,24 +668,35 @@
           }
         ],
         "loaded": {
-          "burn_t": 55,
-          "crew_days": 5,
-          "total_s": 403931
+          "burn_t": 75,
+          "crew_days": 7,
+          "total_s": 530593
         },
         "to": "Rheasilvia Commons",
         "venue": "rheasilvia"
       },
       {
+        "about": {
+          "about": "The Republic of Mars builds its ships here, in the rim of the largest crater on Phobos. Down is only a painted line: the moon holds almost nothing to the floor.",
+          "kind": "Shipyard on Phobos, Mars",
+          "why": "Kasei Metals buys water ice and metal concentrate and sells structural alloy. The yard sells fittings."
+        },
         "body": "phobos",
         "direct": {
-          "burn_t": 50,
+          "burn_t": 65,
           "km": 553311127,
-          "total_s": 358765
+          "total_s": 460818
         },
         "empty": {
           "burn_t": 50,
           "crew_days": 5,
           "total_s": 356451
+        },
+        "full": {
+          "burn_t": 56,
+          "cargo_t": 100,
+          "crew_days": 6,
+          "total_s": 462258
         },
         "legs": [
           {
@@ -617,20 +705,31 @@
           }
         ],
         "loaded": {
-          "burn_t": 50,
-          "crew_days": 5,
-          "total_s": 356451
+          "burn_t": 56,
+          "crew_days": 6,
+          "total_s": 462258
         },
         "to": "Stickney Yards",
         "venue": "stickney"
       },
       {
+        "about": {
+          "about": "A great crater in the far south with a ridge at its heart: benches of dark rock that step down to a plain of ice. The survey here covers twice the width of any other.",
+          "kind": "Mining frontier, Ceres",
+          "why": "Far more ground than anywhere else, and room to be alone with it."
+        },
         "body": "ceres",
         "direct": null,
         "empty": {
           "burn_t": 1,
           "crew_days": 1,
           "total_s": 3601
+        },
+        "full": {
+          "burn_t": 1,
+          "cargo_t": 100,
+          "crew_days": 1,
+          "total_s": 5610
         },
         "legs": [
           {
@@ -641,7 +740,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Urvara Reach",
         "venue": "urvara"
@@ -653,10 +752,16 @@
       "r0_au": 0.3
     },
     "vantage": {
+      "about": {
+        "about": "The Belt's great freight port, on the floor of Occator crater, whose bright spots are salt left behind by brine from below. Rich, busy and unarmed.",
+        "kind": "Belt trading port, Ceres",
+        "why": "Buy water ice and metal concentrate, sell what you mine, and pick up work from the Co-op."
+      },
       "body": "ceres",
-      "hull": "an empty tacsim.unit.dray",
+      "hull": "Dray-class bulk hauler",
+      "load": "full",
       "occupants": 1,
-      "payload_kg": 100,
+      "payload_kg": 100100,
       "port": "Ceres Freeport"
     },
     "window": [
@@ -664,207 +769,207 @@
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Ahuna Flank",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Freeport Commons",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Juling Shadow",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Kerwan Floor",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       },
       {
         "cheapest": {
-          "burn_t": 38,
+          "burn_t": 42,
           "offset_days": 85,
-          "total_s": 262192
+          "total_s": 333788
         },
         "fastest": {
-          "burn_t": 38,
+          "burn_t": 42,
           "offset_days": 85,
-          "total_s": 262192
+          "total_s": 333788
         },
         "now": {
-          "burn_t": 44,
-          "crew_days": 4,
-          "total_s": 309205
+          "burn_t": 49,
+          "crew_days": 5,
+          "total_s": 396419
         },
         "to": "Aitken Highport",
         "worst": {
-          "burn_t": 51,
-          "offset_days": 308,
-          "total_s": 367159
+          "burn_t": 58,
+          "offset_days": 307,
+          "total_s": 478086
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Occator Rim",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       },
       {
         "cheapest": {
-          "burn_t": 48,
+          "burn_t": 64,
           "offset_days": 365,
-          "total_s": 346232
+          "total_s": 448515
         },
         "fastest": {
-          "burn_t": 48,
+          "burn_t": 64,
           "offset_days": 365,
-          "total_s": 346232
+          "total_s": 448515
         },
         "now": {
-          "burn_t": 55,
-          "crew_days": 5,
-          "total_s": 403931
+          "burn_t": 75,
+          "crew_days": 7,
+          "total_s": 530593
         },
         "to": "Rheasilvia Commons",
         "worst": {
-          "burn_t": 55,
+          "burn_t": 75,
           "offset_days": 0,
-          "total_s": 403931
+          "total_s": 530593
         }
       },
       {
         "cheapest": {
-          "burn_t": 33,
-          "offset_days": 271,
-          "total_s": 223373
+          "burn_t": 36,
+          "offset_days": 270,
+          "total_s": 282014
         },
         "fastest": {
-          "burn_t": 33,
-          "offset_days": 271,
-          "total_s": 223373
+          "burn_t": 36,
+          "offset_days": 270,
+          "total_s": 282014
         },
         "now": {
-          "burn_t": 50,
-          "crew_days": 5,
-          "total_s": 356451
+          "burn_t": 56,
+          "crew_days": 6,
+          "total_s": 462258
         },
         "to": "Stickney Yards",
         "worst": {
-          "burn_t": 50,
+          "burn_t": 56,
           "offset_days": 0,
-          "total_s": 356451
+          "total_s": 462258
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 3601
+          "total_s": 5610
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 3601
+          "total_s": 5610
         },
         "to": "Urvara Reach",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 3601
+          "total_s": 5610
         }
       }
     ]

@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+// The trade dialog's tabs, its reply log, the job board and the mind workshop (review 53a, unit TD-3).
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { flushSync } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import TacsimPortModals from "./TacsimPortModals.svelte";
+import { GameApp } from "$lib/game.svelte";
+import type { TacsimModalKind } from "$lib/stores/tacsim.svelte";
+
+afterEach(cleanup);
+
+function open(modal: TacsimModalKind, prepare: (app: GameApp) => void = () => undefined) {
+  const app = new GameApp();
+  const onCmd = vi.fn();
+  app.tacsim.activeModal = modal;
+  prepare(app);
+  render(TacsimPortModals, { props: { app, onCmd } });
+  flushSync();
+  return { app, onCmd };
+}
+const button = (name: string | RegExp): HTMLButtonElement => screen.getByRole("button", { name });
+const tab = (): string | undefined => document.querySelector(".tab-switch .tbtn.active")?.textContent?.trim();
+
+/** Two goods in the hold. */
+function stock(app: GameApp): void {
+  const line = (good: string, name: string) => ({ good, label: name, qty: 5, unit: "t", massKg: 5_000, volumeL: 2_000 });
+  app.tacsim.trade = {
+    ...app.tacsim.trade,
+    stowage: { ...app.tacsim.trade.stowage, cargoLines: [line("metals", "metal concentrate"), line("volatiles", "water ice")] as never },
+  };
+}
+
+describe("the cargo hold", () => {
+  it("opens the trade dialog on the tab that its button names (B-069)", async () => {
+    for (const [name, wanted] of [["Works & Shipyard", "Works & Yard"], ["Crew Roster", "Jobs & Crew"]] as const) {
+      const { app } = open("inventory");
+      await fireEvent.click(button(name));
+      expect(app.tacsim.activeModal).toBe("trade");
+      expect(tab(), name).toBe(wanted);
+      // The next plain opening starts at the exchange again.
+      app.tacsim.activeModal = null;
+      flushSync();
+      app.tacsim.activeModal = "trade";
+      flushSync();
+      expect(tab(), name).toBe("Commodity Exchange");
+      cleanup();
+    }
+  });
+
+  it("opens each tab of the trade dialog from the sailing desk (B-069)", async () => {
+    for (const name of ["24-Week History", "Jobs & Crew", "Works & Yard"]) {
+      open("sailing");
+      await fireEvent.click(button(name));
+      expect(tab()).toBe(name);
+      cleanup();
+    }
+  });
+
+  it("keeps the search and the category when an item is picked (B-070)", async () => {
+    const { app } = open("inventory", stock);
+    const searchBox = () => screen.getByLabelText<HTMLInputElement>("filter inventory items");
+    await fireEvent.input(searchBox(), { target: { value: "e" } });
+    const card = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>(".inv-card")].find((el) => el.querySelector("strong")?.textContent === label)!;
+    for (const label of ["water ice", "metal concentrate"]) {
+      await fireEvent.click(card(label));
+      expect(card(label).className).toContain("selected");
+      expect(searchBox().value, label).toBe("e");
+    }
+    // Opening it again does start it again.
+    app.tacsim.openInventoryModal("metals");
+    app.tacsim.activeModal = null;
+    flushSync();
+    app.tacsim.openInventoryModal("metals");
+    flushSync();
+    expect(searchBox().value).toBe("");
+  });
+});
+
+describe("a button whose answer is in another tab", () => {
+  it("shows the line it sent and the answer in the log at the foot of the dialog (B-088)", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const { app } = open("trade");
+    await fireEvent.click(button("Works & Yard"));
+    app.tacsim.modalLog = [];
+    await fireEvent.click(button("Corridor Atlas"));
+    await fireEvent.click(button("Show Route"));
+    flushSync();
+    const log = screen.getByLabelText("terminal output");
+    expect(log.textContent).toContain("> @corridor/show ");
+    app.tacsim.showLine("The desk answers.");
+    flushSync();
+    expect(log.lastElementChild?.textContent).toBe("The desk answers.");
+    expect(log.scrollTop).toBe(900);
+    // The dock is the last thing in the dialog and stays at its foot while the cards scroll.
+    const dock = log.parentElement!;
+    expect(dock.className).toContain("reply-dock");
+    expect(screen.getByRole("dialog", { name: "port terminal dialog" }).lastElementChild).toBe(dock);
+    height.mockRestore();
+  });
+});
+
+it("logs the answer of each read that a card asks for (B-088)", () => {
+  const { app } = open("trade");
+  for (const [asked, answered] of [
+    ["+law", "You hold no receipts of private sales of restricted goods."],
+    ["+relaypair", "The lunar relay foundry has not been commissioned yet."],
+    ["+operation", "The Isidis operation (operation 4): Stickney water contract"],
+    ["+core", "You hold no cores."],
+  ] as const) {
+    app.tacsim.modalLog = [];
+    app.tacsim.logAsk(asked);
+    app.tacsim.recordOutboundCommand(asked);
+    app.tacsim.showLine(answered);
+    expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
+  }
+});
+
+describe("a salvage authorization", () => {
+  const form = async (target: string, days: string) => {
+    const { app, onCmd } = open("trade");
+    await fireEvent.click(button("Jobs & Crew"));
+    await fireEvent.input(screen.getByLabelText("salvage authority target"), { target: { value: target } });
+    await fireEvent.input(screen.getByLabelText("salvage authority player"), { target: { value: "Maren" } });
+    await fireEvent.input(screen.getByLabelText("salvage authority days"), { target: { value: days } });
+    onCmd.mockClear();
+    return { app, onCmd };
+  };
+
+  it("asks for a duration, previews the end that it makes, and sends that same line (B-094)", async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ["Date"] });
+    const { onCmd } = await form("#801", "1");
+    await fireEvent.click(button("Authorize"));
+    const line = "+salvage/authorize #801=Maren until=1800086400";
+    expect(onCmd.mock.calls).toEqual([[line]]);
+    expect(document.querySelector(".second-press")?.textContent).toContain("until 2027-01-16 08:00 UTC");
+    // The clock goes on between the presses, and the second still sends what the first one showed.
+    vi.setSystemTime(1_800_000_004_000);
+    await fireEvent.click(button("Confirm Authorize"));
+    expect(onCmd.mock.calls).toEqual([[line], [`${line} go`]]);
+    vi.useRealTimers();
+  });
+
+  it("reckons a block's end from the IC clock of a new sky chart (B-094)", async () => {
+    const { app, onCmd } = await form("occator/A", "2");
+    const asked = vi.spyOn(app, "refreshChart").mockImplementation(() => undefined);
+    await fireEvent.click(button("Authorize"));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(onCmd).not.toHaveBeenCalled();
+    app.tacsim.icClock = { icNow: 1_000 };
+    flushSync();
+    expect(onCmd.mock.calls).toEqual([["+salvage/authorize occator/A=Maren until=173800"]]);
+    await fireEvent.click(button("Confirm Authorize"));
+    expect(onCmd).toHaveBeenLastCalledWith("+salvage/authorize occator/A=Maren until=173800 go");
+  });
+});

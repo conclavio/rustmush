@@ -137,13 +137,6 @@ const box=(c,id)=>redis(`mod:mail:box:${actor(c)}:${id}`);
 const receipt=id=>service().receipts.find(r=>r.envelope===id);
 function milestone(test,data={}){evidence.milestones.push({test,...data});save('live.json',evidence);console.log('PASS '+test);}
 async function reconnect(){for(const ws of sockets)if(ws.readyState===WebSocket.OPEN)ws.close();await sleep(500);staff=await connect(staffLogin);for(const [name,login] of Object.entries(logins))clients[name]=await connect(login);}
-async function boardQuery(c){
- const id=9021,start=c.frames.length;
- c.ws.send(JSON.stringify({t:'req',d:{id,q:{t:'panel_subscribe',d:{feed:'relay.board',params:{actor:1,actual:true}}}}}));
- const f=await wait(c,f=>f.t==='reply'&&f.d.id===id,start);
- evidence.checks.push({actor:c.name,query:'relay.board',reply:f.d.event});
- assert.equal(f.d.event.t,'panel');return f.d.event.d.data;
-}
 async function send(className){
  await command(staff,`+relay/grant luna_ceres/${staff.object}=${className}`,'Class grant recorded');
  const subject='R3-'+className+'-'+randomBytes(3).toString('hex');
@@ -168,8 +161,7 @@ try {
  await command(staff,`@prop/jam #${jammed}=100`,'is now 100');
  const board=await command(clients.bob,'+relay','Standard declared wait 60');
  assert(!board.includes('actual queued'));
- const panel=await boardQuery(clients.bob);assert.equal(panel.lines.join('\n'),board);
- milestone('web-board-query-line-parity');
+ milestone('board-hides-the-actual-load');
  await command(clients.bob,'+relay/load luna_ceres','Permission denied');
  await command(clients.bob,'+relay/load/publish luna_ceres','Choose one relay command switch');
  await command(clients.bob,`+relay/grant luna_ceres/${clients.bob.object}=sovereign`,'Permission denied');

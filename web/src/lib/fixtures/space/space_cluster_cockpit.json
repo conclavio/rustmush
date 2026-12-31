@@ -36,9 +36,23 @@
       "radius_px": 12
     }
   ],
+  "bridge": {
+    "assigned": false,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": null,
+    "intercept_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+    "match_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+    "seat": "command"
+  },
+  "bubble_active": false,
   "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [],
   "contacts": [],
   "crits": [],
+  "damaged_subsystems": [],
   "decoys_remaining": 4,
   "delta_v_mps": 662576,
   "disabled": false,
@@ -50,6 +64,7 @@
   "mining": {
     "active_drones": 0,
     "approaching_rock": null,
+    "bloom_permille": 0,
     "cluster": "pallas_inclined_belt",
     "cluster_label": "Pallas Inclined Belt",
     "drones": [],
@@ -62,7 +77,66 @@
     "max_drones": 4,
     "zone": "frontier"
   },
+  "mode": "cluster",
+  "order_refusals": [
+    "Mining needs a prospecting license: +license/buy takes the Freeport Registry's, from anywhere."
+  ],
+  "orders": [
+    {
+      "can_give": true,
+      "order": "+helm/station"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/autopilot"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/approach"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/match"
+    },
+    {
+      "can_give": true,
+      "order": "+mine/ping"
+    },
+    {
+      "can_give": false,
+      "order": "+mine/stake",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/contest",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/laser",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/drones",
+      "refusal": 0
+    }
+  ],
+  "patches": [],
   "pdc_mode": "AUTO",
+  "picket": {
+    "hailed": false,
+    "pending": null
+  },
   "pitch_deg": -13,
   "prograde_bearing_deg": 321.0,
   "prograde_pitch_deg": -13.0,
@@ -71,5 +145,6 @@
   "site_id": "pallas",
   "speed_mps": 12,
   "thrust_permille": 0,
+  "tow": null,
   "yaw_deg": 321
 }

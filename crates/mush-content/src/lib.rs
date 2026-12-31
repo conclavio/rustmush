@@ -28,8 +28,10 @@
 
 pub mod apply;
 pub mod latch;
+mod load_order;
 pub mod module;
 pub mod pack;
+pub mod shipped;
 
 pub use apply::{
     Appliers, ApplyError, ApplyReport, EntryApplier, PLAN_FINGERPRINT_CHARS,
@@ -43,6 +45,6 @@ pub use module::{ContentModule, ContentState, apply_pack, check_pack};
 pub use pack::{
     ENTRY_DIGEST_DOMAIN, EntryKinds, LoadedPack, MAX_ENTRY_BYTES, MAX_PACK_BYTES, MAX_PACK_ENTRIES,
     MAX_REQUIRES, PACK_DIGEST_DOMAIN, Pack, PackError, PackKind, PackManifest, PackManifestWire,
-    PackRequirement, PackWire, RawEntry, RawEntryWire, check_requires, load_pack, pack_digest,
-    parse_pack,
+    PackRequirement, PackWire, RawEntry, RawEntryWire, check_requires, in_load_order, load_pack,
+    pack_digest, parse_pack,
 };

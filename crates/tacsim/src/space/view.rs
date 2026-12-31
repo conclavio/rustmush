@@ -516,15 +516,22 @@ fn distance_m(from: [i64; 3], to: [i64; 3]) -> u64 {
 #[must_use]
 pub fn fire_picture(bubble: &LocalSpaceBubble, ship_id: &str) -> Option<FirePicture> {
     let ship = bubble.ships.get(ship_id)?;
-    let target = ship
-        .locked_target_id
+    Some(ship_picture(ship, held_lock(bubble, ship)))
+}
+
+/// The ship that `ship` has locked, while her own sensors hold it.
+#[must_use]
+pub fn held_lock<'a>(
+    bubble: &'a LocalSpaceBubble,
+    ship: &SpaceShipState,
+) -> Option<&'a SpaceShipState> {
+    ship.locked_target_id
         .as_deref()
         .and_then(|id| bubble.ships.get(id))
         .filter(|target| {
             target.id != ship.id
                 && super::commands::is_bubble_ship_detected(ship, target, bubble.ic_timestamp_s)
-        });
-    Some(ship_picture(ship, target))
+        })
 }
 
 /// [`fire_picture`] of `ship`, whose lock her sensors hold as `target` (`None` with no lock

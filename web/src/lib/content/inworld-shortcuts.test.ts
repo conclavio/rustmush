@@ -148,6 +148,17 @@ describe("inworld-shortcuts", () => {
     ];
     catalog.packs = [
       {
+        // The server gives every atlas pack the family "corridor" (B-161).
+        id: "neighborhood.ahuna_flank",
+        repo_path: "atlas/neighborhood.ahuna_flank.json",
+        family: "corridor",
+        kind: "neighborhood",
+        version: 1,
+        entry_count: 10,
+        latched_version: null,
+        retired: false,
+      },
+      {
         id: "tacsim.lane.ceres_phobos",
         repo_path: "lane/ceres_phobos.json",
         family: "corridor",
@@ -188,6 +199,7 @@ describe("inworld-shortcuts", () => {
     expect(ctx.totalJumpCount).toBe(6);
     expect(ctx.stagedTouchCount).toBe(2);
     expect(ctx.portTarget?.entryId).toBe("ceres_port");
+    expect(ctx.portTarget?.packId).toBe("tacsim.lane.ceres_phobos");
     expect(ctx.portTarget?.stagedDirty).toBe(true);
     expect(ctx.questPackTargets.map((q) => q.packId)).toEqual(["tacsim.quests.first_steps"]);
     expect(ctx.lookTarget?.entryId).toBe("dray");

@@ -327,7 +327,7 @@
           "Lower Deck <D>;d;down;lift"
         ],
         "portal": {
-          "mode": "lift",
+          "mode": "ladder",
           "dz_m": 5,
           "at": [
             [

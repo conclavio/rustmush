@@ -1,0 +1,269 @@
+{
+  "wizard": "look",
+  "cases": [
+    {
+      "name": "vehicle",
+      "files": [
+        {
+          "id": "crates/mush-pixel/looks/vanguard_tank.json",
+          "repo_path": "crates/mush-pixel/looks/vanguard_tank.json",
+          "doc": {
+            "units": [
+              "tacsim.unit.vanguard_tank"
+            ],
+            "label": "Vanguard Tank",
+            "short": "VGD",
+            "size_cm": [
+              350,
+              250
+            ],
+            "weapons": {
+              "cannon_105": "105",
+              "coax_mg": "MG"
+            },
+            "doll": {
+              "view": "top",
+              "rows": [
+                "..............",
+                "..HHHHHHHHHH..",
+                "..HHHHHHHHHH..",
+                "..HHHHHHHHHH..",
+                "..TTTTTTTTTT..",
+                "..TTTTTTTTTT..",
+                "..TTTTTTTTTT..",
+                ".............."
+              ],
+              "legend": {
+                "H": {
+                  "section": "hull"
+                },
+                "T": {
+                  "section": "turret"
+                }
+              }
+            },
+            "sprites": {
+              "size": [
+                16,
+                14
+              ],
+              "anchor": [
+                8,
+                11
+              ],
+              "palette": {
+                "d": "team-dark",
+                "t": "team",
+                "l": "team-light",
+                "k": "black",
+                "s": "steel-dark",
+                "m": "steel",
+                "h": "steel-light",
+                "p": "pale",
+                "r": "rubber",
+                "u": "rubber-light",
+                "g": "lamp"
+              },
+              "facings": {
+                "front": {
+                  "still": [
+                    "................",
+                    "......kkkk......",
+                    ".....kllllk.....",
+                    ".....ktmmtk.....",
+                    "....kkttttkk....",
+                    "..kkddttttddkk..",
+                    ".krkdtlggltdkrk.",
+                    ".kukdttttttdkuk.",
+                    ".krkddddddddkrk.",
+                    ".kukkkkkkkkkkuk.",
+                    ".krkksssssskkrk.",
+                    ".kuk........kuk.",
+                    ".kkk........kkk.",
+                    "................"
+                  ],
+                  "moving": [
+                    [
+                      "................",
+                      "......kkkk......",
+                      ".....kllllk.....",
+                      ".....ktmmtk.....",
+                      "....kkttttkk....",
+                      "..kkddttttddkk..",
+                      ".kukdtlggltdkuk.",
+                      ".krkdttttttdkrk.",
+                      ".kukddddddddkuk.",
+                      ".krkkkkkkkkkkrk.",
+                      ".kukksssssskkuk.",
+                      ".krk........krk.",
+                      ".kkk........kkk.",
+                      "................"
+                    ],
+                    [
+                      "................",
+                      "......kkkk......",
+                      ".....kllllk.....",
+                      ".....ktmmtk.....",
+                      "....kkttttkk....",
+                      "..kkddttttddkk..",
+                      ".krkdtlggltdkrk.",
+                      ".kukdttttttdkuk.",
+                      ".krkddddddddkrk.",
+                      ".kukkkkkkkkkkuk.",
+                      ".krkksssssskkrk.",
+                      ".kuk........kuk.",
+                      ".kkk........kkk.",
+                      "................"
+                    ]
+                  ],
+                  "muzzles": {
+                    "cannon_105": [
+                      8,
+                      3
+                    ],
+                    "coax_mg": [
+                      8,
+                      3
+                    ]
+                  }
+                },
+                "right": {
+                  "still": [
+                    "................",
+                    "................",
+                    ".....kkkkk......",
+                    "....klllltkhhhhk",
+                    "....ktttttkkkkk.",
+                    "..kkdttttttdkk..",
+                    ".kddttttttttggk.",
+                    ".kddddddddddddk.",
+                    ".kkkkkkkkkkkkkk.",
+                    ".krurururururuk.",
+                    ".krurururururuk.",
+                    "..kkkkkkkkkkkk..",
+                    "................",
+                    "................"
+                  ],
+                  "moving": [
+                    [
+                      "................",
+                      "................",
+                      ".....kkkkk......",
+                      "....klllltkhhhhk",
+                      "....ktttttkkkkk.",
+                      "..kkdttttttdkk..",
+                      ".kddttttttttggk.",
+                      ".kddddddddddddk.",
+                      ".kkkkkkkkkkkkkk.",
+                      ".kururururururk.",
+                      ".kururururururk.",
+                      "..kkkkkkkkkkkk..",
+                      "................",
+                      "................"
+                    ],
+                    [
+                      "................",
+                      "................",
+                      ".....kkkkk......",
+                      "....klllltkhhhhk",
+                      "....ktttttkkkkk.",
+                      "..kkdttttttdkk..",
+                      ".kddttttttttggk.",
+                      ".kddddddddddddk.",
+                      ".kkkkkkkkkkkkkk.",
+                      ".krurururururuk.",
+                      ".krurururururuk.",
+                      "..kkkkkkkkkkkk..",
+                      "................",
+                      "................"
+                    ]
+                  ],
+                  "muzzles": {
+                    "cannon_105": [
+                      15,
+                      3
+                    ],
+                    "coax_mg": [
+                      14,
+                      4
+                    ]
+                  }
+                },
+                "rear": {
+                  "still": [
+                    "................",
+                    "......kkkk......",
+                    ".....kllllk.....",
+                    ".....ktmmtk.....",
+                    "....kkttttkk....",
+                    "..kkddttttddkk..",
+                    ".krkdtlggltdkrk.",
+                    ".kukdttttttdkuk.",
+                    ".krkddddddddkrk.",
+                    ".kukkkkkkkkkkuk.",
+                    ".krkksssssskkrk.",
+                    ".kuk........kuk.",
+                    ".kkk........kkk.",
+                    "................"
+                  ],
+                  "moving": [
+                    [
+                      "................",
+                      "......kkkk......",
+                      ".....kllllk.....",
+                      ".....ktmmtk.....",
+                      "....kkttttkk....",
+                      "..kkddttttddkk..",
+                      ".kukdtlggltdkuk.",
+                      ".krkdttttttdkrk.",
+                      ".kukddddddddkuk.",
+                      ".krkkkkkkkkkkrk.",
+                      ".kukksssssskkuk.",
+                      ".krk........krk.",
+                      ".kkk........kkk.",
+                      "................"
+                    ],
+                    [
+                      "................",
+                      "......kkkk......",
+                      ".....kllllk.....",
+                      ".....ktmmtk.....",
+                      "....kkttttkk....",
+                      "..kkddttttddkk..",
+                      ".krkdtlggltdkrk.",
+                      ".kukdttttttdkuk.",
+                      ".krkddddddddkrk.",
+                      ".kukkkkkkkkkkuk.",
+                      ".krkksssssskkrk.",
+                      ".kuk........kuk.",
+                      ".kkk........kkk.",
+                      "................"
+                    ]
+                  ]
+                }
+              },
+              "wreck": [
+                [
+                  "................",
+                  "................",
+                  "................",
+                  "................",
+                  "................",
+                  "....kk....kk....",
+                  "...kssk..kdkk...",
+                  "..kddsskkddssk..",
+                  ".kddssddddssddk.",
+                  ".krrkksssskkrrk.",
+                  ".krrururururrrk.",
+                  "..kkkkkkkkkkkk..",
+                  "................",
+                  "................"
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

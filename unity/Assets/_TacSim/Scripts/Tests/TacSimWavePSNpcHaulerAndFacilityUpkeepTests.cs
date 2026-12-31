@@ -28,17 +28,17 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""volatiles"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""ask_qty"": 100 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12500, ""bid_qty"": 80 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 100 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12500, ""best_bid_qty"": 80 }
                         ],
                         ""metals"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""ask_qty"": 100 },
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 24000, ""bid_qty"": 60 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 100 },
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 24000, ""best_bid_qty"": 60 }
                         ]
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -75,9 +75,6 @@ namespace TacSim.Tests
             Assert.AreEqual(12287L, upkeep.LowestUpkeepFacility.IdleDailyCostMinor);
             Assert.AreEqual(86009L, upkeep.LowestUpkeepFacility.ReopenReserve7dMinor);
             Assert.AreEqual(3, upkeep.CashCoversReopenCount);
-            Assert.AreEqual("@facility/list", upkeep.ListFacilitiesCommand);
-            Assert.AreEqual("@wo/list", upkeep.ListWorkOrdersCommand);
-            Assert.AreEqual("@account/list", upkeep.ListAccountsCommand);
         }
 
         [Test]
@@ -91,6 +88,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -104,16 +102,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_plan", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_list", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_orders", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_accounts", string.Empty));
 
                 Assert.Contains("+market", emitted);
                 Assert.Contains("+chart", emitted);
                 Assert.Contains("+ship/plan luna", emitted);
-                Assert.Contains("@facility/list", emitted);
-                Assert.Contains("@wo/list", emitted);
-                Assert.Contains("@account/list", emitted);
+                Assert.IsTrue(panels.IsTreasuryDeskOpen);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestNpcHaulerCompetition);

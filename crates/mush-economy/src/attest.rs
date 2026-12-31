@@ -331,7 +331,7 @@ fn rescan_sources_inner(ctx: &mut Ctx<'_>, trigger: RescanTrigger) {
         // *skip*.
         'contracts: for c in store
             .snapshot()
-            .contracts()
+            .live_contracts()
             .filter(|contract| contract.consent.managed.is_none())
             .filter(|c| {
                 matches!(

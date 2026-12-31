@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
@@ -69,7 +70,13 @@ namespace TacSim.World
         private readonly Dictionary<string, WorldBillboard> _crewBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
         private readonly List<BridgeHoloMarker> _holoClickNodes = new List<BridgeHoloMarker>();
         private Transform _crewActorsContainer;
-        private string _crewActorsCompartmentId;
+        /// <summary>The compartment that each figure stands in, and the door it walks through first when it changed.</summary>
+        private readonly Dictionary<string, string> _crewRooms = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector3> _crewVia = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+
+        /// <summary>Who is in the compartments beside the player's own. Their figures stand there, and nothing can be done with them.</summary>
+        public IReadOnlyList<MushRoomView> NextPeople { get; set; } = Array.Empty<MushRoomView>();
+
         private Transform _holotankBlipsRoot;
         private Transform _holotankTacticalOverlayRoot;
         private Transform _holotankCombatVfxRoot;
@@ -96,6 +103,8 @@ namespace TacSim.World
         private MeshRenderer _bridgeAlertStripRenderer;
         private MeshRenderer _vistaPlanetRenderer;
         private Transform _vistaPlanetTransform;
+        /// <summary>The body, or the name without one, whose surface that planet has.</summary>
+        private string _vistaBodyShown;
         private float _holoSpinDeg;
         private JsonNode _lastHolotankFeed;
         private TacSimSolarChartFrame _lastSolarChart;
@@ -105,6 +114,8 @@ namespace TacSim.World
         private string _holoTransitOrigin = string.Empty;
         private string _holoTransitDest = string.Empty;
         private float _holoTransitProgress01;
+        /// <summary>How much of the passage is over when she begins to brake for the last time.</summary>
+        private float _holoBrakes01 = 0.5f;
         private int _holoTransitLastQuantizedPct = -1;
         private Transform _holoTransitShipMarker;
 
@@ -154,6 +165,13 @@ namespace TacSim.World
         private static readonly Rect BridgeStairwellXZ = new Rect(-2.45f, 2.15f, 1.70f, 4.05f); // X [-2.45, -0.75], Z [2.15, 6.20]
         private static readonly Rect HoldStairwellXZ = new Rect(0.75f, -0.10f, 1.70f, 3.60f);   // X [0.75, 2.45],  Z [-0.10, 3.50]
 
+        // The two ends of each companionway ramp.
+        private static readonly Vector3 BridgeRampFoot = new Vector3(-1.6f, -1.6f, 2.5f);
+        private static readonly Vector3 BridgeRampHead = new Vector3(-1.6f, 1.8f, 6.2f);
+        private static readonly Vector3 HoldRampFoot = new Vector3(1.6f, -5.3f, 0.2f);
+        private static readonly Vector3 HoldRampHead = new Vector3(1.6f, -1.6f, 3.5f);
+        private const float RampWidthM = 1.6f;
+
         private bool TryGetCompartmentDef(string compartmentId, out ShipCompartmentDef comp)
         {
             comp = null;
@@ -174,7 +192,9 @@ namespace TacSim.World
         {
             if (TryGetCompartmentDef(compartmentId, out var comp))
             {
-                return ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x, comp.LocalCenter.y - comp.LocalSize.y * 0.5f + 0.2f, comp.LocalCenter.z);
+                // The tank stands in the middle of the bridge, and the way down is to port of here.
+                var clear = comp.Id == "bridge" ? new Vector2(0.9f, -1.9f) : Vector2.zero;
+                return ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + clear.x, comp.LocalCenter.y - comp.LocalSize.y * 0.5f + 0.2f, comp.LocalCenter.z + clear.y);
             }
             return ShipInteriorWorldOrigin + new Vector3(0f, -1.4f, 13f);
         }
@@ -254,7 +274,7 @@ namespace TacSim.World
         {
             ClearCrewActors();
             ClearRemoteAvatars();
-            _crewActorsCompartmentId = null;
+            NextPeople = Array.Empty<MushRoomView>();
             ActiveCompartmentId = "airlock";
             _holoHullWrecked = false;
             _lastHolotankFeed = null;
@@ -281,6 +301,110 @@ namespace TacSim.World
             return Template.FindExitPath(normFrom, normTo);
         }
 
+        /// <summary>The way on foot from one compartment to another, with one leg for each exit. Empty when there is none.</summary>
+        internal List<FootLeg> FootRoute(string fromComp, string toComp)
+        {
+            var legs = new List<FootLeg>();
+            if (!TryGetCompartmentDef(fromComp, out var at)) return legs;
+            foreach (var (command, next) in FindExitPath(fromComp, toComp))
+            {
+                var to = Template.Compartments[next];
+                legs.Add(FootLegBetween(at, to, command));
+                at = to;
+            }
+            return legs;
+        }
+
+        private static float FloorOf(ShipCompartmentDef comp) => comp.LocalCenter.y - comp.LocalSize.y * 0.5f;
+        private static bool IsPassage(ShipCompartmentDef comp) => comp.Id == "passage" || comp.Id == "corridor";
+        private static Rect? HoleIn(ShipCompartmentDef comp) =>
+            IsPassage(comp) ? HoldStairwellXZ : comp.Id == "bridge" ? BridgeStairwellXZ : (Rect?)null;
+
+        private FootLeg FootLegBetween(ShipCompartmentDef from, ShipCompartmentDef to, string command)
+        {
+            FootLeg OnFoot(Vector3 near, Vector3 far) =>
+                new FootLeg(from.Id, to.Id, command, ShipInteriorWorldOrigin + near, ShipInteriorWorldOrigin + far, onFoot: true);
+            foreach (string deck in new[] { "bridge", "hold" })
+            {
+                if (IsPassage(from) && to.Id == deck) return OnFoot(RampEnd(deck, inPassage: true), RampEnd(deck, inPassage: false));
+                if (IsPassage(to) && from.Id == deck) return OnFoot(RampEnd(deck, inPassage: false), RampEnd(deck, inPassage: true));
+            }
+
+            Vector3 mid = ComputeCompartmentBoundaryMidpoint(from, to, out bool spansAlongZ, out float spanW, out bool touches);
+            if (!touches)
+                return new FootLeg(from.Id, to.Id, command, GetCompartmentSpawnWorldPos(from.Id), GetCompartmentSpawnWorldPos(to.Id), onFoot: false);
+
+            Vector3 ahead = spansAlongZ
+                ? new Vector3(0f, 0f, to.LocalCenter.z > mid.z ? 1f : -1f)
+                : new Vector3(to.LocalCenter.x > mid.x ? 1f : -1f, 0f, 0f);
+            Vector3 aside = spansAlongZ ? Vector3.right : Vector3.forward;
+            mid.y = FloorOf(from) + 0.2f;
+            Vector3 near = mid - ahead * TacSimFootPath.BeforeM;
+            Vector3 far = mid + ahead * TacSimFootPath.BehindM;
+
+            // A hole in the floor close to the hatch (the relay of the Halcyon): cross beside it.
+            float free = HatchWidth(spanW) * 0.5f - TacSimFootPath.BodyM;
+            for (float slide = 0f; slide <= free; slide += 0.05f)
+            {
+                foreach (float side in new[] { slide, -slide })
+                {
+                    if (IsOverHole(from, near + aside * side) || IsOverHole(to, far + aside * side)) continue;
+                    return OnFoot(near + aside * side, far + aside * side);
+                }
+            }
+            return OnFoot(near, far);
+        }
+
+        private static bool IsOverHole(ShipCompartmentDef comp, Vector3 local)
+        {
+            var hole = HoleIn(comp);
+            return hole.HasValue && TacSimFootPath.Grown(hole.Value).Contains(new Vector2(local.x, local.z));
+        }
+
+        /// <summary>Where a body stands before the ramp to the bridge or to the hold, in the passage or on the other deck.</summary>
+        private static Vector3 RampEnd(string deck, bool inPassage)
+        {
+            Vector3 stands = deck == "bridge"
+                ? inPassage ? BridgeRampFoot + Vector3.back * 0.6f : BridgeRampHead + Vector3.forward * 0.7f
+                : inPassage ? HoldRampHead + Vector3.forward * 0.45f : HoldRampFoot + Vector3.back * 0.6f;
+            return stands + Vector3.up * 0.2f;
+        }
+
+        /// <summary>The way around what stands in one compartment, or null when there is none.</summary>
+        internal List<Vector2> FootPathIn(string compartmentId, Vector3 from, Vector3 to)
+        {
+            if (!TryGetCompartmentDef(compartmentId, out var comp)) return null;
+            Vector3 lp = from - ShipInteriorWorldOrigin;
+            var local = new Vector2(lp.x, lp.z);
+            var hole = HoleIn(comp);
+
+            // From a ramp the way leads to the end of it on this deck first.
+            string ramp = null;
+            if (hole.HasValue && hole.Value.Contains(local))
+                ramp = IsPassage(comp) ? "hold" : "bridge";
+            else if (lp.y > FloorOf(comp) + TacSimFootPath.StepM)
+            {
+                Vector3 foot = IsPassage(comp) ? BridgeRampFoot : HoldRampFoot;
+                Vector3 head = IsPassage(comp) ? BridgeRampHead : HoldRampHead;
+                if ((IsPassage(comp) || comp.Id == "hold") && Mathf.Abs(local.x - foot.x) <= RampWidthM * 0.5f && local.y >= foot.z - 0.28f && local.y <= head.z + 0.28f)
+                    ramp = IsPassage(comp) ? "bridge" : "hold";
+            }
+            Vector2 OnTheGround(Vector3 p) => new Vector2(p.x + ShipInteriorWorldOrigin.x, p.z + ShipInteriorWorldOrigin.z);
+            Vector2? offRamp = ramp != null ? OnTheGround(RampEnd(ramp, IsPassage(comp))) : (Vector2?)null;
+
+            Vector2 origin = OnTheGround(Vector3.zero);
+            var room = new Rect(origin + new Vector2(comp.LocalCenter.x - comp.LocalSize.x * 0.5f, comp.LocalCenter.z - comp.LocalSize.z * 0.5f), new Vector2(comp.LocalSize.x, comp.LocalSize.z));
+            if (hole.HasValue) hole = new Rect(origin + hole.Value.min, hole.Value.size);
+            return TacSimFootPath.InRoom(transform, room, ShipInteriorWorldOrigin.y + FloorOf(comp), hole, offRamp, new Vector2(from.x, from.z), new Vector2(to.x, to.z));
+        }
+
+        /// <summary>The compartment of this hull that a quest means: the hold when it has no bay. Null when it has none.</summary>
+        internal string QuestCompartmentOf(string targetComp)
+        {
+            if (Template.Compartments.ContainsKey(targetComp)) return targetComp;
+            return string.Equals(targetComp, "bay", StringComparison.OrdinalIgnoreCase) && Template.Compartments.ContainsKey("hold") ? "hold" : null;
+        }
+
         public bool TryGetNextQuestCompartmentBreadcrumb(
             string fromComp,
             string targetComp,
@@ -297,19 +421,8 @@ namespace TacSim.World
             if (Template == null || string.IsNullOrEmpty(fromComp) || string.IsNullOrEmpty(targetComp))
                 return false;
 
-            string resolvedTarget = targetComp;
-            if (!Template.Compartments.ContainsKey(resolvedTarget))
-            {
-                if (string.Equals(resolvedTarget, "bay", StringComparison.OrdinalIgnoreCase) &&
-                    Template.Compartments.ContainsKey("hold"))
-                {
-                    resolvedTarget = "hold";
-                }
-                else
-                {
-                    return false;
-                }
-            }
+            string resolvedTarget = QuestCompartmentOf(targetComp);
+            if (resolvedTarget == null) return false;
 
             string normFrom = TryGetCompartmentDef(fromComp, out var cFrom) ? cFrom.Id : fromComp;
             if (string.Equals(normFrom, resolvedTarget, StringComparison.OrdinalIgnoreCase))
@@ -360,12 +473,7 @@ namespace TacSim.World
             }
             _gaugeDisplays.Clear();
             _gaugeLines.Clear();
-            _crewActors.Clear();
-            _crewSpawners.Clear();
-            _crewDisplayNames.Clear();
-            _crewTargetPositions.Clear();
-            _crewBillboards.Clear();
-            _crewActorsCompartmentId = null;
+            ClearCrewActors();
 
             transform.position = ShipInteriorWorldOrigin;
 
@@ -514,7 +622,7 @@ namespace TacSim.World
                 var lt = ltGo.AddComponent<Light>();
                 lt.type = LightType.Point;
                 lt.range = 13f;
-                lt.intensity = 2.85f;
+                lt.intensity = InteriorLighting.ShipLamp;
                 lt.color = lightCol;
                 if (comp.Id == "bridge")
                     _bridgeMainLight = lt;
@@ -537,8 +645,8 @@ namespace TacSim.World
             }
 
             // Walkable inclined companionway ramps + safety handrails connecting Passage <-> Bridge (+3.4m) and Passage <-> Hold (-3.6m)
-            BuildCompanionwayRamp(transform, new Vector3(-1.6f, -1.6f, 2.5f), new Vector3(-1.6f, 1.8f, 6.2f), 1.6f, rampMat, railMat, "BridgeCompanionway");
-            BuildCompanionwayRamp(transform, new Vector3(1.6f, -1.6f, 3.5f), new Vector3(1.6f, -5.3f, 0.2f), 1.6f, rampMat, railMat, "HoldCompanionway");
+            BuildCompanionwayRamp(transform, BridgeRampFoot, BridgeRampHead, RampWidthM, rampMat, railMat, "BridgeCompanionway");
+            BuildCompanionwayRamp(transform, HoldRampHead, HoldRampFoot, RampWidthM, rampMat, railMat, "HoldCompanionway");
 
             // Ship ExitPortalTriggers matching dray.json exits
             BuildShipExitTriggers();
@@ -693,13 +801,14 @@ namespace TacSim.World
                 CreateHoloSphere(vistaRoot, new Vector3(sx, sy, sz), dia, (s % 2 == 0) ? starCool : starWarm);
             }
 
-            // Overhead Bridge Status / Red-Alert Canopy Strip
+            // The alert strip in its housing: dark when all is well, lit by ApplyAlertLightingVisuals for amber and red.
+            CreateLocalBox(cRoot, "BridgeAlertStripHousing", new Vector3(comp.LocalCenter.x, ceilY - 0.14f, maxZ - 0.15f), new Vector3(w * 0.72f + 0.08f, 0.12f, 0.08f), frameMat, false);
             var alertBar = CreateLocalBox(
                 cRoot,
                 "BridgeAlertStatusStrip",
                 new Vector3(comp.LocalCenter.x, ceilY - 0.14f, maxZ - 0.16f),
                 new Vector3(w * 0.72f, 0.06f, 0.08f),
-                UrpMaterialFactory.GetEmissive("BridgeAlert_Normal", new Color(0.18f, 0.56f, 0.72f), new Color(0.24f, 0.78f, 0.96f) * 1.1f),
+                AlertStripDark(),
                 false);
             _bridgeAlertStripRenderer = alertBar.GetComponent<MeshRenderer>();
 
@@ -713,6 +822,7 @@ namespace TacSim.World
             if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
             _vistaPlanetTransform = planetGo.transform;
             _vistaPlanetRenderer = planetGo.GetComponent<MeshRenderer>();
+            _vistaBodyShown = null;
             ApplyVistaPortTheme(ActiveVistaPortSlug);
             ApplyAlertLightingVisuals();
         }
@@ -739,8 +849,8 @@ namespace TacSim.World
                         cRoot,
                         "HoldManifestConsole",
                         new Vector3(comp.LocalCenter.x - 1.55f, floorY, comp.LocalCenter.z + 3.4f),
-                        Quaternion.Euler(0f, 155f, 0f),
-                        new Color(0.95f, 0.72f, 0.22f),
+                        155f,
+                        "HOLD MANIFEST",
                         "Cargo Hold Manifest & Stowage Console",
                         "Inspect cargo lots, reaction mass, provisions & market headroom (+ship/hold)",
                         "desk:ship_hold");
@@ -749,8 +859,8 @@ namespace TacSim.World
                 case "engineering":
                     if (Catalog != null && Catalog.stationPowerConsoleProp != null)
                     {
-                        PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_P", worldFloorCenter + new Vector3(-2.6f, 0f, -2.2f), Quaternion.Euler(0f, 90f, 0f), 2.1f, 2.2f, false);
-                        PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_S", worldFloorCenter + new Vector3(2.6f, 0f, -2.2f), Quaternion.Euler(0f, -90f, 0f), 2.1f, 2.2f, false);
+                        StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_P", worldFloorCenter + new Vector3(-2.6f, 0f, -2.2f), inwardYawDeg: 90f, targetHeightM: 2.1f, maxDimensionM: 2.2f);
+                        StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_S", worldFloorCenter + new Vector3(2.6f, 0f, -2.2f), inwardYawDeg: -90f, targetHeightM: 2.1f, maxDimensionM: 2.2f);
                     }
                     if (Catalog != null && Catalog.stationPipeProp != null)
                     {
@@ -796,8 +906,8 @@ namespace TacSim.World
                         cRoot,
                         "CrewLogTerminal",
                         new Vector3(comp.LocalCenter.x - 2.35f, floorY, comp.LocalCenter.z - 0.55f),
-                        Quaternion.Euler(0f, 90f, 0f),
-                        new Color(0.28f, 0.86f, 1.0f),
+                        90f,
+                        "SHIP LOG",
                         "Crew Quarters Ship Log & Tournament Desk",
                         "Review voyage orders, hull status & Co-op Async Sim Tournament records",
                         "desk:ship_log");
@@ -812,12 +922,16 @@ namespace TacSim.World
                     {
                         float rx = rSlot == 1 ? -2.25f : 2.25f;
                         Vector3 rigWorld = ShipInteriorWorldOrigin + new Vector3(rx, floorY, comp.LocalCenter.z - 0.6f);
-                        var rover = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, cRoot, $"RIG {rSlot}", rigWorld, 180f, isEscort: rSlot == 2);
-                        var col = rover.Root.AddComponent<BoxCollider>();
+                        // The cradle stays where it is, and the rig in it comes and goes.
+                        var cradle = new GameObject($"Cradle {rSlot}");
+                        cradle.transform.SetParent(cRoot, false);
+                        cradle.transform.SetPositionAndRotation(rigWorld, Quaternion.Euler(0f, 180f, 0f));
+                        _cradleRigs[rSlot] = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, cradle.transform, $"RIG {rSlot}", rigWorld, 180f, isEscort: rSlot == 2).Root;
+                        var col = cradle.AddComponent<BoxCollider>();
                         col.size = new Vector3(2.8f, 2.4f, 5.0f);
                         col.center = new Vector3(0f, 1.2f, 0f);
 
-                        var rWi = rover.Root.AddComponent<WorldInteractable>();
+                        var rWi = cradle.AddComponent<WorldInteractable>();
                         rWi.kind = InteractableKind.VehicleBayRig;
                         rWi.promptTitle = $"Operate Rig {rSlot} (Dray-P Cradle)";
                         rWi.promptSubtitle = "Launch down stern ramp, lease rig, or open Surface Quarry HUD";
@@ -829,12 +943,21 @@ namespace TacSim.World
             }
         }
 
+        private readonly Dictionary<int, GameObject> _cradleRigs = new Dictionary<int, GameObject>();
+
+        /// <summary>A cradle of the bay holds a rig only while one stands in it. While nobody has said, both do.</summary>
+        public void ShowRigs(TacSimRigBoard rigs)
+        {
+            foreach (var cradle in _cradleRigs)
+                if (cradle.Value != null) cradle.Value.SetActive(!rigs.IsKnown || rigs.Rigs.Any(rig => rig.Slot == cradle.Key && rig.InBay));
+        }
+
         private void BuildShipUtilityTerminal(
             Transform cRoot,
             string terminalName,
             Vector3 localFloorPos,
-            Quaternion localRot,
-            Color screenAccent,
+            float yawDeg,
+            string screenTitle,
             string promptTitle,
             string promptSubtitle,
             string deskKey)
@@ -842,12 +965,8 @@ namespace TacSim.World
             var termGo = new GameObject(terminalName);
             termGo.transform.SetParent(cRoot, false);
             termGo.transform.position = ShipInteriorWorldOrigin + localFloorPos;
-            termGo.transform.rotation = localRot;
-
-            Material bodyMat = UrpMaterialFactory.GetOpaque($"{terminalName}_Body", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.50f);
-            Material screenMat = UrpMaterialFactory.GetEmissive($"{terminalName}_Screen", screenAccent * 0.45f, screenAccent * 1.35f);
-            CreateChildBox(termGo.transform, "Pedestal", new Vector3(0f, 0.52f, 0f), new Vector3(0.76f, 1.04f, 0.48f), bodyMat, false);
-            CreateChildBox(termGo.transform, "ConsoleScreen", new Vector3(0f, 1.18f, 0.14f), new Vector3(0.68f, 0.42f, 0.08f), screenMat, false);
+            termGo.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            BuildConsoleBody(termGo.transform, yawDeg, 1.10f, screenTitle);
 
             var col = termGo.AddComponent<BoxCollider>();
             col.size = new Vector3(1.1f, 1.8f, 1.0f);
@@ -862,6 +981,25 @@ namespace TacSim.World
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
         }
 
+        /// <summary>The console that the desks of the station and the bridge use. Without the bought model: a gray box whose dark screen says what it is.</summary>
+        private void BuildConsoleBody(Transform console, float yawDeg, float widthM, string screenTitle)
+        {
+            if (Catalog != null && Catalog.stationConsoleProp != null)
+            {
+                StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, console, "ConsoleDesk", console.position, inwardYawDeg: yawDeg, targetHeightM: 1.05f, maxDimensionM: widthM);
+                return;
+            }
+            Material bodyMat = UrpMaterialFactory.GetOpaque("ShipConsoleBody", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.50f);
+            Material screenMat = UrpMaterialFactory.GetOpaque("ShipConsoleScreenDark", new Color(0.03f, 0.05f, 0.08f), 0.60f, 0.20f);
+            CreateChildBox(console, "ConsolePedestal", new Vector3(0f, 0.52f, 0f), new Vector3(widthM, 1.04f, 0.48f), bodyMat, false);
+            CreateChildBox(console, "ConsoleScreen", new Vector3(0f, 1.25f, 0.14f), new Vector3(widthM * 0.9f, 0.42f, 0.08f), screenMat, false);
+            // A 3D text is read from behind its own forward axis, so it turns around to face the reader.
+            var title = CreateLocalTmp(console, new Vector3(0f, 1.25f, 0.19f), Quaternion.Euler(0f, 180f, 0f), screenTitle, 0.72f);
+            title.name = "ConsoleTitle";
+            title.alignment = TextAlignmentOptions.Center;
+            title.rectTransform.sizeDelta = new Vector2(widthM * 0.85f, 0.38f);
+        }
+
         private void BuildEngineeringSimulatorBay(Transform cRoot, ShipCompartmentDef comp, float floorY)
         {
             var bayRoot = new GameObject("EngineeringCombatSimBay").transform;
@@ -869,7 +1007,6 @@ namespace TacSim.World
 
             Material shellMat = UrpMaterialFactory.GetOpaque("SimPodShell", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.48f);
             Material trimMat = UrpMaterialFactory.GetOpaque("SimPodTrim", new Color(0.10f, 0.13f, 0.18f), 0.40f, 0.52f);
-            Material visorCyanMat = UrpMaterialFactory.GetEmissive("SimPodVisorCyan", new Color(0.12f, 0.58f, 0.78f), new Color(0.24f, 0.85f, 1.0f) * 1.45f);
             Material beaconAmberMat = UrpMaterialFactory.GetEmissive("SimPodBeaconAmber", new Color(0.85f, 0.52f, 0.10f), new Color(1.0f, 0.72f, 0.22f) * 1.35f);
 
             // Two angled hull-isolated armored combat simulator pods flanking forward Engineering
@@ -893,9 +1030,7 @@ namespace TacSim.World
                 // Back shroud & upper acoustic cowl
                 CreateChildBox(podGo.transform, "PodBackCowl", new Vector3(0f, 0.96f, -0.62f), new Vector3(1.16f, 1.46f, 0.18f), shellMat, false);
                 CreateChildBox(podGo.transform, "PodCanopyHood", new Vector3(0f, 1.62f, -0.18f), new Vector3(1.14f, 0.14f, 0.96f), shellMat, false);
-                // Glowing holographic tactical canopy arc & status beacon
-                CreateChildBox(podGo.transform, "PodHoloVisor", new Vector3(0f, 1.32f, 0.36f), new Vector3(0.92f, 0.42f, 0.05f), visorCyanMat, false);
-                CreateChildBox(podGo.transform, "PodStatusLed", new Vector3(0f, 1.72f, 0.22f), new Vector3(0.46f, 0.05f, 0.06f), beaconAmberMat, false);
+                CreateChildBox(podGo.transform, "PodStatusLed", new Vector3(0.44f, 1.64f, 0.31f), new Vector3(0.05f, 0.05f, 0.03f), beaconAmberMat, false);
 
                 if (Catalog != null && Catalog.shipHelmSeatPrefab != null)
                 {
@@ -932,11 +1067,9 @@ namespace TacSim.World
             var consoleGo = new GameObject("ShipSimBayConsole");
             consoleGo.transform.SetParent(bayRoot, false);
             consoleGo.transform.position = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + 2.65f, floorY, comp.LocalCenter.z - 0.35f);
-            consoleGo.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
-
-            CreateChildBox(consoleGo.transform, "ConsolePedestal", new Vector3(0f, 0.56f, 0f), new Vector3(1.35f, 1.12f, 0.62f), shellMat, false);
-            CreateChildBox(consoleGo.transform, "ConsoleScreen", new Vector3(0f, 1.24f, 0.08f), new Vector3(1.22f, 0.54f, 0.06f), visorCyanMat, false);
-            CreateChildBox(consoleGo.transform, "ConsoleHeaderBar", new Vector3(0f, 1.56f, 0.08f), new Vector3(1.22f, 0.08f, 0.08f), beaconAmberMat, false);
+            const float consoleYawDeg = -90f;
+            consoleGo.transform.rotation = Quaternion.Euler(0f, consoleYawDeg, 0f);
+            BuildConsoleBody(consoleGo.transform, consoleYawDeg, 1.35f, "SIM BAY");
 
             var cCol = consoleGo.AddComponent<BoxCollider>();
             cCol.size = new Vector3(1.45f, 1.70f, 0.78f);
@@ -1070,8 +1203,12 @@ namespace TacSim.World
                 CreateLocalBox(cRoot, $"CrewBunk_LadderRung_{r}", new Vector3(x - halfW - 0.04f, floorY + 0.32f + r * 0.32f, z + 0.72f), new Vector3(0.04f, 0.04f, 0.44f), frameMat, false);
         }
 
-        private static Vector3 ComputeCompartmentBoundaryMidpoint(ShipCompartmentDef cA, ShipCompartmentDef cB, out bool spansAlongZ, out float sharedSpanWidth)
+        /// <summary>How wide the opening is in a wall between two compartments.</summary>
+        private static float HatchWidth(float sharedSpanWidth) => Mathf.Clamp(sharedSpanWidth - 1.4f, 2.3f, 2.8f);
+
+        private static Vector3 ComputeCompartmentBoundaryMidpoint(ShipCompartmentDef cA, ShipCompartmentDef cB, out bool spansAlongZ, out float sharedSpanWidth, out bool touches)
         {
+            touches = false;
             spansAlongZ = true;
             sharedSpanWidth = Mathf.Min(cA.LocalSize.x, cB.LocalSize.x);
             if (Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) >= 0.5f)
@@ -1092,6 +1229,7 @@ namespace TacSim.World
             // Touching along Z plane (e.g. Airlock <-> Passage at Z=10, Passage <-> Crew at Z=-2, Hold <-> Engineering at Z=-4)
             if (Mathf.Abs(aMaxZ - bMinZ) < 0.6f || Mathf.Abs(aMinZ - bMaxZ) < 0.6f)
             {
+                touches = true;
                 spansAlongZ = true;
                 float seamZ = Mathf.Abs(aMaxZ - bMinZ) < 0.6f ? (aMaxZ + bMinZ) * 0.5f : (aMinZ + bMaxZ) * 0.5f;
                 float oxMin = Mathf.Max(aMinX, bMinX);
@@ -1103,6 +1241,7 @@ namespace TacSim.World
             // Touching along X plane (e.g. Passage <-> Relay at X=+2.75)
             if (Mathf.Abs(aMaxX - bMinX) < 0.6f || Mathf.Abs(aMinX - bMaxX) < 0.6f)
             {
+                touches = true;
                 spansAlongZ = false;
                 float seamX = Mathf.Abs(aMaxX - bMinX) < 0.6f ? (aMaxX + bMinX) * 0.5f : (aMinX + bMaxX) * 0.5f;
                 float ozMin = Mathf.Max(aMinZ, bMinZ);
@@ -1116,7 +1255,6 @@ namespace TacSim.World
 
         private void BuildShipExitTriggers()
         {
-            Material hatchGlow = UrpMaterialFactory.GetEmissive("ShipHatchGlow", new Color(0.1f, 0.4f, 0.55f), new Color(0.2f, 0.85f, 1f) * 0.9f);
             Material frameBulkheadMat = UrpMaterialFactory.GetOpaque("ShipDoorBulkhead", new Color(0.24f, 0.28f, 0.34f), 0.45f, 0.60f);
             Material trimMat = UrpMaterialFactory.GetOpaque("ShipDoorTrim", new Color(0.16f, 0.20f, 0.25f), 0.60f, 0.72f);
 
@@ -1126,7 +1264,7 @@ namespace TacSim.World
                     continue;
 
                 bool sameDeck = Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) < 0.5f;
-                Vector3 mid = ComputeCompartmentBoundaryMidpoint(cA, cB, out bool spansAlongZ, out float spanW);
+                Vector3 mid = ComputeCompartmentBoundaryMidpoint(cA, cB, out bool spansAlongZ, out float spanW, out _);
                 Vector3 axis = (cB.LocalCenter - cA.LocalCenter).normalized;
 
                 var go = new GameObject($"ShipPortal_{ex.From}_{ex.To}");
@@ -1154,10 +1292,10 @@ namespace TacSim.World
                 // Flush floor threshold strip (never floating at chest height!)
                 if (sameDeck)
                 {
-                    float doorW = Mathf.Clamp(spanW - 1.4f, 2.3f, 2.8f);
+                    float doorW = HatchWidth(spanW);
                     float doorH = Mathf.Min(2.48f, deckH - 0.35f);
                     Vector3 stripSize = spansAlongZ ? new Vector3(doorW, 0.04f, 0.18f) : new Vector3(0.18f, 0.04f, doorW);
-                    CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, hatchGlow, false);
+                    CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, trimMat, false);
 
                     // Flush full-height architectural bulkhead frame sealing cleanly to both sidewalls and ceiling
                     float sideW = Mathf.Max(0.25f, (spanW - doorW) * 0.5f);
@@ -1184,6 +1322,8 @@ namespace TacSim.World
                 }
             }
         }
+
+        private const string StepAshoreLine = "Step out into the Berth Gallery (+ship/leave)";
 
         private void BuildAirlockOuterHatch()
         {
@@ -1212,7 +1352,7 @@ namespace TacSim.World
             _airlockLeaveInteractable = hatchRoot.AddComponent<WorldInteractable>();
             _airlockLeaveInteractable.kind = InteractableKind.AirlockDisembark;
             _airlockLeaveInteractable.promptTitle = "Cycle Outer Lock Ashore";
-            _airlockLeaveInteractable.promptSubtitle = "Step out into the Berth Gallery (+ship/leave)";
+            _airlockLeaveInteractable.promptSubtitle = StepAshoreLine;
             _airlockLeaveInteractable.commandOrKey = "+ship/leave";
             _airlockLeaveInteractable.maxInteractDistance = 3.8f;
             _airlockLeaveInteractable.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
@@ -1321,8 +1461,8 @@ namespace TacSim.World
                 }
                 if (Catalog.stationConsoleProp != null)
                 {
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationConsoleProp, transform, "HelmFlightDesk", helmFloorWorld + new Vector3(0f, 0f, 1.15f), Quaternion.Euler(0f, 180f, 0f), 1.05f, 1.6f, keepColliders: false);
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationConsoleProp, transform, "OpsSensorDesk", helmFloorWorld + new Vector3(-1.65f, 0f, 1.0f), Quaternion.Euler(0f, 190f, 0f), 1.05f, 1.6f, keepColliders: false);
+                    StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, "HelmFlightDesk", helmFloorWorld + new Vector3(0f, 0f, 1.15f), inwardYawDeg: 180f, targetHeightM: 1.05f, maxDimensionM: 1.6f);
+                    StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, "OpsSensorDesk", helmFloorWorld + new Vector3(-1.65f, 0f, 1.0f), inwardYawDeg: 190f, targetHeightM: 1.05f, maxDimensionM: 1.6f);
                 }
             }
 
@@ -1451,7 +1591,7 @@ namespace TacSim.World
             {
                 float rate = ActiveAlertLevel == ShipAlertLevel.RedAlert ? 6.5f : 2.8f;
                 float pulse = 0.65f + 0.35f * Mathf.Sin(Time.time * rate);
-                _bridgeMainLight.intensity = ActiveAlertLevel == ShipAlertLevel.RedAlert ? (2.2f + 1.8f * pulse) : (2.5f + 0.7f * pulse);
+                _bridgeMainLight.intensity = InteriorLighting.ShipLamp * (ActiveAlertLevel == ShipAlertLevel.RedAlert ? (0.77f + 0.63f * pulse) : (0.88f + 0.25f * pulse));
             }
 
             if (_holotankBlipsRoot != null)
@@ -1496,13 +1636,18 @@ namespace TacSim.World
                     continue;
 
                 Vector3 curPos = actorGo.transform.position;
+                if (_crewVia.TryGetValue(kv.Key, out Vector3 door))
+                {
+                    if ((door - curPos).magnitude > 0.02f) targetPos = door;
+                    else _crewVia.Remove(kv.Key);
+                }
                 Vector3 delta = targetPos - curPos;
                 float dist = delta.magnitude;
                 _crewSpawners.TryGetValue(kv.Key, out var spawner);
 
                 if (dist > 0.02f)
                 {
-                    float stepSpeed = 3.2f;
+                    float stepSpeed = Gait.PaceOver(dist);
                     actorGo.transform.position = Vector3.MoveTowards(curPos, targetPos, stepSpeed * dt);
                     Vector3 flat = new Vector3(delta.x, 0f, delta.z);
                     if (flat.sqrMagnitude > 0.001f)
@@ -1597,23 +1742,37 @@ namespace TacSim.World
             ActiveCompartmentId = resolvedComp;
             if (_airlockLeaveInteractable != null)
             {
-                if (rv.TacSim != null)
+                _airlockLeaveInteractable.promptSubtitle = StepAshoreLine;
+                _airlockLeaveInteractable.commandOrKey = "+ship/leave";
+                if (rv.TacSim == null)
+                {
+                    _airlockLeaveInteractable.promptTitle = "Cycle Outer Airlock (+ship/leave)";
+                }
+                else if (rv.TacSim.SettledPad)
+                {
+                    // On a pad the ship is docked too, and nobody steps out.
+                    TacSimTradeAndShipState.VenueNamed(rv.TacSim.Port, out string port);
+                    _airlockLeaveInteractable.promptTitle = TacSim.UI.TacSimPadRule.LockTitle;
+                    _airlockLeaveInteractable.promptSubtitle = TacSim.UI.TacSimPadRule.LockLine(port, Template.Compartments.ContainsKey("bay"));
+                    _airlockLeaveInteractable.commandOrKey = string.Empty;
+                }
+                else
                 {
                     _airlockLeaveInteractable.promptTitle = rv.TacSim.Docked
                         ? $"Disembark {rv.TacSim.HullName} to {rv.TacSim.Port}"
                         : "Outer Airlock Sealed (Under Way)";
-                }
-                else
-                {
-                    _airlockLeaveInteractable.promptTitle = "Cycle Outer Airlock (+ship/leave)";
                 }
             }
 
             if (rv.TacSim != null && !string.IsNullOrEmpty(rv.TacSim.Port))
                 ApplyVistaPortTheme(rv.TacSim.Port);
 
-            SyncCompartmentOccupants(rv, selfActorId, resolvedComp);
+            SyncPeople(rv, selfActorId);
         }
+
+        /// <summary>The figures of the people in the compartment where the player stands, and nothing else of the view.</summary>
+        public void SyncPeople(MushRoomView rv, string selfActorId) =>
+            SyncCompartmentOccupants(rv, selfActorId, ActiveCompartmentId);
 
         public void SetAlertLevel(ShipAlertLevel level)
         {
@@ -1623,6 +1782,9 @@ namespace TacSim.World
             OnAlertLevelChanged?.Invoke(level);
         }
 
+        private static Material AlertStripDark() =>
+            UrpMaterialFactory.GetOpaque("BridgeAlert_Off", new Color(0.07f, 0.10f, 0.14f), 0.35f, 0.30f);
+
         private void ApplyAlertLightingVisuals()
         {
             if (_bridgeMainLight != null)
@@ -1631,15 +1793,15 @@ namespace TacSim.World
                 {
                     case ShipAlertLevel.RedAlert:
                         _bridgeMainLight.color = new Color(1.0f, 0.24f, 0.18f);
-                        _bridgeMainLight.intensity = 3.4f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp * 1.2f;
                         break;
                     case ShipAlertLevel.Caution:
                         _bridgeMainLight.color = new Color(1.0f, 0.74f, 0.32f);
-                        _bridgeMainLight.intensity = 3.0f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp * 1.05f;
                         break;
                     default:
                         _bridgeMainLight.color = new Color(0.85f, 0.94f, 1.0f);
-                        _bridgeMainLight.intensity = 2.85f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp;
                         break;
                 }
             }
@@ -1649,7 +1811,7 @@ namespace TacSim.World
                     ? UrpMaterialFactory.GetEmissive("BridgeAlert_Red", new Color(0.85f, 0.14f, 0.12f), new Color(1.0f, 0.22f, 0.16f) * 2.4f)
                     : (ActiveAlertLevel == ShipAlertLevel.Caution
                         ? UrpMaterialFactory.GetEmissive("BridgeAlert_Amber", new Color(0.82f, 0.54f, 0.12f), new Color(1.0f, 0.72f, 0.20f) * 1.8f)
-                        : UrpMaterialFactory.GetEmissive("BridgeAlert_Normal", new Color(0.18f, 0.56f, 0.72f), new Color(0.24f, 0.78f, 0.96f) * 1.1f));
+                        : AlertStripDark());
                 _bridgeAlertStripRenderer.sharedMaterial = m;
             }
             if (_holoGridLines.Count > 0)
@@ -1673,14 +1835,33 @@ namespace TacSim.World
             ActiveVistaPortSlug = low;
             if (_vistaPlanetRenderer == null || _vistaPlanetTransform == null) return;
 
+            // Each room view comes here, and each call for a surface makes a new material.
+            string venue = TacSimTradeAndShipState.VenueNamed(low, out _);
+            string body = venue.Length > 0 ? TacSimReference.Text("ports", venue, "body") : low;
+            if (body == _vistaBodyShown) return;
+            _vistaBodyShown = body;
+            _vistaPlanetRenderer.sharedMaterial = VistaBodyMaterial(Catalog, body, out float scale);
+            _vistaPlanetTransform.localScale = Vector3.one * scale;
+        }
+
+        private static bool SeesMars(string low) =>
+            low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos") || low.Contains("voltaire");
+
+        private static bool SeesTitan(string low) => low.Contains("titan") || low.Contains("ligeia") || low.Contains("saturn");
+
+        /// <summary>
+        /// The surface of the body that hangs in the sky of the port <paramref name="low"/> (a body, a name or a pack id in lower case),
+        /// and its size outside a bridge. The windows of a station show the same body.
+        /// </summary>
+        internal static Material VistaBodyMaterial(TacSimAssetCatalog catalog, string low, out float scale)
+        {
             Color bodyColor;
-            float scale;
-            if (low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos"))
+            if (SeesMars(low))
             {
                 bodyColor = new Color(0.64f, 0.32f, 0.20f);
                 scale = 22f;
             }
-            else if (low.Contains("titan") || low.Contains("ligeia") || low.Contains("saturn"))
+            else if (SeesTitan(low))
             {
                 bodyColor = new Color(0.76f, 0.62f, 0.32f);
                 scale = 24f;
@@ -1701,18 +1882,18 @@ namespace TacSim.World
                 scale = 18f;
             }
 
-            _vistaPlanetTransform.localScale = Vector3.one * scale;
             Texture2D planetTex = null;
-            if (Catalog != null)
+            if (catalog != null)
             {
-                if (low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos"))
-                    planetTex = Catalog.marsSurfaceTex;
+                if (SeesMars(low))
+                    planetTex = catalog.marsSurfaceTex;
                 else if (low.Contains("luna") || low.Contains("aitken") || low.Contains("earth"))
-                    planetTex = Catalog.moonSurfaceTex;
-                else
-                    planetTex = Catalog.ceresSurfaceTex;
+                    planetTex = catalog.moonSurfaceTex;
+                // The bought planets have no Titan, which keeps its own color.
+                else if (!SeesTitan(low))
+                    planetTex = catalog.ceresSurfaceTex;
             }
-            _vistaPlanetRenderer.sharedMaterial = planetTex != null
+            return planetTex != null
                 ? UrpMaterialFactory.CreateTexturedLit($"BridgeVistaTex_{low}", planetTex, smoothness: 0.08f, metallic: 0.02f)
                 : UrpMaterialFactory.GetOpaque($"BridgeVista_{low}", bodyColor, 0.14f, 0.10f);
         }
@@ -1731,7 +1912,23 @@ namespace TacSim.World
             _crewSpawners.Clear();
             _crewDisplayNames.Clear();
             _crewTargetPositions.Clear();
+            _crewRooms.Clear();
+            _crewVia.Clear();
             _crewBillboards.Clear();
+        }
+
+        /// <summary>The middle of the door that joins two compartments of one deck, at the floor.</summary>
+        private bool TryGetDoorBetween(string from, ShipCompartmentDef to, out Vector3 door)
+        {
+            door = default;
+            if (!TryGetCompartmentDef(from, out var comp) || Mathf.Abs(comp.LocalCenter.y - to.LocalCenter.y) >= 0.5f ||
+                FindExitPath(comp.Id, to.Id).Count != 1)
+                return false;
+            door = ComputeCompartmentBoundaryMidpoint(comp, to, out _, out _, out bool touches);
+            if (!touches) return false;
+            door.y = to.LocalCenter.y - to.LocalSize.y * 0.5f;
+            door += ShipInteriorWorldOrigin;
+            return true;
         }
 
         private void SyncCompartmentOccupants(MushRoomView rv, string selfActorId, string compartmentId)
@@ -1745,99 +1942,122 @@ namespace TacSim.World
                 _crewActorsContainer.SetParent(transform, false);
             }
 
-            if (!string.Equals(_crewActorsCompartmentId, comp.Id, StringComparison.Ordinal))
-            {
-                ClearCrewActors();
-                _crewActorsCompartmentId = comp.Id;
-            }
-
             bool hasAuthoritativeTyping = rv.ThingIds.Count > 0 || rv.PlayerIds.Count > 0 || rv.NpcIds.Count > 0;
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            int slotIdx = 0;
+            int nextActors = 0;
 
-            for (int i = 0; i < rv.Contents.Count; i++)
+            // The people of one compartment. The spot of each goes by the order of the list, as in the station.
+            void Draw(MushRoomView view, ShipCompartmentDef there, bool own)
             {
-                var item = rv.Contents[i];
-                if (string.IsNullOrEmpty(item.Id)) continue;
-                if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId) continue;
-                if (rv.DormantNpcIds.Contains(item.Id) || rv.ThingIds.Contains(item.Id)) continue;
-
-                bool isPlayer = rv.PlayerIds.Contains(item.Id);
-                bool isNpc = rv.NpcIds.Contains(item.Id);
-                if (!isPlayer && !isNpc)
+                int slotIdx = 0;
+                for (int i = 0; i < view.Contents.Count; i++)
                 {
-                    if (hasAuthoritativeTyping || LooksLikeShipFixture(item.Name))
+                    var item = view.Contents[i];
+                    if (string.IsNullOrEmpty(item.Id)) continue;
+                    if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId) continue;
+                    if (!own && (seenIds.Contains(item.Id) || !(view.NpcIds.Contains(item.Id) || view.PlayerIds.Contains(item.Id)))) continue;
+                    if (view.DormantNpcIds.Contains(item.Id) || view.ThingIds.Contains(item.Id)) continue;
+
+                    bool isPlayer = view.PlayerIds.Contains(item.Id);
+                    bool isNpc = view.NpcIds.Contains(item.Id);
+                    if (!isPlayer && !isNpc)
+                    {
+                        if (hasAuthoritativeTyping || LooksLikeShipFixture(item.Name))
+                            continue;
+                    }
+
+                    if (own ? slotIdx >= 32 : nextActors >= StationWorldController.MaxNextRoomActors)
+                        break;
+                    if (!own) nextActors++;
+
+                    seenIds.Add(item.Id);
+                    Vector3 targetPos = ComputeCrewStandSpot(there, slotIdx);
+                    slotIdx++;
+                    _crewTargetPositions[item.Id] = targetPos;
+
+                    Vector3 minW = ShipInteriorWorldOrigin + there.LocalCenter - there.LocalSize * 0.5f;
+                    Vector3 maxW = ShipInteriorWorldOrigin + there.LocalCenter + there.LocalSize * 0.5f;
+                    if (_crewActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
+                    {
+                        existingGo.GetComponent<WorldInteractable>().enabled = own;
+                        string from = _crewRooms[item.Id];
+                        if (from == there.Id) continue;
+                        _crewRooms[item.Id] = there.Id;
+                        _crewBillboards[item.Id].SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
+                        if (TryGetDoorBetween(from, there, out Vector3 door))
+                        {
+                            _crewVia[item.Id] = door;
+                        }
+                        else
+                        {
+                            _crewVia.Remove(item.Id);
+                            existingGo.transform.position = targetPos;
+                        }
                         continue;
+                    }
+
+                    var actorGo = new GameObject($"ShipActor_{item.Id}_{item.Name}");
+                    actorGo.transform.SetParent(_crewActorsContainer, true);
+                    actorGo.transform.position = targetPos;
+
+                    Vector3 compFloorWorld = ShipInteriorWorldOrigin + new Vector3(there.LocalCenter.x, targetPos.y - ShipInteriorWorldOrigin.y, there.LocalCenter.z);
+                    Vector3 toCenter = compFloorWorld - targetPos;
+                    toCenter.y = 0f;
+                    actorGo.transform.rotation = toCenter.sqrMagnitude > 0.01f
+                        ? Quaternion.LookRotation(toCenter.normalized, Vector3.up)
+                        : Quaternion.Euler(0f, 180f, 0f);
+
+                    var cap = actorGo.AddComponent<CapsuleCollider>();
+                    cap.height = 1.8f;
+                    cap.radius = 0.36f;
+                    cap.center = new Vector3(0f, 0.9f, 0f);
+
+                    var spawner = actorGo.AddComponent<CharacterVisualSpawner>();
+                    bool isMale = TacSimContentLoader.InferIsMale(item.Name, null);
+                    TacSimAvatarProfile remoteAvatar = null;
+                    if (!isNpc && !string.IsNullOrEmpty(item.Id))
+                        _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
+                    spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
+
+                    var bbGo = new GameObject("Billboard");
+                    bbGo.transform.SetParent(actorGo.transform, false);
+                    bbGo.transform.localPosition = new Vector3(0f, 2.04f, 0f);
+                    var bb = bbGo.AddComponent<WorldBillboard>();
+                    bb.AnchorLocalY = 2.04f;
+                    bb.SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
+
+                    bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, StationWorldController.SpeechOverHeadM, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
+                    bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.35f, 2.00f);
+                    bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
+                    bb.SpeechBubbleText.gameObject.SetActive(false);
+
+                    var wi = actorGo.AddComponent<WorldInteractable>();
+                    wi.kind = InteractableKind.NpcActor;
+                    wi.isRemotePlayer = !isNpc;
+                    wi.actorId = item.Id ?? string.Empty;
+                    wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
+                    wi.promptSubtitle = isNpc ? "Speak with crew member" : "Speak with co-op shipmate";
+                    wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeCrewName) ? safeCrewName : string.Empty;
+                    wi.maxInteractDistance = 3.8f;
+                    wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
+                    wi.enabled = own;
+
+                    _crewActors[item.Id] = actorGo;
+                    _crewRooms[item.Id] = there.Id;
+                    _crewSpawners[item.Id] = spawner;
+                    _crewDisplayNames[item.Id] = item.Name ?? string.Empty;
+                    _crewBillboards[item.Id] = bb;
                 }
+            }
 
-                if (slotIdx >= 32)
-                    break;
-
-                seenIds.Add(item.Id);
-                Vector3 targetPos = ComputeCrewStandSpot(comp, slotIdx);
-                slotIdx++;
-                _crewTargetPositions[item.Id] = targetPos;
-
-                if (_crewActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
-                    continue;
-
-                var actorGo = new GameObject($"ShipActor_{item.Id}_{item.Name}");
-                actorGo.transform.SetParent(_crewActorsContainer, true);
-                actorGo.transform.position = targetPos;
-
-                Vector3 compFloorWorld = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x, targetPos.y - ShipInteriorWorldOrigin.y, comp.LocalCenter.z);
-                Vector3 toCenter = compFloorWorld - targetPos;
-                toCenter.y = 0f;
-                actorGo.transform.rotation = toCenter.sqrMagnitude > 0.01f
-                    ? Quaternion.LookRotation(toCenter.normalized, Vector3.up)
-                    : Quaternion.Euler(0f, 180f, 0f);
-
-                var cap = actorGo.AddComponent<CapsuleCollider>();
-                cap.height = 1.8f;
-                cap.radius = 0.36f;
-                cap.center = new Vector3(0f, 0.9f, 0f);
-
-                var spawner = actorGo.AddComponent<CharacterVisualSpawner>();
-                bool isMale = TacSimContentLoader.InferIsMale(item.Name, null);
-                TacSimAvatarProfile remoteAvatar = null;
-                if (!isNpc && !string.IsNullOrEmpty(item.Id))
-                    _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
-                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
-
-                var bbGo = new GameObject("Billboard");
-                bbGo.transform.SetParent(actorGo.transform, false);
-                bbGo.transform.localPosition = new Vector3(0f, 2.04f, 0f);
-                var bb = bbGo.AddComponent<WorldBillboard>();
-                bb.AnchorLocalY = 2.04f;
-                Vector3 minW = ShipInteriorWorldOrigin + comp.LocalCenter - comp.LocalSize * 0.5f;
-                Vector3 maxW = ShipInteriorWorldOrigin + comp.LocalCenter + comp.LocalSize * 0.5f;
-                bb.SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
-
-                string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                string roleBadge = isNpc ? "<color=#88CCFF>[CREW / NPC]</color>" : "<color=#66EEAA>[CREW]</color>";
-                bb.NameplateText = CreateCrewBillboardTmp(bbGo.transform, "Nameplate", Vector3.zero, $"{safeActorName}\n<size=68%>{roleBadge}</size>", 1.26f, Color.white, allowRichText: true);
-                bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.40f, 0.56f);
-
-                bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.32f, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
-                bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
-                bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.35f, 2.00f);
-                bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
-                bb.SpeechBubbleText.gameObject.SetActive(false);
-
-                var wi = actorGo.AddComponent<WorldInteractable>();
-                wi.kind = InteractableKind.NpcActor;
-                wi.isRemotePlayer = !isNpc;
-                wi.actorId = item.Id ?? string.Empty;
-                wi.promptTitle = $"Talk to {safeActorName}";
-                wi.promptSubtitle = isNpc ? "Speak with crew member" : "Speak with co-op shipmate";
-                wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeCrewName) ? safeCrewName : string.Empty;
-                wi.maxInteractDistance = 3.8f;
-                wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
-
-                _crewActors[item.Id] = actorGo;
-                _crewSpawners[item.Id] = spawner;
-                _crewDisplayNames[item.Id] = item.Name ?? string.Empty;
-                _crewBillboards[item.Id] = bb;
+            Draw(rv, comp, own: true);
+            foreach (var next in NextPeople)
+            {
+                // Aboard a row has no pack.
+                if (string.IsNullOrEmpty(next.Atlas?.Pack) && !string.IsNullOrEmpty(next.Atlas?.Entry) &&
+                    TryGetCompartmentDef(next.Atlas.Entry, out var beside) && beside != comp)
+                    Draw(next, beside, own: false);
             }
 
             if (_crewActors.Count > seenIds.Count)
@@ -1860,9 +2080,18 @@ namespace TacSim.World
                     _crewSpawners.Remove(depId);
                     _crewDisplayNames.Remove(depId);
                     _crewTargetPositions.Remove(depId);
+                    _crewRooms.Remove(depId);
+                    _crewVia.Remove(depId);
                     _crewBillboards.Remove(depId);
                 }
             }
+        }
+
+        /// <summary>Adds the people of the player's own compartment.</summary>
+        internal void AddPeople(List<WorldInteractable> to)
+        {
+            foreach (var actor in _crewActors.Values)
+                if (actor != null && actor.activeInHierarchy && actor.GetComponent<WorldInteractable>() is { isActiveAndEnabled: true } who) to.Add(who);
         }
 
         /// <summary>
@@ -2002,6 +2231,8 @@ namespace TacSim.World
         public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
         {
             if (string.IsNullOrWhiteSpace(actorId)) return;
+            // As in the station: to build the same figure anew is a flash.
+            if (profile == null && !_remotePlayerAvatars.ContainsKey(actorId)) return;
             if (profile != null)
                 _remotePlayerAvatars[actorId] = profile.Clone();
             else
@@ -2148,8 +2379,9 @@ namespace TacSim.World
         /// Projects the active corridor transit trajectory and live ownship progress onto the 3D Bridge Holo-Tank
         /// whenever the ship is under way without nearby tactical contacts (replaces static idle blips).
         /// </summary>
-        public void ApplyVoyageTransitToHolotank(bool underWay, string originPort, string destinationPort, float progress01)
+        public void ApplyVoyageTransitToHolotank(bool underWay, string originPort, string destinationPort, float progress01, TacSimFlight flight = null)
         {
+            float brakes01 = flight?.LastBrake01 ?? 0.5f;
             string normOrigin = (originPort ?? string.Empty).Trim();
             string normDest = (destinationPort ?? string.Empty).Trim();
             float clamped = Mathf.Clamp01(progress01);
@@ -2157,6 +2389,7 @@ namespace TacSim.World
 
             if (underWay == _holoTransitUnderWay &&
                 quantPct == _holoTransitLastQuantizedPct &&
+                brakes01 == _holoBrakes01 &&
                 string.Equals(normOrigin, _holoTransitOrigin, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(normDest, _holoTransitDest, StringComparison.OrdinalIgnoreCase))
             {
@@ -2164,6 +2397,7 @@ namespace TacSim.World
             }
 
             _holoTransitUnderWay = underWay;
+            _holoBrakes01 = brakes01;
             _holoTransitOrigin = underWay ? normOrigin : string.Empty;
             _holoTransitDest = underWay ? normDest : string.Empty;
             _holoTransitProgress01 = underWay ? clamped : 0f;
@@ -2957,16 +3191,7 @@ namespace TacSim.World
                 string candidateBody = qRoute != null && !string.IsNullOrEmpty(qRoute.Body)
                     ? qRoute.Body
                     : QuestDestinationPortId;
-                questPrimaryBodyId = candidateBody;
-                for (int i = 0; i < chart.Bodies.Count; i++)
-                {
-                    if (string.Equals(chart.Bodies[i].Id, candidateBody, StringComparison.OrdinalIgnoreCase) &&
-                        !string.IsNullOrEmpty(chart.Bodies[i].ParentId))
-                    {
-                        questPrimaryBodyId = chart.Bodies[i].ParentId;
-                        break;
-                    }
-                }
+                questPrimaryBodyId = PrimaryBodyId(chart, candidateBody);
             }
 
             // Glowing central Sun + translucent corona shell + main asteroid belt micro-specks (children of Sun so top-level counts stay invariant!)
@@ -3111,14 +3336,18 @@ namespace TacSim.World
                 moonGo.GetComponent<MeshRenderer>().sharedMaterial = m.Here ? hereMat : moonMat;
             }
 
-            // Route beams between cleared corridor bodies
+            // Route beams between cleared corridor bodies, one for each pair: the ports of a body share its legs
+            var beamsDrawn = new HashSet<(string, string)>();
             for (int i = 0; i < chart.Routes.Count; i++)
             {
                 var r = chart.Routes[i];
                 for (int k = 0; k < r.Legs.Count; k++)
                 {
-                    if (bodyPositions.TryGetValue(r.Legs[k].From, out Vector3 a) &&
-                        bodyPositions.TryGetValue(r.Legs[k].To, out Vector3 b))
+                    string from = PrimaryBodyId(chart, r.Legs[k].From);
+                    string to = PrimaryBodyId(chart, r.Legs[k].To);
+                    if (bodyPositions.TryGetValue(from, out Vector3 a) &&
+                        bodyPositions.TryGetValue(to, out Vector3 b) &&
+                        beamsDrawn.Add((from, to)))
                     {
                         Vector3 diff = b - a;
                         float len = diff.magnitude;
@@ -3142,6 +3371,13 @@ namespace TacSim.World
             }
         }
 
+        /// <summary>The body that the tank places for this one: a moon stands at its planet.</summary>
+        private static string PrimaryBodyId(TacSimSolarChartFrame chart, string bodyId)
+        {
+            string parent = chart.FindBody(bodyId)?.ParentId;
+            return string.IsNullOrEmpty(parent) ? bodyId : parent;
+        }
+
         private static Vector3 ResolveHoloBodyPosition(
             TacSimSolarChartFrame chart,
             Dictionary<string, Vector3> bodyPositions,
@@ -3152,28 +3388,17 @@ namespace TacSim.World
             if (!string.IsNullOrWhiteSpace(portOrBody))
             {
                 string key = portOrBody.Trim();
-                if (bodyPositions.TryGetValue(key, out Vector3 direct))
+                if (bodyPositions.TryGetValue(PrimaryBodyId(chart, key), out Vector3 direct))
                     return direct;
                 var route = chart.FindRouteForBodyOrPort(key);
-                if (route != null && !string.IsNullOrEmpty(route.Body))
-                {
-                    if (bodyPositions.TryGetValue(route.Body, out Vector3 rPos))
-                        return rPos;
-                    for (int i = 0; i < chart.Bodies.Count; i++)
-                    {
-                        if (string.Equals(chart.Bodies[i].Id, route.Body, StringComparison.OrdinalIgnoreCase) &&
-                            !string.IsNullOrEmpty(chart.Bodies[i].ParentId) &&
-                            bodyPositions.TryGetValue(chart.Bodies[i].ParentId, out Vector3 pPos))
-                        {
-                            return pPos;
-                        }
-                    }
-                }
+                if (route != null && !string.IsNullOrEmpty(route.Body) &&
+                    bodyPositions.TryGetValue(PrimaryBodyId(chart, route.Body), out Vector3 rPos))
+                    return rPos;
             }
             if (fallbackHere)
             {
                 var hereBody = chart.FindHereBody();
-                if (hereBody != null && bodyPositions.TryGetValue(hereBody.Id, out Vector3 hPos))
+                if (hereBody != null && bodyPositions.TryGetValue(PrimaryBodyId(chart, hereBody.Id), out Vector3 hPos))
                     return hPos;
             }
             return defaultPos;
@@ -3245,9 +3470,9 @@ namespace TacSim.World
                 _holoTransitShipMarker = shipGo.transform;
             }
 
-            // Wave 201: Glowing amber Flip-Burn Midpoint marker at 50% brachistochrone apex
+            // A glowing amber marker where she begins to brake: the middle of a passage without a coast
             Material flipMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitFlip", new Color(1.0f, 0.80f, 0.24f, 0.96f));
-            Vector3 flipPos = EvalArc(0.5f);
+            Vector3 flipPos = EvalArc(_holoBrakes01);
             var flipGo = CreateHoloSphere(_holotankBlipsRoot, flipPos, 0.058f, flipMat, clickableId: null, isSolar: false, isRock: false, stemMat: null);
             if (flipGo != null)
             {
@@ -3260,7 +3485,7 @@ namespace TacSim.World
                 var frCol = flipRing.GetComponent<Collider>();
                 if (frCol != null) { if (Application.isPlaying) Destroy(frCol); else DestroyImmediate(frCol); }
                 flipRing.GetComponent<MeshRenderer>().sharedMaterial = flipMat;
-                AddHoloMicroLabel(flipGo.transform, "FLIP 50%", 1.1f, new Color(1.0f, 0.88f, 0.42f), 0.36f);
+                AddHoloMicroLabel(flipGo.transform, $"FLIP {Mathf.RoundToInt(_holoBrakes01 * 100f)}%", 1.1f, new Color(1.0f, 0.88f, 0.42f), 0.36f);
                 HasHoloFlipMidpointMarker = true;
             }
 

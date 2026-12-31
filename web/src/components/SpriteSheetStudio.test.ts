@@ -117,6 +117,7 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
       },
     };
 
+    const brokenDoc = latestDoc;
     const view = render(LookStudio, {
       props: {
         documentJson: latestDoc,
@@ -137,10 +138,14 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "Sprite Sheet & Animation" }));
     expect(screen.getByRole("button", { name: "Repair Sheet" })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Repair Sheet" }));
+    expect(latestDoc).toBe(brokenDoc);
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(screen.getByText("Sheet Valid")).toBeTruthy();
 
     expect(screen.getByTestId("sprite-muzzle-audit")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Sync Muzzles" }));
+    expect(screen.getByTestId("heal-preview").textContent).toContain("muzzles");
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     const frontMuzzles = (
       (latestDoc as Record<string, unknown>).sprites as {
         facings: { front: { muzzles: Record<string, number[]> } };

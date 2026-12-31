@@ -31,10 +31,10 @@ const UNIT_WITH_ISSUES: JsonValue = {
 };
 
 describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
-  it("flags missing thermal sink & manifest requires and repairs both on click", async () => {
+  it("flags a missing thermal sink & manifest requires, and syncs the requires once accepted", async () => {
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByRole, getByText } = render(ShipUnitStudio, {
+    const { getByRole, getByText, getByTestId, queryByRole } = render(ShipUnitStudio, {
       props: {
         documentJson: UNIT_WITH_ISSUES,
         catalog: null,
@@ -48,20 +48,19 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     expect(getByText(/MISSING_THERMAL_SINK/i)).toBeTruthy();
     expect(getByText(/MISSING_MANIFEST_REQUIRES/i)).toBeTruthy();
 
-    await fireEvent.click(getByRole("button", { name: /Auto-Tune Thermal Sink/i }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      "Tuned thermal sink to heat_max=60, dissipation=3/s.",
-    );
+    // The loadout heal fills the missing heat figures; no button tunes legal ones.
+    expect(queryByRole("button", { name: /Auto-Tune Thermal Sink/i })).toBeNull();
 
     await fireEvent.click(getByRole("button", { name: /Sync Manifest Requires/i }));
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(
       "Added 2 missing component pack(s) to manifest.requires.",
     );
   });
 
-  it("renders loadout readiness scorecard and repairs everything in one click via Optimize & Heal Loadout", async () => {
+  it("renders loadout readiness scorecard and mends the heat pair and the pins, and mounts nothing", async () => {
     const onChange = vi.fn();
     const onStatus = vi.fn();
     const { getByRole, getByTestId } = render(ShipUnitStudio, {
@@ -75,10 +74,12 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
 
     await fireEvent.click(getByRole("button", { name: /Hardpoints/i }));
     const bar = getByTestId("unit-loadout-readiness-bar");
-    expect(bar.textContent).toContain("Loadout D · 50%");
+    expect(bar.textContent).toContain("(Loadout 50%)");
     expect(bar.textContent).toContain("EW: unprotected");
 
     await fireEvent.click(getByTestId("unit-heal-loadout-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(
       expect.stringContaining("Healed unit hardpoint loadout"),
@@ -94,7 +95,7 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     const healedDef = healedDoc.entries["tacsim.unit.test_laser"].def;
     expect(healedDef.heat_max).toBe(60);
     expect(healedDef.heat_dissipation_per_s).toBe(4);
-    expect(healedDef.components).toHaveLength(3);
-    expect(healedDoc.manifest.requires.map((r) => r.id)).toContain("tacsim.pack.plants");
+    expect(healedDef.components).toHaveLength(2);
+    expect(healedDoc.manifest.requires.map((r) => r.id)).toContain("tacsim.pack.laser_mk1");
   });
 });

@@ -55,19 +55,19 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""volatiles"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""ask_qty"": 200 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 200 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }
                         ],
                         ""metals"": [
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 25000, ""bid_qty"": 50 }
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 25000, ""best_bid_qty"": 50 }
                         ],
                         ""propellant"": [
-                            { ""port_id"": ""titan"", ""port_name"": ""Titan Port"", ""best_bid_minor"": 5800, ""bid_qty"": 80 }
+                            { ""port_id"": ""titan"", ""port_name"": ""Titan Port"", ""best_bid_minor"": 5800, ""best_bid_qty"": 80 }
                         ]
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -76,26 +76,25 @@ namespace TacSim.Tests
             var trade = BuildWavePPTradeFixture();
 
             // Unlicensed holder of strategic_ore is blocked
-            var blocked = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "none", null);
+            var blocked = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, (false, "None"), null);
             Assert.AreEqual(12, blocked.HoldDutiableUnits);
             Assert.AreEqual(320000L, blocked.HoldDutiableCatalogMinor);
             Assert.AreEqual(6400L, blocked.KirkwoodTransitDutyMinor);
-            Assert.AreEqual(32, blocked.IsidisDutiableUnits);
-            Assert.AreEqual(15000L, blocked.IsidisImportDutyMinor);
+            // The 20 t in the tank are not cargo.
+            Assert.AreEqual(12, blocked.IsidisDutiableUnits);
+            Assert.AreEqual(11000L, blocked.IsidisImportDutyMinor);
             Assert.AreEqual(2, blocked.StrategicOreQty);
             Assert.AreEqual("blocked", blocked.RestrictedStatus);
             Assert.AreEqual("restricted_risk", blocked.Status);
-            Assert.AreEqual("+territory", blocked.CheckTerritoryCommand);
-            Assert.AreEqual("+law", blocked.CheckLawCommand);
-            Assert.AreEqual("+license", blocked.CheckLicenseCommand);
             Assert.AreEqual("+claim", blocked.CheckClaimsCommand);
 
-            // Active license + registered claim clears restricted gate into duty_exposure
-            var claims = new ParsedClaimsPortfolio();
-            claims.Claims.Add(new ParsedMiningClaim { Site = "ahuna_mons", Block = "A" });
-            var cleared = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
-            Assert.AreEqual("papers_ready", cleared.RestrictedStatus);
-            Assert.AreEqual("duty_exposure", cleared.Status);
+            // An active license and a claim on the ground: the claim is not one on a strategic rock.
+            var claims = ClaimsFeed.Facts(ClaimsFeed.Own("ahuna", "Ahuna Flank", "A", 1, 40));
+            var claimed = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, (true, "In force"), claims);
+            Assert.AreEqual("verify_papers", claimed.RestrictedStatus);
+            Assert.AreEqual("restricted_risk", claimed.Status);
+            Assert.AreEqual("Claim Not Checked", claimed.StatusLabel);
+            StringAssert.Contains("Only under Republic hold: Kirkwood transit duty ", blocked.AdvisoryNote);
 
             // Small dutiable hold hits 50.00cr (5,000 minor) Kirkwood floor
             var small = new TacSimTradeAndShipState();
@@ -105,6 +104,7 @@ namespace TacSim.Tests
             }"));
             var smallPlan = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(small);
             Assert.AreEqual(5000L, smallPlan.KirkwoodTransitDutyMinor);
+            StringAssert.StartsWith("If the Republic Holds: Kirkwood ", smallPlan.StatusLabel);
         }
 
         [Test]
@@ -134,7 +134,6 @@ namespace TacSim.Tests
 
             var calm = TacSimEconomyParsers.BuildEmergencyReachPremiumAdvisor(new TacSimTradeAndShipState());
             Assert.AreEqual("calm_sky", calm.Status);
-            Assert.AreEqual("+chart", calm.CheckChartCommand);
             Assert.AreEqual("+market", calm.RefreshBulletinCommand);
         }
 
@@ -149,6 +148,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;

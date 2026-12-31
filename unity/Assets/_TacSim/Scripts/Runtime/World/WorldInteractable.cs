@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
@@ -33,6 +34,10 @@ namespace TacSim.World
         public string actorId = "";
         public bool hasCustomTargetRingWorldPos;
         public Vector3 customTargetRingWorldPos;
+
+        /// <summary>Of a desk: who serves there. Of a person: the desks where they serve.</summary>
+        public List<WorldInteractable> People { get; } = new List<WorldInteractable>();
+        public List<WorldInteractable> Desks { get; } = new List<WorldInteractable>();
 
         public Action<WorldInteractable> OnInteracted;
 

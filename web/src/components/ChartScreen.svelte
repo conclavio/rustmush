@@ -12,6 +12,8 @@
   // Every string printed here comes out of `$lib/chart`'s pure helpers, which
   // vitest pins; nothing here decides a figure.
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import {
     bodyLines,
     bodyPoints,
@@ -28,17 +30,23 @@
     type ChartPoint,
     type ChartRoute,
   } from "$lib/chart";
+  import { labelLines } from "$lib/labels";
   import { expandRows } from "$lib/stores/map.svelte";
+  import LicenseStrip from "./LicenseStrip.svelte";
+  import { portRef } from "$lib/tacsim/reference";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
-    evaluateSailingPreflightReadiness,
+    departureCheck,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
+    tourStep,
   } from "$lib/stores/quests.svelte";
-  import { parseAccountStandingLines } from "$lib/tacsim/economy";
+  import { passageFor, showPassages } from "$lib/tacsim/passage";
+  import PassageCheck from "./PassageCheck.svelte";
+  import PlaceText from "./PlaceText.svelte";
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
@@ -47,17 +55,12 @@
     type OrbitalClusterZoneFilter,
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
+    formatCargoNetPnl,
+    formatMinorCredits,
+    PORT_TRADE_FEED,
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
-
-  const PORT_LABELS: Record<string, string> = {
-    ceres: "Ceres Freeport",
-    stickney: "Stickney Yards",
-    luna: "Aitken Highport",
-    deimos: "Voltaire Anchorage",
-    titan: "Ligeia Terminal",
-  };
 
   const frame = $derived(app.chart.frame);
   const chart = $derived(frame?.chart ?? null);
@@ -70,12 +73,12 @@
   });
   const questDest = $derived.by(() => {
     if (app.quests?.activeDestinationPort) return app.quests.activeDestinationPort;
-    if (questMining?.mineDone) {
+    if (questMining?.mineDone && !app.quests?.settling) {
       const inferred = inferStationPortFromRoomEntry(app.quests?.trackedQuest?.nextRoomEntry) ?? "ceres";
       return {
         questTitle: questMining.questTitle,
         portId: inferred,
-        portLabel: PORT_LABELS[inferred] ?? "Ceres Freeport",
+        portLabel: portRef(inferred)?.name ?? "Ceres Freeport",
       };
     }
     return resolveNextGuidedOfferDestination(
@@ -101,75 +104,6 @@
     filterOrbitalMiningClusters(orbitalMiningClusters, clusterZoneFilter),
   );
   const bestOrbitalBelt = $derived(visibleOrbitalClusters[0] ?? null);
-  const clusterLicenseReadiness = $derived.by(() => {
-    const standing = parseAccountStandingLines(app.tacsim?.accountStandingLines ?? []);
-    const lic = standing.license;
-    if (!lic) {
-      return {
-        tone: "info" as const,
-        badge: "Unchecked",
-        text: "Prospecting license standing not checked yet (+license).",
-        buttonLabel: "Check License",
-        command: "+license",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "active") {
-      const daysText = lic.daysLeft !== null && lic.daysLeft > 0 ? ` (${lic.daysLeft}d left)` : "";
-      return {
-        tone: "ok" as const,
-        badge: `Active${daysText}`,
-        text: lic.detailText || "Freeport Registry prospecting license active.",
-        buttonLabel: null,
-        command: null,
-        disabled: false,
-        showButton: false,
-      };
-    }
-    if (lic.state === "grace") {
-      return {
-        tone: "warn" as const,
-        badge: "Grace",
-        text: lic.detailText || "Prospecting license in grace period — renew before lapse.",
-        buttonLabel: "Renew License (2,500cr)",
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "preview") {
-      return {
-        tone: "warn" as const,
-        badge: lic.badgeLabel || "Quote",
-        text: lic.detailText || "License quote ready — confirm purchase to activate.",
-        buttonLabel: "Buy License (2,500cr)",
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "suspended") {
-      return {
-        tone: "bad" as const,
-        badge: "Suspended",
-        text: lic.detailText || "Prospecting license suspended by Registry.",
-        buttonLabel: "License Suspended",
-        command: null,
-        disabled: true,
-        showButton: true,
-      };
-    }
-    return {
-      tone: "bad" as const,
-      badge: lic.badgeLabel || "Required",
-      text: "Extraction & claims require a 2,500cr / 168d Freeport Registry license.",
-      buttonLabel: "Buy License (2,500cr)",
-      command: "+license/buy go",
-      disabled: false,
-      showButton: true,
-    };
-  });
   const isShipDockedAtBerth = $derived(
     Boolean(app.tacsim?.ambient?.docked) && !Boolean(app.tacsim?.trade?.voyage),
   );
@@ -183,8 +117,17 @@
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  /** The autopilot to a cluster is an order of the bridge, so its row says whether it is on (Q-53-1). */
+  const clusterOrder = $derived.by(() => {
+    const gate = app.tacsim.spaceOrder("+helm/autopilot");
+    if (gate.offered) return { ...gate, label: null };
+    return isShipDockedAtBerth
+      ? { ...gate, label: "Undock First", reason: "Undock first (+ship/undock) before engaging cluster autopilot" }
+      : { ...gate, label: "Under Way" };
+  });
   const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
-  const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);
+  const chartOnPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay || chartOnPad);
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
     if (chartHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
@@ -196,7 +139,7 @@
       return { label: "Under Way", reason: "Ship is already under way" };
     }
     if (needsRigRecovery) {
-      return { label: "Recover Rig First", reason: "Recover surface rig (+tv/1 recover go) before undocking" };
+      return { label: "Recover Rig First", reason: `Recover surface rig (${app.quests.recoverRigCommand}) before undocking` };
     }
     return null;
   });
@@ -214,28 +157,17 @@
     const plbl = questDest.portLabel.toLowerCase();
     return rawPort === pid || rawPort === plbl || rawPort.includes(pid) || rawPort.includes(plbl);
   });
-  const chartPreflight = $derived.by(() => {
+  const chartDest = $derived.by(() => {
     if (arrivedAtDest || needsRigRecovery) return null;
-    if (questDest) {
-      return evaluateSailingPreflightReadiness(
-        questDest,
-        app.quests?.activeTradeNeed ?? null,
-        liveStowage,
-      );
-    }
-    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad && liveStowage) {
-      return evaluateSailingPreflightReadiness(
-        {
-          questTitle: questMining.questTitle,
-          portId: "commons",
-          portLabel: "Freeport Commons",
-        },
-        null,
-        liveStowage,
-      );
-    }
-    return null;
+    return questDest;
   });
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const chartDestPort = $derived((atBerth && chartDest?.portId) || null);
+  const chartPassage = $derived(passageFor(app.portFeeds, chartDestPort ? { to: chartDestPort } : null));
+  const chartPreflight = $derived(
+    chartDest && departureCheck(chartDest, questDest ? (app.quests?.activeTradeNeed ?? null) : null, liveStowage, chartPassage, app.quests?.rigs),
+  );
   const chartCurrentPort = $derived(
     chart?.vantage.port ||
       chart?.vantage.body ||
@@ -245,7 +177,7 @@
   );
   const chartOriginRestock = $derived(
     chartPreflight &&
-      !chartPreflight.ready &&
+      !chartPreflight.stocked &&
       !(app.tacsim?.isAboardShip && chartAshoreBlocked) &&
       app.quests
       ? resolveOriginPortRestockNeed(
@@ -254,6 +186,7 @@
           liveStowage,
           chartCurrentPort,
           app.quests.nextGuidedOffer,
+          chartPreflight.passage,
         )
       : null,
   );
@@ -261,7 +194,12 @@
   /** The picture's size in its own units; it scales to the pane. */
   const SIZE = 640;
   let flat = $state(false);
-  let selectedRouteKey = $state<string | null>(null);
+  /** The port that the player picked. The pick ends with the trip. */
+  let picked = $state<string | null>(null);
+  $effect(() => {
+    void chartUnderWay;
+    picked = null;
+  });
 
   const points = $derived<ChartPoint[]>(chart ? bodyPoints(chart, SIZE) : []);
   const pointOf = $derived(new Map(points.map((p) => [p.id, p])));
@@ -281,8 +219,23 @@
   const LAG = "#46788f";
   /** Doc 21 cut G.5c: the light-lag rings about the viewer's body. */
   const rings = $derived(
-    chart ? LAG_RING_MINUTES.map((minutes) => ({ minutes, points: lagRing(chart, minutes, SIZE) })) : [],
+    (chart ? LAG_RING_MINUTES : []).map((minutes) => {
+      const points = lagRing(chart!, minutes, SIZE);
+      const top = points.length > 1 ? points[Math.floor(points.length / 4)] : undefined;
+      return { minutes, points, name: top && { x: top.x, y: top.y - 3, text: `${minutes} min` } };
+    }),
   );
+  /** The names of the bodies, and the line that each stands on. The names of the rings stay where they are. */
+  const bodyNames = $derived.by(() => {
+    const names = (chart?.bodies ?? []).flatMap((b) => {
+      const p = pointOf.get(b.id);
+      if (!p) return [];
+      const text = questBodyIds.has(b.id.toLowerCase()) ? `[!] ${b.label}` : b.label;
+      return [b.parent === null ? { id: b.id, text, x: p.x + 8, y: p.y - 6, size: 13 } : { id: b.id, text, x: p.x + 8, y: p.y + 12, size: 10 }];
+    });
+    const lines = labelLines(names, rings.flatMap(({ name }) => (name ? [{ ...name, x: name.x - 15, size: 10 }] : [])));
+    return new Map(names.map((name, at) => [name.id, { ...name, y: lines[at]! }]));
+  });
 
   function isQuestRoute(r: ChartRoute | undefined): boolean {
     if (!r || !questDest) return false;
@@ -292,8 +245,6 @@
 
   const orderedRouteItems = $derived.by(() => {
     if (!chart) return [];
-    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
-    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
     const canScanOutbound =
       !chartHullWrecked &&
       !chartDockingActive &&
@@ -302,23 +253,10 @@
       (app.tacsim?.trade?.asks?.length ?? 0) > 0;
     const rawItems = routes.map((line, i) => {
       const r = chart.routes[i];
-      const passage = r?.loaded ?? r?.empty ?? null;
+      // `loaded` is of her own ship, or of a full hold when she has none here.
+      const passage = r?.loaded ?? r?.full ?? null;
       const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-      let supply: { ready: boolean; text: string } | null = null;
-      if (passage && haveFuelT !== null && haveStoresD !== null && (passage.burn_t > 0 || passage.crew_days > 0)) {
-        const needFuelT = Math.ceil(passage.burn_t);
-        const needStoresD = Math.ceil(passage.crew_days);
-        const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-        const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-        if (!lowFuel && !lowStores) {
-          supply = { ready: true, text: `Supplies OK (${haveFuelT}/${needFuelT}t)` };
-        } else {
-          const parts: string[] = [];
-          if (lowFuel) parts.push(`Fuel ${haveFuelT}/${needFuelT}t (+${needFuelT - haveFuelT}t)`);
-          if (lowStores) parts.push(`Stores ${haveStoresD}/${needStoresD}d (+${needStoresD - haveStoresD}d)`);
-          supply = { ready: false, text: parts.join(" · ") };
-        }
-      }
+      const fullHold = r?.full ? `with a full hold: ${formatRealTransitDuration(r.full.total_s)}, ${r.full.burn_t} t` : "";
       const cargoNetPnl =
         r && liveStowage
           ? estimateDestinationCargoNetPnl(
@@ -355,9 +293,8 @@
         line,
         route: r,
         isQuest: isQuestRoute(r),
-        isBestSell: false,
         realEta,
-        supply,
+        fullHold,
         cargoPayout,
         cargoNetPnl,
         outboundArb,
@@ -365,18 +302,6 @@
         windowSavings,
       };
     });
-    let bestGross = 0;
-    let bestIdx = -1;
-    for (let i = 0; i < rawItems.length; i++) {
-      const gross = rawItems[i]!.cargoPayout?.estGrossMinor ?? 0;
-      if (gross > bestGross) {
-        bestGross = gross;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx >= 0) {
-      rawItems[bestIdx]!.isBestSell = true;
-    }
     if (!questDest) return rawItems;
     return [
       ...rawItems.filter((item) => item.isQuest),
@@ -412,7 +337,7 @@
 
   function prefillRoutePlan(portId: string | undefined): void {
     if (!portId || chartPlanBlocked) return;
-    selectedRouteKey = portId.toLowerCase();
+    picked = portId;
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
     }
@@ -421,83 +346,92 @@
 
   function selectMapBody(bodyId: string): void {
     const low = bodyId.toLowerCase();
-    const matched = orderedRouteItems.find(
-      (it) =>
-        it.route &&
-        (it.route.body.toLowerCase() === low ||
-          it.route.venue.toLowerCase() === low ||
-          it.route.to.toLowerCase() === low ||
-          (chart?.bodies.some(
-            (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
-          ) ??
-            false)),
-    );
+    // A body with more than one port means the port of its own name, or else the first. The body that
+    // the ship is at means none of them.
+    const here = chart?.vantage.body.toLowerCase() === low;
+    const matched =
+      routeItemFor(low) ??
+      orderedRouteItems.find(
+        (it) =>
+          !here &&
+          it.route &&
+          (it.route.body.toLowerCase() === low ||
+            (chart?.bodies.some(
+              (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
+            ) ??
+              false)),
+      );
     if (matched?.route) {
       const portId = matched.route.venue || matched.route.to;
-      selectedRouteKey = portId.toLowerCase();
+      picked = portId;
       if (app.tacsim) {
         app.tacsim.selectedDestination = portId;
       }
     }
   }
 
-  let armedArbBuyCmd = $state<string | null>(null);
-  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
-  let armedClusterLicenseBuy = $state<boolean>(false);
+  const twice = secondPress(() => app);
+
+  // The offers of the drawer need the board of this port, the bulletin, the ship's hold and the player's money.
+  const hasChart = $derived(chart !== null);
+  $effect(() =>
+    hasChart ? app.portFeeds?.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship", "balance"]) : undefined,
+  );
+  const buying = sentWords(() => app.portFeeds?.view(PORT_TRADE_FEED, "listings") ?? { state: "not_here" }, () => []);
+  /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
+  const buyOut = $derived(buying.out || app.tacsim?.batch?.out);
+  /** Buys on the second press (Q-53-7), and asks again for the board, which nothing tells of. */
+  function buyFromChart(cmd: string, cost: string): void {
+    if (buyOut || !twice.press(cmd, `spends ${cost}`)) return;
+    dispatchMapCommand(cmd);
+    app.tacsim.requestPortTrade?.();
+    buying.send(cmd, () => {});
+  }
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
-    if (typeof app.submit === "function") {
-      app.submit(cmd);
+    if (typeof app.press === "function") {
+      app.press(cmd);
       return;
     }
     app.focusComposer?.(cmd);
   }
 
-  const activeDrawerItem = $derived.by(() => {
-    if (orderedRouteItems.length === 0) return null;
-    const want = (
-      selectedRouteKey ||
-      app.tacsim?.selectedDestination ||
-      questDest?.portId ||
-      ""
-    )
-      .trim()
-      .toLowerCase();
-    if (want) {
-      const found = orderedRouteItems.find(
-        (it) =>
-          it.route &&
-          (it.route.venue.toLowerCase() === want ||
-            it.route.to.toLowerCase() === want ||
-            it.route.body.toLowerCase() === want),
-      );
-      if (found) return found;
-    }
-    return orderedRouteItems[0] ?? null;
-  });
+  /** The route to a port, by its id or its name. */
+  function routeItemFor(key: string | null | undefined) {
+    const want = (key ?? "").trim().toLowerCase();
+    if (!want) return null;
+    return (
+      orderedRouteItems.find(
+        (it) => it.route && (it.route.venue.toLowerCase() === want || it.route.to.toLowerCase() === want),
+      ) ?? null
+    );
+  }
+  /** The route that the player picked here. Without one the drawer shows a route, and no ship leaves for it. */
+  const pickedRouteItem = $derived(routeItemFor(picked));
+  const activeDrawerItem = $derived(
+    pickedRouteItem ??
+      routeItemFor(app.tacsim?.selectedDestination || questDest?.portId) ??
+      orderedRouteItems[0] ??
+      null,
+  );
+  const drawerDepartBlock = $derived(
+    chartDepartBlock ??
+      (pickedRouteItem ? null : { label: "Pick a Route First", reason: "Pick a route on the chart or in the list" }),
+  );
 
-  $effect(() => {
-    const curCmd = activeDrawerItem?.outboundArb?.buyCommand ?? null;
-    if (armedArbBuyCmd !== null && armedArbBuyCmd !== curCmd) {
-      armedArbBuyCmd = null;
-    }
-    if (clusterLicenseReadiness.command !== "+license/buy go") {
-      armedClusterLicenseBuy = false;
-    }
-  });
-
+  const drawerPort = $derived((atBerth && activeDrawerItem?.route?.venue) || null);
+  $effect(() => showPassages(app.portFeeds, [chartDestPort, drawerPort]));
   const activeDrawerPreflight = $derived.by(() => {
     const item = activeDrawerItem;
     const r = item?.route;
     if (!r) return null;
-    const passage = r.loaded ?? r.empty ?? null;
-    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
-    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
-    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
-    const fuelOk = haveFuelT === null || needFuelT <= 0 || haveFuelT >= needFuelT;
-    const storesOk = haveStoresD === null || needStoresD <= 0 || haveStoresD >= needStoresD;
+    const portId = r.venue || r.to;
+    const destName = portRef(portId.toLowerCase())?.name ?? r.to;
+    const passage = passageFor(app.portFeeds, drawerPort ? { to: drawerPort } : null);
+    const check = drawerPort ? departureCheck({ questTitle: "", portId, portLabel: destName }, null, liveStowage, passage, app.quests?.rigs) : null;
+    const fuelOk = (passage.tankShortT ?? 0) === 0;
+    const storesOk = (passage.storesShortDays ?? 0) === 0;
     const turnaround =
       liveStowage &&
       !chartHullWrecked &&
@@ -511,17 +445,16 @@
             goodsById: app.tacsim.goodsById ?? new Map(),
             stowage: liveStowage,
             creditsMinor: app.tacsim.trade.creditsMinor ?? 0,
-            targetFuelTonnes: fuelOk ? null : needFuelT,
-            targetStoresDays: storesOk ? null : needStoresD,
+            targetFuelTonnes: fuelOk ? null : passage.tankNeededT,
+            targetStoresDays: storesOk ? null : passage.storesNeededDays,
           })
         : null;
     return {
-      portId: r.venue || r.to,
-      destName: PORT_LABELS[(r.venue || r.to).toLowerCase()] ?? r.to,
-      needFuelT,
-      needStoresD,
-      haveFuelT,
-      haveStoresD,
+      portId,
+      destName,
+      check,
+      /** Why the server would not let her go. */
+      refused: check?.passage.canDepart === false ? check.passage.reason : null,
       fuelOk,
       storesOk,
       turnaround,
@@ -546,6 +479,21 @@
   }
 </script>
 
+<!-- A purchase from the drawer. The board says when the next one may go out. -->
+{#snippet buyButton(cmd: string, cost: string, look: string, label: string, act = label)}
+  {@const armed = twice.armed(cmd, `spends ${cost}`)}
+  <button
+    type="button"
+    class="drawer-fix-btn {look}"
+    class:armed
+    disabled={buyOut}
+    title={armed ? `Confirm spending ${cost} (${cmd})` : `Click twice to confirm spending ${cost} (${cmd})`}
+    onclick={() => buyFromChart(cmd, cost)}
+  >
+    {buying.words === cmd ? SENT : armed ? `Confirm ${act}` : label}
+  </button>
+{/snippet}
+
 <div class="chart">
   {#if !chart}
     <p class="muted pad">
@@ -566,11 +514,11 @@
           class:arrived={!needsRigRecovery && (arrivedAtDest || oreHoldReady)}
           class:recover={needsRigRecovery}
         >
-          {#if needsRigRecovery}[RECOVER RIG FIRST]{:else if arrivedAtDest}[QUEST ARRIVED]{:else if oreHoldReady}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questStepNo !== null}{" "}Step {questStepNo}/7{/if}
+          {#if needsRigRecovery}[RECOVER RIG FIRST]{:else if arrivedAtDest}[QUEST ARRIVED]{:else if oreHoldReady}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questStepNo !== null}{" "}Step {tourStep(questStepNo)}{/if}
         </span>
         {#if needsRigRecovery}
           <strong>Recover Rig First</strong>
-          <span class="muted">— stow mined ore (+tv/1 recover go) before returning to {questDest?.portLabel ?? "Ceres Freeport"}</span>
+          <span class="muted">— stow mined ore ({app.quests.recoverRigCommand}) before returning to {questDest?.portLabel ?? "Ceres Freeport"}</span>
         {:else if questDest && arrivedAtDest}
           <strong>At {questDest.portLabel}</strong>
           <span class="muted">— {questDest.questTitle}</span>
@@ -582,9 +530,8 @@
           <span class="muted">— {questMining.questTitle}</span>
         {/if}
         {#if chartPreflight}
-          <span class="qpreflight" class:ok={chartPreflight.ready} aria-label="chart sailing preflight">
-            {#if chartPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
-            Fuel {chartPreflight.propellantTonnes}t · Stores {chartPreflight.provisionsDays}d{#if chartPreflight.cargoRequired} · {#if chartPreflight.cargoOk}✓{:else}✗{/if} {chartPreflight.cargoLabel} {chartPreflight.cargoQty}/{chartPreflight.cargoTarget}{/if}
+          <span class="qpreflight" aria-label="chart sailing preflight">
+            <PassageCheck check={chartPreflight} dest={chartDest?.portLabel ?? ""} />
           </span>
         {/if}
         <span class="qactions">
@@ -592,9 +539,10 @@
             <button
               type="button"
               class="qplan-btn recover"
-              onclick={() => app.focusComposer?.("+tv/1 recover go")}
+              {...app.quests.rigOrder(app.quests.recoverRigCommand)}
+              onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
             >
-              Recover Rig (+tv/1 recover go)
+              Recover Rig ({app.quests.recoverRigCommand})
             </button>
           {:else if questDest && arrivedAtDest}
             {#if app.quests?.trackedQuest?.canFinishNow && app.quests.trackedQuest.finishCmd}
@@ -605,7 +553,7 @@
               >
                 Turn In Now (?)
               </button>
-            {:else if app.tacsim?.isAboardShip && !chartHullWrecked && !chartDockingActive && !chartUnderWay}
+            {:else if app.tacsim?.isAboardShip && !chartAshoreBlocked}
               <button
                 type="button"
                 class="qarrived-btn"
@@ -623,19 +571,20 @@
               </button>
             {/if}
           {:else}
-            {#if questMining && !questMining.mineDone}
+            {#if questMining && !questMining.mineDone && !chartOnPad}
               <button type="button" class="qground-btn" onclick={openQuestGroundChart}>
                 Ground Chart ({questMining.recommendedFamily.toUpperCase()})
               </button>
             {/if}
-            {#if chartPreflight && !chartPreflight.ready}
+            {#if chartPreflight && !chartPreflight.stocked}
               {#if !chartPreflight.cargoOk && !chartPreflight.cargoNeedsBuy}
                 <button
                   type="button"
                   class="qground-btn"
-                  onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                  {...app.quests.rigOrder(app.quests.recoverRigCommand)}
+                  onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
                 <button
                   type="button"
@@ -714,9 +663,8 @@
                   stroke-width="1"
                   stroke-dasharray="2 4"
                 />
-                {@const top = ring.points[Math.floor(ring.points.length / 4)]}
-                {#if top}
-                  <text x={top.x} y={top.y - 3} fill={LAG} font-size="10" text-anchor="middle">{ring.minutes} min</text>
+                {#if ring.name}
+                  <text x={ring.name.x} y={ring.name.y} fill={LAG} font-size="10" text-anchor="middle">{ring.name.text}</text>
                 {/if}
               {/if}
             {/each}
@@ -738,6 +686,7 @@
             {#each chart.bodies as b (b.id)}
               {@const p = pointOf.get(b.id)}
               {@const qBody = questBodyIds.has(b.id.toLowerCase())}
+              {@const name = bodyNames.get(b.id)}
               {#if p && b.parent === null}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -751,17 +700,13 @@
                     <circle cx={p.x} cy={p.y} r="13.5" fill="none" stroke={QUEST_GOLD} stroke-width="2" data-quest-body={b.id} />
                     <circle cx={p.x} cy={p.y} r="16.5" fill="none" stroke="#fef08a" stroke-width="1" opacity="0.7" />
                   {/if}
-                  <text x={p.x + 8} y={p.y - 6} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">
-                    {qBody ? `[!] ${b.label}` : b.label}
-                  </text>
+                  <text x={name?.x} y={name?.y} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">{name?.text}</text>
                 </g>
               {:else if p}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <g class="map-body-hit" data-map-body={b.id} onclick={() => selectMapBody(b.id)}>
-                  <text x={p.x + 8} y={p.y + 12} fill={qBody ? QUEST_GOLD : MOON} font-size="10">
-                    {qBody ? `[!] ${b.label}` : b.label}
-                  </text>
+                  <text x={name?.x} y={name?.y} fill={qBody ? QUEST_GOLD : MOON} font-size="10">{name?.text}</text>
                 </g>
               {/if}
             {/each}
@@ -801,36 +746,30 @@
                 <button
                   type="button"
                   class="drawer-btn depart"
-                  disabled={chartDepartBlock !== null}
-                  title={chartDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
+                  disabled={drawerDepartBlock !== null || pf.refused !== null}
+                  title={drawerDepartBlock?.reason ?? pf.refused ?? `+ship/undock ${pf.portId}`}
                   onclick={() => {
-                    if (!chartDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
+                    if (!drawerDepartBlock && pf.refused === null) dispatchMapCommand(`+ship/undock ${pf.portId}`);
                   }}
                 >
-                  {chartDepartBlock ? chartDepartBlock.label : "Undock & Depart"}
+                  {drawerDepartBlock
+                    ? drawerDepartBlock.label
+                    : "Undock & Depart"}
                 </button>
               </div>
             </div>
 
+            <PlaceText name={pf.destName} place={pf.item.route?.about ?? null} />
+
             <div class="drawer-checklist" aria-label="route preflight checklist">
-              <span class="pf-pill" class:ok={pf.fuelOk} class:warn={!pf.fuelOk}>
-                {#if pf.haveFuelT !== null && pf.needFuelT > 0}
-                  {pf.fuelOk ? "✓" : "✗"} Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
-                {:else}
-                  Fuel {pf.needFuelT > 0 ? `${pf.needFuelT}t req` : "—"}
-                {/if}
-              </span>
-              <span class="pf-pill" class:ok={pf.storesOk} class:warn={!pf.storesOk}>
-                {#if pf.haveStoresD !== null && pf.needStoresD > 0}
-                  {pf.storesOk ? "✓" : "✗"} Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
-                {:else}
-                  Stores {pf.needStoresD > 0 ? `${pf.needStoresD}d req` : "—"}
-                {/if}
-              </span>
+              {#if pf.check}
+                <span class="pf-pill" class:warn={!pf.check.stocked}><PassageCheck check={pf.check} dest={pf.destName} /></span>
+              {/if}
+              {#if pf.item.fullHold}<span class="pf-pill info">{pf.item.fullHold}</span>{/if}
               {#if pf.item.cargoPayout}
                 {@const net = pf.item.cargoNetPnl}
                 <span class="pf-pill gold">
-                  {#if pf.item.isBestSell}[BEST SELL]{" "}{/if}★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net?.hasBasis}{" "}({net.netPnlMinor > 0 ? `+${Math.floor(net.netPnlMinor / 100)}cr net` : net.netPnlMinor < 0 ? `-${Math.floor(Math.abs(net.netPnlMinor) / 100)}cr net` : "break-even"}){/if} ({pf.item.cargoPayout.itemSummary})
+                  ★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net}{" "}({formatCargoNetPnl(net)}){/if} ({pf.item.cargoPayout.itemSummary})
                 </span>
               {:else if liveStowage}
                 <span class="pf-pill info">
@@ -843,30 +782,11 @@
               {@const arb = pf.item.outboundArb}
               <div class="drawer-arb-bar" aria-label="outbound trade arbitrage">
                 <span class="arb-copy">
-                  Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                  Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t, before fuel{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
-                  {@const arbArmed = armedArbBuyCmd === arb.buyCommand}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn arb"
-                    class:armed={arbArmed}
-                    title={arbArmed
-                      ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
-                      : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                    onclick={() => {
-                      if (!arbArmed) {
-                        armedArbBuyCmd = arb.buyCommand!;
-                        return;
-                      }
-                      armedArbBuyCmd = null;
-                      dispatchMapCommand(arb.buyCommand!);
-                    }}
-                  >
-                    {arbArmed
-                      ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
-                      : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
-                  </button>
+                  {@const cost = formatMinorCredits(arb.totalCostMinor)}
+                  {@render buyButton(arb.buyCommand, cost, "arb", `Load ${arb.loadableQty}t ${arb.itemLabel}`, `Buy ${arb.loadableQty}t (${cost})`)}
                 {/if}
               </div>
             {/if}
@@ -874,29 +794,21 @@
             {#if pf.turnaround && (pf.turnaround.fuel.buyCommand || pf.turnaround.stores.buyCommand)}
               <div class="drawer-inline-fixes" aria-label="inline route turnaround">
                 {#if !pf.fuelOk && pf.turnaround.fuel.buyCommand}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn fuel"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.fuel.buyCommand!)}
-                  >
-                    Top Up Fuel (+{pf.turnaround.fuel.buyQty}t · {pf.turnaround.fuel.costText})
-                  </button>
+                  {@const { buyCommand, buyQty, costText } = pf.turnaround.fuel}
+                  {@render buyButton(buyCommand, costText, "fuel", `Top Up Fuel (+${buyQty}t · ${costText})`)}
                 {/if}
                 {#if !pf.storesOk && pf.turnaround.stores.buyCommand}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn stores"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.stores.buyCommand!)}
-                  >
-                    Top Up Stores (+{pf.turnaround.stores.buyQty}d · {pf.turnaround.stores.costText})
-                  </button>
+                  {@const { buyCommand, buyQty, costText } = pf.turnaround.stores}
+                  {@render buyButton(buyCommand, costText, "stores", `Top Up Stores (+${buyQty}d · ${costText})`)}
                 {/if}
               </div>
             {/if}
           </section>
         {/if}
         <h3>the sky</h3>
-        <pre>{bodies.join("\n")}</pre>
+        <div class="bodies">
+          {#each bodies as line (line)}<div>{line}</div>{/each}
+        </div>
         {#if orderedRouteItems.length > 0}
           <h3>passages now</h3>
           <ul class="passage-list">
@@ -914,7 +826,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -959,64 +871,18 @@
                   type="button"
                   class="cluster-ap-btn bb-btn"
                   aria-label={`Autopilot Best (${bestOrbitalBelt.label})`}
-                  disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                  title={chartPlanBlocked
-                    ? chartDepartBlock?.reason
-                    : chartUnderWay
-                      ? "Finish current port voyage before engaging cluster autopilot"
-                      : isShipDockedAtBerth
-                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                        : bestOrbitalBelt.autopilotCommand}
-                  onclick={() => {
-                    if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                      dispatchMapCommand(bestOrbitalBelt.autopilotCommand);
-                    }
-                  }}
+                  disabled={clusterOrder.disabled}
+                  title={clusterOrder.reason ?? bestOrbitalBelt.autopilotCommand}
+                  onclick={() => dispatchMapCommand(bestOrbitalBelt.autopilotCommand)}
                 >
-                  {chartUnderWay && !chartPlanBlocked
-                    ? "Under Way"
-                    : isShipDockedAtBerth && !chartPlanBlocked
-                      ? "Undock First"
-                      : `Autopilot Best (${bestOrbitalBelt.label})`}
+                  {clusterOrder.label ?? `Autopilot Best (${bestOrbitalBelt.label})`}
                 </button>
               </div>
             {/if}
             <div
-              class="cluster-license-bar {clusterLicenseReadiness.tone}"
-              role="status"
-              aria-label="prospecting license readiness"
+              class="cluster-license-bar"
             >
-              <span class="cl-lic-badge {clusterLicenseReadiness.tone}">
-                License: {clusterLicenseReadiness.badge}
-              </span>
-              <span class="cl-lic-copy">{clusterLicenseReadiness.text}</span>
-              {#if clusterLicenseReadiness.showButton && clusterLicenseReadiness.buttonLabel}
-                {@const isPaidLicense = clusterLicenseReadiness.command === "+license/buy go"}
-                <button
-                  type="button"
-                  class="cl-lic-btn {clusterLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && armedClusterLicenseBuy}
-                  disabled={clusterLicenseReadiness.disabled}
-                  title={isPaidLicense
-                    ? (armedClusterLicenseBuy
-                        ? "Confirm spending 2,500cr (+license/buy go)"
-                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
-                    : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
-                  onclick={() => {
-                    if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
-                    if (isPaidLicense && !armedClusterLicenseBuy) {
-                      armedClusterLicenseBuy = true;
-                      return;
-                    }
-                    armedClusterLicenseBuy = false;
-                    dispatchMapCommand(clusterLicenseReadiness.command);
-                  }}
-                >
-                  {isPaidLicense && armedClusterLicenseBuy
-                    ? `Confirm ${clusterLicenseReadiness.buttonLabel}`
-                    : clusterLicenseReadiness.buttonLabel}
-                </button>
-              {/if}
+              <LicenseStrip {app} {twice} onCmd={dispatchMapCommand} />
             </div>
             <ul class="cluster-list">
               {#each visibleOrbitalClusters as cl (cl.clusterId)}
@@ -1038,25 +904,11 @@
                     type="button"
                     class="cluster-ap-btn"
                     aria-label={`Autopilot to ${cl.label}`}
-                    disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                    title={chartPlanBlocked
-                      ? chartDepartBlock?.reason
-                      : chartUnderWay
-                        ? "Finish current port voyage before engaging cluster autopilot"
-                        : isShipDockedAtBerth
-                          ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                          : cl.autopilotCommand}
-                    onclick={() => {
-                      if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                        dispatchMapCommand(cl.autopilotCommand);
-                      }
-                    }}
+                    disabled={clusterOrder.disabled}
+                    title={clusterOrder.reason ?? cl.autopilotCommand}
+                    onclick={() => dispatchMapCommand(cl.autopilotCommand)}
                   >
-                    {chartUnderWay && !chartPlanBlocked
-                      ? "Under Way"
-                      : isShipDockedAtBerth && !chartPlanBlocked
-                        ? "Undock First"
-                        : "Autopilot"}
+                    {clusterOrder.label ?? "Autopilot"}
                   </button>
                 </li>
               {/each}
@@ -1268,6 +1120,7 @@
     font-size: 0.8rem;
   }
   .toggles button {
+    flex: none;
     background: transparent;
     border: 1px solid #555;
     color: inherit;
@@ -1283,11 +1136,13 @@
     flex: 1 1 320px;
     min-width: 280px;
   }
-  .tables pre {
-    font-size: 0.78rem;
-    margin: 0;
-    white-space: pre;
-    overflow: auto;
+  /* What is too long for the pane goes on below, set in past the name. */
+  .bodies {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    white-space: pre-wrap;
+    padding-left: 10ch;
+    text-indent: -10ch;
   }
   .tables ul {
     margin: 0;
@@ -1336,11 +1191,6 @@
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
   }
-  .qpreflight.ok {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.45);
-    color: #6ee7b7;
-  }
   .qarrived-btn {
     background: rgba(16, 94, 62, 0.85);
     border: 1px solid rgba(52, 211, 153, 0.75);
@@ -1352,7 +1202,6 @@
     cursor: pointer;
   }
   .passage-meta,
-  .passage-supply,
   .passage-payout,
   .passage-comms,
   .passage-window {
@@ -1370,32 +1219,10 @@
     background: rgba(30, 58, 138, 0.35);
     border: 1px solid rgba(96, 165, 250, 0.45);
   }
-  .passage-supply.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.42);
-    border: 1px solid rgba(52, 211, 153, 0.55);
-  }
-  .passage-supply.warn {
-    color: #fed7aa;
-    background: rgba(124, 45, 18, 0.45);
-    border: 1px solid rgba(251, 146, 60, 0.6);
-  }
   .passage-payout {
     color: #fde68a;
     background: rgba(113, 63, 18, 0.42);
     border: 1px solid rgba(250, 204, 21, 0.55);
-  }
-  .passage-best {
-    display: inline-block;
-    font-family: var(--mono, monospace);
-    font-size: 0.7rem;
-    font-weight: 700;
-    padding: 0.04rem 0.34rem;
-    border-radius: 4px;
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.55);
-    border: 1px solid rgba(52, 211, 153, 0.65);
-    vertical-align: middle;
   }
   .passage-arb {
     display: inline-block;
@@ -1504,11 +1331,6 @@
     background: rgba(30, 41, 59, 0.7);
     color: #cbd5e1;
   }
-  .pf-pill.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.48);
-    border-color: rgba(52, 211, 153, 0.6);
-  }
   .pf-pill.warn {
     color: #fed7aa;
     background: rgba(124, 45, 18, 0.52);
@@ -1533,6 +1355,10 @@
     cursor: pointer;
     color: #f8fafc;
   }
+  .drawer-fix-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
   .drawer-fix-btn.fuel {
     background: rgba(180, 83, 9, 0.85);
     border: 1px solid rgba(251, 146, 60, 0.72);
@@ -1553,66 +1379,6 @@
     background: rgba(12, 26, 40, 0.88);
     font-size: 0.74rem;
     color: #dbeafe;
-  }
-  .cluster-license-bar.ok {
-    border-color: rgba(52, 211, 153, 0.52);
-    background: rgba(12, 46, 36, 0.62);
-  }
-  .cluster-license-bar.warn {
-    border-color: rgba(250, 204, 21, 0.6);
-    background: rgba(74, 48, 12, 0.62);
-  }
-  .cluster-license-bar.bad {
-    border-color: rgba(248, 113, 113, 0.62);
-    background: rgba(78, 20, 22, 0.62);
-  }
-  .cl-lic-badge {
-    font-weight: 800;
-    padding: 0.05rem 0.36rem;
-    border-radius: 4px;
-    font-size: 0.68rem;
-  }
-  .cl-lic-badge.ok {
-    background: rgba(16, 128, 84, 0.72);
-    color: #a7f3d0;
-  }
-  .cl-lic-badge.warn {
-    background: rgba(146, 64, 14, 0.78);
-    color: #fef3c7;
-  }
-  .cl-lic-badge.bad {
-    background: rgba(153, 27, 27, 0.8);
-    color: #fecaca;
-  }
-  .cl-lic-badge.info {
-    background: rgba(14, 116, 144, 0.72);
-    color: #cffafe;
-  }
-  .cl-lic-copy {
-    flex: 1 1 auto;
-  }
-  .cl-lic-btn {
-    padding: 0.16rem 0.48rem;
-    border-radius: 4px;
-    border: 1px solid rgba(56, 189, 248, 0.65);
-    background: rgba(14, 116, 144, 0.82);
-    color: #f8fafc;
-    font: inherit;
-    font-size: 0.72rem;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .cl-lic-btn.warn {
-    border-color: rgba(250, 204, 21, 0.75);
-    background: rgba(146, 64, 14, 0.88);
-  }
-  .cl-lic-btn.bad {
-    border-color: rgba(248, 113, 113, 0.75);
-    background: rgba(153, 27, 27, 0.88);
-  }
-  .cl-lic-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
   }
   .clusters-head-row {
     display: flex;

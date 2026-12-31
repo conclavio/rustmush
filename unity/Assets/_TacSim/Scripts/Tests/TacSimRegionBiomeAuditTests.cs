@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimRegionBiomeAuditTests
     {
         [Test]
-        public void BrokenRegionPack_AuditsAndHealsIdempotentlyToGradeA()
+        public void BrokenRegionPack_IsAudited()
         {
             var broken = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""region.broken_test"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
@@ -37,26 +37,27 @@ namespace TacSim.Tests
             }");
 
             var before = TacSimRegionBiomeAuditModel.AnalyzeReadiness(broken);
-            Assert.AreEqual("F", before.Grade);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.AreEqual(6, before.ErrorCount);
-            Assert.AreEqual(3, before.WarningCount);
+            Assert.AreEqual(2, before.WarningCount);
+        }
 
-            var heal1 = TacSimRegionBiomeAuditModel.HealPack(broken);
-            Assert.IsTrue(heal1.Changed);
-            Assert.AreEqual("A", heal1.AfterReadiness.Grade);
-            Assert.AreEqual(100, heal1.AfterReadiness.ReadinessScore);
-            Assert.AreEqual(0, heal1.AfterReadiness.ErrorCount);
-            Assert.AreEqual(0, heal1.AfterReadiness.WarningCount);
-            Assert.AreEqual(TacSimRegionBiomeAuditModel.Canonical2350BannedTerms.Length + 1, heal1.AfterReadiness.BannedTermCount);
+        // B-157: the server's region kinds, and any lowercase word for a locality.
+        [Test]
+        public void RegionKinds_AreTheOnesTheServerTakes()
+        {
+            List<string> Errors(string kind, string locality) => TacSimRegionBiomeAuditModel.AnalyzeReadiness(JsonNode.Parse(@"{ ""entries"": {
+                ""region.deep"": { ""kind"": ""region"", ""def"": { ""name"": ""Deep"", ""kind"": ""KIND"", ""extent"": [[0, 0], [400, 400]], ""background"": { ""surface"": ""void"", ""relief_period_cm"": 800, ""seed"": 7 } } },
+                ""locality.lot"": { ""kind"": ""locality"", ""def"": { ""name"": ""Lot"", ""kind"": ""LOCAL"", ""region"": ""region.deep"", ""footprint"": [[0, 0], [9, 0], [9, 9]] } }
+            } }".Replace("KIND", kind).Replace("LOCAL", locality))).Findings.FindAll(f => f.Severity == "error").ConvertAll(f => f.Code);
 
-            var heal2 = TacSimRegionBiomeAuditModel.HealPack(heal1.Doc);
-            Assert.IsFalse(heal2.Changed);
-            Assert.AreEqual(0, heal2.TotalActions);
+            CollectionAssert.IsEmpty(Errors("interstellar", "lot"));
+            CollectionAssert.AreEqual(new[] { "INVALID_REGION_KIND" }, Errors("station", "lot"));
+            CollectionAssert.AreEqual(new[] { "LOCALITY_INVALID_KIND" }, Errors("surface", "A Lot"));
         }
 
         [Test]
-        public void EmptyRegionPack_SynthesizesValidRegionAndCorridorPrecedenceHolds()
+        public void EmptyRegionPack_IsReportedAndCorridorPrecedenceHolds()
         {
             var empty = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""region.new_frontier"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
@@ -65,12 +66,6 @@ namespace TacSim.Tests
             var before = TacSimRegionBiomeAuditModel.AnalyzeReadiness(empty);
             Assert.AreEqual(1, before.Findings.Count);
             Assert.AreEqual("MISSING_REGION_ENTRY", before.Findings[0].Code);
-
-            var heal = TacSimRegionBiomeAuditModel.HealPack(empty);
-            Assert.AreEqual(1, heal.SynthesizedRegions);
-            Assert.AreEqual("A", heal.AfterReadiness.Grade);
-            Assert.AreEqual(100, heal.AfterReadiness.ReadinessScore);
-            Assert.IsFalse(TacSimRegionBiomeAuditModel.HealPack(heal.Doc).Changed);
 
             var corridorWithRegion = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.lane.test"", ""kind"": ""rules_definition"", ""version"": 1, ""requires"": [] },
@@ -85,9 +80,9 @@ namespace TacSim.Tests
             var preview = TacSimContentWizardModel.PreviewDraftQuality(wiz, null);
             Assert.AreEqual(3, preview.FileCount);
             Assert.AreEqual(3, preview.AuditedCount);
-            Assert.AreEqual("A", preview.Rollup.OverallGrade);
-            Assert.AreEqual("A", preview.CrossPack.Grade);
-            Assert.IsTrue(preview.ReadyToStage);
+            Assert.GreaterOrEqual(preview.Rollup.OverallScore, 90);
+            Assert.AreEqual(100, preview.CrossPack.ConsistencyScore);
+            Assert.IsTrue(preview.ClientAuditsClean);
         }
 
         [Test]
@@ -112,7 +107,6 @@ namespace TacSim.Tests
             });
             Assert.AreEqual(0, empty.TotalPacks);
             Assert.AreEqual(0, empty.AtlasScore);
-            Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_REGION_ATLAS", empty.Findings[0].Code);
         }

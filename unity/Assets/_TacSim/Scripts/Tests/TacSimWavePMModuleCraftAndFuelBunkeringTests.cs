@@ -33,8 +33,8 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {
                         ""propellant"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 4000, ""ask_qty"": 500, ""best_bid_minor"": 3600, ""bid_qty"": 200, ""is_current_port"": false },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 6000, ""ask_qty"": 100, ""best_bid_minor"": 5000, ""bid_qty"": 100, ""is_current_port"": true }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 4000, ""best_ask_qty"": 500, ""best_bid_minor"": 3600, ""best_bid_qty"": 200, ""is_current_port"": false },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 6000, ""best_ask_qty"": 100, ""best_bid_minor"": 5000, ""best_bid_qty"": 100, ""is_current_port"": true }
                         ]
                     }
                 },
@@ -60,7 +60,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -70,7 +70,7 @@ namespace TacSim.Tests
             var mods = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(trade);
 
             Assert.AreEqual(16, mods.Rows.Count);
-            Assert.AreEqual("craft_ready", mods.Status);
+            Assert.AreEqual("inputs_ready", mods.Status);
             Assert.IsNotNull(mods.TopCraftableNow);
             Assert.AreEqual("mount_mg", mods.TopCraftableNow.RecipeId);
             Assert.AreEqual(5, mods.TopCraftableNow.StowedCraftableBatches);
@@ -81,6 +81,8 @@ namespace TacSim.Tests
         public void BuildFuelBunkeringAdvisor_FlagsHighLocalMarkupAndRecommendsTransitMinimum()
         {
             var trade = BuildWavePMTradeFixture();
+            PassageFeed.Need("ceres", 51, 1);
+            PassageFeed.NeedOnceFilled("ceres", 55);
             var fuel = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(trade);
 
             Assert.AreEqual(60, fuel.FuelMissingT);
@@ -88,9 +90,27 @@ namespace TacSim.Tests
             Assert.AreEqual(50, fuel.LocalFuelMarkupPct);
             Assert.AreEqual(120000L, fuel.FuelFillSavingsMinor);
             Assert.AreEqual("buy_minimum_only", fuel.Verdict);
-            Assert.AreEqual("+market/buy propellant 20", fuel.BuyFuelCommand);
+            Assert.AreEqual("+market/buy propellant 35", fuel.BuyFuelCommand);
+            StringAssert.Contains("For Ceres Freeport she is 35t short: buy that here.", fuel.AdvisoryNote);
             Assert.AreEqual("+market/buy provisions 60", fuel.BuyStoresCommand);
             Assert.AreEqual("+ship/plan ceres", fuel.PlanCheapestFuelPortCommand);
+        }
+
+        /// <summary>The card said "20t transit minimum" with 6 t in the tank, when the voyage home took 64.</summary>
+        [Test]
+        public void TheFuelCardNamesNoLeastAmountWithoutTheVoyage()
+        {
+            var trade = BuildWavePMTradeFixture();
+            PassageFeed.Refuse("ceres", "The sky is dark.");
+            var unread = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(trade);
+            Assert.AreEqual(("buy_minimum_only", "Markup +50%", string.Empty), (unread.Verdict, unread.VerdictLabel, unread.BuyFuelCommand));
+            StringAssert.Contains("the sailing plan says how much", unread.AdvisoryNote);
+
+            PassageFeed.Reset();
+            PassageFeed.Need("ceres", 15, 1);
+            var enough = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(BuildWavePMTradeFixture());
+            Assert.AreEqual(("buy_minimum_only", string.Empty), (enough.Verdict, enough.BuyFuelCommand));
+            StringAssert.Contains("For Ceres Freeport she has enough.", enough.AdvisoryNote);
         }
 
         [Test]
@@ -104,13 +124,16 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
+                PassageFeed.Need("ceres", 38, 1);
+                PassageFeed.NeedOnceFilled("ceres", 40);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestModuleCraftVsBuy);
-                Assert.AreEqual("craft_ready", panels.LatestModuleCraftVsBuy.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestModuleCraftVsBuy.Status);
                 Assert.IsNotNull(panels.LatestFuelBunkering);
                 Assert.AreEqual("buy_minimum_only", panels.LatestFuelBunkering.Verdict);
 

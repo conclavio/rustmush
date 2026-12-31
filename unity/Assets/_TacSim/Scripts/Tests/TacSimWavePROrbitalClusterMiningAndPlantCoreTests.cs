@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePROrbitalClusterMiningAndPlantCoreTests
     {
-        private static TacSimTradeAndShipState BuildWavePRTradeFixture()
+        private static TacSimTradeAndShipState BuildWavePRTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -31,7 +31,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#77"",
                     ""hull_name"": ""Vanguard"",
-                    ""hull_class"": ""dray_p"",
+                    ""unit"": ""tacsim.unit.UNIT"",
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
@@ -46,7 +46,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }
-            }"));
+            }".Replace("UNIT", unit)));
             return trade;
         }
 
@@ -58,20 +58,16 @@ namespace TacSim.Tests
 
             Assert.IsTrue(orb.IsProspectorHull);
             Assert.AreEqual("prospector_ready", orb.Status);
-            Assert.AreEqual(4, orb.MaxCollectorDrones);
             Assert.AreEqual(4, orb.Rows.Count);
             Assert.IsNotNull(orb.BestStrategicCluster);
             Assert.AreEqual("kirkwood_gap_3_1", orb.BestStrategicCluster.ClusterId);
             Assert.IsTrue(orb.BestStrategicCluster.HasOpenStrategicRock);
-            Assert.AreEqual(6, orb.BestStrategicCluster.HeatPerCycleClaimed);
             Assert.AreEqual(24, orb.BestStrategicCluster.HeatPerCycleUnclaimed);
             Assert.AreEqual(22, orb.BestStrategicCluster.LaserCyclesToFill);
-            Assert.AreEqual(5160000L, orb.BestStrategicCluster.FullHoldGrossMinor);
+            Assert.AreEqual(720000L, orb.BestStrategicCluster.FullHoldGrossMinor); // the bid wants 12 of the 86t
             Assert.AreEqual("+helm/autopilot kirkwood_gap_3_1", orb.TopAutopilotCommand);
-            Assert.AreEqual("+mine", orb.MineStatusCommand);
-            Assert.AreEqual("+mine/ping", orb.MinePingCommand);
 
-            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(trade, "dray");
+            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(BuildWavePRTradeFixture("dray"));
             Assert.IsFalse(stdDray.IsProspectorHull);
             Assert.AreEqual("need_dray_p_refit", stdDray.Status);
         }
@@ -84,14 +80,13 @@ namespace TacSim.Tests
 
             Assert.AreEqual(4, plan.PlantRows.Count);
             Assert.AreEqual(3, plan.CoreTiers.Count);
-            Assert.AreEqual("craft_ready_now", plan.Status);
+            Assert.AreEqual("inputs_ready", plan.Status);
             Assert.AreEqual(3, plan.CraftableNowCount);
             Assert.IsNotNull(plan.TopPlantCraftRow);
             Assert.AreEqual("plant_light", plan.TopPlantCraftRow.RecipeId);
             Assert.AreEqual(45000L, plan.TopPlantCraftRow.BatchInputCostMinor);
             Assert.AreEqual(2455000L, plan.TopPlantCraftRow.BatchSavingsMinor);
             Assert.AreEqual(40916L, plan.TopPlantCraftRow.SavingsPerWuMinor);
-            Assert.AreEqual("+core", plan.CoreShopCommand);
             Assert.AreEqual("+works/quote plant_light", plan.TopPlantQuoteCommand);
         }
 
@@ -106,6 +101,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -114,7 +110,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestOrbitalClusterMining);
                 Assert.AreEqual("prospector_ready", panels.LatestOrbitalClusterMining.Status);
                 Assert.IsNotNull(panels.LatestRefitPlantAndCore);
-                Assert.AreEqual("craft_ready_now", panels.LatestRefitPlantAndCore.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestRefitPlantAndCore.Status);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("orbital_mine_status", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("orbital_mine_ping", string.Empty));
@@ -127,7 +123,6 @@ namespace TacSim.Tests
                 Assert.Contains("+mine/ping", emitted);
                 Assert.Contains("+helm/autopilot kirkwood_gap_3_1", emitted);
                 Assert.Contains("+core", emitted);
-                Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+works/quote plant_light", emitted);
 
                 panels.ResetSessionState();

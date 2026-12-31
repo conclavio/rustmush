@@ -28,8 +28,8 @@ use mush_core::{
 };
 use mush_proto::{NarrativeKind, OutputEvent, RichText};
 use mush_sim::{
-    CarrierHooks, CarrierJourney, JourneyBook, LegDef, RouteDef, SimulationModule, SpatialParent,
-    SpatialState, Transition,
+    CarrierHooks, CarrierJourney, JourneyBook, JourneyState, LegDef, RouteDef, SimulationModule,
+    SpatialParent, SpatialState, Transition,
 };
 use mush_testkit::{authoritative::AcknowledgedWorld as TestWorld, text_of};
 use smol_str::SmolStr;
@@ -48,6 +48,8 @@ struct Probe {
     refuse: AtomicBool,
     boundaries: AtomicUsize,
     arrivals: AtomicUsize,
+    helms: AtomicUsize,
+    passages: AtomicUsize,
     /// The route id `refuse_manual_departure` was handed.
     seen_route: Mutex<Option<String>>,
     /// The rooms the hooks narrate into.
@@ -102,6 +104,17 @@ impl CarrierHooks for Hooks {
         let rooms = self.0.rooms.lock().expect("lock").clone();
         hook_line(ctx, &rooms, journey.root(), "Hooked arrival.");
         self.0.suppress.load(Ordering::SeqCst)
+    }
+
+    fn helm_changed(&self, _ctx: &mut Ctx<'_>, _host: ObjId) {
+        self.0.helms.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn passage_changes(&self, _w: &World, _host: ObjId) -> mush_sim::AfterChange {
+        let probe = self.0.clone();
+        Box::new(move |_| {
+            probe.passages.fetch_add(1, Ordering::SeqCst);
+        })
     }
 }
 
@@ -614,7 +627,7 @@ fn ic9_depart_ineligible_is_departs_own_refusal() {
         let before = book(tw).clone();
         let mark = log.len();
         let (pair, events) = with_ctx(tw, log, |ctx| {
-            let dry = mush_sim::depart_ineligible(ctx, fx.hull, &route);
+            let dry = mush_sim::depart_ineligible(ctx.w, fx.hull, &route);
             let wet = mush_sim::depart(ctx, fx.hull, route.clone(), Some(vec![10, 20]), 1_000);
             (dry, wet)
         });
@@ -663,7 +676,7 @@ fn ic9_depart_ineligible_is_departs_own_refusal() {
     let mut tw2 = tw2;
     let mut log2 = Vec::new();
     let (none, _) = with_ctx(&mut tw2, &mut log2, |ctx| {
-        mush_sim::depart_ineligible(ctx, fx2.hull, &corridor(&fx2))
+        mush_sim::depart_ineligible(ctx.w, fx2.hull, &corridor(&fx2))
     });
     assert_eq!(none, None);
 }
@@ -777,6 +790,14 @@ fn ic9_carrier_hooks_narrate_and_refuse_manual_departure() {
     let (mut tw, fx, mut log) = scene(Some(probe.clone()), 1_000);
     drain(&mut tw, &mut log);
     let mark = log.len();
+    // The dry run says so too, and offers no departure (53a B-242).
+    let plan_line = depart_line(&fx).replace("/depart", "/plan");
+    let t = ok(&mut tw, &plan_line);
+    assert!(
+        t.contains("Nothing was written. Hooks refuse corridor."),
+        "{t}"
+    );
+    assert!(!t.contains("commits it"), "{t}");
     let t = refused(&mut tw, &depart_line(&fx));
     assert!(t.contains("Hooks refuse corridor."), "{t}");
     assert_eq!(
@@ -809,6 +830,61 @@ fn ic9_carrier_hooks_narrate_and_refuse_manual_departure() {
     );
     assert_eq!(probe2.boundaries.load(Ordering::SeqCst), 0);
     assert_eq!(probe2.arrivals.load(Ordering::SeqCst), 0);
+}
+
+/// **Doc 53 unit CL.8: the hooks hear of each change of what steers a carrier** outside a boundary
+/// and an arrival: staff divert her, her journey stops because no arrival can place her, and staff
+/// place her or take her away. Each is told once more as a change of her passage. A journey that
+/// stops at boot is told to nobody.
+#[test]
+fn cl8_the_hooks_hear_of_a_diverted_and_of_a_stopped_journey() {
+    let probe = Arc::new(Probe::default());
+    let (mut tw, fx, mut log) = scene(Some(probe.clone()), 1_000);
+    let told = |line: &str, tw: &mut TestWorld| {
+        let before = probe.helms.load(Ordering::SeqCst);
+        ok(tw, line);
+        probe.helms.load(Ordering::SeqCst) - before
+    };
+    let placed_here = probe.passages.load(Ordering::SeqCst);
+    let to_far = |verb: &str| {
+        format!(
+            "@journey/{verb} #{}=corridor #{}:100 #{}:200",
+            fx.hull.0, fx.mid.0, fx.far.0
+        )
+    };
+    assert_eq!(
+        told(&to_far("depart"), &mut tw),
+        0,
+        "a launch has its own call"
+    );
+    assert_eq!(told(&to_far("divert"), &mut tw), 1, "a divert");
+
+    // The destination takes nobody, so the arrival stops the journey.
+    ok(&mut tw, "@domain/pause 1");
+    drain(&mut tw, &mut log);
+    let kv = tw.persisted_kv("sim");
+    let before = probe.helms.load(Ordering::SeqCst);
+    tw.set_now(1_100);
+    tw.fire_due(1_100 * 1000);
+    tw.set_now(1_300);
+    tw.fire_due(1_300 * 1000);
+    assert_eq!(*journey(&tw, fx.hull).state(), JourneyState::Failed);
+    assert_eq!(
+        probe.helms.load(Ordering::SeqCst) - before,
+        1,
+        "a journey that the clock stopped"
+    );
+    let place = format!("@spatial/place/domain #{}=0", fx.hull.0);
+    assert_eq!(told(&place, &mut tw), 1, "staff place her");
+    let unplace = format!("@spatial/unplace #{}", fx.hull.0);
+    assert_eq!(told(&unplace, &mut tw), 1, "staff take her away");
+    assert_eq!(probe.passages.load(Ordering::SeqCst) - placed_here, 4);
+
+    let probe = Arc::new(Probe::default());
+    let (tw, fx) = reboot(&tw, kv, Some(probe.clone()), 2_000);
+    assert_eq!(*journey(&tw, fx.hull).state(), JourneyState::Failed);
+    assert_eq!(probe.helms.load(Ordering::SeqCst), 0, "never at boot (R9)");
+    assert_eq!(probe.passages.load(Ordering::SeqCst), 0, "nor this");
 }
 
 // ---- 6. anchored_space_of ----------------------------------------------------

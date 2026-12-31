@@ -36,8 +36,8 @@ use mush_core::{CanonicalId, ObjId, World};
 use serde_json::{Map, Value, json};
 
 use super::{
-    ClaimMark, OreFamily, Scanned, Sounded, SurfaceReads, Word, bearing_words, claim_edges_in,
-    claimed_blocks, pit_layer, pocket_cell, rank, reading_glyph, viewer_readings,
+    ClaimMark, OreFamily, Scanned, Sounded, SurfaceReads, bearing_words, claim_edges_in,
+    claimed_blocks, pit_layer, pocket_cell, rank, viewer_readings,
 };
 use crate::surface::address;
 use crate::surface::chart::{self, SitePeek};
@@ -63,9 +63,12 @@ pub(crate) struct Salvage {
     pub cell: (i64, i64),
     /// Seen now (in sight, or held by a sensor in a field); else remembered.
     pub now: bool,
-    /// Its words: a crate seen now names its manifest (`a crate of 2 metal_ore`), anything
+    /// Its words: a crate seen now names its manifest (`a crate with 2 of metal ore, run-of-mine`), anything
     /// remembered only what it was (`a crate`).
     pub words: String,
+    /// Its number on the site, which `+tv/<n> pickup` and `+tv/<n> scrap` take: an object's that is
+    /// seen now. A unit has none here, because no line tells whose wreck lies there.
+    pub number: Option<u32>,
 }
 
 impl Salvage {
@@ -85,19 +88,24 @@ impl Salvage {
             cell: unit.pose.cell(),
             now: true,
             words: format!("a {}", unit.condition.word()),
+            number: None,
         }
     }
 
     /// An object on the ground, seen now.
-    pub(crate) fn of_object(object: &crate::surface::site_record::GroundObject) -> Salvage {
+    pub(crate) fn of_object(
+        w: &World,
+        object: &crate::surface::site_record::GroundObject,
+    ) -> Salvage {
         Salvage {
             what: KnownWhat::of_object(&object.kind),
             cell: object.pose.cell(),
             now: true,
             words: match &object.kind {
                 GroundKind::Remains { .. } => "remains".to_owned(),
-                GroundKind::Cargo { .. } => object_words(&object.kind),
+                GroundKind::Cargo { .. } => object_words(w, &object.kind),
             },
+            number: Some(object.id),
         }
     }
 
@@ -111,6 +119,7 @@ impl Salvage {
                 KnownWhat::Remains => "remains".to_owned(),
                 what => format!("a {}", what.word()),
             },
+            number: None,
         }
     }
 }
@@ -228,12 +237,14 @@ pub(crate) fn campaign_layer(
         .into_iter()
         .map(|(cell, _)| cell)
         .collect();
-    let pits = pit_layer(reads, inputs.entry, inputs.ground)
+    let (pits, drawn) = pit_layer(reads, inputs.entry, inputs.ground);
+    let pits = pits
         .into_iter()
         .map(|(pocket, glyph)| (pocket_cell(pocket), glyph))
         .collect();
     let row = reads.chart(actor, inputs.entry).ok().flatten();
-    let (mut sounded, mut scanned) = viewer_readings(inputs.site, row.as_ref());
+    let drawn_of = |pocket, family| drawn.get(&(pocket, family)).copied().unwrap_or(0);
+    let (mut sounded, mut scanned) = viewer_readings(inputs.site, row.as_ref(), &drawn_of);
     // Doc 32 §17 (G-7): inside a field, the readings of every principal of the viewer's party
     // join the viewer's own on the map, for display only; the viewer's own reading of a pocket or
     // a field wins, and a mate's never writes the viewer's chart.
@@ -246,7 +257,7 @@ pub(crate) fn campaign_layer(
     });
     for mate in mates {
         let row = reads.chart(mate, inputs.entry).ok().flatten();
-        let (theirs, fields) = viewer_readings(inputs.site, row.as_ref());
+        let (theirs, fields) = viewer_readings(inputs.site, row.as_ref(), &drawn_of);
         for reading in theirs {
             if !sounded.iter().any(|own| own.pocket == reading.pocket) {
                 sounded.push(reading);
@@ -271,7 +282,7 @@ pub(crate) fn campaign_layer(
     let record = reads.site_record(inputs.entry).ok().flatten();
     let salvage = record
         .as_ref()
-        .map(|record| salvage_of(record, actor, &inputs.eyes))
+        .map(|record| salvage_of(w, record, actor, &inputs.eyes))
         .unwrap_or_default();
     CampaignLayer {
         letters,
@@ -292,13 +303,23 @@ pub(crate) fn campaign_layer(
 /// record's units and objects in sight of a rig, in a field the objects the unit's sensors hold
 /// — nearest first; then what `actor` remembers that the eyes do not cover now, most recently
 /// learned first. Never the whole record.
-pub(crate) fn salvage_of(record: &SiteRecord, actor: ObjId, eyes: &Eyes<'_>) -> Vec<Salvage> {
+pub(crate) fn salvage_of(
+    w: &World,
+    record: &SiteRecord,
+    actor: ObjId,
+    eyes: &Eyes<'_>,
+) -> Vec<Salvage> {
     let mut now: Vec<Salvage> = match eyes {
         Eyes::Surface(_) => record
             .units
             .iter()
             .map(Salvage::of_unit)
-            .chain(record.objects.iter().map(Salvage::of_object))
+            .chain(
+                record
+                    .objects
+                    .iter()
+                    .map(|object| Salvage::of_object(w, object)),
+            )
             .filter(|thing| eyes.covers(thing.cell))
             .collect(),
         Eyes::Field { sensed, .. } => sensed.clone(),
@@ -322,10 +343,10 @@ pub(crate) fn salvage_of(record: &SiteRecord, actor: ObjId, eyes: &Eyes<'_>) -> 
 
 /// **A sounded pocket's glyph with no family chosen** (the cockpit's map, which has no family
 /// selector): the best of the pocket's four families by the map's own rank.
-fn best_glyph(classes: &[Word; 4]) -> char {
+fn best_glyph(sounded: &Sounded) -> char {
     OreFamily::ALL
         .into_iter()
-        .map(|family| reading_glyph(classes, family))
+        .map(|family| sounded.glyph(family))
         .max_by_key(|glyph| rank(*glyph))
         .unwrap_or('.')
 }
@@ -350,8 +371,8 @@ pub(crate) fn campaign_marks(
     marks.extend(layer.pits.iter().copied());
     marks.extend(layer.sounded.iter().map(|s| {
         let glyph = match family {
-            Some(family) => reading_glyph(&s.classes, family),
-            None => best_glyph(&s.classes),
+            Some(family) => s.glyph(family),
+            None => best_glyph(s),
         };
         (pocket_cell(s.pocket), glyph)
     }));
@@ -388,6 +409,9 @@ pub(crate) fn campaign_value(layer: &CampaignLayer, site_name: &str, from: (i64,
         ('1', "lean, 1 t a cycle"),
         ('+', "other family"),
         ('.', "barren"),
+        ('!', "strong echo"),
+        (';', "faint echo"),
+        ('*', "odd echo"),
         ('H', "hull"),
         (SALVAGE_GLYPH, SALVAGE_LABEL),
         (CRATE_GLYPH, CRATE_LABEL),
@@ -568,7 +592,7 @@ pub(crate) fn enrich_cockpit(
         (Some(record), Some(terrain)) => {
             crate::field::known::sensed(terrain, (from, frame.sensor_height_cm), record)
                 .into_iter()
-                .map(Salvage::of_object)
+                .map(|object| Salvage::of_object(w, object))
                 .collect()
         }
         _ => Vec::new(),
@@ -674,9 +698,9 @@ mod tests {
     /// what is in sight.
     #[test]
     fn cf4_salvage_is_what_the_eyes_see_then_what_is_remembered_beyond_them() {
-        let site = record();
+        let (w, site) = (World::new_minimal(), record());
         let observers = [(1_u8, (100_i64, 100_i64))];
-        let seen = salvage_of(&site, ObjId(7), &Eyes::Surface(&observers));
+        let seen = salvage_of(&w, &site, ObjId(7), &Eyes::Surface(&observers));
         let shown: Vec<(KnownWhat, (i64, i64), bool)> =
             seen.iter().map(|s| (s.what, s.cell, s.now)).collect();
         assert_eq!(
@@ -687,13 +711,14 @@ mod tests {
             ],
             "the remembered crate is in sight, so it is drawn live, once"
         );
-        assert_eq!(seen[0].words, "a crate of 2 metal_ore");
+        assert_eq!(seen[0].words, "a crate with 2 of metal_ore");
         assert_eq!(seen[1].words, "a wreck");
         assert_eq!(seen[0].glyph(), CRATE_GLYPH);
         assert_eq!(seen[1].glyph(), SALVAGE_GLYPH);
-        let stranger = salvage_of(&site, ObjId(8), &Eyes::Surface(&[]));
+        let stranger = salvage_of(&w, &site, ObjId(8), &Eyes::Surface(&[]));
         assert!(stranger.is_empty(), "no rig out, no memory: nothing");
         let field = salvage_of(
+            &w,
             &site,
             ObjId(7),
             &Eyes::Field {

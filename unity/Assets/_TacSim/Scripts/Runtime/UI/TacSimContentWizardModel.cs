@@ -1,7 +1,8 @@
 // Pure DOM-free C# parity Content Creation Wizards for Stations (+ companion Cast NPCs &
 // optional Region Biome pack), Ships & Combat Units, and Components/Recipes.
-// Generates engine-valid JSON ready to edit visually, pass every Content Studio auditor
-// at 100%, and stage into a source-tree PR.
+// Generates JSON ready to edit visually and stage into a source-tree PR. The default output of
+// every offered wizard is held to the golden files in
+// `crates/tacsim/tests/support/studio_wizards/`, which pass the server's own Check.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -27,6 +28,20 @@ namespace TacSim.UI
 
     public static class TacSimContentWizardModel
     {
+        /// <summary>
+        /// The wizards neither client offers, because the server refuses what they write, and why.
+        /// A wizard leaves this map when its golden file passes the server's Check.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> UnofferedWizards =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["corridor"] = "The game reads one trade lane, lane/ceres_phobos.json. Add ports, bodies and routes to that pack in the Solar Corridor tab.",
+                ["encounter"] = "The game reads one raider table, field/raiders.json. Add parties to that table in the studio.",
+            };
+
+        /// <summary>The ground resolutions the engine takes, centimeters (mush_atlas RESOLUTIONS_CM).</summary>
+        private static readonly int[] GroundResolutionsCm = { 50, 100, 200, 500, 1000, 2500 };
+
         public static string SanitizeSlug(string raw, string fallback = "custom_entry")
         {
             if (string.IsNullOrWhiteSpace(raw)) return fallback;
@@ -57,7 +72,7 @@ namespace TacSim.UI
             string archetype = "orbital_hub",
             int decks = 2,
             bool includeStarterCast = true,
-            bool includeRegionPack = false)
+            bool includeRegionPack = true)
         {
             string slug = SanitizeSlug(rawSlug, "new_station");
             string stationName = string.IsNullOrWhiteSpace(rawName) ? slug : rawName.Trim();
@@ -188,7 +203,7 @@ namespace TacSim.UI
                     string hi = liftRoomPerDeck[d];
                     double zLo = (d - 1) * 5.0;
                     double zHi = d * 5.0;
-                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, new[] { "Upper Deck <U>;u;up;lift", "Lower Deck <D>;d;down;lift" }, "lift", 5.0, (152.5, 112.5, zLo, zHi));
+                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, new[] { "Upper Deck <U>;u;up;lift", "Lower Deck <D>;d;down;lift" }, "ladder", 5.0, (152.5, 112.5, zLo, zHi));
                 }
             }
 
@@ -313,7 +328,15 @@ namespace TacSim.UI
             if (includeStarterCast) companionSummary.Add("starter Cast NPCs");
             if (includeRegionPack) companionSummary.Add("Region Biome pack");
             string suffix = companionSummary.Count > 0 ? " + " + string.Join(" + ", companionSummary) : string.Empty;
-            res.Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}){suffix}.";
+            // Check knows the packs that the server has applied, not the ones that are only staged.
+            var publishOrder = new List<string>();
+            if (includeRegionPack) publishOrder.Add(regionId);
+            publishOrder.Add(packId);
+            if (includeStarterCast) publishOrder.Add("tacsim.cast." + slug);
+            string orderNote = publishOrder.Count > 1
+                ? $" Publish in this order: {string.Join(", ", publishOrder)}. Check refuses a pack until the packs it requires are published."
+                : string.Empty;
+            res.Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}){suffix}.{orderNote}";
             return res;
         }
 
@@ -416,7 +439,9 @@ namespace TacSim.UI
 
             var comps = JsonNode.NewArray();
             comps.Add(MakeWeaponComponent("primary_weapon", weaponSection, weaponId, false));
-            comps.Add(MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId));
+            var sensor = MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId);
+            sensor["role"] = TacSimUnitDesignerModel.SensorRole(sensorId);
+            comps.Add(sensor);
             comps.Add(MakeSimpleComponent("core_unit", mainSection, "core", "core", coreId));
             comps.Add(MakePowerComponent("power_plant", plantSection, plantId, isCorvette ? "online" : "off"));
 
@@ -627,6 +652,8 @@ namespace TacSim.UI
             };
         }
 
+        /// <summary>A look for a unit. An empty list of slots is an unarmed unit; with none given, the
+        /// look gets one mount to start from.</summary>
         public static WizardResult BuildNewLookDraft(
             string rawSlug,
             string rawLabel,
@@ -679,12 +706,9 @@ namespace TacSim.UI
             }
 
             var slotList = new List<string>();
-            if (weaponSlots != null && weaponSlots.Count > 0)
-            {
-                for (int i = 0; i < weaponSlots.Count; i++)
-                    if (!string.IsNullOrWhiteSpace(weaponSlots[i])) slotList.Add(weaponSlots[i].Trim());
-            }
-            if (slotList.Count == 0) slotList.Add("primary_weapon");
+            var wantedSlots = weaponSlots ?? new[] { "primary_weapon" };
+            for (int i = 0; i < wantedSlots.Count; i++)
+                if (!string.IsNullOrWhiteSpace(wantedSlots[i])) slotList.Add(wantedSlots[i].Trim());
 
             var lookModel = new StudioUnitLookModel
             {
@@ -722,7 +746,9 @@ namespace TacSim.UI
             JsonNode doc = TacSimLookStudioModel.ApplyToDoc(null, lookModel);
             if (includeStarterSprites)
             {
-                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, slotList[0]);
+                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, slotList.Count > 0 ? slotList[0] : "primary_weapon");
+                if (slotList.Count == 0)
+                    foreach (var facing in sheet.Facings.Values) facing.Muzzles.Clear();
                 TacSimSpriteSheetModel.SyncMuzzlesToUnits(sheet, slotList);
                 doc = TacSimSpriteSheetModel.ApplyToDoc(doc, sheet);
             }
@@ -1163,7 +1189,8 @@ namespace TacSim.UI
             public int AuditedCount;
             public StudioWorkspaceQualityRollupReport Rollup;
             public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport CrossPack;
-            public bool ReadyToStage;
+            /// <summary>This client's own audits found no error. Only the server's Check says a pack is ready.</summary>
+            public bool ClientAuditsClean;
             public string Summary = string.Empty;
         }
 
@@ -1201,233 +1228,16 @@ namespace TacSim.UI
 
             var rollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(previewFiles, catalog);
             var crossPack = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(previewFiles, catalog);
-            bool readyToStage = rollup.TotalErrors == 0 && crossPack.BrokenLinksCount == 0;
+            bool clientAuditsClean = rollup.TotalErrors == 0 && crossPack.BrokenLinksCount == 0;
             return new WizardDraftQualityPreview
             {
                 FileCount = previewFiles.Count,
                 AuditedCount = rollup.AuditedFiles,
                 Rollup = rollup,
                 CrossPack = crossPack,
-                ReadyToStage = readyToStage,
-                Summary = $"Quality {rollup.OverallGrade} {rollup.OverallScore}% ({rollup.AuditedFiles}/{previewFiles.Count} audited, {rollup.TotalErrors} err, {rollup.TotalWarnings} warn) · Refs {crossPack.Grade} {crossPack.ConsistencyScore}%",
+                ClientAuditsClean = clientAuditsClean,
+                Summary = $"Advice only, not checked by the server: Quality {rollup.OverallScore}% ({rollup.AuditedFiles}/{previewFiles.Count} audited, {rollup.TotalErrors} err, {rollup.TotalWarnings} warn) · Refs {crossPack.ConsistencyScore}%",
             };
-        }
-
-        public static WizardResult BuildNewCorridorDraft(
-            string rawSlug,
-            string rawLabel,
-            string archetype = "belt_trade_spur",
-            string rawOriginName = null,
-            string rawTerminusName = null,
-            bool includeMiningSite = true)
-        {
-            string slug = SanitizeSlug(rawSlug, "vesta_ceres_spur");
-            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Vesta-Ceres Trade Spur" : rawLabel.Trim();
-            string originName = string.IsNullOrWhiteSpace(rawOriginName) ? label + " Anchor" : rawOriginName.Trim();
-            string terminusName = string.IsNullOrWhiteSpace(rawTerminusName) ? label + " Terminus" : rawTerminusName.Trim();
-            string arch = archetype == "outer_mining_loop" || archetype == "patrol_escort_lane" ? archetype : "belt_trade_spur";
-
-            string packId = "tacsim.lane." + slug;
-            string repoPath = "lane/" + slug + ".json";
-
-            bool isOuter = arch == "outer_mining_loop";
-            bool isPatrol = arch == "patrol_escort_lane";
-
-            double orbitA = isOuter ? 5.15 : (isPatrol ? 1.52 : 2.36);
-            int phaseA = isOuter ? 190 : (isPatrol ? 110 : 255);
-            double orbitB = isOuter ? 5.45 : (isPatrol ? 2.15 : 2.77);
-            int phaseB = isOuter ? 220 : (isPatrol ? 145 : 315);
-            int transitSeconds = isOuter ? 518400 : (isPatrol ? 259200 : 345600);
-            int routePropellant = isOuter ? 42 : (isPatrol ? 22 : 28);
-            int hazard = (isOuter || isPatrol) ? 2 : 1;
-            int interdiction = isPatrol ? 3 : (isOuter ? 2 : 1);
-            int hubCapital = isPatrol ? 220000 : (isOuter ? 180000 : 150000);
-
-            string bodyAId = slug + "_body_a";
-            string bodyBId = slug + "_body_b";
-            string locOriginId = slug + "_origin_loc";
-            string locTermId = slug + "_terminus_loc";
-            string locSiteId = slug + "_site_loc";
-            string portOriginId = slug + "_origin_port";
-            string portTermId = slug + "_terminus_port";
-            string portSiteId = slug + "_site_port";
-            string routeO2T = slug + "_origin_to_terminus";
-            string routeT2O = slug + "_terminus_to_origin";
-            string routeO2S = slug + "_origin_to_site";
-            string routeS2O = slug + "_site_to_origin";
-            string orgOriginId = slug + "_origin_exchange";
-            string orgTermId = slug + "_terminus_exchange";
-
-            JsonNode MakeAsk(string good, int price, int stock)
-            {
-                var a = JsonNode.NewObject();
-                a["good"] = JsonNode.FromString(good);
-                a["price_major"] = JsonNode.FromLong(price);
-                a["stock"] = JsonNode.FromLong(stock);
-                return a;
-            }
-            JsonNode MakeBid(string good, int price, int intake)
-            {
-                var b = JsonNode.NewObject();
-                b["good"] = JsonNode.FromString(good);
-                b["price_major"] = JsonNode.FromLong(price);
-                b["intake"] = JsonNode.FromLong(intake);
-                return b;
-            }
-            JsonNode MakeRouteDef(string from, string to, int durS, int prop, int haz, int intr)
-            {
-                var rd = JsonNode.NewObject();
-                rd["from"] = JsonNode.FromString(from);
-                rd["to"] = JsonNode.FromString(to);
-                rd["duration_seconds"] = JsonNode.FromLong(durS);
-                rd["propellant"] = JsonNode.FromLong(prop);
-                var leg = JsonNode.NewObject();
-                leg["to"] = JsonNode.FromString(to);
-                leg["base_s"] = JsonNode.FromLong(durS);
-                leg["hazard"] = JsonNode.FromLong(haz);
-                leg["interdiction"] = JsonNode.FromLong(intr);
-                var legs = JsonNode.NewArray();
-                legs.Add(leg);
-                rd["legs"] = legs;
-                return rd;
-            }
-
-            var entries = JsonNode.NewObject();
-
-            var bADef = JsonNode.NewObject();
-            bADef["label"] = JsonNode.FromString(originName + " Primary");
-            bADef["orbit_au"] = JsonNode.FromDouble(orbitA);
-            bADef["phase_deg_at_epoch"] = JsonNode.FromLong(phaseA);
-            entries[bodyAId] = WrapEntry("body", bADef);
-
-            var bBDef = JsonNode.NewObject();
-            bBDef["label"] = JsonNode.FromString(terminusName + " Primary");
-            bBDef["orbit_au"] = JsonNode.FromDouble(orbitB);
-            bBDef["phase_deg_at_epoch"] = JsonNode.FromLong(phaseB);
-            entries[bodyBId] = WrapEntry("body", bBDef);
-
-            var lODef = JsonNode.NewObject();
-            lODef["label"] = JsonNode.FromString(originName);
-            lODef["body"] = JsonNode.FromString(bodyAId);
-            lODef["role"] = JsonNode.FromString("port");
-            entries[locOriginId] = WrapEntry("location", lODef);
-
-            var lTDef = JsonNode.NewObject();
-            lTDef["label"] = JsonNode.FromString(terminusName);
-            lTDef["body"] = JsonNode.FromString(bodyBId);
-            lTDef["role"] = JsonNode.FromString("port");
-            entries[locTermId] = WrapEntry("location", lTDef);
-
-            // Origin port
-            var pODef = JsonNode.NewObject();
-            pODef["venue"] = JsonNode.FromString(originName);
-            pODef["location"] = JsonNode.FromString(locOriginId);
-            var orgO = JsonNode.NewObject();
-            orgO["id"] = JsonNode.FromString(orgOriginId);
-            orgO["name"] = JsonNode.FromString(originName + " Exchange");
-            orgO["faction"] = JsonNode.FromString("company");
-            orgO["capital_major"] = JsonNode.FromLong(hubCapital);
-            var orgsO = JsonNode.NewArray(); orgsO.Add(orgO);
-            pODef["orgs"] = orgsO;
-            var vendO = JsonNode.NewObject();
-            vendO["org"] = JsonNode.FromString(orgOriginId);
-            vendO["agent"] = JsonNode.FromString(portOriginId + ".clerk");
-            var asksO = JsonNode.NewArray();
-            asksO.Add(MakeAsk("propellant", 45, 500));
-            asksO.Add(MakeAsk("provisions", 12, 500));
-            asksO.Add(MakeAsk("metals", 200, 400));
-            asksO.Add(MakeAsk("volatiles", 100, 500));
-            vendO["asks"] = asksO;
-            var bidsO = JsonNode.NewArray();
-            bidsO.Add(MakeBid("structural_alloys", 540, 200));
-            bidsO.Add(MakeBid("industrial_parts", 620, 150));
-            vendO["bids"] = bidsO;
-            var vendsO = JsonNode.NewArray(); vendsO.Add(vendO);
-            pODef["vendors"] = vendsO;
-            pODef["routes"] = MakeStringArray(includeMiningSite ? new[] { routeO2T, routeO2S } : new[] { routeO2T });
-            entries[portOriginId] = WrapEntry("port", pODef);
-
-            // Terminus port
-            var pTDef = JsonNode.NewObject();
-            pTDef["venue"] = JsonNode.FromString(terminusName);
-            pTDef["location"] = JsonNode.FromString(locTermId);
-            var orgT = JsonNode.NewObject();
-            orgT["id"] = JsonNode.FromString(orgTermId);
-            orgT["name"] = JsonNode.FromString(terminusName + " Factor");
-            orgT["faction"] = JsonNode.FromString("guild");
-            orgT["capital_major"] = JsonNode.FromLong(hubCapital);
-            var orgsT = JsonNode.NewArray(); orgsT.Add(orgT);
-            pTDef["orgs"] = orgsT;
-            var vendT = JsonNode.NewObject();
-            vendT["org"] = JsonNode.FromString(orgTermId);
-            vendT["agent"] = JsonNode.FromString(portTermId + ".clerk");
-            var asksT = JsonNode.NewArray();
-            asksT.Add(MakeAsk("propellant", 45, 500));
-            asksT.Add(MakeAsk("provisions", 12, 500));
-            asksT.Add(MakeAsk("structural_alloys", 400, 300));
-            asksT.Add(MakeAsk("industrial_parts", 460, 250));
-            vendT["asks"] = asksT;
-            var bidsT = JsonNode.NewArray();
-            bidsT.Add(MakeBid("metals", 280, 200));
-            bidsT.Add(MakeBid("volatiles", 150, 250));
-            vendT["bids"] = bidsT;
-            var vendsT = JsonNode.NewArray(); vendsT.Add(vendT);
-            pTDef["vendors"] = vendsT;
-            pTDef["routes"] = MakeStringArray(new[] { routeT2O });
-            entries[portTermId] = WrapEntry("port", pTDef);
-
-            entries[routeO2T] = WrapEntry("route", MakeRouteDef(locOriginId, locTermId, transitSeconds, routePropellant, hazard, interdiction));
-            entries[routeT2O] = WrapEntry("route", MakeRouteDef(locTermId, locOriginId, transitSeconds, routePropellant, hazard, interdiction));
-
-            if (includeMiningSite)
-            {
-                var lSDef = JsonNode.NewObject();
-                lSDef["label"] = JsonNode.FromString(originName + " Mining Claims");
-                lSDef["body"] = JsonNode.FromString(bodyAId);
-                lSDef["role"] = JsonNode.FromString("site");
-                entries[locSiteId] = WrapEntry("location", lSDef);
-
-                var pSDef = JsonNode.NewObject();
-                pSDef["venue"] = JsonNode.FromString(originName + " Mining Claims");
-                pSDef["location"] = JsonNode.FromString(locSiteId);
-                pSDef["orgs"] = JsonNode.NewArray();
-                pSDef["vendors"] = JsonNode.NewArray();
-                pSDef["routes"] = MakeStringArray(new[] { routeS2O });
-                var siteObj = JsonNode.NewObject();
-                var tenObj = JsonNode.NewObject();
-                tenObj["default"] = JsonNode.FromString("open");
-                siteObj["tenure"] = tenObj;
-                var blocksObj = JsonNode.NewObject();
-                string[] letters = { "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P" };
-                for (int i = 0; i < letters.Length; i++)
-                {
-                    var blk = JsonNode.NewObject();
-                    blk["tenure"] = JsonNode.FromString(i < 4 ? "commons" : "open");
-                    blk["worked_permille"] = JsonNode.FromLong(0);
-                    blocksObj[letters[i]] = blk;
-                }
-                siteObj["blocks"] = blocksObj;
-                pSDef["site"] = siteObj;
-                entries[portSiteId] = WrapEntry("port", pSDef);
-
-                entries[routeO2S] = WrapEntry("route", MakeRouteDef(locOriginId, locSiteId, 14400, 4, 1, 0));
-                entries[routeS2O] = WrapEntry("route", MakeRouteDef(locSiteId, locOriginId, 14400, 4, 1, 0));
-            }
-
-            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new string[0]);
-            var res = new WizardResult
-            {
-                Primary = new WizardGeneratedFile
-                {
-                    Id = packId,
-                    RepoPath = repoPath,
-                    Tab = ContentStudioTab.Corridor,
-                    Doc = doc,
-                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
-                },
-                Summary = $"Generated {arch} Solar Corridor {label} ({repoPath}, {(includeMiningSite ? "2 hubs + mining site" : "2 hubs")}).",
-            };
-            return res;
         }
 
         public static WizardResult BuildNewQuestPackDraft(
@@ -1438,7 +1248,8 @@ namespace TacSim.UI
             string rawRoomEntry = null,
             string rawGiverNpc = null,
             string rawGiverNpcPack = null,
-            string rawDestination = null)
+            string rawDestination = null,
+            string rawRoomDetail = null)
         {
             string slug = SanitizeSlug(rawSlug, "freeport_dispatch");
             string label = string.IsNullOrWhiteSpace(rawLabel) ? "Freeport Dispatch" : rawLabel.Trim();
@@ -1451,6 +1262,10 @@ namespace TacSim.UI
             string roomEntry = string.IsNullOrWhiteSpace(rawRoomEntry)
                 ? "room.c07_exchange"
                 : rawRoomEntry.Trim();
+            // A public detail of the room for the look-at steps; the server refuses one the room lacks.
+            string roomDetail = string.IsNullOrWhiteSpace(rawRoomDetail)
+                ? "price board"
+                : rawRoomDetail.Trim();
             string giverNpc = string.IsNullOrWhiteSpace(rawGiverNpc)
                 ? "npc.petrossian"
                 : rawGiverNpc.Trim();
@@ -1466,9 +1281,6 @@ namespace TacSim.UI
 
             string packId = "tacsim.quests." + slug;
             string repoPath = "quests/" + slug + ".json";
-            string[] requiresIds = giverNpcPack != stationPackId
-                ? new[] { stationPackId, giverNpcPack }
-                : new[] { stationPackId };
 
             var entries = JsonNode.NewObject();
             string briefProse;
@@ -1562,22 +1374,22 @@ namespace TacSim.UI
             {
                 string q1 = $"quest.{slug}_arrival";
                 string q2 = $"quest.{slug}_credentials";
-                briefProse = $"{label} offers a two-step station orientation: checking the concourse notice board and confirming cooperative enrollment.";
+                briefProse = $"{label} offers a two-step station orientation: reading the {roomDetail} and confirming cooperative enrollment.";
 
                 var cps1 = JsonNode.NewArray();
                 cps1.Add(MakeCheckpoint(
                     "check_board",
-                    "Inspect the posted dock notice board",
-                    "Visit the station concourse, inspect the posted notice board, and report back to record your orientation.",
-                    "notice_board",
+                    $"Read the {roomDetail}",
+                    $"Look at the {roomDetail} in the room, then report back to record your orientation.",
+                    roomDetail,
                     null));
                 entries[q1] = MakeQuestDef(
                     null,
                     null,
                     null,
                     $"{label}: Port Orientation",
-                    $"Welcome aboard for {label}. Stop by the station notice board to review posted dock schedules, then check back in at the desk.",
-                    "Orientation confirmed. You now know where port advisories and berthing notices are posted.",
+                    $"Welcome aboard for {label}. Take a look at the {roomDetail}, then check back in at the desk.",
+                    "Orientation confirmed. You now know your way to the desk and back.",
                     cps1);
 
                 var cps2 = JsonNode.NewArray();
@@ -1652,16 +1464,16 @@ namespace TacSim.UI
                 var cpsRoot = JsonNode.NewArray();
                 cpsRoot.Add(MakeCheckpoint(
                     "review_brief",
-                    "Review posted operations notice",
-                    "Inspect the operations notice board at the exchange and return to pick your follow-up assignment.",
-                    "notice_board",
+                    $"Read the {roomDetail}",
+                    $"Look at the {roomDetail} in the room, then return to pick your follow-up assignment.",
+                    roomDetail,
                     null));
                 entries[qRoot] = MakeQuestDef(
                     null,
                     null,
                     null,
                     $"{label}: Operations Briefing",
-                    $"Check the station manifest board for {label} before choosing either the freight contract or the survey assignment.",
+                    $"Read the {roomDetail} for {label} before choosing either the freight contract or the survey assignment.",
                     "Briefing logged. Both the commercial freight path and the survey path are now open.",
                     cpsRoot);
 
@@ -1704,7 +1516,8 @@ namespace TacSim.UI
                     cpsSurvey);
             }
 
-            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, requiresIds);
+            // The server fills in each pack that a quest names, at its live version.
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new string[0]);
             var brief = JsonNode.NewObject();
             brief["prose"] = JsonNode.FromString(briefProse);
             doc["brief"] = brief;
@@ -1723,6 +1536,10 @@ namespace TacSim.UI
             };
         }
 
+        /// <summary>
+        /// A Tactical Arena pack on the shipped Proving Ground, the one arena ground that every world
+        /// has. The compact archetype takes the ground's south-west quarter.
+        /// </summary>
         public static WizardResult BuildNewArenaDraft(
             string rawSlug,
             string rawLabel,
@@ -1747,7 +1564,6 @@ namespace TacSim.UI
             bool isCompact = arch == "proving_duel_ground";
             int cols = isCompact ? 128 : 256;
             int rows = isCompact ? 128 : 256;
-            int mid = cols / 2;
             int redEdgeX = 15;
             int blueStartX = cols - 16;
             int radiusCells = arch == "twin_ridge_assault" ? 8 : isCompact ? 5 : 6;
@@ -1755,89 +1571,70 @@ namespace TacSim.UI
             var nodes = new List<(string id, int x, int y)>();
             var edges = new List<(string a, string b)>();
             var spots = new List<(string name, int x, int y)>();
+            // The Proving Ground (tacsim::ground): a river at columns 62 to 66 with a ford at rows 92 to
+            // 102, a road along row 97, and one along column 129.
+            nodes.Add(("muster_red", 8, 97));
             if (isCompact)
             {
-                nodes.Add(("muster_red", 8, 64));
-                nodes.Add(("west_gate", 36, 64));
-                nodes.Add(("xroads", 64, 64));
-                nodes.Add(("east_gate", 92, 64));
-                nodes.Add(("muster_blue", 120, 64));
-                nodes.Add(("north_crest", 64, 28));
-                nodes.Add(("south_crest", 64, 100));
+                nodes.Add(("west_bank", 32, 97));
+                nodes.Add(("ford", 64, 97));
+                nodes.Add(("east_bank", 96, 97));
+                nodes.Add(("muster_blue", 120, 97));
 
-                edges.Add(("muster_red", "west_gate"));
-                edges.Add(("west_gate", "xroads"));
-                edges.Add(("xroads", "east_gate"));
-                edges.Add(("east_gate", "muster_blue"));
-                edges.Add(("xroads", "north_crest"));
-                edges.Add(("xroads", "south_crest"));
-                edges.Add(("west_gate", "north_crest"));
-                edges.Add(("north_crest", "east_gate"));
-                edges.Add(("west_gate", "south_crest"));
-                edges.Add(("south_crest", "east_gate"));
+                edges.Add(("muster_red", "west_bank"));
+                edges.Add(("west_bank", "ford"));
+                edges.Add(("ford", "east_bank"));
+                edges.Add(("east_bank", "muster_blue"));
 
-                spots.Add(("West Gate", 36, 64));
-                spots.Add(("Central Crossroads", 64, 64));
-                spots.Add(("East Gate", 92, 64));
-                spots.Add(("North Crest", 64, 28));
-                spots.Add(("South Crest", 64, 100));
+                spots.Add(("West Bank", 32, 97));
+                spots.Add(("Central Ford", 64, 97));
+                spots.Add(("East Bank", 96, 97));
             }
             else
             {
-                nodes.Add(("muster_red", 8, 128));
-                nodes.Add(("west_ford", 64, 128));
-                nodes.Add(("xroads", 128, 128));
-                nodes.Add(("east_ford", 192, 128));
-                nodes.Add(("muster_blue", 248, 128));
-                nodes.Add(("north_overlook", 128, 64));
-                nodes.Add(("south_overlook", 128, 192));
+                nodes.Add(("west_ford", 64, 97));
+                nodes.Add(("xroads", 129, 97));
+                nodes.Add(("east_road", 200, 97));
+                nodes.Add(("muster_blue", 248, 97));
+                nodes.Add(("north_road", 129, 192));
+                nodes.Add(("south_road", 129, 32));
 
                 edges.Add(("muster_red", "west_ford"));
                 edges.Add(("west_ford", "xroads"));
-                edges.Add(("xroads", "east_ford"));
-                edges.Add(("east_ford", "muster_blue"));
-                edges.Add(("xroads", "north_overlook"));
-                edges.Add(("xroads", "south_overlook"));
-                edges.Add(("west_ford", "north_overlook"));
-                edges.Add(("north_overlook", "east_ford"));
-                edges.Add(("west_ford", "south_overlook"));
-                edges.Add(("south_overlook", "east_ford"));
+                edges.Add(("xroads", "east_road"));
+                edges.Add(("east_road", "muster_blue"));
+                edges.Add(("xroads", "north_road"));
+                edges.Add(("xroads", "south_road"));
 
                 if (arch == "twin_ridge_assault")
                 {
-                    nodes.Add(("nw_ridge", 64, 64));
-                    nodes.Add(("ne_ridge", 192, 64));
-                    nodes.Add(("sw_ridge", 64, 192));
-                    nodes.Add(("se_ridge", 192, 192));
+                    nodes.Add(("north_barn", 106, 194));
+                    nodes.Add(("east_compound", 208, 148));
 
-                    edges.Add(("west_ford", "nw_ridge"));
-                    edges.Add(("nw_ridge", "north_overlook"));
-                    edges.Add(("north_overlook", "ne_ridge"));
-                    edges.Add(("ne_ridge", "east_ford"));
-                    edges.Add(("west_ford", "sw_ridge"));
-                    edges.Add(("sw_ridge", "south_overlook"));
-                    edges.Add(("south_overlook", "se_ridge"));
-                    edges.Add(("se_ridge", "east_ford"));
+                    edges.Add(("north_road", "north_barn"));
+                    edges.Add(("east_road", "east_compound"));
                 }
 
-                spots.Add(("West Ford", 64, 128));
-                spots.Add(("Central Crossroads", 128, 128));
-                spots.Add(("East Ford", 192, 128));
-                spots.Add(("North Overlook", 128, 64));
-                spots.Add(("South Overlook", 128, 192));
+                spots.Add(("West Ford", 64, 97));
+                spots.Add(("Central Crossroads", 129, 97));
+                spots.Add(("East Road", 200, 97));
+                spots.Add(("North Road", 129, 192));
+                spots.Add(("South Road", 129, 32));
             }
 
             (int x, int y)[] redOffsets = arch == "twin_ridge_assault"
-                ? new[] { (8, mid), (8, mid - 6), (8, mid + 6), (6, mid - 3), (6, mid + 3), (4, mid) }
+                ? new[] { (6, 97), (6, 95), (6, 99), (6, 93), (6, 101), (4, 94) }
                 : isCompact
-                    ? new[] { (8, mid - 2), (8, mid + 2) }
-                    : new[] { (8, mid), (8, mid - 4), (8, mid + 4), (6, mid) };
+                    ? new[] { (6, 97), (4, 97) }
+                    : new[] { (6, 97), (6, 95), (6, 99), (6, 93) };
 
             var def = JsonNode.NewObject();
             def["label"] = JsonNode.FromString(label);
-            def["pack"] = JsonNode.FromString("tacsim." + slug);
-            def["region"] = JsonNode.FromString("region." + slug);
-            def["tiles"] = MakeStringArray(new[] { "field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1" });
+            def["pack"] = JsonNode.FromString("tacsim.proving_ground");
+            def["region"] = JsonNode.FromString("region.proving_ground");
+            def["tiles"] = MakeStringArray(isCompact
+                ? new[] { "field.q0_0" }
+                : new[] { "field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1" });
             var originArr = JsonNode.NewArray();
             originArr.Add(JsonNode.FromLong(20000));
             originArr.Add(JsonNode.FromLong(20000));
@@ -1899,7 +1696,7 @@ namespace TacSim.UI
             var modesArr = JsonNode.NewArray();
             var mHold = JsonNode.NewObject();
             mHold["mode"] = JsonNode.FromString("hold");
-            mHold["spot"] = JsonNode.FromString("Central Crossroads");
+            mHold["spot"] = JsonNode.FromString(isCompact ? "Central Ford" : "Central Crossroads");
             mHold["radius_cells"] = JsonNode.FromLong(radiusCells);
             mHold["hold_ms"] = JsonNode.FromLong(holdSeconds * 1000L);
             modesArr.Add(mHold);
@@ -1924,14 +1721,14 @@ namespace TacSim.UI
                 t["id"] = JsonNode.FromString($"blue_{i + 1}");
                 t["name"] = JsonNode.FromString($"Blue Tank {i + 1}");
                 t["team"] = JsonNode.FromString("blue");
-                t["x"] = JsonNode.FromLong(cols - redOffsets[i].x);
+                t["x"] = JsonNode.FromLong(cols - 1 - redOffsets[i].x);
                 t["y"] = JsonNode.FromLong(redOffsets[i].y);
                 t["heading_mdeg"] = JsonNode.FromLong(270000);
                 t["unit"] = JsonNode.FromString(unitId);
                 tanksArr.Add(t);
             }
             def["tanks"] = tanksArr;
-            def["note"] = JsonNode.FromString($"Created via Content Studio Arena Wizard ({arch}, {cols}x{rows}, {redOffsets.Length}v{redOffsets.Length}).");
+            def["note"] = JsonNode.FromString($"Created via Content Studio Arena Wizard on the Proving Ground ({arch}, {cols}x{rows}, {redOffsets.Length}v{redOffsets.Length}).");
 
             var entries = JsonNode.NewObject();
             entries[entryId] = WrapEntry("arena", def);
@@ -1948,144 +1745,6 @@ namespace TacSim.UI
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
                 Summary = $"Generated {arch} tactical arena {label} ({repoPath}, {cols}x{rows}, {redOffsets.Length}v{redOffsets.Length}).",
-            };
-        }
-
-        public static WizardResult BuildNewEncounterDraft(
-            string rawSlug,
-            string rawLabel,
-            string archetype = "frontier_skirmish",
-            string rawSitePortId = null,
-            string rawCarrierUnit = null,
-            string rawPrimaryHullUnit = null,
-            string rawHeavyHullUnit = null)
-        {
-            string slug = SanitizeSlug(rawSlug, "belt_raiders");
-            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Belt Raiders" : rawLabel.Trim();
-            string arch = archetype == "convoy_interdiction" || archetype == "heavy_raider_gauntlet"
-                ? archetype
-                : "frontier_skirmish";
-            string sitePortId = string.IsNullOrWhiteSpace(rawSitePortId) ? "ahuna_port" : rawSitePortId.Trim();
-            string carrierUnit = string.IsNullOrWhiteSpace(rawCarrierUnit) ? "tacsim.unit.dray" : rawCarrierUnit.Trim();
-            string primaryHullUnit = string.IsNullOrWhiteSpace(rawPrimaryHullUnit) ? "tacsim.unit.line_tank" : rawPrimaryHullUnit.Trim();
-            string heavyHullUnit = string.IsNullOrWhiteSpace(rawHeavyHullUnit) ? "tacsim.unit.heavy_mk1" : rawHeavyHullUnit.Trim();
-
-            string packId = "tacsim.field." + slug;
-            string repoPath = "field/" + slug + ".json";
-
-            var raiders = JsonNode.NewArray();
-            int totalHulls = 0;
-
-            void AddWave(
-                string suffix,
-                string waveLabel,
-                string leader,
-                string org,
-                int resolvePermille,
-                string carrierName,
-                int cellX, int cellY,
-                int rampX, int rampY,
-                int headingMdeg,
-                (string unit, string name)[] hulls,
-                int presenceFlights,
-                int oreKg,
-                int cooldownIcS)
-            {
-                totalHulls += hulls.Length;
-                var party = JsonNode.NewObject();
-                party["id"] = JsonNode.FromString($"tacsim.raider.{slug}_{suffix}");
-                party["label"] = JsonNode.FromString(waveLabel);
-                party["leader"] = JsonNode.FromString(leader);
-                party["organization"] = JsonNode.FromString(org);
-                party["resolve_permille"] = JsonNode.FromLong(resolvePermille);
-                party["site"] = JsonNode.FromString(sitePortId);
-
-                var carrier = JsonNode.NewObject();
-                carrier["unit"] = JsonNode.FromString(carrierUnit);
-                carrier["name"] = JsonNode.FromString(carrierName);
-                var cellArr = JsonNode.NewArray();
-                cellArr.Add(JsonNode.FromLong(cellX));
-                cellArr.Add(JsonNode.FromLong(cellY));
-                carrier["cell"] = cellArr;
-                carrier["heading_mdeg"] = JsonNode.FromLong(headingMdeg);
-                var rampArr = JsonNode.NewArray();
-                rampArr.Add(JsonNode.FromLong(rampX));
-                rampArr.Add(JsonNode.FromLong(rampY));
-                carrier["ramp"] = rampArr;
-                party["carrier"] = carrier;
-
-                var unitsArr = JsonNode.NewArray();
-                for (int i = 0; i < hulls.Length; i++)
-                {
-                    var u = JsonNode.NewObject();
-                    u["unit"] = JsonNode.FromString(hulls[i].unit);
-                    u["name"] = JsonNode.FromString(hulls[i].name);
-                    u["heading_mdeg"] = JsonNode.FromLong(headingMdeg);
-                    unitsArr.Add(u);
-                }
-                party["units"] = unitsArr;
-
-                var dir = JsonNode.NewObject();
-                dir["presence_flights"] = JsonNode.FromLong(presenceFlights);
-                dir["ore_kg"] = JsonNode.FromLong(oreKg);
-                dir["cooldown_ic_s"] = JsonNode.FromLong(cooldownIcS);
-                dir["threat"] = JsonNode.FromLong(hulls.Length);
-                party["director"] = dir;
-
-                raiders.Add(party);
-            }
-
-            if (arch == "convoy_interdiction")
-            {
-                AddWave("picket", label + " Picket", "Dario Kest", label + " Corsairs", 500, label + " Cutter", 24, -6, 27, -6, 90000,
-                    new[] { (primaryHullUnit, label + " Picket One"), (primaryHullUnit, label + " Picket Two") },
-                    2, 800, 28800);
-                AddWave("ambush", label + " Ambush", "Maren Voss", label + " Corsairs", 650, label + " Lander", -28, 10, -25, 10, 90000,
-                    new[] { (primaryHullUnit, label + " Ambush One"), (primaryHullUnit, label + " Ambush Two"), (primaryHullUnit, label + " Ambush Three") },
-                    3, 1500, 36000);
-                AddWave("interdictor", label + " Interdictors", "Sora Lind", label + " Corsairs", 750, label + " Heavy Barge", 38, 16, 41, 16, 270000,
-                    new[] { (primaryHullUnit, label + " Escort One"), (primaryHullUnit, label + " Escort Two"), (primaryHullUnit, label + " Escort Three"), (heavyHullUnit, label + " Hammer") },
-                    4, 2400, 43200);
-            }
-            else if (arch == "heavy_raider_gauntlet")
-            {
-                AddWave("vanguard", label + " Vanguard", "Renn Taro", label + " Bastion", 600, label + " Vanguard Barge", 28, -8, 31, -8, 90000,
-                    new[] { (primaryHullUnit, label + " Vanguard One"), (primaryHullUnit, label + " Vanguard Two"), (primaryHullUnit, label + " Vanguard Three") },
-                    3, 1000, 28800);
-                AddWave("breach", label + " Breach Column", "Kira Solis", label + " Bastion", 750, label + " Breach Barge", 36, 10, 39, 10, 270000,
-                    new[] { (primaryHullUnit, label + " Breach One"), (primaryHullUnit, label + " Breach Two"), (primaryHullUnit, label + " Breach Three"), (heavyHullUnit, label + " Anvil") },
-                    4, 2000, 43200);
-                AddWave("siege", label + " Siege Line", "Vex Korin", label + " Bastion", 900, label + " Siege Barge", 42, -14, 39, -14, 270000,
-                    new[] { (heavyHullUnit, label + " Siege One"), (heavyHullUnit, label + " Siege Two"), (heavyHullUnit, label + " Siege Three"), (primaryHullUnit, label + " Escort One"), (primaryHullUnit, label + " Escort Two"), (primaryHullUnit, label + " Escort Three") },
-                    5, 3200, 57600);
-            }
-            else
-            {
-                AddWave("scouts", label + " Scouts", "Varga Kest", label + " Outriders", 450, label + " Skiff", 26, -4, 29, -4, 90000,
-                    new[] { (primaryHullUnit, label + " Scout One"), (primaryHullUnit, label + " Scout Two") },
-                    2, 600, 28800);
-                AddWave("line", label + " Raiders", "Oda Marrin", label + " Syndicate", 650, label + " Barge", 36, 12, 39, 12, 270000,
-                    new[] { (primaryHullUnit, label + " Raider One"), (primaryHullUnit, label + " Raider Two"), (primaryHullUnit, label + " Raider Three") },
-                    3, 1200, 43200);
-            }
-
-            int waveCount = raiders.AsArray().Count;
-            var doc = JsonNode.NewObject();
-            doc["schema"] = JsonNode.FromLong(5);
-            doc["brief"] = JsonNode.FromString($"{label} frontier raider encounter table ({arch}, {waveCount} escalating waves targeting {sitePortId}) created via Content Studio Encounter Wizard.");
-            doc["raiders"] = raiders;
-
-            return new WizardResult
-            {
-                Primary = new WizardGeneratedFile
-                {
-                    Id = packId,
-                    RepoPath = repoPath,
-                    Tab = ContentStudioTab.Components,
-                    Doc = doc,
-                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
-                },
-                Summary = $"Generated {arch} frontier raider table {label} ({repoPath}, {waveCount} waves, {totalHulls} hulls).",
             };
         }
 
@@ -2318,7 +1977,8 @@ namespace TacSim.UI
                     new[] { "+coop" });
             }
 
-            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new[] { stationPackId });
+            // The server fills in the station that the cast stands in, at its live version.
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new string[0]);
 
             return new WizardResult
             {
@@ -2332,6 +1992,16 @@ namespace TacSim.UI
                 },
                 Summary = $"Generated {arch} cast pack {label} ({repoPath}, 3 cast members, 1 lore pool).",
             };
+        }
+
+        private static int NearestGroundResolution(int cm)
+        {
+            int best = GroundResolutionsCm[0];
+            for (int i = 1; i < GroundResolutionsCm.Length; i++)
+            {
+                if (Math.Abs(GroundResolutionsCm[i] - cm) < Math.Abs(best - cm)) best = GroundResolutionsCm[i];
+            }
+            return best;
         }
 
         public static WizardResult BuildNewRegionBiomeDraft(
@@ -2351,7 +2021,7 @@ namespace TacSim.UI
             string defaultBody = isOrbital ? "ceres" : isIce ? "europa" : "vesta";
             string body = string.IsNullOrWhiteSpace(rawBody) ? defaultBody : rawBody.Trim();
             int groundResCm = rawGroundResolutionCm.HasValue
-                ? Math.Max(50, Math.Min(10000, rawGroundResolutionCm.Value))
+                ? NearestGroundResolution(rawGroundResolutionCm.Value)
                 : 1000;
 
             string packId = "region." + slug;
@@ -2376,6 +2046,20 @@ namespace TacSim.UI
                 return arr;
             }
 
+            // Each row is a terrain class of the engine and its weight out of 100.
+            JsonNode MakeMix(params (string terrain, int weight)[] rows)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    var row = JsonNode.NewArray();
+                    row.Add(JsonNode.FromString(rows[i].terrain));
+                    row.Add(JsonNode.FromLong(rows[i].weight));
+                    arr.Add(row);
+                }
+                return arr;
+            }
+
             var extent = JsonNode.NewArray();
             extent.Add(MakePt(0, 0));
             extent.Add(MakePt(extW, extH));
@@ -2384,7 +2068,7 @@ namespace TacSim.UI
             if (isOrbital)
             {
                 bg["surface"] = JsonNode.FromString("rock");
-                bg["mix"] = MakeStringArray(new[] { "carbonaceous_chondrite", "iron_nickel" });
+                bg["mix"] = MakeMix(("regolith", 20), ("rubble", 15));
                 bg["relief_cm"] = JsonNode.FromLong(90);
                 bg["relief_period_cm"] = JsonNode.FromLong(1000);
                 bg["seed"] = JsonNode.FromLong(2352);
@@ -2392,7 +2076,7 @@ namespace TacSim.UI
             else if (isIce)
             {
                 bg["surface"] = JsonNode.FromString("ice");
-                bg["mix"] = MakeStringArray(new[] { "frost_crust", "fractured_ridge" });
+                bg["mix"] = MakeMix(("rock", 15), ("rubble", 10));
                 bg["relief_cm"] = JsonNode.FromLong(240);
                 bg["relief_period_cm"] = JsonNode.FromLong(1500);
                 bg["seed"] = JsonNode.FromLong(2353);
@@ -2400,7 +2084,7 @@ namespace TacSim.UI
             else
             {
                 bg["surface"] = JsonNode.FromString("regolith");
-                bg["mix"] = MakeStringArray(new[] { "basalt_scree", "impact_dust" });
+                bg["mix"] = MakeMix(("rock", 25), ("rubble", 10));
                 bg["relief_cm"] = JsonNode.FromLong(180);
                 bg["relief_period_cm"] = JsonNode.FromLong(1200);
                 bg["seed"] = JsonNode.FromLong(2351);
@@ -2451,7 +2135,7 @@ namespace TacSim.UI
                 AddLoc($"locality.{slug}_dig", $"{label} Ore Rim", "extraction", (420, 380), (720, 380), (720, 680), (420, 680));
             }
 
-            var doc = BuildPackEnvelope(packId, "atlas_region", entries, new string[0]);
+            var doc = BuildPackEnvelope(packId, "region", entries, new string[0]);
 
             return new WizardResult
             {
@@ -2459,7 +2143,7 @@ namespace TacSim.UI
                 {
                     Id = packId,
                     RepoPath = repoPath,
-                    Tab = ContentStudioTab.Stations,
+                    Tab = ContentStudioTab.Corridor,
                     Doc = doc,
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
@@ -2480,7 +2164,7 @@ namespace TacSim.UI
                 ? rawArchetype
                 : "skirmish_picket";
 
-            string packId = $"tacsim.mind.{slug}";
+            // The studio checks a draft by its id alone, so each file's id is its repository path.
             string manifestPath = $"minds/house/{slug}.manifest.json";
             string envelopePath = $"minds/house/{slug}.envelope.json";
             string scriptPath = $"minds/house/{slug}.rhai";
@@ -2561,34 +2245,35 @@ namespace TacSim.UI
                 scriptSource = string.Join("\n", new[]
                 {
                     "fn select_contact(v, max_range) {",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
-                    "        return foe;",
-                    "    }",
-                    "    return ();",
+                    "    best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ())",
                     "}",
                     "",
-                    "fn execute_fire(v, foe, stand_off, burst_cap) {",
-                    "    lock(foe.id);",
-                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "fn execute_fire(v, foe, max_range, stand_off, burst_cap) {",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "    if goal != () { goto(goal); }",
-                    "    if !would_overheat(v) {",
-                    "        this.salvos = burst_cap;",
-                    "        fire(0, burst_cap);",
-                    "        trace(\"overwatch_fire\");",
+                    "    let armed = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if armed < min(burst_cap, slots()) && weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "            arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "            armed += 1;",
+                    "        }",
                     "    }",
+                    "    this.salvos = armed;",
+                    "    trace(\"overwatch_fire\");",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let burst_cap = c.get(\"burst_cap\");",
-                    "    let stealth = c.get(\"use_emcon\");",
                     "    let foe = select_contact(v, max_range);",
                     "    if foe != () {",
-                    "        emcon(stealth);",
+                    "        emcon(!c.get(\"use_emcon\"));",
                     "        this.phase = \"engage\";",
-                    "        execute_fire(v, foe, stand_off, burst_cap);",
+                    "        this.execute_fire(v, foe, max_range, c.get(\"stand_off_m\"), c.get(\"burst_cap\"));",
                     "        return;",
                     "    }",
                     "    emcon(false);",
@@ -2620,7 +2305,7 @@ namespace TacSim.UI
                 sectionsArr.Add(MakeSection(
                     "weapons",
                     "Fire Control & Sensors",
-                    "weapons",
+                    "fire",
                     MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per thermal cycle.", 4, 1, 1, "rds"),
                     MakeToggleField("use_emcon", "Stealth Emission Control", true, "Suppress active emissions during engagement.")));
             }
@@ -2634,25 +2319,31 @@ namespace TacSim.UI
 
                 scriptSource = string.Join("\n", new[]
                 {
-                    "fn engage_foe(v, foe, stand_off, burst_cap) {",
-                    "    lock(foe.id);",
-                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "fn engage_foe(v, foe, max_range, stand_off, burst_cap) {",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "    if goal != () { goto(goal); }",
-                    "    if !would_overheat(v) {",
-                    "        this.salvos = burst_cap;",
-                    "        fire(0, burst_cap);",
-                    "        trace(\"vanguard_salvo\");",
+                    "    let armed = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if armed < min(burst_cap, slots()) && weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "            arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "            armed += 1;",
+                    "        }",
                     "    }",
+                    "    this.salvos = armed;",
+                    "    trace(\"vanguard_salvo\");",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let burst_cap = c.get(\"burst_cap\");",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
+                    "    let foe = best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ());",
+                    "    if foe != () {",
                     "        this.phase = \"engage\";",
-                    "        engage_foe(v, foe, stand_off, burst_cap);",
+                    "        this.engage_foe(v, foe, max_range, c.get(\"stand_off_m\"), c.get(\"burst_cap\"));",
                     "        return;",
                     "    }",
                     "    this.phase = \"hold\";",
@@ -2681,7 +2372,7 @@ namespace TacSim.UI
                 sectionsArr.Add(MakeSection(
                     "weapons",
                     "Fire Control",
-                    "weapons",
+                    "fire",
                     MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per volley.", 3, 1, 1, "rds")));
             }
             else
@@ -2694,23 +2385,28 @@ namespace TacSim.UI
                 scriptSource = string.Join("\n", new[]
                 {
                     "fn pick_target(v, max_range) {",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
-                    "        return foe;",
-                    "    }",
-                    "    return ();",
+                    "    best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ())",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
                     "    let stand_off = c.get(\"stand_off_m\");",
                     "    let foe = pick_target(v, max_range);",
                     "    if foe != () {",
                     "        this.phase = \"engage\";",
-                    "        lock(foe.id);",
-                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "        if v.lock != foe { lock(foe); }",
+                    "        let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "        if goal != () { goto(goal); }",
-                    "        if !would_overheat(v) { fire(0, 1); }",
+                    "        for weapon in v.weapons {",
+                    "            if weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "                arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "                break;",
+                    "            }",
+                    "        }",
                     "        trace(\"picket_fire\");",
                     "        return;",
                     "    }",
@@ -2740,12 +2436,17 @@ namespace TacSim.UI
             var schemaObj = JsonNode.NewObject();
             schemaObj["sections"] = sectionsArr;
 
+            // The runtime envelope refuses an unknown or a missing field; the keys are in the server's order.
             var envelopeDoc = JsonNode.NewObject();
             envelopeDoc["declared_class"] = JsonNode.FromString(declaredClass);
             envelopeDoc["mind_abi"] = JsonNode.FromString(TacSimMindEnvelopeModel.CanonicalMindAbi);
             envelopeDoc["presets"] = presetsObj;
+            envelopeDoc["profiles"] = presetsObj.Clone();
+            envelopeDoc["rules"] = JsonNode.NewObject();
             envelopeDoc["schema"] = schemaObj;
 
+            // The manifest pins the bytes of the exported file, which ends in a newline.
+            scriptSource += "\n";
             long sourceBytes = System.Text.Encoding.UTF8.GetByteCount(scriptSource);
             string sourceSha256 = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(scriptSource);
             string envelopeCanonicalText = envelopeDoc.ToPrettyJson() + "\n";
@@ -2754,7 +2455,7 @@ namespace TacSim.UI
             var manifestDoc = JsonNode.NewObject();
             manifestDoc["name"] = JsonNode.FromString(label);
             manifestDoc["content_id"] = JsonNode.FromString(contentId);
-            manifestDoc["content_version"] = JsonNode.FromLong(1L);
+            manifestDoc["content_version"] = JsonNode.FromLong(3L);
             manifestDoc["status"] = JsonNode.FromString("unfiled_combat_content");
             manifestDoc["declared_class"] = JsonNode.FromString(declaredClass);
             manifestDoc["ops_ceiling"] = JsonNode.FromLong(opsCeiling);
@@ -2777,29 +2478,29 @@ namespace TacSim.UI
             {
                 Primary = new WizardGeneratedFile
                 {
-                    Id = packId,
+                    Id = manifestPath,
                     RepoPath = manifestPath,
                     Tab = ContentStudioTab.Components,
                     Doc = manifestDoc,
-                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, manifestPath),
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(manifestPath, manifestPath),
                 },
-                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files).",
+                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.",
             };
             result.Companions.Add(new WizardGeneratedFile
             {
-                Id = packId + ".envelope",
+                Id = envelopePath,
                 RepoPath = envelopePath,
                 Tab = ContentStudioTab.Components,
                 Doc = envelopeDoc,
-                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId + ".envelope", envelopePath),
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(envelopePath, envelopePath),
             });
             result.Companions.Add(new WizardGeneratedFile
             {
-                Id = packId + ".script",
+                Id = scriptPath,
                 RepoPath = scriptPath,
                 Tab = ContentStudioTab.Components,
                 Doc = scriptDoc,
-                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId + ".script", scriptPath),
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(scriptPath, scriptPath),
             });
             return result;
         }

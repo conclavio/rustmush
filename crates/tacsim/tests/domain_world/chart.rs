@@ -2,10 +2,11 @@
 //!
 //! On the production composition with the game on (the lane latched at boot),
 //! as a player with no charter: the chart reads the sky from the lane's first
-//! port and plans the port's Dray empty. Under the constant sky (rate 0) the
+//! port and plans a Dray with a full hold. Under the constant sky (rate 0) the
 //! window says every day is today; under real motion (rate 1000) it names the
 //! fastest, the cheapest and the worst day of the next IC year.
 
+use crate::support::place_text;
 use mush_testkit::TestWorld;
 use tacsim::config::PackSource;
 use tacsim::port::{
@@ -58,7 +59,7 @@ fn run(tw: &mut TestWorld, who: mush_core::ObjId, line: &str) -> String {
 /// header names the date, the model, the motion and Ceres Freeport on ceres;
 /// every lane body has a row with its distance, longitude, latitude and the
 /// light lag from here (Ceres itself "here"); the destination line plans the
-/// Dray empty and names the direct chord beside the listed route.
+/// Dray with a full hold (doc 54 unit DP.1) and names the direct chord beside the listed route.
 #[test]
 fn a3_chart_reads_the_sky_from_the_first_port_for_a_walker() {
     let mut tw = world(0);
@@ -99,12 +100,15 @@ fn a3_chart_reads_the_sky_from_the_first_port_for_a_walker() {
         .iter()
         .find(|l| l.starts_with("  Stickney Yards: "))
         .unwrap_or_else(|| panic!("a Stickney line:\n{out}"));
-    assert!(stickney.contains("at this load"), "{stickney}");
+    assert!(
+        stickney.contains(" with a full hold (100 t of cargo aboard a Dray-class bulk hauler: "),
+        "{stickney}"
+    );
     assert!(
         stickney.contains("burn") && stickney.contains("crew-days"),
         "{stickney}"
     );
-    assert!(stickney.contains("; empty "), "{stickney}");
+    assert!(!out.contains("empty"), "{out}");
     assert!(
         stickney.contains("; the direct chord ") && stickney.contains(" AU would be "),
         "{stickney}"
@@ -214,7 +218,7 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     let out = run(&mut tw, walker, "+chart stickney");
     let metals = out
         .lines()
-        .find(|l| l.starts_with("  Kasei Metals bids metals: list 280, posts "))
+        .find(|l| l.starts_with("  Kasei Metals bids metal concentrate: list 280, posts "))
         .unwrap_or_else(|| panic!("a metals line:\n{out}"));
     assert!(
         metals.contains(" permille; reach ") && metals.contains(" now against a median of "),
@@ -222,7 +226,7 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     );
     assert!(
         out.lines()
-            .any(|l| l.starts_with("  Kasei Metals bids volatiles: list 200, posts ")),
+            .any(|l| l.starts_with("  Kasei Metals bids water ice: list 200, posts ")),
         "{out}"
     );
     let emergency = out
@@ -238,8 +242,9 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     let walker = constant.spawn_player("Walker");
     let out = run(&mut constant, walker, "+chart stickney");
     assert!(
-        out.lines()
-            .any(|l| l.starts_with("  Kasei Metals bids metals: list 280, posts 280 (+0 permille;")),
+        out.lines().any(|l| l.starts_with(
+            "  Kasei Metals bids metal concentrate: list 280, posts 280 (+0 permille;"
+        )),
         "{out}"
     );
     assert!(
@@ -326,6 +331,15 @@ fn a3b_the_chart_frame_is_a_grid_with_the_chart_block_and_is_blessed_for_the_web
         !text.contains('p') && !text.contains('d'),
         "no moon letters:\n{text}"
     );
+    // What the port and each port that it clears for is, and why one goes there.
+    let block = &frame["chart"];
+    assert_eq!(block["vantage"]["about"], place_text("ceres_port"));
+    let routes = block["routes"].as_array().expect("routes");
+    assert_eq!(routes.len(), 9, "{routes:?}");
+    for route in routes {
+        let venue = route["venue"].as_str().expect("a word");
+        assert_eq!(route["about"], place_text(&format!("{venue}_port")));
+    }
     // The chart block.
     let chart = &frame["chart"];
     assert_eq!(chart["model"], "kepler");
@@ -382,6 +396,10 @@ fn a3b_the_chart_frame_is_a_grid_with_the_chart_block_and_is_blessed_for_the_web
         .collect();
     assert_eq!(legs, vec![("ceres".to_owned(), "phobos".to_owned())]);
     assert!(stickney["empty"]["total_s"].as_i64().is_some_and(|s| s > 0));
+    // Without a ship every figure is of a full hold.
+    assert_eq!(chart["vantage"]["load"], "full");
+    assert_eq!(stickney["full"]["cargo_t"], 100);
+    assert_eq!(stickney["full"]["burn_t"], stickney["loaded"]["burn_t"]);
     assert!(stickney["direct"]["km"].as_u64().is_some_and(|km| km > 0));
     let window = chart["window"].as_array().expect("window");
     // Doc 32 cut S.1: nine with Urvara Reach.

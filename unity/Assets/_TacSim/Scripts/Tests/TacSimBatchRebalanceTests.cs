@@ -155,7 +155,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EvaluateBatchSafetyGuard_And_ApplyBatchWithRegressionHeal_CatchesAndHealsInvertedValueChain()
+        public void EvaluateBatchSafetyGuard_CatchesInvertedValueChain()
         {
             var goodsDoc = JsonNode.Parse(@"{
                 ""version"": 10,
@@ -180,13 +180,6 @@ namespace TacSim.Tests
             var guard = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(ws.GetAllFiles(), preview.AffectedFiles, null);
             Assert.AreEqual("blocked", guard.SafetyVerdict);
             Assert.AreEqual(1, guard.NewErrorsCount);
-            Assert.IsTrue(guard.AutoHealAvailable);
-
-            var healed = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(ws.GetAllFiles(), preview.AffectedFiles, null);
-            Assert.AreEqual(1, healed.HealActionsCount);
-            Assert.AreEqual(1, healed.ResolvedRegressionsCount);
-            Assert.AreEqual("safe", healed.SafetyAfterHeal.SafetyVerdict);
-            Assert.AreEqual(100, healed.SafetyAfterHeal.ScoreAfter);
         }
     }
 }

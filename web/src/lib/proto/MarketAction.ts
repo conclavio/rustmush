@@ -3,7 +3,7 @@ import type { ListingCode } from "./ListingCode";
 import type { MarketListingForm } from "./MarketListingForm";
 
 /**
- * 17g cut C3: the thirteen player commands of 17g cut C2, typed. Each field
+ * 17g cut C3: the player commands of 17g cut C2, typed. Each field
  * is the argument noun the line command takes (17g §1 ruling 4): a listing
  * code, a filed or licence number, a player name, a price in the line's
  * `price=` spelling, a form, a royalty and the author's transfer mark.
@@ -12,31 +12,66 @@ export type MarketAction = { "act": "quote",
 /**
  * The listing's code, as `+minds` prints it.
  */
-code: ListingCode, } | { "act": "pay",
+code: ListingCode,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "pay",
 /**
  * The listing's code.
  */
-code: ListingCode, } | { "act": "complete",
+code: ListingCode,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "complete",
 /**
  * The listing's code.
  */
-code: ListingCode, } | { "act": "refund",
+code: ListingCode,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "refund",
 /**
  * The listing's code.
  */
-code: ListingCode, } | { "act": "renew",
+code: ListingCode,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "renew",
 /**
  * The licence number, as `+minds/holdings` prints it.
  */
-licence: number, } | { "act": "renew_pay",
+licence: number,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "renew_pay",
 /**
  * The licence number.
  */
-licence: number, } | { "act": "renew_decline",
+licence: number,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "renew_decline",
 /**
  * The licence number.
  */
-licence: number, } | { "act": "resell",
+licence: number,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "resell",
 /**
  * The licence number.
  */
@@ -96,4 +131,21 @@ transfer: boolean | null, } | { "act": "withdraw",
 /**
  * The filed number.
  */
-filed: number, };
+filed: number, } | { "act": "attest",
+/**
+ * The filed number.
+ */
+filed: number,
+/**
+ * The organization that the actor does it for, by number: the line's `org=`. Absent is
+ * the actor alone.
+ */
+organization?: number, } | { "act": "fork",
+/**
+ * The license number, as `+minds/holdings` prints it.
+ */
+licence: number,
+/**
+ * The new library name.
+ */
+name: string, };

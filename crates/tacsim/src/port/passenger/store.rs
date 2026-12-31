@@ -2,15 +2,15 @@
 use std::collections::BTreeMap;
 
 use crate::port::families::PortHandles;
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::surface::act::{offer_draft_with_revisions, parameter, self_query};
 use mush_core::mechanics::OwnerId;
 use mush_core::{
     ActionError, ActionErrorCode, ActionInvocation, ActionProvider, ActionTxn,
     AuthoritativeActionOutput, CanonicalHash, CanonicalId, Ctx, DefinitionRef, Engine,
-    IdempotencyKeyText, ModError, ObjId, ProjectedParameterKind, ProviderOfferDraft, Registrar,
-    RevisionKey, RevisionKind, RevisionSet, RevisionStamp, RevisionValidator,
-    RevisionValidatorContext, RulesValue, StateFamilyHandle, SubjectKey, World,
+    IdempotencyKeyText, ModError, ModuleActionStateReadError, ObjId, ProjectedParameterKind,
+    ProviderOfferDraft, Registrar, RevisionKey, RevisionKind, RevisionSet, RevisionStamp,
+    RevisionValidator, RevisionValidatorContext, RulesValue, StateFamilyHandle, SubjectKey, World,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -181,15 +181,12 @@ struct Order {
 #[derive(Clone, Default)]
 struct Orders(BTreeMap<ObjId, Order>);
 
-pub fn get(ctx: &Ctx<'_>, id: u64) -> Result<Option<Booking>, String> {
-    let h = ctx
-        .w
-        .module_state::<PortHandles>()
-        .ok_or("passenger service unavailable")?;
-    let row = ctx
-        .action_state(&h.families.passengers, &BookingKey(id))
-        .map_err(|_| "passenger receipt unreadable")?
-        .cloned();
+/// A receipt as a lens read it, held to its own rules.
+fn checked_receipt(
+    read: Result<Option<&Booking>, ModuleActionStateReadError>,
+    id: u64,
+) -> Result<Option<Booking>, String> {
+    let row = read.map_err(|_| "passenger receipt unreadable")?.cloned();
     if let Some(row) = &row {
         row.check()?;
         if row.id != id {
@@ -198,33 +195,50 @@ pub fn get(ctx: &Ctx<'_>, id: u64) -> Result<Option<Booking>, String> {
     }
     Ok(row)
 }
-fn index(ctx: &Ctx<'_>) -> Result<Option<BookingIndex>, String> {
-    let h = ctx
-        .w
-        .module_state::<PortHandles>()
-        .ok_or("passenger service unavailable")?;
-    let row = ctx
-        .action_state(&h.families.passenger_index, &0_u8)
-        .map_err(|_| "passenger index unreadable")?
-        .cloned();
+fn checked_index(
+    read: Result<Option<&BookingIndex>, ModuleActionStateReadError>,
+) -> Result<Option<BookingIndex>, String> {
+    let row = read.map_err(|_| "passenger index unreadable")?.cloned();
     if let Some(row) = &row {
         row.check()?;
     }
     Ok(row)
 }
-pub fn list(ctx: &Ctx<'_>) -> Result<Vec<Booking>, String> {
-    index(ctx)?
+/// The bookings `index` names, all or none: a booking left out would read as a berth nobody has.
+fn listed(
+    index: Option<BookingIndex>,
+    receipt: impl Fn(u64) -> Result<Option<Booking>, String>,
+) -> Result<Vec<Booking>, String> {
+    index
         .unwrap_or_default()
         .current
         .into_iter()
         .map(|(npc, id)| {
-            let row = get(ctx, id)?.ok_or("passenger index names a missing receipt")?;
+            let row = receipt(id)?.ok_or("passenger index names a missing receipt")?;
             if row.npc.0 != npc {
                 return Err("passenger index identity mismatch".into());
             }
             Ok(row)
         })
         .collect()
+}
+pub fn get(ctx: &impl Reads, id: u64) -> Result<Option<Booking>, String> {
+    let h = ctx
+        .world()
+        .module_state::<PortHandles>()
+        .ok_or("passenger service unavailable")?;
+    checked_receipt(ctx.record(&h.families.passengers, &BookingKey(id)), id)
+}
+fn index(ctx: &impl Reads) -> Result<Option<BookingIndex>, String> {
+    let h = ctx
+        .world()
+        .module_state::<PortHandles>()
+        .ok_or("passenger service unavailable")?;
+    checked_index(ctx.record(&h.families.passenger_index, &0_u8))
+}
+/// Every booking of the book. `+passage` and `port.fleet` refuse the same books.
+pub fn list(ctx: &impl Reads) -> Result<Vec<Booking>, String> {
+    listed(index(ctx)?, |id| get(ctx, id))
 }
 /// A display-only projection. Authoritative callers must read the typed family.
 pub fn refresh(ctx: &mut Ctx<'_>) -> Result<Vec<Booking>, String> {

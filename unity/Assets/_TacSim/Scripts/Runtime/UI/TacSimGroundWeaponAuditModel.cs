@@ -30,6 +30,8 @@ namespace TacSim.UI
         public int HeatPerShot;
         public int HeatPerPull;
         public int HeatPerMinute;
+        /// <summary>The ceiling the heat is judged against: that of the units that mount the gun.</summary>
+        public double HeatCeiling;
         public int? ShotsToLockout;
         public bool ThermalSustainable;
         public int? StandardLoadRounds;
@@ -50,28 +52,20 @@ namespace TacSim.UI
         public const int MaxBurstRounds = 1_000;
         public const long MaxMuzzleSpeedCms = 3_000_000_000L;
         public const int MaxHeatPerShot = 100_000;
-        public const int StandardHeatCeiling = 60;
-        public const int StandardDissipationPerMin = 120;
         public const double ProvingGroundDiagonalM = 2_560.0;
-
-        private static readonly Dictionary<string, int> StandardAmmoLoads = new Dictionary<string, int>(StringComparer.Ordinal)
-        {
-            ["tacsim.ammunition.he_105"] = 24,
-            ["tacsim.ammunition.ap_30"] = 120,
-            ["tacsim.ammunition.ball_762"] = 600,
-            ["tacsim.ammunition.laser_charge"] = 500,
-            ["tacsim.ammunition.missile_round"] = 4,
-        };
 
         private static bool IsNumeric(JsonNode node)
         {
             return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
         }
 
-        public static StudioGroundWeaponAuditReport Analyze(JsonNode def)
+        /// <summary>Audit one gun. <paramref name="gunId"/> finds the units that mount it, for their heat
+        /// ceiling and cooling.</summary>
+        public static StudioGroundWeaponAuditReport Analyze(JsonNode def, string gunId = "", GunCatalog guns = null)
         {
             var rep = new StudioGroundWeaponAuditReport();
-            if (def == null || !def.IsObject) return rep;
+            // An entry with no definition fails every check, as on the web.
+            if (def == null || !def.IsObject) def = JsonNode.NewObject();
 
             bool hasExplicitDelivery = def.ContainsKey("delivery");
             string rawDelivery = def["delivery"].Kind == JsonKind.String ? def["delivery"].AsString().Trim() : string.Empty;
@@ -150,15 +144,27 @@ namespace TacSim.UI
                 : (muzzleCms > 0L && maxRangeCm > 0L ? (double?)Math.Round((double)maxRangeCm / muzzleCms, 2, MidpointRounding.AwayFromZero) : null);
 
             rep.HeatPerShot = safeHeat;
-            rep.HeatPerPull = safeHeat * safeBurst;
+            // One trigger pull adds heat_per_shot once, whatever the burst: arena/heat.rs.
+            rep.HeatPerPull = safeHeat;
             rep.HeatPerMinute = (int)Math.Round(rep.HeatPerPull * (60_000.0 / safeCycle), MidpointRounding.AwayFromZero);
-            rep.ShotsToLockout = rep.HeatPerPull > 0 ? (int?)(StandardHeatCeiling / rep.HeatPerPull) : null;
-            rep.ThermalSustainable = rep.HeatPerMinute <= StandardDissipationPerMin;
+            var budget = TacSimGunCatalogModel.HeatBudget(gunId, guns);
+            rep.HeatCeiling = budget.HeatMax;
+            rep.ShotsToLockout = rep.HeatPerPull > 0 ? (int?)Math.Floor(budget.HeatMax / rep.HeatPerPull) : null;
+            rep.ThermalSustainable = rep.HeatPerMinute <= budget.DissipationPerS * 60.0;
 
-            if (rep.HeatPerPull > StandardHeatCeiling)
-                AddFinding(rep, "warning", "SINGLE_PULL_OVERHEAT", $"Single pull adds {rep.HeatPerPull} heat, exceeding the {StandardHeatCeiling} ceiling.");
+            if (rep.HeatPerPull > budget.HeatMax)
+                AddFinding(rep, "warning", "SINGLE_PULL_OVERHEAT", $"Single pull adds {rep.HeatPerPull} heat, above the {budget.HeatMax}-heat ceiling of {(budget.UnitId.Length > 0 ? budget.UnitId : "any unit")}.");
+            if (rep.HeatPerPull > 0)
+            {
+                var unitsWithoutCeiling = TacSimGunCatalogModel.UnitsWithoutHeatCeiling(gunId, guns);
+                if (unitsWithoutCeiling.Count > 0)
+                    AddFinding(rep, "warning", "UNIT_WITHOUT_HEAT_MAX", $"The gun makes heat, but these units mount it and have no heat_max, so the loader refuses them: {string.Join(", ", unitsWithoutCeiling)}.");
+            }
 
-            if (StandardAmmoLoads.TryGetValue(ammo, out int stdLoad))
+            int stdLoad = (guns ?? TacSimGunCatalogModel.Shipped).Ammunition.TryGetValue(ammo, out var ammoEntry)
+                ? ammoEntry.Def.Int("count_per_load", 0)
+                : 0;
+            if (stdLoad > 0)
             {
                 rep.StandardLoadRounds = stdLoad;
                 rep.SustainedFireMin = Math.Round(((double)stdLoad / safeBurst) * (safeCycle / 60_000.0), 1, MidpointRounding.AwayFromZero);
@@ -166,154 +172,6 @@ namespace TacSim.UI
 
             rep.HealthScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 8);
             return rep;
-        }
-
-        public static JsonNode NormalizeBounds(JsonNode doc, string entryId, out int fixedCount)
-        {
-            fixedCount = 0;
-            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
-            var cloned = doc.Clone();
-            var entry = cloned["entries"][entryId];
-            if (!entry.IsObject || entry.Str("kind", string.Empty) != "weapon" || !entry["def"].IsObject) return doc;
-            var def = entry["def"];
-            var defObj = def.AsObject();
-            if (defObj == null) return doc;
-
-            bool hasExplicitDelivery = def.ContainsKey("delivery");
-            string rawDelivery = def["delivery"].Kind == JsonKind.String ? def["delivery"].AsString().Trim() : string.Empty;
-            if (hasExplicitDelivery && rawDelivery != "direct" && rawDelivery != "beam")
-            {
-                defObj["delivery"] = JsonNode.FromString("direct");
-                fixedCount++;
-            }
-            string delivery = rawDelivery == "beam" ? "beam" : "direct";
-
-            if (string.IsNullOrWhiteSpace(def.Str("ammunition", string.Empty)))
-            {
-                defObj["ammunition"] = JsonNode.FromString(
-                    delivery == "beam" ? "tacsim.ammunition.laser_charge" : "tacsim.ammunition.he_105");
-                fixedCount++;
-            }
-
-            long cycleMs = def.Long("cycle_ms", 0L);
-            if (cycleMs < CycleFloorMs || cycleMs > MaxCycleMs)
-            {
-                long clamped = Math.Min(MaxCycleMs, Math.Max(CycleFloorMs, cycleMs));
-                defObj["cycle_ms"] = JsonNode.FromLong(clamped);
-                fixedCount++;
-            }
-
-            if (def["automatic_defence"].Kind == JsonKind.Bool && def["automatic_defence"].AsBool())
-            {
-                defObj.Remove("automatic_defence");
-                fixedCount++;
-            }
-
-            long muzzle = def.Long("muzzle_speed_cms", 0L);
-            if (delivery == "beam" && ((def.ContainsKey("muzzle_speed_cms") && !IsNumeric(def["muzzle_speed_cms"])) || muzzle != 0L))
-            {
-                defObj["muzzle_speed_cms"] = JsonNode.FromLong(0L);
-                fixedCount++;
-            }
-            else if (delivery == "direct" && (muzzle <= 0L || muzzle > MaxMuzzleSpeedCms))
-            {
-                long nextMuzzle = muzzle > MaxMuzzleSpeedCms ? MaxMuzzleSpeedCms : 100_000L;
-                defObj["muzzle_speed_cms"] = JsonNode.FromLong(nextMuzzle);
-                fixedCount++;
-            }
-
-            int burst = def.Int("burst_rounds", 0);
-            if (burst < 1 || burst > MaxBurstRounds)
-            {
-                defObj["burst_rounds"] = JsonNode.FromLong(Math.Min(MaxBurstRounds, Math.Max(1, burst)));
-                fixedCount++;
-            }
-
-            int heat = def.Int("heat_per_shot", 0);
-            if ((def.ContainsKey("heat_per_shot") && !IsNumeric(def["heat_per_shot"])) || heat < 0 || heat > MaxHeatPerShot)
-            {
-                defObj["heat_per_shot"] = JsonNode.FromLong(Math.Min(MaxHeatPerShot, Math.Max(0, heat)));
-                fixedCount++;
-            }
-
-            var rawBands = def["bands"].AsArray();
-            if (rawBands == null || rawBands.Count == 0)
-            {
-                var arr = JsonNode.NewArray();
-                var b = JsonNode.NewObject();
-                b.AsObject()["max_range_cm"] = JsonNode.FromLong(100_000L);
-                b.AsObject()["dispersion_mrad"] = JsonNode.FromLong(4L);
-                arr.AsArray().Add(b);
-                defObj["bands"] = arr;
-                fixedCount++;
-            }
-            else
-            {
-                int count = Math.Min(MaxBands, rawBands.Count);
-                var parsed = new List<(long rangeCm, int disp)>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    var b = rawBands[i];
-                    long r = Math.Max(1_000L, Math.Min(MaxRangeCm, b.Long("max_range_cm", 100_000L)));
-                    int d = Math.Max(1, Math.Min(MaxDispersionMrad, b.Int("dispersion_mrad", 4)));
-                    parsed.Add((r, d));
-                }
-                parsed.Sort((a, b) => a.rangeCm.CompareTo(b.rangeCm));
-                long prev = 0L;
-                for (int i = 0; i < parsed.Count; i++)
-                {
-                    var item = parsed[i];
-                    if (item.rangeCm <= prev)
-                        item.rangeCm = prev + 10_000L;
-                    prev = item.rangeCm;
-                    parsed[i] = item;
-                }
-                if (parsed.Count > 0 && parsed[parsed.Count - 1].rangeCm > MaxRangeCm)
-                {
-                    var last = parsed[parsed.Count - 1];
-                    last.rangeCm = MaxRangeCm;
-                    parsed[parsed.Count - 1] = last;
-                    for (int i = parsed.Count - 2; i >= 0; i--)
-                    {
-                        long nextRange = parsed[i + 1].rangeCm;
-                        var item = parsed[i];
-                        if (item.rangeCm >= nextRange)
-                        {
-                            long stepped = Math.Max(100L + i, nextRange - 10_000L);
-                            item.rangeCm = stepped < nextRange ? stepped : Math.Max(1L, nextRange - 1L);
-                            parsed[i] = item;
-                        }
-                    }
-                }
-                bool changed = rawBands.Count > MaxBands;
-                if (!changed)
-                {
-                    for (int i = 0; i < parsed.Count; i++)
-                    {
-                        if (rawBands[i].Long("max_range_cm", -1L) != parsed[i].rangeCm ||
-                            rawBands[i].Int("dispersion_mrad", -1) != parsed[i].disp)
-                        {
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-                if (changed)
-                {
-                    var arr = JsonNode.NewArray();
-                    for (int i = 0; i < parsed.Count; i++)
-                    {
-                        var b = JsonNode.NewObject();
-                        b.AsObject()["max_range_cm"] = JsonNode.FromLong(parsed[i].rangeCm);
-                        b.AsObject()["dispersion_mrad"] = JsonNode.FromLong(parsed[i].disp);
-                        arr.AsArray().Add(b);
-                    }
-                    defObj["bands"] = arr;
-                    fixedCount++;
-                }
-            }
-
-            return fixedCount > 0 ? cloned : doc;
         }
 
         private static void AddFinding(StudioGroundWeaponAuditReport rep, string sev, string code, string msg)
@@ -358,58 +216,16 @@ namespace TacSim.UI
             public readonly List<StudioGroundWeaponPackEntrySummary> Entries = new List<StudioGroundWeaponPackEntrySummary>();
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease;
             public string NextPriorityAction = "No weapon entries in document";
         }
 
-        public sealed class StudioGroundWeaponPackHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int TotalFixes;
-            public int BoundsFixed;
-            public int OverheatClamped;
-            public int AmmoRefsRepaired;
-            public readonly List<string> AmmoRequiresAdded = new List<string>();
-            public int BeforeScore;
-            public int AfterScore;
-            public string Summary = string.Empty;
-        }
-
-        private static readonly Dictionary<string, string> CanonicalAmmoPackById = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["tacsim.ammunition.he_105"] = "tacsim.pack.he_105",
-            ["tacsim.ammunition.ap_30"] = "tacsim.pack.ap_30",
-            ["tacsim.ammunition.ball_762"] = "tacsim.pack.ball_762",
-            ["tacsim.ammunition.laser_charge"] = "tacsim.pack.laser_charge",
-            ["tacsim.ammunition.missile_round"] = "tacsim.pack.missile_round",
-        };
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 65) return "C";
-            if (score >= 50) return "D";
-            return "F";
-        }
-
-        private static string InferCanonicalAmmoId(string entryId, string delivery)
-        {
-            if (string.Equals(delivery, "beam", StringComparison.Ordinal))
-                return "tacsim.ammunition.laser_charge";
-            string low = (entryId ?? string.Empty).ToLowerInvariant();
-            if (low.Contains("missile") || low.Contains("rocket")) return "tacsim.ammunition.missile_round";
-            if (low.Contains("autocannon") || low.Contains("30")) return "tacsim.ammunition.ap_30";
-            if (low.Contains("mg") || low.Contains("coax") || low.Contains("762")) return "tacsim.ammunition.ball_762";
-            return "tacsim.ammunition.he_105";
-        }
-
         public static StudioGroundWeaponPackReadinessReport AnalyzePackReadiness(
             JsonNode doc,
-            IReadOnlyList<string> knownAmmoIds = null)
+            IReadOnlyList<string> knownAmmoIds = null,
+            GunCatalog guns = null)
         {
+            guns = guns ?? TacSimGunCatalogModel.Shipped;
             var rep = new StudioGroundWeaponPackReadinessReport();
             if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return rep;
 
@@ -425,7 +241,8 @@ namespace TacSim.UI
             }
             weaponIds.Sort(StringComparer.Ordinal);
 
-            var validAmmo = new HashSet<string>(CanonicalAmmoPackById.Keys, StringComparer.Ordinal);
+            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
+            var validAmmo = new HashSet<string>(guns.Ammunition.Keys, StringComparer.Ordinal);
             foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
             if (knownAmmoIds != null)
             {
@@ -454,10 +271,10 @@ namespace TacSim.UI
             {
                 string eid = weaponIds[i];
                 var def = entriesObj[eid]["def"];
-                var audit = Analyze(def);
+                var audit = Analyze(def, eid, guns);
                 string label = def.IsObject ? def.Str("label", eid) : eid;
                 string ammo = def.IsObject ? def.Str("ammunition", string.Empty).Trim() : string.Empty;
-                bool ammoKnown = string.IsNullOrEmpty(ammo) || validAmmo.Contains(ammo);
+                bool ammoKnown = string.IsNullOrEmpty(ammo) || mayMiss || validAmmo.Contains(ammo);
 
                 if (audit.Delivery == "beam") rep.BeamCount++;
                 else rep.DirectCount++;
@@ -472,8 +289,8 @@ namespace TacSim.UI
                 }
                 else if (hasManifest && !string.IsNullOrEmpty(ammo) && !inlineAmmoIds.Contains(ammo))
                 {
-                    if (CanonicalAmmoPackById.TryGetValue(ammo, out string reqPack) && !declaredReqIds.Contains(reqPack))
-                        missingReqSet.Add(reqPack);
+                    if (guns.Ammunition.TryGetValue(ammo, out var ammoEntry) && ammoEntry.PackId.Length > 0 && !declaredReqIds.Contains(ammoEntry.PackId))
+                        missingReqSet.Add(ammoEntry.PackId);
                 }
                 if (audit.Findings.Exists(f => f.Code == "SINGLE_PULL_OVERHEAT"))
                     rep.OverheatingWeaponIds.Add(eid);
@@ -500,7 +317,6 @@ namespace TacSim.UI
             rep.WeaponCount = weaponIds.Count;
             rep.IsWeaponPack = weaponIds.Count > 0;
             rep.AutoFixableCount = rep.WeaponErrorCount
-                + rep.OverheatingWeaponIds.Count
                 + rep.UnknownAmmoWeaponIds.Count
                 + rep.MissingAmmoPackRequires.Count;
 
@@ -510,12 +326,10 @@ namespace TacSim.UI
                 - rep.UnknownAmmoWeaponIds.Count * 12
                 - rep.MissingAmmoPackRequires.Count * 8;
             rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.IsWeaponPack
                 && rep.WeaponErrorCount == 0
                 && rep.UnknownAmmoWeaponIds.Count == 0
                 && rep.MissingAmmoPackRequires.Count == 0
-                && rep.OverheatingWeaponIds.Count == 0
                 && rep.ReadinessScore >= 80;
 
             if (!rep.IsWeaponPack)
@@ -526,158 +340,6 @@ namespace TacSim.UI
                 rep.NextPriorityAction = "Ground weapon arsenal compliance checks passed";
 
             return rep;
-        }
-
-        public static StudioGroundWeaponPackHealResult HealPack(
-            JsonNode doc,
-            IReadOnlyList<string> knownAmmoIds = null)
-        {
-            var before = AnalyzePackReadiness(doc, knownAmmoIds);
-            int beforeScore = before.ReadinessScore;
-            if (!before.IsWeaponPack || doc == null || !doc.IsObject)
-            {
-                return new StudioGroundWeaponPackHealResult
-                {
-                    Doc = doc,
-                    Changed = false,
-                    BeforeScore = beforeScore,
-                    AfterScore = beforeScore,
-                    Summary = "No ground weapon entries to heal."
-                };
-            }
-
-            var working = doc.Clone();
-            var entriesObj = working["entries"].AsObject();
-            var inlineAmmoIds = new HashSet<string>(StringComparer.Ordinal);
-            var weaponIds = new List<string>();
-            foreach (var kv in entriesObj)
-            {
-                if (!kv.Value.IsObject) continue;
-                string k = kv.Value.Str("kind", string.Empty);
-                if (k == "ammunition") inlineAmmoIds.Add(kv.Key);
-                else if (k == "weapon") weaponIds.Add(kv.Key);
-            }
-            weaponIds.Sort(StringComparer.Ordinal);
-
-            var validAmmo = new HashSet<string>(CanonicalAmmoPackById.Keys, StringComparer.Ordinal);
-            foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
-            if (knownAmmoIds != null)
-            {
-                for (int i = 0; i < knownAmmoIds.Count; i++)
-                {
-                    string clean = (knownAmmoIds[i] ?? string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(clean)) validAmmo.Add(clean);
-                }
-            }
-
-            int boundsFixed = 0;
-            int overheatClamped = 0;
-            int ammoRefsRepaired = 0;
-            var res = new StudioGroundWeaponPackHealResult { BeforeScore = beforeScore };
-
-            // Stage 1: Normalize Doc 49 loader bounds on every weapon entry
-            for (int i = 0; i < weaponIds.Count; i++)
-            {
-                var norm = NormalizeBounds(working, weaponIds[i], out int fc);
-                if (fc > 0)
-                {
-                    working = norm;
-                    boundsFixed += fc;
-                }
-            }
-
-            var nextEntries = working["entries"].AsObject();
-
-            // Stage 2 & 3: Clamp single-pull overheat & repair unknown ammunition refs
-            for (int i = 0; i < weaponIds.Count; i++)
-            {
-                string eid = weaponIds[i];
-                var def = nextEntries[eid]["def"];
-                if (!def.IsObject) continue;
-                string delivery = def.Str("delivery", string.Empty).Trim() == "beam" ? "beam" : "direct";
-                int burst = Math.Max(1, def.Int("burst_rounds", 1));
-                int heat = Math.Max(0, def.Int("heat_per_shot", 0));
-                if (heat * burst > StandardHeatCeiling)
-                {
-                    def["heat_per_shot"] = JsonNode.FromLong(StandardHeatCeiling / burst);
-                    overheatClamped++;
-                }
-                string ammo = def.Str("ammunition", string.Empty).Trim();
-                if (string.IsNullOrEmpty(ammo) || !validAmmo.Contains(ammo))
-                {
-                    def["ammunition"] = JsonNode.FromString(InferCanonicalAmmoId(eid, delivery));
-                    ammoRefsRepaired++;
-                }
-            }
-
-            // Stage 4: Sync missing canonical external ammunition packs into manifest.requires
-            if (working["manifest"].IsObject)
-            {
-                var manifest = working["manifest"];
-                var reqArr = manifest["requires"].IsArray ? manifest["requires"].AsArray() : null;
-                var existingReqIds = new HashSet<string>(StringComparer.Ordinal);
-                if (reqArr != null)
-                {
-                    for (int i = 0; i < reqArr.Count; i++)
-                    {
-                        if (!reqArr[i].IsObject) continue;
-                        string rid = reqArr[i].Str("id", string.Empty).Trim();
-                        if (!string.IsNullOrEmpty(rid)) existingReqIds.Add(rid);
-                    }
-                }
-                var neededSet = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < weaponIds.Count; i++)
-                {
-                    var def = nextEntries[weaponIds[i]]["def"];
-                    if (!def.IsObject) continue;
-                    string ammo = def.Str("ammunition", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(ammo) || inlineAmmoIds.Contains(ammo)) continue;
-                    if (CanonicalAmmoPackById.TryGetValue(ammo, out string reqPack) && !existingReqIds.Contains(reqPack))
-                        neededSet.Add(reqPack);
-                }
-                var neededSorted = new List<string>(neededSet);
-                neededSorted.Sort(StringComparer.Ordinal);
-                if (neededSorted.Count > 0)
-                {
-                    if (!manifest["requires"].IsArray) manifest["requires"] = JsonNode.NewArray();
-                    var targetArr = manifest["requires"].AsArray();
-                    for (int i = 0; i < neededSorted.Count; i++)
-                    {
-                        var pin = JsonNode.NewObject();
-                        pin["id"] = JsonNode.FromString(neededSorted[i]);
-                        pin["version"] = JsonNode.FromLong(1L);
-                        targetArr.Add(pin);
-                        res.AmmoRequiresAdded.Add(neededSorted[i]);
-                    }
-                }
-            }
-
-            int totalFixes = boundsFixed + overheatClamped + ammoRefsRepaired + res.AmmoRequiresAdded.Count;
-            if (totalFixes == 0)
-            {
-                res.Doc = doc;
-                res.Changed = false;
-                res.AfterScore = beforeScore;
-                res.Summary = "Ground weapon arsenal is already compliant (0 fixes needed).";
-                return res;
-            }
-
-            var after = AnalyzePackReadiness(working, knownAmmoIds);
-            var summaryParts = new List<string>();
-            if (boundsFixed > 0) summaryParts.Add($"normalized {boundsFixed} weapon bound(s)");
-            if (overheatClamped > 0) summaryParts.Add($"clamped {overheatClamped} single-pull overheat(s)");
-            if (ammoRefsRepaired > 0) summaryParts.Add($"repaired {ammoRefsRepaired} ammo ref(s)");
-            if (res.AmmoRequiresAdded.Count > 0) summaryParts.Add($"pinned {res.AmmoRequiresAdded.Count} ammo pack require(s)");
-
-            res.Doc = working;
-            res.Changed = true;
-            res.TotalFixes = totalFixes;
-            res.BoundsFixed = boundsFixed;
-            res.OverheatClamped = overheatClamped;
-            res.AmmoRefsRepaired = ammoRefsRepaired;
-            res.AfterScore = after.ReadinessScore;
-            res.Summary = $"Healed ground weapon arsenal ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}% (Grade {after.Grade}).";
-            return res;
         }
 
         // =========================================================================
@@ -741,7 +403,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int ArsenalScore;
-            public string Grade = "F";
             public readonly List<StudioGroundWeaponArsenalRow> Weapons = new List<StudioGroundWeaponArsenalRow>();
             public readonly List<StudioGroundWeaponArsenalFinding> Findings = new List<StudioGroundWeaponArsenalFinding>();
             public string Summary = string.Empty;
@@ -760,15 +421,6 @@ namespace TacSim.UI
         private static int RoundIntAwayArsenal(double v)
         {
             return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
-        }
-
-        private static string ComputeArsenalGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static bool IsGroundWeaponPackDoc(JsonNode doc)
@@ -790,7 +442,6 @@ namespace TacSim.UI
         {
             public string PackId = string.Empty;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool Ready;
             public int ErrorCount;
             public int WarningCount;
@@ -798,7 +449,8 @@ namespace TacSim.UI
 
         public static StudioCatalogWeaponArsenalReport AuditCatalogWeaponArsenal(
             IReadOnlyList<StudioGroundWeaponCatalogPackInput> inputs,
-            IReadOnlyList<string> knownAmmoIds = null)
+            IReadOnlyList<string> knownAmmoIds = null,
+            GunCatalog guns = null)
         {
             var rep = new StudioCatalogWeaponArsenalReport();
             var allAmmo = new HashSet<string>(StringComparer.Ordinal);
@@ -821,12 +473,11 @@ namespace TacSim.UI
                         ? trimmedPackId
                         : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"weapons_{i + 1}");
 
-                    var packReadiness = AnalyzePackReadiness(input.Doc, knownAmmoIds);
+                    var packReadiness = AnalyzePackReadiness(input.Doc, knownAmmoIds, guns);
                     packMetas.Add(new WeaponPackMeta
                     {
                         PackId = packId,
                         ReadinessScore = packReadiness.ReadinessScore,
-                        Grade = packReadiness.Grade,
                         Ready = packReadiness.ReadyForRelease,
                         ErrorCount = packReadiness.WeaponErrorCount,
                         WarningCount = packReadiness.WeaponWarningCount,
@@ -846,7 +497,7 @@ namespace TacSim.UI
                     {
                         string eid = weaponIds[wi];
                         var def = entriesObj[eid]["def"];
-                        var audit = Analyze(def);
+                        var audit = Analyze(def, eid, guns);
                         string rawLabel = def.Str("label", string.Empty).Trim();
                         string label = string.IsNullOrEmpty(rawLabel) ? eid : rawLabel;
                         string ammo = def.Str("ammunition", string.Empty).Trim();
@@ -972,7 +623,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "WEAPON_PACK_NOT_READY",
                             TargetId = pm.PackId,
-                            Message = $"Weapon pack '{pm.PackId}' is not release-ready (Grade {pm.Grade} {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
+                            Message = $"Weapon pack '{pm.PackId}' needs work (advice score {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
                         });
                     }
                 }
@@ -1066,14 +717,13 @@ namespace TacSim.UI
             rep.ArsenalScore = rep.TotalWeapons == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = ComputeArsenalGrade(rep.ArsenalScore);
 
-            rep.Summary = $"Weapon Arsenal Grade {rep.Grade} ({rep.ArsenalScore}%) · {rep.TotalWeapons} weapon(s) in {rep.TotalPacks} pack(s) · {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.CoveredRangeBrackets.Count}/3 ranges · {rep.DistinctAmmunitionIds.Count} ammo · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"Weapon Arsenal: advice score {rep.ArsenalScore}% · {rep.TotalWeapons} weapon(s) in {rep.TotalPacks} pack(s) · {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.CoveredRangeBrackets.Count}/3 ranges · {rep.DistinctAmmunitionIds.Count} ammo · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.ArsenalScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
-            sb.Append($"- **Arsenal:** {rep.TotalWeapons} weapon(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · avg health {rep.AverageHealthScore}%\n");
+            sb.Append($"- **Advice score:** {rep.ArsenalScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Arsenal:** {rep.TotalWeapons} weapon(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} clear) · avg health {rep.AverageHealthScore}%\n");
             sb.Append($"- **Delivery & Thermal:** {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.ThermalSustainableCount} thermally sustained / {rep.ThermalLimitedCount} heat-limited\n");
             sb.Append($"- **Range Coverage:** {rep.CoveredRangeBrackets.Count}/3 ({(rep.CoveredRangeBrackets.Count > 0 ? string.Join(", ", rep.CoveredRangeBrackets) : "none")}) · span {rep.MinArsenalRangeM}–{rep.MaxArsenalRangeM} m\n");
             sb.Append($"- **Ammunition Lines:** {rep.DistinctAmmunitionIds.Count} ({(rep.DistinctAmmunitionIds.Count > 0 ? string.Join(", ", rep.DistinctAmmunitionIds) : "none")})");

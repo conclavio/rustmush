@@ -896,7 +896,12 @@ async fn ap11_an_absent_players_outfit_through_a_raid_and_their_return() {
     }
     let back_at = s.rig.tw.world().now();
     let read = connect(&mut s.rig, owner);
-    let rows: Vec<&str> = read.lines().map(str::trim).collect();
+    // A panel that the server sends beside the text is not something he reads there.
+    let rows: Vec<&str> = read
+        .lines()
+        .map(str::trim)
+        .filter(|row| !row.starts_with("[panel "))
+        .collect();
     let row = |text: &str| {
         rows.iter()
             .position(|row| *row == text)

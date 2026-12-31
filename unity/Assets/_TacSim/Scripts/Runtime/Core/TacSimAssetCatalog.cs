@@ -24,6 +24,16 @@ namespace TacSim.Core
     {
         public const string ResourcePath = "TacSimAssetCatalog";
 
+        /// <summary>
+        /// The Street Fighters' eyes in the order of <see cref="TacSimAvatarProfile.EyeNames"/>. Their pack numbers its
+        /// eyes, so these were picked by what is seen: seven colors, a bright slit, three with stars and a ring of light.
+        /// </summary>
+        public static readonly string[] CyberEyes =
+        {
+            "MAT_EYES_15", "MAT_EYES_05", "MAT_EYES_06", "MAT_EYES_17", "MAT_EYES_29", "MAT_EYES_30", "MAT_EYES_28",
+            "MAT_EYES_11", "MAT_EYES_23", "MAT_EYES_24", "MAT_EYES_25", "MAT_EYES_18"
+        };
+
         [Header("Animation")]
         public RuntimeAnimatorController humanoidAnimator;
 
@@ -52,7 +62,6 @@ namespace TacSim.Core
         public List<Material> cyberHeadMaleMaterials = new List<Material>();
         public List<Material> cyberHeadFemaleMaterials = new List<Material>();
         public List<Material> cyberClothesMaterials = new List<Material>();
-        public Material cyberClothesDirtyMaterial;
         public List<Material> cyberEyeMaterials = new List<Material>();
         public List<Material> astraBodyMaterials = new List<Material>();
         public List<Material> astraCostumeMaterials = new List<Material>();
@@ -152,17 +161,6 @@ namespace TacSim.Core
         public Texture spidersBlueAlbedo;
         public Texture ltMedRedAlbedo;
         public Texture ltMedBlueAlbedo;
-
-        [Header("Sci-Fi UI Chrome Sprites (Space Gui Pack / Space Steel GUI)")]
-        public Sprite uiPanelSprite;
-        public Sprite uiCardSprite;
-        public Sprite uiButtonSprite;
-        public Sprite uiButtonAccentSprite;
-        public Sprite uiSlotSprite;
-        public Sprite uiInputSprite;
-        public Sprite uiBarFillSprite;
-        public Sprite uiItemFrameSprite;
-        public Sprite uiIconHolderSprite;
 
         [Header("Commodity & Inventory Icons (Kalamona Sci-Fi Icons)")]
         public Sprite iconMetals;
@@ -426,35 +424,6 @@ namespace TacSim.Core
             if (moonSurfaceTex == null)
                 moonSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Solar System/Moon_Tex.png");
 
-            // Wave 192 / 195: Edge-to-edge 9-slice Sci-Fi UI sprites (zero transparent outer padding or protruding icons)
-            uiPanelSprite = LoadPreferredSprite(uiPanelSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png");
-            uiCardSprite = LoadPreferredSprite(uiCardSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
-            uiButtonSprite = LoadPreferredSprite(uiButtonSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
-            uiButtonAccentSprite = LoadPreferredSprite(uiButtonAccentSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
-            uiSlotSprite = LoadPreferredSprite(uiSlotSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
-            uiInputSprite = LoadPreferredSprite(uiInputSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Input 2.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png");
-            uiBarFillSprite = LoadPreferredSprite(uiBarFillSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Bar Green.png");
-            uiItemFrameSprite = LoadPreferredSprite(uiItemFrameSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Item Frame.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 2.png");
-            uiIconHolderSprite = LoadPreferredSprite(uiIconHolderSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/iconHolder.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/IconHolder_big.png");
-
             iconMetals = LoadPreferredSprite(iconMetals,
                 "Assets/SF_Icons/SFI_64/crate02_64.png",
                 "Assets/SF_Icons/SFI_64/crate03_64.png");
@@ -521,11 +490,6 @@ namespace TacSim.Core
                 "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_BODY_02.mat",
                 "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_BODY_03.mat");
             PopulateMaterialsIfEmpty(ref trooperSuitMaterials,
-                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_01.mat",
-                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_02.mat",
-                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_03.mat",
-                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_04.mat",
-                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_01_Dirty.mat",
                 "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_05_Custom.mat");
             PopulateMaterialsIfEmpty(ref trooperEyeMaterials,
                 "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_07_Brown.mat",
@@ -552,51 +516,17 @@ namespace TacSim.Core
                 "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_19.mat",
                 "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_24.mat");
             PopulateMaterialsIfEmpty(ref cyberClothesMaterials,
-                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_01.mat",
-                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_02.mat",
-                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_03.mat",
-                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_04.mat",
-                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_05.mat",
                 "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_06_Custom.mat");
-            if (cyberClothesDirtyMaterial == null)
-                cyberClothesDirtyMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_01_Dirty.mat");
             PopulateMaterialsIfEmpty(ref cyberEyeMaterials,
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_01.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_04.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_07.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_10.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_13.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_16.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_19.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_22.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_25.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_28.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_31.mat",
-                "Assets/IdaFaber/Materials/Base/MAT_EYES_34.mat");
+                Array.ConvertAll(CyberEyes, name => $"Assets/IdaFaber/Materials/Base/{name}.mat"));
 
             PopulateMaterialsIfEmpty(ref astraBodyMaterials,
                 "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_BODY.mat",
                 "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_BODY_Emissive.mat");
             PopulateMaterialsIfEmpty(ref astraCostumeMaterials,
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_White.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Black.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Violet.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Green.mat",
                 "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_White.mat");
             PopulateMaterialsIfEmpty(ref astraHairMaterials,
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Black.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Brown.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Beige.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_01.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_02.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blonde_01.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Gray.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_White.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Purple.mat",
-                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_01.mat");
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR.mat");
             PopulateMaterialsIfEmpty(ref astraEyeMaterials,
                 "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES.mat",
                 "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Blue.mat",
@@ -618,32 +548,11 @@ namespace TacSim.Core
                 "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_BODY.mat",
                 "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_BODY_02.mat");
             PopulateMaterialsIfEmpty(ref celesteSuitMaterials,
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_White.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Black.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Red.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Green.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Violet.mat");
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_White.mat");
             PopulateMaterialsIfEmpty(ref celesteClothMaterials,
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_White.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Black.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Red.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Green.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Violet.mat");
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_White.mat");
             PopulateMaterialsIfEmpty(ref celesteHairMaterials,
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Black.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Brown.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Beige.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_01.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_02.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blonde_01.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Gray.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_White.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blue.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Purple.mat",
-                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_01.mat");
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR.mat");
             PopulateMaterialsIfEmpty(ref celesteEyeMaterials,
                 "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Brown.mat",
                 "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Blue.mat",

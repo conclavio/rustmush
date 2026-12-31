@@ -317,6 +317,15 @@ pub struct World {
     /// actor stays *connected* (WHO, room presence) while holding **zero**
     /// live connections — nothing sent to them is actually delivered.
     live_conns: HashMap<ObjId, u32>,
+    /// How often each panel section changed for each actor who is connected
+    /// ([`panel_changes`](crate::panel_changes)). Transient, like `connected`:
+    /// the engine begins a count with a connection, and
+    /// [`World::set_connected`] ends it.
+    /// Boxed, because a `World` lies on the stack in tests, and CI bounds that.
+    pub(crate) panel_changes: Box<crate::panel_changes::PanelChanges>,
+    /// What each actor who is connected was last sent of the offers that stand for them
+    /// ([`panel_offers`](crate::panel_offers)). Transient and boxed, as the counts are.
+    pub(crate) panel_offers: Box<crate::panel_offers::PanelOffers>,
     /// Per-connection reply brackets (16b cut AP.4, 16c `N20`): PennMUSH's
     /// `OUTPUTPREFIX`/`OUTPUTSUFFIX`, keyed by the transport connection.
     /// Transient and engine-fed like `live_conns`, never persisted, never
@@ -572,6 +581,17 @@ impl World {
     pub fn set_world_timeline(&mut self, timeline: WorldTimeline) {
         self.game_clock = game_clock_for_timeline(&timeline, self.now);
         *self.world_timeline = timeline;
+    }
+
+    /// Take the step that a skip of the clock owes this second ([`WorldTimeline::step_skip`]).
+    /// Returns whether it was the last.
+    pub(crate) fn step_world_clock_skip(&mut self) -> bool {
+        if self.world_timeline.skip().is_none() {
+            return false;
+        }
+        let ended = self.world_timeline.step_skip(self.now);
+        self.game_clock = game_clock_for_timeline(&self.world_timeline, self.now);
+        ended
     }
 
     /// Record a durable checkpoint on the world timeline at the current wall-clock
@@ -1082,8 +1102,8 @@ impl World {
             if self.get(id).is_some() {
                 self.connected.insert(id);
             }
-        } else {
-            self.connected.remove(&id);
+        } else if self.connected.remove(&id) {
+            self.panel_changes.leave(id);
         }
     }
 
@@ -1409,7 +1429,7 @@ impl World {
         if kind.is_actor() {
             self.player_index.retain(|_, v| *v != id);
         }
-        self.connected.remove(&id);
+        self.set_connected(id, false);
         self.live_conns.remove(&id);
         self.session_stats.remove(&id);
         self.input_stacks.clear(id);

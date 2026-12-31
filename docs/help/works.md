@@ -11,7 +11,8 @@ rigs), and Stickney builds the heavy ones (`help ports`).
 +works
 +works/quote <recipe> [qty]
 +works/order <recipe> [qty][=<org>]
-+works/deliver <order>=<good> <qty>
++works/deliver <order>=<good> <qty>[, <good> <qty>...]
++works/deliver <order>=all
 +works/buy <order>[=<good>]
 +works/collect <order>
 +works/cancel <order>
@@ -26,13 +27,15 @@ hundred, and one if you name none.
 
 `+works/order <recipe> [qty]` books it. The works opens an escrow for the order,
 and holds the booking fee (one slot-day) on your account; a cancel forfeits it.
-With `=<org>` you book it for an organization you act for: you pay, and what is
+With `=org:<name>` you book it for an organization you act for: you pay, and what is
 made is the organization's.
 
 `+works/deliver <order>=<good> <qty>` moves goods on the bill from your hold,
 docked at this port, into the order's escrow. A part goes in as its lots. Deliver
 as many times as the bill takes: the work starts once the bill is covered and a
-slot is free, in the order orders were booked.
+slot is free, in the order orders were booked. Name several goods with commas
+between them, or say `=all` to move everything in your hold that the bill still
+needs. `+yard/deliver` takes the same.
 
 `+works/buy <order>[=<good>]` buys the bill's next short line, or that good's, at
 this port's asks, straight into the escrow from your own account; you need no hold
@@ -53,7 +56,8 @@ the booking fee is forfeit, and so is the fee for the work done so far.
 +yard
 +yard/quote <recipe>
 +yard/order <recipe>[=<org>]
-+yard/deliver <order>=<good> <qty>
++yard/deliver <order>=<good> <qty>[, <good> <qty>...]
++yard/deliver <order>=all
 +yard/buy <order>[=<good>]
 +yard/collect <order>
 +yard/cancel <order>
@@ -71,9 +75,11 @@ does.
 you booked her for, with her magazines empty. A canceled order's bill comes back
 into your docked hold instead.
 
-`+yard/fund <recipe>=<org>` is taken only at Stickney's yard. An officer who may
+`+yard/fund <recipe>=org:<name>` is taken only at Stickney's yard. An officer who may
 spend the organization's treasury orders a hull for it: the organization's yard
 agent is funded with the price, buys the bill here, and she is handed over docked
 here, titled to the organization, in the IC days the yard names.
+
+Repairs, fitting, stripping and scrap are the workshop's: `help bay`.
 
 See also: `help ports`, `help ships`, `help exchange`, `help hardware`.

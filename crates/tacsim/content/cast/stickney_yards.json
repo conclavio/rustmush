@@ -321,15 +321,15 @@
     }
   },
   "manifest": {
-    "digest": "6ec16c00e8ae9d8e38c27b869880501b7e3ef2426a21392423eb1eed0137b1ce",
+    "digest": "74ee94ddf6167f69435a05908cba4797e5e9784b4c4e2aa80f23c197a083630d",
     "id": "tacsim.cast.stickney_yards",
     "kind": "campaign_seed",
     "requires": [
       {
         "id": "neighborhood.stickney_yards",
-        "version": 4
+        "version": 5
       }
     ],
-    "version": 1
+    "version": 2
   }
 }

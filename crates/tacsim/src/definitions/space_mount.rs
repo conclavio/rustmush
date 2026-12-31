@@ -83,6 +83,9 @@ pub const MAX_FIT_MOUNTS: usize = 16;
 
 /// The most decoy canisters one fit may stow.
 pub const MAX_DECOYS: u8 = 64;
+/// The id a hull's decoy canisters go by among her magazines (doc 53 Q-53-13), so no mount of a
+/// fit may have it.
+pub const DECOY_RACK: &str = "decoys";
 
 /// The largest RCS figure one fit may declare, in its field's unit.
 pub const MAX_RCS: i64 = 10_000;
@@ -495,7 +498,8 @@ impl SpaceFitDef {
     /// # Errors
     ///
     /// [`DefinitionError::Value`] naming the entry: a bound, too many mounts, an id twice, a
-    /// laser start mode the fit does not allow, or a mode named twice.
+    /// laser start mode the fit does not allow, a mode named twice, or a mount with the id
+    /// [`DECOY_RACK`].
     pub fn check(&self, entry: &str) -> Result<(), DefinitionError> {
         crate::definitions::check_label(entry, &self.label)?;
         crate::definitions::check_note(entry, &self.note)?;
@@ -511,6 +515,12 @@ impl SpaceFitDef {
             ));
         }
         for (i, mount) in self.mounts.iter().enumerate() {
+            if mount.id.as_str() == DECOY_RACK {
+                return Err(DefinitionError::value(
+                    entry,
+                    format!("`{DECOY_RACK}` names her decoy canisters, not a mount"),
+                ));
+            }
             if self
                 .mounts
                 .iter()
@@ -793,6 +803,10 @@ mod tests {
         assert!(
             refused(vec![mount("a", "row.none", Some(1), &[], None)]),
             "no such row"
+        );
+        assert!(
+            refused(vec![mount(DECOY_RACK, "row.tubes", Some(1), &[], None)]),
+            "the decoy canisters' id"
         );
         assert!(
             refused(vec![mount("a", "row.tubes", None, &[], None)]),

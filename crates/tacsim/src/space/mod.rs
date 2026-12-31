@@ -13,17 +13,22 @@ use serde::{Deserialize, Serialize};
 pub mod applier;
 pub mod backup;
 pub mod bubble;
+pub mod cockpit_frame;
+pub mod combat_rows;
 pub mod commands;
 pub mod custody;
 pub mod customs;
 pub mod docking;
 pub mod duty;
+pub mod guidance;
 pub mod mining;
 pub mod op_sides;
+pub mod orders;
 pub mod picket;
 pub mod save;
 pub mod sortie;
 pub mod thinks;
+pub(crate) mod throttle;
 pub mod tick;
 pub mod view;
 pub mod weapons;
@@ -38,6 +43,8 @@ pub use bubble::{
     SpaceCombatEvent, SpaceSectionConsequence, SpaceShipState, SubsystemCrit, admitted_party,
     compute_ephemeris_canopy_bodies, default_canopy_bodies_for_site, relation_feed_word,
 };
+pub use cockpit_frame::{BridgeFeed, ClusterFeed, CockpitFrame, FlightMode, HullRef};
+pub use combat_rows::{CombatArm, CombatKind, CombatLog, CombatRow, CombatShip, CombatStop};
 pub use commands::{
     BridgeRole, HELM_HELP, HELM_SWITCHES, HELM_VERB, HOLOTANK_FEED, MINE_HELP, MINE_SWITCHES,
     MINE_VERB, NO_BRIDGE_STATION, NO_SUCH_CONTACT, NOT_ABOARD_SHIP, SPACE_COCKPIT_FEED,
@@ -81,6 +88,7 @@ pub use mining::{
     lookup_orbital_cluster, ore_specific_volume_l_per_t, resolve_cluster_host_room,
     rock_uncommitted_pool_tonnes, unit_hold_capacity_kg, unit_hold_capacity_tonnes,
 };
+pub use orders::{OrderList, OrderRow};
 #[cfg(test)]
 pub use picket::build_kirkwood_picket_ships;
 #[cfg(test)]
@@ -859,6 +867,7 @@ mod tests {
                 op_foes: Vec::new(),
                 apart_since_wall_s: None,
                 broken_off: false,
+                guidance: FreeFlightGuidanceMode::Manual,
                 last_synced_propellant_kg: 12_000,
             },
         );
@@ -897,6 +906,7 @@ mod tests {
                 interdictor_seal: None,
                 interdictor_contacts: view::ContactBook::default(),
                 stood_down: std::collections::BTreeSet::new(),
+                combat: std::collections::BTreeMap::new(),
                 thinks_owed: None,
                 approaching_derelict: false,
                 holding_for_salvage: false,

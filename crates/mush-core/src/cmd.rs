@@ -188,12 +188,33 @@ pub enum CmdError {
     /// Target matching failed.
     #[error("{0}")]
     Match(MatchErr),
+    /// A refusal that names the command to send instead: the game's own offer,
+    /// marked for the clients ([`mush_proto::OFFER_TAG`]).
+    #[error("{line}")]
+    Offer {
+        /// The whole message.
+        line: String,
+        /// The command in it.
+        command: String,
+    },
+    /// A refusal in words another person wrote, such as an object's `fail`
+    /// message, marked for the clients ([`mush_proto::PLAYER_TEXT_TAG`]).
+    #[error("{0}")]
+    PlayerText(String),
 }
 
 impl CmdError {
     /// Shorthand for a user-facing message error.
     pub fn msg(m: impl Into<String>) -> CmdError {
         CmdError::Msg(m.into())
+    }
+
+    /// Shorthand for a refusal that offers `command`, which `line` must hold.
+    pub fn offer(line: impl Into<String>, command: impl Into<String>) -> CmdError {
+        CmdError::Offer {
+            line: line.into(),
+            command: command.into(),
+        }
     }
 }
 
@@ -2127,7 +2148,7 @@ fn run_handler(
         // because dispatch does not roll RAM back and dropping those writes would
         // leave the store behind a world that has already moved.
         out.truncate_deferred(deferred_before);
-        out.error(actor, e.to_string());
+        out.cmd_error(actor, e);
     }
 }
 

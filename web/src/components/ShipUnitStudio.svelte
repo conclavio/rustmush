@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Visual Ship & Combat Unit Designer inside Content Studio (PR 5):
-  // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
-  // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
+  // The one editor of unit files (doc 53, Q-53-24): orthographic silhouettes, armor heatmap paper-doll,
+  // hardpoint component rack, ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual
+  // interior graph. A design for the world's registry (doc 31 D-31-9) starts here from the open unit.
+  import { untrack } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -14,6 +15,7 @@
     KNOWN_PLANTS,
     KNOWN_SENSORS,
     KNOWN_WEAPONS,
+    MAX_BERTHS,
     type UnitComponentRoleKind,
     UNIT_CLASSES,
     UNIT_LOADOUT_PRESETS,
@@ -29,9 +31,12 @@
     extractUnitShipModel,
     mirrorSymmetricArmor,
     nextUniqueComponentId,
+    refitUnitComponent,
     removeShipInteriorRoom,
     removeUnitComponent,
     scaleUnitArmor,
+    setPackVersion,
+    takesGroundLoadout,
     updateSectionArmor,
     updateSectionInternals,
     updateShipLogistics,
@@ -40,6 +45,7 @@
     updateUnitMobility,
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
+  import { SUITE_SCOPE_NOTE, gunFigures, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
@@ -99,6 +105,9 @@
     type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
+  import { designOf } from "$lib/designer/unit-design";
+  import { copyText } from "./copyText";
+  import HealButton from "./HealButton.svelte";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -118,6 +127,7 @@
     rpc = null,
     onChange,
     onStatus,
+    onNewDesign,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
@@ -125,7 +135,20 @@
     rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
+    /** Start a design under this name from the open unit. */
+    onNewDesign?: (name: string) => void;
   } = $props();
+
+  let designName = $state<string>("");
+  const design = $derived(designOf(documentJson));
+
+  function acceptHeal(next: JsonValue, note: string): void {
+    onChange(next);
+    onStatus?.(note);
+  }
+
+  /** What the last shown tuning would do. The goal and the opponent may change before the author accepts it. */
+  let tuneNote = "";
 
   let activeSectionTab = $state<EditorSection>("armor");
   let selectedSectionId = $state<string>("");
@@ -154,12 +177,23 @@
   let compareGoalMode = $state<UnitMatchupGoalMode>("parity");
   let loadedTargetUnits = $state<Record<string, UnitShipModel>>({});
   let loadingTargetId = $state<string>("");
+  let targetLoadError = $state<string>("");
   let screenLasers = $state<number>(1);
   let screenRotaries = $state<number>(2);
   let screenSalvo = $state<number>(2);
   let balanceAxis = $state<BalanceAxisPreset>("armor_vs_internals");
 
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
+
+  // The duel and compare tabs score each gun from its own pack.
+  const gunCatalog = $derived(studioGunCatalog(catalog, stagedFiles.map((f) => f.currentDoc)));
+
+  function gunList(refs: readonly string[]): string {
+    return (
+      refs.map((r) => (gunFigures(r, gunCatalog) ? r : `${r} (not simulated)`)).join(", ") || "none"
+    );
+  }
+
   const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
   const fleetBalance = $derived(
@@ -211,7 +245,7 @@
     if (!catalogUnitFleetMatrix) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogUnitFleetMatrix.markdownReport);
+        await navigator.clipboard.writeText(`${catalogUnitFleetMatrix.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         unitFleetCopyNote = "Copied Fleet Matrix (.md)";
         return;
       } catch {
@@ -244,6 +278,7 @@
           rangeM: duelRangeM,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -253,6 +288,7 @@
           targetPresetId: duelTargetId,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -261,6 +297,7 @@
       ? evaluateUnitAgainstBenchmarks(model, {
           rangeM: duelRangeM,
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -268,6 +305,7 @@
     model
       ? buildUnitCounterPickMatrix(model, {
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -280,6 +318,7 @@
           rangeM: compareRangeM,
           facet: compareFacet,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -290,31 +329,36 @@
           facet: compareFacet,
           goalMode: compareGoalMode,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
 
+  const activeCatalogRef = $derived(
+    activeSectionTab === "compare" && compareTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+      ? compareTargetId
+      : duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+        ? duelTargetId
+        : "",
+  );
+  // One read for each choice of opponent. A failed read is shown, and is tried again only when the
+  // choice changes: a read that ends, well or badly, must not run this again.
   $effect(() => {
-    const activeCatalogRef =
-      activeSectionTab === "compare" && compareTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
-        ? compareTargetId
-        : duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
-          ? duelTargetId
-          : "";
+    targetLoadError = "";
     if (!rpc || !activeCatalogRef) return;
     const uid = activeCatalogRef.slice(CATALOG_DUEL_TARGET_PREFIX.length);
-    if (!uid || loadedTargetUnits[uid] || loadingTargetId === uid) return;
+    if (!uid || untrack(() => loadedTargetUnits[uid] || loadingTargetId === uid)) return;
     const entry = (catalog?.units ?? []).find((u) => u.unit_id === uid);
     if (!entry?.pack_id) return;
     loadingTargetId = uid;
     void rpc
       .request({ op: "read", id: entry.pack_id })
       .then((res) => {
-        if (res.status === "document" && res.content) {
-          const parsed = extractUnitShipModel(res.content);
-          if (parsed) {
-            loadedTargetUnits = { ...loadedTargetUnits, [uid]: parsed };
-          }
+        const parsed = res.status === "document" ? extractUnitShipModel(res.content) : null;
+        if (parsed) {
+          loadedTargetUnits = { ...loadedTargetUnits, [uid]: parsed };
+        } else if (activeCatalogRef.slice(CATALOG_DUEL_TARGET_PREFIX.length) === uid) {
+          targetLoadError = `Could not read ${uid}: ${res.status === "error" ? res.message : "the pack holds no unit"}. The figures here are an estimate from the catalog row. Choose another opponent and then this one to try again.`;
         }
       })
       .finally(() => {
@@ -363,13 +407,14 @@
     return secId === selectedSection?.id ? "#fbbf24" : "#38bdf8";
   }
 
-  function refOptionsForRole(role: UnitComponentRoleKind): readonly string[] {
-    if (role === "weapon") return KNOWN_WEAPONS;
+  function refOptionsForRole(role: string): readonly string[] {
+    // A gun of the server's or a staged pack can be mounted too.
+    if (role === "weapon") return [...new Set([...KNOWN_WEAPONS, ...gunCatalog.guns.keys()])];
     if (role === "sensor") return KNOWN_SENSORS;
     if (role === "ecm") return KNOWN_ECM_PODS;
     if (role === "eccm") return KNOWN_ECCM_FILTERS;
     if (role === "core") return KNOWN_CORES;
-    return KNOWN_PLANTS;
+    return role === "power" ? KNOWN_PLANTS : [];
   }
 
   function handleRoleSelect(role: UnitComponentRoleKind): void {
@@ -394,14 +439,14 @@
   }
 
   function handleApplyLoadoutPreset(): void {
-    if (!documentJson) return;
+    if (!documentJson || !model || !takesGroundLoadout(model)) return;
     const preset = UNIT_LOADOUT_PRESETS.find((p) => p.id === loadoutPresetId);
     if (!preset) return;
     let next = applyUnitLoadoutPreset(documentJson, preset.id);
     next = autoTuneUnitThermalSink(next).updated;
     next = syncUnitManifestRequires(next).updated;
     onChange(next);
-    onStatus?.(`Applied loadout preset "${preset.label}" with auto-tuned thermal sink and synced requires.`);
+    onStatus?.(`Applied loadout preset "${preset.label}" and synced the pack's pins.`);
   }
 
   function handleScaleHullArmor(factor: number, label: string): void {
@@ -502,6 +547,38 @@
         <span class="role-badge" class:ship={model.isShip}>
           {model.isShip ? "Spacecraft" : "Combat Unit"}
         </span>
+        {#if design && documentJson}
+          <label class="field compact">
+            <span>Design Version</span>
+            <input
+              type="number"
+              min="1"
+              title="A published version never changes. Raise it to publish a changed design."
+              value={design.version}
+              onchange={(e) =>
+                documentJson &&
+                onChange(setPackVersion(documentJson, Number((e.currentTarget as HTMLInputElement).value) || 1))}
+            />
+          </label>
+        {/if}
+        {#if onNewDesign}
+          <label class="field">
+            <span>New Design Name</span>
+            <input type="text" placeholder="e.g. Line Tank Mk2" bind:value={designName} />
+          </label>
+          <button
+            type="button"
+            class="primary-btn align-end"
+            title="Copies this unit and its look under a new id. The world can field a published design after a restart, without a new build."
+            disabled={!designName.trim()}
+            onclick={() => {
+              onNewDesign(designName.trim());
+              designName = "";
+            }}
+          >
+            New Design from This Unit
+          </button>
+        {/if}
       </div>
       <div class="metric-chips">
         <span class="chip">Armor: <strong>{model.totalArmor}</strong></span>
@@ -525,24 +602,17 @@
             data-testid="unit-release-gate-pill"
             onclick={() => (showUnitReleaseGate = !showUnitReleaseGate)}
           >
-            Release Gate {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
+            Unit advice ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
           </button>
           {#if unitReleaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="chip accent"
+            <HealButton
               data-testid="unit-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healUnitReleaseGateFull(documentJson, missionProfileId);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healUnitReleaseGateFull(documentJson!, missionProfileId).doc}
+              onAccept={(next) => acceptHeal(next, healUnitReleaseGateFull(documentJson!, missionProfileId).summary)}
             >
               Heal Unit Full ({unitReleaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
       </div>
@@ -551,7 +621,7 @@
     {#if showUnitReleaseGate && unitReleaseGate && unitReleaseGate.hasUnit}
       <div class="diag-bar" data-testid="unit-release-gate-drawer" role="region" aria-label="Unified unit and ship release gate scorecard">
         <strong>
-          Unit Release Gate: Grade {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
+          Unit advice: {unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
         </strong>
         <span>Next: {unitReleaseGate.nextPriorityAction}</span>
         {#each unitReleaseGate.findings as f (`${f.code}-${f.pillar}`)}
@@ -566,9 +636,9 @@
       <div class="diag-bar" data-testid="catalog-unit-fleet-matrix-bar" role="region" aria-label="Multi-pack unit fleet release matrix">
         <span>
           <strong>
-            Multi-Pack Fleet Matrix: Grade {catalogUnitFleetMatrix.grade} ({catalogUnitFleetMatrix.fleetScore}%)
+            Multi-Pack Fleet Matrix: advice score {catalogUnitFleetMatrix.fleetScore}%
           </strong>
-          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}%
+          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} clear ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -782,7 +852,7 @@
                       <span>{facet.id} armor</span>
                       <input
                         type="number"
-                        min="0"
+                        min="1"
                         value={facet.armor}
                         onchange={(e) =>
                           documentJson &&
@@ -791,7 +861,7 @@
                               documentJson,
                               selectedSection.id,
                               facet.id,
-                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                              Number((e.currentTarget as HTMLInputElement).value) || 1,
                             ),
                           )}
                       />
@@ -817,24 +887,41 @@
           {/if}
         {:else if activeSectionTab === "hardpoints"}
           <div class="sub-card">
-            <div class="card-head" data-testid="unit-loadout-preset-bar">
-              <strong>Tactical Loadout Presets</strong>
-              <div class="field-row">
-                <select aria-label="Tactical loadout preset" bind:value={loadoutPresetId}>
-                  {#each UNIT_LOADOUT_PRESETS as lp (lp.id)}
-                    <option value={lp.id}>{lp.label}</option>
-                  {/each}
-                </select>
-                <button type="button" class="primary-btn" onclick={handleApplyLoadoutPreset}>
-                  Apply Loadout Preset
-                </button>
+            {#if takesGroundLoadout(model)}
+              <div class="card-head" data-testid="unit-loadout-preset-bar">
+                <strong>Tactical Loadout Presets</strong>
+                <div class="field-row">
+                  <select aria-label="Tactical loadout preset" bind:value={loadoutPresetId}>
+                    {#each UNIT_LOADOUT_PRESETS as lp (lp.id)}
+                      <option value={lp.id}>{lp.label}</option>
+                    {/each}
+                  </select>
+                  <button type="button" class="primary-btn" onclick={handleApplyLoadoutPreset}>
+                    Apply Loadout Preset
+                  </button>
+                </div>
               </div>
-            </div>
+            {/if}
             <h4>Mounted Components</h4>
             {#each model.components as comp (comp.index)}
               <div class="list-row">
                 <span>
-                  <strong>{comp.id}</strong> [{comp.roleKind}] on <code>{comp.section}</code> -> <code>{comp.refId}</code>
+                  <strong>{comp.id}</strong> [{comp.roleKind}] on <code>{comp.section}</code> ->
+                  {#if refOptionsForRole(comp.roleKind).length > 0}
+                    <select
+                      aria-label="{comp.id} part"
+                      value={comp.refId}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(refitUnitComponent(documentJson, comp.index, (e.currentTarget as HTMLSelectElement).value))}
+                    >
+                      {#each new Set([comp.refId, ...refOptionsForRole(comp.roleKind)]) as part (part)}
+                        <option value={part}>{part}</option>
+                      {/each}
+                    </select>
+                  {:else}
+                    <code>{comp.refId}</code>
+                  {/if}
                   {comp.coaxial ? " (coax)" : ""}
                 </span>
                 <button
@@ -946,61 +1033,35 @@
               <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit" data-testid="unit-loadout-readiness-bar">
                 <div class="hp-audit-head">
                   <strong>
-                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessGrade} · {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
+                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
                   </strong>
                   <div class="hp-audit-btns">
                     {#if loadoutReadiness.needsHealing && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
+                      <HealButton
                         data-testid="unit-heal-loadout-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healUnitHardpointLoadout(documentJson);
-                          if (res.healed) {
-                            onChange(res.doc);
-                            onStatus?.(res.summary);
-                          }
-                        }}
+                        doc={documentJson}
+                        heal={() => healUnitHardpointLoadout(documentJson!).doc}
+                        onAccept={(next) => acceptHeal(next, healUnitHardpointLoadout(documentJson!).summary)}
                       >
                         Optimize &amp; Heal Loadout
-                      </button>
+                      </HealButton>
                     {/if}
-                    {#if hardpointAudit.findings.some((f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK") && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = autoTuneUnitThermalSink(documentJson);
-                          onChange(res.updated);
-                          onStatus?.(
-                            `Tuned thermal sink to heat_max=${res.heatMax}, dissipation=${res.dissipationPerS}/s.`,
+                    {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => syncUnitManifestRequires(documentJson!).updated}
+                        onAccept={(next) => {
+                          const { addedCount, removedCount } = syncUnitManifestRequires(documentJson!);
+                          acceptHeal(
+                            next,
+                            removedCount > 0
+                              ? `Synced manifest.requires (+${addedCount}/-${removedCount}).`
+                              : `Added ${addedCount} missing component pack(s) to manifest.requires.`,
                           );
                         }}
                       >
-                        Auto-Tune Thermal Sink
-                      </button>
-                    {/if}
-                    {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = syncUnitManifestRequires(documentJson);
-                          if (res.addedCount > 0 || res.removedCount > 0) {
-                            onChange(res.updated);
-                            onStatus?.(
-                              res.removedCount > 0
-                                ? `Synced manifest.requires (+${res.addedCount}/-${res.removedCount}).`
-                                : `Added ${res.addedCount} missing component pack(s) to manifest.requires.`,
-                            );
-                          }
-                        }}
-                      >
                         Sync Manifest Requires ({hardpointAudit.missingRequires.length + hardpointAudit.unusedRequires.length})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 </div>
@@ -1042,13 +1103,14 @@
                 <span>Berths</span>
                 <input
                   type="number"
-                  min="0"
+                  min="1"
+                  max={MAX_BERTHS}
                   value={model.berths}
                   onchange={(e) =>
                     documentJson &&
                     onChange(
                       updateShipLogistics(documentJson, {
-                        berths: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        berths: Number((e.currentTarget as HTMLInputElement).value) || 1,
                       }),
                     )}
                 />
@@ -1136,24 +1198,17 @@
                 {#if flightReadiness}
                   <div class="hp-head" data-testid="ship-flight-readiness-bar">
                     <strong>
-                      Flight Readiness Grade {flightReadiness.grade} ({flightReadiness.readinessScore}%) · {flightReadiness.nextPriorityAction}
+                      Flight advice score {flightReadiness.readinessScore}% · {flightReadiness.nextPriorityAction}
                     </strong>
                     {#if flightReadiness.autoFixableCount > 0 && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
+                      <HealButton
                         data-testid="ship-heal-flight-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healShipFlightLogistics(documentJson, missionProfileId);
-                          if (res.changed) {
-                            onChange(res.doc);
-                            onStatus?.(res.summary);
-                          }
-                        }}
+                        doc={documentJson}
+                        heal={() => healShipFlightLogistics(documentJson!, missionProfileId).doc}
+                        onAccept={(next) => acceptHeal(next, healShipFlightLogistics(documentJson!, missionProfileId).summary)}
                       >
                         Heal Flight &amp; Rail ({flightReadiness.autoFixableCount})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 {/if}
@@ -1162,20 +1217,13 @@
                     Payload Rail &amp; Landing Clearance: {logisticsRail.railHealthScore}% · Floor {logisticsRail.payloadFloorKg.toLocaleString()} kg / Ceiling {logisticsRail.payloadCeilingKg.toLocaleString()} kg ({logisticsRail.payloadHeadroomKg >= 0 ? "+" : ""}{logisticsRail.payloadHeadroomKg.toLocaleString()} kg){#if logisticsRail.provisionsCrewDays !== null} · Provisions {logisticsRail.provisionsCrewDays}d{/if}
                   </strong>
                   {#if logisticsRail.errorCount > 0 && documentJson}
-                    <button
-                      type="button"
-                      class="hp-fix-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const { doc: fixed, fixedCount } = repairShipLogisticsRail(documentJson);
-                        if (fixedCount > 0) {
-                          onChange(fixed);
-                          onStatus?.(`Repaired ${fixedCount} ship logistics rail / drive bound(s).`);
-                        }
-                      }}
+                    <HealButton
+                      doc={documentJson}
+                      heal={() => repairShipLogisticsRail(documentJson!).doc}
+                      onAccept={(next) => acceptHeal(next, "Repaired the ship's logistics figures.")}
                     >
                       Sync Payload Ceiling to Rail
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
                 {#if logisticsRail.landingMatrix.length > 0}
@@ -1212,7 +1260,7 @@
               <div class="perf-box" data-testid="ship-mission-envelope">
                 <div class="hp-head">
                   <strong>
-                    Mission Endurance &amp; Delta-V Envelope: Grade {missionEnvelope.enduranceGrade} ({missionEnvelope.enduranceScore}%) · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
+                    Mission Endurance &amp; Delta-V Envelope: advice score {missionEnvelope.enduranceScore}% · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
                   </strong>
                   <div class="inline-nums">
                     <select aria-label="Target mission profile" bind:value={missionProfileId}>
@@ -1376,6 +1424,9 @@
                     </em>
                   {/if}
                 </span>
+                {#if targetLoadError}
+                  <span class="diag-tag err" role="alert" data-testid="opponent-load-error">{targetLoadError}</span>
+                {/if}
                 <select aria-label="Target Archetype" bind:value={duelTargetId}>
                   <option value="mirror">Mirror Self ({model.label || model.unitId})</option>
                   <optgroup label="Standard Presets">
@@ -1433,16 +1484,18 @@
             {#each duelSim.weapons as wp (wp.slotId)}
               <div class="list-row">
                 <span>
-                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
+                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {!wp.simulated ? "not simulated: no pack gives its figures" : wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
                 </span>
-                <span>
-                  {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
-                </span>
+                {#if wp.simulated}
+                  <span>
+                    {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
+                  </span>
+                {/if}
               </div>
             {/each}
 
             <h4>Incoming Survivability vs. Standard Threats</h4>
-            {#each duelSim.incomingThreats as th (th.weaponLabel)}
+            {#each duelSim.incomingThreats as th, thIdx (thIdx)}
               <div class="list-row">
                 <span>{th.weaponLabel} ({th.hitProbPct}% hit, {th.effectiveDps} DPS)</span>
                 <span class="muted">
@@ -1465,7 +1518,7 @@
                       {row.rangeM} m
                     </button>
                     <span>
-                      {row.maxWeaponHitPct}% hit · {row.totalEffectiveDps} DPS · TTK {row.timeToKillS !== null ? `${row.timeToKillS}s` : "out of range"}
+                      {row.maxWeaponHitPct}% hit · {row.totalEffectiveDps} DPS · TTK {row.timeToKillS !== null ? `${row.timeToKillS}s` : row.inRangeWeaponCount > 0 ? "no kill" : "out of range"}
                     </span>
                     <span class="muted">
                       Incoming breach: {row.bestIncomingBreachS !== null ? `${row.bestIncomingBreachS}s` : "—"} · Margin: {row.survivabilityMarginS !== null ? `${row.survivabilityMarginS >= 0 ? "+" : ""}${row.survivabilityMarginS}s` : "—"} ({row.favorable ? "Favorable" : "Disadvantaged"})
@@ -1526,7 +1579,7 @@
             {/if}
 
             {#if model.isShip}
-              <h4>Space Torpedo Screen Saturation (Doc 49 CC.8)</h4>
+              <h4>Space Torpedo Screen Saturation</h4>
               <div class="field-row">
                 <label class="field">
                   <span>Defense Lasers</span>
@@ -1569,68 +1622,46 @@
                 {/if}
                 {#if interiorAudit.asymmetricHatches.length > 0 && documentJson}
                   {@const asym = interiorAudit.asymmetricHatches[0]!}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      onChange(repairShipReturnHatch(documentJson, asym.fromRoomId, asym.toRoomId));
-                      onStatus?.(`Added return hatch ${asym.toRoomId} -> ${asym.fromRoomId}.`);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => repairShipReturnHatch(documentJson!, asym.fromRoomId, asym.toRoomId)}
+                    onAccept={(next) => acceptHeal(next, `Added return hatch ${asym.toRoomId} -> ${asym.fromRoomId}.`)}
                   >
                     Fix 1-Way Hatch ({asym.toRoomId} -&gt; {asym.fromRoomId})
-                  </button>
+                  </HealButton>
                 {/if}
                 {#if !interiorAudit.berthsInSync && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      onChange(syncShipBerthSlotCapacity(documentJson));
-                      onStatus?.(`Synchronized interior berths_slot to ${interiorAudit.berths} berths.`);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => syncShipBerthSlotCapacity(documentJson!)}
+                    onAccept={(next) => acceptHeal(next, `Synchronized interior berths_slot to ${interiorAudit.berths} berths.`)}
                   >
                     Sync Berths Slot ({interiorAudit.berths})
-                  </button>
+                  </HealButton>
                 {/if}
                 {#if interiorResilience?.needsHealing && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
+                  <HealButton
                     data-testid="ship-heal-interior-full-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healShipInteriorFull(documentJson);
-                      if (res.healed) {
-                        onChange(res.doc);
-                        onStatus?.(res.summary);
-                      }
-                    }}
+                    doc={documentJson}
+                    heal={() => healShipInteriorFull(documentJson!).doc}
+                    onAccept={(next) => acceptHeal(next, healShipInteriorFull(documentJson!).summary)}
                   >
                     Full Heal Interior &amp; Bays
-                  </button>
+                  </HealButton>
                 {/if}
-                {#if interiorAudit.findings.length > 0 && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healShipInterior(documentJson);
-                      if (res.fixedCount > 0) {
-                        onChange(res.doc);
-                        onStatus?.(`Healed ${res.fixedCount} ship interior issue(s).`);
-                      }
-                    }}
+                {#if documentJson && healShipInterior(documentJson).fixedCount > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => healShipInterior(documentJson!).doc}
+                    onAccept={(next) => acceptHeal(next, "Healed the ship's interior.")}
                   >
                     Heal Ship Interior
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               {#if interiorResilience}
                 <div class="hint" data-testid="ship-interior-resilience-bar">
-                  Resilience {interiorResilience.resilienceGrade} ({interiorResilience.resilienceScore}%) ·
+                  Resilience {interiorResilience.resilienceScore}% ·
                   Airlock Hops: max {interiorResilience.maxHopsFromAirlock} (avg {interiorResilience.avgHopsFromAirlock})
                   {#if interiorResilience.farthestRoomId}
                     · Farthest: {interiorResilience.farthestRoomId}
@@ -1785,9 +1816,8 @@
                 <button
                   type="button"
                   class="primary-btn"
-                  onclick={() => {
-                    const md = exportFleetBalanceMarkdown(fleetBalance);
-                    void navigator.clipboard?.writeText(md);
+                  onclick={async () => {
+                    if (!(await copyText(exportFleetBalanceMarkdown(fleetBalance)))) return;
                     onStatus?.(`Copied Markdown balance table (${fleetBalance.rows.length} designs).`);
                   }}
                 >
@@ -1818,26 +1848,21 @@
                   ({classTierAudit.activeEhpDeltaPct >= 0 ? "+" : ""}{classTierAudit.activeEhpDeltaPct}% vs peer EHP {classTierAudit.peerMedianEhp})
                 </span>
                 {#if (classTierAudit.activeVerdict === "overtuned" || classTierAudit.activeVerdict === "undertuned") && documentJson}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => {
                       const res = normalizeUnitToClassBudget(
-                        documentJson,
+                        documentJson!,
                         classTierAudit.peerMedianArmor,
                         classTierAudit.peerMedianInternals,
                       );
-                      if (res.changedFields > 0) {
-                        onChange(res.doc);
-                        onStatus?.(
-                          `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`,
-                        );
-                      }
+                      tuneNote = `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`;
+                      return res.doc;
                     }}
+                    onAccept={(next) => acceptHeal(next, tuneNote)}
                   >
                     Normalize to Class Median
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
             {/if}
@@ -1944,9 +1969,8 @@
               <button
                 type="button"
                 class="primary-btn"
-                onclick={() => {
-                  const md = formatUnitComparisonMarkdown(unitComparison);
-                  void navigator.clipboard?.writeText(md);
+                onclick={async () => {
+                  if (!(await copyText(formatUnitComparisonMarkdown(unitComparison)))) return;
                   onStatus?.(`Copied side-by-side comparison Markdown (${unitComparison.leftLabel} vs ${unitComparison.rightLabel}).`);
                 }}
               >
@@ -1956,6 +1980,9 @@
             <div class="field-row">
               <label class="field">
                 <span>Compare Against</span>
+                {#if targetLoadError}
+                  <span class="diag-tag err" role="alert" data-testid="opponent-load-error">{targetLoadError}</span>
+                {/if}
                 <select aria-label="Compare against unit" bind:value={compareTargetId}>
                   {#if (catalog?.units ?? []).length > 0}
                     <optgroup label={`Live Catalog Units (${(catalog?.units ?? []).length})`}>
@@ -2026,7 +2053,7 @@
               >
                 <div class="matchup-parity-head">
                   <span class="chip accent">
-                    Matchup Grade {matchupParity.grade} ({matchupParity.matchupScore}%)
+                    Matchup advice score {matchupParity.matchupScore}%
                   </span>
                   <label class="field compact">
                     <span>Goal</span>
@@ -2038,32 +2065,28 @@
                   </label>
                   <span class="matchup-summary">{matchupParity.summary}</span>
                   {#if matchupParity.autoFixableCount > 0 && documentJson}
-                    <button
-                      type="button"
-                      class="primary-btn"
+                    <HealButton
                       data-testid="unit-matchup-autotune-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
+                      doc={documentJson}
+                      heal={() => {
                         const res = autoTuneUnitDocForMatchup(
-                          documentJson,
+                          documentJson!,
                           resolvedCompareOpponent.unit,
                           {
                             rangeM: compareRangeM,
                             facet: compareFacet,
                             goalMode: compareGoalMode,
                             rightIsExact: resolvedCompareOpponent.isExact,
+                            guns: gunCatalog,
                           },
                         );
-                        if (res.changed) {
-                          onChange(res.doc);
-                          onStatus?.(
-                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), Grade ${res.afterReport.grade} ${res.afterReport.matchupScore}%).`,
-                          );
-                        }
+                        tuneNote = `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), advice score ${res.afterReport.matchupScore}%).`;
+                        return res.doc;
                       }}
+                      onAccept={(next) => acceptHeal(next, tuneNote)}
                     >
                       Auto-Tune Matchup ({matchupParity.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
                 <div class="matchup-bands">
@@ -2135,12 +2158,12 @@
             <div class="compare-loadouts">
               <div class="loadout-box">
                 <strong>{unitComparison.leftLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.leftWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.leftWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.leftSensors.join(", ") || "none"}</div>
               </div>
               <div class="loadout-box">
                 <strong>{unitComparison.rightLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.rightWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.rightWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.rightSensors.join(", ") || "none"}</div>
               </div>
             </div>

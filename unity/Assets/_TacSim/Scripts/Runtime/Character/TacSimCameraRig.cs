@@ -26,6 +26,8 @@ namespace TacSim.Character
     /// 7) High Orbital Tactical overview
     /// 8) 2.5D Ground Vehicle Overhead tactical battlefield view + decaying combat impulse camera shake
     /// </summary>
+    /// <remarks>It moves the camera before any other `LateUpdate`: the HUD puts the names over people where the camera sees them.</remarks>
+    [DefaultExecutionOrder(-50)]
     public sealed class TacSimCameraRig : MonoBehaviour
     {
         public Camera ControlledCamera;
@@ -66,7 +68,7 @@ namespace TacSim.Character
         public CameraRigMode Mode { get; private set; } = CameraRigMode.ThirdPersonWalk;
         public bool OrbitInputEnabled { get; set; } = true;
         public bool AmbientOrbitalDriftEnabled { get; set; }
-        public bool AllowOrbitalAutoPan { get; private set; } = true;
+        public bool AllowOrbitalAutoPan { get; private set; }
         public float AmbientOrbitalDriftDegPerSec { get; set; } = 2.4f;
         public Vector3 CurrentShakeOffset { get; private set; }
         public bool IsCameraShakeActive => _shakeRemainingSec > 0f && _shakeIntensity > 0.0001f;
@@ -104,6 +106,28 @@ namespace TacSim.Character
             return BridgeHoloZoomFactor;
         }
 
+        private static readonly KeyCode[] BridgeViewKeys =
+        {
+            KeyCode.Equals, KeyCode.Minus, KeyCode.KeypadMinus, KeyCode.Comma, KeyCode.A, KeyCode.Period, KeyCode.D
+        };
+        public float BridgeHoloYawDeg => _bridgeHoloYawDeg;
+
+        /// <summary>A key of the bridge that turns or zooms the holo-tank, as on the other two clients
+        /// (`bridge_keys.json`). The pilot sits, so A and D walk nowhere.</summary>
+        public void PressBridgeViewKey(KeyCode key)
+        {
+            switch (key)
+            {
+                case KeyCode.Equals: StepBridgeHoloZoom(+1); break;
+                case KeyCode.Minus:
+                case KeyCode.KeypadMinus: StepBridgeHoloZoom(-1); break;
+                case KeyCode.Comma:
+                case KeyCode.A: _bridgeHoloYawDeg -= 15f; break;
+                case KeyCode.Period:
+                case KeyCode.D: _bridgeHoloYawDeg += 15f; break;
+            }
+        }
+
         public void ResetBridgeHoloView()
         {
             bridgeHoloDistance = 2.55f;
@@ -111,12 +135,28 @@ namespace TacSim.Character
             _bridgeHoloPitchDeg = 28f;
         }
 
+        private bool _walksByItself;
+        private bool _turnedOnWalk;
+        /// <summary>The character walks by itself, and the view turns behind it until the player turns the view.</summary>
+        public bool WalksByItself
+        {
+            get => _walksByItself;
+            set
+            {
+                if (value && !_walksByItself) _turnedOnWalk = false;
+                _walksByItself = value;
+            }
+        }
+
         private float _yawDeg = 0f;
         private float _pitchDeg = 16f;
         private float _bridgeHoloYawDeg = -34f;
         private float _bridgeHoloPitchDeg = 28f;
-        private float _orbitalYawDeg = 25f;
+        private float _orbitalYawDeg; // 0 is behind the ship, and looks forward
         private float _orbitalPitchDeg = 20f;
+        private const float LookBackHoldSec = 5.5f;
+        private const float LookBackSwingSec = 3f;
+        private float _lookBackLeftSec;
         private float _tacticalYawDeg = 32f;
         private float _tacticalPitchDeg = 52f;
         private float _vehicleYawOffsetDeg = 0f;
@@ -220,7 +260,7 @@ namespace TacSim.Character
             bool invY = Application.isPlaying && PlayerPrefs.GetInt(PrefCamInvertY, 0) == 1;
             int fov = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamFovDeg, 62) : 62;
             int shake = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamShakePct, 100) : 100;
-            bool allowAutoPan = !Application.isPlaying || PlayerPrefs.GetInt(PrefOrbitalAutoPan, 1) != 0;
+            bool allowAutoPan = Application.isPlaying && PlayerPrefs.GetInt(PrefOrbitalAutoPan, 0) != 0;
             ApplyCameraPreferences(sens, zoom, invY, fov, savePrefs: false);
             SetCameraShakeScalePct(shake, savePrefs: false);
             SetAllowOrbitalAutoPan(allowAutoPan, savePrefs: false);
@@ -318,6 +358,11 @@ namespace TacSim.Character
         public void SetMode(CameraRigMode mode)
         {
             Mode = mode;
+            if (mode != CameraRigMode.OrbitalExterior && _lookBackLeftSec > 0f)
+            {
+                _lookBackLeftSec = 0f;
+                _orbitalYawDeg = 0f;
+            }
             if (!SupportsArenaOptics)
                 ArenaOpticsZoomLevel = 0;
             if (ControlledCamera != null)
@@ -332,8 +377,34 @@ namespace TacSim.Character
             }
         }
 
+        /// <summary>
+        /// The shot of a launch: from ahead of the ship back at the station that she leaves, then round to the view forward.
+        /// It swings by the side of the ship where the station is not.
+        /// </summary>
+        public void StartLaunchLookBack()
+        {
+            SetOrbitalChasePose(-180f, 16f, 34f);
+            _lookBackLeftSec = LookBackHoldSec + LookBackSwingSec;
+        }
+
+        private void StepLaunchLookBack(float dt)
+        {
+            _lookBackLeftSec = Mathf.Max(0f, _lookBackLeftSec - dt);
+            _orbitalYawDeg = Mathf.SmoothStep(0f, -180f, _lookBackLeftSec / LookBackSwingSec);
+        }
+
+        /// <summary>The player turns the outside view. From then on it is theirs, and the shot of the launch ends.</summary>
+        private void TurnOrbitalView(float yawDeg, float pitchDeg)
+        {
+            if (yawDeg == 0f && pitchDeg == 0f) return;
+            _lookBackLeftSec = 0f;
+            _orbitalYawDeg += yawDeg;
+            _orbitalPitchDeg = Mathf.Clamp(_orbitalPitchDeg + pitchDeg, -55f, 75f);
+        }
+
         public void SetOrbitalChasePose(float yawDeg, float pitchDeg, float distance)
         {
+            _lookBackLeftSec = 0f;
             _orbitalYawDeg = yawDeg;
             _orbitalPitchDeg = Mathf.Clamp(pitchDeg, -55f, 75f);
             orbitalDistance = Mathf.Clamp(distance, 10f, 110f);
@@ -349,6 +420,21 @@ namespace TacSim.Character
             _bridgeHoloYawDeg = yawDeg;
             _bridgeHoloPitchDeg = Mathf.Clamp(pitchDeg, 12f, 78f);
             bridgeHoloDistance = Mathf.Clamp(distance, minBridgeHoloDistance, maxBridgeHoloDistance);
+        }
+
+        /// <summary>
+        /// The way to look for one who comes in here: this one, or the opposite when there is more room for the camera behind
+        /// them then. With a wall or a console right behind them the picture is the back of their head.
+        /// </summary>
+        public float YawWithRoom(Vector3 position, float yawDeg)
+        {
+            // What was built in this frame has no place in the physics yet.
+            Physics.SyncTransforms();
+            float RoomBehind(float yaw) => Physics.SphereCast(
+                position + Vector3.up * shoulderOffset.y, 0.22f, Quaternion.Euler(16f, yaw, 0f) * Vector3.back, out RaycastHit hit, walkDistance, ~0, QueryTriggerInteraction.Ignore)
+                ? hit.distance : walkDistance;
+            float room = RoomBehind(yawDeg);
+            return room < minWalkDistance && RoomBehind(yawDeg + 180f) > room ? Mathf.Repeat(yawDeg + 180f, 360f) : yawDeg;
         }
 
         public void SnapBehindTarget(float yawDeg)
@@ -431,6 +517,7 @@ namespace TacSim.Character
             {
                 if (UpdateRmbOrbitDragState(overUi))
                 {
+                    _turnedOnWalk = true;
                     float ySign = InvertY ? 1f : -1f;
                     _yawDeg += Input.GetAxis("Mouse X") * mouseSensitivity * 1.6f;
                     _pitchDeg = Mathf.Clamp(_pitchDeg + ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.3f, -22f, 68f);
@@ -447,6 +534,9 @@ namespace TacSim.Character
             {
                 _rmbOrbitDragging = false;
             }
+
+            if (WalksByItself && !_turnedOnWalk)
+                _yawDeg = Mathf.LerpAngle(_yawDeg, WalkFollowTarget.eulerAngles.y, 1f - Mathf.Exp(-2.5f * dt));
 
             Quaternion orbitRot = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
             Vector3 headCenter = WalkFollowTarget.position + Vector3.up * shoulderOffset.y;
@@ -517,14 +607,10 @@ namespace TacSim.Character
                     float zoomScale = ZoomSpeedPct / 100f;
                     bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance - scroll * 0.34f * zoomScale, minBridgeHoloDistance, maxBridgeHoloDistance);
                 }
-                if (!overUi && (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)))
-                {
-                    StepBridgeHoloZoom(+1);
-                }
-                else if (!overUi && (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)))
-                {
-                    StepBridgeHoloZoom(-1);
-                }
+                // With Shift it is `+`, which opens the command line.
+                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                foreach (KeyCode key in BridgeViewKeys)
+                    if (!overUi && Input.GetKeyDown(key) && !(shift && key == KeyCode.Equals)) PressBridgeViewKey(key);
             }
             else
             {
@@ -556,8 +642,7 @@ namespace TacSim.Character
                 if (UpdateRmbOrbitDragState(overUi))
                 {
                     float ySign = InvertY ? 1f : -1f;
-                    _orbitalYawDeg += Input.GetAxis("Mouse X") * mouseSensitivity * 1.8f;
-                    _orbitalPitchDeg = Mathf.Clamp(_orbitalPitchDeg + ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.4f, -55f, 75f);
+                    TurnOrbitalView(Input.GetAxis("Mouse X") * mouseSensitivity * 1.8f, ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.4f);
                 }
                 float scroll = Input.mouseScrollDelta.y;
                 if (!overUi && Mathf.Abs(scroll) > 0.01f)
@@ -571,7 +656,9 @@ namespace TacSim.Character
                 _rmbOrbitDragging = false;
             }
 
-            if (AmbientOrbitalDriftEnabled && AllowOrbitalAutoPan && !_rmbOrbitDragging)
+            if (_lookBackLeftSec > 0f)
+                StepLaunchLookBack(dt);
+            else if (AmbientOrbitalDriftEnabled && AllowOrbitalAutoPan && !_rmbOrbitDragging)
             {
                 _orbitalYawDeg = (_orbitalYawDeg + AmbientOrbitalDriftDegPerSec * dt) % 360f;
             }

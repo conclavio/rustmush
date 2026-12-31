@@ -6,7 +6,6 @@ import {
   buildCorridorMapLayout,
   computeClaimBlockHeat,
   computeCorridorArbitrage,
-  stabilizeCorridorArbitrage,
 } from "./corridor-arbitrage";
 import type { GoodCatalogEntry } from "./store";
 
@@ -141,6 +140,7 @@ describe("corridor-arbitrage", () => {
     // Tied bid prices prefer higher intake deterministically
     const tieDoc = {
       entries: {
+        r12: { kind: "route", def: { from: "p1", to: "p2", legs: [{ to: "p2", base_s: 86400 }] } },
         p1: { kind: "port", def: { venue: "P1", vendors: [{ asks: [{ good: "metals", price_major: 100 }], bids: [{ good: "metals", price_major: 150, intake: 20 }] }] } },
         p2: { kind: "port", def: { venue: "P2", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 150, intake: 90 }] }] } },
       },
@@ -171,10 +171,14 @@ describe("corridor-arbitrage", () => {
     expect(commons.borderColor).toBe("#58a6ff");
   });
 
-  it("audits intra-port exploits, runaway spreads, bad prices, locked/depleted sites, and stabilizes idempotently", () => {
+  it("audits intra-port exploits, runaway spreads, bad prices, and locked/depleted sites", () => {
     const brokenDoc = {
       manifest: { id: "tacsim.lane.test_arbitrage", version: 1 },
       entries: {
+        ceres_stickney: {
+          kind: "route",
+          def: { from: "ceres_freeport", to: "stickney_yards", legs: [{ to: "stickney_yards", base_s: 86400 }] },
+        },
         ceres_port: {
           kind: "port",
           def: {
@@ -257,27 +261,10 @@ describe("corridor-arbitrage", () => {
     expect(before.depletedMiningSiteCount).toBe(1);
     expect(before.errorCount).toBe(3);
     expect(before.warnCount).toBe(4);
-    expect(before.autoFixableCount).toBe(6);
 
-    const stab1 = stabilizeCorridorArbitrage(brokenDoc, SAMPLE_GOODS);
-    expect(stab1.changed).toBe(true);
-    expect(stab1.afterReport.ready).toBe(true);
-    expect(stab1.afterReport.errorCount).toBe(0);
-    expect(stab1.afterReport.intraPortLoopCount).toBe(0);
-    expect(stab1.afterReport.runawaySpreadCount).toBe(0);
-    expect(stab1.afterReport.zeroIntakeBidCount).toBe(0);
-    expect(stab1.afterReport.nonPositivePriceCount).toBe(0);
-    expect(stab1.afterReport.lockedMiningSiteCount).toBe(0);
-    expect(stab1.afterReport.depletedMiningSiteCount).toBe(0);
-    expect(stab1.afterReport.grade).toBe("A");
-    expect(stab1.afterReport.score).toBe(97);
-
-    const stab2 = stabilizeCorridorArbitrage(stab1.doc, SAMPLE_GOODS);
-    expect(stab2.changed).toBe(false);
-    expect(stab2.fixesApplied).toBe(0);
   });
 
-  it("flags NO_PROFITABLE_TRADE_LANES on dead two-port economies and heals shipped ceres_phobos.json", () => {
+  it("flags NO_PROFITABLE_TRADE_LANES on dead two-port economies", () => {
     const deadDoc = {
       entries: {
         a: { kind: "port", def: { venue: "A", vendors: [{ asks: [{ good: "metals", price_major: 300 }], bids: [] }] } },
@@ -298,17 +285,33 @@ describe("corridor-arbitrage", () => {
       "ceres_phobos.json",
     );
     const shippedDoc = JSON.parse(fs.readFileSync(shippedPath, "utf8"));
-    const shippedBefore = auditCorridorArbitrageStability(shippedDoc);
-    expect(shippedBefore.intraPortLoopCount).toBe(1);
-    expect(shippedBefore.findings.some((f) => f.code === "INTRA_PORT_ARBITRAGE_LOOP" && f.portId === "stickney_port" && f.goodId === "structural_alloys")).toBe(true);
+    const shipped = auditCorridorArbitrageStability(shippedDoc);
+    expect(shipped.findings.some((f) => f.code === "INTRA_PORT_ARBITRAGE_LOOP" && f.portId === "stickney_port" && f.goodId === "structural_alloys")).toBe(true);
+  });
 
-    const shippedStab1 = stabilizeCorridorArbitrage(shippedDoc);
-    expect(shippedStab1.changed).toBe(true);
-    expect(shippedStab1.afterReport.ready).toBe(true);
-    expect(shippedStab1.afterReport.grade).toBe("A");
-    expect(shippedStab1.afterReport.errorCount).toBe(0);
+  it("compares a bid only with asks at ports a route joins to it (B-184)", () => {
+    // Titan sells water cheaply, but no route joins Titan to Stickney.
+    const lane = (joined: boolean) => ({
+      entries: {
+        titan: { kind: "port", def: { location: "titan_loc", vendors: [{ asks: [{ good: "volatiles", price_major: 40 }], bids: [] }] } },
+        ceres: { kind: "port", def: { location: "ceres_loc", vendors: [{ asks: [{ good: "volatiles", price_major: 100 }], bids: [] }] } },
+        stickney: { kind: "port", def: { location: "stickney_loc", vendors: [{ asks: [], bids: [{ good: "volatiles", price_major: 200, intake: 10 }] }] } },
+        ceres_stickney: { kind: "route", def: { from: "ceres_loc", to: "stickney_loc", legs: [{ to: "stickney_loc", base_s: 86400 }] } },
+        ...(joined
+          ? { titan_stickney: { kind: "route", def: { from: "titan_loc", to: "stickney_loc", legs: [{ to: "stickney_loc", base_s: 86400 }] } } }
+          : {}),
+      },
+    });
+    const apart = computeCorridorArbitrage(lane(false))[0]!;
+    expect([apart.buyPortId, apart.sellPortId, apart.marginPct]).toEqual(["ceres", "stickney", 100]);
+    expect(auditCorridorArbitrageStability(lane(false)).runawaySpreadCount).toBe(0);
+    expect(computeCorridorArbitrage(lane(true))[0]!.buyPortId).toBe("titan");
+    expect(auditCorridorArbitrageStability(lane(true)).runawaySpreadCount).toBe(1);
 
-    const shippedStab2 = stabilizeCorridorArbitrage(shippedStab1.doc);
-    expect(shippedStab2.changed).toBe(false);
+    // Nothing joins the only two ports that trade: the row shows no route, and it is not a finding.
+    const alone = lane(false) as { entries: Record<string, unknown> };
+    delete alone.entries.ceres;
+    expect(computeCorridorArbitrage(alone as never)[0]!.routeDays).toBeNull();
+    expect(auditCorridorArbitrageStability(alone as never).runawaySpreadCount).toBe(0);
   });
 });

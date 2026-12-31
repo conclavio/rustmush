@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Text;
 using TacSim.Core;
@@ -104,6 +105,9 @@ namespace TacSim.UI
         public string Room = string.Empty;
         public string Tier = "minor";
         public string Role = "station";
+        /// <summary>A traveler's authored route, when the server sends it.</summary>
+        public string Origin = string.Empty;
+        public string Destination = string.Empty;
         public int QuestCount;
         public bool CodeBound;
         public bool Latched;
@@ -144,6 +148,8 @@ namespace TacSim.UI
         public int EntryCount;
         public int? LatchedVersion;
         public bool Retired;
+        /// <summary>Only this world has the pack: the repository that the server was built from does not.</summary>
+        public bool LiveOnly;
     }
 
     public sealed class StudioSpaceClusterEntry
@@ -216,12 +222,17 @@ namespace TacSim.UI
         public readonly List<StudioLookCatalogEntry> Looks = new List<StudioLookCatalogEntry>();
         public readonly List<StudioModelCatalogEntry> Models = new List<StudioModelCatalogEntry>();
         public StudioAuditSummary Audit;
+        /// <summary>The server's gun, ammunition and space mount packs, as far as they are read.</summary>
+        public readonly List<JsonNode> GunPacks = new List<JsonNode>();
+        public bool GunPacksUnread;
+        /// <summary>The last read of them failed. The next catalog reads them again.</summary>
+        public bool GunPacksFailed;
 
         public static ContentStudioCatalog Empty()
         {
             var c = new ContentStudioCatalog();
             c.Interfaces.AddRange(new[] { "hire", "passenger", "quest", "help", "coop" });
-            c.CommandRefs.AddRange(new[] { "+crew", "+passage", "+ship", "+quest", "+market", "+coop" });
+            c.CommandRefs.AddRange(new[] { "+sortie", "+passage", "+ship", "+quest", "+market", "+coop" });
             return c;
         }
 
@@ -362,6 +373,8 @@ namespace TacSim.UI
                         Room = n.Str("room", string.Empty),
                         Tier = n.Str("tier", "minor"),
                         Role = n.Str("role", "station"),
+                        Origin = n.Str("origin", string.Empty),
+                        Destination = n.Str("destination", string.Empty),
                         QuestCount = n.Int("quest_count", 0),
                         CodeBound = n.Bool("code_bound", false),
                         Latched = n.Bool("latched", false),
@@ -459,6 +472,7 @@ namespace TacSim.UI
                             ? (int?)pk.Int("latched_version", 1)
                             : null,
                         Retired = pk.Bool("retired", false),
+                        LiveOnly = pk.Bool("live_only", false),
                     });
                 }
             }
@@ -669,6 +683,8 @@ namespace TacSim.UI
             {
                 return ContentStudioTab.Npcs;
             }
+            // The relay service lies beside the relay network, but the component view edits it.
+            if (fam == "component") return ContentStudioTab.Components;
             if (fam == "corridor" ||
                 relLower.StartsWith("atlas/", StringComparison.Ordinal) ||
                 relLower.StartsWith("corridor/", StringComparison.Ordinal) ||
@@ -739,7 +755,14 @@ namespace TacSim.UI
     /// </summary>
     public sealed class StudioDocumentHistory
     {
-        private readonly List<string> _undo = new List<string>();
+        private readonly struct Step
+        {
+            public readonly string Text;
+            public readonly bool Batch;
+            public Step(string text, bool batch) { Text = text; Batch = batch; }
+        }
+
+        private readonly List<Step> _undo = new List<Step>();
         private readonly List<string> _redo = new List<string>();
         private readonly int _limit;
 
@@ -750,16 +773,20 @@ namespace TacSim.UI
 
         public bool CanUndo => _undo.Count > 0;
         public bool CanRedo => _redo.Count > 0;
+        /// <summary>Whether the step that Undo takes back next is that of a batch edit.</summary>
+        public bool AtBatch => _undo.Count > 0 && _undo[_undo.Count - 1].Batch;
         public int UndoCount => _undo.Count;
         public int RedoCount => _redo.Count;
 
-        public void Record(JsonNode snapshot)
+        /// <param name="batch">Marks the step of an edit that changed other packs too.</param>
+        public void Record(JsonNode snapshot, bool batch = false)
         {
             if (snapshot == null) return;
             string encoded = snapshot.ToJson();
-            if (_undo.Count > 0 && string.Equals(_undo[_undo.Count - 1], encoded, StringComparison.Ordinal))
+            if (!batch && _undo.Count > 0 && !AtBatch &&
+                string.Equals(_undo[_undo.Count - 1].Text, encoded, StringComparison.Ordinal))
                 return;
-            _undo.Add(encoded);
+            _undo.Add(new Step(encoded, batch));
             if (_undo.Count > _limit)
                 _undo.RemoveAt(0);
             _redo.Clear();
@@ -768,7 +795,7 @@ namespace TacSim.UI
         public JsonNode Undo(JsonNode current)
         {
             if (_undo.Count == 0) return null;
-            string prev = _undo[_undo.Count - 1];
+            string prev = _undo[_undo.Count - 1].Text;
             _undo.RemoveAt(_undo.Count - 1);
             if (current != null)
                 _redo.Add(current.ToJson());
@@ -781,8 +808,14 @@ namespace TacSim.UI
             string next = _redo[_redo.Count - 1];
             _redo.RemoveAt(_redo.Count - 1);
             if (current != null)
-                _undo.Add(current.ToJson());
+                _undo.Add(new Step(current.ToJson(), false));
             return JsonNode.Parse(next);
+        }
+
+        /// <summary>An undone batch edit cannot be redone for one document alone.</summary>
+        public void DropRedo()
+        {
+            _redo.Clear();
         }
 
         public void Clear()
@@ -824,6 +857,40 @@ namespace TacSim.UI
 
         public bool HasChanges =>
             !string.Equals(BaselinePrettyJson, CurrentPrettyJson, StringComparison.Ordinal);
+
+        /// <summary>
+        /// The version in the repository's text of this pack, or 0 when that has none.
+        /// </summary>
+        public int BaselineVersion
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(BaselinePrettyJson)) return 0;
+                try
+                {
+                    return TacSimContentPrCoordinator.VersionIn(RepoPath, JsonNode.Parse(BaselinePrettyJson));
+                }
+                catch (FormatException)
+                {
+                    return 0; // a script's baseline is its source text, which has no manifest
+                }
+            }
+        }
+
+        /// <summary>The version of the author's text, or 0.</summary>
+        public int CurrentVersion => TacSimContentPrCoordinator.VersionIn(RepoPath, SignedDoc ?? CurrentDoc);
+
+        /// <summary>
+        /// The highest version that another text may be out under: that of the repository, and that of the
+        /// running world. A changed text needs a higher one. 0 for a new document.
+        /// </summary>
+        public int TakenVersion => Math.Max(BaselineVersion, LatchedVersion ?? 0);
+
+        /// <summary>
+        /// The version that names the kept copy of the repository's text. A live publish that was
+        /// never merged has a higher latched version, and the copy is not of that one.
+        /// </summary>
+        public int HistoricalVersion => BaselineVersion > 0 ? BaselineVersion : LatchedVersion ?? 1;
     }
 
     /// <summary>
@@ -835,7 +902,20 @@ namespace TacSim.UI
         private readonly Dictionary<string, StagedContentFile> _files =
             new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
 
+        // Counts the edits of each pack, and outlives its staged entry so that no count repeats.
+        private readonly Dictionary<string, long> _revisions =
+            new Dictionary<string, long>(StringComparer.Ordinal);
+
         public int Count => _files.Count;
+
+        /// <summary>
+        /// The edit count of a pack. A request notes it, and MarkChecked and MarkPublished compare
+        /// it with the count when the reply arrives.
+        /// </summary>
+        public long RevisionOf(string id) =>
+            !string.IsNullOrEmpty(id) && _revisions.TryGetValue(id, out long r) ? r : 0L;
+
+        private void Touch(string id) => _revisions[id] = RevisionOf(id) + 1;
 
         public IReadOnlyList<StagedContentFile> GetAllFiles()
         {
@@ -864,6 +944,11 @@ namespace TacSim.UI
                 };
                 _files[id] = entry;
             }
+            else if (string.IsNullOrEmpty(entry.BaselinePrettyJson) && baselineDoc != null)
+            {
+                entry.BaselinePrettyJson = baselineDoc.ToPrettyJson();
+            }
+            Touch(id);
             if (!string.IsNullOrEmpty(repoPath))
                 entry.RepoPath = repoPath;
             if (latchedVersion.HasValue)
@@ -875,6 +960,45 @@ namespace TacSim.UI
             entry.Refusals.Clear();
         }
 
+        /// <summary>
+        /// Compare the staged file at <paramref name="path"/> with <paramref name="baseText"/> from now
+        /// on, which is what the base branch holds, or null when it has no such file. The author's text
+        /// stays as it is. Returns the pack's id, or null when no staged file has that path.
+        /// </summary>
+        public string Rebase(string path, string baseText)
+        {
+            string full = TacSimContentPrCoordinator.FullRepoPath(path);
+            foreach (var entry in _files.Values)
+            {
+                if (!string.Equals(TacSimContentPrCoordinator.FullRepoPath(entry.RepoPath), full, StringComparison.Ordinal))
+                    continue;
+                if (baseText == null)
+                {
+                    entry.BaselinePrettyJson = string.Empty;
+                    return entry.Id;
+                }
+                if (full.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+                {
+                    var script = JsonNode.NewObject();
+                    script["kind"] = JsonNode.FromString("mind_script");
+                    script["repo_path"] = JsonNode.FromString(entry.RepoPath);
+                    script["source"] = JsonNode.FromString(baseText);
+                    entry.BaselinePrettyJson = script.ToPrettyJson();
+                    return entry.Id;
+                }
+                try
+                {
+                    entry.BaselinePrettyJson = JsonNode.Parse(baseText).ToPrettyJson();
+                    return entry.Id;
+                }
+                catch (FormatException)
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
         public void SetPreserveHistorical(string id, bool preserve)
         {
             if (string.IsNullOrEmpty(id)) return;
@@ -882,25 +1006,25 @@ namespace TacSim.UI
                 entry.PreserveHistorical = preserve;
         }
 
-        public void MarkChecked(
+        /// <summary>
+        /// Take the server's answer to a check. If the author has edited the pack since
+        /// <paramref name="sentRevision"/>, the answer is about older text, so it is dropped and the
+        /// pack stays unsigned. A pack that is not staged has no edits, and checking it stages
+        /// nothing. Returns whether the answer was taken.
+        /// </summary>
+        public bool MarkChecked(
             string id,
             string repoPath,
             JsonNode signedDoc,
             string digest,
             IReadOnlyList<string> refusals,
-            IReadOnlyList<CascadePackEntry> cascade = null)
+            IReadOnlyList<CascadePackEntry> cascade,
+            long sentRevision)
         {
-            if (string.IsNullOrWhiteSpace(id)) return;
-            if (!_files.TryGetValue(id, out StagedContentFile entry))
-            {
-                entry = new StagedContentFile
-                {
-                    Id = id,
-                    RepoPath = repoPath ?? string.Empty,
-                };
-                _files[id] = entry;
-            }
-            entry.RepoPath = !string.IsNullOrEmpty(repoPath) ? repoPath : entry.RepoPath;
+            if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
+            if (!_files.TryGetValue(id, out StagedContentFile entry)) return true;
+            if (ServerPathApplies(entry, repoPath))
+                entry.RepoPath = repoPath;
             entry.Refusals.Clear();
             if (refusals != null)
                 entry.Refusals.AddRange(refusals);
@@ -910,56 +1034,184 @@ namespace TacSim.UI
                 entry.CurrentDoc = signedDoc.Clone();
             entry.IsChecked = entry.Refusals.Count == 0 && signedDoc != null;
 
+            var deps = new List<CascadePackEntry>();
+            // Every pack whose version this answer raises: the checked one and each in its cascade.
+            var raisedIds = new HashSet<string>(StringComparer.Ordinal) { id };
             if (cascade != null)
             {
                 for (int i = 0; i < cascade.Count; i++)
                 {
                     var dep = cascade[i];
                     if (dep == null || string.IsNullOrWhiteSpace(dep.Id) || dep.Pack == null) continue;
-                    string depBaseJson = dep.Baseline != null && !dep.Baseline.IsNull
-                        ? dep.Baseline.ToPrettyJson()
-                        : string.Empty;
-                    if (_files.TryGetValue(dep.Id, out StagedContentFile prev) && !prev.IsCascade && prev.CurrentDoc != null)
+                    deps.Add(dep);
+                    raisedIds.Add(dep.Id);
+                }
+            }
+            for (int i = 0; i < deps.Count; i++)
+            {
+                var dep = deps[i];
+                string depBaseJson = dep.Baseline != null && !dep.Baseline.IsNull
+                    ? dep.Baseline.ToPrettyJson()
+                    : string.Empty;
+                if (_files.TryGetValue(dep.Id, out StagedContentFile prev) && prev.CurrentDoc != null)
+                {
+                    // B-69: the server builds a cascade from the shipped text, which knows neither the
+                    // author's edits nor the pins that an earlier cascade raised, so only the new pins
+                    // are taken over.
+                    if (string.IsNullOrEmpty(prev.BaselinePrettyJson))
+                        prev.BaselinePrettyJson = depBaseJson;
+                    if (string.IsNullOrEmpty(prev.RepoPath))
+                        prev.RepoPath = dep.RepoPath ?? string.Empty;
+                    RewriteDependent(prev, MergeCascadeRequiresIntoDraft(prev.CurrentDoc, dep.Pack, raisedIds));
+                }
+                else
+                {
+                    _files[dep.Id] = new StagedContentFile
                     {
-                        // B-69: preserve author's staged edits on dependent pack; merge only the bumped requires pin
-                        // and version floor, then mark unsigned so it gets re-signed with the author's edits intact.
-                        prev.CurrentDoc = MergeCascadeRequiresIntoDraft(prev.CurrentDoc, dep.Pack, id);
-                        if (string.IsNullOrEmpty(prev.BaselinePrettyJson) && !string.IsNullOrEmpty(depBaseJson))
-                            prev.BaselinePrettyJson = depBaseJson;
-                        if (string.IsNullOrEmpty(prev.RepoPath))
-                            prev.RepoPath = dep.RepoPath ?? string.Empty;
-                        prev.SignedDoc = null;
-                        prev.Digest = string.Empty;
-                        prev.IsChecked = false;
-                        prev.IsCascade = false;
-                        prev.Refusals.Clear();
-                    }
-                    else
+                        Id = dep.Id,
+                        RepoPath = dep.RepoPath ?? string.Empty,
+                        BaselinePrettyJson = depBaseJson,
+                        CurrentDoc = dep.Pack.Clone(),
+                        SignedDoc = dep.Pack.Clone(),
+                        Digest = dep.Digest ?? string.Empty,
+                        IsChecked = true,
+                        IsCascade = true,
+                    };
+                }
+            }
+            if (entry.Refusals.Count == 0)
+                SettlePins();
+            // A dependent that ends just as the server built it keeps the server's signature.
+            for (int i = 0; i < deps.Count; i++)
+            {
+                var dep = deps[i];
+                var staged = _files[dep.Id];
+                if (staged.IsChecked || !SameApartFromDigest(staged.CurrentDoc, dep.Pack)) continue;
+                staged.CurrentDoc = dep.Pack.Clone();
+                staged.SignedDoc = dep.Pack.Clone();
+                staged.Digest = dep.Digest ?? string.Empty;
+                staged.IsChecked = true;
+            }
+            return true;
+        }
+
+        // For a document it has read out, the server knows the file. For a new pack it only guesses
+        // from the id, so the guess may correct a file name but not move the pack to another folder.
+        private static bool ServerPathApplies(StagedContentFile file, string serverPath)
+        {
+            if (string.IsNullOrWhiteSpace(serverPath)) return false;
+            if (!string.IsNullOrEmpty(file.BaselinePrettyJson) || string.IsNullOrEmpty(file.RepoPath)) return true;
+            return string.Equals(FolderOf(file.RepoPath), FolderOf(serverPath), StringComparison.Ordinal);
+        }
+
+        private static string FolderOf(string repoPath)
+        {
+            string full = TacSimContentPrCoordinator.FullRepoPath(repoPath);
+            return full.Substring(0, full.LastIndexOf('/') + 1);
+        }
+
+        private static bool SameApartFromDigest(JsonNode a, JsonNode b)
+        {
+            return string.Equals(TextWithoutDigest(a), TextWithoutDigest(b), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// The text of a pack without what a check writes into it: the digest, the version and the
+        /// versions it pins. Two texts that differ only there hold the same work of the author.
+        /// </summary>
+        public static string TextApartFromSigning(JsonNode doc)
+        {
+            var copy = doc.Clone();
+            if (copy.IsObject && copy["manifest"].IsObject)
+            {
+                copy["manifest"].RemoveKey("version");
+                if (copy["manifest"]["requires"].IsArray)
+                    foreach (var req in copy["manifest"]["requires"].AsArray())
+                        if (req.IsObject) req.RemoveKey("version");
+            }
+            return TextWithoutDigest(copy);
+        }
+
+        private static string TextWithoutDigest(JsonNode doc)
+        {
+            var copy = doc.Clone();
+            if (copy.IsObject && copy["manifest"].IsObject)
+                copy["manifest"].RemoveKey("digest");
+            return TacSimContentPrCoordinator.SortJsonKeysDeep(copy).ToJson();
+        }
+
+        // Replace a dependent's text and drop its signature, unless nothing but the digest differs.
+        private bool RewriteDependent(StagedContentFile entry, JsonNode nextDoc)
+        {
+            if (SameApartFromDigest(entry.CurrentDoc, nextDoc)) return false;
+            Touch(entry.Id);
+            entry.CurrentDoc = nextDoc;
+            entry.SignedDoc = null;
+            entry.Digest = string.Empty;
+            entry.IsChecked = false;
+            entry.Refusals.Clear();
+            return true;
+        }
+
+        private static string ManifestId(StagedContentFile file)
+        {
+            string id = file.CurrentDoc["manifest"].Str("id", string.Empty);
+            return string.IsNullOrEmpty(id) ? file.Id : id;
+        }
+
+        /// <summary>
+        /// Hold every staged pack's pins to the staged versions of the packs it requires. A pack that
+        /// changes for this gets a version above the shipped and the live one, which its own dependents must then
+        /// pin, so this runs until nothing changes. Each pack is raised at most once, so it ends.
+        /// </summary>
+        private void SettlePins()
+        {
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                var staged = GetAllFiles();
+                var versions = new Dictionary<string, long>(StringComparer.Ordinal);
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc != null && f.CurrentDoc["manifest"]["version"].IsNumber)
+                        versions[ManifestId(f)] = f.CurrentDoc["manifest"].Long("version");
+                }
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc == null || !f.CurrentDoc["manifest"]["requires"].IsArray) continue;
+                    string ownId = ManifestId(f);
+                    var nextDoc = f.CurrentDoc.Clone();
+                    var manifest = nextDoc["manifest"];
+                    var requires = manifest["requires"].AsArray();
+                    bool drifted = false;
+                    for (int r = 0; r < requires.Count; r++)
                     {
-                        string keepBase = prev != null && !string.IsNullOrEmpty(prev.BaselinePrettyJson)
-                            ? prev.BaselinePrettyJson
-                            : depBaseJson;
-                        int? keepLatch = prev != null ? prev.LatchedVersion : null;
-                        bool keepHist = prev != null && prev.PreserveHistorical;
-                        _files[dep.Id] = new StagedContentFile
+                        string reqId = requires[r].Str("id", string.Empty);
+                        if (string.Equals(reqId, ownId, StringComparison.Ordinal) ||
+                            !versions.TryGetValue(reqId, out long version) ||
+                            requires[r].Long("version") == version)
                         {
-                            Id = dep.Id,
-                            RepoPath = dep.RepoPath ?? string.Empty,
-                            BaselinePrettyJson = keepBase,
-                            CurrentDoc = dep.Pack.Clone(),
-                            SignedDoc = dep.Pack.Clone(),
-                            Digest = dep.Digest ?? string.Empty,
-                            IsChecked = true,
-                            IsCascade = true,
-                            LatchedVersion = keepLatch,
-                            PreserveHistorical = keepHist,
-                        };
+                            continue;
+                        }
+                        TacSimPackDependencyDagModel.SetPinVersion(requires[r], version);
+                        drifted = true;
                     }
+                    if (!drifted) continue;
+                    int taken = f.TakenVersion;
+                    if (taken > 0 && manifest.Long("version") <= taken)
+                        manifest["version"] = JsonNode.FromLong(taken + 1);
+                    manifest["digest"] = JsonNode.FromString(new string('0', 64));
+                    if (RewriteDependent(f, nextDoc)) changed = true;
                 }
             }
         }
 
-        private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, string checkedPackId)
+        // Raise the draft's pins to the versions of the cascade. A pin that the draft does not have is
+        // not added: the author took that requirement out, and the cascade is built from older text.
+        private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, HashSet<string> raisedIds)
         {
             var merged = existingDoc.Clone();
             if (!merged.IsObject || cascadeDoc == null || !cascadeDoc.IsObject) return merged;
@@ -977,48 +1229,23 @@ namespace TacSim.UI
                     if (!r.IsObject) continue;
                     string rid = r.Str("id", string.Empty);
                     long rver = r.Long("version", 0);
-                    if (!string.IsNullOrEmpty(rid) && rver > 0 &&
-                        (string.IsNullOrEmpty(checkedPackId) || string.Equals(rid, checkedPackId, StringComparison.Ordinal)))
+                    if (rver > 0 && raisedIds.Contains(rid))
                     {
                         pinUpdates[rid] = rver;
                     }
                 }
             }
 
-            if (pinUpdates.Count > 0)
+            bool pinned = false;
+            var draftReqs = mm["requires"].AsArray();
+            for (int i = 0; draftReqs != null && i < draftReqs.Count; i++)
             {
-                var nextReqs = JsonNode.NewArray();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                var existingReqs = mm["requires"].AsArray();
-                if (existingReqs != null)
-                {
-                    for (int i = 0; i < existingReqs.Count; i++)
-                    {
-                        var cloneReq = existingReqs[i].Clone();
-                        if (cloneReq.IsObject)
-                        {
-                            string rid = cloneReq.Str("id", string.Empty);
-                            if (pinUpdates.TryGetValue(rid, out long nextVer))
-                            {
-                                cloneReq["version"] = JsonNode.FromLong(nextVer);
-                                seen.Add(rid);
-                            }
-                        }
-                        nextReqs.Add(cloneReq);
-                    }
-                }
-                foreach (var kv in pinUpdates)
-                {
-                    if (!seen.Contains(kv.Key))
-                    {
-                        var added = JsonNode.NewObject();
-                        added["id"] = JsonNode.FromString(kv.Key);
-                        added["version"] = JsonNode.FromLong(kv.Value);
-                        nextReqs.Add(added);
-                    }
-                }
-                mm["requires"] = nextReqs;
+                if (!draftReqs[i].IsObject ||
+                    !pinUpdates.TryGetValue(draftReqs[i].Str("id", string.Empty), out long nextVer)) continue;
+                TacSimPackDependencyDagModel.SetPinVersion(draftReqs[i], nextVer);
+                pinned = true;
             }
+            if (!pinned) return merged;
 
             long cascadeVer = cm.Long("version", 0);
             long curVer = mm.Long("version", 1);
@@ -1029,25 +1256,86 @@ namespace TacSim.UI
             return merged;
         }
 
-        public void MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null)
+        /// <summary>
+        /// Take the server's answer to a publish, under the same rule as MarkChecked: text that the
+        /// author has edited since <paramref name="sentRevision"/> stays as it is. When the server raised
+        /// the version, the signature goes: the packs that pin this one must follow, and only a check
+        /// names them.
+        /// </summary>
+        public bool MarkPublished(string id, JsonNode publishedDoc, long sentRevision)
         {
-            if (string.IsNullOrWhiteSpace(id)) return;
+            if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
             if (_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry.IsPublished = true;
-                if (latchedVersion.HasValue)
-                    entry.LatchedVersion = latchedVersion;
                 if (publishedDoc != null)
                 {
+                    if (!SameApartFromDigest(entry.CurrentDoc, publishedDoc))
+                    {
+                        entry.IsChecked = false;
+                        entry.Digest = string.Empty;
+                    }
                     entry.CurrentDoc = publishedDoc.Clone();
                     entry.SignedDoc = publishedDoc.Clone();
                 }
             }
+            return true;
         }
 
-        public bool Remove(string id) => !string.IsNullOrEmpty(id) && _files.Remove(id);
+        public bool Remove(string id)
+        {
+            var gone = Get(id);
+            if (gone == null) return false;
+            _files.Remove(id);
+            Touch(id);
+            ReleasePins(gone);
+            return true;
+        }
 
-        public void Clear() => _files.Clear();
+        // A check raises the pins of the packs that require the checked one. When that one leaves, they go
+        // back to the repository's version of it, and a pack in which nothing else changed leaves too.
+        private void ReleasePins(StagedContentFile gone)
+        {
+            int version = gone.BaselineVersion;
+            if (version <= 0 || gone.CurrentDoc == null) return;
+            string goneId = ManifestId(gone);
+            foreach (var f in GetAllFiles())
+            {
+                if (!_files.ContainsKey(f.Id) || f.CurrentDoc == null || !f.CurrentDoc["manifest"]["requires"].IsArray) continue;
+                var nextDoc = f.CurrentDoc.Clone();
+                bool released = false;
+                foreach (var req in nextDoc["manifest"]["requires"].AsArray())
+                {
+                    if (req.Str("id", string.Empty) != goneId || req.Long("version") == version) continue;
+                    TacSimPackDependencyDagModel.SetPinVersion(req, version);
+                    released = true;
+                }
+                if (!released) continue;
+                nextDoc["manifest"]["digest"] = JsonNode.FromString(new string('0', 64));
+                RewriteDependent(f, nextDoc);
+                if (f.BaselineVersion <= 0) continue;
+                var atBaselineVersion = nextDoc.Clone();
+                atBaselineVersion["manifest"]["version"] = JsonNode.FromLong(f.BaselineVersion);
+                if (SameApartFromDigest(atBaselineVersion, JsonNode.Parse(f.BaselinePrettyJson))) Remove(f.Id);
+            }
+        }
+
+        /// <summary>Take a staged file out when its text is that of its baseline. Returns whether it was.</summary>
+        public bool RemoveIfUnchanged(string id)
+        {
+            var staged = Get(id);
+            if (staged == null || string.IsNullOrEmpty(staged.BaselinePrettyJson)) return false;
+            return string.Equals(
+                TacSimContentPrCoordinator.FormatStagedFileContent(staged.RepoPath, staged.SignedDoc ?? staged.CurrentDoc),
+                TacSimContentPrCoordinator.FormatBaselineContent(staged.RepoPath, staged.BaselinePrettyJson),
+                StringComparison.Ordinal) && Remove(id);
+        }
+
+        public void Clear()
+        {
+            foreach (var staged in _files.Keys) Touch(staged);
+            _files.Clear();
+        }
 
         public string BuildDigestPinSummary()
         {
@@ -1116,6 +1404,10 @@ namespace TacSim.UI
             return root.ToPrettyJson();
         }
 
+        /// <summary>
+        /// Restore a workspace from a snapshot. It takes any number of files, as ExportSnapshotJson
+        /// writes them: only a pull request has a limit, and the payload gate holds that one.
+        /// </summary>
         public bool ImportSnapshotJson(string rawJson, out int restoredCount, out string error)
         {
             restoredCount = 0;
@@ -1141,11 +1433,6 @@ namespace TacSim.UI
                 return false;
             }
             var arr = parsed["files"].AsArray();
-            if (arr.Count > 32)
-            {
-                error = "Workspace snapshot exceeds maximum 32 staged files.";
-                return false;
-            }
             var next = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
             for (int i = 0; i < arr.Count; i++)
             {
@@ -1176,8 +1463,12 @@ namespace TacSim.UI
                 ContentStudioCatalog.ReadStringList(f["refusals"], restored.Refusals);
                 next[id] = restored;
             }
-            _files.Clear();
-            foreach (var kv in next) _files[kv.Key] = kv.Value;
+            Clear();
+            foreach (var kv in next)
+            {
+                Touch(kv.Key);
+                _files[kv.Key] = kv.Value;
+            }
             restoredCount = _files.Count;
             return true;
         }
@@ -1197,10 +1488,11 @@ namespace TacSim.UI
     {
         public int Schema = 1;
         public string Npc = string.Empty;
-        public string Port = "ceres_port";
+        public string Port = "ceres";
+        /// <summary>As the file has them: a duty that is not in ValidCrewDuties stays.</summary>
         public readonly List<string> Duties = new List<string> { "recovery" };
-        public long FeeMinor = 50000;
-        public long DailyWageMinor = 2500;
+        /// <summary>The game has no such term and nothing writes it. TacSimCastPackAuditModel still reads it.</summary>
+        public long FeeMinor;
         public string EntryKey = string.Empty;
         public string EntryKind = "crew_offer";
         public string MissionScope = string.Empty;
@@ -1209,15 +1501,13 @@ namespace TacSim.UI
     public sealed class StudioPassengerTerms
     {
         public string Npc = string.Empty;
-        public string Origin = "ceres_port";
-        public string Destination = "stickney_port";
-        public long FareMinor = 45000;
-        public long? OpeningFareMinor;
-        public long? MaxFareMinor;
-        public long? FundingMinor;
-        public int DeadlineDays = 14;
-        public string Opening = string.Empty;
-        public string Settled = string.Empty;
+        public string Origin = "ceres";
+        public string Destination = "stickney";
+        public long OpeningFareMinor;
+        public long MaxFareMinor;
+        public long FundingMinor;
+        /// <summary>The game has no such term and nothing writes it. TacSimCastPackAuditModel still reads it.</summary>
+        public int DeadlineDays = 1;
         public string EntryKey = string.Empty;
     }
 
@@ -1268,6 +1558,8 @@ namespace TacSim.UI
         public string NpcPack = "neighborhood.ceres_freeport";
         public string Npc = "npc.akintola";
         public string Mode = "scan";
+        public string Recipe = "metals";
+        public int Runs = 1;
     }
 
     public sealed class StudioQuestCheckpoint
@@ -1289,8 +1581,22 @@ namespace TacSim.UI
         public string TurnInNpc = string.Empty;
         public string TurnInNpcPack = string.Empty;
         public string TurnInDestination = string.Empty;
-        public string PrerequisiteKind = "open"; // "open" | "completed" | "paid_passage"
+        /// <summary>`open`, `completed`, `paid_passage`, or a kind that this editor only shows and keeps as it is: `any_of`, `not_completed`.</summary>
+        public string PrerequisiteKind = "open";
+        /// <summary>The quest that it names, or all of them with a comma between.</summary>
         public string PrerequisiteQuest = string.Empty;
+        /// <summary>The whole prerequisite of such another kind, as the document has it.</summary>
+        internal JsonNode OtherPrerequisite;
+
+        /// <summary>The quests that the prerequisite names. An empty name is one that is missing.</summary>
+        internal string[] NamedQuests =>
+            PrerequisiteKind == "open" || PrerequisiteKind == "paid_passage"
+                ? Array.Empty<string>()
+                : Array.ConvertAll((PrerequisiteQuest ?? string.Empty).Split(','), name => name.Trim());
+
+        /// <summary>The quests after which this one opens: the one, or any of them.</summary>
+        internal IEnumerable<string> OpensAfter =>
+            PrerequisiteKind == "completed" || PrerequisiteKind == "any_of" ? NamedQuests.Where(name => name.Length > 0) : Array.Empty<string>();
         public string ChoiceGroup = string.Empty;
         public string ChoicePath = string.Empty;
         public string Category = string.Empty;
@@ -1403,7 +1709,7 @@ namespace TacSim.UI
         public const int DrayPHoldMassKg = 86000;
         public const int DrayPHoldVolumeL = 103200;
 
-        public static readonly string[] ValidCrewDuties = { "mining", "combat", "recovery" };
+        public static readonly string[] ValidCrewDuties = { "mining", "combat", "recovery", "technician" };
 
         public static readonly string[] ValidObjectiveKinds =
         {
@@ -1413,12 +1719,15 @@ namespace TacSim.UI
             "trade",
             "market_purchase",
             "market_sale",
+            "works_order",
             "ship_refit",
             "surface_mine",
             "passenger",
             "contact",
             "paid_passage",
-            "survey"
+            "survey",
+            "prospecting_license",
+            "rig_aboard"
         };
 
         public static int Utf8ByteCount(string text)
@@ -1439,42 +1748,37 @@ namespace TacSim.UI
             return $"{basePath}{sep}{Math.Max(1, oldVersion)}.json";
         }
 
+        // The content folders that hold no signed pack.
+        private static readonly string[] NoPackFolders = { "field/", "ground/", "market/", "minds/", "proving/", "tools/" };
+
         public static string NewPackRegistrationSnippet(string packId, string repoPath)
         {
             string id = packId ?? "tacsim.pack.custom";
             string path = repoPath ?? "packs/custom.json";
-            var sb = new StringBuilder();
-            for (int i = 0; i < id.Length; i++)
+            const string looks = "crates/mush-pixel/looks/";
+            if (path.StartsWith(looks, StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
             {
-                char c = id[i];
-                sb.Append(char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : '_');
+                string look = path.Substring(looks.Length);
+                return "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:\n" +
+                    $"(\"{look}\", include_str!(\"../looks/{look}\")),";
             }
-            string constName = sb.ToString();
-            return string.Join("\n", new[]
-            {
-                $"// D-34-5: Register new compiled-in pack `{id}` (`crates/tacsim/content/{path}`):",
-                $"pub const {constName}_PACK: &str = \"{id}\";",
-                $"pub const {constName}_JSON: &str = include_str!(\"../../content/{path}\");",
-                "// And bless test digest pins with: TACSIM_WRITE_CONTENT=1 cargo test -p tacsim"
-            });
+            if (Array.Exists(NoPackFolders, folder => path.StartsWith(folder, StringComparison.Ordinal)))
+                return $"crates/tacsim/content/{path} is no pack, so content-pr does not list it. The game loads it only once a developer names it in the code.";
+            return $"content-pr puts {id} (crates/tacsim/content/{path}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.";
         }
 
-        public static int RequiredNeighborhoodVersion(string roomPack)
+        /// <summary>The catalog's version, which is the repository's. The live world may be ahead of it with
+        /// somebody's trial, which is in no file. The server raises a pin that is too old when it checks
+        /// the pack, so an unknown pack starts at 1.</summary>
+        private static int RequiredPackVersion(string packId, ContentStudioCatalog catalog)
         {
-            if (string.Equals(roomPack, "neighborhood.ceres_freeport", StringComparison.Ordinal) ||
-                string.Equals(roomPack, "neighborhood.stickney_yards", StringComparison.Ordinal))
+            if (catalog == null) return 1;
+            for (int i = 0; i < catalog.Packs.Count; i++)
             {
-                return 4;
+                var pack = catalog.Packs[i];
+                if (string.Equals(pack.Id, packId, StringComparison.Ordinal))
+                    return pack.Version;
             }
-            return 1;
-        }
-
-        private static int InferRequiredPackVersion(string packId)
-        {
-            if (!string.IsNullOrEmpty(packId) && packId.StartsWith("neighborhood.", StringComparison.Ordinal))
-                return RequiredNeighborhoodVersion(packId);
-            if (string.Equals(packId, "tacsim.passengers.stickney", StringComparison.Ordinal))
-                return 2;
             return 1;
         }
 
@@ -1484,6 +1788,36 @@ namespace TacSim.UI
         }
 
         // ---- NPC & Cast ----
+
+        /// <summary>
+        /// The room that a new person or a new quest step of this pack starts in: one that the pack's own
+        /// people or quests use, else the first room of the station that the pack belongs to or requires.
+        /// The room is empty when the catalog does not know the station, and the author picks one.
+        /// </summary>
+        public static (string roomPack, string room, string detail) DefaultRoomOf(JsonNode doc, ContentStudioCatalog catalog)
+        {
+            string pack = null, room = null;
+            var npc = ExtractNpcModels(doc).Find(n => !string.IsNullOrEmpty(n.RoomPack) && !string.IsNullOrEmpty(n.Room));
+            if (npc != null) (pack, room) = (npc.RoomPack, npc.Room);
+            foreach (var quest in ExtractQuestModels(doc))
+            {
+                var step = quest.Checkpoints.Find(c => !string.IsNullOrEmpty(c.RoomPack) && !string.IsNullOrEmpty(c.RoomEntry));
+                if (pack == null && step != null) (pack, room) = (step.RoomPack, step.RoomEntry);
+            }
+            if (pack == null && doc != null && doc.IsObject)
+            {
+                var named = new List<string> { doc["manifest"].Str("id", string.Empty).Replace("tacsim.cast.", "neighborhood.") };
+                var requires = doc["manifest"]["requires"].AsArray();
+                for (int i = 0; requires != null && i < requires.Count; i++) named.Add(requires[i].Str("id", string.Empty));
+                pack = named.Find(id => id.StartsWith("neighborhood.", StringComparison.Ordinal));
+            }
+            var stations = catalog != null ? catalog.Stations : new List<StudioStationEntry>();
+            if (pack == null && stations.Count > 0) pack = stations[0].PackId;
+            var rooms = stations.Find(s => s.PackId == pack)?.Rooms;
+            var entry = rooms?.Find(r => room == null || r.Id == room);
+            string detail = entry != null && entry.Details.Count > 0 ? entry.Details[0] : string.Empty;
+            return (pack ?? string.Empty, room ?? entry?.Id ?? string.Empty, detail);
+        }
 
         public static List<StudioNpcModel> ExtractNpcModels(JsonNode doc)
         {
@@ -1517,9 +1851,8 @@ namespace TacSim.UI
                     {
                         Schema = 1,
                         Npc = npcRef,
-                        Port = termsNode.Str("port", "ceres_port"),
-                        FeeMinor = termsNode.Long("fee_minor", 50000),
-                        DailyWageMinor = termsNode.Long("daily_wage_minor", 2500),
+                        Port = termsNode.Str("port", "ceres"),
+                        FeeMinor = termsNode.Long("fee_minor", 0),
                         EntryKey = kv.Key,
                         EntryKind = string.Equals(kind, "crew_offer", StringComparison.Ordinal) ? "crew_offer" : "crew_for_hire",
                         MissionScope = termsNode.Str("mission_scope", string.Empty),
@@ -1535,34 +1868,22 @@ namespace TacSim.UI
                                 ct.Duties.Add(d);
                         }
                     }
-                    if (ct.Duties.Count == 0) ct.Duties.Add("recovery");
                     crewByNpc[npcRef] = ct;
                 }
                 else if (string.Equals(kind, "passenger", StringComparison.Ordinal))
                 {
-                    long? openingFare = def.ContainsKey("opening_fare_minor") && IsNumericNode(def["opening_fare_minor"])
-                        ? (long?)def.Long("opening_fare_minor", 0)
-                        : null;
-                    long? maxFare = def.ContainsKey("max_fare_minor") && IsNumericNode(def["max_fare_minor"])
-                        ? (long?)def.Long("max_fare_minor", 0)
-                        : null;
-                    long? funding = def.ContainsKey("funding_minor") && IsNumericNode(def["funding_minor"])
-                        ? (long?)def.Long("funding_minor", 0)
-                        : null;
+                    // Older packs of the studio hold one `fare_minor`, which the server refuses.
+                    long openingFare = def.Long("opening_fare_minor", def.Long("fare_minor", 0));
+                    long maxFare = def.Long("max_fare_minor", openingFare);
                     passengerByNpc[npcRef] = new StudioPassengerTerms
                     {
                         Npc = npcRef,
-                        Origin = def.Str("origin", "ceres_port"),
-                        Destination = def.Str("destination", "stickney_port"),
-                        FareMinor = def.ContainsKey("fare_minor") && IsNumericNode(def["fare_minor"])
-                            ? def.Long("fare_minor", 40000)
-                            : (openingFare ?? 40000),
+                        Origin = def.Str("origin", "ceres"),
+                        Destination = def.Str("destination", "stickney"),
                         OpeningFareMinor = openingFare,
                         MaxFareMinor = maxFare,
-                        FundingMinor = funding,
-                        DeadlineDays = def.Int("deadline_days", 14),
-                        Opening = def.Str("opening", string.Empty),
-                        Settled = def.Str("settled", string.Empty),
+                        FundingMinor = def.Long("funding_minor", maxFare),
+                        DeadlineDays = def.Int("deadline_days", 1),
                         EntryKey = kv.Key,
                     };
                 }
@@ -1680,25 +2001,88 @@ namespace TacSim.UI
             }
         }
 
-        public static JsonNode ApplyNpcModelToDoc(JsonNode doc, StudioNpcModel model)
+        /// <summary>
+        /// Write the edit from `before` to `after` into `stored`, which is what the file holds. A field that
+        /// the editor does not know stays as it is, and so does a default that the author left out. A value
+        /// that the editor could not read as it stands (`before` differs from it) gives way to `after`.
+        /// A null node is a field that is not there.
+        /// </summary>
+        private static JsonNode MergeEdit(JsonNode stored, JsonNode before, JsonNode after)
         {
-            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
-            if (!next["entries"].IsObject)
-                next["entries"] = JsonNode.NewObject();
-            var entries = next["entries"];
+            if (stored != null && before != null && after != null && stored.IsArray && before.IsArray && after.IsArray)
+            {
+                if (stored.Count != before.Count) return SameNode(before, after) ? stored : after;
+                var free = new List<int>();
+                for (int i = 0; i < before.Count; i++) free.Add(i);
+                var merged = JsonNode.NewArray();
+                for (int i = 0; i < after.Count; i++)
+                {
+                    var item = after[i];
+                    string id = item.Str("id");
+                    int at = free.FindIndex(j => SameNode(before[j], item));
+                    if (at < 0 && id != null) at = free.FindIndex(j => before[j].Str("id") == id);
+                    if (at < 0 && before.Count == after.Count) at = free.IndexOf(i);
+                    if (at < 0)
+                    {
+                        merged.Add(item);
+                        continue;
+                    }
+                    int from = free[at];
+                    free.RemoveAt(at);
+                    merged.Add(MergeEdit(stored[from], before[from], item));
+                }
+                return merged;
+            }
+            if (stored != null && after != null && stored.IsObject && after.IsObject)
+            {
+                // Another kind of entry or objective has other fields, so nothing of the old one stays.
+                if (stored.Str("kind") != after.Str("kind")) return after;
+                var keys = new HashSet<string>(after.AsObject().Keys, StringComparer.Ordinal);
+                if (before != null && before.IsObject) keys.UnionWith(before.AsObject().Keys);
+                foreach (string key in keys)
+                {
+                    var value = MergeEdit(ChildOrNull(stored, key), ChildOrNull(before, key), ChildOrNull(after, key));
+                    if (value == null) stored.RemoveKey(key);
+                    else stored[key] = value;
+                }
+                return stored;
+            }
+            bool read = stored == null || before == null || SameNode(stored, before);
+            return read && SameNode(before, after) ? stored : after;
+        }
 
+        private static JsonNode ChildOrNull(JsonNode node, string key) =>
+            node != null && node.ContainsKey(key) ? node[key] : null;
+
+        private static bool SameNode(JsonNode a, JsonNode b) =>
+            a == null || b == null ? a == b : string.Equals(a.ToPrettyJson(), b.ToPrettyJson(), StringComparison.Ordinal);
+
+        /// <summary>
+        /// The `npc` entry that a model stands for. An empty field, and `enabled` when it is true, are what
+        /// the server reads anyway, so they are left out as the web leaves them out (B-417).
+        /// </summary>
+        private static JsonNode RenderNpcEntry(StudioNpcModel model)
+        {
             var profile = JsonNode.NewObject();
-            profile["persona"] = JsonNode.FromString(model.Persona ?? string.Empty);
-            profile["background"] = JsonNode.FromString(model.Background ?? string.Empty);
-            profile["speech_style"] = JsonNode.FromString(model.SpeechStyle ?? string.Empty);
-            profile["goals"] = ToStringArrayNode(model.Goals);
-            profile["knows"] = ToStringArrayNode(model.Knows);
-            profile["does_not_know"] = ToStringArrayNode(model.DoesNotKnow);
-            profile["fallback"] = ToStringArrayNode(model.Fallback);
-            profile["watch"] = ToStringArrayNode(model.Watch);
-            profile["interfaces"] = ToStringArrayNode(model.Interfaces);
-            profile["command_refs"] = ToStringArrayNode(model.CommandRefs);
-            profile["enabled"] = JsonNode.FromBool(model.Enabled);
+            void Text(string key, string value)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) profile[key] = JsonNode.FromString(value);
+            }
+            void Items(JsonNode into, string key, List<string> values)
+            {
+                if (values != null && values.Count > 0) into[key] = ToStringArrayNode(values);
+            }
+            Text("persona", model.Persona);
+            Text("background", model.Background);
+            Text("speech_style", model.SpeechStyle);
+            Items(profile, "goals", model.Goals);
+            Items(profile, "knows", model.Knows);
+            Items(profile, "does_not_know", model.DoesNotKnow);
+            Items(profile, "fallback", model.Fallback);
+            Items(profile, "watch", model.Watch);
+            Items(profile, "interfaces", model.Interfaces);
+            Items(profile, "command_refs", model.CommandRefs);
+            if (!model.Enabled) profile["enabled"] = JsonNode.FromBool(false);
             if (model.CooldownSeconds.HasValue)
                 profile["cooldown_s"] = JsonNode.FromLong(model.CooldownSeconds.Value);
             if (model.DailyTokens.HasValue)
@@ -1723,14 +2107,67 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(model.RoomPack))
                 npcDef["room_pack"] = JsonNode.FromString(model.RoomPack);
             npcDef["tier"] = JsonNode.FromString(model.Tier ?? "minor");
-            npcDef["tags"] = ToStringArrayNode(model.Tags);
-            npcDef["lore"] = loreArr;
+            Items(npcDef, "tags", model.Tags);
+            if (loreArr.Count > 0) npcDef["lore"] = loreArr;
             npcDef["profile"] = profile;
 
             var npcEntry = JsonNode.NewObject();
             npcEntry["kind"] = JsonNode.FromString("npc");
             npcEntry["def"] = npcDef;
-            entries[model.EntryId] = npcEntry;
+            return npcEntry;
+        }
+
+        /// <summary>
+        /// The `crew_offer` or `passenger` entry that a model stands for, or null. The server refuses every
+        /// other field (detachment/crew/content.rs, port/passenger/content.rs).
+        /// </summary>
+        private static JsonNode RenderTermsEntry(StudioNpcModel model)
+        {
+            var def = JsonNode.NewObject();
+            def["npc"] = JsonNode.FromString(model.EntryId);
+            var entry = JsonNode.NewObject();
+            entry["def"] = def;
+            if (model.Role == "crew" && model.CrewTerms != null)
+            {
+                var terms = JsonNode.NewObject();
+                terms["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
+                terms["mission_scope"] = JsonNode.FromString(
+                    !string.IsNullOrWhiteSpace(model.CrewTerms.MissionScope)
+                        ? model.CrewTerms.MissionScope
+                        : "subordinate_operator");
+                terms["port"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.CrewTerms.Port) ? model.CrewTerms.Port : "ceres");
+                terms["schema"] = JsonNode.FromLong(1);
+                def["terms"] = terms;
+                entry["kind"] = JsonNode.FromString("crew_offer");
+                return entry;
+            }
+            if (model.Role == "passenger" && model.PassengerTerms != null)
+            {
+                var pass = model.PassengerTerms;
+                def["origin"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(pass.Origin) ? pass.Origin : "ceres");
+                def["destination"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(pass.Destination) ? pass.Destination : "stickney");
+                long openFare = Math.Max(1L, pass.OpeningFareMinor);
+                long maxFare = Math.Max(openFare, pass.MaxFareMinor);
+                def["opening_fare_minor"] = JsonNode.FromLong(openFare);
+                def["max_fare_minor"] = JsonNode.FromLong(maxFare);
+                def["funding_minor"] = JsonNode.FromLong(Math.Max(maxFare, pass.FundingMinor));
+                entry["kind"] = JsonNode.FromString("passenger");
+                return entry;
+            }
+            return null;
+        }
+
+        public static JsonNode ApplyNpcModelToDoc(JsonNode doc, StudioNpcModel model, ContentStudioCatalog catalog = null)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            if (!next["entries"].IsObject)
+                next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+            var before = ExtractNpcModels(doc).Find(n => n.EntryId == model.EntryId);
+            entries[model.EntryId] = MergeEdit(
+                ChildOrNull(entries, model.EntryId),
+                before != null ? RenderNpcEntry(before) : null,
+                RenderNpcEntry(model));
 
             string crewKey = model.CrewTerms != null && !string.IsNullOrWhiteSpace(model.CrewTerms.EntryKey)
                 ? model.CrewTerms.EntryKey.Trim()
@@ -1739,61 +2176,82 @@ namespace TacSim.UI
                 ? model.PassengerTerms.EntryKey.Trim()
                 : $"passenger.{model.Slug}";
 
-            if (string.Equals(model.Role, "crew", StringComparison.Ordinal) && model.CrewTerms != null)
+            var termsEntry = RenderTermsEntry(model);
+            string termsKey = termsEntry == null ? null : model.Role == "crew" ? crewKey : passKey;
+            foreach (string key in new[]
+                     { crewKey, $"crew.{model.Slug}", $"crew_for_hire.{model.Slug}", passKey, $"passenger.{model.Slug}" })
             {
-                entries.RemoveKey(passKey);
-                entries.RemoveKey($"passenger.{model.Slug}");
-                entries.RemoveKey($"crew_for_hire.{model.Slug}");
-                var crewEntry = JsonNode.NewObject();
-                var duties = model.CrewTerms.Duties != null && model.CrewTerms.Duties.Count > 0
-                    ? model.CrewTerms.Duties
-                    : new List<string> { "recovery" };
-                var terms = JsonNode.NewObject();
-                terms["duties"] = ToStringArrayNode(duties);
-                terms["mission_scope"] = JsonNode.FromString(
-                    !string.IsNullOrWhiteSpace(model.CrewTerms.MissionScope)
-                        ? model.CrewTerms.MissionScope
-                        : "subordinate_operator");
-                terms["port"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.CrewTerms.Port) ? model.CrewTerms.Port : "ceres");
-                terms["schema"] = JsonNode.FromLong(1);
-                var crewDef = JsonNode.NewObject();
-                crewDef["npc"] = JsonNode.FromString(model.EntryId);
-                crewDef["terms"] = terms;
-                crewEntry["kind"] = JsonNode.FromString("crew_offer");
-                crewEntry["def"] = crewDef;
-                entries[crewKey] = crewEntry;
+                if (key != termsKey) entries.RemoveKey(key);
             }
-            else if (string.Equals(model.Role, "passenger", StringComparison.Ordinal) && model.PassengerTerms != null)
+            if (termsKey != null)
             {
-                entries.RemoveKey(crewKey);
-                entries.RemoveKey($"crew_for_hire.{model.Slug}");
-                entries.RemoveKey($"crew.{model.Slug}");
-                var passDef = JsonNode.NewObject();
-                passDef["npc"] = JsonNode.FromString(model.EntryId);
-                passDef["origin"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.PassengerTerms.Origin) ? model.PassengerTerms.Origin : "ceres");
-                passDef["destination"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.PassengerTerms.Destination) ? model.PassengerTerms.Destination : "stickney");
-                long openFare = Math.Max(1L, model.PassengerTerms.OpeningFareMinor ?? (model.PassengerTerms.FareMinor > 0 ? model.PassengerTerms.FareMinor : 30000L));
-                long maxFare = Math.Max(openFare, model.PassengerTerms.MaxFareMinor ?? openFare);
-                long funding = Math.Max(maxFare, model.PassengerTerms.FundingMinor ?? maxFare);
-                passDef["opening_fare_minor"] = JsonNode.FromLong(openFare);
-                passDef["max_fare_minor"] = JsonNode.FromLong(maxFare);
-                passDef["funding_minor"] = JsonNode.FromLong(funding);
-                var passEntry = JsonNode.NewObject();
-                passEntry["kind"] = JsonNode.FromString("passenger");
-                passEntry["def"] = passDef;
-                entries[passKey] = passEntry;
-            }
-            else
-            {
-                entries.RemoveKey(crewKey);
-                entries.RemoveKey($"crew_for_hire.{model.Slug}");
-                entries.RemoveKey($"crew.{model.Slug}");
-                entries.RemoveKey(passKey);
-                entries.RemoveKey($"passenger.{model.Slug}");
+                var stored = ChildOrNull(entries, termsKey);
+                bool refused = model.Role == "passenger" && stored != null && !stored["def"].ContainsKey("opening_fare_minor");
+                entries[termsKey] = refused
+                    ? termsEntry
+                    : MergeEdit(stored, before != null ? RenderTermsEntry(before) : null, termsEntry);
             }
 
-            EnsureManifestRequires(next, model.RoomPack);
+            ReconcileRequires(next, doc, catalog);
             return next;
+        }
+
+        /// <summary>
+        /// Put the draft of the server's assist into an NPC. A draft of a whole NPC has its texts under
+        /// `profile`, and one of a single field has it at the top. The duties of a crew hand stay, because every
+        /// draft names some. Returns whether anything was taken.
+        /// </summary>
+        public static bool ApplyAssistPatchToNpc(StudioNpcModel npc, JsonNode patch, ContentStudioCatalog catalog)
+        {
+            bool any = false;
+            var profile = patch["profile"];
+            string Text(JsonNode node, string key, string current)
+            {
+                if (node[key].Kind != JsonKind.String) return current;
+                any = true;
+                return node[key].AsString();
+            }
+            JsonNode Prose(string key) => profile.ContainsKey(key) ? profile : patch;
+            void Items(string key, List<string> target)
+            {
+                if (!Prose(key)[key].IsArray) return;
+                any = true;
+                target.Clear();
+                ContentStudioCatalog.ReadStringList(Prose(key)[key], target);
+            }
+
+            npc.Name = Text(patch, "name", npc.Name);
+            if (patch["room"].Kind == JsonKind.String && patch["room_pack"].Kind == JsonKind.String)
+            {
+                npc.RoomPack = Text(patch, "room_pack", npc.RoomPack);
+                npc.Room = Text(patch, "room", npc.Room);
+            }
+            string tier = patch.Str("tier");
+            if (tier == "major" || tier == "minor" || tier == "extra") npc.Tier = Text(patch, "tier", npc.Tier);
+            npc.Persona = Text(Prose("persona"), "persona", npc.Persona);
+            npc.Background = Text(Prose("background"), "background", npc.Background);
+            npc.SpeechStyle = Text(Prose("speech_style"), "speech_style", npc.SpeechStyle);
+            Items("goals", npc.Goals);
+            Items("knows", npc.Knows);
+            Items("does_not_know", npc.DoesNotKnow);
+            Items("fallback", npc.Fallback);
+            Items("watch", npc.Watch);
+
+            // Each draft has the terms and commands of a person for hire, also one for a person who is not.
+            if (npc.Role == "crew" && npc.CrewTerms != null)
+            {
+                Items("interfaces", npc.Interfaces);
+                Items("command_refs", npc.CommandRefs);
+                // The server names a port by its entry id, and the terms hold its venue.
+                string named = patch["terms"].Str("port");
+                var port = catalog?.Ports.Find(p => p.Id == named || p.Venue == named);
+                if (port != null && port.Venue.Length > 0)
+                {
+                    any = true;
+                    npc.CrewTerms.Port = port.Venue;
+                }
+            }
+            return any;
         }
 
         public static StudioNpcModel RelocateNpcToPort(StudioNpcModel model, string portId, ContentStudioCatalog catalog)
@@ -1831,16 +2289,17 @@ namespace TacSim.UI
                 break;
             }
 
+            // The terms name a port by its venue word ("ceres"), which is what the server matches.
             if (model.CrewTerms != null)
-                model.CrewTerms.Port = port.Id;
+                model.CrewTerms.Port = port.Venue;
             if (model.PassengerTerms != null)
             {
-                model.PassengerTerms.Origin = port.Id;
-                if (string.Equals(model.PassengerTerms.Destination, port.Id, StringComparison.Ordinal))
+                model.PassengerTerms.Origin = port.Venue;
+                if (string.Equals(model.PassengerTerms.Destination, port.Venue, StringComparison.Ordinal))
                 {
-                    model.PassengerTerms.Destination = string.Equals(port.Id, "ceres_port", StringComparison.Ordinal)
-                        ? "stickney_port"
-                        : "ceres_port";
+                    model.PassengerTerms.Destination = string.Equals(port.Venue, "ceres", StringComparison.Ordinal)
+                        ? "stickney"
+                        : "ceres";
                 }
             }
 
@@ -1962,8 +2421,6 @@ namespace TacSim.UI
                     Schema = source.CrewTerms.Schema,
                     Npc = newEntryId,
                     Port = source.CrewTerms.Port,
-                    FeeMinor = source.CrewTerms.FeeMinor,
-                    DailyWageMinor = source.CrewTerms.DailyWageMinor,
                     EntryKind = source.CrewTerms.EntryKind,
                     EntryKey = string.Equals(source.CrewTerms.EntryKind, "crew_offer", StringComparison.Ordinal)
                         ? "crew_offer." + slug
@@ -1980,17 +2437,13 @@ namespace TacSim.UI
                     Npc = newEntryId,
                     Origin = source.PassengerTerms.Origin,
                     Destination = source.PassengerTerms.Destination,
-                    FareMinor = source.PassengerTerms.FareMinor,
                     OpeningFareMinor = source.PassengerTerms.OpeningFareMinor,
                     MaxFareMinor = source.PassengerTerms.MaxFareMinor,
                     FundingMinor = source.PassengerTerms.FundingMinor,
-                    DeadlineDays = source.PassengerTerms.DeadlineDays,
-                    Opening = source.PassengerTerms.Opening,
-                    Settled = source.PassengerTerms.Settled,
                     EntryKey = "passenger." + slug,
                 };
             }
-            return ApplyNpcModelToDoc(doc, copy);
+            return ApplyNpcModelToDoc(WithEntryCopied(doc, source.EntryId, newEntryId), copy);
         }
 
         public static JsonNode RemoveNpcFromDoc(JsonNode doc, string entryId, IReadOnlyList<string> codeBoundIds, out bool removed)
@@ -2075,6 +2528,7 @@ namespace TacSim.UI
                 TurnInDestination = source.TurnInDestination,
                 PrerequisiteKind = source.PrerequisiteKind,
                 PrerequisiteQuest = source.PrerequisiteQuest,
+                OtherPrerequisite = source.OtherPrerequisite,
                 ChoiceGroup = source.ChoiceGroup,
                 ChoicePath = source.ChoicePath,
                 Category = source.Category,
@@ -2101,15 +2555,28 @@ namespace TacSim.UI
                         Kind = cp.Objective.Kind,
                         Origin = cp.Objective.Origin,
                         Destination = cp.Objective.Destination,
+                        Market = cp.Objective.Market,
+                        Unit = cp.Objective.Unit,
                         Commodity = cp.Objective.Commodity,
                         Quantity = cp.Objective.Quantity,
                         NpcPack = cp.Objective.NpcPack,
                         Npc = cp.Objective.Npc,
                         Mode = cp.Objective.Mode,
+                        Recipe = cp.Objective.Recipe,
+                        Runs = cp.Objective.Runs,
                     },
                 });
             }
-            return ApplyQuestModelToDoc(doc, copy);
+            return ApplyQuestModelToDoc(WithEntryCopied(doc, source.EntryId, newEntryId), copy);
+        }
+
+        // A copy starts from the whole entry, so that it has the fields that the editor does not know too.
+        private static JsonNode WithEntryCopied(JsonNode doc, string fromId, string toId)
+        {
+            var next = doc.Clone();
+            if (next["entries"].ContainsKey(fromId))
+                next["entries"][toId] = next["entries"][fromId].Clone();
+            return next;
         }
 
         public static JsonNode RemoveQuestFromDoc(JsonNode doc, string entryId, out bool removed)
@@ -2132,10 +2599,45 @@ namespace TacSim.UI
         };
 
         /// <summary>
+        /// A traveler that a paid passage in `packId` can name, by entry id or the first one. The server
+        /// wants an authored traveler on exactly that route, from a pack that the quest's pack depends on.
+        /// </summary>
+        private static StudioNpcCatalogEntry FindQuestTraveler(ContentStudioCatalog catalog, string packId, string entryId = null)
+        {
+            return catalog?.Npcs.Find(n =>
+                n.Role == "passenger" && n.Origin.Length > 0 && n.Destination.Length > 0 &&
+                n.PackId != packId && (entryId == null || n.EntryId == entryId));
+        }
+
+        private static void NameTraveler(StudioQuestObjective objective, StudioNpcCatalogEntry traveler)
+        {
+            objective.Npc = traveler.EntryId;
+            objective.NpcPack = traveler.PackId;
+            objective.Origin = traveler.Origin;
+            objective.Destination = traveler.Destination;
+        }
+
+        /// <summary>Why a template cannot be used in `packId`, or null when it can.</summary>
+        public static string QuestTemplateProblem(string templateId, string packId, ContentStudioCatalog catalog)
+        {
+            return templateId == "passenger_charter" && FindQuestTraveler(catalog, packId) == null
+                ? "The catalog lists no traveler with a route in another pack, and the server refuses a paid passage without one."
+                : null;
+        }
+
+        /// <summary>The pack that a quest must name for an NPC of the catalog, or `fallback` for another NPC.</summary>
+        public static string QuestPackOfNpc(ContentStudioCatalog catalog, string npcId, string fallback)
+        {
+            var npc = catalog?.Npcs.Find(n => n.EntryId == npcId);
+            if (npc == null) return fallback;
+            return npc.PackId.StartsWith("tacsim.cast.", StringComparison.Ordinal) ? npc.RoomPack : npc.PackId;
+        }
+
+        /// <summary>
         /// Bind missing/invalid checkpoint rooms, observation details, contact/passenger NPCs,
         /// and commodities against live catalog stations, cast, and goods (exact parity with web).
         /// </summary>
-        public static int AutoWireQuestCheckpoints(StudioQuestModel quest, ContentStudioCatalog catalog)
+        public static int AutoWireQuestCheckpoints(StudioQuestModel quest, ContentStudioCatalog catalog, string packId = "")
         {
             if (quest == null) return 0;
             var stations = new List<StudioStationEntry>();
@@ -2174,7 +2676,8 @@ namespace TacSim.UI
                             break;
                         }
                     }
-                    if (station == null || room == null)
+                    bool moved = station == null || room == null;
+                    if (moved)
                     {
                         station = station ?? stations[0];
                         room = station.Rooms[idx % station.Rooms.Count];
@@ -2188,15 +2691,13 @@ namespace TacSim.UI
                     }
                     if (string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal))
                     {
-                        string det = (cp.Detail ?? string.Empty).Trim();
-                        if (room.Details.Count > 0 && (string.IsNullOrEmpty(det) || !room.Details.Contains(det)))
+                        // A filled-in detail is the author's own: only a step that moved to another room may need a new one.
+                        string det = TacSimQuestIntegrityModel.FoldDetailKeyword(cp.Detail);
+                        bool lost = moved && room.Details.Count > 0 &&
+                            !room.Details.Exists(d => TacSimQuestIntegrityModel.FoldDetailKeyword(d) == det);
+                        if (det.Length == 0 || lost)
                         {
-                            cp.Detail = room.Details[0];
-                            touched = true;
-                        }
-                        else if (string.IsNullOrEmpty(det))
-                        {
-                            cp.Detail = "registry board";
+                            cp.Detail = room.Details.Count > 0 ? room.Details[0] : "registry board";
                             touched = true;
                         }
                     }
@@ -2230,8 +2731,21 @@ namespace TacSim.UI
                         cp.Objective.NpcPack = !string.IsNullOrEmpty(pickedPack) ? pickedPack : cp.RoomPack;
                         touched = true;
                     }
-                    else if ((string.Equals(cp.Objective.Kind, "passenger", StringComparison.Ordinal) ||
-                              string.Equals(cp.Objective.Kind, "paid_passage", StringComparison.Ordinal)) &&
+                    else if (string.Equals(cp.Objective.Kind, "paid_passage", StringComparison.Ordinal))
+                    {
+                        // A traveler whose route the catalog does not give may be right, so they stay.
+                        bool named = false;
+                        for (int n = 0; n < npcs.Count; n++)
+                            if (npcs[n].EntryId == cp.Objective.Npc && npcs[n].Role == "passenger") named = true;
+                        var traveler = FindQuestTraveler(catalog, packId, named ? cp.Objective.Npc : null);
+                        if (traveler != null &&
+                            (traveler.EntryId != cp.Objective.Npc || traveler.Origin != cp.Objective.Origin || traveler.Destination != cp.Objective.Destination))
+                        {
+                            NameTraveler(cp.Objective, traveler);
+                            touched = true;
+                        }
+                    }
+                    else if (string.Equals(cp.Objective.Kind, "passenger", StringComparison.Ordinal) &&
                              !ContainsNpcId(npcs, cp.Objective.Npc))
                     {
                         StudioNpcCatalogEntry picked = null;
@@ -2285,6 +2799,10 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// Make a quest from a template. `createdModel` is null, and the document is unchanged, when
+        /// QuestTemplateProblem has a reason against the template.
+        /// </summary>
         public static JsonNode CreateQuestFromTemplate(
             JsonNode doc,
             string templateId,
@@ -2294,6 +2812,8 @@ namespace TacSim.UI
             StudioQuestModel chainFromQuest = null)
         {
             string id = templateId ?? "port_trade_run";
+            createdModel = null;
+            if (QuestTemplateProblem(id, (packId ?? string.Empty).Trim(), catalog) != null) return doc;
             string baseSlug = "trade_run";
             for (int i = 0; i < QuestTemplates.Count; i++)
             {
@@ -2347,7 +2867,7 @@ namespace TacSim.UI
                 model.Checkpoints.Add(new StudioQuestCheckpoint
                 {
                     Id = "step_1", Title = "Inspect Registry Notice", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
-                    Detail = "registry board", Instructions = "Examine the posted registry board and run +quest/check.",
+                    Instructions = "Examine the posted registry board and run +quest/check.",
                     Objective = new StudioQuestObjective { Kind = "observation" },
                 });
                 model.Checkpoints.Add(new StudioQuestCheckpoint
@@ -2368,20 +2888,22 @@ namespace TacSim.UI
                 model.Category = "passage";
                 model.Title = "Corridor Passenger Charter";
                 model.RewardSummary = "Negotiated cabin fare and corridor reputation.";
-                model.Introduction = "Meet the waiting courier at the concourse, agree on a fair cabin rate, and deliver them safely to Stickney.";
+                model.Introduction = "Meet the waiting traveler, agree on a fair cabin rate, and deliver them safely to their port.";
                 model.Completion = "The captain completed the paid passenger charter on time.";
+                var traveler = FindQuestTraveler(catalog, trimmedPack);
                 model.Checkpoints.Add(new StudioQuestCheckpoint
                 {
-                    Id = "step_1", Title = "Meet Prospective Passenger", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Id = "step_1", Title = "Meet Prospective Passenger", RoomPack = traveler.RoomPack, RoomEntry = traveler.Room,
                     Instructions = "Introduce yourself to the waiting passenger and check berth terms.",
-                    Objective = new StudioQuestObjective { Kind = "contact", NpcPack = "neighborhood.ceres_freeport", Npc = "npc.akintola" },
+                    Objective = new StudioQuestObjective { Kind = "contact" },
                 });
                 model.Checkpoints.Add(new StudioQuestCheckpoint
                 {
-                    Id = "step_2", Title = "Complete Paid Passage", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
-                    Instructions = "Use +passage to accept and settle the Ceres-to-Stickney charter.",
-                    Objective = new StudioQuestObjective { Kind = "paid_passage", Origin = "ceres", Destination = "stickney", NpcPack = "neighborhood.ceres_freeport", Npc = "npc.akintola" },
+                    Id = "step_2", Title = "Complete Paid Passage", RoomPack = traveler.RoomPack, RoomEntry = traveler.Room,
+                    Instructions = "Use +passage to accept and settle the charter.",
+                    Objective = new StudioQuestObjective { Kind = "paid_passage" },
                 });
+                for (int i = 0; i < model.Checkpoints.Count; i++) NameTraveler(model.Checkpoints[i].Objective, traveler);
             }
             else if (string.Equals(id, "surface_survey", StringComparison.Ordinal))
             {
@@ -2436,9 +2958,9 @@ namespace TacSim.UI
                 });
             }
 
-            AutoWireQuestCheckpoints(model, catalog);
+            AutoWireQuestCheckpoints(model, catalog, trimmedPack);
             createdModel = model;
-            return ApplyQuestModelToDoc(doc, model);
+            return ApplyQuestModelToDoc(doc, model, catalog);
         }
 
         // ---- Quests ----
@@ -2449,6 +2971,9 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return result;
             var entries = doc["entries"].AsObject();
             if (entries == null) return result;
+
+            // The server looks for a giver without `npc_pack` in the quest's own pack.
+            string selfPackId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
 
             var keys = new List<string>(entries.Keys);
             keys.Sort(StringComparer.Ordinal);
@@ -2463,8 +2988,10 @@ namespace TacSim.UI
 
                 string prereqKind = "open";
                 string prereqQuest = string.Empty;
+                JsonNode otherPrereq = null;
                 var prereq = def["prerequisite"];
-                if (prereq.Kind == JsonKind.String && string.Equals(prereq.AsString(), "paid_passage", StringComparison.Ordinal))
+                // The server's default is the paid passage, so a quest without the field has that gate.
+                if (!def.ContainsKey("prerequisite") || string.Equals(prereq.AsString(), "paid_passage", StringComparison.Ordinal))
                 {
                     prereqKind = "paid_passage";
                 }
@@ -2477,18 +3004,25 @@ namespace TacSim.UI
                         prereqQuest = q;
                     }
                 }
+                else if (prereq.IsObject)
+                {
+                    otherPrereq = prereq;
+                    prereqKind = prereq.AsObject().Keys.FirstOrDefault() ?? "open";
+                    prereqQuest = string.Join(", ", QuestsIn(prereq));
+                }
 
                 var choice = def["choice"];
                 var model = new StudioQuestModel
                 {
                     EntryId = entryId,
                     Npc = def.Str("npc", "npc.oduya"),
-                    NpcPack = def.Str("npc_pack", "neighborhood.ceres_freeport"),
+                    NpcPack = def.Str("npc_pack", selfPackId),
                     TurnInNpc = def.Str("turn_in_npc", string.Empty),
                     TurnInNpcPack = def.Str("turn_in_npc_pack", string.Empty),
                     TurnInDestination = def.Str("turn_in_destination", string.Empty),
                     PrerequisiteKind = prereqKind,
                     PrerequisiteQuest = prereqQuest,
+                    OtherPrerequisite = otherPrereq,
                     ChoiceGroup = choice.IsObject ? choice.Str("group", string.Empty) : string.Empty,
                     ChoicePath = choice.IsObject ? choice.Str("path", string.Empty) : string.Empty,
                     Category = def.Str("category", string.Empty),
@@ -2520,6 +3054,8 @@ namespace TacSim.UI
                             NpcPack = objNode.IsObject ? objNode.Str("npc_pack", "neighborhood.ceres_freeport") : "neighborhood.ceres_freeport",
                             Npc = objNode.IsObject ? objNode.Str("npc", "npc.akintola") : "npc.akintola",
                             Mode = objNode.IsObject && string.Equals(objNode.Str("mode", "scan"), "sound", StringComparison.Ordinal) ? "sound" : "scan",
+                            Recipe = objNode.IsObject ? objNode.Str("recipe", "metals") : "metals",
+                            Runs = objNode.IsObject ? objNode.Int("runs", 1) : 1,
                         };
                         model.Checkpoints.Add(new StudioQuestCheckpoint
                         {
@@ -2538,6 +3074,13 @@ namespace TacSim.UI
             return result;
         }
 
+        /// <summary>Every quest that a prerequisite names, however it does so.</summary>
+        private static IEnumerable<string> QuestsIn(JsonNode node)
+        {
+            if (node.Kind == JsonKind.String) return node.AsString().Contains("quest.") ? new[] { node.AsString() } : Array.Empty<string>();
+            return node.IsObject ? node.AsObject().Values.SelectMany(QuestsIn) : node.AsArray()?.SelectMany(QuestsIn) ?? Array.Empty<string>();
+        }
+
         public static List<StudioQuestDagEdge> BuildQuestDagEdges(string packId, IReadOnlyList<StudioQuestModel> quests)
         {
             var edges = new List<StudioQuestDagEdge>();
@@ -2546,10 +3089,8 @@ namespace TacSim.UI
             for (int i = 0; i < quests.Count; i++)
             {
                 var q = quests[i];
-                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
-                    !string.IsNullOrWhiteSpace(q.PrerequisiteQuest))
+                foreach (string src in q.OpensAfter)
                 {
-                    string src = q.PrerequisiteQuest.Trim();
                     bool crossPack = src.Contains("/") && !src.StartsWith(prefix, StringComparison.Ordinal);
                     edges.Add(new StudioQuestDagEdge
                     {
@@ -2563,13 +3104,9 @@ namespace TacSim.UI
             return edges;
         }
 
-        public static JsonNode ApplyQuestModelToDoc(JsonNode doc, StudioQuestModel quest)
+        /// <summary>The `quest` entry that a model stands for.</summary>
+        private static JsonNode RenderQuestEntry(StudioQuestModel quest, string selfPackId)
         {
-            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
-            if (!next["entries"].IsObject)
-                next["entries"] = JsonNode.NewObject();
-            string selfPackId = next["manifest"].IsObject ? next["manifest"].Str("id", string.Empty).Trim() : string.Empty;
-
             var def = JsonNode.NewObject();
             def["npc"] = JsonNode.FromString(quest.Npc ?? "npc.oduya");
             string npcPack = (quest.NpcPack ?? string.Empty).Trim();
@@ -2583,21 +3120,17 @@ namespace TacSim.UI
             if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
                 !string.IsNullOrWhiteSpace(quest.PrerequisiteQuest))
             {
-                string prereqRef = quest.PrerequisiteQuest.Trim();
                 var pre = JsonNode.NewObject();
                 var comp = JsonNode.NewObject();
-                comp["quest"] = JsonNode.FromString(prereqRef);
+                comp["quest"] = JsonNode.FromString(quest.PrerequisiteQuest.Trim());
                 pre["completed"] = comp;
                 def["prerequisite"] = pre;
-                int slashIdx = prereqRef.IndexOf('/');
-                if (slashIdx > 0)
-                    EnsureManifestRequires(next, prereqRef.Substring(0, slashIdx));
             }
-            else if (string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
+            else if (quest.OtherPrerequisite != null && quest.PrerequisiteKind != "open" && quest.PrerequisiteKind != "completed" && quest.PrerequisiteKind != "paid_passage")
             {
-                def["prerequisite"] = JsonNode.FromString("paid_passage");
+                def["prerequisite"] = quest.OtherPrerequisite.Clone();
             }
-            else
+            else if (!string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
             {
                 def["prerequisite"] = JsonNode.FromString("open");
             }
@@ -2645,27 +3178,31 @@ namespace TacSim.UI
                 else
                 {
                     var objNode = SerializeQuestObjective(cp.Objective);
-                    if (objNode != null)
-                    {
-                        cpNode["objective"] = objNode;
-                        string objNpcPack = objNode.Str("npc_pack", string.Empty).Trim();
-                        if (!string.IsNullOrEmpty(objNpcPack))
-                            EnsureManifestRequires(next, objNpcPack);
-                    }
+                    if (objNode != null) cpNode["objective"] = objNode;
                 }
-
                 cpsArr.Add(cpNode);
-                EnsureManifestRequires(next, cp.RoomPack);
             }
             def["checkpoints"] = cpsArr;
 
             var entry = JsonNode.NewObject();
             entry["kind"] = JsonNode.FromString("quest");
             entry["def"] = def;
-            next["entries"][quest.EntryId] = entry;
-            EnsureManifestRequires(next, npcPack);
-            if (!string.IsNullOrEmpty(turnInPack))
-                EnsureManifestRequires(next, turnInPack);
+            return entry;
+        }
+
+        public static JsonNode ApplyQuestModelToDoc(JsonNode doc, StudioQuestModel quest, ContentStudioCatalog catalog = null)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            if (!next["entries"].IsObject)
+                next["entries"] = JsonNode.NewObject();
+            string selfPackId = next["manifest"].Str("id", string.Empty).Trim();
+            var before = ExtractQuestModels(doc).Find(q => q.EntryId == quest.EntryId);
+            next["entries"][quest.EntryId] = MergeEdit(
+                ChildOrNull(next["entries"], quest.EntryId),
+                before != null ? RenderQuestEntry(before, selfPackId) : null,
+                RenderQuestEntry(quest, selfPackId));
+
+            ReconcileRequires(next, doc, catalog);
             return next;
         }
 
@@ -2688,6 +3225,11 @@ namespace TacSim.UI
                     node["market"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Market) ? "ceres" : obj.Market);
                     node["commodity"] = JsonNode.FromString(obj.Commodity ?? "provisions");
                     node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
+                    break;
+                case "works_order":
+                    node["market"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Market) ? "ceres" : obj.Market);
+                    node["recipe"] = JsonNode.FromString(obj.Recipe ?? "metals");
+                    node["runs"] = JsonNode.FromLong(Math.Max(1, obj.Runs));
                     break;
                 case "ship_refit":
                     node["unit"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Unit) ? "tacsim.unit.dray_p" : obj.Unit);
@@ -3369,6 +3911,18 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>
+        /// `old` with the fields of `changes` laid over it, object by object. A preset writes its figures so,
+        /// and a field that it does not know stays.
+        /// </summary>
+        internal static JsonNode LaidOver(JsonNode old, JsonNode changes)
+        {
+            if (old == null || !old.IsObject || !changes.IsObject) return changes;
+            var next = old.Clone();
+            foreach (var kv in changes.AsObject()) next[kv.Key] = LaidOver(next[kv.Key], kv.Value);
+            return next;
+        }
+
         public static JsonNode RemoveRoomDetail(JsonNode roomDef, string keyword)
         {
             if (roomDef == null || !roomDef.IsObject || string.IsNullOrEmpty(keyword)) return roomDef;
@@ -3390,26 +3944,61 @@ namespace TacSim.UI
             return arr;
         }
 
-        private static void EnsureManifestRequires(JsonNode doc, string depPackId)
+        /// <summary>Every pack that the people and quests of <paramref name="doc"/> name.</summary>
+        private static SortedSet<string> NeededPacks(JsonNode doc)
         {
-            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(depPackId)) return;
+            var needed = new SortedSet<string>(StringComparer.Ordinal);
+            void Need(string id)
+            {
+                if (!string.IsNullOrWhiteSpace(id)) needed.Add(id.Trim());
+            }
+            if (doc == null || !doc["entries"].IsObject) return needed;
+            foreach (var entry in doc["entries"].AsObject().Values)
+            {
+                var def = entry["def"];
+                if (entry.Str("kind") == "npc") Need(def.Str("room_pack"));
+                if (entry.Str("kind") != "quest") continue;
+                Need(def.Str("npc_pack"));
+                Need(def.Str("turn_in_npc_pack"));
+                string prereq = def["prerequisite"]["completed"].Str("quest", string.Empty);
+                if (prereq.IndexOf('/') > 0) Need(prereq.Substring(0, prereq.IndexOf('/')));
+                for (int i = 0; i < def["checkpoints"].Count; i++)
+                {
+                    Need(def["checkpoints"][i].Str("room_pack"));
+                    Need(def["checkpoints"][i]["objective"].Str("npc_pack"));
+                }
+            }
+            return needed;
+        }
+
+        /// <summary>Bring the pins of <paramref name="doc"/> in step with an edit of its entries: a pack that
+        /// they name now is added, and one that only the text before the edit named goes. Every other pin
+        /// stays as the author wrote it.</summary>
+        private static void ReconcileRequires(JsonNode doc, JsonNode before, ContentStudioCatalog catalog)
+        {
             var manifest = doc["manifest"];
             if (!manifest.IsObject) return;
-            string selfId = manifest.Str("id", string.Empty);
-            if (string.Equals(selfId, depPackId, StringComparison.Ordinal)) return;
-
-            if (!manifest["requires"].IsArray)
-                manifest["requires"] = JsonNode.NewArray();
-            var reqs = manifest["requires"].AsArray();
-            for (int i = 0; i < reqs.Count; i++)
+            var needed = NeededPacks(doc);
+            var neededBefore = NeededPacks(before);
+            var pins = JsonNode.NewArray();
+            var pinned = new HashSet<string>(StringComparer.Ordinal) { manifest.Str("id", string.Empty) };
+            for (int i = 0; i < manifest["requires"].Count; i++)
             {
-                if (reqs[i].IsObject && string.Equals(reqs[i].Str("id", string.Empty), depPackId, StringComparison.Ordinal))
-                    return;
+                var pin = manifest["requires"][i];
+                string id = pin.Str("id", string.Empty);
+                if (!needed.Contains(id) && neededBefore.Contains(id)) continue;
+                pins.Add(pin);
+                pinned.Add(id);
             }
-            var dep = JsonNode.NewObject();
-            dep["id"] = JsonNode.FromString(depPackId);
-            dep["version"] = JsonNode.FromLong(InferRequiredPackVersion(depPackId));
-            manifest["requires"].Add(dep);
+            foreach (string id in needed)
+            {
+                if (!pinned.Add(id)) continue;
+                var pin = JsonNode.NewObject();
+                pin["id"] = JsonNode.FromString(id);
+                pin["version"] = JsonNode.FromLong(RequiredPackVersion(id, catalog));
+                pins.Add(pin);
+            }
+            manifest["requires"] = pins;
         }
     }
 }

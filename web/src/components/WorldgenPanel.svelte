@@ -8,14 +8,12 @@
   // attribute-set path. See $lib/worldgen.ts for the payload contract this
   // renders against and web/README.md for the full writeup.
   import type { GameApp } from "$lib/game.svelte";
-  import ContentStudio from "./ContentStudio.svelte";
-  import MapEditorStudio from "./MapEditorStudio.svelte";
-  import UnitDesignerStudio from "./UnitDesignerStudio.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
 
   let { app }: { app: GameApp } = $props();
 
   const wg = $derived(app.worldgen);
-  let buildTab = $state<"studio" | "units" | "content" | "drafts">("studio");
+  let buildTab = $state<"studio" | "content" | "drafts">("studio");
 
   let retrying = $state(false);
   let guidance = $state("");
@@ -61,16 +59,6 @@
     <button
       type="button"
       role="tab"
-      aria-selected={buildTab === "units"}
-      class="subnav-tab"
-      class:active={buildTab === "units"}
-      onclick={() => (buildTab = "units")}
-    >
-      Unit Designer
-    </button>
-    <button
-      type="button"
-      role="tab"
       aria-selected={buildTab === "content"}
       class="subnav-tab"
       class:active={buildTab === "content"}
@@ -95,17 +83,12 @@
 
   {#if buildTab === "studio"}
     <div class="studio-wrap">
-      <MapEditorStudio {app} />
-    </div>
-  {:else if buildTab === "units"}
-    <!-- Doc 31 cut UD.2: staff only — the server refuses anyone else's check. -->
-    <div class="studio-wrap">
-      <UnitDesignerStudio {app} />
+      <LazyPanel name="the Terrain & Arena Studio" load={() => import("./MapEditorStudio.svelte")} props={{ app }} />
     </div>
   {:else if buildTab === "content"}
     <!-- Doc 34 cut CS.0a: staff Content Studio — server-checked packs and tables. -->
     <div class="studio-wrap">
-      <ContentStudio {app} />
+      <LazyPanel name="the Content Studio" load={() => import("./ContentStudio.svelte")} props={{ app }} />
     </div>
   {:else}
 <div class="worldgen">

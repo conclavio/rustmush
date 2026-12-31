@@ -210,4 +210,44 @@ describe("integrity-audit", () => {
     const rec2 = reconcileStagedDriftVersions(audit, nextStaged);
     expect(rec2.reconciledCount).toBe(0);
   });
+
+  it("calls no collision when the staged pack is the text that a publish raised", () => {
+    const drift = { pack_id: "tacsim.cast.ceres", repo_path: "cast/ceres.json", status: "version_drift" as const, shipped_version: 1, live_version: 2, detail: "" };
+    const report = { drift: [drift] } as unknown as Parameters<typeof planLiveWorldDriftSync>[0];
+    const at = (version: number) => {
+      const staged = [{ id: drift.pack_id, repoPath: drift.repo_path, currentDoc: { manifest: { id: drift.pack_id, version }, entries: {} }, preserveHistorical: false }];
+      return planLiveWorldDriftSync(report, staged);
+    };
+    expect(at(2)).toMatchObject({ stagedCollisionCount: 0, syncedStagedCount: 1, autoFixableCount: 0 });
+    expect(at(2).items[0]!.actionHint).toContain("trying out");
+    // The shipped version again, under a trial, is a collision as before.
+    expect(at(1)).toMatchObject({ stagedCollisionCount: 1, syncedStagedCount: 0 });
+  });
+
+  it("53a B-162: leaves a standalone table without a manifest, and calls no collision", () => {
+    const report = {
+      ...evaluateProjectAudit(null),
+      drift: [
+        {
+          pack_id: "market/goods.json",
+          repo_path: "market/goods.json",
+          status: "table_override" as const,
+          shipped_version: 1,
+          live_version: null,
+          detail: "Standalone table carries a live studio override.",
+        },
+      ],
+    };
+    const staged = [
+      { id: "market/goods.json", repoPath: "market/goods.json", currentDoc: { goods: [] }, preserveHistorical: false },
+    ];
+    const res = reconcileStagedDriftVersions(report, staged);
+    expect(res.reconciledCount).toBe(0);
+    expect(res.beforePlan.readyForPr).toBe(true);
+    expect(res.beforePlan.items[0]).toMatchObject({ driftKind: "live_table_differs", autoFixable: false });
+    expect(res.beforePlan.items[0]?.actionHint).toContain("differs from source");
+    // Nor does a pack that has lost its manifest get an empty one.
+    report.drift[0] = { ...report.drift[0]!, status: "version_drift" as never, live_version: 3 as never };
+    expect(reconcileStagedDriftVersions(report, staged).reconciledCount).toBe(0);
+  });
 });

@@ -193,6 +193,83 @@ owner = ""
 reason = "Test-only negative control replaces the bare World's UnitStore with an empty store, proving a Thing with a station alone cannot pass tactical-unit readiness."
 
 [[site]]
+path = "crates/tacsim/src/port_network_feed/mod.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "Q-53-2 port.network in-source test: seeds a public and a hidden faction, a covert membership, a region and its control records in a test world, to pin which rows an outsider, a member and staff may read. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/mod.rs"
+accessor = "World::module_state_mut"
+slot = "NpcHostState"
+owner = "npc"
+reason = "CL.21 port.network in-source test: files one record in the pool of each of two factions, to pin that +intel prints those of the faction whose can_read_intel is true and no other. The feed never reads the pools; production records are written only by the npc module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/factions.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-554 port.network in-source test: seeds forty factions whose charters and aliases are at full length, to pin that the frame is cut and not refused. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/my_memberships.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "Q-53-2 port.network in-source test: seeds a membership under each visibility label, to pin which of its fields the member may read. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/regions.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-519 port.network in-source test: seeds a covert hold on a region, to pin that an officer reads it and that it changes nothing for a member or an outsider. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/stances.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-550 port.network in-source test: seeds a stance of a hidden organization, to pin that a suspended member does not read it. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/envelopes.rs"
+accessor = "World::module_state_mut"
+slot = "PropagationStore"
+owner = "propagation"
+reason = "Q-53-2 port.network in-source test: puts envelopes in chosen states into a test world, to pin what the sender and the recipient of an order may each read before an acknowledgement. The feed itself only reads; production envelopes are written only by the propagation module."
+
+[[site]]
+path = "crates/tacsim/src/port_finance_feed/coop.rs"
+accessor = "World::module_state_mut"
+slot = "AccountOracle"
+owner = "sim"
+reason = "B-552 port.finance in-source test: gives a test world's characters the accounts that the host maps at a boot, because First Captain books belong to an account, so the test can show whose reader is told that they do not read. The feed itself only reads."
+
+[[site]]
+module = "tacsim/tests::in3_order_contract"
+accessor = "World::module_state_mut"
+slot = "IndustryHandles"
+owner = "industry"
+reason = "B-552 test-only: swaps in the industry handles of another composition, through which the engine refuses every read as it does of a damaged record, and then puts the world's own back. No industry record is written; production handles are set once, by the industry module."
+
+[[site]]
+module = "tacsim/tests::port_feed_rules"
+accessor = "World::module_state_mut"
+slot = "MarketStore"
+owner = "market"
+reason = "B-559 port.finance test-only: puts in the store that the market's own loader builds from its live listings with a private offer and a book longer than the caps added, to pin who reads which price. The feed itself only reads; production listings are written only by the market module."
+
+[[site]]
+module = "tacsim/tests::port_feed_samples"
+accessor = "World::module_state_mut"
+slot = "PropagationStore"
+owner = "propagation"
+reason = "B-557 test-only: puts one order in flight, as its sender reads it, and a delivered order and a delivered report, as their recipient reads them, for the port.network sample file. The feed itself only reads; production envelopes are written only by the propagation module."
+
+[[site]]
 path = "crates/tacsim/src/minds/workshop/commands.rs"
 accessor = "World::module_state_mut"
 slot = "RollStore"
@@ -413,6 +490,13 @@ owner = "economy"
 reason = "World-task `#[cfg(test)]` rig: seeds economy state a durability case then drives."
 
 [[site]]
+module = "mush-market/tests::ex1a"
+accessor = "World::module_state_mut"
+slot = "EconomyStore"
+owner = "economy"
+reason = "Test rig: makes the filter of the economy's keys wrong about the next one (doc 13 §2.4), which no verb can, so that the market is seen to ask the store for it."
+
+[[site]]
 path = "crates/mush-server/src/world_task/tests.rs"
 accessor = "World::module_state_mut"
 slot = "NpcHostState"
@@ -451,18 +535,18 @@ owner = "sim"
 reason = "Shared campaign harness: wires the sim's account oracle so `+focus` resolves."
 
 [[site]]
+module = "mush-campaign/tests::common"
+accessor = "World::module_state_mut"
+slot = "FocusState"
+owner = "sim"
+reason = "Shared campaign harness: a restart forgets who drives what, which is a RAM slot of the sim."
+
+[[site]]
 module = "mush-campaign/tests::e7c10"
 accessor = "World::module_state_mut"
 slot = "ControlLeaseView"
 owner = "sim"
 reason = "E7 cut 10: drives the sim's control-lease view to set up a seat case."
-
-[[site]]
-module = "mush-campaign/tests::e7c10"
-accessor = "World::module_state_mut"
-slot = "FocusState"
-owner = "sim"
-reason = "E7 cut 10: sets the sim's focus state a campaign command then reads."
 
 [[site]]
 module = "mush-campaign/tests::e7r2"
@@ -477,6 +561,13 @@ accessor = "World::module_state_mut"
 slot = "JourneyBook"
 owner = "sim"
 reason = "S9.2: seeds one carrier journey along the seeded corridor so the atlas's journey listing and `travel.status` can be seen answering for it."
+
+[[site]]
+module = "tacsim/tests::salvage_recover_cl48"
+accessor = "World::module_state_mut"
+slot = "JourneyBook"
+owner = "sim"
+reason = "Doc 53 unit SF1, test-only: puts forty copies of a lost ship's journey before hers, to pin that her owner still finds her. Losing forty ships in play takes too long for a story. Production only reads the book here."
 
 [[site]]
 module = "mush-campaign/tests::e7r2"

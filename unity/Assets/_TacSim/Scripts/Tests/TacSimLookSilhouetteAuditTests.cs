@@ -155,18 +155,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void LookStudioView_VisualReadinessAndFullHealer_WorksEndToEnd()
+        public void LookStudioView_VisualReadiness_ShowsInTheSummary()
         {
             var rootGo = new UnityEngine.GameObject("LookViewTestRoot");
             try
             {
-                JsonNode mutated = null;
-                string statusMsg = null;
-                var view = new TacSimLookStudioView(rootGo.transform, null, (doc, msg) =>
-                {
-                    mutated = doc;
-                    statusMsg = msg;
-                });
+                var view = new TacSimLookStudioView(rootGo.transform, null, (_, __) => { });
 
                 var catalog = new ContentStudioCatalog();
                 catalog.Models.Add(new StudioModelCatalogEntry
@@ -198,21 +192,8 @@ namespace TacSim.Tests
 
                 view.Refresh(broken, catalog);
                 Assert.IsNotNull(view.LastVisualReadiness);
-                Assert.AreEqual("F", view.LastVisualReadiness.Grade);
                 Assert.AreEqual(9, view.LastVisualReadiness.AutoFixableCount);
-                StringAssert.Contains("Visual Readiness: Grade F", view.SummaryText);
-
-                var res = view.TriggerHealLookVisuals();
-                Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.IsNotNull(mutated);
-                StringAssert.Contains("Grade A", statusMsg);
-                Assert.AreEqual(100, view.LastVisualReadiness.ReadinessScore);
-                Assert.AreEqual("A", view.LastVisualReadiness.Grade);
-                Assert.AreEqual(0, view.LastVisualReadiness.AutoFixableCount);
-
-                var res2 = view.TriggerHealLookVisuals();
-                Assert.IsFalse(res2.Changed);
+                StringAssert.Contains($"Look advice score {view.LastVisualReadiness.ReadinessScore}%", view.SummaryText);
             }
             finally
             {

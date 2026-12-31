@@ -32,6 +32,7 @@ namespace TacSim.UI
         private JsonNode _doc;
         private UnitShipModel _model;
         private IReadOnlyList<StudioUnitCatalogEntry> _fleetUnits;
+        private GunCatalog _guns;
         private UnitShipModel _loadedDuelTarget;
         private UnitShipModel _loadedCompareTarget;
 
@@ -101,34 +102,6 @@ namespace TacSim.UI
             if (_model != null) RenderTelemetry();
         }
 
-        public string CycleDuelTarget()
-        {
-            var options = new List<string> { "mirror", "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
-            if (_fleetUnits != null)
-            {
-                for (int i = 0; i < _fleetUnits.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
-                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
-                }
-            }
-            string cur = string.IsNullOrEmpty(DuelTargetId)
-                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
-                : DuelTargetId;
-            int idx = options.IndexOf(cur);
-            DuelTargetId = options[(idx + 1) % options.Count];
-            _loadedDuelTarget = null;
-            if (_model != null) RenderTelemetry();
-            return DuelTargetId;
-        }
-
-        public string CycleDuelFacet()
-        {
-            DuelFacet = DuelFacet == "front" ? "side" : (DuelFacet == "side" ? "rear" : "front");
-            if (_model != null) RenderTelemetry();
-            return DuelFacet;
-        }
-
         public void SetCompareTarget(
             string targetId,
             double rangeM = 1000.0,
@@ -140,27 +113,6 @@ namespace TacSim.UI
             CompareFacet = facet == "side" || facet == "rear" ? facet : "front";
             _loadedCompareTarget = loadedTarget;
             if (_model != null) RenderTelemetry();
-        }
-
-        public string CycleCompareTarget()
-        {
-            var options = new List<string> { "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
-            if (_fleetUnits != null)
-            {
-                for (int i = 0; i < _fleetUnits.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
-                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
-                }
-            }
-            string cur = string.IsNullOrEmpty(CompareTargetId)
-                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
-                : CompareTargetId;
-            int idx = options.IndexOf(cur);
-            CompareTargetId = options[(idx + 1) % options.Count];
-            _loadedCompareTarget = null;
-            if (_model != null) RenderTelemetry();
-            return CompareTargetId;
         }
 
         public string ExportComparisonMarkdown()
@@ -192,6 +144,7 @@ namespace TacSim.UI
                     Facet = CompareFacet,
                     GoalMode = CompareGoalMode,
                     RightIsExact = isExact,
+                    Guns = _guns,
                 });
             return LastMatchupParity;
         }
@@ -212,21 +165,24 @@ namespace TacSim.UI
                     Facet = CompareFacet,
                     GoalMode = CompareGoalMode,
                     RightIsExact = isExact,
+                    Guns = _guns,
                 });
             LastMatchupParity = res.AfterReport;
             if (res.Changed && res.Doc != null)
             {
                 _doc = res.Doc;
                 _model = TacSimUnitDesignerModel.Parse(_doc);
-                _onCommitDoc?.Invoke(res.Doc, $"Auto-tuned unit for {CompareGoalMode} vs {opponent.Label} ({res.FixesApplied} fix(es), Grade {res.AfterReport.Grade} {res.AfterReport.MatchupScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Auto-tuned unit for {CompareGoalMode} vs {opponent.Label} ({res.FixesApplied} fix(es), advice score {res.AfterReport.MatchupScore}%).");
                 if (_model != null) RenderTelemetry();
             }
             return res;
         }
 
-        public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
+        /// <summary>The guns' figures come from `guns`. Null reads the shipped packs.</summary>
+        public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null, GunCatalog guns = null)
         {
             _doc = doc;
+            _guns = guns;
             if (fleetUnits != null) _fleetUnits = fleetUnits;
             _model = TacSimUnitDesignerModel.Parse(doc);
             if (_model == null)
@@ -345,15 +301,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerAutoTuneThermalSink()
-        {
-            if (_doc == null) return false;
-            var updated = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(_doc, out long heatMax, out long dissipation);
-            if (ReferenceEquals(updated, _doc)) return false;
-            _onCommitDoc?.Invoke(updated, $"Auto-tuned thermal sink to {heatMax} max / {dissipation}/s dissipation.");
-            return true;
-        }
-
         public bool TriggerApplyLoadoutPreset(string presetId)
         {
             if (_doc == null || string.IsNullOrWhiteSpace(presetId)) return false;
@@ -373,14 +320,6 @@ namespace TacSim.UI
             if (total > 0)
                 _onCommitDoc?.Invoke(updated, $"Synced manifest.requires (+{addedCount}/-{removedCount}).");
             return total;
-        }
-
-        public TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult TriggerHealHardpointLoadout()
-        {
-            if (_doc == null) return new TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult();
-            var healed = TacSimUnitHardpointAuditModel.HealLoadout(_doc, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(healed, res.Summary);
-            return res;
         }
 
         public int TriggerRepairLogisticsRail()
@@ -541,21 +480,6 @@ namespace TacSim.UI
                 _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
         }
 
-        public void TriggerNormalizeBandWeights(string band)
-        {
-            if (_doc == null || string.IsNullOrEmpty(band)) return;
-            var updated = TacSimUnitVulnerabilityModel.NormalizeFacetBandWeights(_doc, band);
-            _onCommitDoc?.Invoke(updated, $"Normalized {band} hit-attribution weights to 100%.");
-        }
-
-        public int TriggerNormalizeAllBandWeights()
-        {
-            if (_doc == null) return 0;
-            var updated = TacSimUnitVulnerabilityModel.NormalizeAllFacetBands(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(updated, $"Normalized {fixedCount} facet band(s) to 100%.");
-            return fixedCount;
-        }
-
         public TacSimUnitVulnerabilityModel.UnitVulnerabilityHealResult TriggerHealVulnerabilityIntegrity()
         {
             if (_doc == null) return new TacSimUnitVulnerabilityModel.UnitVulnerabilityHealResult();
@@ -573,7 +497,7 @@ namespace TacSim.UI
 
         public void TriggerConnectShipCompartments(string roomA, string roomB)
         {
-            if (_doc == null || string.IsNullOrEmpty(roomA) || string.IsNullOrEmpty(roomB)) return;
+            if (_doc == null || string.IsNullOrEmpty(roomA) || string.IsNullOrEmpty(roomB) || roomA == roomB) return;
             var updated = TacSimShipInteriorAuditModel.ConnectCompartments(_doc, roomA, roomB);
             _onCommitDoc?.Invoke(updated, $"Connected bidirectional ship hatch {roomA} <-> {roomB}.");
         }
@@ -597,21 +521,6 @@ namespace TacSim.UI
             }
             var updated = TacSimShipInteriorAuditModel.HealInteriorFull(_doc, out var res);
             if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
-            return res;
-        }
-
-        public StudioUnitReleaseGateHealResult TriggerHealUnitReleaseGateFull(string targetId = "")
-        {
-            if (_doc == null)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Summary = "No active unit or ship document to heal.",
-                };
-            }
-            string effTarget = string.IsNullOrEmpty(targetId) ? MissionProfileId : targetId;
-            var res = TacSimUnitReleaseGateModel.HealUnitFull(_doc, effTarget);
-            if (res.Healed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
 
@@ -648,6 +557,7 @@ namespace TacSim.UI
             {
                 int captured = _sectionTiles.Count;
                 var btn = CreateButton(_paperDollArea, string.Empty, new Color(0.12f, 0.24f, 0.36f), () => OnSectionClicked(captured));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 lbl.fontSize = 10;
                 _sectionTiles.Add(btn);
@@ -700,7 +610,7 @@ namespace TacSim.UI
             sb.AppendLine($"Total Armor: {_model.TotalArmor}  |  Internals: {_model.TotalInternals}  |  Hardpoints: {_model.Components.Count}  |  Speed: {_model.MaxSpeedCms} cm/s");
             if (perf.HasDrive)
             {
-                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.1}d" : "n/a";
+                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.0}d" : "n/a";
                 sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
@@ -710,15 +620,18 @@ namespace TacSim.UI
             UnitShipModel catalogTarget = TacSimCombatDuelModel.ResolveCatalogDuelTarget(
                 effectiveTargetId, _fleetUnits, _loadedDuelTarget);
             LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(
-                _model, effectiveTargetId, DuelRangeM, DuelFacet, null, catalogTarget);
+                _model, effectiveTargetId, DuelRangeM, DuelFacet, _guns, catalogTarget);
             LastRangeSweep = TacSimCombatDuelModel.SweepDuelAcrossRanges(
-                _model, effectiveTargetId, DuelFacet, null, catalogTarget);
+                _model, effectiveTargetId, DuelFacet, _guns, catalogTarget);
             LastBenchmarkMatrix = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(
-                _model, DuelRangeM, DuelFacet);
+                _model, DuelRangeM, DuelFacet, _guns);
             LastCounterPickMatrix = TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
-                _model, DuelFacet);
-            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
+                _model, DuelFacet, _guns);
+            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s" : LastDuelResult.RunsDryBeforeKill ? "n/a (dry)" : "n/a";
             sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            var notSimulated = TacSimCombatDuelModel.GunsNotSimulated(LastDuelResult);
+            if (notSimulated.Count > 0)
+                sb.AppendLine($"Not simulated, no pack gives their figures: {string.Join(", ", notSimulated)}");
             string bestSweepTtk = LastRangeSweep.BestTtkS.HasValue ? $"{LastRangeSweep.BestTtkS.Value:0.#}s @ {LastRangeSweep.BestTtkRangeM:0}m" : "n/a";
             sb.AppendLine($"Range Sweep (250-2000m): {LastRangeSweep.EnvelopeVerdict}  |  Optimal {LastRangeSweep.OptimalStandOffRangeM:0}m  |  Best TTK {bestSweepTtk}  |  Favorable {LastRangeSweep.FavorableRangeCount}/{LastRangeSweep.Rows.Count}");
             sb.AppendLine($"Benchmark Matrix (6 hulls): {LastBenchmarkMatrix.WinRatePct}% ({LastBenchmarkMatrix.WinCount}W-{LastBenchmarkMatrix.DrawCount}D-{LastBenchmarkMatrix.LossCount}L, {LastBenchmarkMatrix.MetaVerdict})  |  Toughest: {LastBenchmarkMatrix.ToughestMatchupTargetId}");
@@ -733,18 +646,18 @@ namespace TacSim.UI
             {
                 string strong = string.IsNullOrEmpty(LastVulnerabilityReport.StrongestBand) ? "n/a" : LastVulnerabilityReport.StrongestBand;
                 string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
-                sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityGrade} {LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
+                sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
             }
             LastInteriorResilience = TacSimShipInteriorAuditModel.AnalyzeResilience(_doc);
             LastInteriorAudit = LastInteriorResilience.Audit;
             if (LastInteriorAudit.HasInterior)
             {
                 string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
-                sb.AppendLine($"Interior Audit ({LastInteriorResilience.ResilienceGrade} {LastInteriorResilience.ResilienceScore}%): Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable, max {LastInteriorResilience.MaxHopsFromAirlock} hops, {LastInteriorResilience.ChokePointRoomIds.Count} chokes)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
+                sb.AppendLine($"Interior Audit ({LastInteriorResilience.ResilienceScore}%): Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable, max {LastInteriorResilience.MaxHopsFromAirlock} hops, {LastInteriorResilience.ChokePointRoomIds.Count} chokes)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
             LastLoadoutReadiness = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(_doc);
             LastHardpointAudit = LastLoadoutReadiness.Audit;
-            sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessGrade} {LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
+            sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
             LastFlightReadiness = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(_doc, MissionProfileId);
             LastLogisticsRailAudit = LastFlightReadiness.Rail;
             LastMissionEnvelope = LastFlightReadiness.Envelope;
@@ -767,19 +680,19 @@ namespace TacSim.UI
                 MissionProfileId);
             if (LastReleaseGateReport != null && LastReleaseGateReport.HasUnit)
             {
-                sb.AppendLine($"Unit Release Gate: Grade {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
+                sb.AppendLine($"Unit advice ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
             }
             if (LastCatalogUnitFleetMatrix != null && LastCatalogUnitFleetMatrix.TotalPacks > 0)
             {
-                sb.AppendLine(LastCatalogUnitFleetMatrix.Summary);
+                sb.AppendLine(LastCatalogUnitFleetMatrix.Summary + TacSimGunCatalogModel.SuiteScopeNote);
             }
             if (LastLogisticsRailAudit.HasLogistics)
             {
-                sb.AppendLine($"Flight Readiness ({LastFlightReadiness.TargetId}): Grade {LastFlightReadiness.Grade} ({LastFlightReadiness.ReadinessScore}%)  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+                sb.AppendLine($"Flight advice score ({LastFlightReadiness.TargetId}): {LastFlightReadiness.ReadinessScore}%  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
             }
             if (LastMissionEnvelope != null && LastMissionEnvelope.HasMissionProfile)
             {
-                sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): Grade {LastMissionEnvelope.EnduranceGrade} ({LastMissionEnvelope.EnduranceScore}%)  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
+                sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): advice score {LastMissionEnvelope.EnduranceScore}%  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
             }
             if (LastMultiLegMissionPlan != null && LastMultiLegMissionPlan.HasMissionPlan)
             {
@@ -788,7 +701,7 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(CompareTargetId))
             {
                 var opponent = TacSimUnitCompareModel.ResolveOpponent(CompareTargetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
-                LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact);
+                LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact, _guns);
                 LastMatchupParity = TacSimUnitCompareModel.AnalyzeMatchupParity(
                     _model,
                     opponent,
@@ -798,6 +711,7 @@ namespace TacSim.UI
                         Facet = CompareFacet,
                         GoalMode = CompareGoalMode,
                         RightIsExact = isExact,
+                        Guns = _guns,
                     });
                 if (LastComparisonReport != null)
                     sb.AppendLine($"Compare vs {LastComparisonReport.RightLabel}: {LastComparisonReport.VerdictSummary}");
@@ -874,16 +788,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int fontSize, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.font = _font;
-            t.fontSize = fontSize;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
-            t.text = content;
-            return t;
+            return TacSimFonts.CreateText(parent, "Text", _font, content, fontSize, style, align, color);
         }
 
         private Button CreateButton(Transform parent, string label, Color bg, Action onClick)

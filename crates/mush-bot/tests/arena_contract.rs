@@ -246,6 +246,7 @@ fn frame() -> Frame {
         objective: None,
         motor: None,
         own_last_hit_ms: None,
+        score: tacsim::arena::score::Score::default(),
         party: PartyId::RED,
         pose: mush_sim::data::Pose {
             x_cm: 100_000,

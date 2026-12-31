@@ -61,7 +61,27 @@ fn trip(book: &mut Book, command: &str, name: &str, id: u64) {
     room(book, name, id);
     book.finish_command().unwrap();
 }
-fn temp() -> PathBuf {
+/// A folder of a test's own. It goes with the test, unless that failed: 10,000 of them once filled a build box.
+struct Temp(PathBuf);
+impl std::ops::Deref for Temp {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+impl AsRef<std::path::Path> for Temp {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+fn temp() -> Temp {
     // Tests in one binary run in parallel under one pid, and the Windows
     // clock ticks in 100 ns steps, so the time alone can repeat: the counter
     // keeps two fixtures from racing to create_dir the same path.
@@ -76,7 +96,7 @@ fn temp() -> PathBuf {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir(&p).unwrap();
-    p
+    Temp(p)
 }
 
 #[test]

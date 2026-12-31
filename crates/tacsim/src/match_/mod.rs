@@ -2455,7 +2455,7 @@ pub fn finish(
     // 16b cut Q.7: and the arena's own reason beside the outcome, because two
     // different ends map to `draw` and the board is the surface that wants to
     // tell them apart.
-    lobby::on_match_finished(ctx, match_id, outcome, end.reason);
+    lobby::on_match_finished(ctx, match_id, outcome, end);
     // **17b cut M5.6 (doc 17 §15's first hint, reworded by the M5 design note's
     // C-12)**: the sixth hint, `HintPoint::Mind`, to each pilot of the match —
     // the roster's `(pilot, unit)` pairs at check-out, so a machine is never

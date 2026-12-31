@@ -36,6 +36,7 @@ namespace TacSim.Core
             DestroyProceduralTex(ref _proceduralDeckNormal);
             DestroyProceduralTex(ref _proceduralCeilingTex);
             DestroyProceduralTex(ref _proceduralCeilingNormal);
+            DestroyProceduralTex(ref _drivePlumeFadeTex);
             _cachedFallbackShader = null;
         }
 
@@ -143,15 +144,16 @@ namespace TacSim.Core
         private static Texture2D _proceduralCeilingTex;
         private static Texture2D _proceduralCeilingNormal;
 
-        public static Material GetArmourglass(string key, Color tint)
+        /// <summary>
+        /// Makes a URP Lit material see-through. The keep-alive material of a player build is made by this too: a
+        /// build holds only the shader variants that a saved material asks for, so both must ask for the same one.
+        /// </summary>
+        public static void MakeGlass(Material mat)
         {
-            string fullKey = $"glass:{key}";
-            if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
-                return existing;
-
-            var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Glass_{key}");
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f); // Transparent in URP Lit
             if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+            // On by default. The editor then turns _ALPHAPREMULTIPLY_ON on when it saves a new material.
+            if (mat.HasProperty("_BlendModePreserveSpecular")) mat.SetFloat("_BlendModePreserveSpecular", 0f);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             mat.SetOverrideTag("RenderType", "Transparent");
@@ -161,6 +163,16 @@ namespace TacSim.Core
             mat.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_ZWrite", 0);
             mat.renderQueue = (int)RenderQueue.Transparent;
+        }
+
+        public static Material GetArmourglass(string key, Color tint)
+        {
+            string fullKey = $"glass:{key}";
+            if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
+                return existing;
+
+            var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Glass_{key}");
+            MakeGlass(mat);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.42f);
@@ -577,6 +589,70 @@ namespace TacSim.Core
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             Cache[fullKey] = mat;
+            return mat;
+        }
+
+        private static Texture2D _drivePlumeFadeTex;
+
+        /// <summary>
+        /// The drive flame: a hologram whose texture runs from white at v = 0 to black at v = 1. The blend adds
+        /// color, so black is invisible, and the flame fades without a transparent variant of the shader.
+        /// </summary>
+        public static Material GetDrivePlume(Color color)
+        {
+            Material mat = GetHologramUnlit("DrivePlume", color);
+            if (_drivePlumeFadeTex == null)
+            {
+                const int Steps = 64;
+                var ramp = new Color32[Steps];
+                for (int i = 0; i < Steps; i++)
+                {
+                    byte lum = (byte)Mathf.RoundToInt(255f * (1f - i / (Steps - 1f)));
+                    ramp[i] = new Color32(lum, lum, lum, 255);
+                }
+                _drivePlumeFadeTex = new Texture2D(1, Steps, TextureFormat.RGBA32, false)
+                {
+                    name = "DrivePlumeFade",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                _drivePlumeFadeTex.SetPixels32(ramp);
+                _drivePlumeFadeTex.Apply(false, false);
+            }
+            if (mat.HasProperty("_BaseMap") || mat.HasProperty("_MainTex")) mat.mainTexture = _drivePlumeFadeTex;
+            return mat;
+        }
+
+        private static Texture2D _sunGlowTex;
+
+        /// <summary>The glow of the sun, for a flat square: it fades to black, which the blend does not show (<see cref="GetDrivePlume"/>).</summary>
+        public static Material GetSunGlow(Color color)
+        {
+            Material mat = GetHologramUnlit("OrbitalSunGlow", color);
+            if (_sunGlowTex == null)
+            {
+                const int Size = 128;
+                var px = new Color32[Size * Size];
+                for (int y = 0; y < Size; y++)
+                {
+                    for (int x = 0; x < Size; x++)
+                    {
+                        float dx = (x + 0.5f) / Size * 2f - 1f, dy = (y + 0.5f) / Size * 2f - 1f;
+                        float left = 1f - Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
+                        byte lum = (byte)Mathf.RoundToInt(255f * left * left * left);
+                        px[y * Size + x] = new Color32(lum, lum, lum, 255);
+                    }
+                }
+                _sunGlowTex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+                {
+                    name = "SunGlowFade",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                _sunGlowTex.SetPixels32(px);
+                _sunGlowTex.Apply(false, false);
+            }
+            if (mat.HasProperty("_BaseMap") || mat.HasProperty("_MainTex")) mat.mainTexture = _sunGlowTex;
             return mat;
         }
 

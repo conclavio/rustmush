@@ -1,9 +1,13 @@
 //! The optional trade favor follows real purchases, voyages and settled deliveries.
-use super::onboarding_quests::{accept, giver, progress, pump, step, visit};
+use super::onboarding_quests::{giver, pump, visit};
+use super::quest_followups::{accept, offer, progress, step};
+use super::quest_milling::take_shipped;
 use super::*;
 use mush_economy::{ContractId, ContractState};
 use mush_market::{ListingId, MarketStore, Quote, QuoteId};
 use mush_org::PrincipalId;
+
+const FITTINGS: &str = "tacsim.quests.first_steps/quest.dov_fittings";
 
 fn market(tw: &TestWorld) -> &MarketStore {
     tw.world().module_state::<MarketStore>().expect("market")
@@ -13,7 +17,8 @@ fn vendor_room(tw: &TestWorld, port: &str, vendor: &str) -> ObjId {
     // Stock cages live in maintenance rooms, outside the public market venue.
     // Use the actual board/counter where a player makes the trade.
     let room = match (port, vendor) {
-        ("ceres_port", "coop") => "room.c08_chandlery",
+        // The Chandlery's board carries the reaction mass of Occator too.
+        ("ceres_port", "coop" | "occator") => "room.c08_chandlery",
         ("ceres_port", "freeport_exchange") => "room.c07_exchange",
         ("stickney_port", "kasei") => "room.p08_exchange",
         ("stickney_port", "stickney_yards") => "room.p11_service",
@@ -128,10 +133,11 @@ pub(super) fn offer_sale(
 
 fn check_refused(rig: &mut Rig, actor: ObjId, dov: ObjId, reason: &str) {
     visit(rig, actor, dov);
-    let (out, queued) = command(rig, actor, &format!("+quest/check #{}", dov.0));
+    let check = format!("+quest/check #{}={FITTINGS}", dov.0);
+    let (out, queued) = command(rig, actor, &check);
     assert!(queued.is_empty(), "{reason}: {out}");
     assert!(
-        progress(rig, actor, dov).unwrap()["checks"]
+        progress(rig, FITTINGS, actor, None).unwrap()["checks"]
             .as_array()
             .unwrap()
             .is_empty(),
@@ -145,17 +151,19 @@ fn relationship(tw: &TestWorld, npc: ObjId, actor: ObjId) -> (i16, i16) {
     (record.trust, record.disposition)
 }
 
+/// Dov offers it no more, and a captain who took it before can still finish it: the world takes the
+/// packs that are shipped now while the purchase is aboard.
 #[test]
 fn dov_favor_requires_a_drawn_purchase_real_route_and_paid_delivery_without_gating_trade() {
-    let mut rig = stocked();
+    let mut rig = stocked_with_packs(true, Packs::BeforeTheMilling);
     let (actor, hull) = passengers::charter(&mut rig, "OptionalTrader", 821, "Useful Cargo");
     let dov = giver(&rig.tw, "quest.dov_fittings");
 
     // Real ordinary commerce works before any quest has been accepted.
     let supplies = buy(&mut rig, actor, "ceres_port", "coop", "provisions");
     assert!(supplies.settled.is_some());
-    assert!(progress(&mut rig, actor, dov).is_none());
-    accept(&mut rig, actor, dov);
+    assert!(progress(&mut rig, FITTINGS, actor, None).is_none());
+    accept(&mut rig, actor, dov, FITTINGS);
     pump(&mut rig);
     check_refused(
         &mut rig,
@@ -189,6 +197,11 @@ fn dov_favor_requires_a_drawn_purchase_real_route_and_paid_delivery_without_gati
     // The accepted favor and its purchase evidence must survive a restart.
     rig = reboot(rig, &[actor]);
     pump(&mut rig);
+    take_shipped(&mut rig, "tacsim.quests.first_steps", (0, 1, 1));
+    let newcomer = pilot(&mut rig, "LateTrader", 822);
+    visit(&mut rig, newcomer, dov);
+    let said = offer(&mut rig, newcomer, dov, FITTINGS);
+    assert!(!said.contains("+quest/accept "), "{said}");
     let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     teleport(&mut rig.tw, actor, gallery);
     let out = run(&mut rig.tw, actor, "+ship/board");
@@ -226,10 +239,10 @@ fn dov_favor_requires_a_drawn_purchase_real_route_and_paid_delivery_without_gati
     settle_trade(&mut rig, sale.id);
     let before = relationship(&rig.tw, dov, actor);
     visit(&mut rig, actor, dov);
-    step(&mut rig, actor, dov, "check");
-    step(&mut rig, actor, dov, "finish");
+    step(&mut rig, actor, dov, FITTINGS, "check");
+    step(&mut rig, actor, dov, FITTINGS, "finish");
     pump(&mut rig);
-    let row = progress(&mut rig, actor, dov).unwrap();
+    let row = progress(&mut rig, FITTINGS, actor, None).unwrap();
     assert!(row["completed"].is_object());
     assert!(row["checks"][0]["proof"].is_object());
     assert_eq!(
@@ -239,12 +252,16 @@ fn dov_favor_requires_a_drawn_purchase_real_route_and_paid_delivery_without_gati
 
     rig = reboot(rig, &[actor]);
     pump(&mut rig);
-    assert_eq!(progress(&mut rig, actor, dov).unwrap(), row);
+    assert_eq!(progress(&mut rig, FITTINGS, actor, None).unwrap(), row);
     assert_eq!(
         relationship(&rig.tw, dov, actor),
         (before.0 + 10, before.1 + 5)
     );
-    let (out, queued) = command(&mut rig, actor, &format!("+quest/finish #{}", dov.0));
+    let (out, queued) = command(
+        &mut rig,
+        actor,
+        &format!("+quest/finish #{}={FITTINGS}", dov.0),
+    );
     assert!(
         queued.is_empty(),
         "the relationship bonus cannot be repeated: {out}"

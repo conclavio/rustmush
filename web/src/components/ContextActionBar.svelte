@@ -4,6 +4,7 @@
   // while keeping identical numbered keycap ergonomics, focus readout, stance-swap chime, and
   // keypress pulse feedback across every Web gameplay viewport.
 
+  import { dialogIsOpen } from "$lib/keys";
   import { tacsimAudio } from "$lib/tacsim/audio";
 
   export type ActionBarContext =
@@ -102,9 +103,9 @@
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
     if (!enableHotkeys) return;
-    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (isEditableTarget(ev.target)) return;
-    if (document.querySelector(".tac-backdrop")) return;
+    if (dialogIsOpen()) return;
     const digit = Number(ev.key);
     if (!Number.isInteger(digit) || digit < 1 || digit > 8) return;
     const slot = visibleSlots[digit - 1];
@@ -197,9 +198,9 @@
       0 0 14px rgba(56, 189, 248, 0.28);
   }
 
+  /* No flex box: it cuts its words without an ellipsis. */
   .ctx-focus-pill {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
     padding: 0.16rem 0.5rem;
     font-family: var(--font-mono);
     font-size: 0.69rem;

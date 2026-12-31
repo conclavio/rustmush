@@ -1,12 +1,12 @@
 {
   "manifest": {
     "id": "tacsim.passengers.stickney",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "417b0d61dd460e746cb9b0b75be1f7460610f81e6c0c152cb665cbc569095561",
+    "digest": "e967190526f8050b4327f14f4aa767b3e7182749812b61c6ecce3bc01bfa32dd",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "neighborhood.stickney_yards", "version": 4 }
+      { "id": "neighborhood.stickney_yards", "version": 5 }
     ]
   },
   "brief": {

@@ -1,0 +1,47 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    public sealed class TacSimSceneCommandsTests
+    {
+        [Test]
+        public void CommandBuildersAndSilentQueryRulesAreSafe()
+        {
+            Assert.AreEqual("+recap", TacSimSceneCommands.BuildRecapCommand(null));
+            Assert.AreEqual("+recap/archive 2", TacSimSceneCommands.BuildRecapCommand(2));
+            Assert.AreEqual("+npc/relationship Ilse", TacSimSceneCommands.BuildNpcRelationshipCommand("Ilse="));
+            Assert.AreEqual("+npc/lore Ilse=ceres charter", TacSimSceneCommands.BuildNpcLoreCommand("Ilse", "ceres\ncharter"));
+            Assert.IsNull(TacSimSceneCommands.BuildNpcLoreCommand("Ilse", " "));
+        }
+
+        [Test]
+        public void SceneIntelModalTab5AsksForRelationshipAndLore()
+        {
+            var host = new GameObject("WaveTModalHost");
+            try
+            {
+                var modal = host.AddComponent<TacSimSceneAndIntelModal>();
+                var sent = new List<string>();
+                modal.OnCommandRequested += cmd => sent.Add(cmd);
+                modal.BuildUi(host.transform, null);
+                modal.SetOpen(true);
+                modal.SelectTab(SceneIntelTab.NpcIntel);
+
+                sent.Clear();
+                Assert.IsTrue(modal.QueryNpcRelationshipForTests("Ilse"));
+                Assert.AreEqual("+npc/relationship Ilse", sent[0]);
+
+                sent.Clear();
+                Assert.IsTrue(modal.QueryNpcLoreForTests("Ilse", "ceres charter"));
+                Assert.AreEqual("+npc/lore Ilse=ceres charter", sent[0]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+    }
+}

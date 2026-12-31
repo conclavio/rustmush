@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   analyzeRegionBiome,
@@ -7,6 +9,7 @@ import {
   normalizeRegionBiomeBounds,
   patchRegionBackground,
   patchRegionTheme,
+  VALID_REGION_SURFACES,
 } from "./station-prose-linter";
 import type { StationBlueprint } from "./station-layout-editor";
 
@@ -66,7 +69,9 @@ describe("station-prose-linter & region-biome-studio", () => {
     const report = lintStationProse(bp);
     expect(report.roomsChecked).toBe(2);
     expect(report.detailsChecked).toBe(2);
-    expect(report.proseScore).toBeLessThan(60);
+    // The server's Check only warns of a banned term (`policy.banned_word`).
+    expect(report.findings.filter((f) => f.matchedTerm).every((f) => f.severity === "warning")).toBe(true);
+    expect(report.proseScore).toBe(100 - 5 * 6);
     const terms = report.findings.map((f) => f.matchedTerm.toLowerCase());
     expect(terms).toContain("you see");
     expect(terms).toContain("alien");
@@ -158,5 +163,17 @@ describe("station-prose-linter & region-biome-studio", () => {
     const norm = normalizeRegionBiomeBounds(unaligned);
     expect(norm.fixedCount).toBe(1);
     expect(auditRegionBiome(norm.def).findings).toEqual([]);
+  });
+
+  it("B-381: knows every terrain class of the atlas as a region surface", () => {
+    const rust = readFileSync(path.resolve(__dirname, "../../../../crates/mush-atlas/src/terrain.rs"), "utf8");
+    const classes = [...rust.slice(rust.indexOf("pub enum TerrainClass")).split("\n}")[0]!.matchAll(/^ {4}(\w+) = \d+,/gm)]
+      .map((m) => m[1]!.replace(/(?<=.)([A-Z])/g, "_$1").toLowerCase());
+    expect(classes).toHaveLength(18);
+    expect([...VALID_REGION_SURFACES].sort()).toEqual(classes.sort());
+    const codes = (surface: string) =>
+      auditRegionBiome({ body: "x", background: { surface } } as never).findings.map((f) => f.code);
+    expect(codes("wall")).not.toContain("UNKNOWN_SURFACE");
+    expect(codes("basalt")).toContain("UNKNOWN_SURFACE");
   });
 });

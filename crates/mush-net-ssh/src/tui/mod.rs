@@ -22,35 +22,59 @@ pub mod action_bar;
 pub mod app;
 pub mod avatar_modal;
 mod backend;
-pub mod chat_offers;
 mod cockpit_text;
+pub mod desk;
 mod detachment;
+pub mod exchange_desk;
+mod fit;
+mod full_hold;
 pub mod ground_tactics;
 pub mod helm;
+mod key_help;
 pub mod keys;
+mod lode;
 // 17g cut C3b: the market screen's request state and the legal-actions
 // panel's typed submit (`TuiApp`'s `market` desk).
 mod market;
+mod mind_registry;
 mod mind_workshop;
+pub mod pad;
 pub mod panels;
+mod passage;
 pub mod pixel;
+mod place_about;
+pub mod port_feeds;
 pub mod port_walk;
 pub mod quests;
+#[cfg(test)]
+mod recorded_server;
 pub mod render;
 pub mod replay;
+pub mod rig_doing;
+mod sailing_plan;
 pub mod screen;
+#[cfg(test)]
+mod screens;
+mod second_press;
 pub mod sheet;
 pub mod sound;
+pub mod space_orders;
 pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;
+pub mod treasury_desk;
+pub mod void_offer;
+mod voyage_legs;
+pub mod voyage_strip;
 pub mod world_desk;
 
+pub(crate) use app::snapshot::export_line_snapshot;
 pub use app::{
     InputResult, MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, Mode, StickyMode, TuiApp,
     TuiManifest, exit_command,
 };
 use backend::{ENTER_ALT_SCREEN, LEAVE_ALT_SCREEN, SshBackend};
+pub(crate) use exchange_desk::offers::OFFERS_FEED;
 
 use mush_pixel::caps::Encoder;
 use mush_proto::{ClientCaps, OutputEvent};
@@ -125,6 +149,47 @@ impl TuiSession {
     pub fn heal_queries(&mut self) -> Vec<(String, serde_json::Value)> {
         let now = self.app.now();
         self.app.heal_queries(now)
+    }
+
+    /// The clock of the port feeds; see [`TuiApp::port_feeds_tick`].
+    #[must_use]
+    pub fn port_feeds_tick(
+        &mut self,
+        now: std::time::Instant,
+    ) -> (Vec<port_feeds::PortRequest>, bool) {
+        self.app.port_feeds_tick(now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn port_feeds(&mut self) -> &mut port_feeds::PortFeedStore {
+        &mut self.app.port_feeds
+    }
+
+    /// A `panel.changed` frame that this connection got before the TUI opened.
+    pub fn panel_changed(&mut self, frame: &serde_json::Value) {
+        self.app.port_feeds.changed(frame);
+    }
+
+    /// The last `panel.offers` frame that this connection got before the TUI opened.
+    pub fn panel_offers(&mut self, frame: &serde_json::Value) {
+        self.app.observe_offers(frame);
+    }
+
+    /// The last `tv.status` frame of a rig that this connection got before the TUI opened.
+    pub fn rig_status(&mut self, frame: &serde_json::Value) {
+        self.app.observe_rig_work(frame);
+    }
+
+    #[cfg(test)]
+    pub fn offer_count(&self) -> usize {
+        self.app.offer_buttons().len()
+    }
+
+    /// Read-only snapshot of live HUD, modals, panel feeds, port-feed sections, room, quests,
+    /// and social state for side-channel inspection (`exec "tui snapshot"`).
+    #[must_use]
+    pub fn export_studio_snapshot(&self) -> serde_json::Value {
+        self.app.export_studio_snapshot()
     }
 
     /// Feed a burst of raw input bytes; see [`InputResult`].

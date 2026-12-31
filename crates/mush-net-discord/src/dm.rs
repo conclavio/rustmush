@@ -276,8 +276,19 @@ pub fn escape_md(s: &str) -> String {
     out
 }
 
+/// The tag that says what kind of system line this is. The marks on a player's
+/// words and on an offered command say who wrote them, so they are passed over;
+/// a line of nothing else is an ordinary `system` line.
 fn first_tag(text: &RichText) -> Option<&str> {
-    text.0.first().and_then(|s| s.tag.as_deref())
+    match text.0.iter().find(|s| {
+        !matches!(
+            s.tag.as_deref(),
+            Some(mush_proto::PLAYER_TEXT_TAG | mush_proto::OFFER_TAG)
+        )
+    }) {
+        Some(span) => span.tag.as_deref(),
+        None => text.0.first().map(|_| "system"),
+    }
 }
 
 /// One narrative event as a line; `own` when the actor is the followed
@@ -506,7 +517,13 @@ pub fn render(event: &OutputEvent, state: &FollowState) -> Rendered {
                     Rendered::Drop
                 }
             } else {
-                state.in_scene.store(true, Ordering::Relaxed);
+                // Staff who only stand in the room of a scene get its frames too.
+                let has_self = |list: &str| {
+                    let members = data.get(list).and_then(serde_json::Value::as_array);
+                    members.is_some_and(|all| all.iter().any(|who| who["id"] == state.self_id))
+                };
+                let is_member = has_self("participants") || has_self("observers");
+                state.in_scene.store(is_member, Ordering::Relaxed);
                 let id = data
                     .get("id")
                     .and_then(serde_json::Value::as_u64)
@@ -1106,6 +1123,27 @@ mod tests {
             Rendered::Drop,
             "an unlisted Sys tag is dropped"
         );
+        // CL.0: the marks on a mail's body, a note or an offered command do not
+        // hide the line, and do not let a dropped kind through.
+        for (text, shown) in [
+            (
+                RichText::with_player_text("system", "", "body", "", None),
+                true,
+            ),
+            (RichText::with_offers("system", "+core", &["+core"]), true),
+            (
+                RichText::with_player_text("weather", "", "body", ".", None),
+                false,
+            ),
+        ] {
+            let plain = text.to_plain_text();
+            let want = if shown {
+                Rendered::Line(plain.clone())
+            } else {
+                Rendered::Drop
+            };
+            assert_eq!(render(&OutputEvent::Sys(text), &state), want, "{plain}");
+        }
         // A notice without an action is a priority line; with one it carries
         // a reply button whose prefill stays server-side of Discord.
         let plain_notice = OutputEvent::Notice {
@@ -1349,14 +1387,19 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "id": 5, "title": "Bar fight", "status": "active", "round": 3,
-                "current_actor": { "id": "#7", "name": "Nick" }
+                "current_actor": { "id": "#7", "name": "Nick" },
+                "participants": [{ "id": "#7", "name": "Nick" }],
+                "observers": [{ "id": "#1", "name": "Ann" }]
             }),
         };
-        assert_eq!(
-            render(&keyframe, &state),
-            Rendered::Line("Scene #5 “Bar fight” — active, round 3; Nick's turn.".into())
-        );
+        let line = "Scene #5 “Bar fight” — active, round 3; Nick's turn.";
+        assert_eq!(render(&keyframe, &state), Rendered::Line(line.into()));
         assert!(state.in_scene.load(Ordering::Relaxed));
+        // Staff in its room read the line, and are not in it.
+        let staff = FollowState::new(true, "#9");
+        assert_eq!(render(&keyframe, &staff), Rendered::Line(line.into()));
+        assert!(!staff.in_scene.load(Ordering::Relaxed));
+        assert_eq!(render(&say("Nick", "hi"), &staff), Rendered::Drop);
         assert!(matches!(
             render(&say("Nick", "hi"), &state),
             Rendered::Line(_)

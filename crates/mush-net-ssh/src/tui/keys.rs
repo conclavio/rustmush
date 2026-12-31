@@ -538,7 +538,8 @@ fn csi_key(params: &str, fin: u8) -> Option<Key> {
 /// lock keys still work; a printable key's repeat and release are
 /// [`Key::CharRepeat`] and [`Key::CharRelease`], any other key's release is
 /// nothing, and a modifier key on its own (flag 8 reports them, in the
-/// private-use range with the keypad and media keys) is nothing.
+/// private-use range with the keypad and media keys) is nothing. So is the
+/// repeat of Enter, which pays and orders.
 fn csi_u_key(params: &str) -> Option<Key> {
     let mut fields = params.split(';');
     let mut codes = fields.next()?.split(':');
@@ -584,7 +585,7 @@ fn csi_u_key(params: &str) -> Option<Key> {
     Some(match (event, key) {
         ("2", Key::Char(c)) => Key::CharRepeat(c),
         ("3", Key::Char(c)) => Key::CharRelease(c),
-        ("3", _) => return None,
+        ("3", _) | ("2", Key::Enter) => return None,
         (_, key) => key,
     })
 }
@@ -909,7 +910,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            keys(b"\x1b[112u\x1b[49u\x1b[57;1:2u\x1b[32u\x1b[13u\x1b[13;1:3u\x1b[27u\x1b[27;1:3u"),
+            keys(b"\x1b[112u\x1b[49u\x1b[57;1:2u\x1b[32u\x1b[13u\x1b[13;1:2u\x1b[13;1:3u\x1b[27u\x1b[27;1:3u"),
             vec![
                 Key::Char('p'),
                 Key::Char('1'),

@@ -72,8 +72,10 @@ pub const UP_QUEUE: usize = 32;
 pub const MAX_CHANNELS: usize = 2;
 
 /// At most this many session-channel opens over a connection's life, so an
-/// open/close loop cannot spin upstream work without end.
-pub const MAX_CHANNEL_OPENS: usize = 8;
+/// open/close loop cannot spin upstream work without end while still allowing
+/// repeated read-only side-channel inspection (e.g. `tui snapshot`) during a
+/// long interactive session.
+pub const MAX_CHANNEL_OPENS: usize = 256;
 
 /// At most this many upstream service dials over one connection's life (F-4).
 pub const MAX_DIALS: usize = 4;
@@ -777,6 +779,7 @@ async fn writer(
     conn: u64,
 ) {
     while let Some(cmd) = rx.recv().await {
+        let is_close = matches!(cmd, UpCmd::Close);
         let sent = tokio::time::timeout(WRITE_TIMEOUT, async {
             match cmd {
                 UpCmd::Data(d) => up.data_bytes(d).await,
@@ -810,7 +813,11 @@ async fn writer(
         })
         .await;
         match sent {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                if is_close {
+                    return;
+                }
+            }
             // The upstream channel is gone; the pump tells the player.
             Ok(Err(_)) => return,
             Err(_) => {
@@ -2054,11 +2061,16 @@ impl Handler for Conn {
             // (dropped, it would leave the instance's channel open until its
             // own timeout); the writer then gets a grace to deliver it.
             // (Opens are capped per connection, so these stay few.)
-            let (tx, writer) = (pair.tx, pair.writer);
+            let (tx, mut writer) = (pair.tx, pair.writer);
             tokio::spawn(async move {
                 let _ = tokio::time::timeout(WRITE_TIMEOUT, tx.send(UpCmd::Close)).await;
-                tokio::time::sleep(UPSTREAM_TIMEOUT).await;
-                writer.abort();
+                drop(tx);
+                if tokio::time::timeout(UPSTREAM_TIMEOUT, &mut writer)
+                    .await
+                    .is_err()
+                {
+                    writer.abort();
+                }
             });
         }
         if self.front_id() == Some(channel) {

@@ -1,0 +1,223 @@
+{
+  "aboard_docked_port_name": null,
+  "bay": {
+    "rows": [
+      {
+        "bale": {
+          "alloys_kg": 450,
+          "fittings_kg": 220
+        },
+        "bale_return": {
+          "can_return": false,
+          "credit_minor": null,
+          "credit_text": null,
+          "return_blocked_text": "That hull is held for work in progress; +bay/cancel it first."
+        },
+        "berth_blocked_text": "That hull is held for work in progress; +bay/cancel it first.",
+        "berthed": {
+          "at_ic": -200,
+          "bay_room_id": null,
+          "carrier_id": null,
+          "workshop_id": "#4",
+          "workshop_name": "Refit Hall"
+        },
+        "can_berth": false,
+        "can_cancel": true,
+        "can_order": false,
+        "cancel_blocked_text": null,
+        "class": "Dray",
+        "components": null,
+        "condition": null,
+        "docked": false,
+        "facility": null,
+        "facility_blocked_text": "That hull is in no bay and no workshop.",
+        "held_for": null,
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "last_order": {
+          "closed_ic": null,
+          "due_ic": 7100,
+          "facility_class": "workshop",
+          "facility_id": "#4",
+          "fee_minor": 95000,
+          "fee_text": "950.00cr",
+          "job_count": 2,
+          "jobs": [
+            {
+              "cost_minor": 2500,
+              "cost_text": "25.00cr",
+              "duration_ic_secs": 3600,
+              "job": {
+                "kind": "armor",
+                "section": "bow"
+              },
+              "needs_facility": "carrier bay",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 10,
+              "text": "armor bow"
+            },
+            {
+              "cost_minor": 2500,
+              "cost_text": "25.00cr",
+              "duration_ic_secs": 3600,
+              "job": {
+                "component": "drive",
+                "kind": "replace",
+                "lot": "lot#0000000000000009"
+              },
+              "needs_facility": "workshop",
+              "part_minor": 90000,
+              "part_text": "900.00cr",
+              "points": 10,
+              "text": "fit drive with a part"
+            }
+          ],
+          "note": null,
+          "paused_remaining_ic_secs": null,
+          "remaining_ic_secs": 7100,
+          "right": "title",
+          "seq": 1,
+          "settling": false,
+          "started_ic": -100,
+          "status": "open"
+        },
+        "loaded_kg": 0,
+        "magazines": [],
+        "mark": "SYN-01",
+        "needs_repair": null,
+        "order_blocked_text": "That hull is held for work in progress; +bay/cancel it first.",
+        "orders_total": 1,
+        "port": null,
+        "port_name": null,
+        "quote": null,
+        "record_unreadable": false,
+        "repaired_kg": 200,
+        "right": {
+          "kind": "title",
+          "text": "title (everything)"
+        },
+        "scrap": {
+          "can_scrap": false,
+          "credit_minor": null,
+          "credit_text": null,
+          "scrap_blocked_text": "That hull is held for work in progress; +bay/cancel it first."
+        },
+        "scrapped_ic": null,
+        "scrapped_kg": 0,
+        "sections": null,
+        "settling": false,
+        "shop_bale": null,
+        "standing": "title",
+        "stow_targets": null,
+        "structure_damage": null,
+        "under_sale": false,
+        "unit": "tacsim.unit.dray",
+        "venue": null
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "enabled": true,
+  "ic_rate": 24,
+  "max_open_contracts": 16,
+  "now_ic": 0,
+  "now_utc": 0,
+  "open_contract_count": 1,
+  "orders": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "at_current_port": false,
+        "beneficiary": {
+          "id": "#2",
+          "kind": "object",
+          "name": "Alice"
+        },
+        "bill": [
+          {
+            "buy_blocked_text": "There is no works at this port.",
+            "can_buy": false,
+            "deliverable_units": null,
+            "delivered": 6,
+            "good": "metals",
+            "good_label": "metal concentrate",
+            "next_purchase": null,
+            "required": 6,
+            "shortfall": 0
+          }
+        ],
+        "booked_ic": 10000,
+        "booking_minor": 5000,
+        "booking_text": "50.00cr",
+        "buy_blocked_text": "There is no works at this port.",
+        "can_buy": false,
+        "can_cancel": false,
+        "can_collect": false,
+        "can_deliver": false,
+        "cancel_blocked_text": "There is no works at this port.",
+        "cancel_forfeit_minor": null,
+        "cancel_forfeit_text": null,
+        "closed": null,
+        "collect_blocked_text": "There is no works at this port.",
+        "commission": null,
+        "deliver_blocked_text": "There is no works at this port.",
+        "delivered_ic": -100,
+        "facility_id": "#4",
+        "facility_name": "Refit Hall",
+        "fee_risen": null,
+        "first_storage_charge_ic": 2505500,
+        "front": "works",
+        "ic_days": 2,
+        "id": 301,
+        "is_house": false,
+        "is_requester": true,
+        "live_fee_minor": null,
+        "live_fee_text": null,
+        "pack": "tacsim.recipes",
+        "phase": "delivered",
+        "phase_text": "delivered, ready to collect",
+        "pinned_fee_minor": 12000,
+        "pinned_fee_text": "120.00cr",
+        "progress_units": 48,
+        "quantity": 2,
+        "recipe": "industrial_parts",
+        "record_unreadable": false,
+        "requester": {
+          "id": "#2",
+          "kind": "object",
+          "name": "Alice"
+        },
+        "settling": false,
+        "stale": false,
+        "storage_charged_ic_days": 0,
+        "storage_grace_remaining_ic_secs": 2419100,
+        "total_units": 48,
+        "version": 1,
+        "work_units": 48
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "params": {
+    "sections": [
+      "bay",
+      "orders"
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "revisions": {
+    "port.industry/bay": 0,
+    "port.industry/orders": 0
+  },
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "started_utc": 0,
+  "storage_grace_ic_days": 28,
+  "venue": null
+}

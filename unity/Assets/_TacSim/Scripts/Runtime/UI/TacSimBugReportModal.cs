@@ -18,7 +18,7 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// In-game Bug Reporter modal (`[BUG]` button / `[F12]`).
+    /// In-game Bug Reporter modal (`[F12] BUG` button / `[F12]`).
     /// Captures a clean gameplay screenshot BEFORE opening the modal, downscales it to a
     /// compact JPEG, lets the player pick a category and type a description, auto-attaches
     /// live character/room/stage/commit/log metadata, and posts to `POST /api/bug-reports`.
@@ -28,7 +28,7 @@ namespace TacSim.UI
         public const int MaxScreenshotWidthPx = 1280;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsAnyInputFocused => _descriptionInput != null && _descriptionInput.isFocused;
+        internal RectTransform Window => _modalRoot != null ? (RectTransform)_modalRoot.transform : null;
         public string SelectedCategory { get; private set; } = "gameplay";
         public bool IncludeScreenshot { get; private set; } = true;
         public byte[] CapturedScreenshotBytes => _capturedJpegBytes;
@@ -131,7 +131,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
 
             _modalRoot = CreatePanel(
                 parent,
@@ -143,7 +143,7 @@ namespace TacSim.UI
                 new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
             var bugHdrBar = CreatePanel(_modalRoot.transform, "BugHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -46f), new Vector2(-8f, -4f), new Color(0.10f, 0.08f, 0.14f, 0.96f));
-            TacSimUiTheme.ApplyHeaderChrome(bugHdrBar.GetComponent<Image>(), new Color(0.10f, 0.08f, 0.14f, 0.96f), new Color(0.95f, 0.44f, 0.28f));
+            TacSimUiTheme.ApplyHeaderChrome(bugHdrBar.GetComponent<Image>(), new Color(0.10f, 0.08f, 0.14f, 0.96f));
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.44f, 0.28f, 0.95f));
 
             var hdr = CreateText(_modalRoot.transform, "REPORT A BUG — CAPTURED SCREENSHOT & LOGS [F12]", 17, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.72f, 0.56f));
@@ -704,15 +704,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var txt = go.GetComponent<Text>();
-            txt.font = _font;
-            txt.text = content;
-            txt.fontSize = size;
-            txt.fontStyle = style;
-            txt.alignment = align;
-            txt.color = color;
+            var txt = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             txt.supportRichText = true;
             txt.raycastTarget = false;
             return txt;
@@ -733,7 +725,7 @@ namespace TacSim.UI
 
         private InputField CreateMultilineInput(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
         {
-            var go = new GameObject("BugDescriptionInput", typeof(RectTransform), typeof(Image), typeof(InputField));
+            var go = new GameObject("BugDescriptionInput", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.02f, 0.05f, 0.09f, 0.98f));
@@ -745,7 +737,7 @@ namespace TacSim.UI
             txt.supportRichText = false;
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f));
 
-            var input = go.GetComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             input.targetGraphic = go.GetComponent<Image>();
             input.textComponent = txt;
             input.placeholder = ph;

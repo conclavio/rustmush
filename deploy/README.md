@@ -55,10 +55,10 @@ header spells the mechanism out with `__KEY__` tokens; that is exactly the rule
 the test applies, so the shell and the test cannot disagree about what a
 complete render is.
 
-Two `instance.env` keys are not `__TOKEN__`s, because each decides whether a
-line of the template's commented `[tacsim.minds]` block is rendered live, and a
-token can only fill a line that is already there. `render.sh` reads them itself
-(doc 44 cut MW.1):
+Three `instance.env` keys are not `__TOKEN__`s, because each decides whether a
+commented line of the template is rendered live, and a token can only fill a
+line that is already there. `render.sh` reads them itself (the first two since
+doc 44 cut MW.1):
 
 - `MINDS_LAUNCH` is `on` or `off` (empty is off; anything else refuses the
   render). On, **and with the box's launch document at `<DATA_DIR>/launch.json`**,
@@ -69,8 +69,12 @@ token can only fill a line that is already there. `render.sh` reads them itself
 - `REGISTRY_PULSE_MS`, when it is not empty, renders the header and
   `registry_pulse_ms = <value>` live. dev1 and dev2 set 50, so a Registry
   rating takes minutes; empty is the server's 1,000 (about three hours).
+- `SURFACE_TRIAL_SITE`, when it is not empty, renders
+  `trial_site = "<value>"` live under `[tacsim.surface]`: the lode test
+  (`docs/ops.md`, "The trial at Ahuna Flank"). dev1 sets `ahuna_port`.
+  Anything but a port entry (`a-z`, `0-9`, `_`) refuses the render.
 
-With `MINDS_LAUNCH` off and `REGISTRY_PULSE_MS` empty the render is the plain
+With `MINDS_LAUNCH` off and the other two empty or absent the render is the plain
 substitution above, byte for byte (`scripts/tests/render-launch.sh` holds it
 against the shipped template, and `shipped_configs.rs` applies the same rule).
 See *Named launch and the player market* below for what turns the launch on.
@@ -326,7 +330,8 @@ VPS=root@conclav.io ; KEY=./hostinger
 # 1. Caddy: install the committed Caddyfile over the live one, validate, reload.
 #    Diff first — the only intended change against the 2026-10-31 file is the
 #    `(game)` snippet's upstream (`http://127.0.0.1:{args[0]}`, no `transport
-#    http` block, no `tls_insecure_skip_verify`); keep any global block the box has.
+#    http` block, no `tls_insecure_skip_verify`) and, since 2026-12-22, its
+#    `encode` line; keep any global block the box has.
 scp -i $KEY deploy/caddy/Caddyfile $VPS:/etc/caddy/Caddyfile.new
 ssh -i $KEY $VPS 'diff -u /etc/caddy/Caddyfile /etc/caddy/Caddyfile.new; caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile && mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && systemctl reload caddy && systemctl --no-pager status caddy | head -5'
 # 2. The gateway: ship the tree, build, deploy WITH A SWAP. The `[web]` block is
@@ -454,6 +459,34 @@ whole procedure, in the order it was run on dev1 and dev2 on 2026-11-22 (main
 the store (*Redeploy*, above); this one flushes it, for a delta the old store
 cannot take or a world that is to start again. Every player is disconnected and
 the world is gone, so it is run only on the owner's word, each time.
+
+**The one command.** [`scripts/redeploy.sh`](../scripts/redeploy.sh) runs all of it, the
+**Unity client** included, from the Windows machine that has the Unity editor and
+the bought model packs:
+
+```bash
+git fetch origin && git switch --detach origin/main     # a checkout with nothing else in it
+PACKS=<the folder of the packs> scripts/redeploy.sh --wipe --dry-run dev1 dev2   # what runs, whose accounts
+PACKS=<the folder of the packs> scripts/redeploy.sh --wipe dev1 dev2
+```
+
+It builds the servers on the box and the client on the machine at the same time.
+Nothing live changes until both are good. Then it backs up, wipes and cuts over
+each instance, uploads the client to `/opt/rustmush/clients`, waits for the
+bring-ups, and checks that each instance runs the commit and offers a client of
+the same commit. The client goes with every redeploy because one built apart from
+it, from a fresh checkout, went out on 2026-12-25 without its lettering and
+shaders. The recipe imports the packs again when the importer has changed, and the
+build stops when a shader or the lettering is missing. A stopped run is taken up again with
+`FROM=cutover`, `FROM=client` or `FROM=verify`; the head of the script says what
+each skips. The upload keeps the five newest clients of a platform.
+
+A redeploy that **keeps** the store (*Redeploy*, above) sends the client with
+`scripts/release-unity-client.ps1 -PackFolder <packs> -DeployTarget
+root@conclav.io:/opt/rustmush/clients -SshPort 2222 -IdentityFile <key>`, from a
+checkout at the deployed commit.
+
+The rest of this section is what the command does, step by step.
 
 The three on-box steps are scripts in [`redeploy/`](redeploy/), run as root and
 named by the instance (`dev1`, `dev2`, ...: `/opt/rustmush/<n>`,
@@ -753,9 +786,9 @@ roster document. After it the lobby seats six a side — a side lead's `SIM AI 6
 is accepted where it was refused (`AI fill is 1 to 4 a side.`) — and the next
 boot logs `simulator centre ready: ... roster_tanks=12 of 12 pods=12 of 12`.
 `@atlas/pack plan neighborhood.staff_lobby` reads
-` Nothing to do.` on a live world (its only change is the version a fresh boot's
-`requires` needs), so its latch stays at 4 and every boot logs one info line
-saying a newer version is available; that line is harmless. A world that skips
+` No entry changes.` on a live world (its only change is the version a fresh boot's
+`requires` needs), and its apply only moves the latch. Until then every boot logs
+one info line saying a newer version is available. A world that skips
 both keeps four pods a side and loses nothing else. `@atlas/pack retire` is
 still not the way to start again.
 

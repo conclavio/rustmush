@@ -34,8 +34,11 @@ for as long as the contract stands: 10 cr an IC day for a rating (a unit
 operator) and 20 cr for an officer (a detachment commander). At the live clock
 an IC day is one real hour, so that is 240 cr or 480 cr a real day. A day you
 cannot pay is not lost: it is owed as arrears, which your account pays as soon
-as it is funded. After 28 unpaid IC days the wage is delinquent. A missed wage
-never ends the contract or takes the crew member off your ship.
+as it is funded. After 28 unpaid IC days the wage is delinquent and the hire ends:
+the crew member leaves your ship and goes back to their hiring port's hall. If they
+are on a sortie, in an open field or in custody, it ends when that is over. What you
+owe stays owed. To hire at a port that charges wages you need a credit account of
+your own, no delinquent obligation and no unpaid crew wages.
 `+sortie/contract #<NPC>` shows the wage and any arrears.
 
 To end a hire, stand in any port's station and use `+sortie/discharge #<NPC>`.

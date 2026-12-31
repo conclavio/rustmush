@@ -17,6 +17,11 @@ export class HistoryBuffer {
     return this.#lines;
   }
 
+  /** The line set aside while browsing. */
+  get draft(): string {
+    return this.#cursor === null ? "" : this.#draft;
+  }
+
   /** Record a submitted line (consecutive duplicates collapse). */
   push(line: string): void {
     if (line.length > 0 && this.#lines[this.#lines.length - 1] !== line) {

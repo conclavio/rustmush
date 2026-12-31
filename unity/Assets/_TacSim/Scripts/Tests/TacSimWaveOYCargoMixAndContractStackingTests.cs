@@ -42,24 +42,19 @@ namespace TacSim.Tests
                     ""published_ic_day"": 40,
                     ""by_good"": {
                         ""instrument_boards"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 110000, ""bid_qty"": 80, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 110000, ""best_bid_qty"": 80, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 47000, ""bid_qty"": 100, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 47000, ""best_bid_qty"": 100, ""is_current_port"": false }
                         ]
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
-        private static readonly string[] JobBoardEchoLines =
-        {
-            "Haul: 20 t alloys to Stickney Yards. Pays 4,000.00cr, bond 500.00cr.",
-            "10 IC days; posted by Ceres Exchange. Take it: +haul/accept #501",
-            "Haul: 30 t ice to Luna Aitken. Pays 5,000.00cr, bond 500.00cr.",
-            "14 IC days; posted by Ceres Exchange. Take it: +haul/accept #502"
-        };
+        private static JsonNode Board() => BookFeed.List(
+            JobRows.Haul("structural_alloys", 20_000, 6_000, payMinor: 400_000, bondMinor: 50_000), JobRows.Haul("volatiles", 30_000, 30_000, "luna", 500_000, 50_000));
 
         [Test]
         public void Parsers_SolveOptimalDenseBulkyCargoMixAndStackDestinationJobs()
@@ -82,7 +77,7 @@ namespace TacSim.Tests
             Assert.AreEqual(60, alloys.AllocatedQty);
             Assert.AreEqual("+market/quote 1402=60", alloys.MarketQuoteCommand);
 
-            var jobs = TacSimEconomyParsers.ParseJobBoardLines(JobBoardEchoLines);
+            var jobs = TacSimJobsDesk.FactsOfJobs(Board());
             var stacked = TacSimEconomyParsers.BuildJobAndTradeStackPlan(jobs, trade, "stickney");
             Assert.AreEqual(1, stacked.MatchedJobCount);
             Assert.AreEqual(400000L, stacked.GuaranteedJobPayMinor);
@@ -105,17 +100,19 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Jobs, JobBoardEchoLines);
                 panels.SetProfitAdvisorOpen(true);
-                panels.SetPreflightTargetForTests("stickney", true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("board", Board()));
+                panels.SetPreflightTargetForTests("stickney");
 
                 Assert.IsNotNull(panels.LatestOptimalCargoMix);
                 Assert.IsNotNull(panels.LatestJobAndTradeStack);
                 Assert.AreEqual(520000L, panels.LatestOptimalCargoMix.MixProfitBonusMinor);
                 Assert.AreEqual(1, panels.LatestJobAndTradeStack.MatchedJobCount);
+                var alloyRow = new List<UnityEngine.UI.Text>(root.GetComponentsInChildren<UnityEngine.UI.Text>(true)).Find(t => t.text.StartsWith("  Load 60t"));
+                StringAssert.EndsWith("(18.0 m3)", alloyRow.text, "53a B-269");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_mix_refresh_jobs", string.Empty));
-                Assert.AreEqual("+market/jobs", emitted[emitted.Count - 1]);
+                CollectionAssert.IsEmpty(emitted);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_mix_plot", string.Empty));
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
@@ -126,9 +123,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_mix_quote", "structural_alloys"));
                 Assert.AreEqual("+market/quote 1402=60", emitted[emitted.Count - 1]);
 
-                string jobKey = panels.LatestJobAndTradeStack.StackedJobs[0].Key;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", jobKey));
-                Assert.IsTrue(emitted[emitted.Count - 1].Contains("+haul/accept #501"));
+                const string take = "+haul/accept 19 go";
+                emitted.Clear();
+                panels.BayActForTests(take).onClick.Invoke();
+                CollectionAssert.IsEmpty(emitted);
+                panels.BayActForTests(take).onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { take }, emitted);
             }
             finally
             {

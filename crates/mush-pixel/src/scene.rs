@@ -22,6 +22,7 @@
 
 use crate::Frame;
 use crate::frame::Rgb;
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{fill_rect, line, outline_rect, text};
 
@@ -291,6 +292,8 @@ pub struct Scene {
     pub viewport: Viewport,
     /// The layers, first drawn first.
     pub layers: Vec<Layer>,
+    /// Where the scene's contacts are drawn, for a click on one.
+    pub marks: ContactMarks,
 }
 
 /// How many straight pieces a full circle is drawn with where the transform
@@ -307,6 +310,14 @@ impl Scene {
         Scene {
             viewport,
             layers: vec![Layer::default()],
+            marks: ContactMarks::default(),
+        }
+    }
+
+    /// A contact's marker at the world point `at`, `half` pixels each way.
+    pub(crate) fn mark(&mut self, name: Option<&str>, at: (f64, f64), half: i64) {
+        if let Some(name) = name {
+            self.marks.about(name, self.viewport.to_px(at), half);
         }
     }
 

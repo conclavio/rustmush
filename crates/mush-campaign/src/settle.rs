@@ -278,7 +278,7 @@ fn verified_side_obj(ctx: &Ctx<'_>, doc: &OperationDoc, obj: mush_core::ObjId) -
             });
             staked
                 || snapshot
-                    .contracts()
+                    .live_contracts()
                     .filter(|c| {
                         c.consent.managed.is_none()
                             && matches!(
@@ -336,7 +336,13 @@ fn settle_root(ctx: &mut Ctx<'_>, doc: OperationDoc, outcome: &str, abandoning: 
         .into_iter()
         .take(mush_canon::MAX_ENTITIES_PER_EVENT)
         .collect();
-    let scope = scope_for(&doc.terms.visibility);
+    // Nobody was told of an operation that was dropped before its activation, and the chronicle does
+    // not tell them.
+    let scope = if doc.runtime.dropped {
+        CanonScope::Secret
+    } else {
+        scope_for(&doc.terms.visibility)
+    };
     let now = ctx.w.now();
     let visibility_label = match scope {
         CanonScope::Public => "public",
@@ -423,7 +429,8 @@ fn settle_root(ctx: &mut Ctx<'_>, doc: OperationDoc, outcome: &str, abandoning: 
 
 /// **Abandon an operation whose frozen surface no longer hashes** — the one path
 /// past [`enter_resolving`]'s intactness gate, and it is staff's alone
-/// (`@op/resolve <id>=abort`).
+/// (`@op/resolve <id>=abort`) once the operation was activated. Its declarer drops one that never
+/// was by the same word: no money is reserved then, and nobody was told.
 ///
 /// Without it a corrupted document would strand a player's money forever: the
 /// operation could never settle, so the `BondSettlement` consumer could never run,
@@ -442,7 +449,10 @@ pub fn abandon(ctx: &mut Ctx<'_>, id: OperationId) -> bool {
         return false;
     };
     match doc.runtime.state {
-        OperationState::Activated | OperationState::Running | OperationState::Declared => {
+        OperationState::Activated | OperationState::Running => settle_root(ctx, doc, "abort", true),
+        OperationState::Declared => {
+            let mut doc = doc;
+            doc.runtime.dropped = true;
             settle_root(ctx, doc, "abort", true)
         }
         // **The exit from `Resolving`** (E7 cut 9 independent verify fold, C4;
@@ -704,7 +714,7 @@ fn settle_bond(ctx: &mut Ctx<'_>, doc: &OperationDoc, outcome: &str) -> Result<(
     // `Resolved`, and nothing paused and nothing paged. E2(a) closed the out-of-band
     // routes; this is the settlement's own half of the same fix, and it stays
     // authoritative on the hold's status rather than on any key.
-    let Some(hold) = bond::live_hold(ctx, id) else {
+    let Some(hold) = bond::live_hold(ctx.w, id) else {
         let Some(settled) = bond::any_hold(ctx, id) else {
             // Never placed (the operation resolved from `Declared`): nothing owed.
             return Ok(());

@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { evaluateBatchSafetyGuard, previewBatchMacro } from "./batch-rebalance";
+import { cloneVariantFamilyBatch, cloneWithFreshEntryIds } from "./pack-cloner";
+import { computeSemanticDiff } from "./semantic-diff";
+import { emptyCatalog, type CatalogData, type UnitCatalogEntry } from "./store";
 import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
@@ -16,18 +20,40 @@ import {
 } from "./workspace-quality-rollup";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 
+/** A 300 m square hull: the ground the station here stands on. */
+const HULL = [[0, 0], [300, 0], [300, 300], [0, 300]];
+
 function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
   return [
     {
       id: "neighborhood.broken_hub",
       repoPath: "atlas/neighborhood.broken_hub.json",
       currentDoc: {
-        manifest: { id: "neighborhood.broken_hub", version: 1, kind: "neighborhood" },
+        manifest: {
+          id: "neighborhood.broken_hub",
+          version: 1,
+          kind: "neighborhood",
+          requires: [{ id: "region.broken_hub", version: 1 }],
+        },
         entries: {
-          neighborhood: { kind: "neighborhood", def: { name: "Broken Hub", region: "sol", setting: "station" } },
+          neighborhood: {
+            kind: "neighborhood",
+            def: {
+              name: "Broken Hub",
+              region: "region.broken_hub",
+              locality: "locality.broken_hub",
+              setting: "station",
+              footprint: HULL,
+              room_budget: { target: 4, maximum: 8 },
+            },
+          },
+          "site.hub": {
+            kind: "site",
+            def: { name: "Hub", site_kind: "site.transit", footprint: HULL },
+          },
           "structure.hub": {
             kind: "structure",
-            def: { name: "Hub", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+            def: { site: "site.hub", footprint: HULL, floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
           },
           "room.dock": {
             kind: "room",
@@ -115,8 +141,8 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
           window_duration_s: 3600,
           aging_s: 0,
         },
-        scandal_title: "",
-        scandal_summary: "",
+        scandal_title: "Delays",
+        scandal_summary: "Traffic waits.",
         retail: {
           version: 1,
           standard_minor: 500,
@@ -133,7 +159,7 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
             sovereign_minor: 1000,
             quote_secs: 0,
           },
-          governments: [],
+          governments: [{ port: "ceres_port", institution: "registry", government: "Freeport" }],
         },
       },
     },
@@ -141,6 +167,76 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
       id: "minds/patrol.rhai",
       repoPath: "minds/patrol.rhai",
       currentDoc: { kind: "mind_script", source: "fn think() {}\n" },
+    },
+  ];
+}
+
+/** A new gun and a new fit, and the new ammunition, mount and hull that they name. */
+function makeCrossReferencedWorkspace(): Array<{ id: string; repoPath: string; currentDoc: JsonValue }> {
+  type JsonObject = Record<string, JsonValue>;
+  const shipped = (file: string): { manifest: JsonObject; entries: Record<string, { def: JsonObject }> } =>
+    JSON.parse(readFileSync(resolve(__dirname, "../../../../crates/tacsim/content", file), "utf8"));
+  // A shipped entry under a new id, in a pack of its own.
+  const renamed = (
+    file: string,
+    entry: string,
+    packId: string,
+    id: string,
+    change: JsonObject = {},
+    requires: JsonValue[] = [],
+  ): JsonValue => {
+    const doc = shipped(file);
+    const was = doc.entries[entry]!;
+    return {
+      manifest: { ...doc.manifest, id: packId, requires },
+      entries: { [id]: { ...was, def: { ...was.def, ...change } } },
+    } as unknown as JsonValue;
+  };
+  const corvette = shipped("space/fits.json").entries["tacsim.space_fit.corvette"]!.def;
+  const slots = (corvette.mounts as JsonObject[]).map((m, i) =>
+    i === 0 ? { id: "beam", mount: "tacsim.space_mount.heavy_beam", modes: ["defence"], mode: "defence" } : m,
+  );
+  return [
+    {
+      id: "gun",
+      repoPath: "weapons/cannon_120.json",
+      currentDoc: renamed(
+        "weapons/cannon_105.json", "tacsim.weapon.cannon_105",
+        "tacsim.pack.cannon_120", "tacsim.weapon.cannon_120", { ammunition: "tacsim.ammunition.he_120" },
+      ),
+    },
+    {
+      id: "fit",
+      repoPath: "space/gunboat_fit.json",
+      currentDoc: renamed(
+        "space/fits.json", "tacsim.space_fit.corvette",
+        "tacsim.pack.gunboat_fit", "tacsim.space_fit.gunboat",
+        { unit: "tacsim.unit.gunboat", mounts: slots },
+        [{ id: "tacsim.pack.space_mounts", version: 1 }],
+      ),
+    },
+    {
+      id: "ammunition",
+      repoPath: "ammunition/he_120.json",
+      currentDoc: renamed(
+        "ammunition/he_105.json", "tacsim.ammunition.he_105", "tacsim.pack.he_120", "tacsim.ammunition.he_120",
+      ),
+    },
+    {
+      id: "mount",
+      repoPath: "space/heavy_beam.json",
+      currentDoc: renamed(
+        "space/mounts.json", "tacsim.space_mount.turret_laser",
+        "tacsim.pack.heavy_beam", "tacsim.space_mount.heavy_beam",
+      ),
+    },
+    {
+      id: "hull",
+      repoPath: "units/gunboat.json",
+      currentDoc: renamed(
+        "units/corvette.json", "tacsim.unit.corvette", "tacsim.pack.gunboat", "tacsim.unit.gunboat",
+        {}, [{ id: "tacsim.pack.plants", version: 1 }],
+      ),
     },
   ];
 }
@@ -178,28 +274,47 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(detectWorkspacePackDomain({ kind: "mind_script", source: "" }, "minds/patrol.rhai")).toBe("unsupported");
   });
 
-  it("aggregates multi-pack blockers and heals all 4 broken packs to 100% Grade A idempotently", () => {
-    const files = makeMixedBrokenWorkspace();
+  it("aggregates multi-pack blockers, heals only what the server refuses, and names the first error of the others", () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const files = [
+      ...makeMixedBrokenWorkspace(),
+      {
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
+        currentDoc: {
+          manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+          entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
+        } as JsonValue,
+      },
+    ];
     const before = analyzeWorkspaceQualityRollup(files, null);
-    expect(before.totalFiles).toBe(5);
-    expect(before.auditedFiles).toBe(4);
+    expect(before.totalFiles).toBe(6);
+    expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(1);
-    expect(before.blockedFiles).toBe(4);
+    expect(before.blockedFiles).toBe(5);
     expect(before.passingFiles).toBe(0);
-    expect(before.healableFiles).toBe(4);
+    // The healers of the other packs wrote prose, stock figures and stock names, so Heal All leaves them alone.
+    expect(before.healableFiles).toBe(2);
     expect(before.readyForRelease).toBe(false);
     expect(before.markdownSummary).toContain("## Workspace Content Quality Rollup");
 
     const healed = healWorkspaceStagedPacks(files, null);
     expect(healed.healed).toBe(true);
-    expect(healed.healedFilesCount).toBe(4);
-    expect(healed.totalActions).toBeGreaterThan(10);
-    expect(healed.reportAfter.blockedFiles).toBe(0);
-    expect(healed.reportAfter.passingFiles).toBe(4);
-    expect(healed.reportAfter.totalErrors).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.overallGrade).toBe("A");
-    expect(healed.reportAfter.overallScore).toBeGreaterThanOrEqual(90);
+    expect(healed.healedFiles.map((f) => f.id)).toEqual(["tacsim.quests.pair", "tacsim.relays.service"]);
+    expect(healed.totalActions).toBe(6);
+    const relay = files.find((f) => f.id === "tacsim.relays.service")!.currentDoc;
+    expect(computeSemanticDiff(relay, healed.healedFiles[1]!.nextDoc, Infinity).changes.map((c) => c.path)).toEqual([
+      "billing.tariff.priority_minor", "billing.tariff.sovereign_minor", "policy.burst_units",
+      "policy.short_message_bytes", "retail.priority_minor",
+    ]);
+    const questRow = healed.reportAfter.rows.find((r) => r.id === "tacsim.quests.pair")!;
+    expect(questRow.errorCount).toBeGreaterThan(0);
+    expect(questRow.nextAction).toBe("Quest 'A' has 0 checkpoints.");
+    expect(healed.reportAfter.worstFileId).toBe("tacsim.goods.table");
+    expect(`${healed.summary}\n${healed.reportAfter.markdownSummary}`).not.toMatch(/Grade|[Rr]eady|Blocked/);
 
     // Strictly idempotent on second run across all staged packs
     const updatedMap = new Map(healed.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -210,6 +325,159 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const second = healWorkspaceStagedPacks(nextFiles, null);
     expect(second.healed).toBe(false);
     expect(second.totalActions).toBe(0);
+  });
+
+  it("names the first error of a corridor pack", () => {
+    const lane = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
+    );
+    const row = (doc: JsonValue) =>
+      analyzeWorkspaceQualityRollup([{ id: "tacsim.lane", repoPath: "lane/ceres_phobos.json", currentDoc: doc }], null)
+        .rows[0]!;
+    expect(row(lane)).toMatchObject({ domain: "corridor", errorCount: 0 });
+    lane.entries.ceres_aitken.def.to = "nowhere";
+    expect(row(lane).errorCount).toBeGreaterThan(0);
+    expect(row(lane).nextAction).toBe('Route "ceres_aitken" destination "nowhere" does not match any location or port.');
+  });
+
+  it("changes no reference to an entry that another staged pack or the server holds", () => {
+    const files = makeCrossReferencedWorkspace();
+    const catalog = {
+      ...emptyCatalog(),
+      units: [{ unit_id: "tacsim.unit.dray", is_ship: true } as UnitCatalogEntry],
+    };
+    const gunAndFit = files.filter((f) => f.id === "gun" || f.id === "fit");
+    const others = files.filter((f) => f.id !== "gun" && f.id !== "fit").map((f) => f.currentDoc);
+    const onServer = { ...catalog, server_packs: { docs: others, unread: false } };
+    const cases: Array<[typeof files, CatalogData]> = [[files, catalog], [gunAndFit, onServer]];
+    for (const [staged, cat] of cases) {
+      // The gun lacks only the pin of its ammunition's pack. The rest is as the author wrote it.
+      const gun = staged[0]!.currentDoc as { manifest: Record<string, JsonValue> };
+      const pinned = {
+        ...gun,
+        manifest: { ...gun.manifest, requires: [{ id: "tacsim.pack.he_120", version: 1 }] },
+      };
+      expect(healWorkspaceStagedPacks(staged, cat).healed).toBe(false);
+      const next = staged.map((f) => (f.id === "gun" ? { ...f, currentDoc: pinned } : f));
+      const delta = analyzeWorkspaceQualityDelta(
+        next.map((f) => ({ ...f, baselineDoc: f.currentDoc })),
+        cat,
+      );
+      for (const id of ["gun", "fit"]) {
+        expect(delta.rows.find((r) => r.id === id)).toMatchObject({ baselineErrors: 0, currentErrors: 0, currentReady: true });
+      }
+      const domains = auditWorkspaceCatalogExecutiveMatrix(next, cat).domains;
+      expect(domains.find((d) => d.domainId === "ground_weapons")).toMatchObject({ errorCount: 0 });
+    }
+
+    // While a server pack is unread, nobody can say that a reference leads nowhere.
+    const notRead = { ...catalog, server_packs: { docs: [], unread: true } };
+    const faulted = (cat: CatalogData) =>
+      analyzeWorkspaceQualityRollup(gunAndFit, cat).rows.filter((r) => !r.readyForRelease).map((r) => r.id).sort();
+    expect(faulted(notRead)).toEqual([]);
+    expect(faulted(catalog)).toEqual(["fit", "gun"]);
+  });
+
+  it("finds the unit of a hull recipe among the staged packs", () => {
+    const unit = makeCrossReferencedWorkspace().find((f) => f.id === "hull")!;
+    const hulls = (work: number): JsonValue => ({
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        gunboat: {
+          kind: "recipe",
+          def: {
+            label: "Gunboat hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.gunboat", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: work,
+          },
+        },
+      },
+    });
+    const file = (work: number) => ({ id: "hulls", repoPath: "industry/hulls-v2.json", currentDoc: hulls(work) });
+    const units = [{ unit_id: "tacsim.unit.space_station", class: "station", is_ship: true } as UnitCatalogEntry];
+    const catalog = { ...emptyCatalog(), units };
+    const row = (files: WorkspaceQualityFileInput[], cat: CatalogData | null, beside: WorkspaceQualityFileInput[] = []) =>
+      analyzeWorkspaceQualityRollup(files, cat, beside).rows.find((r) => r.id === "hulls")!;
+    const clean = { errorCount: 0, warningCount: 0, nextAction: "No fault found in the hull recipes" };
+
+    expect(row([file(288)], catalog).nextAction).toContain("neither on the server nor staged: gunboat");
+    expect(row([file(288), unit], catalog)).toMatchObject(clean);
+    expect(row([file(288)], catalog, [unit])).toMatchObject(clean);
+    // Before the server's list is here, nobody can say that a hull has no unit.
+    const cutter = JSON.parse(JSON.stringify(unit.currentDoc).replaceAll("gunboat", "cutter")) as JsonValue;
+    expect(row([file(288), { ...unit, currentDoc: cutter }], null).nextAction).toBe(clean.nextAction);
+    expect(row([file(288), { ...unit, currentDoc: cutter }], catalog).nextAction).toContain("nor staged: gunboat");
+    const delta = analyzeWorkspaceQualityDelta(
+      [{ ...file(288), baselineDoc: null }, { ...unit, baselineDoc: null }],
+      catalog,
+    );
+    expect(delta.rows.find((r) => r.id === "hulls")).toMatchObject({ currentErrors: 0, currentWarnings: 0 });
+    // A unit that its staged file no longer holds is gone.
+    const gone = { ...unit, baselineDoc: unit.currentDoc, currentDoc: { manifest: {}, entries: {} } };
+    const served = { ...catalog, units: [...units, { unit_id: "tacsim.unit.gunboat", class: "station" } as UnitCatalogEntry] };
+    expect(row([file(288), gone], served).nextAction).toContain("neither on the server nor staged: gunboat");
+
+    // The mend of a recipe of no work reads the staged unit's dry mass.
+    const healed = healWorkspaceStagedPacks([file(0), unit], catalog).healedFiles.find((f) => f.id === "hulls")!;
+    const work = (healed.nextDoc as { entries: { gunboat: { def: { work_units: number } } } }).entries.gunboat.def.work_units;
+    const alone = healWorkspaceStagedPacks([file(0)], catalog).healedFiles[0]!;
+    expect(work).toBeGreaterThan(
+      (alone.nextDoc as { entries: { gunboat: { def: { work_units: number } } } }).entries.gunboat.def.work_units,
+    );
+  });
+
+  it("a clone and a batch keep the references that lead to other staged packs", () => {
+    const files = makeCrossReferencedWorkspace();
+    const catalog = {
+      ...emptyCatalog(),
+      units: [{ unit_id: "tacsim.unit.dray", is_ship: true } as UnitCatalogEntry],
+      server_packs: { docs: [], unread: false },
+    };
+    type Defs = { entries: Record<string, { def: Record<string, JsonValue> }> };
+    const defOf = (doc: JsonValue) => Object.values((doc as unknown as Defs).entries)[0]!.def;
+
+    const fit = files.find((f) => f.id === "fit")!;
+    const clone = cloneWithFreshEntryIds(
+      fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, "patrol_fit", "", catalog, files,
+    );
+    const family = cloneVariantFamilyBatch(
+      fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, [{ slug: "patrol_fit" }, { slug: "raider_fit" }], catalog, files,
+    );
+    expect(clone.verification.qualityErrorCount).toBe(0);
+    expect(family.readyCount).toBe(2);
+    const variants = family.combinedWizardResult!;
+    for (const made of [clone.result.primary, variants.primary, ...variants.companions]) {
+      expect(defOf(made.doc)).toMatchObject({ unit: "tacsim.unit.gunboat", mounts: defOf(fit.currentDoc).mounts });
+    }
+
+    // The guard judges the gun as the audit of the whole workspace does.
+    const { affectedFiles } = previewBatchMacro(files, { kind: "scale_weapon_cycle_heat", deltaPct: 10, filterText: "" });
+    expect(affectedFiles.map((f) => f.id)).toEqual(["gun"]);
+    const guard = evaluateBatchSafetyGuard(files, affectedFiles, catalog);
+    const row = analyzeWorkspaceQualityRollup(files, catalog).rows.find((r) => r.id === "gun")!;
+    expect(guard.rows[0]).toMatchObject({ errorsBefore: row.errorCount, scoreBefore: row.readinessScore });
+  });
+
+  it("judges the arsenal of a workspace by its staged units", () => {
+    // A new laser on a new tank that cools it well.
+    const read = (file: string) =>
+      JSON.parse(
+        readFileSync(resolve(__dirname, "../../../../crates/tacsim/content", file), "utf8")
+          .replaceAll("laser_mk1", "laser_mk9")
+          .replace('"heat_dissipation_per_s": 3', '"heat_dissipation_per_s": 1000'),
+      );
+    const gun = { id: "gun", repoPath: "weapons/laser_mk9.json", currentDoc: read("weapons/laser_mk1.json") };
+    const unit = { id: "unit", repoPath: "units/tank.json", currentDoc: read("units/line_tank_laser.json") };
+    const codes = (files: Array<typeof gun>) =>
+      auditWorkspaceCatalogExecutiveMatrix(files).topBlockers.map((b) => b.code);
+    expect(codes([gun])).toContain("NO_THERMALLY_SUSTAINABLE_WEAPON");
+    expect(codes([gun, unit])).not.toContain("NO_THERMALLY_SUSTAINABLE_WEAPON");
   });
 
   it("audits a multi-domain slice of real shipped repository packs cleanly", () => {
@@ -271,7 +539,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(rep.unsupportedFiles).toBe(0);
   });
 
-  it("classifies, audits, and heals cast packs and relay networks across all 30 workspace domains", () => {
+  it("classifies and audits cast packs and relay networks across all 30 workspace domains", () => {
     const root = resolve(process.cwd(), "../crates/tacsim/content");
     const castAndRelay: Array<[string, string, string]> = [
       ["tacsim.cast.aitken_highport", "cast/aitken_highport.json", "cast"],
@@ -289,21 +557,10 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(0);
 
-    const heal = healWorkspaceStagedPacks(inputs, null);
-    expect(heal.healed).toBe(true);
-    expect(heal.reportAfter.readyForRelease).toBe(true);
-    expect(heal.reportAfter.overallGrade).toBe("A");
-    expect(heal.reportAfter.totalErrors).toBe(0);
-
-    const updatedById = new Map(heal.healedFiles.map((f) => [f.id, f.nextDoc]));
-    const nextInputs = inputs.map((f) => ({
-      ...f,
-      currentDoc: updatedById.get(f.id) ?? f.currentDoc,
-    }));
-    expect(healWorkspaceStagedPacks(nextInputs, null).healed).toBe(false);
+    expect(before.totalErrors).toBe(0);
   });
 
-  it("detects baseline-vs-staged quality regressions and resolves them via 1-click unified release pipeline", () => {
+  it("detects baseline-vs-staged quality regressions, which the release pipeline reports and does not heal", () => {
     const cleanDrill: JsonValue = {
       version: 1,
       id: "tacsim.tool.drill_core_mk1",
@@ -318,7 +575,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
       },
       note: "Standard Mk1 drill.",
     };
-    const regressedDrill: JsonValue = {
+    const regressedDrill = {
       version: 1,
       id: "tacsim.tool.drill_core_mk1",
       label: "",
@@ -359,12 +616,14 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const pipe = runWorkspaceReleasePipeline(staged, null, []);
     expect(pipe.changed).toBe(true);
     expect(pipe.prunedIds).toEqual(["tacsim.tool.unchanged"]);
-    expect(pipe.healedFileIds).toEqual(["tacsim.tool.drill_core_mk1"]);
+    // Only the version moves: the drill ships at version 1.
+    const raised = { ...regressedDrill, version: 2 };
+    expect(pipe.files.map((f) => f.currentDoc)).toEqual([raised]);
+    expect(pipe.updatedDocs).toEqual([{ id: "tacsim.tool.drill_core_mk1", nextDoc: raised }]);
     expect(pipe.regressionsBefore).toBe(1);
-    expect(pipe.regressionsAfter).toBe(0);
-    expect(pipe.readyForPr).toBe(true);
-    expect(pipe.composedPrBody).toContain("### Content Studio Quality Gate (30 Domains)");
-    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Quality Delta vs. Baseline:");
+    expect(pipe.regressionsAfter).toBe(1);
+    expect(pipe.composedPrBody).toContain("### Content Studio advice (30 domains)");
+    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Change since the baseline:");
     expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
   });
 
@@ -464,7 +723,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(emptyRep.evaluatedDomainCount).toBe(0);
     expect(emptyRep.remediationPlan).toEqual([]);
     expect(emptyRep.verdict).toBe("NO_MATRIX_DOMAINS");
-    expect(emptyRep.grade).toBe("F");
+    expect(emptyRep.executiveScore).toBe(0);
   });
 
   it("catches cross-pack ripple regressions in economy_supply and relay_hardware when removing goods from market/goods.json (Engine #162)", () => {
@@ -518,5 +777,44 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const econRow = delta.rows.find((r) => r.domainId === "economy_supply");
     expect(econRow?.trend).toBe("regressed");
     expect(econRow?.newlyIntroducedCodes.length).toBeGreaterThan(0);
+  });
+
+  // B-196: the rollup checks a picket's pin against the doctrine that the workspace holds.
+  it("reports and heals a picket pin that a staged doctrine has left behind", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const cast = JSON.parse(readFileSync(resolve(root, "space/picket_cast.json"), "utf8")) as JsonValue;
+    const source = readFileSync(resolve(root, "minds/belt_raider.rhai"), "utf8");
+    const script = (text: string): JsonValue => ({ kind: "mind_script", repo_path: "minds/belt_raider.rhai", source: text });
+    const castFile = { id: "cast", repoPath: "space/picket_cast.json", baselineDoc: cast, currentDoc: cast };
+    const staged = [
+      castFile,
+      {
+        id: "mind",
+        repoPath: "minds/belt_raider.rhai",
+        baselineDoc: script(source),
+        currentDoc: script(`${source}\n// later\n`),
+      },
+    ];
+    const castRow = (files: WorkspaceQualityFileInput[]) =>
+      analyzeWorkspaceQualityRollup(files, null).rows.find((r) => r.id === "cast")!;
+
+    expect(castRow([castFile])).toMatchObject({
+      errorCount: 0,
+      nextAction: "Doctrine digest not checked: its script is not staged",
+    });
+    expect(castRow(staged)).toMatchObject({ errorCount: 1, autoFixableCount: 1, readyForRelease: false });
+    expect(analyzeWorkspaceQualityDelta(staged, null).regressedFileIds).toEqual(["cast"]);
+    expect(
+      auditWorkspaceExecutiveMatrixDelta(staged, null).rows.find((r) => r.domainId === "encounters_proving"),
+    ).toMatchObject({ trend: "regressed", newlyIntroducedCodes: ["ENCOUNTER_PACK_NOT_READY"] });
+
+    const healed = healWorkspaceStagedPacks(staged, null);
+    expect(healed.healedFiles.map((f) => [f.id, f.actionsCount])).toEqual([["cast", 1]]);
+    expect(healed.reportAfter.totalErrors).toBe(0);
+
+    // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
+    const beside = healWorkspaceStagedPacks([castFile], null, [staged[1]!]);
+    expect(beside.healedFiles.map((f) => [f.id, f.actionsCount])).toEqual([["cast", 1]]);
+    expect(beside.reportAfter.totalErrors).toBe(0);
   });
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildNewArenaDraft,
@@ -97,7 +99,7 @@ describe("studio-wizards", () => {
       expect(bp!.rooms.every((r) => r.structureId.startsWith("structure."))).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 1)).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 2)).toBe(true);
-      expect(bp!.exits.some((e) => e.portalMode === "lift" && e.dzM === 5 && e.hasPortalAt)).toBe(true);
+      expect(bp!.exits.some((e) => e.portalMode === "ladder" && e.dzM === 5 && e.hasPortalAt)).toBe(true);
       // B-74: every generated exit uses one canonical 2-name entry (no 3-name lifts, no duplicate opposing entries)
       expect(bp!.exits.every((e) => e.names.length === 2)).toBe(true);
       // B-74: StructureDef strictly omits unknown name/setting fields
@@ -135,7 +137,7 @@ describe("studio-wizards", () => {
       expect(regAudit.findings).toHaveLength(0);
     }
 
-    // Default call keeps 1 companion (starter cast only, region opt-in)
+    // B-203: a new station brings its own ground unless the author says otherwise.
     const defRes = buildNewStationDraft({
       slug: "vesta_outpost",
       name: "Vesta Outpost",
@@ -143,8 +145,10 @@ describe("studio-wizards", () => {
       decks: 2,
       includeStarterCast: true,
     });
-    expect(defRes.companions).toHaveLength(1);
-    expect(defRes.companions[0]?.repoPath).toBe("cast/vesta_outpost.json");
+    expect(defRes.companions.map((c) => c.repoPath)).toEqual([
+      "cast/vesta_outpost.json",
+      "atlas/region.vesta_outpost.json",
+    ]);
   });
 
   it("generates engine-valid Ship and Combat Unit packs scoring 100% across hardpoint, interior, and logistics rail auditors", () => {
@@ -200,6 +204,12 @@ describe("studio-wizards", () => {
         if (archetype === "scout_recon") {
           expect(parsed!.unitClass).toBe("armour");
           expect(parsed!.mobilityKind).toBe("wheeled");
+          // The thermal sight carries the channel that the shipped thermal tank's sight carries.
+          const sight = (doc: unknown) =>
+            (Object.values((doc as { entries: Record<string, { def: { components: Array<{ role: { sensor?: string } }> } }> }).entries)[0]!
+              .def.components.find((c) => c.role.sensor === "tacsim.sensor.thermal_mk1")!.role);
+          const shipped = resolve(__dirname, "../../../../crates/tacsim/content/units/line_tank_thermal.json");
+          expect(sight(draft.primary.doc)).toEqual(sight(JSON.parse(readFileSync(shipped, "utf8"))));
         }
         if (archetype === "assault_biped") expect(parsed!.mobilityKind).toBe("legged");
         if (archetype === "line_tank") {
@@ -301,20 +311,24 @@ describe("studio-wizards", () => {
       expect(look.weapons.coax_mg).toBe("MG");
     }
 
-    // Blank/whitespace-only sections & weaponSlots fall back cleanly to archetype defaults
-    const blankFallback = buildNewLookDraft({
-      slug: "blank_scout",
-      label: "Blank Scout",
-      sections: ["  ", ""],
-      weaponSlots: ["   "],
-      spriteKind: "vehicle",
-    });
-    const blankLook = parseUnitLook(blankFallback.primary.doc)!;
-    expect(Object.keys(blankLook.weapons)).toEqual(["primary_weapon"]);
-    expect(validateUnitLook(blankLook)).toEqual([]);
+    // Blank/whitespace-only sections fall back cleanly to archetype defaults. A list of mounts that holds
+    // none is an unarmed unit (B-405), and only a missing list falls back.
+    for (const [weaponSlots, mounts] of [[undefined, ["primary_weapon"]], [["   "], []]] as const) {
+      const blank = buildNewLookDraft({
+        slug: "blank_scout",
+        label: "Blank Scout",
+        sections: ["  ", ""],
+        weaponSlots,
+        spriteKind: "vehicle",
+      });
+      const blankLook = parseUnitLook(blank.primary.doc)!;
+      expect(Object.keys(blankLook.weapons)).toEqual(mounts);
+      expect(Object.keys(parseSpriteSheet(blank.primary.doc)!.facings.front!.muzzles)).toEqual(mounts);
+      expect(validateUnitLook(blankLook)).toEqual([]);
+    }
   });
 
-  it("generates engine-valid Solar Corridor trade lanes scoring Grade A 100% across network, service, arbitrage, and pre-stage gates (PR 237)", () => {
+  it("generates engine-valid Solar Corridor trade lanes scoring 100% across network, service, arbitrage, and pre-stage gates (PR 237)", () => {
     const archetypes: CorridorArchetype[] = [
       "belt_trade_spur",
       "outer_mining_loop",
@@ -334,10 +348,8 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("corridor");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
-      expect(preview.crossPack.grade).toBe("A");
 
       const net = auditCorridorNetwork(draft.primary.doc);
       expect(net.stronglyConnected).toBe(true);
@@ -348,12 +360,9 @@ describe("studio-wizards", () => {
 
       const svc = analyzeCorridorServiceReadiness(draft.primary.doc);
       expect(svc.readinessScore).toBe(100);
-      expect(svc.readinessGrade).toBe("A");
-      expect(svc.needsHealing).toBe(false);
 
       const arb = auditCorridorArbitrageStability(draft.primary.doc);
       expect(arb.score).toBe(100);
-      expect(arb.grade).toBe("A");
       expect(arb.profitableCommodityCount).toBe(4);
       expect(arb.findings).toHaveLength(0);
     }
@@ -371,7 +380,7 @@ describe("studio-wizards", () => {
     expect(noSiteNet.stronglyConnected).toBe(true);
   });
 
-  it("generates engine-valid Quest Packs scoring Grade A 100% across integrity, campaign readiness, and pre-stage gates (PR 238)", () => {
+  it("generates engine-valid Quest Packs scoring 100% across integrity, campaign readiness, and pre-stage gates (PR 238)", () => {
     const archetypes: QuestPackArchetype[] = [
       "station_onboarding",
       "trade_delivery",
@@ -389,8 +398,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("quests");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
 
       const quests = extractQuestModels(draft.primary.doc);
@@ -402,7 +410,6 @@ describe("studio-wizards", () => {
 
       const campaign = analyzeQuestPackCampaignReadiness(quests, null, draft.primary.id);
       expect(campaign.campaignReadinessScore).toBe(100);
-      expect(campaign.campaignReadinessGrade).toBe("A");
       expect(campaign.needsHealing).toBe(false);
       if (archetype === "branching_choice_arc") {
         expect(audit.choiceGroups).toHaveLength(1);
@@ -412,7 +419,7 @@ describe("studio-wizards", () => {
     }
   });
 
-  it("generates symmetric engine-valid Tactical Arenas scoring Grade A 100% across route, fairness, readiness, and pre-stage gates (PR 243)", () => {
+  it("generates symmetric engine-valid Tactical Arenas scoring 100% across route, fairness, readiness, and pre-stage gates (PR 243)", () => {
     const archetypes: ArenaArchetype[] = [
       "crossroads_skirmish",
       "twin_ridge_assault",
@@ -429,13 +436,11 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("components");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
 
       const readiness = analyzeArenaReadiness(draft.primary.doc);
       expect(readiness.readyForRelease).toBe(true);
-      expect(readiness.grade).toBe("A");
       expect(readiness.readinessScore).toBe(100);
       expect(readiness.routeHealthScore).toBe(100);
       expect(readiness.matchFairnessScore).toBe(100);
@@ -444,7 +449,7 @@ describe("studio-wizards", () => {
     }
   });
 
-  it("generates Schema-5 Frontier Raider encounter packs scoring Grade A 100% across audit, campaign curve, readiness, and pre-stage gates (PR 245)", () => {
+  it("generates Schema-5 Frontier Raider encounter packs scoring 100% across audit, campaign curve, readiness, and pre-stage gates (PR 245)", () => {
     const archetypes: EncounterArchetype[] = [
       "frontier_skirmish",
       "convoy_interdiction",
@@ -461,8 +466,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("components");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
 
       const parsed = analyzeRaidersDoc(draft.primary.doc);
@@ -476,19 +480,17 @@ describe("studio-wizards", () => {
 
       const curve = analyzeRaiderCampaignCurve(draft.primary.doc, null);
       expect(curve.campaignCurveScore).toBe(100);
-      expect(curve.curveGrade).toBe("A");
       expect(curve.maxStepRatio).toBeLessThanOrEqual(2.2);
 
       const readiness = analyzeEncounterSuiteReadiness(draft.primary.doc, "raiders_table", null);
       expect(readiness.readyForRelease).toBe(true);
-      expect(readiness.grade).toBe("A");
       expect(readiness.readinessScore).toBe(100);
       expect(readiness.totalErrors).toBe(0);
       expect(readiness.totalWarnings).toBe(0);
     }
   });
 
-  it("generates standalone Cast + Lore packs scoring Grade A 100% across Cast Release Gate and pre-stage gates (PR 254)", () => {
+  it("generates standalone Cast + Lore packs scoring 100% across Cast Release Gate and pre-stage gates (PR 254)", () => {
     const archetypes: CastPackArchetype[] = [
       "station_operations",
       "trade_consortium",
@@ -501,7 +503,7 @@ describe("studio-wizards", () => {
         archetype,
         stationPackId: "neighborhood.ceres_freeport",
         primaryRoom: "room.c04_concourse",
-        secondaryRoom: "room.c06_exchange",
+        secondaryRoom: "room.c07_exchange",
       });
       expect(draft.primary.id).toBe(`tacsim.cast.hub_${archetype}`);
       expect(draft.primary.repoPath).toBe(`cast/hub_${archetype}.json`);
@@ -509,7 +511,6 @@ describe("studio-wizards", () => {
 
       const gate = analyzeCastPackReleaseGate(draft.primary.doc, null);
       expect(gate.readyForRelease).toBe(true);
-      expect(gate.grade).toBe("A");
       expect(gate.readinessScore).toBe(100);
       expect(gate.errorCount).toBe(0);
       expect(gate.warningCount).toBe(0);
@@ -517,13 +518,12 @@ describe("studio-wizards", () => {
       expect(gate.lorePoolCount).toBe(1);
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
     }
   });
 
-  it("generates standalone Region Biome + Locality packs scoring Grade A 100% across Region Biome Readiness and pre-stage gates (PR 257)", () => {
+  it("generates standalone Region Biome + Locality packs scoring 100% across Region Biome Readiness and pre-stage gates (PR 257)", () => {
     const archetypes: RegionBiomeArchetype[] = [
       "regolith_crater_basin",
       "orbital_belt_cluster",
@@ -541,7 +541,6 @@ describe("studio-wizards", () => {
 
       const ready = analyzeRegionBiomeReadiness(draft.primary.doc);
       expect(ready.readyForRelease).toBe(true);
-      expect(ready.grade).toBe("A");
       expect(ready.readinessScore).toBe(100);
       expect(ready.errorCount).toBe(0);
       expect(ready.warningCount).toBe(0);
@@ -549,13 +548,12 @@ describe("studio-wizards", () => {
       expect(ready.has2350ThemeGuardrails).toBe(true);
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
     }
   });
 
-  it("generates SHA-256-synced 3-file Mind Doctrine triads across Class I/II/III scoring Grade A 100% (PR 261)", () => {
+  it("generates SHA-256-synced 3-file Mind Doctrine triads across Class I/II/III scoring 100% (PR 261)", () => {
     const archetypes: MindDoctrineArchetype[] = [
       "skirmish_picket",
       "armored_vanguard",
@@ -582,8 +580,7 @@ describe("studio-wizards", () => {
       ).toBe(100);
       expect(auditDoctrineTriad(scriptSource, envDoc, draft.primary.doc).score).toBe(100);
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
-      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallScore).toBe(100);
 
       return { id: archetype, manifestDoc: draft.primary.doc, envelopeDoc: envDoc, scriptSource };
@@ -591,7 +588,6 @@ describe("studio-wizards", () => {
 
     const fleet = auditMindDoctrineFleetMatrix(fleetBundles);
     expect(fleet.fleetScore).toBe(100);
-    expect(fleet.grade).toBe("A");
     expect(fleet.coveredClassCount).toBe(3);
   });
 });

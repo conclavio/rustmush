@@ -286,6 +286,23 @@ fn escort_load(component: &str) -> i64 {
         .unwrap_or_else(|| panic!("{key} carries a loaded {component}"))
 }
 
+/// `port.industry` as `who`'s client pulls it.
+fn industry_feed(rig: &mut Rig, who: ObjId, mut args: serde_json::Value) -> serde_json::Value {
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["facilities", "bay"]);
+    crate::support::pull_feed(&mut rig.tw, who, feed, args)
+}
+
+/// `hull`'s block in the bay section of `who`'s feed (B-489).
+fn bay_block(
+    rig: &mut Rig,
+    who: ObjId,
+    hull: ObjId,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    crate::support::bay_block(&mut rig.tw, who, hull, args)
+}
+
 fn name_of(rig: &Rig, obj: ObjId) -> String {
     rig.tw
         .world()
@@ -408,6 +425,16 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     // Doc 48 unit PL.7 (Q-48-48): her stock core bills its module.
     assert!(quote.contains(&format!("1 {LINE_MODULE}")), "{quote}");
     let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    // A client reads of the hull that an order made while she is titled to whom she was built for
+    // (doc 53 unit CL.23), and nothing of one before the yard has made her.
+    let built_by = |rig: &mut Rig, id: u64| {
+        crate::port_feed_gates_works::order_agrees(rig, captain, id)["commission"].clone()
+    };
+    let shown = built_by(&mut rig, dray_order);
+    assert_eq!(shown["mark"], "SYB-01", "{shown}");
+    assert_eq!(shown["hull_id"], dray.to_string(), "{shown}");
+    assert_eq!(shown["is_ship"], true, "{shown}");
+    assert!(built_by(&mut rig, escort_order).is_null());
 
     // ---- (3) The bill, from the Dray-P's hold, in two deliveries ----
     seed_pool(&mut rig, hold, ALLOYS, 3, LotId(9_710));
@@ -482,6 +509,14 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         tacsim::port::commission::advance(ctx, escort_order, 2)
     });
     assert_eq!(stopped, Ok(Step::Titled), "staff stop her before the title");
+    let shown = built_by(&mut rig, escort_order);
+    assert_eq!(shown["mark"], "SYB-02", "{shown}");
+    assert_eq!(shown["is_done"], false, "{shown}");
+    for untitled in ["hull_id", "hull_name"] {
+        assert!(shown[untitled].is_null(), "{untitled}: {shown}");
+    }
+    let told = |rig: &mut Rig| crate::gate_table::hints(&mut rig.tw, "port.industry/orders");
+    let counted = told(&mut rig)[&captain];
     let halted = commission(&rig, escort_order);
     let half = halted.object().expect("the Thing is made");
     assert!(
@@ -500,6 +535,13 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     assert_eq!(done.step, Step::Done, "resumed and finished: {done:?}");
     let escort = done.object().expect("the escort");
     assert_eq!(titled(&rig, escort), PrincipalId::Object(captain));
+    let shown = built_by(&mut rig, escort_order);
+    assert_eq!(shown["is_done"], true, "{shown}");
+    assert_eq!(shown["hull_name"], name_of(&rig, escort), "{shown}");
+    // The order was closed long before, so only the yard's own steps can tell them of her.
+    assert!(told(&mut rig)[&captain] > counted);
+    settle(&mut rig, 2);
+    assert!(told(&mut rig).is_empty(), "nothing more is told of her");
     assert_eq!(
         rig.tw.world().get(escort).and_then(|o| o.location),
         Some(floor),
@@ -536,6 +578,48 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     seed_pool(&mut rig, hold, "ammo_ball_762", 20, LotId(9_731));
     let out = typed_in(&mut rig, captain, &format!("+bay/order {name}=rearm"), 1);
     eprintln!("{out}");
+    // B-489: a client is shown her beside the captain's ship. One who only stands by her is shown
+    // what `+bay` tells them, and of the ship nothing.
+    let plain = || serde_json::json!({});
+    let named = |hull: ObjId| serde_json::json!({ "hull_id": hull.to_string() });
+    let crewmate = rig.tw.spawn_player("Crewmate");
+    teleport(&mut rig.tw, crewmate, floor);
+    let whole = bay_block(&mut rig, captain, escort, plain()).expect("the rig");
+    assert_eq!(whole["standing"], "title", "{whole}");
+    assert_eq!(whole["class"], "rig");
+    assert_eq!(whole["port"], STICKNEY);
+    assert_eq!(whole["last_order"]["status"], "open");
+    assert!(whole["last_order"]["jobs"].is_array(), "{whole}");
+    assert!(whole["berthed"].is_object(), "{whole}");
+    assert!(bay_block(&mut rig, captain, dray, plain()).is_some());
+    let seen = bay_block(&mut rig, crewmate, escort, plain()).expect("the rig beside them");
+    for told in ["status", "fee_text", "remaining_ic_secs", "facility_class"] {
+        assert_eq!(
+            seen["last_order"][told], whole["last_order"][told],
+            "{told}"
+        );
+    }
+    for kept in [
+        "standing",
+        "bale",
+        "orders_total",
+        "repaired_kg",
+        "shop_bale",
+        "unit",
+    ] {
+        assert!(seen[kept].is_null(), "{kept}: {seen}");
+    }
+    for kept in ["jobs", "job_count", "right", "started_ic"] {
+        assert!(seen["last_order"][kept].is_null(), "{kept}: {seen}");
+    }
+    let said = run(&mut rig.tw, crewmate, &format!("+bay {name}"));
+    let fee = seen["last_order"]["fee_text"].as_str().expect("a fee");
+    assert!(said.contains(fee), "{fee} is told: {said}");
+    assert!(bay_block(&mut rig, crewmate, dray, plain()).is_none());
+    assert_eq!(
+        industry_feed(&mut rig, crewmate, named(dray))["bay"]["total"],
+        0
+    );
     days_on(&mut rig, 1);
     assert!(
         rounds(&rig, escort) > 0,
@@ -557,10 +641,17 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         Some(dray),
         "{dray_name}'s bay, by the register"
     );
+    // Theirs is shown wherever she is worked on, and to one who neither holds a right nor stands by
+    // her not even by her number, as `+bay` refuses them.
+    let stowed = bay_block(&mut rig, captain, escort, named(escort)).expect("the rig");
+    assert!(stowed["berthed"].is_null(), "{stowed}");
+    assert!(bay_block(&mut rig, captain, escort, plain()).is_some());
+    let none = industry_feed(&mut rig, crewmate, named(escort));
+    assert_eq!(none["bay"]["total"], 0, "{none}");
+    let said = run(&mut rig.tw, crewmate, &format!("+bay #{}", escort.0));
+    assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
 
     // ---- (7) The Co-op's escort through an officer ----
-    let crewmate = rig.tw.spawn_player("Crewmate");
-    teleport(&mut rig.tw, crewmate, floor);
     let coop = port_map(&rig.tw, "ceres_port").orgs[&cid("coop")].org;
     let granted = run(
         &mut rig.tw,
@@ -610,6 +701,67 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         tacsim::port::owned::title_views_for(rig.tw.world(), crewmate).is_empty(),
         "a crewmate without office reaches neither"
     );
+    // B-512: `port.operations` lists both as theirs, with no word of a lease, and none for the
+    // crewmate.
+    let mut feed_rigs = |who| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            serde_json::json!({ "sections": ["rigs"] }),
+        );
+        frame["rigs"]["rows"].as_array().expect("the rigs").clone()
+    };
+    let theirs = feed_rigs(captain);
+    assert_eq!(theirs.len(), 2, "{theirs:?}");
+    // `+tv/<slot>` names a rig by this number, so the two have one each.
+    let slots: Vec<_> = theirs.iter().map(|row| row["slot"].clone()).collect();
+    assert_eq!(slots, [1, 2], "{theirs:?}");
+    for tv in [escort, second] {
+        let mut rows = theirs.iter();
+        let row = rows.find(|row| row["tv_id"] == tv.to_string());
+        let row = row.expect("the rig has a row");
+        assert_eq!(row["standing"], "title", "{row}");
+        assert_eq!(row["hull_id"], dray.to_string(), "{row}");
+        assert!(row["lease_id"].is_null(), "{row}");
+        assert!(row["fee_minor"].is_null(), "{row}");
+        assert!(row["term_ends_ic"].is_null(), "{row}");
+    }
+    assert!(feed_rigs(crewmate).is_empty(), "a crewmate has none");
+    let said = run(&mut rig.tw, captain, "+tv");
+    for row in &theirs {
+        let mark = row["mark"].as_str().expect("a mark");
+        assert!(said.contains(mark), "`+tv` prints {mark}: {said}");
+        let one = run(&mut rig.tw, captain, &format!("+tv/{}", row["slot"]));
+        assert!(one.contains(mark), "that slot is {mark}: {one}");
+    }
+    // The officer's client shows both. Staff act for every organization, and are shown the Co-op's
+    // only when they ask for every organization's (B-501).
+    assert!(bay_block(&mut rig, captain, second, plain()).is_some());
+    let every = serde_json::json!({ "include_every_organization": true });
+    for (args, shown) in [(plain(), false), (every, true), (named(second), true)] {
+        let block = bay_block(&mut rig, GOD, second, args);
+        assert_eq!(block.is_some(), shown);
+    }
+    // B-489: a member of staff who is the Co-op's mechanic too is shown it by that right of their
+    // own, which the title they act by would hide.
+    let mechanic = crate::site_record_rig::staff_member(&mut rig);
+    assert!(bay_block(&mut rig, mechanic, second, plain()).is_none());
+    let line = format!("@org/grant #{}=#{coop} unit.maintain_refit", mechanic.0);
+    let granted = run(&mut rig.tw, GOD, &line);
+    let seen = bay_block(&mut rig, mechanic, second, plain());
+    assert!(seen.is_some(), "{granted}");
+    // What staff berthed as staff, here out of a ship of their own, is theirs to follow before there
+    // is an order for it.
+    let line = format!("@asset/transfer #{}=#{}", dray.0, GOD.0);
+    let moved = run(&mut rig.tw, GOD, &line);
+    let home = rig.tw.world().get(GOD).and_then(|god| god.location);
+    teleport(&mut rig.tw, GOD, floor);
+    let berthed = run(&mut rig.tw, GOD, &format!("+bay/berth #{}", second.0));
+    teleport(&mut rig.tw, GOD, home.expect("GOD stands somewhere"));
+    let seen = bay_block(&mut rig, GOD, second, plain());
+    assert!(seen.is_some(), "{moved}\n{berthed}");
+    assert!(bay_block(&mut rig, GOD, escort, plain()).is_none());
     let _ = ic_now(&rig.tw);
 }
 
@@ -923,6 +1075,156 @@ async fn in9_ahuna_the_yard_built_escort_boards_launches_and_is_recovered() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn in9_urvara_the_yard_built_escort_boards_launches_and_is_recovered() {
     ground_leg(&crate::grounds_rig::URVARA_REACH).await;
+}
+
+/// **B-512**: a captain with three escorts and a Dray-P with two bay slots. One escort is left on
+/// Ahuna Flank and the other two are stowed, so there are more rigs than slots and `+tv` has a
+/// line and a number for each, the feed's. Staff bring the one from the site home beside a rig
+/// that the register has before her, each has the number she had, and the recovery finishes.
+/// Berthed in a workshop she has none, and the bay takes a lease.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b512_each_owned_rig_has_a_slot_wherever_she_is() {
+    let mut rig = crate::driving_rig::stocked_tuned(crate::field_host_rig::tune);
+    let captain = free_captain(&mut rig, "Builder", 1);
+    let floor = open_yard(&mut rig);
+    let kit = ["tacsim.part.plant.hauler_mk1"];
+    let dray = build(&mut rig, captain, "dray_p", (163, 55), &kit, 9_800)
+        .object()
+        .expect("the Dray-P");
+    let parts = [
+        "tacsim.part.weapon.cannon_105",
+        "tacsim.part.weapon.mg_coax",
+        "tacsim.part.sensor.visual_mk1",
+        "tacsim.part.plant.vehicle_mk1",
+        LINE_MODULE,
+    ];
+    let [first, second, third] = [9_810, 9_820, 9_830].map(|lot| {
+        build(&mut rig, captain, "tv_escort", (3, 1), &parts, lot)
+            .object()
+            .expect("an escort")
+    });
+    assert!(first < second && second < third, "the register's order");
+    let stow = |rig: &mut Rig, tv: ObjId| {
+        let out = typed_in(rig, captain, &format!("+bay/stow #{}=#{}", tv.0, dray.0), 1);
+        assert!(out.contains("is stowed in the"), "{out}");
+    };
+    let berth = |rig: &mut Rig, tv: ObjId| {
+        let out = typed_in(rig, captain, &format!("+bay/berth #{}", tv.0), 1);
+        assert!(out.contains("berthed in the workshop"), "{out}");
+    };
+    // The slot of each rig in the feed, and that `+tv` and `+tv/<slot>` print her under it.
+    let slots = |rig: &mut Rig, want: &[(u8, ObjId)]| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            captain,
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            serde_json::json!({ "sections": ["rigs"] }),
+        );
+        let list = frame["rigs"]["rows"].as_array().expect("the rigs");
+        let shown: Vec<_> = list
+            .iter()
+            .map(|row| (&row["slot"], &row["tv_id"]))
+            .collect();
+        let named: Vec<_> = want
+            .iter()
+            .map(|(n, tv)| (serde_json::json!(n), serde_json::json!(tv.to_string())))
+            .collect();
+        assert_eq!(
+            shown,
+            named.iter().map(|(n, tv)| (n, tv)).collect::<Vec<_>>()
+        );
+        let all = run(&mut rig.tw, captain, "+tv");
+        for (row, (n, _)) in list.iter().zip(want) {
+            let line = format!("Rig {n}: {}", row["mark"].as_str().expect("a mark"));
+            assert!(all.contains(&line), "`+tv` prints {line}: {all}");
+            let one = run(&mut rig.tw, captain, &format!("+tv/{n}"));
+            assert!(one.contains(&line), "`+tv/{n}` prints {line}: {one}");
+        }
+        all
+    };
+
+    // The second alone goes to the site, launches from slot 1, and is left there.
+    stow(&mut rig, second);
+    let row = tacsim::port::owned::ship_row(rig.tw.world(), dray)
+        .cloned()
+        .expect("the Dray-P's row");
+    crate::driving_rig::load(&mut rig, &row, 80, 120, 9_840);
+    let board = |rig: &mut Rig| {
+        let gallery = station_room(&rig.tw, STICKNEY, "room.p01_berth_gallery");
+        teleport(&mut rig.tw, captain, gallery);
+        let out = run(&mut rig.tw, captain, "+ship/board");
+        assert!(out.contains("You cycle the lock into the "), "{out}");
+    };
+    let ashore = |rig: &mut Rig, room: ObjId| {
+        let out = run(&mut rig.tw, captain, "+ship/leave");
+        assert!(out.contains("cycle the lock out"), "{out}");
+        teleport(&mut rig.tw, captain, room);
+    };
+    board(&mut rig);
+    let ground = &crate::grounds_rig::AHUNA_FLANK;
+    let site = format!("+ship/undock {}", ground.venue);
+    let _ = crate::driving_rig::open_site(&mut rig, ground.entry);
+    sail(&mut rig, captain, dray, "+ship/undock ceres", "ceres_port");
+    sail(&mut rig, captain, dray, &site, ground.entry);
+    crate::driving_rig::warm(&mut rig);
+    let _ = crate::driving_rig::act_go(&mut rig, captain, "+tv/1 launch go");
+    let _ = crate::driving_rig::finish(&mut rig, second, captain);
+    let away = "+ship/undock ceres leave=1";
+    sail(&mut rig, captain, dray, away, "ceres_port");
+    crate::driving_rig::load(&mut rig, &row, 60, 80, 9_850);
+    sail(
+        &mut rig,
+        captain,
+        dray,
+        "+ship/undock stickney leave=1",
+        STICKNEY,
+    );
+
+    // The other two fill the bay.
+    ashore(&mut rig, floor);
+    stow(&mut rig, first);
+    stow(&mut rig, third);
+    let all = slots(&mut rig, &[(1, second), (2, first), (3, third)]);
+    assert!(!all.contains(": empty"), "the bay is full: {all}");
+    let none = run(&mut rig.tw, captain, "+tv/4");
+    assert!(none.contains("There is no rig 4"), "{none}");
+    // A staff act on each writes the number she has now in her record: the third's, and then the
+    // first's when she is stowed after the third.
+    let staff = crate::site_record_rig::staff_member(&mut rig);
+    let act = |rig: &mut Rig, word: &str, tv: ObjId| {
+        let _ = go(rig, staff, &format!("@tacsim/tv {word} #{}", tv.0));
+        settle(rig, 3);
+        let receipt = crate::driving_rig::record_of(&mut rig.tw, tv)
+            .and_then(|record| record.recovery)
+            .expect("the staff's receipt");
+        assert!(!receipt.pending, "it finishes: {receipt:?}");
+    };
+    berth(&mut rig, first);
+    act(&mut rig, "close", third);
+    stow(&mut rig, first);
+    act(&mut rig, "close", first);
+    slots(&mut rig, &[(1, second), (2, third), (3, first)]);
+    berth(&mut rig, third);
+
+    // Staff bring her home to the Dray-P at Ceres, and the recovery finishes.
+    board(&mut rig);
+    sail(&mut rig, captain, dray, away, "ceres_port");
+    act(&mut rig, "home", second);
+    let all = slots(&mut rig, &[(1, second), (3, first)]);
+    assert!(!all.contains(": empty"), "the bay is full: {all}");
+
+    // In the workshop she is no rig of the ship's, and her slot is free.
+    let dock = station_room(&rig.tw, "ceres_port", "room.c14_dockmaster");
+    ashore(&mut rig, dock);
+    berth(&mut rig, second);
+    let all = slots(&mut rig, &[(3, first)]);
+    let empty = all.matches(": empty").count();
+    assert_eq!(empty, 1, "one of the two slots is free: {all}");
+    let _ = run(&mut rig.tw, captain, "+license/buy go");
+    crate::driving_rig::lease_one(&mut rig, captain);
+    let leased = crate::driving_rig::rigs_of(&rig.tw, captain);
+    slots(&mut rig, &[(1, leased[0]), (3, first)]);
 }
 
 /// **Doc 39 cut IN.9b — the class templates at the yard**: a line tank and a scout car, simulator
@@ -1900,6 +2202,10 @@ async fn g1_a_facility_owing_running_costs_is_not_sold_and_one_on_sale_takes_no_
     let customer = free_captain(&mut rig, "Customer", 84);
     let out = run(&mut rig.tw, customer, "+yard/order tv_wrecker");
     assert!(out.contains(tacsim::port::works::ON_SALE), "{out}");
+    let frame = industry_feed(&mut rig, customer, serde_json::json!({}));
+    let told = &frame["facilities"]["yard"];
+    assert_eq!(told["may_order"], false, "{told}");
+    assert_eq!(told["order_blocked_text"], tacsim::port::works::ON_SALE);
 
     // ---- (3) Bought: the owner books as a customer ----
     let owner = free_captain(&mut rig, "YardOwner", 85);
@@ -1993,6 +2299,10 @@ async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
     );
     let hold = VaultId(dray.hold.expect("the Dray-P's hold"));
     let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    // B-458: more lots than a move takes, of a good that the bill does not name, stand first.
+    for lot in 98_860..98_900 {
+        seed_lot(&mut rig, hold, "metals", 1, LotId(lot));
+    }
     seed_pool(&mut rig, hold, ALLOYS, 3, LotId(98_910));
     seed_pool(&mut rig, hold, FITTINGS, 1, LotId(98_911));
     let parts = [

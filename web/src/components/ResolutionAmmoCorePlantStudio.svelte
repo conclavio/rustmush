@@ -2,6 +2,7 @@
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
   import type { JsonValue } from "$lib/proto";
+  import { SHIPPED_GUNS, SUITE_SCOPE_NOTE, type GunCatalog } from "$lib/content/shipped-guns";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     AMMUNITION_PRESETS,
@@ -21,6 +22,8 @@
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     healBallisticsPowerPack,
+    MAX_ERROR_WEIGHT,
+    mergeErrorTerms,
     isBallisticsPowerPackDoc,
     normalizePowerPlant,
     normalizeResolutionCurve,
@@ -31,12 +34,14 @@
     type ResolutionCurvePresetId,
   } from "$lib/content/ballistics-power-studio";
   import { isGroundWeaponPackDoc } from "$lib/content/ground-weapon-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     kind,
     def,
     documentJson = null,
     stagedFiles = [],
+    guns = SHIPPED_GUNS,
     onPatch,
     onChangeDoc,
   }: {
@@ -44,6 +49,7 @@
     def: Record<string, unknown>;
     documentJson?: JsonValue | null;
     stagedFiles?: readonly StagedWorkspaceFile[];
+    guns?: GunCatalog;
     onPatch: (patch: Record<string, unknown>) => void;
     onChangeDoc?: (next: JsonValue) => void;
   } = $props();
@@ -86,14 +92,14 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs) : null;
+    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs, guns) : null;
   });
 
   async function copySupportSuiteMarkdown(): Promise<void> {
     if (!catalogSupportSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSupportSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSupportSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         supportSuiteCopyNote = "Copied Support Matrix (.md)";
         return;
       } catch {
@@ -101,12 +107,6 @@
       }
     }
     supportSuiteCopyNote = "Generated Support Matrix (.md)";
-  }
-
-  function handleHealPack(): void {
-    if (!documentJson || !onChangeDoc) return;
-    const healed = healBallisticsPowerPack(documentJson);
-    if (healed.changed) onChangeDoc(healed.doc);
   }
 
   function updateKnot(idx: number, field: 0 | 1, val: number): void {
@@ -141,26 +141,8 @@
   }
 
   function patchErrorTerm(key: string, val: number): void {
-    if (!resolution) return;
-    onPatch({
-      error_terms: {
-        shooter_speed: resolution.errorTerms.shooterSpeed,
-        target_lateral_speed: resolution.errorTerms.targetLateralSpeed,
-        gunnery: resolution.errorTerms.gunnery,
-        sensor_condition: resolution.errorTerms.sensorCondition,
-        [key]: Math.max(0, Math.min(5000, Math.round(val))),
-      },
-    });
-  }
-
-  function handleNormalizeResolution(): void {
-    const res = normalizeResolutionCurve(def);
-    if (res.fixedCount > 0) onPatch(res.patch);
-  }
-
-  function handleNormalizePlant(): void {
-    const res = normalizePowerPlant(def);
-    if (res.fixedCount > 0) onPatch(res.patch);
+    const weight = Math.max(0, Math.min(MAX_ERROR_WEIGHT, Math.round(val)));
+    onPatch({ error_terms: mergeErrorTerms(def.error_terms, { [key]: weight }) });
   }
 
   function handleApplyAmmoPreset(presetId: AmmunitionPresetId): void {
@@ -176,7 +158,7 @@
   }
 
   function handleApplyResolutionPreset(presetId: ResolutionCurvePresetId): void {
-    onPatch(buildResolutionPresetPatch(presetId));
+    onPatch(buildResolutionPresetPatch(presetId, def.error_terms));
   }
 </script>
 
@@ -184,7 +166,7 @@
   <div class="bp-card" data-testid="ballistics-power-readiness-bar">
     <div class="bp-head">
       <strong>
-        Pack Readiness: Grade {packReadiness.grade} ({packReadiness.readinessScore}%)
+        Pack advice score: {packReadiness.readinessScore}%
       </strong>
       <div class="bp-pills">
         <span class="bp-pill">
@@ -200,15 +182,15 @@
             Plants: {packReadiness.coveredPlantTiers.length}/6 tiers
           </span>
         {/if}
-        {#if onChangeDoc && packReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="bp-fix-btn"
+        {#if documentJson && onChangeDoc && packReadiness.autoFixableCount > 0}
+          <HealButton
             data-testid="ballistics-power-heal-btn"
-            onclick={handleHealPack}
+            doc={documentJson}
+            heal={() => healBallisticsPowerPack(documentJson!).doc}
+            onAccept={onChangeDoc}
           >
             Heal Pack ({packReadiness.autoFixableCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
     </div>
@@ -219,7 +201,7 @@
   <div class="bp-card" data-testid="catalog-ballistics-power-suite-bar">
     <div class="bp-head">
       <strong>
-        Ground Support Matrix: Grade {catalogSupportSuite.grade} ({catalogSupportSuite.suiteScore}%)
+        Ground Support Matrix: advice score {catalogSupportSuite.suiteScore}%
       </strong>
       <div class="bp-pills">
         <span class="bp-pill">
@@ -230,6 +212,7 @@
             Weapons linked: {catalogSupportSuite.linkedWeaponAmmoCount}/{catalogSupportSuite.totalWeaponsChecked}
           </span>
         {/if}
+        <span class="bp-pill">{SUITE_SCOPE_NOTE}</span>
         <button
           type="button"
           class="bp-fix-btn"
@@ -338,9 +321,15 @@
         {#each resolution.warnings as w, idx (idx)}
           <div class="bp-warn">Warning: {w}</div>
         {/each}
-        <button type="button" class="bp-fix-btn" onclick={handleNormalizeResolution}>
-          Normalize Hit Curve &amp; Bounds
-        </button>
+        {#if normalizeResolutionCurve(def).fixedCount > 0}
+          <HealButton
+            doc={def as JsonValue}
+            heal={() => ({ ...def, ...normalizeResolutionCurve(def).patch }) as JsonValue}
+            onAccept={() => onPatch(normalizeResolutionCurve(def).patch)}
+          >
+            Normalize Hit Curve &amp; Bounds
+          </HealButton>
+        {/if}
       </div>
     {/if}
 
@@ -354,7 +343,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.shooterSpeed}
             oninput={(e) => patchErrorTerm("shooter_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -365,7 +354,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.targetLateralSpeed}
             oninput={(e) => patchErrorTerm("target_lateral_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -376,7 +365,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.gunnery}
             oninput={(e) => patchErrorTerm("gunnery", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -387,10 +376,21 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.sensorCondition}
             oninput={(e) => patchErrorTerm("sensor_condition", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Beam Attenuation</span>
+          <input
+            type="number"
+            min="0"
+            max={MAX_ERROR_WEIGHT}
+            step="50"
+            value={resolution.errorTerms.beamAttenuation}
+            oninput={(e) => patchErrorTerm("beam_attenuation", Number((e.currentTarget as HTMLInputElement).value) || 0)}
           />
         </label>
       </div>
@@ -432,7 +432,7 @@
     </div>
 
     <div class="bp-subbox" data-testid="resolution-reference-table">
-      <strong>Canonical Engagement Table (Doc 16 §3.5)</strong>
+      <strong>Canonical Engagement Table</strong>
       <div class="breach-list">
         {#each referenceRows as row (row.label)}
           <div class="breach-row">
@@ -665,9 +665,13 @@
         {#each plant.warnings as w, idx (idx)}
           <div class="bp-warn">Warning: {w}</div>
         {/each}
-        <button type="button" class="bp-fix-btn" onclick={handleNormalizePlant}>
+        <HealButton
+          doc={def as JsonValue}
+          heal={() => ({ ...def, ...normalizePowerPlant(def).patch }) as JsonValue}
+          onAccept={() => onPatch(normalizePowerPlant(def).patch)}
+        >
           Normalize Plant Lifecycle
-        </button>
+        </HealButton>
       </div>
     {/if}
   </div>

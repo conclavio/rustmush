@@ -1,0 +1,374 @@
+{
+  "wizard": "region",
+  "cases": [
+    {
+      "name": "regolith_crater_basin",
+      "files": [
+        {
+          "id": "region.vesta_basin",
+          "repo_path": "atlas/region.vesta_basin.json",
+          "doc": {
+            "manifest": {
+              "id": "region.vesta_basin",
+              "version": 1,
+              "kind": "region",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "region.vesta_basin": {
+                "kind": "region",
+                "def": {
+                  "name": "Vesta Basin",
+                  "kind": "surface",
+                  "body": "vesta",
+                  "extent": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      800,
+                      800
+                    ]
+                  ],
+                  "datum_m": 0,
+                  "ground_resolution_cm": 1000,
+                  "background": {
+                    "surface": "regolith",
+                    "mix": [
+                      [
+                        "rock",
+                        25
+                      ],
+                      [
+                        "rubble",
+                        10
+                      ]
+                    ],
+                    "relief_cm": 180,
+                    "relief_period_cm": 1200,
+                    "seed": 2351
+                  },
+                  "theme": {
+                    "name": "TacSim 2350",
+                    "banned": [
+                      "warp",
+                      "hyperspace",
+                      "FTL",
+                      "teleport",
+                      "alien",
+                      "android",
+                      "gravity plating",
+                      "you see"
+                    ],
+                    "desc_length": "medium",
+                    "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                  }
+                }
+              },
+              "locality.vesta_basin_pad": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Landing Pad",
+                  "kind": "port",
+                  "region": "region.vesta_basin",
+                  "footprint": [
+                    [
+                      80,
+                      80
+                    ],
+                    [
+                      280,
+                      80
+                    ],
+                    [
+                      280,
+                      260
+                    ],
+                    [
+                      80,
+                      260
+                    ]
+                  ]
+                }
+              },
+              "locality.vesta_basin_dig": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Ore Rim",
+                  "kind": "extraction",
+                  "region": "region.vesta_basin",
+                  "footprint": [
+                    [
+                      420,
+                      380
+                    ],
+                    [
+                      720,
+                      380
+                    ],
+                    [
+                      720,
+                      680
+                    ],
+                    [
+                      420,
+                      680
+                    ]
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "orbital_belt_cluster",
+      "files": [
+        {
+          "id": "region.vesta_basin_2",
+          "repo_path": "atlas/region.vesta_basin_2.json",
+          "doc": {
+            "manifest": {
+              "id": "region.vesta_basin_2",
+              "version": 1,
+              "kind": "region",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "region.vesta_basin_2": {
+                "kind": "region",
+                "def": {
+                  "name": "Vesta Basin",
+                  "kind": "orbital",
+                  "body": "vesta",
+                  "extent": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      400,
+                      400
+                    ]
+                  ],
+                  "datum_m": 0,
+                  "ground_resolution_cm": 1000,
+                  "background": {
+                    "surface": "rock",
+                    "mix": [
+                      [
+                        "regolith",
+                        20
+                      ],
+                      [
+                        "rubble",
+                        15
+                      ]
+                    ],
+                    "relief_cm": 90,
+                    "relief_period_cm": 1000,
+                    "seed": 2352
+                  },
+                  "theme": {
+                    "name": "TacSim 2350",
+                    "banned": [
+                      "warp",
+                      "hyperspace",
+                      "FTL",
+                      "teleport",
+                      "alien",
+                      "android",
+                      "gravity plating",
+                      "you see"
+                    ],
+                    "desc_length": "medium",
+                    "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                  }
+                }
+              },
+              "locality.vesta_basin_2_anchor": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Orbital Anchor",
+                  "kind": "port",
+                  "region": "region.vesta_basin_2",
+                  "footprint": [
+                    [
+                      40,
+                      40
+                    ],
+                    [
+                      180,
+                      40
+                    ],
+                    [
+                      180,
+                      180
+                    ],
+                    [
+                      40,
+                      180
+                    ]
+                  ]
+                }
+              },
+              "locality.vesta_basin_2_relay": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Comms Relay",
+                  "kind": "relay",
+                  "region": "region.vesta_basin_2",
+                  "footprint": [
+                    [
+                      220,
+                      200
+                    ],
+                    [
+                      360,
+                      200
+                    ],
+                    [
+                      360,
+                      340
+                    ],
+                    [
+                      220,
+                      340
+                    ]
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "canyon_ice_shelf",
+      "files": [
+        {
+          "id": "region.vesta_basin_3",
+          "repo_path": "atlas/region.vesta_basin_3.json",
+          "doc": {
+            "manifest": {
+              "id": "region.vesta_basin_3",
+              "version": 1,
+              "kind": "region",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "region.vesta_basin_3": {
+                "kind": "region",
+                "def": {
+                  "name": "Vesta Basin",
+                  "kind": "surface",
+                  "body": "vesta",
+                  "extent": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      1000,
+                      600
+                    ]
+                  ],
+                  "datum_m": 0,
+                  "ground_resolution_cm": 1000,
+                  "background": {
+                    "surface": "ice",
+                    "mix": [
+                      [
+                        "rock",
+                        15
+                      ],
+                      [
+                        "rubble",
+                        10
+                      ]
+                    ],
+                    "relief_cm": 240,
+                    "relief_period_cm": 1500,
+                    "seed": 2353
+                  },
+                  "theme": {
+                    "name": "TacSim 2350",
+                    "banned": [
+                      "warp",
+                      "hyperspace",
+                      "FTL",
+                      "teleport",
+                      "alien",
+                      "android",
+                      "gravity plating",
+                      "you see"
+                    ],
+                    "desc_length": "medium",
+                    "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                  }
+                }
+              },
+              "locality.vesta_basin_3_depot": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Melt Depot",
+                  "kind": "depot",
+                  "region": "region.vesta_basin_3",
+                  "footprint": [
+                    [
+                      100,
+                      100
+                    ],
+                    [
+                      380,
+                      100
+                    ],
+                    [
+                      380,
+                      320
+                    ],
+                    [
+                      100,
+                      320
+                    ]
+                  ]
+                }
+              },
+              "locality.vesta_basin_3_outpost": {
+                "kind": "locality",
+                "def": {
+                  "name": "Vesta Basin Ridge Outpost",
+                  "kind": "outpost",
+                  "region": "region.vesta_basin_3",
+                  "footprint": [
+                    [
+                      560,
+                      240
+                    ],
+                    [
+                      880,
+                      240
+                    ],
+                    [
+                      880,
+                      500
+                    ],
+                    [
+                      560,
+                      500
+                    ]
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

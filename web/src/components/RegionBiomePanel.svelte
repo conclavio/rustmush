@@ -11,8 +11,8 @@
   import {
     analyzeRegionBiome,
     auditRegionBiome,
+    VALID_REGION_SURFACES,
     findBannedTermsInText,
-    normalizeRegionBiomeBounds,
     patchRegionBackground,
     patchRegionTheme,
   } from "$lib/content/station-prose-linter";
@@ -95,13 +95,6 @@
     atlasCopyNote = "Generated Atlas Matrix (.md)";
   }
 
-  function handleNormalizeBounds(): void {
-    const res = normalizeRegionBiomeBounds(def);
-    if (res.fixedCount > 0) {
-      onChangeDef(res.def);
-    }
-  }
-
   function addBanned(): void {
     const clean = newBannedTerm.trim();
     if (!clean || region.bannedTerms.includes(clean)) return;
@@ -127,14 +120,9 @@
   <div class="biome-audit" class:warn={audit.findings.length > 0} data-testid="region-biome-audit">
     <div class="region-head">
       <span>
-        Biome &amp; Theme Health: <strong>{audit.biomeScore}%</strong>
+        Biome &amp; Theme advice: <strong>{audit.biomeScore}%</strong>
         ({audit.errorCount} errors, {audit.warningCount} warnings · Relief grade: {audit.reliefGradePct}% · Body: {region.body || "unset"})
       </span>
-      {#if audit.findings.length > 0}
-        <button type="button" class="fix-btn" onclick={handleNormalizeBounds}>
-          Normalize Biome &amp; Theme Bounds
-        </button>
-      {/if}
     </div>
     {#if audit.findings.length > 0}
       <ul class="audit-list">
@@ -148,7 +136,7 @@
   <div class="biome-audit" class:warn={atlasReport.errorCount > 0 || atlasReport.warningCount > 0} data-testid="region-atlas-matrix-bar">
     <div class="region-head">
       <span>
-        Region Atlas: <strong>Grade {atlasReport.grade} ({atlasReport.atlasScore}%)</strong>
+        Region Atlas: <strong>advice {atlasReport.atlasScore}%</strong>
         ({atlasReport.totalPacks} pack(s) · {atlasReport.distinctBodies.length} body(ies) · {atlasReport.distinctSurfaces.length} surface(s) · {atlasReport.totalLocalities} locality(ies) · {atlasReport.totalAreaKm2} km²)
       </span>
       <button
@@ -191,24 +179,9 @@
             patchRegionBackground(def, { surface: (e.currentTarget as HTMLSelectElement).value }),
           )}
       >
-        <option value="regolith">regolith</option>
-        <option value="rock">rock</option>
-        <option value="ice">ice</option>
-        <option value="sand">sand</option>
-        <option value="ground">ground</option>
-        <option value="rubble">rubble</option>
-        <option value="paved">paved</option>
-        <option value="road">road</option>
-        <option value="floor">floor</option>
-        <option value="platform">platform</option>
-        <option value="grass">grass</option>
-        <option value="woods_light">woods_light</option>
-        <option value="woods_heavy">woods_heavy</option>
-        <option value="water">water</option>
-        <option value="water_deep">water_deep</option>
-        <option value="wall">wall</option>
-        <option value="door">door</option>
-        <option value="void">void</option>
+        {#each VALID_REGION_SURFACES as surface (surface)}
+          <option value={surface}>{surface}</option>
+        {/each}
       </select>
     </label>
     <label class="r-field">

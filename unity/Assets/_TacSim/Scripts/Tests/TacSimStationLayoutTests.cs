@@ -11,7 +11,7 @@ namespace TacSim.Tests
     {
         private static JsonNode SampleStationDoc()
         {
-            return JsonNode.Parse(@"{
+            return TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""kind"": ""neighborhood"", ""version"": 4, ""requires"": [], ""digest"": ""0000"" },
                 ""entries"": {
                     ""site.freeport_hub"": { ""kind"": ""site"", ""def"": { ""name"": ""Freeport Hub"" } },
@@ -65,7 +65,7 @@ namespace TacSim.Tests
                         ""def"": { ""name"": ""Occator manifold"", ""desc"": ""Volatiles stock."", ""room"": ""room.c03_arrivals"" }
                     }
                 }
-            }");
+            }"));
         }
 
         [Test]
@@ -114,10 +114,13 @@ namespace TacSim.Tests
             bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             Assert.IsNull(bp.Rooms.Find(r => r.Id == officeId));
             Assert.IsNull(bp.Exits.Find(e => e.Id == exitId));
-            Assert.IsTrue(TacSimStationLayoutModel.Validate(bp).Exists(i => i.Code == "dangling_item_room"));
+            // The room's own item goes with it, so nothing is left pointing at it.
+            Assert.IsNull(bp.Items.Find(i => i.Id == itemId));
+            Assert.IsFalse(TacSimStationLayoutModel.Validate(bp).Exists(i => i.Code == "dangling_item_room"));
+            doc = TacSimStationLayoutModel.AddStorefrontItem(doc, "Parts Cage", "Alloy spares.", "room.c03_arrivals", out itemId);
 
             // Duplicate room strips port.dock, offsets non-overlapping footprint; rename/remove deck guards non-empty decks
-            doc = TacSimStationLayoutModel.DuplicateRoom(doc, "room.c01_berth", out string copyRoomId);
+            doc = TacSimStationLayoutModel.DuplicateRoom(doc, "room.c01_berth", out string copyRoomId, out _);
             Assert.AreEqual("room.c01_berth_copy", copyRoomId);
             bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             var copyRoom = bp.Rooms.Find(r => r.Id == copyRoomId);
@@ -216,8 +219,8 @@ namespace TacSim.Tests
         [Test]
         public void RelayCompound_CrossPackExitValidatesWithoutFalseDanglingError()
         {
-            var doc = JsonNode.Parse(@"{
-                ""manifest"": { ""id"": ""neighborhood.phobos_exchange"", ""kind"": ""neighborhood"", ""version"": 1 },
+            var doc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.phobos_exchange"", ""kind"": ""neighborhood"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.stickney_yards"", ""version"": 1 }] },
                 ""entries"": {
                     ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Phobos Exchange Compound"", ""region"": ""region.stickney_yards"", ""setting"": ""station"" } },
                     ""site.compound"": { ""kind"": ""site"", ""def"": { ""name"": ""Phobos Exchange Compound"", ""site_kind"": ""relay_compound"" } },
@@ -227,7 +230,7 @@ namespace TacSim.Tests
                     ""exit.yard"": { ""kind"": ""exit"", ""def"": { ""from"": ""neighborhood.stickney_yards.room.p12_observation"", ""to"": ""room.counter"", ""names"": [""Exchange Compound"", ""Yard Observation""] } },
                     ""exit.relay"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.counter"", ""to"": ""room.relay"", ""lock"": ""staff"", ""names"": [""Relay Hall"", ""Counter""] } }
                 }
-            }");
+            }"));
 
             var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             Assert.IsNotNull(bp);
@@ -244,9 +247,6 @@ namespace TacSim.Tests
         [Test]
         public void StationLayout_NormalizesRoomsGuardsDzMIncludesFeatureBoundsAndStripsOnlyLeadingRoomPrefix()
         {
-            Assert.AreEqual(0f, TacSimStationLayoutModel.SnapToGrid(float.NaN, 5f));
-            Assert.AreEqual(15f, TacSimStationLayoutModel.SnapToGrid(12.5f, 5f), 0.001f);
-
             var doc = SampleStationDoc();
             // Non-numeric dz_m parses as null rather than 0f
             doc["entries"]["exit.c01_c03"]["def"]["portal"]["dz_m"] = JsonNode.FromString("bad");
@@ -310,13 +310,8 @@ namespace TacSim.Tests
             Assert.AreNotEqual(normalColor, walkColor, "Walkability overlay must recolor unreachable room tile");
             Assert.AreNotEqual(heatmapColor, walkColor, "Walkability and occupancy overlays should use distinct palettes");
 
-            int seeded = view.TriggerSeedMissingDetails();
-            Assert.Greater(seeded, 0);
-            Assert.IsNotNull(committed);
-            Assert.Greater(committed["entries"][lowerId]["def"]["details"].Count, 0);
-
             // Exercise room duplicate, deck rename/remove, exit update/remove, feature remove, and manifold update/remove on view
-            view.Refresh(committed, ContentStudioCatalog.Empty(), lowerId);
+            view.Refresh(doc, ContentStudioCatalog.Empty(), lowerId);
             string dupId = view.TriggerDuplicateSelectedRoom();
             Assert.AreEqual(lowerId + "_copy", dupId);
             Assert.IsTrue(committed["entries"].ContainsKey(dupId));
@@ -349,7 +344,7 @@ namespace TacSim.Tests
         public void StationLayoutModel_WritesGroundSurfaceSiteOnAddDeckPortalDataAndFlagsInvalidSchema()
         {
             // B-75: Structure-less surface pack -> AddRoom & AddFeature must write "ground", AddDeck must link site + footprint
-            var surfaceDoc = JsonNode.Parse(@"{
+            var surfaceDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.surface_pad"", ""kind"": ""neighborhood"", ""version"": 1 },
                 ""entries"": {
                     ""neighborhood"": {
@@ -371,7 +366,7 @@ namespace TacSim.Tests
                         }
                     }
                 }
-            }");
+            }"));
 
             var withRoom = TacSimStationLayoutModel.AddRoom(surfaceDoc, "Survey Camp", 0, 160f, 100f, 200f, 140f, out string campId, "outdoor", "staff");
             Assert.AreEqual("ground", withRoom["entries"][campId]["def"].Str("surface", string.Empty));

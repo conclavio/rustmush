@@ -1,0 +1,523 @@
+{
+  "aboard_docked_port_name": null,
+  "active_hull_id": "#3",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "commanded_hull_id": "#3",
+  "crew_status": {
+    "at_ic": 500,
+    "awaiting_pickup": true,
+    "can_extract": false,
+    "condition": "injured",
+    "extract_blocked_text": "Your extraction to Ceres Freeport is already on its way, about 23 IC h out.",
+    "extraction": {
+      "abandoned": false,
+      "due_ic": 80000,
+      "forced": true,
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "remaining_ic_secs": 80000,
+      "requested_ic": 400,
+      "venue": "ceres"
+    },
+    "hold": {
+      "kind": "processing",
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "release_due_ic": 90000,
+      "remaining_ic_secs": 90000,
+      "venue": "ceres"
+    },
+    "in_custody": true,
+    "location": {
+      "charge_obligation_id": 4,
+      "kind": "processing",
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "release_due_ic": 90000,
+      "remaining_ic_secs": 90000,
+      "venue": "ceres"
+    },
+    "record_unreadable": false,
+    "treatment": {
+      "due_ic": 85000,
+      "medical": true,
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "remaining_ic_secs": 85000,
+      "started_ic": 500,
+      "venue": "ceres",
+      "waiting_for_bed": false
+    }
+  },
+  "enabled": true,
+  "hull_refused_text": null,
+  "hulls": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "aboard": false,
+        "berth_arrears": {
+          "debts": [
+            {
+              "amount_minor": 1500,
+              "amount_text": "15.00cr",
+              "can_pay": false,
+              "debt_id": 0,
+              "pay_blocked_text": "Your account cannot cover 15.00cr; nothing was paid.",
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            }
+          ],
+          "total_minor": 1500,
+          "total_text": "15.00cr"
+        },
+        "berth_state": "elsewhere",
+        "board_blocked_text": "You are being processed at Ceres Freeport; about 25 IC h.",
+        "can_board": false,
+        "can_leave": false,
+        "can_order": false,
+        "can_seal": false,
+        "can_undock": false,
+        "can_unseal": false,
+        "class": "Dray",
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "is_active": true,
+        "is_captain": true,
+        "is_commanded": true,
+        "leave_blocked_text": "You are being processed at Ceres Freeport; about 25 IC h.",
+        "mark": "SYN-01",
+        "may_set_posture": false,
+        "may_trade_hold": true,
+        "mind": {
+          "holds_hull": true,
+          "license_id": 7,
+          "name": null,
+          "record_unreadable": false,
+          "state": "admitting"
+        },
+        "order_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+        "orders_plan": {
+          "author_id": "#2",
+          "can_pause": false,
+          "can_resume": false,
+          "cursor_step_id": 1,
+          "departs_utc": null,
+          "forecasts_from_utc": null,
+          "hold": {
+            "reason": "The hold is full.",
+            "retry": false,
+            "since_utc": 100,
+            "step_id": 1
+          },
+          "inflight": null,
+          "max_step_count": 16,
+          "next_due": {
+            "due_utc": null,
+            "state": "held",
+            "step_id": 1,
+            "text": "nothing while order 1 is held.",
+            "waits_for": null
+          },
+          "next_step_id": 1,
+          "pause_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+          "recent_log": {
+            "rows": [
+              {
+                "at_ic": 2400,
+                "at_utc": 100,
+                "step_id": 1,
+                "text": "The hold is full."
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "resume_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+          "rev": 0,
+          "state": "held",
+          "steps": {
+            "rows": [
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 1,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": null,
+                "port_name": null,
+                "position": 1,
+                "refusals": 1,
+                "retry_utc": 160,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "held",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "buy metal concentrate, 10 t, not over 40.00cr/t",
+                "venue": null,
+                "what": {
+                  "good": "metals",
+                  "good_label": "metal concentrate",
+                  "kind": "buy",
+                  "max_unit_price_minor": 4000,
+                  "on_short": "partial",
+                  "qty": 10
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 2,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": null,
+                "port_name": null,
+                "position": 2,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "buy water ice, fill, if short hold",
+                "venue": null,
+                "what": {
+                  "good": "volatiles",
+                  "good_label": "water ice",
+                  "kind": "buy",
+                  "max_unit_price_minor": null,
+                  "on_short": "hold",
+                  "qty": "fill"
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 3,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": null,
+                "port_name": null,
+                "position": 3,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "sell metal concentrate, all, not under 30.00cr/t, if short skip",
+                "venue": null,
+                "what": {
+                  "good": "metals",
+                  "good_label": "metal concentrate",
+                  "kind": "sell",
+                  "min_unit_price_minor": 3000,
+                  "on_short": "skip",
+                  "qty": "all"
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 4,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": null,
+                "port_name": null,
+                "position": 4,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "depart for Stickney Yards at 00:15 UTC today, throttle 800‰",
+                "venue": null,
+                "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
+                  "crew_ids": [
+                    "#12"
+                  ],
+                  "daily_utc_secs": null,
+                  "daily_utc_text": null,
+                  "fuel_t": null,
+                  "kind": "depart",
+                  "not_before_utc": 900,
+                  "on_fail": "skip",
+                  "throttle_permille": 800,
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  },
+                  "via": null,
+                  "via_label": null,
+                  "when": "at",
+                  "window_utc_secs": null
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 5,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 5,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "depart for Stickney Yards daily at 19:30 UTC, until 1 h 0 min after, via luna, throttle 800‰",
+                "venue": "stickney",
+                "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
+                  "crew_ids": [
+                    "#12"
+                  ],
+                  "daily_utc_secs": 70200,
+                  "daily_utc_text": "19:30",
+                  "fuel_t": null,
+                  "kind": "depart",
+                  "not_before_utc": null,
+                  "on_fail": "skip",
+                  "throttle_permille": 800,
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  },
+                  "via": "luna",
+                  "via_label": "luna",
+                  "when": "daily",
+                  "window_utc_secs": 3600
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 6,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 6,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "await rig 1, at most 2 IC h",
+                "venue": "stickney",
+                "what": {
+                  "kind": "await_tv",
+                  "slot": 1,
+                  "wait_ic_secs": 7200
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 7,
+                "move_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "move_max": null,
+                "move_min": null,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 7,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "state": "pending",
+                "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+                "summary": "stop",
+                "venue": "stickney",
+                "what": {
+                  "kind": "stop"
+                }
+              }
+            ],
+            "total": 7,
+            "truncated": false
+          },
+          "total_step_count": 7,
+          "unfinished_step_count": 7
+        },
+        "port": null,
+        "port_name": null,
+        "posture": "return",
+        "refit": [
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Salt Moth docked at Ceres Freeport.",
+            "to": "prospector"
+          },
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Salt Moth docked at Ceres Freeport.",
+            "to": "standard"
+          }
+        ],
+        "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
+        "set_posture_blocked_text": "A posture is an order to a unit in the world. It is not given from an OOC room.",
+        "standing": "title",
+        "status_line": "Salt Moth (Dray): not at a berth.",
+        "structure_damage": null,
+        "undock_blocked_text": "You undock from aboard the Salt Moth.",
+        "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "A mind is sealed aboard the Salt Moth at her berth in a port, before she undocks.",
+        "venue": null,
+        "voyage": {
+          "departed": null,
+          "last_seq": 0,
+          "legs": [],
+          "passage": null,
+          "pending": null,
+          "record_unreadable": false,
+          "stopped_text": null
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "ic_rate": 24,
+  "no_ship_text": null,
+  "now_ic": 0,
+  "now_utc": 0,
+  "params": {
+    "include_completed_passengers": true,
+    "sections": [
+      "hulls",
+      "passengers",
+      "captives",
+      "crew_status",
+      "unit_grants"
+    ]
+  },
+  "passengers": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "accepted_ic": 100,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+        "canceled_at_ic": null,
+        "captain_id": "#2",
+        "contract_id": 12,
+        "deadline_ic": 90000,
+        "delivered_at_ic": 2100,
+        "fare_minor": 35000,
+        "fare_reserved": false,
+        "fare_text": "350.00cr",
+        "from": {
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        },
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "id": 12,
+        "journey": {
+          "arrival_ic": 2000,
+          "departed_ic": 200,
+          "route": "stickney_ceres_direct"
+        },
+        "npc_id": "#4",
+        "npc_name": "Leila",
+        "paid": false,
+        "phase": "delivered",
+        "remaining_deadline_ic_secs": 90000,
+        "to": {
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "port": null,
+  "port_name": null,
+  "revisions": {
+    "port.fleet/captives": 0,
+    "port.fleet/crew_status": 0,
+    "port.fleet/hulls": 1,
+    "port.fleet/passengers": 0,
+    "port.fleet/unit_grants": 0
+  },
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "started_utc": 0,
+  "unit_grants": {
+    "can_lend": {
+      "rows": [
+        {
+          "capabilities": [
+            "unit.operate_crew",
+            "unit.deploy",
+            "unit.command_assigned_ai",
+            "unit.recover_load",
+            "unit.maintain_refit"
+          ],
+          "parent_id": null,
+          "unit_id": "#3",
+          "unit_name": "Salt Moth"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "venue": null
+}

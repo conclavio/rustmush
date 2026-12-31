@@ -6,8 +6,9 @@
 //! ([`super::facility_of`]), and `+bay/order <ship>=rearm` rearms her as the ground's rearm does a
 //! tank's mount, with three differences:
 //!
-//! - **The rounds are PL.3's space munitions goods** (doc 48): torpedoes, spinal rounds and
-//!   point-defence boxes, each the good whose `munitions` row names the family's ammunition.
+//! - **The rounds are the space munitions goods** (doc 48 unit PL.3): torpedoes, spinal rounds,
+//!   point-defence boxes and decoy canisters (doc 53 Q-53-13, unit CL.13b), each the good whose
+//!   `munitions` row names what the magazine takes.
 //! - **Whole units only, so no round is lost.** A rearm loads the whole units of the good that
 //!   fit in what the magazine is short. A box of point-defence rounds is 500 of them, so a
 //!   rotary short by less than a box waits for the next. The ground's rearm rounds a short
@@ -23,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{CanonicalId, Ctx};
+use mush_core::{CanonicalId, ObjId};
 use mush_economy::VaultId;
 use mush_inventory::record::EndpointRef;
 use mush_tactics::field_ops::WorkshopFacilityTariff;
@@ -33,6 +34,9 @@ use mush_tactics::{TacticalUnit, UnitMutationPlan, apply};
 use super::act::GoodUnits;
 use super::jobs::{BayJob, QuotedJob};
 use crate::definitions::GoodsTable;
+use crate::definitions::space_mount::DECOY_RACK;
+use crate::port_tick::Reads;
+use crate::services::haul;
 use crate::space::custody;
 
 /// The twin tubes' ammunition: PL.3's `torpedo` good loads it.
@@ -41,17 +45,22 @@ pub const TORPEDO_AMMUNITION: &str = "tacsim.ammunition.torpedo";
 pub const SPINAL_AMMUNITION: &str = "tacsim.ammunition.spinal_round";
 /// The point-defence rotary's ammunition: PL.3's `pd_box` good loads it, 500 rounds a box.
 pub const POINT_DEFENCE_AMMUNITION: &str = "tacsim.ammunition.pd_rotary";
+/// The decoy rack's ammunition: CL.13b's `decoy_canister` good loads it.
+pub const DECOY_AMMUNITION: &str = "tacsim.ammunition.decoy";
 
 /// **The rearm needs more than her hold and the stores carry**: the good, what the rearm needs,
 /// what her hold carries and what the workshop's stores hold.
 pub const SHORT_OF_ROUNDS: &str =
-    "The rearm needs {need} {good}: her hold carries {hold} and the workshop's stores {store}.";
+    "The rearm needs {need} of {good}: her hold carries {hold} and the workshop's stores {store}.";
+
+/// What to do about it, after a refused order: one short good need not hold up the other work.
+pub const LOAD_OR_ORDER_ALONE: &str = "Buy the rest at a port's market into her hold, or order the other work by name, as `rearm:pdc_dorsal`.";
 
 /// **One magazine of a space hull's unit**: her mount, the rounds it holds, what her fit stows,
 /// and the ammunition that loads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Magazine {
-    /// The mount's id on her hull.
+    /// The mount's id on her hull, or [`DECOY_RACK`].
     pub mount: String,
     /// The rounds it holds.
     pub left: u32,
@@ -62,7 +71,7 @@ pub struct Magazine {
 }
 
 /// **Every magazine `unit` carries**, with what it holds: her fit's tube families, spinal guns
-/// and point-defence rotaries, read against what her unit kept
+/// and point-defence rotaries, then her decoy canisters, read against what her unit kept
 /// ([`custody::kept_magazines`]). Empty for a unit that flies no space fit (a ground unit).
 #[must_use]
 pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
@@ -100,6 +109,13 @@ pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
             POINT_DEFENCE_AMMUNITION,
         ));
     }
+    if full.decoys_remaining > 0 {
+        out.push(magazine(
+            DECOY_RACK,
+            u32::from(full.decoys_remaining),
+            DECOY_AMMUNITION,
+        ));
+    }
     out
 }
 
@@ -117,9 +133,10 @@ pub fn quote_jobs(
     magazines(unit)
         .into_iter()
         .filter_map(|magazine| {
+            let short = magazine.stow.saturating_sub(magazine.left);
             let good = goods.munitions_for(magazine.ammunition)?;
             let per = good.munitions.as_ref()?.rounds_per_unit.max(1);
-            let units = magazine.stow.saturating_sub(magazine.left) / per;
+            let units = short / per;
             if units == 0 {
                 return None;
             }
@@ -178,15 +195,15 @@ fn unit_price(goods: &GoodsTable, good: &CanonicalId) -> u64 {
 /// is bought** (the module head). For each good: as many units as `hold` carries come from it,
 /// and the rest from `stores` at the good's catalogue price. That price is set on each job's
 /// `part_minor` for the units it buys, so the order's fee holds it in escrow. Both are read as
-/// the draw reads them, by what is free: units a market listing holds (the stock clerk's asks)
-/// are not for the bay to sell.
+/// the draw reads them, by what is free of holds. The stock clerk's asks hold nothing until a buyer
+/// accepts, so the rounds on the operator's own board are in its stores too.
 ///
 /// # Errors
 ///
 /// [`SHORT_OF_ROUNDS`] when the hold and the stores together carry too few of a good, or a
 /// sentence when a pool cannot be read.
 pub fn split(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hold: Option<VaultId>,
     stores: Option<VaultId>,
     goods: &GoodsTable,
@@ -208,7 +225,7 @@ pub fn split(
             if in_store < to_buy {
                 return Err(SHORT_OF_ROUNDS
                     .replace("{need}", &need.units.to_string())
-                    .replace("{good}", need.good.as_str())
+                    .replace("{good}", &haul::label(ctx.world(), &need.good))
                     .replace("{hold}", &in_hold.to_string())
                     .replace("{store}", &in_store.to_string()));
             }
@@ -237,6 +254,46 @@ pub fn split(
         }
     }
     Ok(out)
+}
+
+/// **Where an order's rounds come from**: the two vaults, and what each gives.
+pub(crate) struct Rounds {
+    /// The hold that serves her, when one does.
+    pub hold: Option<VaultId>,
+    /// The workshop's stores, when it keeps any.
+    pub stores: Option<VaultId>,
+    /// What each gives.
+    pub split: Split,
+}
+
+/// **[`split`] for `hull` at `facility`**, each of `jobs` priced for the rounds it buys; `None`
+/// when they load no space magazine.
+///
+/// # Errors
+///
+/// As [`split`]'s, or the goods table is not loaded.
+pub(crate) fn rounds(
+    ctx: &impl Reads,
+    hull: ObjId,
+    facility: &super::Facility,
+    jobs: &mut [QuotedJob],
+) -> Result<Option<Rounds>, String> {
+    if magazine_goods(jobs).is_empty() {
+        return Ok(None);
+    }
+    let w = ctx.world();
+    let hold = super::source_hold(w, hull, facility).ok();
+    let stores = super::stores_of(w, facility).map(|row| VaultId(row.vault));
+    let table = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(|store| store.goods())
+        .ok_or("The goods table is not loaded.")?;
+    let split = split(ctx, hold, stores, table, jobs)?;
+    Ok(Some(Rounds {
+        hold,
+        stores,
+        split,
+    }))
 }
 
 /// **Load `rounds` into `mount`'s magazine on `unit`** (the work): what it holds rises by

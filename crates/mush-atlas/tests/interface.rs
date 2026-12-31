@@ -2,11 +2,14 @@
 //! the lot, invoked as a player and as staff — the A lens (authority is the
 //! asker's), the M lens (a read writes nothing), and the answers themselves.
 
+use std::sync::{Arc, Mutex};
+
 use mush_atlas::{AtlasModule, AtlasState, starter};
 use mush_content::{Appliers, ContentModule};
+use mush_core::module::{EventHook, HookPoint, HookReadContext, ModError, Perceive, Registrar};
 use mush_core::{
-    AbilityCall, Ctx, Flags, GOD, GameModule, InterfaceError, InterfaceReply, ObjId, ObjKind,
-    Outbox, ParsedArgs, SwitchSet,
+    AbilityCall, Ctx, Flags, GOD, GameModule, InterfaceError, InterfaceReply, LIMBO, ObjId,
+    ObjKind, Outbox, ParsedArgs, Powers, SwitchSet,
 };
 use mush_sim::SimulationModule;
 use mush_testkit::TestWorld;
@@ -371,4 +374,193 @@ fn atlas_describe_staff_view_is_private_while_mortal_view_is_public() {
         mush_core::ReplyAudience::Asker,
         "staff atlas.describe must be private so restricted rooms are not spoken aloud to mortals"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Who the map says is where
+// ---------------------------------------------------------------------------
+
+/// Hides the first person of each pair from the second one: the seam that a game with a stealth
+/// rule registers.
+#[derive(Clone, Default)]
+struct Cloaks(Arc<Mutex<Vec<(ObjId, ObjId)>>>);
+
+impl EventHook for Cloaks {
+    fn perceives(&self, _: &HookReadContext<'_>, observer: ObjId, subject: ObjId) -> Perceive {
+        if self.0.lock().expect("lock").contains(&(subject, observer)) {
+            Perceive::Conceal
+        } else {
+            Perceive::Abstain
+        }
+    }
+
+    fn is_concealed(&self, _: &HookReadContext<'_>, subject: ObjId) -> bool {
+        self.0.lock().expect("lock").iter().any(|c| c.0 == subject)
+    }
+}
+
+impl GameModule for Cloaks {
+    fn name(&self) -> &'static str {
+        "cloaks"
+    }
+
+    fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+        reg.hook(HookPoint::Perceive, Arc::new(self.clone()));
+        Ok(())
+    }
+}
+
+/// The lot with Rae in the Coffee Shop, and Kit and Bo in the Backlot next to it.
+struct Seen {
+    tw: TestWorld,
+    cloaks: Cloaks,
+    rae: ObjId,
+    kit: ObjId,
+    backlot: ObjId,
+}
+
+fn seen() -> Seen {
+    let cloaks = Cloaks::default();
+    let mut all = modules();
+    all.push(Box::new(cloaks.clone()));
+    let mut tw = TestWorld::with_modules(all);
+    let shop = named(&tw, ObjKind::Room, "Coffee Shop");
+    let backlot = named(&tw, ObjKind::Room, "Backlot");
+    let karen = named(&tw, ObjKind::Npc, "Karen Smith");
+    let [rae, kit, bo] = ["Rae", "Kit", "Bo"].map(|name| tw.spawn_player(name));
+    for (who, room) in [(karen, LIMBO), (rae, shop), (kit, backlot), (bo, backlot)] {
+        tw.world_mut().move_to(who, room).expect("to the room");
+    }
+    Seen {
+        tw,
+        cloaks,
+        rae,
+        kit,
+        backlot,
+    }
+}
+
+impl Seen {
+    fn flag(&mut self, what: ObjId, flag: Flags) {
+        self.tw.world_mut().set_flag(what, flag, true).expect("set");
+    }
+
+    fn power(&mut self, power: Powers) {
+        let rae = self.tw.world_mut().get_mut(self.rae).expect("Rae");
+        rae.powers.insert(power);
+    }
+
+    /// Whom `lines` name in `room`.
+    fn listed(lines: &str, room: &str) -> Vec<String> {
+        let line = lines
+            .lines()
+            .find(|l| l.get(3..).is_some_and(|l| l.starts_with(room)));
+        let line = line.unwrap_or_else(|| panic!("no row of {room}: {lines}"));
+        let names = line.split_once(" — ").map_or("", |(_, names)| names);
+        let names = names.split(", ").filter(|n| !n.is_empty());
+        names.map(str::to_string).collect()
+    }
+
+    /// Whom `+atlas` names in `room` for Rae.
+    fn on_map(&mut self, room: &str) -> Vec<String> {
+        let events = self.tw.run(self.rae, "+atlas");
+        Self::listed(&self.tw.seen_by(&events, self.rae).join("\n"), room)
+    }
+
+    fn ask(&mut self, ability: &str) -> InterfaceReply {
+        let susie = named(&self.tw, ObjKind::Npc, "Susie");
+        let nothing = serde_json::json!({});
+        invoke(&mut self.tw, "atlas", susie, self.rae, ability, nothing).expect("an answer")
+    }
+}
+
+/// **The map names the people that a look into the room would show**, and nobody of a dark room.
+#[test]
+fn a_dark_room_has_nobody_on_the_map() {
+    let mut s = seen();
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo"]);
+    s.flag(s.backlot, Flags::DARK);
+    assert_eq!(s.on_map("Backlot"), [""; 0]);
+    // Rae walks in. A dark room shows its people to nobody inside either, but Rae still knows of Rae.
+    s.tw.world_mut().move_to(s.rae, s.backlot).expect("in");
+    assert_eq!(s.on_map("Backlot"), ["Rae (you)"]);
+    let said = s.ask("who.nearby").text;
+    assert_eq!(said, "No one else is in Backlot right now.");
+}
+
+/// **An opaque room shows its people from inside only.**
+#[test]
+fn an_opaque_room_has_nobody_on_the_map_from_outside() {
+    let mut s = seen();
+    s.flag(s.backlot, Flags::OPAQUE);
+    assert_eq!(s.on_map("Backlot"), [""; 0]);
+    s.tw.world_mut().move_to(s.rae, s.backlot).expect("in");
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo", "Rae (you)"]);
+    assert_eq!(s.ask("who.nearby").text, "In Backlot: Kit, Bo.");
+}
+
+/// **Whom a `Perceive` hook hides from the reader is not on the reader's map**, in the next room or
+/// in the same one.
+#[test]
+fn a_person_hidden_by_a_hook_is_not_on_the_map() {
+    let mut s = seen();
+    s.cloaks.0.lock().expect("lock").push((s.kit, s.rae));
+    assert_eq!(s.on_map("Backlot"), ["Bo"]);
+    s.tw.world_mut().move_to(s.rae, s.backlot).expect("in");
+    assert_eq!(s.on_map("Backlot"), ["Bo", "Rae (you)"]);
+    assert_eq!(s.ask("who.nearby").text, "In Backlot: Bo.");
+}
+
+/// **Staff sight is that of `look`**: `SEE_HIDDEN` shows the dark person, and the people of the dark
+/// room and of the opaque one. Whoever a hook hides stays hidden.
+#[test]
+fn staff_who_see_hidden_things_see_them_on_the_map() {
+    let mut s = seen();
+    s.flag(s.backlot, Flags::DARK);
+    s.flag(s.backlot, Flags::OPAQUE);
+    s.flag(s.kit, Flags::DARK);
+    assert_eq!(s.on_map("Backlot"), [""; 0]);
+    s.power(Powers::SEE_HIDDEN);
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo"]);
+    s.cloaks.0.lock().expect("lock").push((s.kit, s.rae));
+    assert_eq!(s.on_map("Backlot"), ["Bo"]);
+}
+
+/// **What the receptionist says aloud has nobody whom the listeners may not see**, though the asker
+/// sees them on a map of their own.
+#[test]
+fn a_hidden_person_is_not_said_aloud() {
+    let mut s = seen();
+    s.power(Powers::SEE_HIDDEN);
+    s.flag(s.kit, Flags::DARK);
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo"]);
+    let aloud = |s: &mut Seen| {
+        let reply = s.ask("atlas.describe");
+        assert_eq!(reply.audience, mush_core::ReplyAudience::Room);
+        Seen::listed(&reply.text, "Backlot")
+    };
+    assert_eq!(aloud(&mut s), ["Bo"]);
+    s.flag(s.backlot, Flags::OPAQUE);
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo"]);
+    assert_eq!(aloud(&mut s), [""; 0]);
+
+    // Kit is hidden from Bo and not from Rae: Bo may be listening.
+    let mut s = seen();
+    let bo = named(&s.tw, ObjKind::Player, "Bo");
+    s.cloaks.0.lock().expect("lock").push((s.kit, bo));
+    assert_eq!(s.on_map("Backlot"), ["Kit", "Bo"]);
+    assert_eq!(aloud(&mut s), ["Bo"]);
+}
+
+/// **A row has eight names at most**, and those who are not shown take no place in it.
+#[test]
+fn a_row_of_the_map_has_eight_names_at_most() {
+    let mut s = seen();
+    s.flag(s.kit, Flags::DARK);
+    for n in 1..=8 {
+        let one = s.tw.spawn_player(&format!("P{n}"));
+        s.tw.world_mut().move_to(one, s.backlot).expect("in");
+    }
+    let row = ["Bo", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "…"];
+    assert_eq!(s.on_map("Backlot"), row);
 }

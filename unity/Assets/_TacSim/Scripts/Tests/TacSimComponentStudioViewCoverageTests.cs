@@ -59,7 +59,6 @@ namespace TacSim.Tests
                 Assert.Greater(view.ActiveBarCount, 0);
                 view.TriggerAction(1);
                 Assert.IsNotNull(lastCommitted);
-                view.TriggerNormalizeGroundWeaponBounds();
                 view.TriggerRemoveWeaponBand(1);
                 Assert.AreEqual(1, lastCommitted["entries"]["tacsim.weapon.cannon_105"]["def"]["bands"].Count);
 
@@ -81,7 +80,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(52, view.LastSensorEwReport.BurnThroughTwoPodsRangeM);
                 view.TriggerNormalizeSensorBounds();
 
-                // 3. Space Mount + Ballistics + normalize
+                // 3. Space Mount + Ballistics
                 var mountDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.mounts"", ""version"": 1 },
                     ""entries"": {
@@ -102,9 +101,8 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(mountDoc, "tacsim.space_mount.turret_laser", catalog);
                 Assert.IsNotNull(view.LastSpaceMountBallistics);
-                view.TriggerNormalizeSpaceMountBounds();
 
-                // 4. Space Fit + repair + remove mount
+                // 4. Space Fit + remove mount
                 var fitDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.fits"", ""version"": 1 },
                     ""entries"": {
@@ -124,7 +122,6 @@ namespace TacSim.Tests
                 view.Refresh(fitDoc, "tacsim.space_fit.corvette", catalog);
                 Assert.IsNotNull(view.LastSpaceFitAudit);
                 view.TriggerAction(1);
-                view.TriggerRepairSpaceFit();
                 view.TriggerRemoveSpaceFitMount(1);
                 Assert.AreEqual(1, lastCommitted["entries"]["tacsim.space_fit.corvette"]["def"]["mounts"].Count);
 
@@ -245,9 +242,8 @@ namespace TacSim.Tests
                 view.TriggerMutateRaiderUnits(0, true, "tacsim.unit.scout_mk1", "Skiff-2");
                 view.Refresh(lastDoc, string.Empty, catalog);
                 Assert.IsTrue(view.TriggerRemoveRaiderParty(1));
-                view.TriggerRepairRaiders();
 
-                // 7. Proving Scenarios + duplicate/mutate/remove/repair
+                // 7. Proving Scenarios + mutate a side
                 var scenDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""chassis"": { ""tank"": ""tacsim.unit.line_tank"" },
@@ -261,15 +257,9 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(scenDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastScenariosReport);
-                string dupScen = view.TriggerDuplicateProvingScenario(0);
-                Assert.IsFalse(string.IsNullOrEmpty(dupScen));
-                view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerMutateScenarioSpawn(0, "red", true, 12, 14);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
-                view.TriggerRepairProvingScenarios();
 
-                // 8. Picket cast + align
+                // 8. Picket cast
                 var picketDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""corvette"": { ""name"": ""Cutlass"", ""unit"": ""tacsim.unit.corvette"", ""x_km"": 0, ""y_km"": 0 },
@@ -277,7 +267,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(picketDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastPicketReport);
-                view.TriggerAlignPicketIntercept();
 
                 // 9. Relay service + governments + repair
                 var relaySvc = JsonNode.Parse(@"{
@@ -292,9 +281,9 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerRemoveRelayGovernment(1);
                 view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.Greater(view.TriggerRepairRelayServiceSla(), 0);
+                Assert.Greater(view.TriggerHealRelayConductSuite().TotalActions, 0);
 
-                // 10. Proving conduct + cases + repair
+                // 10. Proving conduct + repair
                 var conductDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""cases"": [""live_fire""],
@@ -303,14 +292,9 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(conductDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastProvingConductReport);
-                view.TriggerAddConductCase("evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerToggleConductRoleCase("escort_cases", "evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerRemoveConductCase("evasion");
-                view.TriggerRepairProvingConduct();
+                Assert.IsTrue(view.TriggerHealRelayConductSuite().Changed);
 
-                // 11. Mind Envelope + presets + clamp, and Doctrine Manifest + repair
+                // 11. Mind Envelope and Doctrine Manifest
                 var envDoc = JsonNode.Parse(@"{
                     ""schema"": { ""sections"": [{ ""id"": ""c"", ""label"": ""Conduct"", ""station"": ""helm"", ""fields"": [{ ""id"": ""leash"", ""label"": ""Leash"", ""widget"": { ""kind"": ""slider"", ""min"": 50, ""max"": 400, ""step"": 50, ""default"": 150, ""scale"": 1, ""unit"": ""m"" } }] }] },
                     ""profiles"": { ""Escort"": { ""leash"": 999 }, ""Transit"": { ""leash"": 150 } },
@@ -318,14 +302,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(envDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastMindEnvelopeReport);
-                Assert.Greater(view.TriggerClampAndSyncEnvelope(), 0);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerAddEnvelopePreset("Picket");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                string dupPre = view.TriggerDuplicateEnvelopePreset("Escort");
-                Assert.IsFalse(string.IsNullOrEmpty(dupPre));
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveEnvelopePreset(dupPre));
 
                 var manDoc = JsonNode.Parse(@"{
                     ""name"": ""Bad Doctrine"",
@@ -337,7 +313,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(manDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastDoctrineManifestReport);
-                Assert.Greater(view.TriggerRepairDoctrineManifest(), 0);
 
                 // 12. Arena pack + key spots + waypoints + hold modes + spawns + heal
                 var arenaDoc = JsonNode.Parse(@"{
@@ -358,15 +333,15 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(arenaDoc, "tacsim.arena.test", catalog);
                 Assert.IsNotNull(view.LastArenaReport);
-                view.TriggerAddArenaKeySpot("bravo", 20, 40);
+                view.TriggerAddArenaKeySpot("delta", 20, 40);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerMoveArenaKeySpot("bravo", 24, 42);
+                view.TriggerMoveArenaKeySpot("delta", 24, 42);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerAddArenaWaypoint("wp_2", 48, 48, "wp_1");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerToggleArenaWaypointEdge("wp_1", "wp_2");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerAddArenaHoldMode("bravo", 5, 90000);
+                view.TriggerAddArenaHoldMode("delta", 5, 90000);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerUpdateArenaHoldMode(0, "alpha", 6, 120000);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
@@ -376,7 +351,7 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerRemoveArenaWaypoint("wp_2");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerRemoveArenaKeySpot("bravo");
+                view.TriggerRemoveArenaKeySpot("delta");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerHealArenaGraphAndSpawns();
             }
@@ -409,7 +384,7 @@ namespace TacSim.Tests
                 view.Refresh(weaponDoc, "tacsim.weapon.proto", catalog);
                 Assert.IsNotNull(view.LastWeaponComparison);
                 Assert.AreEqual(8, view.LastWeaponComparison.Samples.Count);
-                StringAssert.Contains("Compare vs 105 mm Cannon (Doc 49)", view.TelemetryText);
+                StringAssert.Contains("Compare vs 105 mm cannon", view.TelemetryText);
 
                 Assert.IsTrue(view.TriggerApplyWeaponPreset("sniper_rail"));
                 Assert.IsNotNull(lastDoc);
@@ -417,7 +392,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Proto Cannon", railDef.Str("label", ""));
                 Assert.AreEqual("tacsim.ammo.slug", railDef.Str("ammunition", ""));
                 Assert.AreEqual(15000L, railDef.Long("cycle_ms", 0));
-                Assert.AreEqual(28L, railDef.Long("heat_per_shot", 0));
+                Assert.AreEqual(0L, railDef.Long("heat_per_shot", -1));
 
                 view.Refresh(lastDoc, "tacsim.weapon.proto", catalog);
                 view.SetCompareWeaponTarget("tacsim.weapon.laser_mk1", 18.0);
@@ -432,7 +407,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentView_RaiderCampaignEscalationCurveAndAutoTuner_MatchWebParity()
+        public void ComponentView_RaiderCampaignEscalationCurve_MatchesWebParity()
         {
             var host = new GameObject("CompViewRaiderCurveHost");
             try
@@ -482,16 +457,8 @@ namespace TacSim.Tests
                 view.Refresh(raidersDoc, "raider_heavy", catalog);
                 Assert.IsNotNull(view.LastRaiderCampaignCurve);
                 Assert.AreEqual(48, view.LastRaiderCampaignCurve.CampaignCurveScore);
-                Assert.AreEqual("D", view.LastRaiderCampaignCurve.CurveGrade);
                 Assert.AreEqual(1, view.LastRaiderCampaignCurve.InvertedGateCount);
 
-                Assert.AreEqual(3, view.TriggerAutoTuneRaiderEscalation());
-                Assert.IsNotNull(lastDoc);
-                view.Refresh(lastDoc, "raider_heavy", catalog);
-                Assert.AreEqual(100, view.LastRaiderCampaignCurve.CampaignCurveScore);
-                Assert.AreEqual("A", view.LastRaiderCampaignCurve.CurveGrade);
-                Assert.AreEqual(0, view.LastRaiderCampaignCurve.Findings.Count);
-                Assert.AreEqual(0, view.TriggerAutoTuneRaiderEscalation());
             }
             finally
             {
@@ -511,7 +478,7 @@ namespace TacSim.Tests
                 mindDoc["kind"] = JsonNode.FromString("mind_script");
                 mindDoc["repo_path"] = JsonNode.FromString("minds/hygiene.rhai");
                 mindDoc["source"] = JsonNode.FromString(
-                    "fn helper_live(v) { return best_hostile(v); }\n" +
+                    "fn helper_live(v) { return contact(v, 1); }\n" +
                     "fn dead_legacy(v) { return range_to(v, 0); }\n" +
                     "fn dead_chain(v) { return dead_legacy(v); }\n" +
                     "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }");
@@ -526,7 +493,6 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, "minds/hygiene.rhai", MakeCatalog());
                 Assert.AreEqual(0, view.LastMindCallGraphAudit.DeadFunctions.Count);
                 Assert.AreEqual(100, view.LastMindCallGraphAudit.QualityScore);
-                Assert.AreEqual("A", view.LastMindCallGraphAudit.QualityGrade);
                 Assert.AreEqual(0, view.TriggerPruneDeadMindFunctions());
             }
             finally
@@ -567,22 +533,11 @@ namespace TacSim.Tests
 
                 view.Refresh(weaponDoc, "tacsim.weapon.hot_laser", MakeCatalog());
                 Assert.IsNotNull(view.LastWeaponThermalEnvelope);
-                Assert.AreEqual(66.7, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(4, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
+                Assert.AreEqual(91.7, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(3, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
                 Assert.AreEqual("tacsim.weapon.laser_mk1", view.LastWeaponThermalEnvelope.ClosestBenchmarkId);
-                Assert.IsTrue(view.LastWeaponThermalEnvelope.NeedsThermalTuning);
-
-                var res = view.TriggerAutoTuneWeaponThermal("preserve_cadence");
-                Assert.IsTrue(res.Tuned);
-                Assert.AreEqual(10, res.NextHeatPerShot);
-                Assert.AreEqual(100.0, res.DutyCycleAfterPct, 0.01);
-                Assert.IsNotNull(lastDoc);
-
-                view.Refresh(lastDoc, "tacsim.weapon.hot_laser", MakeCatalog());
-                Assert.AreEqual(100.0, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(0, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
                 Assert.AreEqual(100, view.LastWeaponThermalEnvelope.BalanceScore);
-                Assert.IsFalse(view.TriggerAutoTuneWeaponThermal("preserve_cadence").Tuned);
+                Assert.IsNull(lastDoc);
             }
             finally
             {
@@ -617,17 +572,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastGoodsValueChain.HoldOutlierCount);
                 Assert.AreEqual(63, view.LastGoodsValueChain.ValueChainScore);
 
-                var res = view.TriggerNormalizeGoodsPriceTiers();
-                Assert.AreEqual(2, res.AdjustedCount);
-                Assert.AreEqual(100, res.ScoreAfter);
-                Assert.IsNotNull(lastDoc);
-
-                view.Refresh(lastDoc, "metals", MakeCatalog());
-                Assert.AreEqual(0, view.LastGoodsValueChain.InvertedLinkCount);
-                Assert.AreEqual(0, view.LastGoodsValueChain.HoldOutlierCount);
-                Assert.AreEqual(100, view.LastGoodsValueChain.ValueChainScore);
-                Assert.AreEqual("A", view.LastGoodsValueChain.ValueChainGrade);
-                Assert.AreEqual(0, view.TriggerNormalizeGoodsPriceTiers().AdjustedCount);
+                // The server takes these prices, so the audit is advice and no repair retunes them.
+                Assert.IsNull(lastDoc);
             }
             finally
             {

@@ -1403,6 +1403,13 @@ impl ArenaRegistry {
         );
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_clock_for_tests(&mut self, match_id: MatchId, now_ms: i64) {
+        if let Some(mirror) = self.matches.get_mut(&match_id) {
+            mirror.now_ms = now_ms;
+        }
+    }
+
     /// The ground one running match is fought over (16b cut K.2, K3).
     #[must_use]
     pub fn arena_of(&self, match_id: MatchId) -> Option<&crate::arena::state::ArenaDefinition> {
@@ -3334,6 +3341,25 @@ fn on_frames(
     if crate::field::hosts(ctx.w, match_id) {
         crate::field::on_frames(ctx, match_id, &frames, now_ms);
     }
+    // The time limit is said on the arena's own clock and to every pilot: one
+    // who stands still is sent no frame.
+    let warning = ctx
+        .w
+        .module_state::<ArenaRegistry>()
+        .and_then(|registry| registry.mirror(match_id))
+        .and_then(|mirror| {
+            crate::match_::lobby::time_warning(ctx.w, match_id, mirror.now_ms, now_ms)
+        });
+    if let Some(line) = warning {
+        let pilots = ctx
+            .w
+            .module_state::<ArenaRegistry>()
+            .map(|registry| registry.pilots_of(match_id))
+            .unwrap_or_default();
+        for pilot in pilots {
+            ctx.out.sys_to_actor(pilot, NOTICE_CATEGORY, line.clone());
+        }
+    }
     let Some(feed) = ctx
         .w
         .module_state::<ArenaRegistry>()
@@ -4874,6 +4900,7 @@ impl mush_core::QueryHandler for MapQuery {
                     kind: mush_proto::PanelFrameKind::Keyframe,
                     data: serde_json::json!({
                         "schema": crate::ground::DRAFT_SCHEMA,
+                        "id": draft_id,
                         "error": "Permission denied.",
                     }),
                 });
@@ -4886,6 +4913,7 @@ impl mush_core::QueryHandler for MapQuery {
                 .unwrap_or_else(|e| {
                     serde_json::json!({
                         "schema": crate::ground::DRAFT_SCHEMA,
+                        "id": draft_id,
                         "error": e.to_string(),
                     })
                 });
@@ -6594,6 +6622,48 @@ mod tests {
         (tw, ada, bo)
     }
 
+    /// The clock warns once at two minutes and once at thirty seconds, with the time that is left,
+    /// and it needs no frame: a pilot whose tank stands still is sent none.
+    #[test]
+    fn the_time_limit_is_said_twice_to_each_pilot_of_the_match() {
+        let (mut tw, ada, _) = dropped_world(crate::TacsimConfig::default());
+        let registry = tw
+            .world_mut()
+            .module_state_mut::<ArenaRegistry>()
+            .expect("registry");
+        registry.track(DROP_MATCH);
+        registry.bind_pilot(ada, DROP_MATCH, RA);
+        let mut said = Vec::new();
+        for now_ms in [
+            779_000, 783_000, 788_000, 869_500, 870_000, 899_000, 900_000,
+        ] {
+            let mut out = mush_core::Outbox::new();
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: GOD,
+                switches: Default::default(),
+                args: Default::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(crate::NS.into()),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            super::on_frames(&mut ctx, DROP_MATCH, Vec::new(), now_ms, None);
+            said.extend(
+                told(&out)
+                    .into_iter()
+                    .map(|(who, line)| (now_ms, who, line)),
+            );
+        }
+        let line =
+            |left: &str| format!("TIME LEFT {left}. The match is a draw when the time is up.");
+        assert_eq!(
+            said,
+            [(783_000, ada, line("1:57")), (870_000, ada, line("0:30"))]
+        );
+    }
+
     #[test]
     fn m6_trace_world_reads_recheck_connection_principal_and_current_fill_setter() {
         use crate::arena::author_trace::TraceStore;
@@ -7309,5 +7379,19 @@ mod bulk_commit_tests {
         };
         assert_eq!(allowed["schema"], "ground.draft.v1");
         assert_eq!(allowed["id"], "proving_ground");
+
+        // A client that asked for more than one draft must know which of them there is not.
+        let unknown = serde_json::json!({ "draft": "nowhere" });
+        let mush_proto::OutputEvent::Panel { data: refused, .. } =
+            MapQuery.query(tw.world(), GOD, &unknown).expect("query")
+        else {
+            panic!("expected Panel");
+        };
+        assert_eq!(refused["id"], "nowhere");
+        assert!(
+            refused["error"]
+                .as_str()
+                .is_some_and(|why| why.contains("not loaded"))
+        );
     }
 }

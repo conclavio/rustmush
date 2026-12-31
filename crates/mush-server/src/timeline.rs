@@ -347,6 +347,13 @@ fn decode_world_timeline(docs: Vec<(String, serde_json::Value)>) -> Result<World
         }
     }
     let head = head.ok_or_else(|| "world timeline head is missing".to_owned())?;
+    if let Some(skip) = state.as_ref().and_then(|state| state.skip) {
+        tracing::warn!(
+            from_ic = skip.from_ic_unix,
+            until_ic = skip.until_ic_unix,
+            "the server stopped while staff skipped the clock ahead: the skip is over, and the clock goes on from its last checkpoint"
+        );
+    }
     let timeline = WorldTimeline::from_epochs_and_state(
         epochs.into_values().collect(),
         state.unwrap_or_default(),

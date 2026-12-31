@@ -108,6 +108,7 @@ namespace TacSim.UI
         private RectTransform _rootRect;
         private GameObject _body;
         private Text _headerText;
+        private Button _collapseBtn;
         private Text _collapseBtnLabel;
         private Text _sortBtnLabel;
         private Button _lockBestBtn;
@@ -125,6 +126,8 @@ namespace TacSim.UI
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private bool _userEnabled = true;
         private bool _collapsed;
+        /// <summary>Nothing is in range. A filter that hides all of it is no such case: the player needs its buttons.</summary>
+        private bool _nothingInRange;
         private bool _avoidMidLeftMinimap;
         private bool _sortArenaByOdds;
         private float _nextSyncAt;
@@ -157,7 +160,7 @@ namespace TacSim.UI
 
         public void BuildDrawer(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _rowPool.Clear();
 
             // Left edge below UnitFrames (compact 224px height so 125-150% UI scale keeps clear breathing room above CommsDrawer)
@@ -168,7 +171,7 @@ namespace TacSim.UI
                 new Vector2(0f, 1f),
                 new Vector2(16f, -396f),
                 new Vector2(316f, -172f),
-                new Color(0.03f, 0.06f, 0.10f, 0.90f));
+                new Color(0.03f, 0.06f, 0.10f, 0.45f));
             _rootRect = _root.GetComponent<RectTransform>();
 
             var hdr = CreatePanel(_root.transform, "OverviewHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.96f));
@@ -183,8 +186,8 @@ namespace TacSim.UI
             var sortBtn = CreateSmallButton(hdr.transform, "DIST", new Color(0.14f, 0.28f, 0.42f), ToggleSortMode, out _sortBtnLabel);
             SetRect(sortBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 2f), new Vector2(-30f, -2f));
 
-            var colBtn = CreateSmallButton(hdr.transform, "—", new Color(0.16f, 0.28f, 0.40f), ToggleCollapsed, out _collapseBtnLabel);
-            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 2f), new Vector2(-2f, -2f));
+            _collapseBtn = CreateSmallButton(hdr.transform, "—", new Color(0.16f, 0.28f, 0.40f), ToggleCollapsed, out _collapseBtnLabel);
+            SetRect(_collapseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 2f), new Vector2(-2f, -2f));
 
             _body = CreatePanel(_root.transform, "OverviewBody", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -24f), Color.clear);
 
@@ -207,19 +210,22 @@ namespace TacSim.UI
             }
 
             // Rows container
-            var rowsBox = CreatePanel(_body.transform, "OverviewRows", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), new Color(0.02f, 0.04f, 0.08f, 0.85f));
+            var rowsBox = CreatePanel(_body.transform, "OverviewRows", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
             var vlg = rowsBox.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
             for (int i = 0; i < MaxVisibleRows; i++)
             {
                 var rowGo = CreatePanel(rowsBox.transform, $"OvRow_{i}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 25f), new Color(0.06f, 0.11f, 0.18f, 0.92f));
-                rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 25f);
+                // All rows have room in the list: they are lower when it is full.
+                var rowHeight = rowGo.AddComponent<LayoutElement>();
+                rowHeight.preferredHeight = 25f;
+                rowHeight.minHeight = 19f;
                 var img = rowGo.GetComponent<Image>();
                 img.raycastTarget = true;
                 var rowBtn = rowGo.AddComponent<Button>();
@@ -227,6 +233,9 @@ namespace TacSim.UI
 
                 var lbl = CreateText(rowGo.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 lbl.supportRichText = true;
+                lbl.resizeTextForBestFit = true;
+                lbl.resizeTextMinSize = 7;
+                lbl.resizeTextMaxSize = 10;
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-56f, 0f));
 
                 var row = new PooledRow { Root = rowGo, Bg = img, RowBtn = rowBtn, Label = lbl };
@@ -260,6 +269,7 @@ namespace TacSim.UI
             ActiveFilter = TacticalOverviewFilter.All;
             _userEnabled = true;
             _collapsed = false;
+            _nothingInRange = false;
             _avoidMidLeftMinimap = false;
             _sortArenaByOdds = false;
             if (_sortBtnLabel != null) _sortBtnLabel.text = "DIST";
@@ -300,7 +310,6 @@ namespace TacSim.UI
         public void ToggleCollapsed()
         {
             _collapsed = !_collapsed;
-            if (_body != null) _body.SetActive(!_collapsed);
             if (_collapseBtnLabel != null) _collapseBtnLabel.text = _collapsed ? "+" : "—";
             ApplyDrawerBounds();
         }
@@ -310,7 +319,10 @@ namespace TacSim.UI
             if (_rootRect == null) return;
             float xLeft = _avoidMidLeftMinimap ? 242f : 16f;
             float xRight = xLeft + 300f;
-            float yBot = _collapsed ? -196f : -412f;
+            bool headerOnly = _collapsed || _nothingInRange;
+            if (_body != null) _body.SetActive(!headerOnly);
+            if (_collapseBtn != null) _collapseBtn.gameObject.SetActive(!_nothingInRange);
+            float yBot = headerOnly ? -196f : -412f;
             SetRect(_rootRect, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xLeft, yBot), new Vector2(xRight, -172f));
         }
 
@@ -495,7 +507,7 @@ namespace TacSim.UI
                             ? (b.IsDerelict ? "LOCK HULK" : (b.IsFriendly ? "LOCK ALLY" : "LOCK"))
                             : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : (b.IsFriendly ? "ALLY" : "SHIP"))));
                         string rawDisp = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
-                        bool isTowedHulk = b.IsDerelict && IsIdMatchingTowTarget(b.Id, _space.ActiveTowTargetId);
+                        bool isTowedHulk = b.IsDerelict && _space.IsTowedContact(b.Id);
                         if (isTowedHulk)
                             rawDisp = $"{rawDisp} [TOWED]";
                         float sortKey;
@@ -519,7 +531,8 @@ namespace TacSim.UI
                             blipLocked,
                             b.IsRock,
                             isDerelict: b.IsDerelict,
-                            isFriendly: b.IsFriendly));
+                            isFriendly: b.IsFriendly,
+                            isNeutral: !b.IsRock && !b.IsDerelict && !b.IsFriendly && !b.IsHostile));
                     }
                     break;
                 }
@@ -536,10 +549,10 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && bc.IsRich) continue;
 
                         float distM = Vector3.Distance(roverPos, bc.WorldPos);
-                        string badge = isQuest ? "Q-ORE" : (bc.IsRich ? "RICH" : "ORE");
+                        string badge = isQuest ? "Q-ORE" : bc.Echo?.Word.ToUpperInvariant() ?? (bc.IsRich ? "RICH" : "ORE");
                         Color col = isQuest
                             ? new Color(1.0f, 0.86f, 0.24f)
-                            : (bc.IsRich ? new Color(0.28f, 1.0f, 0.58f) : new Color(0.40f, 0.88f, 1.0f));
+                            : bc.Echo?.Color ?? (bc.IsRich ? new Color(0.28f, 1.0f, 0.58f) : new Color(0.40f, 0.88f, 1.0f));
                         _entries.Add(new OverviewRowEntry(
                             $"{bc.SiteCellX},{bc.SiteCellY}",
                             string.IsNullOrEmpty(bc.Label) ? $"Cell ({bc.SiteCellX},{bc.SiteCellY})" : bc.Label,
@@ -562,14 +575,6 @@ namespace TacSim.UI
                         var doc = _arena.ActiveReplayDoc;
                         var frame = _arena.LatestReplayFrame;
                         int nRoster = doc.Roster.Count;
-                        int[] unitShots = null;
-                        int[] unitHits = null;
-                        int[] unitKills = null;
-                        if (!_arena.IsLiveObserverActive && nRoster > 0)
-                        {
-                            TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
-                        }
-
                         for (int i = 0; i < nRoster; i++)
                         {
                             var unit = doc.Roster[i];
@@ -584,20 +589,9 @@ namespace TacSim.UI
                                     ? new Color(0.56f, 0.54f, 0.58f)
                                     : (unit.IsBlue ? new Color(0.32f, 0.72f, 1.0f) : new Color(1.0f, 0.36f, 0.30f)));
                             string badge = focused ? "CAM" : (wrecked ? "WRK" : (unit.IsBlue ? "BLU" : "RED"));
-                            string statsText;
-                            if (unitShots != null)
-                            {
-                                int sCnt = unitShots[i];
-                                int hCnt = unitHits[i];
-                                int kCnt = unitKills[i];
-                                statsText = sCnt > 0 || kCnt > 0
-                                    ? (kCnt > 0 ? $"{hCnt}H/{sCnt}S {kCnt}K" : $"{hCnt}H/{sCnt}S")
-                                    : (wrecked ? "WRECK" : "READY");
-                            }
-                            else
-                            {
-                                statsText = wrecked ? "WRECK" : "LIVE";
-                            }
+                            string statsText = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
+                            if (string.IsNullOrEmpty(statsText))
+                                statsText = wrecked ? "WRECK" : (_arena.IsLiveObserverActive ? "LIVE" : "READY");
                             string label = wrecked ? $"{unit.Callsign} (WRECK)" : unit.Callsign;
                             _entries.Add(new OverviewRowEntry(
                                 unit.Callsign,
@@ -848,17 +842,13 @@ namespace TacSim.UI
         {
             int shown = Mathf.Min(MaxVisibleRows, _entries.Count);
             VisibleRowCount = shown;
+            _nothingInRange = shown == 0 && ActiveFilter == TacticalOverviewFilter.All;
+            ApplyDrawerBounds();
             if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(shown == 0);
 
             bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             bool arenaWreck = !isSpectator && stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
-            bool spaceWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsHullWrecked;
-            bool spaceDocking = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive;
-            bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
-            bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
-                TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
-            string activeTowId = stage == TacSimActiveStage.ShipHelmSeated && _space != null ? (_space.ActiveTowTargetId ?? string.Empty) : string.Empty;
-            bool spaceHasActiveTow = !string.IsNullOrEmpty(activeTowId);
+            bool atHelm = stage == TacSimActiveStage.ShipHelmSeated;
 
             for (int i = 0; i < _rowPool.Count; i++)
             {
@@ -881,19 +871,20 @@ namespace TacSim.UI
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
-                        row.RowBtn.interactable = !arenaWreck && !spaceWrecked && !spaceDocking &&
-                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral)) &&
-                            !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
+                    {
+                        TacSimOrderButton.Clear(row.RowBtn);
+                        row.RowBtn.interactable = !arenaWreck &&
+                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral));
+                    }
                     if (row.ActBtn != null)
                     {
-                        bool secOk = !arenaWreck && !spaceWrecked && !spaceDocking;
-                        if (secOk && stage == TacSimActiveStage.ShipHelmSeated)
-                        {
-                            if (e.IsRock) secOk = !spaceDryDv;
-                            else if (e.IsDerelict) secOk = !spaceHasActiveTow;
-                            else if (!e.IsFriendly) secOk = !spaceBeamBlocked;
-                        }
-                        row.ActBtn.interactable = secOk;
+                        TacSimOrderButton.Clear(row.ActBtn);
+                        row.ActBtn.interactable = !arenaWreck;
+                    }
+                    if (atHelm)
+                    {
+                        TacSimOrderButton.Show(row.RowBtn, _space, PrimaryOrder(e), keepPlace: true);
+                        TacSimOrderButton.Show(row.ActBtn, _space, SecondaryGate(e), keepPlace: true);
                     }
                     if (row.ActLabel != null)
                     {
@@ -904,8 +895,8 @@ namespace TacSim.UI
                                 : (e.IsRock
                                     ? "MATCH"
                                     : (e.IsDerelict
-                                        ? (IsIdMatchingTowTarget(e.Id, activeTowId) ? "TOWED" : "TOW")
-                                        : (e.IsFriendly ? "HAIL" : "BEAM"))));
+                                        ? (_space != null && _space.IsTowedContact(e.Id) ? "TOWED" : "TOW")
+                                        : (e.IsFriendly || e.IsNeutral ? "HAIL" : (e.IsLocked ? "BEAM" : "LOCK")))));
                     }
                     row.Root.SetActive(true);
                 }
@@ -914,6 +905,20 @@ namespace TacSim.UI
                     row.Root.SetActive(false);
                 }
             }
+        }
+
+        private static string PrimaryOrder(OverviewRowEntry e) => (e.IsRock ? "+helm/approach " : "+tac/lock ") + e.Id;
+
+        /// <summary>
+        /// The button of a contact: match a rock, tow a derelict, hail a ship that is no enemy. An enemy is locked, and
+        /// then fired on: the row of `+tac/beam` judges the lock and no other contact.
+        /// </summary>
+        private PortGateButton SecondaryGate(OverviewRowEntry e)
+        {
+            string line = e.IsRock ? "+helm/match" : e.IsDerelict ? "+helm/tow" : e.IsFriendly || e.IsNeutral ? "+tac/hail" : e.IsLocked ? "+tac/beam" : "+tac/lock";
+            return _space == null ? TacSimSpaceOrders.Gate(null, line)
+                : e.IsDerelict && !e.IsRock ? _space.TowGate(e.Id)
+                : _space.OrderGate(line);
         }
 
         private void HandlePrimaryRowClick(OverviewRowEntry e)
@@ -936,11 +941,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
-                    return;
-                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0)
-                    return;
-                OnSpaceRowClicked?.Invoke(e.Id, e.IsRock);
+                if (_space != null && _space.MayOrder(PrimaryOrder(e))) OnSpaceRowClicked?.Invoke(e.Id, e.IsRock);
             }
         }
 
@@ -964,22 +965,28 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
-                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
-                if (e.IsFriendly && !e.IsDerelict)
+                var gate = SecondaryGate(e);
+                if (!gate.Interactable)
+                {
+                    if (_space != null) _space.TellRefusal(gate.Reason);
+                    return;
+                }
+                // The server refuses fire on a neutral ship too, so both get the hail (B-464).
+                if ((e.IsFriendly || e.IsNeutral) && !e.IsDerelict)
                 {
                     OnSpaceFriendlyHailClicked?.Invoke(e.Id);
                     return;
                 }
-                if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict)
                 {
-                    if (_space != null && !string.IsNullOrEmpty(_space.ActiveTowTargetId))
-                        return;
                     if (OnSpaceDerelictTowClicked != null)
                         OnSpaceDerelictTowClicked.Invoke(e.Id);
                     else
                         OnSpaceRowSecondaryAct?.Invoke(e.Id, false);
+                }
+                else if (!e.IsRock && !e.IsLocked)
+                {
+                    OnSpaceRowClicked?.Invoke(e.Id, false);
                 }
                 else
                 {
@@ -1016,13 +1023,6 @@ namespace TacSim.UI
             return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
         }
 
-        private static bool IsIdMatchingTowTarget(string contactId, string activeTowId)
-        {
-            string a = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(contactId);
-            string b = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId);
-            return !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        }
-
         private void RefreshFilterVisuals()
         {
             for (int i = 0; i < _filterImages.Length; i++)
@@ -1046,15 +1046,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

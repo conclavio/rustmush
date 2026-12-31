@@ -40,7 +40,7 @@ use crate::arena::party::PartyId;
 use crate::definitions::Catalog;
 use crate::definitions::logistics::DriveLaw;
 use crate::definitions::space_mount::{
-    LaserModeWord, SpaceFitDef, SpaceMountDef, SpaceMountFamily,
+    DECOY_RACK, LaserModeWord, SpaceFitDef, SpaceMountDef, SpaceMountFamily,
 };
 use crate::definitions::unit::{
     ARMOR_CELL, Consequence, HEAT_CELL, HEAT_SINK_CELL, INTERNALS_CELL, UnitSpec,
@@ -65,9 +65,83 @@ use crate::surface::salvage::SalvageCustody;
 /// `check_in_space_unit` / `check_out_space_unit` (`D-35-1`, `SF.R20`).
 pub const SPACE_SUBSYSTEMS_CAPABILITY: &str = "tacsim.space.subsystems";
 
+/// The key of [`SPACE_SUBSYSTEMS_CAPABILITY`], the one her unit carries.
+fn subsystems_key() -> Result<mush_tactics::CapabilityKey, FieldOpsError> {
+    Ok(mush_tactics::CapabilityKey {
+        id: mush_tactics::CapabilityId::new(SPACE_SUBSYSTEMS_CAPABILITY)
+            .map_err(FieldOpsError::Unit)?,
+        source: None,
+    })
+}
+
+/// **The crits on `unit`'s record that no part of hers stands for** (Q-53-12): point defense and
+/// sensors. The bay quotes a job for each. A drive or radiator crit has marked her `power` part
+/// damaged at check-in, and that part's own repair bills it.
+#[must_use]
+pub fn partless_crits(unit: &TacticalUnit) -> Vec<SubsystemCrit> {
+    let Some(record) = subsystems_key().ok().and_then(|key| unit.capability(&key)) else {
+        return Vec::new();
+    };
+    let data = record.data();
+    let crits: Vec<SubsystemCrit> = data
+        .get("crits")
+        .and_then(|crits| serde_json::from_value(crits.clone()).ok())
+        .unwrap_or_default();
+    let stripped = data
+        .get("stripped_pdcs")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|mounts| !mounts.is_empty());
+    let mut out = Vec::new();
+    if stripped || crits.contains(&SubsystemCrit::PdcOffline) {
+        out.push(SubsystemCrit::PdcOffline);
+    }
+    if crits.contains(&SubsystemCrit::SensorDegraded) {
+        out.push(SubsystemCrit::SensorDegraded);
+    }
+    out
+}
+
+/// **The op a bay repair makes on `unit`'s crit record** (Q-53-12): each of her
+/// [`partless_crits`] stays until its own job is among `mended`, and the rest of the record goes
+/// with any repair. `None` when that changes nothing.
+///
+/// # Errors
+///
+/// [`FieldOpsError::Unit`] when the record cannot be written.
+pub fn mended_crits_op(
+    unit: &TacticalUnit,
+    mended: &[SubsystemCrit],
+) -> Result<Option<UnitMutationOp>, FieldOpsError> {
+    let key = subsystems_key()?;
+    let Some(record) = unit.capability(&key) else {
+        return Ok(None);
+    };
+    let mut left = partless_crits(unit);
+    left.retain(|crit| !mended.contains(crit));
+    if left.is_empty() {
+        return Ok(Some(UnitMutationOp::RevokeCapability { key }));
+    }
+    let stripped = if left.contains(&SubsystemCrit::PdcOffline) {
+        record.data().get("stripped_pdcs").cloned()
+    } else {
+        None
+    };
+    let rules = mush_core::RulesValue::new(
+        record.schema().clone(),
+        serde_json::json!({
+            "crits": left,
+            "stripped_pdcs": stripped.unwrap_or_else(|| serde_json::json!([])),
+            "slow_pct": 100,
+        }),
+    )
+    .map_err(|_| FieldOpsError::Unit(mush_tactics::UnitError::EmptyId))?;
+    Ok((record != &rules).then_some(UnitMutationOp::GrantCapability { key, rules }))
+}
+
 /// **The capability a hull's magazines persist under** (doc 49 unit CC.7; Q-49-12): the rounds
 /// left in each of her tube families, spinal guns and point-defence rotaries that is short of
-/// what her fit stows, by mount id, written at check-in and read at check-out, so what she fired
+/// what her fit stows, by mount id, and the canisters in a decoy rack that is short under
+/// [`DECOY_RACK`] (Q-53-13), written at check-in and read at check-out, so what she fired
 /// stays fired across fights, a restart and a custody move.
 ///
 /// It is its own capability, not a key of [`SPACE_SUBSYSTEMS_CAPABILITY`], because a bay repair
@@ -79,7 +153,8 @@ pub const SPACE_MAGAZINES_CAPABILITY: &str = "tacsim.space.magazines";
 const MAGAZINE_ROUNDS_KEY: &str = "rounds";
 
 /// **The rounds left in each of `ship`'s magazines that is short of what her fit stows**, by
-/// mount id (doc 49 unit CC.7): her tube families, spinal guns and point-defence rotaries. What
+/// mount id (doc 49 unit CC.7): her tube families, spinal guns, point-defence rotaries and
+/// [`DECOY_RACK`]. What
 /// her fit stows is read from the fit her hull flies ([`space_unit_overlay_for_id`]), the one
 /// check-out builds her from; a mount her fit no longer has is left out.
 #[must_use]
@@ -106,6 +181,9 @@ pub fn spent_magazines(ship: &SpaceShipState) -> BTreeMap<String, u32> {
         {
             spent.insert(pd.id.clone(), pd.ammo_remaining);
         }
+    }
+    if ship.decoys_remaining < full.decoys_remaining {
+        spent.insert(DECOY_RACK.to_owned(), u32::from(ship.decoys_remaining));
     }
     spent
 }
@@ -135,6 +213,10 @@ pub fn load_kept_magazines(ship: &mut SpaceShipState, rounds: &BTreeMap<String, 
         if let Some(&left) = rounds.get(&pd.id) {
             pd.ammo_remaining = left.min(pd.ammo_remaining);
         }
+    }
+    if let Some(&left) = rounds.get(DECOY_RACK) {
+        let left = u8::try_from(left).unwrap_or(u8::MAX);
+        ship.decoys_remaining = left.min(ship.decoys_remaining);
     }
 }
 
@@ -849,6 +931,8 @@ pub fn build_space_damage_mutation_plan(
             }
         );
 
+    // Q-53-12: a patch lasts for the fight, so her record holds the crits under the patches too.
+    let crits = ship.recorded_crits();
     let mut ops = Vec::new();
 
     for (sec_id, sec_state) in &ship.sections {
@@ -930,7 +1014,7 @@ pub fn build_space_damage_mutation_plan(
                 }
             }
         }
-        if ship.crits.contains(&SubsystemCrit::RadiatorDamaged)
+        if crits.contains(&SubsystemCrit::RadiatorDamaged)
             && let Ok(sink_cell) = CellId::new(HEAT_SINK_CELL)
         {
             let sink_addr = CellAddr::Section {
@@ -951,8 +1035,8 @@ pub fn build_space_damage_mutation_plan(
     }
 
     // 5. Subsystem crit -> surviving `power` component condition (`D-35-1`).
-    let has_power_crit = ship.crits.contains(&SubsystemCrit::DriveDegraded)
-        || ship.crits.contains(&SubsystemCrit::RadiatorDamaged);
+    let has_power_crit = crits.contains(&SubsystemCrit::DriveDegraded)
+        || crits.contains(&SubsystemCrit::RadiatorDamaged);
     if has_power_crit
         && let Ok(power_id) = ComponentId::new("power")
         && let Some(before_comp) = before.component(&power_id)
@@ -982,16 +1066,11 @@ pub fn build_space_damage_mutation_plan(
     let stripped_pdcs: Vec<String> = ship
         .pdcs
         .iter()
-        .filter(|p| !p.operational)
+        .filter(|p| ship.pdc_stripped(&p.id))
         .map(|p| p.id.clone())
         .collect();
-    let has_subsystem_state =
-        !ship.crits.is_empty() || !stripped_pdcs.is_empty() || ship.slow_pct < 100;
-    let subsys_key = mush_tactics::CapabilityKey {
-        id: mush_tactics::CapabilityId::new(SPACE_SUBSYSTEMS_CAPABILITY)
-            .map_err(FieldOpsError::Unit)?,
-        source: None,
-    };
+    let has_subsystem_state = !crits.is_empty() || !stripped_pdcs.is_empty() || ship.slow_pct < 100;
+    let subsys_key = subsystems_key()?;
     let mut cap_ops = Vec::new();
     let cap_op = if has_subsystem_state {
         let cap_schema = before
@@ -1003,7 +1082,7 @@ pub fn build_space_damage_mutation_plan(
         let rules = mush_core::RulesValue::new(
             cap_schema,
             serde_json::json!({
-                "crits": ship.crits,
+                "crits": crits,
                 "stripped_pdcs": stripped_pdcs,
                 "slow_pct": ship.slow_pct,
             }),
@@ -1721,10 +1800,12 @@ mod cc7_tests {
         for pd in &ship.pdcs {
             all.insert(pd.id.clone(), pd.ammo_remaining);
         }
+        all.insert(DECOY_RACK.to_owned(), u32::from(ship.decoys_remaining));
         all
     }
 
-    /// She fires five torpedoes, twelve spinal rounds and 900 point-defence rounds.
+    /// She fires five torpedoes, twelve spinal rounds and 900 point-defence rounds, and
+    /// launches two decoys.
     fn spend(ship: &mut SpaceShipState) {
         let tube = &mut ship.torpedo_tubes[0];
         tube.magazine_remaining -= 5;
@@ -1733,6 +1814,7 @@ mod cc7_tests {
         gun.rounds_remaining -= 12;
         gun.fired_since_full += 12;
         ship.pdcs[0].ammo_remaining -= 900;
+        ship.decoys_remaining -= 2;
     }
 
     fn check_in(unit: &TacticalUnit, spec: &UnitSpec, ship: &SpaceShipState) -> TacticalUnit {
@@ -1755,6 +1837,7 @@ mod cc7_tests {
         assert_eq!(
             kept,
             BTreeMap::from([
+                (DECOY_RACK.to_owned(), full[DECOY_RACK] - 2),
                 ("pdc_port".to_owned(), full["pdc_port"] - 900),
                 ("rail_spinal".to_owned(), full["rail_spinal"] - 12),
                 ("torp_bow".to_owned(), full["torp_bow"] - 5),
@@ -1812,6 +1895,7 @@ mod cc7_tests {
             gun.fired_since_full = 0;
         }
         rearmed.pdcs[0].ammo_remaining = full["pdc_port"];
+        rearmed.decoys_remaining = u8::try_from(full[DECOY_RACK]).expect("fits");
         let dropped = check_in(&spent, &spec, &rearmed);
         assert!(kept_magazines(&dropped).is_empty());
         assert_eq!(rounds(&out(&dropped)), full);
@@ -1869,6 +1953,7 @@ mod cc7_tests {
             &BTreeMap::from([
                 ("torp_bow".to_owned(), 1_000_000),
                 ("pdc_port".to_owned(), u32::MAX),
+                (DECOY_RACK.to_owned(), u32::MAX),
                 ("no_such_mount".to_owned(), 3),
             ]),
         );

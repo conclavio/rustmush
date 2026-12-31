@@ -1,26 +1,16 @@
 <script lang="ts">
-  // Visual House Doctrine Mind Envelope UI Schema & Preset Tuning Studio
-  // + House/Acceptance Doctrine Manifest Inspector (Content Studio PR 38).
+  // Inspector for a house doctrine's controls and manifest, and editor for the six-field stock
+  // manifest. A house mind is read only here: its script, controls and manifest pin each other by
+  // digest, so one of them changed alone is always refused.
   import type { JsonValue } from "../lib/proto";
   import type { StagedWorkspaceFile } from "../lib/content/workspace-pr";
   import { detectComponentDocShape } from "../lib/content/catalog-editor";
   import {
-    DOCTRINE_MANIFEST_CLASS_PRESETS,
-    addEnvelopePreset,
     analyzeDoctrineManifest,
     analyzeMindEnvelope,
     analyzeMindSuiteReadiness,
-    applyDoctrineManifestClassPreset,
     auditMindDoctrineFleetMatrix,
-    clampAndSyncEnvelopePresets,
-    duplicateEnvelopePreset,
     formatEnvelopeValue,
-    generateEnvelopePosturePreset,
-    healMindSuite,
-    removeEnvelopePreset,
-    repairDoctrineManifest,
-    updateEnvelopePresetValue,
-    updateEnvelopeWidgetField,
     type MindDoctrineBundleInput,
   } from "../lib/content/mind-envelope-studio";
 
@@ -37,8 +27,6 @@
   } = $props();
 
   let selectedPreset = $state<string>("");
-  let newPresetName = $state<string>("");
-  let editSchemaBounds = $state<boolean>(false);
   let fleetCopyNote = $state<string>("");
 
   function normalizeMindStem(raw: string): string {
@@ -113,32 +101,24 @@
   );
 </script>
 
+{#snippet houseNote()}
+  <div class="findings-box" role="note" data-testid="house-mind-note">
+    <div class="finding-row">
+      A house mind is read only here. Its script, controls and manifest pin each other by digest, so
+      edit the three files together in the repository. The server compares the digests.
+    </div>
+  </div>
+{/snippet}
+
 {#if shape === "mind_envelope" && envelope}
   <div class="env-studio" aria-label="Mind doctrine envelope and preset studio">
     <div class="env-summary" data-testid="mind-suite-readiness-bar">
-      <span
-        class="pill"
-        class:good={suiteReadiness.readyForRelease}
-        class:warn={!suiteReadiness.readyForRelease}
-      >
-        Mind Suite Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+      <span class="pill">
+        Advice score: <strong>{suiteReadiness.readinessScore}%</strong>
       </span>
       <span class="pill">
         {suiteReadiness.itemCount} control(s) · {suiteReadiness.presetCount} preset(s) · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
       </span>
-      {#if suiteReadiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          data-testid="mind-suite-heal-btn"
-          onclick={() => {
-            const res = healMindSuite(documentJson, "mind_envelope");
-            if (res.changed) onChange(res.doc);
-          }}
-        >
-          Heal Mind Suite ({suiteReadiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
     <div class="env-summary" data-testid="mind-fleet-matrix-bar">
       <span class="pill">{fleetMatrix.summary}</span>
@@ -165,32 +145,9 @@
       <span class="pill" class:good={envelope.score === 100} class:warn={envelope.score < 100}>
         Envelope Integrity: <strong>{envelope.score}%</strong>
       </span>
-      {#if envelope.findings.length > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          onclick={() => {
-            const { updated, fixedCount } = clampAndSyncEnvelopePresets(documentJson);
-            if (fixedCount > 0) onChange(updated);
-          }}
-        >
-          Clamp &amp; Sync Presets
-        </button>
-      {/if}
-      <button
-        type="button"
-        class="toggle-btn"
-        onclick={() => (editSchemaBounds = !editSchemaBounds)}
-      >
-        {editSchemaBounds ? "Hide Bounds Editor" : "Edit Widget Bounds"}
-      </button>
     </div>
 
-    <div class="findings-box" role="note" aria-label="Pinned digest reminder">
-      <div class="finding-row">
-        [PINNED_DIGEST] House launch recipes pin exact UTF-8 SHA-256 digests (`envelope_sha256`, `source_sha256`, `source_bytes`) in their sibling <code>*.manifest.json</code>. After editing this envelope or its doctrine script, re-sync the sibling manifest digest and run Check.
-      </div>
-    </div>
+    {@render houseNote()}
 
     {#if envelope.findings.length > 0}
       <div class="findings-box" aria-label="Envelope validation findings">
@@ -214,95 +171,6 @@
           {pName}
         </button>
       {/each}
-      {#if activePreset}
-        <button
-          type="button"
-          class="mini-btn"
-          onclick={() => {
-            const res = duplicateEnvelopePreset(documentJson, activePreset);
-            if (res.presetName) {
-              selectedPreset = res.presetName;
-              onChange(res.doc);
-            }
-          }}
-        >
-          Duplicate Preset
-        </button>
-        <button
-          type="button"
-          class="mini-btn danger"
-          disabled={envelope.presetNames.length <= 1}
-          title={envelope.presetNames.length <= 1 ? "Envelopes require at least one preset" : "Remove active preset"}
-          onclick={() => {
-            const res = removeEnvelopePreset(documentJson, activePreset);
-            if (res.removed) {
-              selectedPreset = res.nextPresetName;
-              onChange(res.doc);
-            }
-          }}
-        >
-          Remove Preset
-        </button>
-      {/if}
-      <div class="add-preset">
-        <input
-          type="text"
-          placeholder="New preset name..."
-          bind:value={newPresetName}
-        />
-        <button
-          type="button"
-          class="mini-btn"
-          onclick={() => {
-            const name = newPresetName.trim();
-            if (!name) return;
-            onChange(addEnvelopePreset(documentJson, name));
-            selectedPreset = name;
-            newPresetName = "";
-          }}
-        >
-          + Add Preset
-        </button>
-      </div>
-      <button
-        type="button"
-        class="mini-btn"
-        onclick={() => {
-          const res = generateEnvelopePosturePreset(documentJson, "aggressive");
-          if (res.presetName) {
-            selectedPreset = res.presetName;
-            onChange(res.doc);
-          }
-        }}
-      >
-        + Aggressive
-      </button>
-      <button
-        type="button"
-        class="mini-btn"
-        onclick={() => {
-          const res = generateEnvelopePosturePreset(documentJson, "balanced");
-          if (res.presetName) {
-            selectedPreset = res.presetName;
-            onChange(res.doc);
-          }
-        }}
-      >
-        + Balanced
-      </button>
-      <button
-        type="button"
-        class="mini-btn"
-        onclick={() => {
-          const res = generateEnvelopePosturePreset(documentJson, "defensive");
-          if (res.presetName) {
-            selectedPreset = res.presetName;
-            onChange(res.doc);
-          }
-        }}
-      >
-        + Defensive
-      </button>
     </div>
 
     {#each envelope.sections as sec (sec.id)}
@@ -323,113 +191,17 @@
               </div>
 
               {#if field.kind === "slider"}
-                <input
-                  type="range"
-                  aria-label={`${field.label} slider`}
-                  min={field.min}
-                  max={field.max}
-                  step={field.step}
-                  value={typeof curVal === "number" ? curVal : Number(field.defaultValue)}
-                  oninput={(e) => {
-                    if (!activePreset) return;
-                    const v = Number((e.currentTarget as HTMLInputElement).value);
-                    onChange(updateEnvelopePresetValue(documentJson, activePreset, field.id, v));
-                  }}
-                />
                 <div class="range-meta">
                   <span>{formatEnvelopeValue(field, field.min)}</span>
                   <span>step {field.step} · default {formatEnvelopeValue(field, field.defaultValue)}</span>
                   <span>{formatEnvelopeValue(field, field.max)}</span>
                 </div>
               {:else if field.kind === "choice"}
-                <select
-                  aria-label={`${field.label} choice`}
-                  value={String(curVal)}
-                  onchange={(e) => {
-                    if (!activePreset) return;
-                    onChange(
-                      updateEnvelopePresetValue(
-                        documentJson,
-                        activePreset,
-                        field.id,
-                        (e.currentTarget as HTMLSelectElement).value,
-                      ),
-                    );
-                  }}
-                >
-                  {#each field.choices as opt (opt)}
-                    <option value={opt}>{opt}</option>
-                  {/each}
-                </select>
-              {:else}
-                <label class="toggle-row">
-                  <input
-                    type="checkbox"
-                    aria-label={`${field.label} toggle`}
-                    checked={Boolean(curVal)}
-                    onchange={(e) => {
-                      if (!activePreset) return;
-                      onChange(
-                        updateEnvelopePresetValue(
-                          documentJson,
-                          activePreset,
-                          field.id,
-                          (e.currentTarget as HTMLInputElement).checked,
-                        ),
-                      );
-                    }}
-                  />
-                  <span>{Boolean(curVal) ? "Enabled" : "Disabled"}</span>
-                </label>
+                <div class="range-meta"><span>{field.choices.join(" · ")}</span></div>
               {/if}
 
               {#if field.help}
                 <div class="ctrl-help">{field.help}</div>
-              {/if}
-
-              {#if editSchemaBounds && field.kind === "slider"}
-                <div class="bounds-edit">
-                  <label>
-                    Min
-                    <input
-                      type="number"
-                      value={field.min}
-                      oninput={(e) =>
-                        onChange(
-                          updateEnvelopeWidgetField(documentJson, sec.id, field.id, {
-                            min: Number((e.currentTarget as HTMLInputElement).value),
-                          }),
-                        )}
-                    />
-                  </label>
-                  <label>
-                    Max
-                    <input
-                      type="number"
-                      value={field.max}
-                      oninput={(e) =>
-                        onChange(
-                          updateEnvelopeWidgetField(documentJson, sec.id, field.id, {
-                            max: Number((e.currentTarget as HTMLInputElement).value),
-                          }),
-                        )}
-                    />
-                  </label>
-                  <label>
-                    Step
-                    <input
-                      type="number"
-                      min="1"
-                      value={field.step}
-                      oninput={(e) =>
-                        onChange(
-                          updateEnvelopeWidgetField(documentJson, sec.id, field.id, {
-                            step: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                          }),
-                        )}
-                    />
-                  </label>
-                </div>
               {/if}
             </div>
           {/each}
@@ -472,29 +244,12 @@
   {@const man = documentJson as Record<string, unknown>}
   <div class="env-studio" aria-label="Mind doctrine manifest inspector">
     <div class="env-summary" data-testid="mind-suite-readiness-bar">
-      <span
-        class="pill"
-        class:good={suiteReadiness.readyForRelease}
-        class:warn={!suiteReadiness.readyForRelease}
-      >
-        Mind Suite Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+      <span class="pill">
+        Advice score: <strong>{suiteReadiness.readinessScore}%</strong>
       </span>
       <span class="pill">
         {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
       </span>
-      {#if suiteReadiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          data-testid="mind-suite-heal-btn"
-          onclick={() => {
-            const res = healMindSuite(documentJson, "mind_manifest");
-            if (res.changed) onChange(res.doc);
-          }}
-        >
-          Heal Mind Suite ({suiteReadiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
     <div class="env-summary">
       <span class="pill accent">Class {manifest.declaredClass}</span>
@@ -507,18 +262,6 @@
       {/if}
       {#if manifest.sourceBytes > 0}
         <span class="pill">Source: <strong>{manifest.sourceBytes} B</strong></span>
-      {/if}
-      {#if manifest.warnings.length > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          onclick={() => {
-            const { updated, fixedCount } = repairDoctrineManifest(documentJson);
-            if (fixedCount > 0) onChange(updated);
-          }}
-        >
-          Normalize Doctrine
-        </button>
       {/if}
     </div>
     <div class="env-summary" data-testid="mind-fleet-matrix-bar">
@@ -533,18 +276,9 @@
       </button>
     </div>
 
-    <div class="preset-bar" data-testid="doctrine-manifest-class-presets">
-      <span class="bar-label">Core Class Presets:</span>
-      {#each DOCTRINE_MANIFEST_CLASS_PRESETS as preset (preset.id)}
-        <button
-          type="button"
-          class="mini-btn"
-          onclick={() => onChange(applyDoctrineManifestClassPreset(documentJson, preset.id))}
-        >
-          {preset.shortLabel} ({preset.opsCeiling} ops)
-        </button>
-      {/each}
-    </div>
+    {#if manifest.isHouseOrAcceptance}
+      {@render houseNote()}
+    {/if}
 
     {#if manifest.warnings.length > 0}
       <div class="findings-box">
@@ -561,17 +295,17 @@
           <span class="station-tag">{manifest.status}</span>
         {/if}
       </div>
-      <div class="manifest-grid">
-        <label class="m-field">
-          <span>Doctrine Name</span>
-          <input
-            type="text"
-            value={manifest.name}
-            oninput={(e) =>
-              onChange({ ...man, name: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
-          />
-        </label>
-        {#if !manifest.isHouseOrAcceptance || typeof man.role === "string"}
+      {#if !manifest.isHouseOrAcceptance}
+        <div class="manifest-grid">
+          <label class="m-field">
+            <span>Doctrine Name</span>
+            <input
+              type="text"
+              value={manifest.name}
+              oninput={(e) =>
+                onChange({ ...man, name: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
+            />
+          </label>
           <label class="m-field">
             <span>Role</span>
             <input
@@ -581,55 +315,37 @@
                 onChange({ ...man, role: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
             />
           </label>
-        {/if}
-        <label class="m-field">
-          <span>Declared Core Class</span>
-          <select
-            value={manifest.declaredClass}
-            onchange={(e) => {
-              const cls = (e.currentTarget as HTMLSelectElement).value;
-              const ceiling = cls === "III" ? 4500 : cls === "II" ? 3000 : 1500;
-              if ("declared_class" in man) {
-                onChange({ ...man, declared_class: cls, ops_ceiling: ceiling } as JsonValue);
-              } else if ("core" in man) {
-                const limits =
-                  man.limits && typeof man.limits === "object" && !Array.isArray(man.limits)
-                    ? { ...(man.limits as Record<string, unknown>), ops: ceiling }
-                    : { ops: ceiling };
-                onChange({ ...man, core: cls, limits } as JsonValue);
-              } else {
+          <label class="m-field">
+            <span>Declared Core Class</span>
+            <select
+              value={manifest.declaredClass}
+              onchange={(e) => {
+                const cls = (e.currentTarget as HTMLSelectElement).value;
+                const ceiling = cls === "III" ? 4500 : cls === "II" ? 3000 : 1500;
                 onChange({ ...man, rated_class: cls, ops_ceiling: ceiling } as JsonValue);
-              }
-            }}
-          >
-            <option value="I">Class I (1,500 ops)</option>
-            <option value="II">Class II (3,000 ops)</option>
-            <option value="III">Class III (4,500 ops)</option>
-          </select>
-        </label>
-        <label class="m-field">
-          <span>Ops Ceiling</span>
-          <input
-            type="number"
-            min="250"
-            max="4500"
-            step="250"
-            value={manifest.opsCeiling}
-            oninput={(e) => {
-              const val = Math.max(250, Number((e.currentTarget as HTMLInputElement).value) || 250);
-              if ("ops_ceiling" in man || !("limits" in man)) {
+              }}
+            >
+              <option value="I">Class I (1,500 ops)</option>
+              <option value="II">Class II (3,000 ops)</option>
+              <option value="III">Class III (4,500 ops)</option>
+            </select>
+          </label>
+          <label class="m-field">
+            <span>Ops Ceiling</span>
+            <input
+              type="number"
+              min="250"
+              max="4500"
+              step="250"
+              value={manifest.opsCeiling}
+              oninput={(e) => {
+                const val = Math.max(250, Number((e.currentTarget as HTMLInputElement).value) || 250);
                 onChange({ ...man, ops_ceiling: val } as JsonValue);
-              } else {
-                const limits =
-                  man.limits && typeof man.limits === "object" && !Array.isArray(man.limits)
-                    ? { ...(man.limits as Record<string, unknown>), ops: val }
-                    : { ops: val };
-                onChange({ ...man, limits } as JsonValue);
-              }
-            }}
-          />
-        </label>
-      </div>
+              }}
+            />
+          </label>
+        </div>
+      {/if}
 
       {#if manifest.sourceSha256}
         <div class="hash-row">
@@ -738,9 +454,7 @@
     background: #3d2c12;
     color: #f0b72f;
   }
-  .fix-btn,
-  .toggle-btn,
-  .mini-btn {
+  .toggle-btn {
     border-radius: 4px;
     padding: 3px 8px;
     font-size: 11px;
@@ -748,11 +462,6 @@
     border: 1px solid #30363d;
     background: #21262d;
     color: #c9d1d9;
-  }
-  .fix-btn {
-    background: #238636;
-    border-color: #2ea043;
-    color: #ffffff;
   }
   .findings-box {
     display: flex;
@@ -797,28 +506,6 @@
     background: #1f3349;
     border-color: #58a6ff;
     color: #79c0ff;
-  }
-  .add-preset {
-    margin-left: auto;
-    display: flex;
-    gap: 4px;
-  }
-  .add-preset input {
-    background: #0d1117;
-    color: #c9d1d9;
-    border: 1px solid #30363d;
-    border-radius: 4px;
-    padding: 3px 6px;
-    font-size: 11px;
-    width: 140px;
-  }
-  .mini-btn.danger {
-    border-color: rgba(248, 81, 73, 0.5);
-    color: #ff7b72;
-  }
-  .mini-btn:disabled {
-    opacity: 0.42;
-    cursor: not-allowed;
   }
   .sec-card {
     background: #161b22;
@@ -879,47 +566,10 @@
     font-size: 10px;
     color: #8b949e;
   }
-  .ctrl-card select {
-    background: #161b22;
-    color: #c9d1d9;
-    border: 1px solid #30363d;
-    border-radius: 4px;
-    padding: 4px 6px;
-    font-size: 11px;
-  }
-  .toggle-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: #c9d1d9;
-  }
   .ctrl-help {
     font-size: 10px;
     color: #8b949e;
     line-height: 1.35;
-  }
-  .bounds-edit {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
-    margin-top: 2px;
-  }
-  .bounds-edit label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 10px;
-    color: #8b949e;
-  }
-  .bounds-edit input {
-    background: #161b22;
-    color: #c9d1d9;
-    border: 1px solid #30363d;
-    border-radius: 3px;
-    padding: 2px 4px;
-    font-size: 11px;
-    width: 100%;
   }
   .cmp-table {
     width: 100%;

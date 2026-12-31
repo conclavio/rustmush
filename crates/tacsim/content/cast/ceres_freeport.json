@@ -219,7 +219,7 @@
       "def": {
         "name": "Matthias Kalu",
         "profile": {
-          "background": "The Co-op's dispatcher.",
+          "background": "The Co-op's dispatcher, who buys minerals by the case and whatever a drill finds.",
           "enabled": false,
           "persona": ""
         },
@@ -482,10 +482,48 @@
         "tier": "major"
       },
       "kind": "npc"
+    },
+    "npc.zabala_quinn": {
+      "def": {
+        "name": "Ines Zabala-Quinn",
+        "profile": {
+          "background": "The Co-op's armorer at the Dockmaster's Office; sells the Co-op's rounds and takes in mounts, sensors and power plants for Occator's workshop. Gray apron, sleeves rolled, a brass gauge on a cord, one glove always off.",
+          "does_not_know": [
+            "ore prices, or any line of the Exchange board",
+            "when a hull sails, which is the west half of the counter",
+            "who bought what last week."
+          ],
+          "fallback": [
+            "Thirty-mil by the round, ball by the box. The board has the count: +market/list shop=arms.",
+            "I pay for a sound part. A cracked one goes to the scrap desk, and we stay friends.",
+            "No mounts on the shelf today unless the board says so. Bring me one, or come back when somebody has."
+          ],
+          "interfaces": [
+            "market"
+          ],
+          "knows": [
+            "her four rounds: 30 mm AP, 105 mm HE and canistered anti-armor missiles by the round, 7.62 mm ball by the box; the counts and prices are the board's (+market/list shop=arms)",
+            "which mount takes which round: the autocannon 30 mm AP, the 105 its HE, the coax ball, the launcher the canistered missile",
+            "the thirteen parts that Occator's workshop pays for through her: mounts, sensors and power plants, sound ones only, each sold to her with +market/sell",
+            "that a worn or cracked part goes to the scrap desk, and that the workshop next door fits parts",
+            "that a mount is on her shelf only when a captain has sold her one."
+          ],
+          "persona": "level, exact, unhurried. Was a loader on a convoy escort and has counted rounds since; trusts a number that she has counted twice. Takes a mount apart while she talks, and asks what a captain expects to meet before she says a price. Does not brag about her goods and does not like people who do.",
+          "speech_style": "short sentences, the count first and the price second; asks one plain question before she sells; never a boast."
+        },
+        "room": "room.c14_dockmaster",
+        "room_pack": "neighborhood.ceres_freeport",
+        "tags": [
+          "port_ceres",
+          "coop_lay"
+        ],
+        "tier": "extra"
+      },
+      "kind": "npc"
     }
   },
   "manifest": {
-    "digest": "a8b6e6eb2be51700f2ca6a8c89482a9e125d6ce54be8c92ec9356bf9acebbe00",
+    "digest": "2fa6efdcb4300100976aac7b63138a64f2c4ede49d4373413040173375a67500",
     "id": "tacsim.cast.ceres_freeport",
     "kind": "campaign_seed",
     "requires": [
@@ -494,6 +532,6 @@
         "version": 4
       }
     ],
-    "version": 1
+    "version": 2
   }
 }

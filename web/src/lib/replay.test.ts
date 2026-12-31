@@ -17,12 +17,13 @@ import { decodeArenaMap, markerLegend, type ArenaMap } from "./cockpit";
 import {
   collectReplayHighlightTimesMs,
   composeReplayWindow,
-  computeReplayScorecard,
   decodeObserver,
   decodeReplay,
   decodeReplayGrid,
   findAdjacentReplayHighlightMs,
   formatReplayFocusUnitBadge,
+  replayPins,
+  sidesStanding,
   frameAt,
   isObserverCleared,
   listReplayShotRows,
@@ -76,7 +77,7 @@ describe("decodeReplay", () => {
       { t_ms: 6000, shooter: 0, target: 2, outcome: "hit" },
       { t_ms: 8000, shooter: 2, target: 0, outcome: "miss" },
     ]);
-    expect(r.destroyed).toEqual([[7000, 3, null]]);
+    expect(r.destroyed).toEqual([[7000, 3]]);
     expect(r.end_ms).toBe(10000);
     expect(r.truncated).toBe(false);
   });
@@ -438,6 +439,7 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
         [24_000, 1],
         [41_000, 0],
       ],
+      score: null,
       truncated: false,
       cut: [],
     };
@@ -448,18 +450,6 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
     expect(findAdjacentReplayHighlightMs(doc, 41_000, 1)).toBeNull();
     expect(findAdjacentReplayHighlightMs(doc, 41_000, -1)).toBe(24_000);
     expect(findAdjacentReplayHighlightMs(doc, 18_000, -1)).toBeNull();
-
-    // Wave BY: Focused replay unit cumulative combat scorecard badge
-    const sc = computeReplayScorecard(doc, 30_000);
-    expect(formatReplayFocusUnitBadge(doc, sc, 0)).toBe("Focus: RA · 1/2 (50%) · 1K");
-    expect(formatReplayFocusUnitBadge(doc, sc, 1)).toBe("Focus: BA · 1/1 (100%) · 0K");
-    expect(formatReplayFocusUnitBadge(doc, computeReplayScorecard(doc, 0), 0)).toBe(
-      "Focus: RA · 0 shots",
-    );
-    expect(formatReplayFocusUnitBadge(doc, sc, 99)).toBeNull();
-    // Wave DN: Focus badge appends `· Wrecked` when cursorMs is at/after focused unit's wreck timestamp
-    expect(formatReplayFocusUnitBadge(doc, sc, 1, 30_000)).toBe("Focus: BA · 1/1 (100%) · 0K · Wrecked");
-    expect(formatReplayFocusUnitBadge(doc, sc, 0, 30_000)).toBe("Focus: RA · 1/2 (50%) · 1K");
   });
 
   it("Wave GU: listReplayShotRows and listReplayWreckRows expose shooter/target/roster indices for click-to-focus", () => {
@@ -499,81 +489,48 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
       keyframes: [],
       shots: [...lateShots, { t_ms: 2_000, shooter: 0, target: 1, outcome: "hit" }],
       destroyed: [[5_000, 1]],
+      score: null,
       truncated: false,
       cut: [],
     };
-    const sc = computeReplayScorecard(doc, 60_000);
-    expect(sc.pins).toHaveLength(24);
-    expect(sc.pins[0]!.tMs).toBe(2_000);
-    expect(sc.pins[1]!.tMs).toBe(5_000);
-    expect(sc.pins[1]!.kind).toBe("wreck");
-    expect(sc.pins[23]!.tMs).toBe(51_000);
+    const pins = replayPins(doc);
+    expect(pins).toHaveLength(24);
+    expect(pins[0]!.tMs).toBe(2_000);
+    expect(pins[1]!.tMs).toBe(5_000);
+    expect(pins[1]!.kind).toBe("wreck");
+    expect(pins[23]!.tMs).toBe(51_000);
   });
 
-  it("Review B-192/B-193/B-209/T-21: authoritative by killer, friendly-fire exclusion, cut guard, flying shots, and wreck pin priority", () => {
-    // 1. Authoritative 3-element destroyed overrides flight-time inversion & explicit null stays unattributed
-    const doc = decodeReplay({
-      schema: { shape: "replay" },
-      match: 202,
-      end_ms: 40_000,
-      roster: [
-        { callsign: "RA", team: "red" },
-        { callsign: "RB", team: "red" },
-        { callsign: "BA", team: "blue" },
-        { callsign: "BB", team: "blue" },
+  it("prints the server's score of the recorded match, which its rows do not add up to (CL.16)", () => {
+    const doc = decodeReplay(JSON.parse(text(DIR, "replay_score.json")))!;
+    expect(doc.score).toEqual({
+      units: [
+        "5/9 shots hit (55%), 1 kill",
+        "1/2 shots hit (50%), 1 kill",
+        "1/4 shots hit (25%), 0 kills",
+        "no shots",
       ],
-      keyframes: [],
-      shots: [
-        // RA fires lethal slow shot at BA at t=10s; RB fires faster hit at t=12s (flight-time inversion)
-        [10_000, 0, 2, "hit"],
-        [12_000, 1, 2, "hit"],
-        // Friendly fire: RA hits teammate RB — must NOT credit hits/kills/Top Gun
-        [15_000, 0, 1, "hit"],
-        // Unresolved flying shot: BA at RA — must NOT inflate resolved shot count or lower accuracy
-        [16_000, 2, 0, "flying"],
-      ],
-      destroyed: [
-        [13_000, 2, 0], // Authoritative killer is RA (0), NOT RB (1)
-        [20_000, 3, null], // Explicitly unattributed wreck
-        [21_000, 1, 0], // Friendly-fire kill by RA on RB -> must NOT credit RA
-      ],
-      truncated: false,
-      cut: [],
-    })!;
-    expect(doc.destroyed).toEqual([
-      [13_000, 2, 0],
-      [20_000, 3, null],
-      [21_000, 1, 0],
-    ]);
-    const sc = computeReplayScorecard(doc, 40_000);
-    // RA had 2 resolved shots (1 enemy hit on BA, 1 friendly-fire on RB -> only 1 credited hit), 1 enemy kill (BA)
-    expect(sc.unitStats[0]).toEqual({ shots: 2, hits: 1, kills: 1 });
-    expect(sc.unitStats[1]).toEqual({ shots: 1, hits: 1, kills: 0 });
-    // BA only fired a `"flying"` shot -> 0 resolved shots
-    expect(sc.unitStats[2]).toEqual({ shots: 0, hits: 0, kills: 0 });
-    expect(sc.blueShots).toBe(0);
-    expect(sc.topGun?.callsign).toBe("RA");
-    expect(sc.topGun?.kills).toBe(1);
+      red: "Red: 6/11 shots hit (54%), 2 kills",
+      blue: "Blue: 1/4 shots hit (25%), 0 kills",
+      best: { text: "Top Gun: RA, 5/9 shots hit (55%), 1 kill", unit: 0 },
+      report:
+        "Match 7 [hold]: red won (blue eliminated). Red, 2 of 2 left: 6/11 shots hit (54%), 2 kills. " +
+        "Blue, 1 of 2 left: 1/4 shots hit (25%), 0 kills. Top Gun: RA, 5/9 shots hit (55%), 1 kill.",
+    });
+    // The score is the whole match's from the start; who still stands follows the picture.
+    expect(formatReplayFocusUnitBadge(doc, 0, 0)).toBe("Focus: RA · 5/9 shots hit (55%), 1 kill");
+    expect(formatReplayFocusUnitBadge(doc, 3, 6_999)).toBe("Focus: BB · no shots");
+    expect(formatReplayFocusUnitBadge(doc, 3, 7_000)).toBe("Focus: BB · no shots · Wrecked");
+    expect(formatReplayFocusUnitBadge(doc, 99, 0)).toBeNull();
+    expect(sidesStanding(doc, 6_999).blue).toEqual({ alive: 2, total: 2 });
+    expect(sidesStanding(doc, 7_000).blue).toEqual({ alive: 1, total: 2 });
+    // Nobody hit anything, and an answer without a score.
+    const raw = JSON.parse(text(DIR, "replay_score.json")) as Record<string, unknown>;
+    expect(decodeReplay({ ...raw, best_unit: null })?.score?.best).toBeNull();
+    expect(decodeReplay({ ...raw, score_text: undefined })?.score).toBeNull();
+  });
 
-    // 2. Legacy 2-element destroyed with `cut: ["shots"]` refuses heuristic attribution
-    const cutDoc = decodeReplay({
-      schema: { shape: "replay" },
-      match: 203,
-      end_ms: 50_000,
-      roster: [
-        { callsign: "RA", team: "red" },
-        { callsign: "BA", team: "blue" },
-      ],
-      keyframes: [],
-      shots: [[5_000, 0, 1, "hit"]],
-      destroyed: [[45_000, 1]],
-      truncated: true,
-      cut: ["shots"],
-    })!;
-    const cutSc = computeReplayScorecard(cutDoc, 50_000);
-    expect(cutSc.unitStats[0]?.kills).toBe(0);
-
-    // 3. B-193: >=24 early hits must NEVER drop late-match wrecks from the 24 timeline pins
+  it("Review B-193: many early hits never drop a late wreck from the timeline pins", () => {
     const earlyHits = Array.from({ length: 26 }, (_, i) => ({
       t_ms: 1_000 + i * 500,
       shooter: 0,
@@ -599,15 +556,16 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
       keyframes: [],
       shots: earlyHits,
       destroyed: [
-        [75_000, 1, 0],
-        [85_000, 2, 0],
+        [75_000, 1],
+        [85_000, 2],
       ],
+      score: null,
       truncated: false,
       cut: [],
     };
-    const pinSc = computeReplayScorecard(pinDoc, 90_000);
-    expect(pinSc.pins).toHaveLength(24);
-    const wreckPins = pinSc.pins.filter((p) => p.kind === "wreck");
+    const pins = replayPins(pinDoc);
+    expect(pins).toHaveLength(24);
+    const wreckPins = pins.filter((p) => p.kind === "wreck");
     expect(wreckPins.map((p) => p.tMs)).toEqual([75_000, 85_000]);
   });
 });

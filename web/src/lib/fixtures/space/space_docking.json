@@ -20,6 +20,7 @@
   },
   "roll_mdeg": 4080,
   "roll_rate_mdeg_s": 0,
+  "seconds_left": 60,
   "session_id": "dock.412.1",
   "start_pose": {
     "dx_mm": -420,

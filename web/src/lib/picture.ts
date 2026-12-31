@@ -21,6 +21,22 @@
 // side by side.
 
 import type { CockpitContact } from "./cockpit";
+import { storageGet, storageSet } from "./storage";
+
+const PICTURE_HD_KEY = "rustmush.pictureHd";
+
+/** The HD choice of this browser, which the cockpit's picture and the replay share. The replay
+ * used to write `1` and `0`, so those still count. */
+export function loadPictureHd(byDefault: boolean): boolean {
+  const saved = storageGet(PICTURE_HD_KEY);
+  if (saved === "on" || saved === "1") return true;
+  if (saved === "off" || saved === "0") return false;
+  return byDefault;
+}
+
+export function savePictureHd(hd: boolean): void {
+  storageSet(PICTURE_HD_KEY, hd ? "on" : "off");
+}
 
 /** How fast a held look swings, millidegrees a second (the TUI's 45°/s). */
 export const LOOK_MDEG_PER_S = 45_000;
@@ -133,7 +149,7 @@ export type PictureKey =
   | { kind: "emcon" }
   /** The standing lock rule armed or disarmed (`LOCK nearest WHEN nolock`). */
   | { kind: "autoTarget" }
-  /** The standing fire rule armed or disarmed (`FIRE ALL WHEN odds >= 60`). */
+  /** The standing fire rule armed or disarmed (`fireRuleLine`). */
   | { kind: "autoFire" }
   /** The detachment's proposal accepted (its `wilco_command`). */
   | { kind: "wilco" }
@@ -292,6 +308,12 @@ export function gateLine(weaponsFree: boolean | null): string {
   return weaponsFree === false ? "FIRE FREE" : "FIRE HOLD";
 }
 
+/** The standing order to fire by itself. It names a hostile lock, because a rule asks nothing
+ * before it fires: a plain one fires at whatever is locked, a neutral or a friend too (Q-53-14). */
+export function fireRuleLine(weapon: string, oddsPct: number): string {
+  return `FIRE ${weapon} WHEN odds >= ${oddsPct} AND target = best_hostile`;
+}
+
 /** The header's word for the gate, as the TUI's top line prints it. */
 export function gateWord(weaponsFree: boolean | null): string {
   return weaponsFree === false ? "weapons HOLD" : "weapons free";
@@ -383,6 +405,11 @@ export function stepZoomPermille(
       ? Math.max(minZoom, Math.round(current))
       : ZOOM_DEFAULT_BY_KIND[kind];
   return Math.min(ZOOM_MAX_PERMILLE, Math.max(minZoom, base + dir * ZOOM_STEP_PERMILLE));
+}
+
+/** The holo-tank's next zoom, permille: 1x, 1.5x, 2x, and 1x again. */
+export function nextHolotankZoom(current: number): number {
+  return current < 1_500 ? 1_500 : current < ZOOM_MAX_PERMILLE ? ZOOM_MAX_PERMILLE : ZOOM_DEFAULT_PERMILLE;
 }
 
 /** The frame the click maths assumes when the caller names none: the SD one. */
@@ -534,13 +561,14 @@ export const SPACE_DOCKING_FEED = "space.docking";
 /** Space camera mode rendered by `mush-pixel-wasm` (`KIND_HOLOTANK`, `KIND_SPACE_COCKPIT`, `KIND_DOCKING`). */
 export type SpaceCameraMode = "holotank" | "space_cockpit" | "docking";
 
-/** Cycle to the next space camera (`holotank` → `space_cockpit` → `docking` → `holotank`). */
-export function nextSpaceCamera(mode: SpaceCameraMode): SpaceCameraMode {
+/** Cycle to the next space camera (`holotank` → `space_cockpit` → `docking` → `holotank`).
+ * The docking camera has a turn only while a docking frame is held. */
+export function nextSpaceCamera(mode: SpaceCameraMode, dockingHeld: boolean): SpaceCameraMode {
   switch (mode) {
     case "holotank":
       return "space_cockpit";
     case "space_cockpit":
-      return "docking";
+      return dockingHeld ? "docking" : "holotank";
     case "docking":
       return "holotank";
   }
@@ -554,8 +582,8 @@ export type SpacePictureKey =
   | { kind: "holotankOrbit"; deltaMdeg: number }
   /** Send an out-of-time-loop 6-DOF docking order (`D-35-16`). */
   | { kind: "dockOrder"; cmd: string }
-  /** Send a space tactical weapon or scan order (`+tac/beam`, `+tac/torp`, `+tac/railgun`, `+tac/scan`, `SF.R13`). */
-  | { kind: "spaceOrder"; cmd: string }
+  /** The next zoom of the holo-tank. */
+  | { kind: "zoomCycle" }
   /** Swing the canopy look (`-1` left, `1` right). */
   | { kind: "look"; dir: -1 | 1 }
   /** Centre the look (`0` mdeg). */
@@ -564,18 +592,16 @@ export type SpacePictureKey =
   | { kind: "zoom"; dir: -1 | 1 };
 
 /**
- * Map a keyboard key to its space camera action (`doc 35` cut `SF.18`, `D-35-16`),
- * matching `crates/mush-net-ssh/src/tui/pixel.rs`.
- *
- * Digits `0`–`9` return `null` so global screen switching (`D-35-16`) is preserved.
- * A letter's case is the TUI's: `v`, the holo-tank's and the canopy's letters are lower
- * case only; the docking camera's read either case, as its keys do there.
+ * What a key does to a space camera. The orders of the bridge are not here: the scene deck has
+ * them (`resolveSpaceBridgeHotkey`). The table `fixtures/space/bridge_keys.json` holds the keys
+ * of all three clients. A digit switches the screen and `+` opens the command line, so both
+ * return `null`.
  */
 export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictureKey | null {
-  if (key === "v") {
+  if (key === "v" || key === "V") {
     return { kind: "spaceView" };
   }
-  if (key === "+" || key === "=") {
+  if (key === "=") {
     return { kind: "zoom", dir: 1 };
   }
   if (key === "-" || key === "_") {
@@ -628,54 +654,24 @@ export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictur
     switch (key) {
       case ",":
       case "a":
-      case "ArrowLeft":
+      case "A":
         return { kind: "holotankOrbit", deltaMdeg: -15_000 };
       case ".":
       case "d":
-      case "ArrowRight":
+      case "D":
         return { kind: "holotankOrbit", deltaMdeg: 15_000 };
       case "z":
-      case "F1":
-        return { kind: "spaceOrder", cmd: "+tac/beam" };
-      case "x":
-      case "F2":
-        return { kind: "spaceOrder", cmd: "+tac/torp" };
-      case "c":
-      case "F3":
-        return { kind: "spaceOrder", cmd: "+tac/railgun" };
-      case "r":
-        return { kind: "spaceOrder", cmd: "+tac/scan" };
-      case "p":
-        return { kind: "spaceOrder", cmd: "+tac/pdc manual" };
-      case "P":
-        return { kind: "spaceOrder", cmd: "+tac/pdc auto" };
+      case "Z":
+        return { kind: "zoomCycle" };
       default:
         return null;
     }
   }
-  // `space_cockpit`: camera-local look and `+tac/*` weapon group fire keys (`SF.R13`, matching TUI `pixel.rs`).
   switch (key) {
     case ",":
-    case "q":
       return { kind: "look", dir: -1 };
     case ".":
-    case "e":
       return { kind: "look", dir: 1 };
-    case "z":
-    case "F1":
-      return { kind: "spaceOrder", cmd: "+tac/beam" };
-    case "x":
-    case "F2":
-      return { kind: "spaceOrder", cmd: "+tac/torp" };
-    case "c":
-    case "F3":
-      return { kind: "spaceOrder", cmd: "+tac/railgun" };
-    case "r":
-      return { kind: "spaceOrder", cmd: "+tac/scan" };
-    case "p":
-      return { kind: "spaceOrder", cmd: "+tac/pdc manual" };
-    case "P":
-      return { kind: "spaceOrder", cmd: "+tac/pdc auto" };
     default:
       return null;
   }

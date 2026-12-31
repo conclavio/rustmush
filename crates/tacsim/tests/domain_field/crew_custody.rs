@@ -117,6 +117,11 @@ fn npc_exit_on(at: &Ground) {
     // The captain hires Mendes in the Slack Line before sailing; the contract is K3 state.
     let (a, _, tvs) = on_pad_with_at(&mut rig, ("Pilot", 1, "Salt Moth"), at.site(), |rig, a| {
         teleport(&mut rig.tw, a, pool);
+        let events = rig.tw.run(a, "+sortie/crew");
+        assert!(
+            mush_testkit::offered(&events).contains(&format!("+sortie/hire #{}", mendes.0)),
+            "the hire is marked as the server's own offer"
+        );
         hire(rig, a, mendes);
         assert!(!on_offer(rig, a, mendes), "a hired NPC is not on offer");
         crate::driving_rig::at_counter(rig, a);
@@ -126,6 +131,11 @@ fn npc_exit_on(at: &Ground) {
     let escort = tvs[0];
     let contract = run(&mut rig.tw, a, &format!("+sortie/contract #{}", mendes.0));
     assert!(contract.contains("Crew contract"), "{contract}");
+    let events = rig.tw.run(a, &format!("+sortie/contract #{}", mendes.0));
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [format!("+sortie/board #{}", mendes.0)]
+    );
 
     // Mendes flies the escort, which lies powerless on the index beside the ramp.
     let ramp = ramp_cell_on(&rig, at.entry);

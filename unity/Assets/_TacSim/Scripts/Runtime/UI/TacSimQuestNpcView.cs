@@ -40,9 +40,17 @@ namespace TacSim.UI
         private string _selectedEntryId = string.Empty;
         private ContentStudioCatalog _catalog;
 
+        private static readonly string[] Roles = { "station", "crew", "passenger" };
+        /// <summary>The NPC whose three role chips are shown in place of the actions.</summary>
+        private string _rolePickerFor = string.Empty;
+        /// <summary>The role that waits for a second press, and what that press removes.</summary>
+        private string _armedRole = string.Empty;
+        private string _armedRoleText = string.Empty;
+
         public GameObject Root => _root;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        public string DetailText => _detailText != null ? _detailText.text : string.Empty;
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
         public StudioNpcProbeResult LastNpcProbeResult { get; private set; }
         public StudioNpcDialogueBatteryReport LastNpcDialogueBattery { get; private set; }
@@ -54,7 +62,6 @@ namespace TacSim.UI
         public TacSimQuestIntegrityModel.StudioCatalogQuestCoverageReport LastCatalogQuestCoverage { get; private set; }
         public StudioQuestGiverWorkloadReport LastGiverWorkloadReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
-        public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
         public TacSimCastPackAuditModel.StudioCastReleaseGateReport LastCastReleaseGate { get; private set; }
         public TacSimCastPackAuditModel.StudioCatalogCastCoverageReport LastCatalogCastCoverage { get; private set; }
@@ -84,75 +91,6 @@ namespace TacSim.UI
             if (_root != null) _root.SetActive(visible);
         }
 
-        public void TriggerRepairCharterContracts()
-        {
-            if (_doc == null) return;
-            var repaired = TacSimCharterContractAuditModel.Repair(_doc, out int fixedCount);
-            if (fixedCount > 0)
-                _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
-        }
-
-        public StudioQuestGiverRebalanceResult TriggerRebalanceQuestGivers(int maxQuestsPerGiver = 3)
-        {
-            if (_doc == null) return null;
-            var res = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(_doc, _catalog, maxQuestsPerGiver);
-            LastGiverWorkloadReport = res.AfterReport;
-            if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Rebalanced {res.ReassignedCount} quest(s) across cast givers ({res.AfterReport.Summary}).");
-            return res;
-        }
-
-        public int TriggerSeedMissingCharterCoverage()
-        {
-            if (_doc == null) return 0;
-            string defaultPort = _catalog != null && _catalog.Ports.Count > 0 ? _catalog.Ports[0].Id : "ceres";
-            var seeded = TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
-                _doc,
-                out var crewDuties,
-                out var returnRoutes,
-                true,
-                true,
-                defaultPort);
-            int total = crewDuties.Count + returnRoutes.Count;
-            if (total > 0)
-                _onCommitDoc?.Invoke(seeded, $"Seeded {crewDuties.Count} crew duty(ies) and {returnRoutes.Count} return charter(s).");
-            return total;
-        }
-
-        public TacSimCharterContractAuditModel.StudioCharterPackFullHealResult TriggerHealCharterPackFull()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimCharterContractAuditModel.HealPackFull(_doc, _catalog != null ? _catalog.Ports : null);
-            if (res.Changed)
-            {
-                _onCommitDoc?.Invoke(
-                    res.Doc,
-                    $"Healed charter pack ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
-            }
-            return res;
-        }
-
-        public int TriggerRepairQuestIntegrity()
-        {
-            if (_doc == null || !_doc.IsObject) return 0;
-            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
-            var active = FindQuest(quests, _selectedEntryId);
-            if (active == null) return 0;
-            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(active, _catalog);
-            if (fixedCount > 0)
-                _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
-            return fixedCount;
-        }
-
-        public TacSimQuestIntegrityModel.StudioQuestPackHealResult TriggerHealQuestPackIntegrity()
-        {
-            if (_doc == null || !_doc.IsObject) return new TacSimQuestIntegrityModel.StudioQuestPackHealResult();
-            var healed = TacSimQuestIntegrityModel.HealPackIntegrity(_doc, _catalog, _packId, out var res);
-            if (res.Healed)
-                _onCommitDoc?.Invoke(healed, res.Summary);
-            return res;
-        }
-
         public int TriggerQualifyBarePrerequisites()
         {
             if (_doc == null || !_doc.IsObject) return 0;
@@ -174,7 +112,12 @@ namespace TacSim.UI
                 _catalog,
                 out StudioQuestModel created,
                 active);
-            if (created == null) return false;
+            if (created == null)
+            {
+                if (_detailText != null)
+                    _detailText.text = TacSimContentStudioModel.QuestTemplateProblem(templateId, _packId, _catalog);
+                return false;
+            }
             _selectedEntryId = created.EntryId;
             string msg = active != null
                 ? $"Chained {created.Title} ({created.EntryId}) after {active.EntryId}."
@@ -189,11 +132,11 @@ namespace TacSim.UI
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var active = FindQuest(quests, _selectedEntryId);
             if (active == null) return 0;
-            int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(active, _catalog);
+            int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(active, _catalog, _packId);
             if (changed > 0)
             {
                 _onCommitDoc?.Invoke(
-                    TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                    TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog),
                     $"Auto-wired {changed} checkpoint(s) on {active.EntryId} from live catalog.");
             }
             return changed;
@@ -217,18 +160,20 @@ namespace TacSim.UI
             if (_doc == null || !_doc.IsObject) return false;
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var active = FindNpc(npcs, _selectedEntryId);
+            var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
             string resolvedPack = !string.IsNullOrWhiteSpace(roomPack)
                 ? roomPack
-                : (active != null ? active.RoomPack : null);
+                : (active != null ? active.RoomPack : at.roomPack);
             string resolvedRoom = !string.IsNullOrWhiteSpace(room)
                 ? room
-                : (active != null ? active.Room : null);
+                : (active != null ? active.Room : at.room);
             var nextDoc = TacSimNpcDialogueSimModel.CreateNpcFromRolePreset(
                 _doc,
                 presetId,
                 out StudioNpcModel created,
                 resolvedPack,
-                resolvedRoom);
+                resolvedRoom,
+                _catalog);
             if (created == null) return false;
             _selectedEntryId = created.EntryId;
             _onCommitDoc?.Invoke(nextDoc, $"Added {created.Name} ({created.EntryId}) from preset {presetId}.");
@@ -248,7 +193,7 @@ namespace TacSim.UI
             active.CommandRefs.Clear();
             active.CommandRefs.AddRange(synced);
             _onCommitDoc?.Invoke(
-                TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active),
+                TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active, _catalog),
                 $"Synced {added} command ref(s) onto {active.EntryId}.");
             return added;
         }
@@ -266,52 +211,15 @@ namespace TacSim.UI
             return addedCommands;
         }
 
-        public void SetCastDailyTokenCap(long cap)
-        {
-            CastDailyTokenCap = Math.Max(1000L, cap);
-            if (_doc != null && _mode == ContentStudioTab.Npcs) RenderNpcNetwork();
-        }
-
-        public TacSimCastPackAuditModel.StudioCastPackFullHealResult TriggerHealCastPackFull()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimCastPackAuditModel.HealPackFull(_doc, _catalog, CastDailyTokenCap);
-            if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public StudioCastPackDialogueQaReport RunCastPackDialogueQa()
         {
             LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
             return LastCastDialogueQa;
         }
 
-        public StudioCastPackDialogueAutoGroundResult TriggerAutoGroundCastDialogue()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(_doc);
-            LastCastDialogueQa = res.AfterReport;
-            if (res.Changed && res.Doc != null)
-                _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
-        public TacSimCastPackAuditModel.StudioCastPackHealResult TriggerHealCastPackHygiene()
-        {
-            if (_doc == null || !_doc.IsObject) return new TacSimCastPackAuditModel.StudioCastPackHealResult();
-            var healed = TacSimCastPackAuditModel.HealPackHygieneAndBudget(_doc, _catalog, out var res, CastDailyTokenCap);
-            if (res.Healed)
-            {
-                _onCommitDoc?.Invoke(
-                    healed,
-                    $"Healed cast hygiene & budget (cmds {res.CommandsFixed}, fallbacks +{res.FallbacksAdded}, lore +{res.OrphanPoolsBound}/-{res.DanglingTagsPruned}, budgets scaled {res.TokenBudgetsScaled}).");
-            }
-            return res;
-        }
-
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
         {
+            if (_mode != mode || _packId != (packId ?? string.Empty)) CloseRolePicker();
             _mode = mode;
             _packId = packId ?? string.Empty;
             _doc = doc;
@@ -406,7 +314,7 @@ namespace TacSim.UI
             if (active == null) return false;
             if (!TacSimContentStudioModel.MoveQuestCheckpoint(active, index, delta)) return false;
             _onCommitDoc?.Invoke(
-                TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog),
                 $"Reordered checkpoint #{index + 1} on {active.EntryId}.");
             return true;
         }
@@ -418,16 +326,18 @@ namespace TacSim.UI
             {
                 var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
                 StudioQuestModel active = FindQuest(quests, _selectedEntryId);
+                var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
                 if (slot == 1)
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "quest", "quest");
+                    // The giver of the quest that it follows, or none: the author picks one.
                     var q = new StudioQuestModel
                     {
                         EntryId = entryId,
                         Title = "New Corridor Invitation",
-                        Npc = "npc.oduya",
-                        NpcPack = "neighborhood.ceres_freeport",
-                        Destination = "ceres",
+                        Npc = active != null ? active.Npc : string.Empty,
+                        NpcPack = active != null ? active.NpcPack : string.Empty,
+                        Destination = active != null ? active.Destination : "ceres",
                         Introduction = "Bring the record back to my desk when the run is done.",
                         Completion = "The captain completed the work and returned.",
                     };
@@ -441,12 +351,13 @@ namespace TacSim.UI
                     q.Checkpoints.Add(new StudioQuestCheckpoint
                     {
                         Id = "step_1",
-                        Title = "Check Registry",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        RoomEntry = "room.c05_registry",
+                        Title = "Checkpoint 1",
+                        RoomPack = at.roomPack,
+                        RoomEntry = at.room,
+                        Detail = at.detail,
                     });
                     _selectedEntryId = q.EntryId;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q), "Added chained quest " + q.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q, _catalog), "Added chained quest " + q.EntryId + ".");
                 }
                 else if (slot == 2 && active != null && active.Checkpoints.Count < TacSimContentStudioModel.MaxQuestCheckpoints)
                 {
@@ -456,34 +367,40 @@ namespace TacSim.UI
                     {
                         Id = cpId,
                         Title = "Checkpoint " + idx,
-                        RoomPack = "neighborhood.ceres_freeport",
-                        RoomEntry = "room.c05_registry",
+                        RoomPack = at.roomPack,
+                        RoomEntry = at.room,
+                        Detail = at.detail,
                     });
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
                 }
                 else if (slot == 3 && active != null)
                 {
                     active.PrerequisiteKind = "open";
                     active.PrerequisiteQuest = string.Empty;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Cleared prerequisite on " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), "Cleared prerequisite on " + active.EntryId + ".");
                 }
             }
             else
             {
                 var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
                 StudioNpcModel active = FindNpc(npcs, _selectedEntryId);
-                if (slot == 1)
+                if (active != null && _rolePickerFor == active.EntryId && slot >= 1 && slot <= Roles.Length)
+                {
+                    PickRole(active, Roles[slot - 1]);
+                }
+                else if (slot == 1)
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "npc", "specialist");
                     string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
+                    var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
                     var npc = new StudioNpcModel
                     {
                         Slug = slug,
                         EntryId = entryId,
                         Name = "New Corridor Specialist",
                         Tier = "minor",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        Room = "room.c10_slack_line",
+                        RoomPack = at.roomPack,
+                        Room = at.room,
                         Persona = "Practical corridor hand with clean logbooks.",
                         Background = "Worked Freeport drydocks and Belt hauler watches.",
                         SpeechStyle = "Clipped and direct.",
@@ -491,21 +408,70 @@ namespace TacSim.UI
                     };
                     npc.Tags.Add("corridor_trade");
                     _selectedEntryId = npc.EntryId;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, npc), "Added station NPC " + npc.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, npc, _catalog), "Added station NPC " + npc.EntryId + ".");
                 }
                 else if (slot == 2 && active != null)
                 {
-                    active.Role = active.Role == "station" ? "crew" : (active.Role == "crew" ? "passenger" : "station");
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Switched " + active.EntryId + " role to " + active.Role + ".");
+                    _rolePickerFor = active.EntryId;
+                    RenderNpcActions(active);
                 }
                 else if (slot == 3 && active != null)
                 {
                     if (!active.Tags.Contains("corridor_trade")) active.Tags.Add("corridor_trade");
                     else if (!active.Tags.Contains("port_ceres")) active.Tags.Add("port_ceres");
                     else return;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Updated lore tags on " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active, _catalog), "Updated lore tags on " + active.EntryId + ".");
                 }
             }
+        }
+
+        private void CloseRolePicker()
+        {
+            _rolePickerFor = _armedRole = _armedRoleText = string.Empty;
+        }
+
+        /// <summary>Give the NPC the role. If that removes a contract, name it and ask for a second press.</summary>
+        private void PickRole(StudioNpcModel npc, string role)
+        {
+            string from = npc.Role;
+            if (role == from)
+            {
+                CloseRolePicker();
+                RenderNpcNetwork();
+                return;
+            }
+            var next = TacSimNpcDialogueSimModel.ChangeNpcRole(_doc, npc, role, out var removed, _catalog);
+            string lost = string.Join(", ", removed);
+            if (removed.Count > 0 && _armedRole != role + "|" + lost)
+            {
+                _armedRole = role + "|" + lost;
+                _armedRoleText = $"This removes {lost} and its terms from the pack. Press the button again to go on, or Keep {from} to leave it.";
+                npc.Role = from;
+                RenderNpcActions(npc);
+                return;
+            }
+            CloseRolePicker();
+            RenderNpcActions(npc);
+            _onCommitDoc?.Invoke(next, $"{npc.EntryId} is now {role}." + (removed.Count > 0 ? $" Removed {lost}." : string.Empty));
+        }
+
+        private void RenderNpcActions(StudioNpcModel active)
+        {
+            if (active == null || _rolePickerFor != active.EntryId)
+            {
+                CloseRolePicker();
+                SetActions("Add NPC", "Change Role", "Add Lore Tag");
+                return;
+            }
+            var labels = new string[Roles.Length];
+            for (int i = 0; i < Roles.Length; i++)
+            {
+                labels[i] = Roles[i] == active.Role ? $"Keep {Roles[i]}"
+                    : _armedRole.StartsWith(Roles[i] + "|", StringComparison.Ordinal) ? $"Press again: {Roles[i]}"
+                    : $"Make {Roles[i]}";
+            }
+            SetActions(labels[0], labels[1], labels[2]);
+            _detailText.text = _armedRoleText.Length > 0 ? _armedRoleText : $"Choose a role for {active.Name}, now {active.Role}.";
         }
 
         private void RenderQuestDag()
@@ -525,7 +491,7 @@ namespace TacSim.UI
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%, Readiness {LastQuestCampaignReadiness.CampaignReadinessGrade} {LastQuestCampaignReadiness.CampaignReadinessScore}%)";
+            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%, Advice score {LastQuestCampaignReadiness.CampaignReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine(dag.Warnings.Count == 0
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"
@@ -553,9 +519,9 @@ namespace TacSim.UI
                 : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
-                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote;
             }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
@@ -624,17 +590,17 @@ namespace TacSim.UI
         {
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
-            LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog, CastDailyTokenCap);
+            LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog);
             LastCastPackAudit = LastCastReleaseGate.Audit;
             LastCastBudgetReport = LastCastReleaseGate.Budget;
             LastCatalogCastCoverage = TacSimCastPackAuditModel.AuditCatalogCastCoverage(_catalog);
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Gate {LastCastReleaseGate.Grade} {LastCastReleaseGate.ReadinessScore}% {(LastCastReleaseGate.ReadyForRelease ? "Ready" : "Blocked")} · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessGrade} {LastCastBudgetReport.OpsReadinessScore}%)";
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Advice score {LastCastReleaseGate.ReadinessScore}% · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
-            tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
+            tel.AppendLine($"Tokens named: {LastCastBudgetReport.TotalDailyTokens}/day, {LastCastBudgetReport.ServerDefaultNpcCount} NPC(s) on the server's default  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
             LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
             if (active != null)
             {
@@ -665,9 +631,9 @@ namespace TacSim.UI
                 : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
-                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote;
             }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);
@@ -710,7 +676,7 @@ namespace TacSim.UI
             else
                 _detailText.text = "Select an NPC tile above or switch to Form View to edit full prose.";
 
-            SetActions("Add NPC", "Cycle Role", "Add Lore Tag");
+            RenderNpcActions(active);
         }
 
         private void BuildUi()
@@ -743,6 +709,7 @@ namespace TacSim.UI
             {
                 int idx = _tiles.Count;
                 var btn = CreateButton(_canvasArea, string.Empty, new Color(0.10f, 0.18f, 0.28f), () => OnTileClicked(idx));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 if (lbl != null) lbl.fontSize = 10;
                 _tiles.Add(btn);
@@ -824,16 +791,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string text, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text");
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var t = go.AddComponent<Text>();
-            t.font = _font;
-            t.text = text;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, text, size, style, align, color);
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             return t;

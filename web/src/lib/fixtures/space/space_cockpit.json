@@ -35,7 +35,74 @@
       "radius_px": 12
     }
   ],
+  "bridge": {
+    "assigned": true,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": "manual",
+    "intercept_blocked_text": "Your bridge station (tactical) does not control the movement channel.",
+    "match_blocked_text": "Your bridge station (tactical) does not control the movement channel.",
+    "seat": "tactical"
+  },
+  "bubble_active": true,
   "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [
+    {
+      "arm": "laser",
+      "count": 1,
+      "kind": "hit",
+      "section": "hull",
+      "seq": 75990001,
+      "shooter": {
+        "id": "picket.14.1",
+        "name": "Interdictor Picket",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A laser shot from Interdictor Picket hit your ship in the hull section."
+    },
+    {
+      "arm": "torpedo",
+      "count": 2,
+      "kind": "launch",
+      "section": null,
+      "seq": 75990002,
+      "shooter": {
+        "id": "picket.14.1",
+        "name": "Interdictor Picket",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "Interdictor Picket launched 2 torpedoes at your ship."
+    },
+    {
+      "arm": "railgun",
+      "count": 1,
+      "kind": "hit",
+      "section": "drive",
+      "seq": 75990003,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A railgun round hit your ship in the drive section."
+    }
+  ],
   "contacts": [
     {
       "bearing_deg": 0.0,
@@ -74,6 +141,10 @@
     }
   ],
   "crits": [
+    "radiator",
+    "drive"
+  ],
+  "damaged_subsystems": [
     "radiator",
     "drive"
   ],
@@ -125,7 +196,100 @@
   "heat_permille": 0,
   "hull_pct": 91,
   "hull_status": "operational",
+  "mode": "bubble",
+  "order_refusals": [
+    "Only the ship's captain or command station may assign bridge stations.",
+    "Your bridge station (tactical) does not control the movement channel.",
+    "Your bridge station (tactical) does not control the damage_control channel.",
+    "Your bridge station (tactical) does not control the damage_control or movement channel.",
+    "No torpedo left her tubes: she carries none.",
+    "No round left her spinal gun: she carries none."
+  ],
+  "orders": [
+    {
+      "can_give": false,
+      "order": "+helm/station",
+      "refusal": 0
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/heading",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/roll",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/thrust",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/thrust 0",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/repair",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+helm/coolant",
+      "refusal": 3
+    },
+    {
+      "can_give": true,
+      "order": "+tac/scan"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock off"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/beam"
+    },
+    {
+      "can_give": false,
+      "order": "+tac/torp",
+      "refusal": 4
+    },
+    {
+      "can_give": false,
+      "order": "+tac/railgun",
+      "refusal": 5
+    },
+    {
+      "can_give": true,
+      "order": "+tac/pdc"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/decoy"
+    }
+  ],
+  "patches": [],
   "pdc_mode": "MAN",
+  "picket": {
+    "hailed": false,
+    "pending": null
+  },
   "pitch_deg": 0,
   "prograde_bearing_deg": 0.0,
   "prograde_pitch_deg": 0.0,
@@ -133,5 +297,6 @@
   "roll_deg": 0,
   "speed_mps": 25,
   "thrust_permille": 0,
+  "tow": null,
   "yaw_deg": 180
 }

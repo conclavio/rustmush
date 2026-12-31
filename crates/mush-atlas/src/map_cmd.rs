@@ -159,7 +159,9 @@ fn cmd_map(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .open
             .get(&domain.0)
             .ok_or_else(|| CmdError::msg(MAP_CLOSED))?;
-        let frame = crate::frame::frame_for(ctx.w, st, actor, domain);
+        let frame = crate::frame::frame_for(ctx.w, st, actor, domain, &|who| {
+            ctx.can_perceive(actor, who)
+        });
         let mut lines = vec![crate::window::summary_for(ctx.w, st, entry, actor)];
         let here = ctx.w.get(actor).and_then(|o| o.location);
         // The pose is integer centimetres and millidegrees; the sentence a

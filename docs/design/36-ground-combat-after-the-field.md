@@ -1874,7 +1874,8 @@ path (`module::apply_plan`), so it needs no new participant, family or kernel ha
   points is `armor`. A destroyed or wrecked section is `rebuild`. A damaged part is `mend`, a
   jammed one `unjam`, and a destroyed or missing one (GC.2's `Missing`) `replace`. A weapon short
   of rounds is `rearm`, with the munitions good and units it needs (GC.7's link), or a beam
-  `recharge`.
+  `recharge`. A space hull's point-defense or sensor crit is a `mend` of its own (doc 53,
+  Q-53-12), and only that job clears it.
 - **Prices** come from GC.7's tariff at the operator's multiplier.
 - **The work** runs each job through the workshop engine (`WorkshopBook`) on a throwaway book,
   shells first and rounds last, so the engine's own refusals hold. The post-image becomes a plan

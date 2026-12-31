@@ -4,7 +4,7 @@
 // ship interior deck resilience, and ship flight logistics/mission envelope readiness into
 // one adaptive release gate and strictly idempotent 4-stage healer.
 import type { JsonValue } from "../proto";
-import { extractUnitShipModel } from "./unit-ship-editor";
+import { extractUnitShipModel, validateUnitShipModel } from "./unit-ship-editor";
 import {
   analyzeUnitLoadoutReadiness,
   healUnitHardpointLoadout,
@@ -27,8 +27,6 @@ import {
   type ShipMissionProfileId,
 } from "./ship-logistics-rail-audit";
 
-export type UnitReleaseGateGrade = "A" | "B" | "C" | "D" | "F";
-
 export type UnitReleaseGatePillar =
   | "schema"
   | "loadout"
@@ -38,6 +36,7 @@ export type UnitReleaseGatePillar =
 
 export type UnitReleaseGateFindingCode =
   | "MISSING_UNIT_DEFINITION"
+  | "SCHEMA_ERROR"
   | "LOADOUT_ERROR"
   | "LOADOUT_WARNING"
   | "SURVIVABILITY_ERROR"
@@ -73,7 +72,6 @@ export interface UnitReleaseGateReport {
   warningCount: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: UnitReleaseGateGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
   findings: UnitReleaseGateFinding[];
@@ -93,49 +91,57 @@ export interface UnitReleaseGateHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: UnitReleaseGateGrade;
-  gradeAfter: UnitReleaseGateGrade;
   reportBefore: UnitReleaseGateReport;
   reportAfter: UnitReleaseGateReport;
   summary: string;
 }
 
-function gradeForScore(score: number): UnitReleaseGateGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
+/** The pillar that already reports a unit validator's error. The gate reports the rest itself. */
+const PILLAR_OF_ISSUE: Readonly<Record<string, UnitReleaseGatePillar>> = {
+  duplicate_component_id: "loadout",
+  dangling_component_section: "loadout",
+  missing_heat_sink: "loadout",
+  broken_struck_through: "survivability",
+  duplicate_facet_band: "survivability",
+  bad_hit_weights: "survivability",
+  dangling_weight_section: "survivability",
+  invalid_logistics: "flight",
+  invalid_interior_store: "interior",
+  invalid_interior_space: "interior",
+  invalid_interior_exit: "interior",
+  dangling_interior_exit: "interior",
+};
 
 function resolveNextPriorityAction(
   findings: readonly UnitReleaseGateFinding[],
 ): string {
   if (findings.length === 0) {
-    return "Unit design passes release gate — ready for PR";
+    return "No fault found here. The server's Check decides whether the unit can go live";
   }
   const has = (code: UnitReleaseGateFindingCode): boolean =>
     findings.some((f) => f.code === code);
   if (has("MISSING_UNIT_DEFINITION")) {
     return "Add a valid unit entry definition before publishing";
   }
+  const schema = findings.find((f) => f.code === "SCHEMA_ERROR");
+  if (schema) return schema.message;
   if (has("LOADOUT_ERROR")) {
-    return "Repair hardpoint component IDs, section refs, and thermal sink errors";
+    return "Repair hardpoint component IDs, section refs, power fields, and thermal sink errors";
   }
   if (has("SURVIVABILITY_ERROR")) {
     return "Repair broken armor/consequence refs and silhouette band integrity";
   }
   if (has("FLIGHT_LOGISTICS_ERROR")) {
-    return "Repair ship dry mass, drive law, landing thrust, or payload rail errors";
+    return "Repair ship dry mass, berths, drive law, or payload rail errors";
   }
   if (has("INTERIOR_ERROR")) {
     return "Repair ship interior compartment connectivity, berths sync, or payload ceiling";
   }
   if (has("LOADOUT_WARNING")) {
-    return "Tune thermal dissipation, primary sight, power plant, and manifest requires";
+    return "Check thermal dissipation, primary sight, power plant, and manifest requires";
   }
   if (has("SURVIVABILITY_WARNING")) {
-    return "Add missing silhouette bands, kill condition, and normalize hit weights";
+    return "Check the silhouette bands, kill condition, hit weights, and flank armor";
   }
   if (has("FLIGHT_LOGISTICS_WARNING")) {
     return "Size ship fuel and provisions for target corridor mission envelope";
@@ -187,7 +193,6 @@ export function analyzeUnitReleaseGate(
       warningCount: 0,
       autoFixableCount: 0,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       nextPriorityAction: resolveNextPriorityAction(findings),
       findings,
@@ -217,7 +222,7 @@ export function analyzeUnitReleaseGate(
       pillar: "loadout",
       code: "LOADOUT_WARNING",
       count: loadout.audit.warningCount,
-      autoFixable: loadout.needsHealing,
+      autoFixable: false,
       message: `${loadout.audit.warningCount} hardpoint/requires loadout warning(s).`,
     });
   }
@@ -251,7 +256,7 @@ export function analyzeUnitReleaseGate(
       pillar: "survivability",
       code: "SURVIVABILITY_WARNING",
       count: warnCount,
-      autoFixable: survHealWarnCount > 0,
+      autoFixable: false,
       message: `${warnCount} survivability/silhouette warning(s) across ${survivability.presentStandardBandCount}/5 standard bands.`,
     });
   }
@@ -303,10 +308,27 @@ export function analyzeUnitReleaseGate(
         pillar: "flight",
         code: "FLIGHT_LOGISTICS_WARNING",
         count: flight.totalWarnings,
-        autoFixable: flight.autoFixableCount > 0,
+        autoFixable: false,
         message: `${flight.totalWarnings} flight endurance/envelope warning(s) for ${flight.targetId}.`,
       });
     }
+  }
+
+  // 5. What the unit validator refuses and no pillar above reports
+  const schemaErrors = validateUnitShipModel(model).filter(
+    (issue) =>
+      issue.severity === "error" &&
+      !findings.some((f) => f.severity === "error" && f.pillar === PILLAR_OF_ISSUE[issue.code]),
+  );
+  if (schemaErrors.length > 0) {
+    findings.unshift({
+      severity: "error",
+      pillar: "schema",
+      code: "SCHEMA_ERROR",
+      count: schemaErrors.length,
+      autoFixable: false,
+      message: `${schemaErrors.length} fault(s) that the server refuses. First: ${schemaErrors[0]!.message}`,
+    });
   }
 
   const loadoutScore = loadout.loadoutReadinessScore;
@@ -343,7 +365,6 @@ export function analyzeUnitReleaseGate(
   if (errorCount > 0 && readinessScore > 89) {
     readinessScore = 89;
   }
-  const grade = gradeForScore(readinessScore);
   const readyForRelease = errorCount === 0 && readinessScore >= 75;
 
   return {
@@ -363,7 +384,6 @@ export function analyzeUnitReleaseGate(
     warningCount,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction: resolveNextPriorityAction(findings),
     findings,
@@ -375,11 +395,11 @@ export function analyzeUnitReleaseGate(
 }
 
 /**
- * 1-click deterministic, strictly idempotent 4-stage full unit/ship healer:
- * Stage 1: Hardpoint & thermal loadout optimizer (`healUnitHardpointLoadout`)
- * Stage 2: Armor, consequence & silhouette integrity healer (`healUnitVulnerabilityIntegrity`)
- * Stage 3: Ship flight logistics & mission envelope healer (`healShipFlightLogistics`)
- * Stage 4: Ship interior resilience, berths sync & payload ceiling healer (`healShipInteriorFull`)
+ * Mend what the loader refuses in a unit, and nothing else (Q-53-21):
+ * Stage 1: the rack (`healUnitHardpointLoadout`)
+ * Stage 2: the hit tables and consequences (`healUnitVulnerabilityIntegrity`)
+ * Stage 3: the logistics figures (`healShipFlightLogistics`)
+ * Stage 4: the interior, its berths slot and the payload ceiling (`healShipInteriorFull`)
  */
 export function healUnitReleaseGateFull(
   doc: JsonValue,
@@ -397,8 +417,6 @@ export function healUnitReleaseGateFull(
       totalActions: 0,
       scoreBefore: reportBefore.readinessScore,
       scoreAfter: reportBefore.readinessScore,
-      gradeBefore: reportBefore.grade,
-      gradeAfter: reportBefore.grade,
       reportBefore,
       reportAfter: reportBefore,
       summary: "No valid combat unit or spacecraft definition found to heal.",
@@ -460,11 +478,9 @@ export function healUnitReleaseGateFull(
       totalActions: 0,
       scoreBefore: reportBefore.readinessScore,
       scoreAfter: reportBefore.readinessScore,
-      gradeBefore: reportBefore.grade,
-      gradeAfter: reportBefore.grade,
       reportBefore,
       reportAfter,
-      summary: `Unit "${reportBefore.unitLabel}" already passes all automated release-gate checks (Grade ${reportBefore.grade} ${reportBefore.readinessScore}%).`,
+      summary: `Nothing in unit "${reportBefore.unitLabel}" can be mended here (advice score ${reportBefore.readinessScore}%).`,
     };
   }
 
@@ -484,11 +500,9 @@ export function healUnitReleaseGateFull(
     totalActions,
     scoreBefore: reportBefore.readinessScore,
     scoreAfter: reportAfter.readinessScore,
-    gradeBefore: reportBefore.grade,
-    gradeAfter: reportAfter.grade,
     reportBefore,
     reportAfter,
-    summary: `Healed unit "${reportAfter.unitLabel}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
+    summary: `Healed unit "${reportAfter.unitLabel}" (${totalActions} action(s): ${parts.join(", ")}) — advice score ${reportBefore.readinessScore}% -> ${reportAfter.readinessScore}%.`,
   };
 }
 
@@ -535,7 +549,6 @@ export interface UnitFleetMatrixRow {
   interiorScore: number;
   flightScore: number;
   readinessScore: number;
-  grade: UnitReleaseGateGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -563,7 +576,6 @@ export interface CatalogUnitFleetMatrixReport {
   errorCount: number;
   warningCount: number;
   fleetScore: number;
-  grade: UnitReleaseGateGrade;
   units: UnitFleetMatrixRow[];
   findings: UnitFleetMatrixFinding[];
   summary: string;
@@ -672,7 +684,6 @@ export function auditCatalogUnitFleetMatrix(
       interiorScore: gate.interiorScore,
       flightScore: gate.flightScore,
       readinessScore: gate.readinessScore,
-      grade: gate.grade,
       readyForRelease: gate.readyForRelease,
       errorCount: gate.errorCount,
       warningCount: gate.warningCount,
@@ -743,7 +754,7 @@ export function auditCatalogUnitFleetMatrix(
           severity: "error",
           code: "UNIT_PACK_NOT_READY",
           targetId: r.packId,
-          message: `Unit pack '${r.packId}' (${r.unitId}) is not release-ready (Grade ${r.grade} ${r.readinessScore}%, ${r.errorCount}e/${r.warningCount}w).`,
+          message: `Unit pack '${r.packId}' (${r.unitId}) needs work (advice score ${r.readinessScore}%, ${r.errorCount}e/${r.warningCount}w).`,
         });
       }
     }
@@ -823,15 +834,14 @@ export function auditCatalogUnitFleetMatrix(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, averageReadinessScore - errorCount * 15 - warningCount * 5));
-  const grade = gradeForScore(fleetScore);
 
-  const summary = `Unit Fleet Matrix Grade ${grade} (${fleetScore}%) · ${readyPackCount}/${totalPacks} ready (${shipCount} ship / ${groundCount} ground) · Classes ${coveredClasses.length}/6 · Avg ${averageReadinessScore}% · ${errorCount}e/${warningCount}w`;
+  const summary = `Unit Fleet Matrix: advice score ${fleetScore}% · ${readyPackCount}/${totalPacks} clear (${shipCount} ship / ${groundCount} ground) · Classes ${coveredClasses.length}/6 · Avg ${averageReadinessScore}% · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Ship & Combat Unit Catalog Fleet Release Matrix",
     "",
-    `- **Score:** Grade ${grade} (${fleetScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Fleet:** ${totalPacks} unit(s) (${readyPackCount}/${totalPacks} release-ready · ${shipCount} ship / ${groundCount} ground · ${interiorCount} interior · ${logisticsCount} logistics · target \`${effectiveTarget}\`)`,
+    `- **Advice score:** ${fleetScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Fleet:** ${totalPacks} unit(s) (${readyPackCount}/${totalPacks} clear · ${shipCount} ship / ${groundCount} ground · ${interiorCount} interior · ${logisticsCount} logistics · target \`${effectiveTarget}\`)`,
     `- **Class Coverage:** ${coveredClasses.length}/6 (${coveredClasses.length > 0 ? coveredClasses.join(", ") : "none"}) · missing: ${missingClasses.length > 0 ? missingClasses.join(", ") : "none"}`,
     `- **Readiness & Pool:** avg ${averageReadinessScore}% (range ${minReadinessScore}%..${maxReadinessScore}%) · ${totalArmorPool} armor · ${totalInternalsPool} internals · ${totalHardpoints} hardpoint(s) · ${totalAutoFixableCount} auto-fixable`,
   ];
@@ -841,12 +851,12 @@ export function auditCatalogUnitFleetMatrix(
       "",
       "### Unit Release Roster (Weakest First)",
       "",
-      "| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |",
+      "| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Advice score | Status |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const r of rows) {
       mdLines.push(
-        `| \`${r.unitId}\` (${r.label}) | ${r.unitClass} | ${r.isShip ? "ship" : "ground"} | ${r.totalArmor} / ${r.totalInternals} | ${r.hardpointCount} | ${r.loadoutScore}% | ${r.survivabilityScore}% | ${r.grade} (${r.readinessScore}%) | ${r.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${r.unitId}\` (${r.label}) | ${r.unitClass} | ${r.isShip ? "ship" : "ground"} | ${r.totalArmor} / ${r.totalInternals} | ${r.hardpointCount} | ${r.loadoutScore}% | ${r.survivabilityScore}% | ${r.readinessScore}% | ${r.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }
@@ -879,7 +889,6 @@ export function auditCatalogUnitFleetMatrix(
     errorCount,
     warningCount,
     fleetScore,
-    grade,
     units: rows,
     findings,
     summary,

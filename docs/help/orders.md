@@ -21,6 +21,8 @@ last lines of its log, each signed with your name.
   depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm]
   stop
   await tv [<slot>|all] [until=<IC hours>]
+  file [rev=<n>] [from=<port>] <order>; <order>; …
+  check [rev=<n>] [from=<port>] <order>; <order>; …
   del <n> | move <n>=<pos> | clear | pause | resume | skip <n>
 
 A good is named by its id (metals, volatiles, propellant, provisions,
@@ -40,6 +42,10 @@ gets a number that never changes; the plan's revision goes up with every edit.
   until=          how long after its hour a departure may still leave, +Nh or +Nm,
                   at most 24 hours; a daily departure that misses it waits for the
                   next day
+  arrive=         when a departure is to be there: +Nh or +Nm after she leaves, or
+                  HH:MM in UTC, the next one after `at=`, or after now without it. It
+                  is fixed when you file it; a daily departure takes only +Nh or +Nm
+  fuel=           the most that a departure may burn, in whole tonnes
   stop            the plan stops there, as filed, until you resume it
   await tv        the plan waits there until every rig of the Dray-P (or the slot
                   you name) is parked: in the bay with nothing to do, or stopped
@@ -51,8 +57,39 @@ A departure plans its passage at its hour, over the load the plan will make, and
 burns nothing until it is cleared. It takes the fastest listed route, by way of a
 place you name (`via=kirkwood`), at the throttle you set (`throttle=500` is half
 thrust: longer and thriftier; 250 to 1000); `+ship/orders` shows both. Titan's
-lanes fit the tank only throttled (`help trade`): a departure for Ligeia, or
-from it, wants its throttle filed with it.
+lanes take a full tank at the soonest (`help trade`): `arrive=` or `fuel=` spares
+some of it.
+
+With `arrive=` she coasts and burns less, and a `fill` before it buys no more than
+that (`help ships`). She never waits at the berth because of her hour. When it
+cannot be kept, or takes more fuel or stores than are aboard, she sails for the
+nearest arrival that what is aboard allows, and the log says so. That can take all
+her fuel: `fuel=` limits it. When the hour of her next departure is past keeping
+already, the answer to the filing says so. She waits only when no flight of up to 24
+hours fits.
+
+`file` puts up to 16 orders on the plan together, behind those that stand on it, or
+none of them:
+
+  +ship/order file buy propellant fill max=60; depart stickney; sell metals all
+
+Every order is checked first, also for what only a whole plan can show: that a
+route leads from port to port, that she has a place for what is bought, and that a
+`fill` has its departure behind it. If one is wrong, each wrong one is named by its
+place in your line, and nothing is filed. `check` takes the same line and files
+nothing: it tells you what is wrong, or the most that the buys can spend (a `fill`
+counts as a full tank). A buy with no `max=` pays what the board asks.
+`rev=` files only while the plan is at that revision, so the same line is not filed
+twice, and `from=` only when the first of the orders would run at that port. The
+buttons of the graphical clients send both.
+
+Both also say when the first departure on the plan is one of these and lacks reaction
+mass or stores as things stand, since she would wait at the berth while you are away.
+They print the same line with the `fill` in it that would do. The plan is filed all
+the same.
+
+The buttons of the clients ask once more before they file a departure. A line that you
+type does not, and nobody is asked when a filed departure falls due.
 
 Put the fuel and the stores **before** the cargo buys of a leg: the port keeps
 back enough of your money for the next departure's reaction mass and stores, and

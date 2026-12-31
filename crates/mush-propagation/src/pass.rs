@@ -645,17 +645,16 @@ fn settle_arrival(
 /// cut 9's command relation.
 #[must_use]
 pub fn standing_orders(store: &PropagationStore, recipient: ObjId) -> Vec<&Envelope> {
-    let mut issuers: Vec<ObjId> = store
-        .envelopes()
-        .filter(|envelope| is_standing(envelope, recipient))
-        .map(Envelope::issuer)
-        .collect();
-    issuers.sort_unstable();
-    issuers.dedup();
-    issuers
-        .into_iter()
-        .filter_map(|issuer| active_order_from(store, recipient, issuer))
-        .collect()
+    let mut newest: std::collections::BTreeMap<ObjId, &Envelope> =
+        std::collections::BTreeMap::new();
+    let all = store.envelopes().inspect(|_| mush_core::read_count::note());
+    for order in all.filter(|envelope| is_standing(envelope, recipient)) {
+        let kept = newest.entry(order.issuer()).or_insert(order);
+        if (order.revision(), order.id()) >= (kept.revision(), kept.id()) {
+            *kept = order;
+        }
+    }
+    newest.into_values().collect()
 }
 
 fn is_standing(envelope: &Envelope, recipient: ObjId) -> bool {
@@ -665,23 +664,6 @@ fn is_standing(envelope: &Envelope, recipient: ObjId) -> bool {
             envelope.state(),
             EnvelopeState::Delivered | EnvelopeState::Acknowledged
         )
-}
-
-/// One issuer's standing order to `recipient`.
-#[must_use]
-pub fn active_order_from(
-    store: &PropagationStore,
-    recipient: ObjId,
-    issuer: ObjId,
-) -> Option<&Envelope> {
-    store
-        .envelopes()
-        .filter(|envelope| is_standing(envelope, recipient) && envelope.issuer() == issuer)
-        .max_by(|left, right| {
-            left.revision()
-                .cmp(&right.revision())
-                .then_with(|| left.id().cmp(&right.id()))
-        })
 }
 
 /// The standing order the recipient received **most recently**, across issuers.

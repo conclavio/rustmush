@@ -1,12 +1,12 @@
 {
   "manifest": {
     "id": "tacsim.quests.safe_passage",
-    "version": 1,
+    "version": 2,
     "kind": "campaign_seed",
-    "digest": "ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059",
+    "digest": "594421e542bcd2536c37acb0d7395130c45dabea6c0bd80da9fe55d420c100d2",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "tacsim.passengers.ceres", "version": 1 }
+      { "id": "tacsim.passengers.ceres", "version": 2 }
     ]
   },
   "brief": {

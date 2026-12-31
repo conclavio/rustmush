@@ -28,6 +28,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use mush_ansi::AnsiTheme;
+use mush_proto::acts::act_of;
 use mush_proto::{
     ClientCaps, ExitRef, InputMode, OutputEvent, PanelFrameKind, ProjectedActionReceipt,
     RequestKind, RequestOption, RespondChoice, RichText, RoomView, ViewEnvelope, WhoEntry,
@@ -36,50 +37,73 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::Value;
+
+mod marks;
+mod offers;
+mod overlays;
+pub(crate) mod people;
+mod quest_way;
+pub(crate) mod snapshot;
+mod voyage;
 
 use super::action_bar::{
     self, ActionBarContext, ActionBarInput, ActionSlotCommand, ContextActionBar,
 };
-use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
-use super::chat_offers::{
-    ChatOfferAction, OfferSource, consume_chat_offer_key, fold_chat_offers_from_source,
-    is_background_ui_query, looks_like_untrusted_sys_block, osc52_copy_bytes,
-    sanitize_chat_offer_prose, should_always_show_sys_in_scrollback,
-};
+use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING, osc52_copy_bytes};
 use super::cockpit_text;
+use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab, HeldKey};
+use super::exchange_desk::offers::{OFFERS_FEED, Offers};
+use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab, JobsDeskState, JobsTab};
+use super::fit;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
 use super::mind_workshop::MindWorkshop;
+use super::pad::PadStep;
 use super::panels::{
     ARENA_MAP_FEED, COCKPIT_FEED, ChanMsg, NOTICE_SENTENCE_TAG, OBSERVER_FEED, PanelOutcome,
     PanelStore, QuarryMode, REPLAY_FEED, UNIT_FEED,
 };
+use super::passage::{PASSAGE, PASSAGE_FEED, bar_words, departure_style, tag_in};
 use super::pixel::{KeyUse, PictureKind, PixelView};
-use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
+use super::port_feeds::{
+    Gate, PANEL_CHANGED_FEED, PortFeedStore, PortRequest, PortSections, is_port_ask,
+};
+use super::port_walk::{
+    PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED, TRADE_SECTIONS, WalkKeyOutcome,
+};
 use super::quests::{
-    QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
-    parse_frame as parse_quests_frame, parse_room_markers, render_quest_overlay_full,
+    ActiveQuest, LEASE_COMMAND, LICENSE_COMMAND, MARKS_FEED, MINING_SITES, QUESTS_FEED,
+    QuestMarker, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
+    QuestTab, QuestsSnapshot, WORKS_COMMAND, guided_step_badge, hold_readiness_style,
+    is_guided_quest, parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
-    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED,
-    chart_transit_bar_from_trade_panel, dim_span_owned, floor_line, legend_line,
-    render_backlog_rows, render_channels_rows, render_chart_table_rows_with_quest_context,
-    render_cockpit_notices_rows, render_event, render_event_with_quest_context,
+    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, chart_transit_bar,
+    dim_span_owned, floor_line, legend_line, render_backlog_rows, render_channels_rows,
+    render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
+    render_event_with_quest_context, render_quarry_rigs_rows_with_key,
     render_quarry_side_rows_with_quest_context, render_rolls_rows, render_sheet_rows,
-    render_vitals_rows, render_who_rail, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
+    render_vitals_rows, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
     wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
+use super::rig_doing::{self, GameClock};
+use super::sailing_plan;
 use super::screen::{
     BorderRole, CHART_SCREEN, COCKPIT_SCREEN, FLOOR_COLS, GLOBAL_KEYS, JUMP_KEYS, KeyAction,
-    KeyBinding, LocalAction, MARKET_SCREEN, PaneContent, PaneId, PaneSlot, PaneSpec, QUARRY_SCREEN,
-    Screen, ScreenId, builtin_screens, validate_screens,
+    KeyBinding, LocalAction, MARKET_SCREEN, NOT_PUBLISHED, PaneContent, PaneId, PaneSlot, PaneSpec,
+    QUARRY_SCREEN, Screen, ScreenId, builtin_screens, validate_screens,
 };
+use super::second_press::SecondPress;
+use super::space_orders::{is_space_order, order_refusal, space_order};
+use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::treasury_desk::{TreasuryDeskState, TreasuryTab};
+use super::void_offer::{self, VoidOffer};
+use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
 
 /// Scrollback ring depth (entries, pre-wrap; matches the web client).
@@ -88,6 +112,8 @@ pub const SCROLLBACK_CAP: usize = 5000;
 pub const SCROLLBACK_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum characters echoed back from an unknown `/...` local command (HIGH-12).
 const UNKNOWN_LOCAL_CMD_MAX_CHARS: usize = 64;
+/// What the tracker shows between two steps of the tour.
+const NEXT_TOUR_STEP: &str = "the next step of the tour";
 /// The `resolution.outcome` commits remembered to print a receipt once
 /// (matches the web client).
 pub const SEEN_COMMITS: usize = 1024;
@@ -231,6 +257,62 @@ pub struct TuiManifest {
 /// Maximum total outbound operations (`submit + invokes + responds + queries`)
 /// accepted from a single TUI input burst (EXT-P1-5 / SSH-M3).
 pub const MAX_TUI_BURST_OPS: usize = 16;
+/// What stands between the orders of one palette entry in the input line.
+const ORDER_JOINT: &str = " ; ";
+/// What a line of speech starts with. Such a line is sent as typed in every sticky mode.
+const SPEECH_SIGNS: [char; 4] = ['"', ':', ';', '\\'];
+/// The verbs in the palette's entries of several orders. The server reads no ` ; ` after
+/// any of them.
+const SEQUENCE_VERBS: [&str; 11] = [
+    "+helm/emcon",
+    "+helm/thrust",
+    "+tac/beam",
+    "+tac/pdc",
+    "+tac/railgun",
+    "+tac/scan",
+    "+tac/torp",
+    "EMCON",
+    "FIRE",
+    "HEADING",
+    "SPEED",
+];
+
+/// A palette row of the bridge, when each of its `orders` is on (Q-53-1).
+fn order_entry(
+    frame: Option<&Value>,
+    words: &str,
+    label: &str,
+    orders: &[String],
+    consider: &mut dyn FnMut(&str, &dyn Fn() -> PaletteEntry),
+) {
+    if orders
+        .iter()
+        .any(|line| order_refusal(frame, line).is_some())
+    {
+        return;
+    }
+    consider(words, &|| PaletteEntry {
+        insert: orders.first().cloned().unwrap_or_default(),
+        label: label.to_owned(),
+        detail: orders.join(ORDER_JOINT),
+        quest_action: Some(PaletteQuestAction::SubmitCommands(orders.to_vec())),
+    });
+}
+
+/// The orders of a line that holds several (B-138): the palette's, edited or recalled. Any other
+/// line, such as speech that quotes them, is one line and gives `None`.
+fn joined_orders(line: &str) -> Option<impl Iterator<Item = &str>> {
+    let (first, _) = line.split_once(ORDER_JOINT)?;
+    let verb = first.split_whitespace().next()?;
+    SEQUENCE_VERBS
+        .iter()
+        .any(|v| v.eq_ignore_ascii_case(verb))
+        .then(|| {
+            line.split(ORDER_JOINT)
+                .map(str::trim)
+                .filter(|order| !order.is_empty())
+        })
+}
 
 /// Maximum cumulative UTF-8 bytes of submitted command lines accepted from a
 /// single TUI input burst (EXT-P1-5). Matches [`crate::editor::MAX_FEED_OUT_BYTES`]
@@ -447,7 +529,6 @@ enum PaletteQuestAction {
     Local(PaletteLocalAction),
 }
 
-type OfferBarHits = (Rect, Vec<(u16, u16, Option<String>)>);
 type TabBarHits = (Rect, Vec<(u16, u16, ScreenId)>);
 type ActionBarHits = (Rect, Vec<(u16, u16, u8)>);
 
@@ -509,7 +590,7 @@ struct PaneUi {
 
 /// A client-local command (`/clear`, `/help`, `/history`, `/notui`) the
 /// palette lists.
-const LOCAL_COMMANDS: [(&str, &str); 6] = [
+const LOCAL_COMMANDS: [(&str, &str); 7] = [
     (
         "/quests",
         "quest dialog, active tracker and completed log (F11)",
@@ -518,6 +599,7 @@ const LOCAL_COMMANDS: [(&str, &str); 6] = [
     ("/clear", "empty the scrollback"),
     ("/help", "the key help"),
     ("/history", "load older scene history"),
+    ("/mouse", "click and scroll with the mouse, on or off"),
     ("/notui", "return to line mode"),
 ];
 
@@ -645,6 +727,9 @@ pub struct TuiApp {
     workshop: MindWorkshop,
     quests_overlay: QuestOverlayState,
     quests_snap: QuestsSnapshot,
+    /// The last `tacsim.marks` frame: its room and the marks there. `quests_snap.room_markers` has them
+    /// while that room is shown.
+    marks: (String, Vec<QuestMarker>),
     quest_milestones: QuestMilestoneTracker,
     /// **The market desk** (17g cut C3b): the market screen's forms and its
     /// one pending typed request, and the legal-actions panel's typed submit
@@ -729,27 +814,28 @@ pub struct TuiApp {
     /// **The cockpit's sounds** (doc 21 cut G.10): BEL, or w11term's OSC 440
     /// once its `XTVERSION` names it.
     sounds: super::sound::Sounds,
+    /// What the rigs have brought up, for the line and the sound of a find.
+    lode_news: super::lode::LodeNews,
     /// **Station & Ship Walk + Port Services Drawers** (Track 4 Phase 4B):
     /// spatial avatar state, BFS doorway sync, `port.trade` 1-click buy, and
     /// Bridge Helm flight visor handoff.
-    port_walk: PortWalkState,
+    pub(super) port_walk: PortWalkState,
+    /// The sections of the port feeds that the open windows show (doc 53 unit CL.20c).
+    pub(super) port_feeds: PortFeedStore,
+    void_offer: VoidOffer,
     /// Wave 194: Last observed action-bar stance & triggered slot for focus/pulse feedback.
     last_action_bar_context: Option<super::action_bar::ActionBarContext>,
     last_action_bar_slot: Option<(u8, Instant)>,
     last_stance_notice: Option<String>,
+    /// The clock of the game, and the second in which the bars of the rigs were last drawn anew.
+    game_clock: GameClock,
+    rigs_drawn: i64,
     /// Active `^G` pixel picture temporarily suspended while a modal overlay
     /// (Quests, Palette, Help, Workshop, Market, Requests, etc.) is on screen,
     /// restored seamlessly once the modal closes.
     pixel_suspended_kind: Option<PictureKind>,
-    /// Wave A: suppress non-urgent `Sys` scrollback echoes while a read-only
-    /// background UI hydration query is in flight.
-    silent_ui_query_until: Option<Instant>,
-    /// PR #1347: up to 3 live 1-click chat offer chips extracted from NPC speech / Sys.
-    chat_offers: Vec<ChatOfferAction>,
-    /// Key of a paid or decline chat offer armed for 2-step confirm (B-60).
-    armed_offer_key: Option<String>,
-    /// Actor `#id -> full name` cache used to label short chat offer chips.
-    known_offer_actors: HashMap<String, String>,
+    /// What is offered to the player now (`panel.offers`).
+    offers: Offers,
     /// Opt-in SGR 1006 mouse tracking state toggled by `/mouse` (default false, B-145).
     mouse_enabled: bool,
     /// Pending OSC 52 clipboard / opt-in terminal escape sequences drained on the next paint.
@@ -759,12 +845,19 @@ pub struct TuiApp {
     /// Wave N: Server-synced 3D Character Avatar Customizer modal + room avatar tint cache.
     avatar_modal: super::avatar_modal::AvatarModalState,
     /// Waves O, R, T, W: Tabbed World Affairs Desk modal.
-    world_desk: super::world_desk::WorldDeskState,
+    world_desk: WorldDeskState,
     /// Waves P, Q, S, U, V: Tabbed Squad & Operations Desk modal.
-    squad_desk: super::squad_desk::SquadDeskState,
+    squad_desk: SquadDeskState,
+    /// The lists that the port drawer opens (doc 53 unit CL.31).
+    exchange_desk: ExchangeDeskState,
+    treasury_desk: TreasuryDeskState,
+    jobs_desk: JobsDeskState,
+    /// The command that waits for its second press because no desk has asked for it.
+    asks: SecondPress<(String, String), Instant>,
+    asks_key: HeldKey,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
-    last_offer_bar_hits: Option<OfferBarHits>,
+    last_offer_bar_hits: Option<offers::OfferBarHits>,
     last_tab_hits: Option<TabBarHits>,
     /// Instrumentation counter for palette refilter regression tests.
     #[cfg(test)]
@@ -774,7 +867,7 @@ pub struct TuiApp {
     complete_runs: usize,
 }
 
-fn system_clock() -> i64 {
+pub(super) fn system_clock() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
@@ -1084,6 +1177,8 @@ impl TuiApp {
     pub fn with_screens(caps: ClientCaps, screens: Vec<Screen>) -> Result<TuiApp, String> {
         validate_screens(&screens)?;
         let active = screens.first().map_or(ScreenId(1), |s| s.id);
+        let mut port_feeds = PortFeedStore::default();
+        port_feeds.watch(void_offer::watched());
         Ok(TuiApp {
             looks_asked: BTreeSet::new(),
             caps,
@@ -1127,6 +1222,7 @@ impl TuiApp {
             workshop: MindWorkshop::default(),
             quests_overlay: QuestOverlayState::default(),
             quests_snap: QuestsSnapshot::default(),
+            marks: Default::default(),
             quest_milestones: QuestMilestoneTracker::default(),
             market: MarketDesk::new(),
             requests: VecDeque::new(),
@@ -1148,21 +1244,28 @@ impl TuiApp {
             order_prefill: false,
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
+            lode_news: super::lode::LodeNews::default(),
             port_walk: PortWalkState::new(),
+            port_feeds,
+            void_offer: VoidOffer::default(),
             last_action_bar_context: None,
             last_action_bar_slot: None,
             last_stance_notice: None,
+            game_clock: GameClock::default(),
+            rigs_drawn: 0,
             pixel_suspended_kind: None,
-            silent_ui_query_until: None,
-            chat_offers: Vec::new(),
-            armed_offer_key: None,
-            known_offer_actors: HashMap::new(),
+            offers: Offers::default(),
             mouse_enabled: false,
             osc52_bytes: Vec::new(),
             space_log: super::space_tactics::SpaceEngagementLog::default(),
             avatar_modal: super::avatar_modal::AvatarModalState::default(),
-            world_desk: super::world_desk::WorldDeskState::default(),
-            squad_desk: super::squad_desk::SquadDeskState::default(),
+            world_desk: WorldDeskState::default(),
+            squad_desk: SquadDeskState::default(),
+            exchange_desk: ExchangeDeskState::default(),
+            treasury_desk: TreasuryDeskState::default(),
+            jobs_desk: JobsDeskState::default(),
+            asks: SecondPress::default(),
+            asks_key: HeldKey::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -1188,13 +1291,8 @@ impl TuiApp {
     /// room the app already holds is newer than the manifest's and is kept.
     pub fn set_manifest(&mut self, manifest: TuiManifest) {
         if self.manifest.character != manifest.character {
-            self.workshop.reset();
-            self.market.reset();
-            self.avatar_modal.reset();
-            self.port_walk.observe_avatar_tints(None, HashMap::new());
-            self.chat_offers.clear();
-            self.armed_offer_key = None;
-            self.known_offer_actors.clear();
+            self.forget_character();
+            self.quests_snap.set_ship(Default::default());
         }
         if self.room.is_none()
             && let Some(view) = manifest.room.as_ref()
@@ -1203,9 +1301,47 @@ impl TuiApp {
             self.exit_keys = exit_keys(&view.exits);
             self.port_walk
                 .observe_room(view, manifest.character.as_deref());
+            self.observe_ship_room(view);
         }
         self.manifest = manifest;
         self.leave_a_screen_this_server_does_not_have();
+    }
+
+    /// Tells the quests where the ship is and which rigs she has, if `view` can say so.
+    fn observe_ship_room(&mut self, view: &RoomView) -> bool {
+        let aboard = self.port_walk.is_aboard_ship();
+        let says = aboard || view.ambient.contains_key("atlas");
+        if says {
+            let ship = view.ambient.get("tacsim");
+            self.quests_snap
+                .observe_ship(|it| it.observe_room(aboard, ship));
+        }
+        says
+    }
+
+    /// Reads what a rig does from a frame that came before the TUI opened, and maybe before the kept room.
+    pub(super) fn observe_rig_work(&mut self, frame: &Value) {
+        self.quests_snap
+            .observe_ship(|it| it.observe_rig_work(frame));
+    }
+
+    /// Another character plays here from now on: nothing that this one read or was told stays.
+    fn forget_character(&mut self) {
+        self.workshop.reset();
+        self.market.reset();
+        self.avatar_modal.reset();
+        self.marks = Default::default();
+        self.quests_snap.room_markers.clear();
+        self.port_walk.observe_quest_markers(&[]);
+        self.port_walk.observe_avatar_tints(None, HashMap::new());
+        self.forget_port_feeds();
+        self.world_desk = Default::default();
+        self.squad_desk = Default::default();
+        self.exchange_desk = Default::default();
+        self.treasury_desk = Default::default();
+        self.jobs_desk = Default::default();
+        self.space_log = Default::default();
+        self.void_offer = Default::default();
     }
 
     /// **Whether a screen exists for THIS viewer** (16b cut Q.4).
@@ -1313,6 +1449,9 @@ impl TuiApp {
             || self.avatar_modal.open
             || self.world_desk.open
             || self.squad_desk.open
+            || self.exchange_desk.open
+            || self.treasury_desk.open
+            || self.jobs_desk.open
             || self.answering.is_some()
             || !self.requests.is_empty()
             || self.input_mode != InputMode::Normal
@@ -1369,13 +1508,11 @@ impl TuiApp {
             self.pixel.hide();
             self.pixel_suspended_kind = None;
         }
-        // Suspend any active `^G` Kitty/Sixel picture while a modal overlay
-        // (Quests, Palette, Help, Workshop, Market, Requests) is showing so
-        // the modal is never hidden behind a retained Kitty placement.
-        if self.pixel.is_active()
-            && self.pixel.kind() != PictureKind::Cockpit
-            && self.has_modal_overlay()
-        {
+        // Suspend any active picture while a modal overlay (Quests, Palette,
+        // Help, Workshop, Market, Requests) is showing so the modal is never
+        // hidden behind a retained Kitty placement. It comes back with its text
+        // where the reader had it: only an opened picture starts at the newest.
+        if self.pixel.is_active() && self.has_modal_overlay() {
             self.pixel_suspended_kind = Some(self.pixel.kind());
             self.pixel.hide();
         } else if !self.pixel.is_active()
@@ -1389,7 +1526,7 @@ impl TuiApp {
         let showing = self.pixel.is_active();
         let want = self.cockpit_picture_wanted();
         if want && !showing {
-            self.pixel.toggle_for(PictureKind::Cockpit, now);
+            self.toggle_picture(PictureKind::Cockpit, now);
         } else if !want && showing && self.pixel.kind() == PictureKind::Cockpit {
             self.pixel.hide();
         }
@@ -1476,6 +1613,33 @@ impl TuiApp {
             self.port_walk.close_drawer();
         }
         self.caps = caps;
+        if !self.desks_fit() {
+            self.close_desks();
+        }
+    }
+
+    /// Whether a desk is drawn whole. Below the floor the sentence of the floor says what to do.
+    fn desks_fit(&self) -> bool {
+        self.caps.width >= FLOOR_COLS && self.caps.height >= DESK_MIN_ROWS
+    }
+
+    /// The same for a key that opens one. When there is no room, a line says so.
+    fn room_for_a_desk(&mut self) -> bool {
+        let fits = self.desks_fit();
+        if !fits {
+            self.push_local_line(&format!(
+                "A desk needs {FLOOR_COLS} columns and {DESK_MIN_ROWS} rows. Make the window larger."
+            ));
+        }
+        fits
+    }
+
+    fn close_desks(&mut self) {
+        self.world_desk.close();
+        self.squad_desk.close();
+        self.exchange_desk.close();
+        self.treasury_desk.close();
+        self.jobs_desk.close();
     }
 
     /// The current capabilities, for the backend geometry sync.
@@ -1758,14 +1922,33 @@ impl TuiApp {
         if self.manifest.panels.is_empty() || manifest_has(&self.manifest, COCKPIT_FEED) {
             q.push((COCKPIT_FEED.to_string(), empty()));
         }
-        if manifest_has(&self.manifest, QUESTS_FEED) {
-            q.push((QUESTS_FEED.to_string(), empty()));
+        for feed in [QUESTS_FEED, MARKS_FEED] {
+            if manifest_has(&self.manifest, feed) {
+                q.push((feed.to_string(), empty()));
+            }
         }
         if manifest_has(&self.manifest, super::avatar_modal::AVATAR_FEED) {
             q.push((super::avatar_modal::AVATAR_FEED.to_string(), empty()));
         }
+        if self.port_walk.is_aboard_ship() {
+            q.extend(self.bridge_queries());
+        }
         q.extend(self.screen_queries());
         q
+    }
+
+    /// The two feeds of the bridge. The keys, the bar and the palette read the orders in
+    /// `space.cockpit` ([`Self::bridge_frame`]), and in a passage the server sends one only when it
+    /// changes, so it is asked for wherever the player can come to a ship.
+    fn bridge_queries(&self) -> Vec<(String, Value)> {
+        [
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            mush_pixel::holotank::SPACE_HOLOTANK_FEED,
+        ]
+        .into_iter()
+        .filter(|feed| self.manifest.panels.is_empty() || manifest_has(&self.manifest, feed))
+        .map(|feed| (feed.to_owned(), Value::Object(serde_json::Map::new())))
+        .collect()
     }
 
     /// The feed a screen's declaration actually names on THIS server. Screens
@@ -1926,6 +2109,32 @@ impl TuiApp {
         )];
         self.quarry_asks(&mut q);
         q.into_iter().next()
+    }
+
+    /// The player has picked an ore for the quarry, and it is not `family`.
+    fn quarry_shows_other(&self, family: Option<&str>) -> bool {
+        let picked = self.panels.quarry().family.as_deref();
+        picked.is_some() && picked != family
+    }
+
+    /// **The map that the next act on a pad goes by**, of the ore that the quest wants. It is asked for also while the
+    /// quarry is not the screen: when a rig has `moved`, and until the first one has come. The quarry then opens on
+    /// that ore, unless the player has picked another one.
+    fn pad_map_ask(&mut self, moved: bool) -> Option<(String, Value)> {
+        let tracked = self.quests_overlay.tracked_key.as_deref();
+        let family = self.quests_snap.pad_family(tracked)?;
+        if !(moved || self.quests_snap.ship.needs_map())
+            || !manifest_has(&self.manifest, SITE_MAP_FEED)
+        {
+            return None;
+        }
+        if self.panels.quarry().family.is_none() {
+            let mut view = self.panels.quarry().clone();
+            view.family = Some(family.as_str().into());
+            self.panels.set_quarry(view);
+        }
+        let params = serde_json::json!({ "view": "drive", "family": family });
+        Some((SITE_MAP_FEED.to_owned(), params))
     }
 
     /// The slots of the rigs the held site frame lists (`site.rigs[].slot`), in its order;
@@ -2548,7 +2757,173 @@ impl TuiApp {
         queries
     }
 
+    /// Counts the time left of the match on, and tells whether the cockpit has to be painted again.
+    fn follow_match_clock(&mut self, now: i64) -> bool {
+        let left = |panels: &PanelStore| {
+            panels
+                .get(COCKPIT_FEED)
+                .and_then(|frame| panels.match_seconds_left(frame))
+        };
+        let shown = left(&self.panels);
+        self.panels.set_now(now);
+        self.active == COCKPIT_SCREEN && shown != left(&self.panels)
+    }
+
+    /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
+    fn follow_rigs(&mut self, now: i64) -> bool {
+        (!self.quests_snap.ship.at_work().is_empty() || self.works_run_on())
+            && std::mem::replace(&mut self.rigs_drawn, now) != now
+    }
+
+    /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
+    /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
+    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed.
+    #[must_use]
+    pub fn port_feeds_tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
+        self.port_feeds
+            .show(WorldDeskTab::DESK, self.world_desk.shown());
+        self.port_feeds
+            .show(SquadDeskTab::DESK, self.squad_desk.shown());
+        self.port_feeds
+            .show(ExchangeTab::DESK, self.exchange_desk.shown());
+        self.port_feeds
+            .show(TreasuryTab::DESK, self.treasury_desk.shown());
+        self.port_feeds.show(JobsTab::DESK, self.jobs_desk.shown());
+        self.port_feeds.show("Offers", self.offers.shown());
+        if self.manifest.panels.is_empty() || manifest_has(&self.manifest, PORT_TRADE_FEED) {
+            let walks = self.pixel.is_active() && self.pixel.kind() == PictureKind::StationWalk;
+            let walk = walks.then(|| self.port_walk.walk_shows());
+            // The quarry says which port pays the most for the ore in the hold.
+            let hold = PortSections::new(PORT_TRADE_FEED, &["ship", "market_bulletins"]);
+            let quarry = (self.active == QUARRY_SCREEN).then(|| vec![hold]);
+            self.port_feeds.show("Walk", walk.unwrap_or_default());
+            self.port_feeds.show("Quarry", quarry.unwrap_or_default());
+            self.port_feeds
+                .show("Drawer", self.port_walk.drawer_shows());
+            self.port_feeds.show("Quest", self.port_walk.quest_shows());
+            self.port_feeds.show("Works", self.works_shows());
+            self.port_feeds
+                .show("Voyage", self.port_walk.voyage_shows());
+            let ports = self.passage_ports();
+            self.port_feeds
+                .show("Passage", self.port_walk.passages_shown(&ports));
+        }
+        if self.port_walk.hour_grows_old(now) {
+            self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+        }
+        let utc = self.now();
+        self.void_offer.tick(&mut self.port_feeds, utc);
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            void_offer: self.void_offer.open(&self.port_feeds, utc),
+            now: utc,
+        };
+        let mut over = self.exchange_desk.run_out(feeds);
+        over.extend(self.treasury_desk.run_out(feeds));
+        over.extend(self.jobs_desk.run_out(feeds));
+        over.extend(self.squad_desk.run_out(feeds));
+        over.extend(self.world_desk.run_out(feeds));
+        let disarmed = self.exchange_desk.disarm(feeds)
+            | self.treasury_desk.disarm(feeds)
+            | self.jobs_desk.disarm(feeds)
+            | self.squad_desk.disarm(feeds)
+            | self.world_desk.disarm(feeds)
+            | self.port_walk.disarm_sign_on(now);
+        for shown in &over {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        let sold = self.port_walk.follow_hold_sale(&mut self.port_feeds, now);
+        self.say_trade_deltas();
+        let counts = sold
+            | self.follow_voyage(now)
+            | self.follow_legs(utc)
+            | self.follow_match_clock(utc)
+            | self.follow_rigs(utc);
+        let (requests, lost) = self.port_feeds.tick(now);
+        (requests, lost || disarmed || counts || !over.is_empty())
+    }
+
+    #[cfg(test)]
+    pub fn passages_from_the_server(&mut self) {
+        self.port_walk.hops = false;
+    }
+
+    /// The ports whose passages the quest cards, the bars and the Sailing tab read.
+    fn passage_ports(&self) -> Vec<String> {
+        let here = self.port_walk.docked_port_slug();
+        let here = here.or_else(|| self.port_walk.current_port_slug());
+        let offer = self.quests_snap.next_guided_offer_destination(here);
+        let offer = offer.map(|dest| dest.port_id);
+        // The quest that the overlay is on, and those of the palette, tracked or not.
+        let quests = &self.quests_snap.active;
+        let overlay = &self.quests_overlay;
+        let card = (overlay.open && overlay.tab == QuestTab::Active).then_some(overlay.selected);
+        let card = card.and_then(|at| quests.get(at));
+        let listed = self.palette.is_some().then_some(quests);
+        if card.is_none() && listed.is_none() {
+            return self.port_walk.passage_ports(offer.into_iter().collect());
+        }
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let at = self.current_quest_port_owned();
+        let port_of = |quest: &ActiveQuest| {
+            let dest = QuestsSnapshot::departure_port(quest, stowage.as_ref()?, at.as_deref());
+            dest.map(|dest| dest.port_id)
+        };
+        let listed = listed.into_iter().flatten().filter_map(port_of);
+        let ports = card
+            .and_then(port_of)
+            .into_iter()
+            .chain(offer)
+            .chain(listed);
+        self.port_walk.passage_ports(ports.collect())
+    }
+
+    /// The player lets go of every key, for a test whose clock is its own.
+    #[cfg(test)]
+    pub(super) fn let_go(&mut self) {
+        self.world_desk.let_go();
+        self.squad_desk.let_go();
+        self.exchange_desk.let_go();
+        self.treasury_desk.let_go();
+        self.jobs_desk.let_go();
+        self.port_walk.let_go();
+    }
+
+    /// Another character, or perhaps one: nothing that is held is theirs.
+    fn forget_port_feeds(&mut self) {
+        self.port_feeds.clear();
+        self.port_walk.forget_port_trade();
+    }
+
+    fn say_trade_deltas(&mut self) {
+        for delta_msg in self.port_walk.drain_trade_deltas() {
+            self.push_local_line(&format!("[Trade] {delta_msg}"));
+        }
+    }
+
+    /// After an act in the drawer, and where the player stands somewhere else.
+    fn refresh_port_trade(&mut self) {
+        self.port_walk.first_trade_page();
+        self.port_feeds.refresh(PORT_TRADE_FEED, &TRADE_SECTIONS);
+        self.port_feeds
+            .refresh(sailing_plan::FLEET_FEED, sailing_plan::HULLS);
+    }
+
     fn apply_event_inner(&mut self, event: &OutputEvent) -> Vec<(String, Value)> {
+        // An answer to the store is the store's alone, also when it comes too late, and a refusal is no
+        // line of the scrollback. The walk and the drawer keep what an answer of `port.trade` says.
+        if let OutputEvent::Reply { id, event } = event
+            && is_port_ask(*id)
+        {
+            let taken = self.port_feeds.answer(*id, event);
+            return match event.as_ref() {
+                OutputEvent::Panel { feed, .. } if taken && feed == PORT_TRADE_FEED => {
+                    self.apply_event_inner(event)
+                }
+                _ => Vec::new(),
+            };
+        }
         let now = self.now();
         let mut queries = Vec::new();
         // Whether this event answers one of the app's OWN queries (16b cut
@@ -2559,7 +2934,6 @@ impl TuiApp {
             OutputEvent::Reply { event, .. } => event.as_ref(),
             other => other,
         };
-        let mut offer_extracted_for_event = false;
         match event {
             OutputEvent::InvokeResult { id, result } => {
                 // 17g cut C3b (the C3 plan §2.4): a legal-action result is the
@@ -2618,20 +2992,70 @@ impl TuiApp {
             }
             OutputEvent::Room(view) => {
                 let prev_room_id = self.room.as_ref().map(|r| r.id.clone());
+                // Members of a scene and staff in its room are told when it changes. Nobody tells staff
+                // who walk in or out, so ask when the room shows another one, or none.
+                let scene_of = |room: &RoomView| room.ambient.get("scene").map(|s| s["id"].clone());
+                let was = self.room.as_ref().map(&scene_of);
+                if was.is_some_and(|was| was != scene_of(view))
+                    && (self.manifest.panels.is_empty() || manifest_has(&self.manifest, "scenes"))
+                {
+                    queries.push(("scenes".to_owned(), Value::Object(serde_json::Map::new())));
+                }
                 self.room = Some(view.clone());
+                self.game_clock.read_room(view, now);
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
-                self.quests_snap.room_markers = parse_room_markers(view);
+                self.show_marks();
+                let was_aboard = self.port_walk.is_aboard_ship();
+                let was_flying = self.port_walk.is_flying();
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
+                self.end_flight_at_berth(was_flying, now);
+                if self.observe_ship_room(view) {
+                    self.sync_port_walk_quest_state();
+                    queries.extend(self.pad_map_ask(false));
+                }
+                let on_the_bridge = view
+                    .ambient
+                    .get("tacsim")
+                    .is_some_and(|at| at["room"] == "bridge");
+                let came = !was_aboard
+                    || on_the_bridge && prev_room_id.as_deref() != Some(view.id.as_str());
+                if came && self.port_walk.is_aboard_ship() {
+                    queries.extend(self.bridge_queries());
+                }
                 if prev_room_id
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
                 {
-                    // B-60: clear stale room-scoped chat offers on room change.
-                    self.chat_offers.clear();
-                    self.armed_offer_key = None;
-                    self.known_offer_actors.clear();
+                    // The board, the locker and the berths are those of the place where one stands.
+                    self.refresh_port_trade();
+                    // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+                    self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+                    let here = ["market_history", "order_depth"];
+                    self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
+                    self.port_feeds.refresh("port.industry", &["bay"]);
+                    // Nor whom they can hire here, and what they can take.
+                    let jobs = ["board", "work", "crew_for_hire", "crew"];
+                    self.port_feeds.refresh("port.jobs", &jobs);
+                    self.port_feeds.refresh("port.fleet", &["passengers"]);
+                    // A private sale is reported at its own port, and the work of an operation is taken
+                    // at some. No hint says that the player came to it. Nor to the foundry, or to a room
+                    // with a relay half in it.
+                    let here = [
+                        "law_receipts",
+                        "isidis_operation",
+                        "relay_foundry",
+                        "relay_fleet",
+                    ];
+                    self.port_feeds.refresh("port.network", &here);
+                    // Nor that they came to another cab, counter or console.
+                    self.port_feeds.refresh(
+                        "port.operations",
+                        &["rigs", "stations", "salvage", "used_hulls"],
+                    );
+                    // The place where the player stands comes first in the site builder.
+                    self.port_feeds.refresh("build", &["places"]);
                     let tracked_q = self
                         .quests_snap
                         .ordered_active(self.quests_overlay.tracked_key.as_deref())
@@ -2652,13 +3076,14 @@ impl TuiApp {
                         .and_then(|a| a.get("entry"))
                         .and_then(Value::as_str)
                     {
-                        if self.quests_snap.active.is_empty()
-                            && let Some(next_offer) = self.quests_snap.next_guided_offer()
+                        if let Some(next_offer) = self
+                            .quests_snap
+                            .next_guided_offer_after(self.quests_overlay.tracked_key.as_deref())
                             && atlas_entry.eq_ignore_ascii_case(next_offer.giver_room_entry)
                         {
                             let notice = format!(
-                                "[QUEST] Next Guided Step ({}/7) [!]: Speak with {} in {} (F11)",
-                                next_offer.step,
+                                "[QUEST] Next Guided Step ({}) [!]: Speak with {} in {} (F11)",
+                                super::quests::tour_step(next_offer.step),
                                 next_offer.giver_label,
                                 sanitize(&view.name)
                             );
@@ -2668,6 +3093,7 @@ impl TuiApp {
                             self.quests_snap.active_objective_room_with_stowage(
                                 self.quests_overlay.tracked_key.as_deref(),
                                 stowage.as_ref(),
+                                self.port_walk.current_port_slug(),
                             )
                             && atlas_entry.eq_ignore_ascii_case(&obj_room)
                         {
@@ -2678,8 +3104,9 @@ impl TuiApp {
                                 )
                             } else if needs_rig_recovery {
                                 format!(
-                                    "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
-                                    sanitize(&view.name)
+                                    "[QUEST]{step_tag} Recover Rig here: {} ({})",
+                                    sanitize(&view.name),
+                                    self.quests_snap.recover_command()
                                 )
                             } else {
                                 format!(
@@ -2690,7 +3117,7 @@ impl TuiApp {
                             self.push_local_line(&notice);
                             self.sounds.play("power_online", Instant::now());
                         } else if let Some((local_room, is_boarding)) =
-                            self.port_walk.resolved_station_quest_target()
+                            self.arrives_on_the_way(stowage.as_ref())
                             && atlas_entry.eq_ignore_ascii_case(&local_room)
                         {
                             let notice = if is_boarding {
@@ -2709,6 +3136,7 @@ impl TuiApp {
                         }
                     } else if self.port_walk.is_aboard_ship()
                         && needs_rig_recovery
+                        && self.rig_busy(self.quests_snap.recover_command()).is_none()
                         && (self.port_walk.active_location_key() == "bay"
                             || view
                                 .ambient
@@ -2721,8 +3149,9 @@ impl TuiApp {
                                 }))
                     {
                         let notice = format!(
-                            "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
-                            sanitize(&view.name)
+                            "[QUEST]{step_tag} Recover Rig here: {} ({})",
+                            sanitize(&view.name),
+                            self.quests_snap.recover_command()
                         );
                         self.push_local_line(&notice);
                         self.sounds.play("power_online", Instant::now());
@@ -2746,11 +3175,40 @@ impl TuiApp {
                 }
             }
             OutputEvent::Panel { feed, kind, data } => {
+                self.game_clock.read_frame(data, now);
+                if feed.as_str() == PANEL_CHANGED_FEED {
+                    self.port_feeds.changed(data);
+                    return queries;
+                }
+                if feed.as_str() == OFFERS_FEED {
+                    self.observe_offers(data);
+                    return queries;
+                }
+                if feed.as_str() == people::PEOPLE_FEED {
+                    if *kind == PanelFrameKind::Keyframe {
+                        self.apply_people(data);
+                    }
+                    return queries;
+                }
+                if feed.as_str() == MARKS_FEED {
+                    if *kind == PanelFrameKind::Keyframe {
+                        self.apply_marks(data);
+                    }
+                    return queries;
+                }
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
-                        self.quests_snap = parse_quests_frame(data);
+                        let ship = std::mem::take(&mut self.quests_snap.ship);
+                        let marks = std::mem::take(&mut self.quests_snap.room_markers);
+                        self.offers.observe_quests(data);
+                        let before =
+                            std::mem::replace(&mut self.quests_snap, parse_quests_frame(data));
+                        self.quests_snap.room_markers = marks;
+                        self.quests_snap.set_ship(ship);
+                        queries.extend(self.pad_map_ask(false));
                         self.quests_overlay.clamp_selection(&self.quests_snap);
-                        self.quests_overlay.sync_tracked_for(&self.quests_snap);
+                        self.quests_overlay
+                            .sync_tracked_for(&before, &self.quests_snap);
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -2798,10 +3256,17 @@ impl TuiApp {
                 }
                 if feed.as_str() == PORT_TRADE_FEED {
                     if *kind == PanelFrameKind::Keyframe {
-                        let q = self.port_walk.observe_port_trade(data, Instant::now());
-                        for delta_msg in self.port_walk.drain_trade_deltas() {
-                            self.push_local_line(&format!("[Trade] {delta_msg}"));
+                        let was_flying = self.port_walk.is_flying();
+                        if self.port_walk.observe_port_trade(data, Instant::now()) {
+                            self.refresh_port_trade();
                         }
+                        self.end_flight_at_berth(was_flying, now);
+                        // The server shows no room when she leaves or lands.
+                        if let Some(at) = self.port_walk.ship_at() {
+                            self.quests_snap.observe_ship(|it| it.move_to(at));
+                            queries.extend(self.pad_map_ask(false));
+                        }
+                        self.say_trade_deltas();
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -2813,17 +3278,18 @@ impl TuiApp {
                         if !milestones.is_empty() {
                             self.sounds.play("power_online", Instant::now());
                         }
-                        queries.extend(q);
                         queries.extend(self.port_walk.drain_pack_queries(&self.manifest.panels));
                         if self.pixel.kind() == PictureKind::StationWalk {
                             self.pixel.invalidate_last_sent();
                         }
-                        // Store the latest `port.trade` frame in `self.panels` so
-                        // `chart_transit_bar_from_trade_panel` and `context_action_bar`
-                        // can read live voyage/bulletin/locker state too.
-                        let _ = self.panels.apply_panel(feed, *kind, data, now);
                     }
                     return queries;
+                }
+                if feed.as_str() == mush_pixel::space_cockpit::SPACE_COCKPIT_FEED {
+                    self.space_log.observe_frame(data);
+                    // The keys ask its rows, so they must not wait for the next picture.
+                    let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
+                    self.pixel.observe_space(Some(data), holo);
                 }
                 if feed.as_str() == mush_pixel::docking::SPACE_DOCKING_FEED
                     && *kind == PanelFrameKind::Keyframe
@@ -2866,7 +3332,7 @@ impl TuiApp {
                             && self.pixel.can_draw()
                             && self.pixel_home_for(PictureKind::Docking)
                         {
-                            self.pixel.toggle_for(PictureKind::Docking, Instant::now());
+                            self.toggle_picture(PictureKind::Docking, Instant::now());
                         }
                     }
                 }
@@ -2924,13 +3390,30 @@ impl TuiApp {
                 // the panes paint from the same decoder.
                 if matches!(feed.as_str(), MARKET_FEED | HOLDINGS_FEED)
                     && *kind == PanelFrameKind::Keyframe
+                    && !self.market.apply_keyframe(feed, data)
                 {
-                    self.market.apply_keyframe(feed, data);
+                    return queries;
                 }
                 if feed.as_str() == COCKPIT_FEED && *kind == PanelFrameKind::Keyframe {
                     self.workshop.flight_current =
                         data.get("unit").and_then(Value::as_u64).is_some()
                             && data.get("seated").and_then(Value::as_bool) != Some(false);
+                }
+                if feed.as_str() == SITE_MAP_FEED && *kind == PanelFrameKind::Keyframe {
+                    let news = self.lode_news.site(data);
+                    self.tell_lode(&news);
+                    // On a pad the next act of the mining quest goes by the ground around the rig.
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let family = self.quests_snap.pad_family(tracked);
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_site(data, family.as_deref()));
+                    self.sync_port_walk_quest_state();
+                    // The quarry keeps the ore that the player picked, so this map is for the quest alone.
+                    let word = data.pointer("/site/family_word").and_then(Value::as_str);
+                    if word.is_some() && word == family.as_deref() && self.quarry_shows_other(word)
+                    {
+                        return queries;
+                    }
                 }
                 match self.panels.apply_panel(feed, *kind, data, now) {
                     PanelOutcome::NeedsResync(f) => {
@@ -2959,12 +3442,27 @@ impl TuiApp {
                 // a start, a due step, a tell — so the quarry, when it is the screen, pulls the
                 // site map again (never `body.ground`, which no act moves). Anywhere else the
                 // keyframe is stored and asks nothing.
-                if feed.as_str() == TV_STATUS_FEED
-                    && *kind == PanelFrameKind::Keyframe
-                    && self.active == QUARRY_SCREEN
-                    && let Some(ask) = self.quarry_map_ask()
-                {
-                    queries.push(ask);
+                if feed.as_str() == CHART_FEED && *kind == PanelFrameKind::Keyframe {
+                    self.port_walk.observe_chart(data);
+                }
+                if feed.as_str() == TV_STATUS_FEED && *kind == PanelFrameKind::Keyframe {
+                    let news = self.lode_news.status(data);
+                    self.tell_lode(news.as_slice());
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_rig_status(data));
+                    self.sync_port_walk_quest_state();
+                    let shown = self.active == QUARRY_SCREEN;
+                    if shown {
+                        queries.extend(self.quarry_map_ask());
+                    }
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let family = self.quests_snap.pad_family(tracked);
+                    // The ground has not changed while the rig still works.
+                    let step = self.quests_snap.pad_step(tracked);
+                    let over = step.is_some_and(|step| step.command.is_some());
+                    if over && (!shown || self.quarry_shows_other(family.as_deref())) {
+                        queries.extend(self.pad_map_ask(true));
+                    }
                 }
                 match feed.as_str() {
                     "commands.list" => self.set_commands(data),
@@ -3098,45 +3596,14 @@ impl TuiApp {
                 if !sentence && !answered {
                     let plain = text.to_plain_text();
                     let safe_plain = sanitize(&plain);
-                    offer_extracted_for_event = fold_chat_offers_from_source(
-                        &mut self.chat_offers,
-                        &mut self.known_offer_actors,
-                        &safe_plain,
-                        None,
-                        OfferSource::System,
-                    );
                     self.panels.push_cockpit_reply(&plain);
-                    self.port_walk.observe_sys(&safe_plain);
-                    // B-145: only feed space engagement log when in space context and not mail/recap.
-                    let in_space = self
-                        .panels
-                        .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-                        .is_some()
-                        || matches!(
-                            self.pixel.kind(),
-                            PictureKind::SpaceCockpit
-                                | PictureKind::Holotank
-                                | PictureKind::Docking
-                        );
-                    if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
-                        self.space_log.observe_sys(&safe_plain);
-                    }
-                    self.world_desk.observe_sys_line(&safe_plain);
-                    self.squad_desk.observe_sys_line(&safe_plain);
-                    // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
-                    // scrollback ONLY while a desk/drawer that consumes them is open
-                    // and a background UI hydration query is active.
-                    let desk_consuming = self.world_desk.open
-                        || self.squad_desk.open
-                        || self.port_walk.drawer_open();
-                    if desk_consuming
-                        && self
-                            .silent_ui_query_until
-                            .is_some_and(|until| Instant::now() < until)
-                        && !should_always_show_sys_in_scrollback(&safe_plain)
-                    {
-                        return queries;
-                    }
+                    self.port_walk.show_in_drawer(&safe_plain);
+                    // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
+                    self.world_desk.append_lines(&plain);
+                    self.squad_desk.append_lines(&plain);
+                    self.exchange_desk.append_lines(&plain);
+                    self.treasury_desk.append_lines(&plain);
+                    self.jobs_desk.append_lines(&plain);
                 }
             }
             OutputEvent::MailNotice { unread, .. } => {
@@ -3192,6 +3659,10 @@ impl TuiApp {
             OutputEvent::Hello { panels, .. } => {
                 self.workshop.reset();
                 self.market.reset();
+                self.port_feeds.connected();
+                self.port_walk
+                    .stop_hold_sale("The connection to the game was lost.");
+                self.offers.connected();
                 self.quest_milestones.reset();
                 self.manifest.panels.clone_from(panels);
                 // 16b cut Q.4: a world restarted without its arena takes the
@@ -3251,6 +3722,9 @@ impl TuiApp {
                 // refreshes its own manifest cache). What ends a dead seat
                 // there is the unseated answer to the timer heal's map ask —
                 // the `ARENA_MAP_FEED` arm of `Panel` above re-asks the cockpit.
+                if self.port_walk.is_aboard_ship() {
+                    queries.extend(self.bridge_queries());
+                }
                 let cockpit_published =
                     self.manifest.panels.is_empty() || manifest_has(&self.manifest, COCKPIT_FEED);
                 if cockpit_published && self.active != COCKPIT_SCREEN {
@@ -3280,23 +3754,21 @@ impl TuiApp {
             }
             OutputEvent::SessionInfo { character, .. } => {
                 // SessionInfo is an attachment boundary even when labels match.
-                self.workshop.reset();
-                self.market.reset();
-                self.avatar_modal.reset();
-                self.port_walk.observe_avatar_tints(None, HashMap::new());
-                self.chat_offers.clear();
-                self.armed_offer_key = None;
-                self.known_offer_actors.clear();
-                self.manifest.character = Some(sanitize(&character.name));
+                self.forget_character();
+                self.offers.plays(&character.id);
+                self.panels.forget_ended_scene();
+                // What the rigs of this character do is told before this.
+                let name = Some(sanitize(&character.name));
+                if self.manifest.character.is_some() && self.manifest.character != name {
+                    self.quests_snap.set_ship(Default::default());
+                }
+                self.manifest.character = name;
             }
             OutputEvent::Resumed { .. } => {
                 self.workshop.reset();
                 self.market.reset();
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
-                self.chat_offers.clear();
-                self.armed_offer_key = None;
-                self.known_offer_actors.clear();
                 // The mode resets on a resume (D-I-17). A pending request is
                 // gone server-side after a full re-attach (I10 is RAM-only),
                 // and its id may be reminted, so drop the overlay too.
@@ -3311,43 +3783,9 @@ impl TuiApp {
                 return queries;
             }
             OutputEvent::Narrative { kind, actor, text } => {
-                let raw_plain = sanitize(&text.to_plain_text());
-                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`
-                // by a non-player actor). Player say/pose/page/whisper/emit never create chips.
-                let is_non_player_say = *kind == mush_proto::NarrativeKind::Say
-                    && actor.as_ref().is_some_and(|a| {
-                        let clean_name = sanitize(&a.name);
-                        let is_self = self
-                            .manifest
-                            .character
-                            .as_deref()
-                            .is_some_and(|me| me.eq_ignore_ascii_case(&clean_name));
-                        let is_connected_player = self
-                            .who
-                            .iter()
-                            .any(|w| w.name.eq_ignore_ascii_case(&clean_name));
-                        !is_self && !is_connected_player
-                    });
-                if is_non_player_say {
-                    offer_extracted_for_event = fold_chat_offers_from_source(
-                        &mut self.chat_offers,
-                        &mut self.known_offer_actors,
-                        &raw_plain,
-                        actor.as_ref().map(|a| a.name.as_str()),
-                        OfferSource::NpcSpeech,
-                    );
-                }
-                let bubble_plain = if offer_extracted_for_event {
-                    sanitize_chat_offer_prose(&raw_plain)
-                } else {
-                    raw_plain
-                };
-                self.port_walk.observe_narrative(
-                    *kind,
-                    actor.as_ref(),
-                    &bubble_plain,
-                    Instant::now(),
-                );
+                let plain = sanitize(&text.to_plain_text());
+                self.port_walk
+                    .observe_narrative(*kind, actor.as_ref(), &plain, Instant::now());
                 if self.pixel.kind() == PictureKind::StationWalk {
                     self.pixel.invalidate_last_sent();
                 }
@@ -3361,39 +3799,13 @@ impl TuiApp {
             None
         };
         let step6_rig_recovery_blocked = self.port_walk.quest_mining_ore_stowed() == Some(false);
-        // Wave A + B-145: strip raw HMAC tokens from visible scrollback prose ONLY when an
-        // offer chip was actually extracted from this event AND a chip bar screen is active.
-        let chip_bar_visible =
-            self.active == ScreenId(1) || self.pixel.kind() == PictureKind::StationWalk;
-        let sanitized_event: Option<OutputEvent> = if offer_extracted_for_event && chip_bar_visible
-        {
-            match event {
-                OutputEvent::Sys(text) => {
-                    let raw = text.to_plain_text();
-                    let cleaned = sanitize_chat_offer_prose(&raw);
-                    (cleaned != raw).then(|| OutputEvent::Sys(RichText::plain(cleaned)))
-                }
-                OutputEvent::Narrative { kind, actor, text } => {
-                    let raw = text.to_plain_text();
-                    let cleaned = sanitize_chat_offer_prose(&raw);
-                    (cleaned != raw).then(|| OutputEvent::Narrative {
-                        kind: *kind,
-                        actor: actor.clone(),
-                        text: RichText::plain(cleaned),
-                    })
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
-        let render_ev = sanitized_event.as_ref().unwrap_or(event);
         for entry in render_event_with_quest_context(
-            render_ev,
+            event,
             &self.caps,
             &self.theme,
             now,
             quest_exit.as_ref(),
+            &self.quests_snap.room_markers,
             step6_rig_recovery_blocked,
         ) {
             self.push_entry(entry);
@@ -3632,6 +4044,37 @@ impl TuiApp {
         self.requests.len() != before
     }
 
+    /// What a rig brought up that is news, with a sound.
+    fn tell_lode(&mut self, news: &[String]) {
+        for line in news {
+            self.push_local_line(line);
+            self.sounds.play("power_online", Instant::now());
+        }
+    }
+
+    /// The order to drill with the rig in `slot` at a site with echoes, or none at another site.
+    fn drill_order(&self, slot: u8) -> Option<String> {
+        let tracked = self.quests_overlay.tracked_key.as_deref();
+        let mining = self.quests_snap.surface_mining_status(tracked);
+        let wants = mining.filter(|quest| quest.has_mine_step && !quest.mine_done);
+        super::lode::drill_order(
+            self.panels.get(SITE_MAP_FEED),
+            slot,
+            wants
+                .as_ref()
+                .map(|quest| quest.recommended_family.as_str()),
+        )
+    }
+
+    /// What the key to mine fills in for the rig in `slot`. During a run the key that began it ends it.
+    fn mine_key_order(&self, slot: u8) -> String {
+        if self.quests_snap.ship.mines(slot) {
+            return format!("+tv/{slot} mine stop");
+        }
+        self.drill_order(slot)
+            .unwrap_or_else(|| format!("+tv/{slot} mine"))
+    }
+
     fn push_local_line(&mut self, text: &str) {
         let now = self.now();
         self.push_entry(Entry {
@@ -3741,27 +4184,47 @@ impl TuiApp {
         self.flush_burst_ui(&mut budget, true);
     }
 
+    /// Open the view on `kind`, or close it. The text under a picture opens at its newest line,
+    /// whatever the scene was scrolled to.
+    fn toggle_picture(&mut self, kind: PictureKind, now: Instant) -> bool {
+        let opened = self.pixel.toggle_for(kind, now);
+        if opened {
+            self.scroll_off = 0;
+        }
+        opened
+    }
+
     fn handle_key_with_budget(&mut self, key: Key, r: &mut InputResult, budget: &mut BurstBudget) {
         let flying = self.mode == Mode::Nav;
         let asked = r.queries.len();
+        let said = r.submit.len();
         self.handle_key_inner(key, r, budget);
         // The market's page asks a key raised (entering the screen, `r`, a
         // page key): out until their keyframes answer.
         let now = self.now();
         self.market
             .asked(r.queries.get(asked..).unwrap_or(&[]), now);
-        if flying
-            && self.mode == Mode::Input
-            && self.pixel.is_active()
-            && self.pixel.kind() == PictureKind::Cockpit
-        {
+        if flying && self.mode == Mode::Input && self.pixel.is_active() {
             self.pixel.chat_opened(Instant::now());
         }
         if self.pixel_sync() {
             r.redraw = true;
             self.pixel_moved = true;
         }
-        r.extend_submits(self.pixel.take_orders());
+        // A held step ends when the walk loses the keys: the release goes elsewhere.
+        if self.mode == Mode::Input
+            || !self.pixel.is_active()
+            || self.pixel.kind() != PictureKind::StationWalk
+        {
+            self.port_walk.stop_motion();
+        }
+        self.send_picture_orders(r);
+        if r.submit.len() > said {
+            self.void_offer.command_sent(&mut self.port_feeds);
+        }
+        for notice in self.pixel.take_notices() {
+            self.push_local_line(&notice);
+        }
     }
 
     fn flush_burst_ui(&mut self, budget: &mut BurstBudget, end_of_burst: bool) {
@@ -3788,20 +4251,6 @@ impl TuiApp {
         // while one is open it has the first say over every key but the
         // detach (the text cockpit's chat line among them, `Self::pixel_key`),
         // and screen 0's own picture passes the global keys on (G.12b).
-        if !matches!(
-            key,
-            Key::Ctrl('y')
-                | Key::Mouse(_)
-                | Key::GraphicsOk
-                | Key::GraphicsErr
-                | Key::GraphicsImageErr(_)
-                | Key::CellSize(_)
-                | Key::DeviceAttributes(_)
-                | Key::KeyboardFlags(_)
-                | Key::TermVersion(_)
-        ) {
-            self.armed_offer_key = None;
-        }
         match key {
             Key::GraphicsOk | Key::GraphicsErr => {
                 self.pixel.graphics_reply(key == Key::GraphicsOk);
@@ -3838,24 +4287,22 @@ impl TuiApp {
                 self.handle_mouse(ev, r);
                 return;
             }
+            // Only an offer the player can see: the bar is not on every screen.
             Key::Ctrl('y')
-                if !self.chat_offers.is_empty()
+                if self.last_offer_bar_hits.is_some()
                     && self.mode == Mode::Nav
                     && !self.has_modal_overlay()
                     && !self.port_walk.drawer_open() =>
             {
-                // B-60: Ctrl+Y never binds to a secondary/decline chip (e.g. +quest/decline).
-                if let Some(idx) = self.chat_offers.iter().position(|o| !o.is_secondary) {
-                    self.activate_chat_offer(idx, r);
-                }
+                self.fill_from_offer();
                 return;
             }
-            Key::Alt('X') if !self.chat_offers.is_empty() => {
+            Key::Alt('X') if self.last_offer_bar_hits.is_some() && !self.desk_open() => {
                 // B-145: use uppercase Alt+Shift+X so lowercase Alt+x stays bound to screen keys.
-                self.dismiss_chat_offers();
+                self.dismiss_offers();
                 return;
             }
-            Key::Ctrl('g') => {
+            Key::Ctrl('g') if !self.desk_open() => {
                 // `SSH-M-06`: cancel any active inline hull rename before toggling the viewport so
                 // keystrokes are not left trapped in the edit buffer after opening/closing `^G`.
                 self.port_walk.cancel_hull_edit();
@@ -3897,7 +4344,7 @@ impl TuiApp {
                     return;
                 };
                 let now = Instant::now();
-                let opened = self.pixel.toggle_for(kind, now);
+                let opened = self.toggle_picture(kind, now);
                 if opened && kind == PictureKind::Replay {
                     self.pixel_replay_follow(true);
                 }
@@ -3907,25 +4354,18 @@ impl TuiApp {
                         PictureKind::SpaceCockpit | PictureKind::Holotank | PictureKind::Docking
                     )
                 {
-                    for f in [
-                        mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-                        mush_pixel::holotank::SPACE_HOLOTANK_FEED,
-                    ] {
-                        if self.manifest.panels.is_empty() || manifest_has(&self.manifest, f) {
-                            r.push_query((f.to_string(), Value::Object(serde_json::Map::new())));
-                        }
-                    }
+                    r.extend_queries(self.bridge_queries());
                 }
                 if opened && kind == PictureKind::StationWalk {
                     let mut queries = Vec::new();
                     self.port_walk
-                        .ensure_queries(&self.manifest.panels, &mut queries, now);
+                        .ensure_queries(&self.manifest.panels, &mut queries);
                     r.extend_queries(queries);
                 }
                 if opened && self.mode == Mode::Input {
                     self.leave_input(true);
                 }
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 r.extend_submits(self.port_walk.take_orders());
                 self.pixel_chart_ask_burst(r);
                 return;
@@ -3968,7 +4408,13 @@ impl TuiApp {
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
+            let whose = self.market.organization();
             self.market.key(key);
+            if self.market.organization() != whose {
+                // Nothing on the screen is theirs. The desk has asked for both pages.
+                self.panels.forget(MARKET_FEED);
+                self.panels.forget(HOLDINGS_FEED);
+            }
             r.extend_invokes(self.market.take_invokes());
             r.extend_queries(self.market.take_queries());
             return;
@@ -3976,6 +4422,7 @@ impl TuiApp {
         if key != Key::Ctrl(']')
             && self.active == ScreenId(1)
             && self.port_walk.drawer_open()
+            && !self.desk_open()
             && self.caps.width >= FLOOR_COLS
             && self.caps.height >= MIN_CHROME_ROWS
             && self.requests.is_empty()
@@ -3985,23 +4432,16 @@ impl TuiApp {
             let out =
                 self.port_walk
                     .handle_key(key, false, false, &self.manifest.panels, Instant::now());
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            r.extend_submits(self.port_walk.take_orders());
-            r.extend_queries(out.queries);
-            if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
-                self.port_walk.stop_motion();
-                self.quests_overlay
-                    .open_for_npc(&self.quests_snap, &npc_id, &npc_name);
-                if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
-                    r.push_query((QUESTS_FEED.to_string(), Value::Null));
-                }
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.line.set(&prefill);
-                self.mode = Mode::Input;
-            }
+            self.walk_outcome(out, r);
+            return;
+        }
+        if key != Key::Ctrl(']')
+            && self.desk_open()
+            && self.requests.is_empty()
+            && self.answering.is_none()
+            && self.input_mode == InputMode::Normal
+        {
+            self.desk_key(key, r);
             return;
         }
         match key {
@@ -4011,11 +4451,8 @@ impl TuiApp {
             }
             Key::Ctrl('t') if self.active == ScreenId(1) => {
                 let mut queries = Vec::new();
-                self.port_walk.toggle_contextual_drawer(
-                    &self.manifest.panels,
-                    &mut queries,
-                    Instant::now(),
-                );
+                self.port_walk
+                    .toggle_contextual_drawer(&self.manifest.panels, &mut queries);
                 r.extend_queries(queries);
                 r.extend_submits(self.port_walk.take_orders());
                 return;
@@ -4077,11 +4514,9 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.line.set(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
+                    // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
                     if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
                         r.push_query((QUESTS_FEED.to_string(), Value::Null));
@@ -4089,53 +4524,6 @@ impl TuiApp {
                 }
             }
             self.sync_port_walk_quest_state();
-            return;
-        }
-        if self.avatar_modal.open
-            && self.answering.is_none()
-            && self.input_mode == InputMode::Normal
-        {
-            let out = self.avatar_modal.handle_key(key);
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(msg) = out.close_notice {
-                self.push_local_line(&msg);
-            }
-            self.port_walk.observe_avatar_tints(
-                self.avatar_modal.self_tint_hex(),
-                self.avatar_modal.room_tints(),
-            );
-            return;
-        }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            let out = self.world_desk.handle_key(key);
-            for q in out.silent_queries {
-                self.submit_ui_command(q, r);
-            }
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.mode = Mode::Input;
-                self.line.set(&prefill);
-            }
-            return;
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            let out = self.squad_desk.handle_key(key);
-            for q in out.silent_queries {
-                self.submit_ui_command(q, r);
-            }
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.mode = Mode::Input;
-                self.line.set(&prefill);
-            }
             return;
         }
         if key == Key::F(10) && self.answering.is_none() && self.input_mode == InputMode::Normal {
@@ -4178,6 +4566,147 @@ impl TuiApp {
         match self.mode {
             Mode::Nav => self.nav_key(key, r, budget),
             Mode::Input => self.input_key(key, r, budget),
+        }
+    }
+
+    /// Whether the World Affairs desk, the Squad desk, the Exchange desk, the Treasury desk, the Jobs desk or the
+    /// avatar editor is open.
+    fn desk_open(&self) -> bool {
+        self.world_desk.open
+            || self.squad_desk.open
+            || self.exchange_desk.open
+            || self.treasury_desk.open
+            || self.jobs_desk.open
+            || self.avatar_modal.open
+    }
+
+    /// A key while a desk is open: the key that opened it closes it, and every other key is the
+    /// desk's own, so none acts behind it.
+    fn desk_key(&mut self, key: Key, r: &mut InputResult) {
+        if self.avatar_modal.open {
+            let key = if key == Key::Ctrl('f') { Key::Esc } else { key };
+            let out = self.avatar_modal.handle_key(key);
+            for cmd in out.commands {
+                self.submit_ui_command(cmd, r);
+            }
+            if let Some(msg) = out.close_notice {
+                self.push_local_line(&msg);
+            }
+            if let Some(command) = out.prefill_input {
+                self.fill_with_command(command);
+            }
+            self.port_walk.observe_avatar_tints(
+                self.avatar_modal.self_tint_hex(),
+                self.avatar_modal.room_tints(),
+            );
+            return;
+        }
+        let now = self.now();
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            void_offer: self.void_offer.open(&self.port_feeds, now),
+            now,
+        };
+        let mut trades = false;
+        let out = if self.exchange_desk.open {
+            let out = self.exchange_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
+        } else if self.treasury_desk.open {
+            let out = self.treasury_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
+        } else if self.jobs_desk.open {
+            let out = self.jobs_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
+        } else if self.world_desk.open {
+            if key == Key::F(12) {
+                self.world_desk.close();
+                return;
+            }
+            self.world_desk.handle_key(key, feeds)
+        } else {
+            if key == Key::Ctrl('b') {
+                self.squad_desk.close();
+                return;
+            }
+            self.squad_desk.handle_key(key, feeds)
+        };
+        self.desk_outcome(out, r);
+        if trades {
+            // The board and the wallet of the drawer behind the desk. No hint names the board.
+            self.refresh_port_trade();
+        }
+    }
+
+    /// What a key in the drawer or in the walk view asks for.
+    fn walk_outcome(&mut self, out: WalkKeyOutcome, r: &mut InputResult) {
+        let asked = self.port_walk.take_asked();
+        for cmd in out.commands {
+            self.submit_command(cmd, asked, r);
+        }
+        r.extend_submits(self.port_walk.take_orders());
+        r.extend_queries(out.queries);
+        if out.refresh_trade {
+            self.refresh_port_trade();
+        }
+        if out.ask_passages {
+            self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+        }
+        let opens = out.open_list.is_some() || out.open_treasury || out.open_jobs.is_some();
+        let room = opens && self.room_for_a_desk();
+        if let Some((ExchangeTab::Works, _)) = out.open_list {
+            self.open_works(r);
+        } else if let Some((tab, good)) = out.open_list.filter(|_| room) {
+            let row = good.map(|good| exchange_desk::row_of_good(&good));
+            let out = self.exchange_desk.open_on_row(tab, row);
+            self.desk_outcome(out, r);
+        }
+        for shown in &out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        if out.open_treasury && room {
+            let out = self.treasury_desk.open_on(TreasuryTab::default());
+            self.desk_outcome(out, r);
+        }
+        if let Some((tab, kind)) = out.open_jobs.filter(|_| room) {
+            let out = self.jobs_desk.open_opened(tab, kind);
+            self.desk_outcome(out, r);
+        }
+        if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
+            self.port_walk.stop_motion();
+            self.quests_overlay
+                .open_for_npc(&self.quests_snap, &npc_id, &npc_name);
+            if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
+                r.push_query((QUESTS_FEED.to_string(), Value::Null));
+            }
+        }
+        if let Some(prefill) = out.prefill_input {
+            self.port_walk.stop_motion();
+            self.prefill(&prefill);
+            self.mode = Mode::Input;
+        }
+    }
+
+    /// What a desk asks for. A command goes out before the questions about what it did.
+    fn desk_outcome(&mut self, out: DeskOutcome, r: &mut InputResult) {
+        for cmd in out.commands {
+            self.submit_command(cmd, out.asked, r);
+        }
+        for shown in out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        for feed in out.panels {
+            if self.manifest.panels.is_empty() || manifest_has(&self.manifest, feed) {
+                let everything = Value::Object(serde_json::Map::new());
+                r.push_query((feed_query(feed).to_owned(), everything));
+            }
+        }
+        if let Some(prefill) = out.prefill_input {
+            self.mode = Mode::Input;
+            self.prefill(&prefill);
         }
     }
 
@@ -4239,11 +4768,9 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.line.set(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
+                    // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
                     if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
                         r.push_query((QUESTS_FEED.to_string(), Value::Null));
@@ -4264,31 +4791,14 @@ impl TuiApp {
                 &self.manifest.panels,
                 Instant::now(),
             );
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            r.extend_submits(self.port_walk.take_orders());
-            r.extend_queries(out.queries);
-            if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
-                self.port_walk.stop_motion();
-                self.quests_overlay
-                    .open_for_npc(&self.quests_snap, &npc_id, &npc_name);
-                if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
-                    r.push_query((QUESTS_FEED.to_string(), Value::Null));
-                }
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.port_walk.stop_motion();
-                self.line.set(&prefill);
-                self.mode = Mode::Input;
-            }
+            self.walk_outcome(out, r);
             self.pixel.invalidate_last_sent();
             return true;
         }
         if key == Key::Enter {
             self.port_walk.stop_motion();
             self.pixel.chat_opened(Instant::now());
-            r.extend_submits(self.pixel.take_orders());
+            self.send_picture_orders(r);
             r.extend_submits(self.port_walk.take_orders());
             self.mode = Mode::Input;
             match self.draft.take() {
@@ -4300,11 +4810,8 @@ impl TuiApp {
         if self.pixel.kind() == PictureKind::StationWalk {
             if key == Key::Ctrl('t') {
                 let mut queries = Vec::new();
-                self.port_walk.toggle_contextual_drawer(
-                    &self.manifest.panels,
-                    &mut queries,
-                    Instant::now(),
-                );
+                self.port_walk
+                    .toggle_contextual_drawer(&self.manifest.panels, &mut queries);
                 r.extend_queries(queries);
                 return true;
             }
@@ -4321,37 +4828,18 @@ impl TuiApp {
                 &self.manifest.panels,
                 Instant::now(),
             );
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            r.extend_submits(self.port_walk.take_orders());
-            r.extend_queries(out.queries);
-            if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
-                self.port_walk.stop_motion();
-                self.quests_overlay
-                    .open_for_npc(&self.quests_snap, &npc_id, &npc_name);
-                if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
-                    r.push_query((QUESTS_FEED.to_string(), Value::Null));
-                }
-                self.pixel.invalidate_last_sent();
-                return true;
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.port_walk.stop_motion();
-                self.line.set(&prefill);
-                self.mode = Mode::Input;
-                self.pixel.invalidate_last_sent();
-                return true;
-            }
-            if out.enter_helm_cockpit {
+            let (enter_helm, close_view) = (out.enter_helm_cockpit, out.close_pixel_view);
+            let consumed = out.consumed;
+            self.walk_outcome(out, r);
+            if enter_helm {
                 self.pixel.switch_kind_live(PictureKind::SpaceCockpit);
                 return true;
             }
-            if out.close_pixel_view {
+            if close_view {
                 self.pixel.hide();
                 return true;
             }
-            if out.consumed {
+            if consumed {
                 self.pixel.invalidate_last_sent();
                 return true;
             }
@@ -4365,14 +4853,10 @@ impl TuiApp {
         ) && self.active == ScreenId(1)
             && self.port_walk.seated_at_helm()
             && (key == Key::Esc
-                || (self.pixel.kind() != PictureKind::Docking
-                    && matches!(key, Key::Char('q' | 'Q'))))
+                || (self.pixel.kind() == PictureKind::Chart && matches!(key, Key::Char('q' | 'Q'))))
         {
-            // `SSH-C-05`: in 6-DOF `Docking`, `q` must reach `pixel.key()` for Roll CCW;
-            // only `Esc` stands up from Docking. Standing up notifies the server via
-            // `+helm/station off`.
-            self.port_walk.set_seated_at_helm(false);
-            r.push_submit("+helm/station off".to_string());
+            // `q` is no key of the bridge, and it rolls the ship in the docking view.
+            self.stand_from_helm(r);
             self.pixel.switch_kind_live(PictureKind::StationWalk);
             return true;
         }
@@ -4409,14 +4893,14 @@ impl TuiApp {
             }
         }
         let used = self.pixel.key(key, Instant::now());
-        r.extend_submits(self.pixel.take_orders());
+        self.send_picture_orders(r);
         self.pixel_chart_ask_burst(r);
         match used {
             KeyUse::Used => true,
             KeyUse::Passed => false,
             KeyUse::Prefill(line) => {
                 self.pixel.chat_opened(Instant::now());
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 self.enter_input(Some(line));
                 self.order_prefill = true;
                 true
@@ -4425,8 +4909,8 @@ impl TuiApp {
     }
 
     /// **The replay picture's keys that need the document** (doc 21 cut G.8,
-    /// Wave 216, Waves AB/DC/DI/CS/HR/KQ): `,`/`.` step keyframes, `[`/`]` step
-    /// combat highlights (falling back to ±10 s), `w`/`W` jump wrecks, `g`/`G`
+    /// Wave 216, Waves AB/DC/DI/CS/HR/KQ): `,`/`.` step keyframes, `[`/`]` move
+    /// ten seconds, `n`/`N` jump combat highlights, `w`/`W` jump wrecks, `g`/`G`
     /// focus Top Gun, `Tab`/`BackTab`/`u` cycle focus (in both Replay and Live
     /// Observer), `C` copies the After-Action Report via OSC 52, and `x` closes.
     fn pixel_replay_key(&mut self, key: Key, r: &mut InputResult) -> bool {
@@ -4453,20 +4937,13 @@ impl TuiApp {
             let next_hl = doc.adjacent_highlight_ms(t, 1);
             let prev_wreck = doc.adjacent_wreck_ms(t, -1);
             let next_wreck = doc.adjacent_wreck_ms(t, 1);
-            let top_gun_idx = doc.scorecard().top_gun.map(|(i, _, _, _)| i);
-            let aar = doc.format_after_action_report();
+            let best = doc.best_unit();
+            let report = doc.report();
             (
-                times,
-                end_ms,
-                prev_hl,
-                next_hl,
-                prev_wreck,
-                next_wreck,
-                top_gun_idx,
-                aar,
+                times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report,
             )
         });
-        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, top_gun_idx, aar)) =
+        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report)) =
             doc_meta
         else {
             return false;
@@ -4524,16 +5001,20 @@ impl TuiApp {
                 }
             }
             Key::Char('g' | 'G') => {
-                if let Some(idx) = top_gun_idx
-                    && let Ok(f) = u16::try_from(idx)
+                if let Some(best) = best
                     && let Some(p) = self.picture.as_mut()
                 {
-                    p.focus = f;
+                    p.focus = best;
                     self.pixel.invalidate_last_sent();
                 }
             }
             Key::Char('C') => {
-                self.queue_osc52_copy(&aar, "Copied replay After-Action Report to clipboard.");
+                if let Some(report) = report {
+                    self.queue_osc52_copy(
+                        &report,
+                        "Copied replay After-Action Report to clipboard.",
+                    );
+                }
             }
             Key::Char('u') | Key::Tab => self.local_action(LocalAction::PictureFocus, r),
             Key::Char('x') => self.local_action(LocalAction::PictureClose, r),
@@ -4610,6 +5091,36 @@ impl TuiApp {
         r.extend_invokes(self.workshop.take_invokes());
     }
 
+    /// The palette's docking orders: the docking picture's own key while it flies the bow, else
+    /// the order by name, which a terminal without pictures can send too (B-139).
+    fn docking_order(&mut self, key: char, order: &str, r: &mut InputResult) {
+        if self.pixel.is_active() && self.pixel.kind() == PictureKind::Docking {
+            let _ = self.pixel.key(Key::Char(key), Instant::now());
+            self.send_picture_orders(r);
+        } else {
+            self.submit_ui_command(format!("+helm/dock {order}"), r);
+        }
+    }
+
+    /// The last `space.cockpit` of the ship that the player is aboard. The panel keeps the frame of a
+    /// ship that they have left.
+    fn bridge_frame(&self) -> Option<&Value> {
+        let frame = self
+            .panels
+            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)?;
+        self.port_walk.is_aboard_ship().then_some(frame)
+    }
+
+    /// Get up from the helm view. Whoever holds a station gives it back; a captain who has the command
+    /// only because nobody else does has nothing to give.
+    fn stand_from_helm(&mut self, r: &mut InputResult) {
+        self.port_walk.set_seated_at_helm(false);
+        let order = "+helm/station off";
+        if space_order(self.bridge_frame(), order) != Gate::NotOffered {
+            r.push_submit(order.to_owned());
+        }
+    }
+
     fn open_quests(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
@@ -4623,16 +5134,15 @@ impl TuiApp {
         self.palette = None;
         self.help = false;
         self.squad_desk.close();
+        self.exchange_desk.close();
+        self.treasury_desk.close();
+        self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.world_desk.open {
             self.world_desk.close();
-        } else {
-            let queries = self
-                .world_desk
-                .open_on(super::world_desk::WorldDeskTab::Factions);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+        } else if self.room_for_a_desk() {
+            let out = self.world_desk.open_on(WorldDeskTab::default());
+            self.desk_outcome(out, r);
         }
     }
 
@@ -4640,24 +5150,28 @@ impl TuiApp {
         self.palette = None;
         self.help = false;
         self.world_desk.close();
+        self.exchange_desk.close();
+        self.treasury_desk.close();
+        self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.squad_desk.open {
             self.squad_desk.close();
-        } else {
-            let queries = self
-                .squad_desk
-                .open_on(super::squad_desk::SquadDeskTab::Party);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+        } else if self.room_for_a_desk() {
+            // A void on offer is open for seconds, so the desk opens on the tab that takes it.
+            let offered = self.void_offer.open(&self.port_feeds, self.now()).is_some();
+            let out = self.squad_desk.open_on(if offered {
+                SquadDeskTab::FieldRigs
+            } else {
+                SquadDeskTab::default()
+            });
+            self.desk_outcome(out, r);
         }
     }
 
     fn open_avatar_modal(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
-        self.world_desk.close();
-        self.squad_desk.close();
+        self.close_desks();
         if self.avatar_modal.open {
             self.avatar_modal.close_modal();
         } else {
@@ -4680,6 +5194,34 @@ impl TuiApp {
     /// for the active gameplay stance (`Station Walk`, `Ship Deck`, `Space Helm`, `Surface Rig`, `Ground Combat`).
     #[must_use]
     pub fn context_action_bar(&self) -> Option<ContextActionBar> {
+        let mut bar = self.resolve_action_bar()?;
+        for slot in &mut bar.slots {
+            if let ActionSlotCommand::Prefill(cmd) = &slot.command {
+                slot.cooling |= self.order_off(cmd).is_some();
+            }
+        }
+        Some(bar)
+    }
+
+    /// Why an order of the bridge or of a rig in a slot of the bar is off, or `None` for one that is on and for
+    /// any other command.
+    fn order_off(&self, cmd: &str) -> Option<String> {
+        is_space_order(cmd)
+            .then(|| order_refusal(self.bridge_frame(), cmd))
+            .flatten()
+            .or_else(|| self.rig_busy(cmd))
+    }
+
+    /// What the rig does that this line orders, when the server would refuse the line because of that, as
+    /// `Rig 1: Mining, 1:10.`
+    fn rig_busy(&self, line: &str) -> Option<String> {
+        let (slot, doing) = self.quests_snap.ship.busy_for(line)?;
+        let clock = &self.game_clock;
+        let words = doing.busy_words(clock.at(self.now()), clock.rate());
+        Some(format!("Rig {slot}: {words}."))
+    }
+
+    fn resolve_action_bar(&self) -> Option<ContextActionBar> {
         let context = if self.pixel.shown().is_some() {
             match self.pixel.kind() {
                 PictureKind::StationWalk => {
@@ -4723,11 +5265,10 @@ impl TuiApp {
         let tracked_key = self.quests_overlay.tracked_key.as_deref();
         let stowage = self.port_walk.quest_stowage_telemetry();
         let qm = self.quests_snap.surface_mining_status(tracked_key);
-        let ore_stowed = qm
-            .as_ref()
-            .zip(stowage.as_ref())
-            .is_some_and(|(m, st)| st.commodity_qty(&m.target_ore_slug) > 0);
-        let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.mine_done && !ore_stowed);
+        let ore_stowed = qm.as_ref().zip(stowage.as_ref()).is_some_and(|(m, st)| {
+            m.ore_stowed(st.commodity_qty(&m.target_ore_slug)) == Some(true)
+        });
+        let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.recover_rig && !ore_stowed);
         let quest_mining_step = qm.as_ref().and_then(|m| {
             if !m.scan_done {
                 Some("scan")
@@ -4903,10 +5444,14 @@ impl TuiApp {
                     (_, Some(p)) => format!("{p}%"),
                     (_, None) => "Locked".to_string(),
                 });
-            let next_lock_des = cockpit
-                .filter(|_| lock_idx.is_some_and(|(_, total)| total > 1))
-                .and_then(|frame| super::action_bar::cycle_hostile_designator(frame, 1))
-                .map(|(des, _, _)| des);
+            // With no hostile locked, the nearest; with one locked, the next of several.
+            let next_lock_des = cockpit.and_then(|frame| match lock_idx {
+                None => super::ground_tactics::pick_next_hostile_designator(frame, None, 1),
+                Some((_, 0..=1)) => None,
+                Some(_) => {
+                    super::action_bar::cycle_hostile_designator(frame, 1).map(|(des, _, _)| des)
+                }
+            });
             let hot = cockpit
                 .and_then(|v| v.pointer("/heat/overheated"))
                 .and_then(Value::as_bool)
@@ -4916,15 +5461,7 @@ impl TuiApp {
             (None, false, None, None, false)
         };
 
-        let under_way = self
-            .panels
-            .get(PORT_TRADE_FEED)
-            .and_then(|v| {
-                v.pointer("/ship/voyage/status")
-                    .or_else(|| v.pointer("/voyage/status"))
-            })
-            .and_then(Value::as_str)
-            .is_some_and(|s| s == "under_way" || s == "departing");
+        let under_way = self.port_walk.has_voyage();
         let sim_career = self.port_walk.sim_career_summary();
         let sim_career_badge_owned = sim_career.as_ref().map(|c| {
             if c.all_ace {
@@ -4956,11 +5493,24 @@ impl TuiApp {
             }
         });
 
+        // On the ground the player picks a rig. Elsewhere it is the one to bring home.
+        let rig_slot = self
+            .quests_snap
+            .rig_to_recover()
+            .filter(|_| needs_rig_recovery && context != ActionBarContext::SurfaceRig)
+            .or_else(|| self.quarry_rig())
+            .unwrap_or(1);
+        let drill = self.drill_order(rig_slot);
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
+            on_pad: self.port_walk.settled_pad(),
+            docked: self.port_walk.docked_port_slug().is_some(),
+            goes_ashore: self.port_walk.goes_ashore(),
+            pad: qm.as_ref().and_then(|m| m.pad.as_ref()),
             dest_port,
             dest_label,
-            rig_slot: self.quarry_rig().unwrap_or(1),
+            rig_slot,
+            drill: drill.as_deref(),
             under_way,
             needs_rig_recovery,
             ore_stowed,
@@ -5017,10 +5567,23 @@ impl TuiApp {
         }
         match cmd {
             ActionSlotCommand::Prefill(cmd) => {
+                if let Some(why) = self.order_off(&cmd) {
+                    self.push_local_line(&why);
+                    return true;
+                }
+                if cmd == "+ship/leave"
+                    && let Some(way) = self.port_walk.walk_ashore(Instant::now())
+                {
+                    if self.port_walk.seated_at_helm() {
+                        self.leave_the_seat(r);
+                    }
+                    r.extend_submits(way);
+                    return true;
+                }
                 if self.pixel.shown().is_some() {
                     self.port_walk.stop_motion();
                     self.pixel.chat_opened(Instant::now());
-                    r.extend_submits(self.pixel.take_orders());
+                    self.send_picture_orders(r);
                     r.extend_submits(self.port_walk.take_orders());
                 }
                 self.enter_input(Some(cmd));
@@ -5028,12 +5591,8 @@ impl TuiApp {
             }
             ActionSlotCommand::OpenWalkDrawer(kind) => {
                 let mut queries = Vec::new();
-                self.port_walk.open_drawer(
-                    kind,
-                    &self.manifest.panels,
-                    &mut queries,
-                    Instant::now(),
-                );
+                self.port_walk
+                    .open_drawer(kind, &self.manifest.panels, &mut queries);
                 r.extend_queries(queries);
                 r.extend_submits(self.port_walk.take_orders());
                 if self.pixel.kind() == PictureKind::StationWalk {
@@ -5050,11 +5609,7 @@ impl TuiApp {
                 true
             }
             ActionSlotCommand::StandFromHelm => {
-                self.port_walk.set_seated_at_helm(false);
-                r.push_submit("+helm/station off".to_string());
-                if self.pixel.shown().is_some() {
-                    self.pixel.switch_kind_live(PictureKind::StationWalk);
-                }
+                self.leave_the_seat(r);
                 true
             }
             ActionSlotCommand::ToggleQuarryGround => {
@@ -5067,6 +5622,14 @@ impl TuiApp {
                 self.panels.set_quarry(view);
                 true
             }
+        }
+    }
+
+    /// Stands up from the helm, and shows the deck again.
+    fn leave_the_seat(&mut self, r: &mut InputResult) {
+        self.stand_from_helm(r);
+        if self.pixel.shown().is_some() {
+            self.pixel.switch_kind_live(PictureKind::StationWalk);
         }
     }
 
@@ -5186,10 +5749,14 @@ impl TuiApp {
             // box; nothing is sent.
             KeyAction::PrefillRig(act) => {
                 let line = match self.quarry_rig() {
+                    Some(n) if act == "mine" => self.mine_key_order(n),
                     Some(n) => format!("+tv/{n} {act}"),
                     None => format!("+tv {act}"),
                 };
-                self.enter_input(Some(line));
+                match self.rig_busy(&line) {
+                    Some(why) => self.push_local_line(&why),
+                    None => self.enter_input(Some(line)),
+                }
             }
         }
     }
@@ -5320,6 +5887,8 @@ impl TuiApp {
             | LocalAction::MarketAccept
             | LocalAction::MarketPublish
             | LocalAction::MarketWithdraw
+            | LocalAction::MarketFork
+            | LocalAction::MarketOrganization
             | LocalAction::MarketSection
             | LocalAction::MarketPageNext
             | LocalAction::MarketPageFirst => {
@@ -5394,12 +5963,12 @@ impl TuiApp {
                         PictureKind::Docking => PictureKind::Chart,
                         _ => PictureKind::Holotank,
                     };
-                    let opened = self.pixel.toggle_for(initial, Instant::now());
+                    let opened = self.toggle_picture(initial, Instant::now());
                     if opened && self.mode == Mode::Input {
                         self.leave_input(true);
                     }
                 }
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 self.pixel_chart_ask_burst(r);
             }
             LocalAction::QuarryLayer => {
@@ -5718,6 +6287,12 @@ impl TuiApp {
             r.push_respond((id, epoch, choice));
             return;
         }
+        if let Some(orders) = joined_orders(&line) {
+            for order in orders {
+                self.submit_line_with_budget(order.to_string(), r, budget);
+            }
+            return;
+        }
         self.scroll_off = 0;
         if let Some(local) = line.strip_prefix('/') {
             match local.trim() {
@@ -5770,34 +6345,36 @@ impl TuiApp {
             }
             return;
         }
+        let prefix = self.sticky_prefix(&line);
+        if !budget.can_submit(r, prefix.len().saturating_add(line.len())) {
+            return;
+        }
+        let out = if prefix.is_empty() {
+            line
+        } else {
+            format!("{prefix}{line}")
+        };
+        self.port_walk.observe_player_command(&out, Instant::now());
+        r.push_submit(out);
+    }
+
+    /// What the sticky mode puts before `line` when it is sent.
+    fn sticky_prefix(&self, line: &str) -> &'static str {
         let first = line.split_whitespace().next().unwrap_or("");
-        let explicit = line.starts_with(['"', ':', ';', '\\'])
+        let explicit = line.starts_with(SPEECH_SIGNS)
+            || line.starts_with('/')
             || self
                 .channel_aliases
                 .iter()
                 .any(|a| a.eq_ignore_ascii_case(first));
-        let out_len = match self.sticky {
-            StickyMode::None => line.len(),
-            _ if explicit => line.len(),
-            StickyMode::Say => "say ".len().saturating_add(line.len()),
-            StickyMode::Pose => "pose ".len().saturating_add(line.len()),
-            StickyMode::Emit => "@emit ".len().saturating_add(line.len()),
-            StickyMode::Ooc => "ooc ".len().saturating_add(line.len()),
-        };
-        if !budget.can_submit(r, out_len) {
-            return;
+        match self.sticky {
+            StickyMode::None => "",
+            _ if explicit => "",
+            StickyMode::Say => "say ",
+            StickyMode::Pose => "pose ",
+            StickyMode::Emit => "@emit ",
+            StickyMode::Ooc => "ooc ",
         }
-        let out = match self.sticky {
-            StickyMode::None => line,
-            _ if explicit => line,
-            StickyMode::Say => format!("say {line}"),
-            StickyMode::Pose => format!("pose {line}"),
-            StickyMode::Emit => format!("@emit {line}"),
-            StickyMode::Ooc => format!("ooc {line}"),
-        };
-        self.silent_ui_query_until = None;
-        self.port_walk.observe_player_command(&out, Instant::now());
-        r.push_submit(out);
     }
 
     /// Cancel the ask the box is capturing a free-text answer for, if any.
@@ -5818,18 +6395,41 @@ impl TuiApp {
     /// Enter input mode: with `prefill`, or restoring a kept draft, or
     /// prefilled from the focused pane's highlighted row, or empty.
     fn enter_input(&mut self, prefill: Option<String>) {
-        let text = match prefill {
-            Some(p) => {
-                self.draft = None;
-                Some(p)
-            }
-            None => self.draft.take().or_else(|| self.selected_prefill()),
-        };
-        self.mode = Mode::Input;
-        match text {
-            Some(t) => self.line.set(&t),
-            None => self.line.clear(),
+        if let Some(text) = prefill {
+            self.draft = None;
+            self.prefill(&text);
+        } else if let Some(draft) = self.draft.take() {
+            self.line.set(&draft);
+        } else if let Some(text) = self.selected_prefill() {
+            self.prefill(&text);
+        } else {
+            self.line.clear();
         }
+        self.mode = Mode::Input;
+    }
+
+    /// Put a line of the client's own in the box. Such a line is a command, so it turns the sticky
+    /// mode off, or a private note or a letter would be said to the room. A line that starts with a
+    /// speech sign keeps the mode, and so does a draft that comes back, which is the player's own.
+    /// The twin of `modeAfterPrefill` in `web/src/lib/composer.ts`.
+    fn prefill(&mut self, text: &str) {
+        if !text.starts_with(SPEECH_SIGNS) {
+            self.sticky = StickyMode::None;
+        }
+        self.line.set(text);
+    }
+
+    /// Puts the next command of a quest in the box, or says what its rig does instead. The works have a desk for it.
+    fn prefill_from_quests(&mut self, cmd: &str, r: &mut InputResult) {
+        if cmd == WORKS_COMMAND {
+            return self.open_works(r);
+        }
+        if let Some(why) = self.rig_busy(cmd) {
+            self.push_local_line(&why);
+            return;
+        }
+        self.mode = Mode::Input;
+        self.prefill(cmd);
     }
 
     /// Leave input mode, keeping a non-empty line as the draft when asked.
@@ -5891,7 +6491,13 @@ impl TuiApp {
         let Some(spec) = self.screen().panes.get(self.focus).copied() else {
             return;
         };
-        match spec.content {
+        // A picture hides the panes: the text under it is the scrollback.
+        let content = if self.pixel.is_active() {
+            PaneContent::Scrollback
+        } else {
+            spec.content
+        };
+        match content {
             PaneContent::Scrollback => {
                 self.scroll_off = if delta < 0 {
                     self.scroll_off.saturating_add(delta.unsigned_abs())
@@ -6128,7 +6734,10 @@ impl TuiApp {
         let dest_port = tracked_snap
             .as_ref()
             .and_then(|s| s.active_destination_port(tracked))
-            .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+            .or_else(|| {
+                self.quests_snap
+                    .next_guided_destination_after(tracked, cur_port)
+            });
         let trade_needs = tracked_snap
             .as_ref()
             .map(|s| s.active_trade_needs(tracked))
@@ -6137,10 +6746,8 @@ impl TuiApp {
             .observe_quest_guidance(trade_needs.first().cloned(), dest_port);
         self.port_walk.observe_quest_trade_needs(trade_needs);
         let stowage = self.port_walk.quest_stowage_telemetry();
-        self.port_walk.observe_quest_objective_room(
-            self.quests_snap
-                .active_objective_room_with_stowage(tracked, stowage.as_ref()),
-        );
+        self.port_walk
+            .observe_quest_objective_room(self.quest_room(tracked, stowage.as_ref()));
         self.port_walk.observe_quest_ship_target(
             self.quests_snap
                 .active_ship_target_compartment_for_location_with_stowage(
@@ -6154,6 +6761,16 @@ impl TuiApp {
             tracked_snap
                 .as_ref()
                 .and_then(|s| s.active_coop_action(tracked)),
+        );
+        let fit_out = tracked_snap
+            .as_ref()
+            .and_then(|s| s.active.first())
+            .and_then(QuestsSnapshot::suggested_action_for)
+            .filter(|act| self.does_from_the_walk(act));
+        self.port_walk.observe_quest_fit_out(fit_out);
+        self.port_walk.observe_rig_out(
+            self.quests_snap.rig_to_recover(),
+            self.quests_snap.ship.has_no_rig(),
         );
         self.port_walk.observe_quest_mining_status(
             tracked_snap
@@ -6170,7 +6787,7 @@ impl TuiApp {
             })
             .or_else(|| {
                 self.quests_snap
-                    .next_guided_offer()
+                    .next_guided_offer_after(tracked)
                     .map(|o| guided_step_badge(o.key))
             })
             .unwrap_or_default();
@@ -6199,18 +6816,7 @@ impl TuiApp {
             .active
             .iter()
             .find(|q| {
-                tracked_key.is_some_and(|tk| q.key != tk)
-                    && q.can_finish_now
-                    && !q.finish_cmd.is_empty()
-                    && !self.port_walk.quest_stowage_telemetry().is_some_and(|st| {
-                        let single = super::quests::QuestsSnapshot {
-                            active: vec![(*q).clone()],
-                            ..Default::default()
-                        };
-                        single.surface_mining_status(Some(&q.key)).is_some_and(|m| {
-                            m.mine_done && st.commodity_qty(&m.target_ore_slug) < 1
-                        })
-                    })
+                Some(q.key.as_str()) != tracked_key && q.can_finish_now && !q.finish_cmd.is_empty()
             })
             .map(|q| super::port_walk::QuestReadyTurnIn {
                 quest_title: q.title.clone(),
@@ -6356,18 +6962,23 @@ impl TuiApp {
                 && brief_port_slug.is_some()
                 && preflight_info.as_ref().is_some_and(|(_, ok)| *ok)
             {
-                active_dest.as_ref().filter(|d| d.port_id != "commons")
+                active_dest
+                    .as_ref()
+                    .filter(|d| !MINING_SITES.contains(&d.port_id.as_str()))
             } else {
                 None
             };
+            // A brief that holds a departure check is not green, or its badge would read as a
+            // clearance.
+            let checks_departure = preflight_info.is_some();
             if let Some((pf_txt, _)) = preflight_info {
                 parts.push(pf_txt);
             }
             let (quick_key, quick_label, quick_cmd, rank) = if recover_rig {
                 (
                     Some('f'),
-                    "f:Recover Rig (+tv/1 recover go)".to_string(),
-                    "+tv/1 recover go".to_string(),
+                    format!("f:Recover Rig ({})", self.quests_snap.recover_command()),
+                    self.quests_snap.recover_command().to_string(),
                     0,
                 )
             } else if q.can_finish_now && !q.finish_cmd.is_empty() {
@@ -6383,6 +6994,16 @@ impl TuiApp {
                     "f:Verify Step".to_string(),
                     q.check_cmd.clone(),
                     0,
+                )
+            } else if let Some(act) = sug_action
+                .as_ref()
+                .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()))
+            {
+                (
+                    Some('f'),
+                    format!("f:{} ({})", act.label, act.command),
+                    act.command.clone(),
+                    1,
                 )
             } else if let Some(ref r) = restock_opt {
                 (
@@ -6437,7 +7058,9 @@ impl TuiApp {
                 (None, String::new(), String::new(), 2)
             };
             let status_line = parts.join(" | ");
-            let ready = !recover_rig && (q.can_finish_now || q.ready_to_finish || hold_ready);
+            let ready = !recover_rig
+                && !checks_departure
+                && (q.can_finish_now || q.ready_to_finish || hold_ready);
             for npc_name in [q.turn_in_name.as_str(), q.giver_name.as_str()] {
                 if !npc_name.trim().is_empty() {
                     push_brief(
@@ -6609,13 +7232,20 @@ impl TuiApp {
         });
 
         // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
-        // guarding Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
+        // guarding Step 4 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
         let mut pushed_recover_rig_cmd = false;
+        let recover = self.quests_snap.recover_command();
         for &idx in &active_indices {
             let q = &self.quests_snap.active[idx];
             let step_badge = guided_step_badge(&q.key);
             if quest_needs_rig_recovery(q) {
-                if !pushed_recover_rig_cmd {
+                // While the rig works there is nothing to order.
+                let busy = |it: &PadStep| it.command.is_none();
+                let busy = self
+                    .quests_snap
+                    .pad_step(Some(&q.key))
+                    .is_some_and(|it| busy(&it));
+                if !pushed_recover_rig_cmd && !busy {
                     pushed_recover_rig_cmd = true;
                     let ore_label = self
                         .quests_snap
@@ -6626,14 +7256,14 @@ impl TuiApp {
                         );
                     let label = format!("[!] Recover Rig First [RECOVER RIG FIRST]{step_badge}");
                     let detail = format!(
-                        "+tv/1 recover go — Stow mined {ore_label} in ship hold before turning in"
+                        "{recover} — Stow mined {ore_label} in ship hold before turning in"
                     );
                     let search = format!(
-                        "recover rig first {ore_label} +tv/1 recover go mined ore {} quest",
+                        "recover rig first {ore_label} {recover} mined ore {} quest",
                         q.title
                     );
                     consider(&search, &|| PaletteEntry {
-                        insert: "+tv/1 recover go".to_string(),
+                        insert: recover.to_string(),
                         label: label.clone(),
                         detail: detail.clone(),
                         quest_action: Some(PaletteQuestAction::PrefillCommand),
@@ -6665,30 +7295,27 @@ impl TuiApp {
                 .docked_port_slug()
                 .or_else(|| self.port_walk.current_port_slug())
         };
-        let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<&'static str> {
+        let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<String> {
             let st = stowage.as_ref()?;
             if let Some((hold_line, _)) = QuestsSnapshot::hold_readiness_line_for(q, st) {
                 if hold_line.starts_with("[RECOVER RIG FIRST]") {
-                    return Some("[RECOVER RIG FIRST]");
+                    return Some("[RECOVER RIG FIRST]".to_owned());
                 }
                 if q.can_finish_now {
                     return None;
                 }
                 if hold_line.starts_with("[ORE HOLD READY]") {
-                    return Some("[ORE HOLD READY]");
+                    return Some("[ORE HOLD READY]".to_owned());
                 }
             }
             if q.can_finish_now {
                 return None;
             }
-            if let Some((_, pf_ready)) =
+            if let Some((line, _)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, palette_port)
             {
-                return Some(if pf_ready {
-                    "[PRE-FLIGHT OK]"
-                } else {
-                    "[CHECK BEFORE UNDOCK]"
-                });
+                // Before the answer has come there is nothing to say of her.
+                return Some(tag_in(&line).to_owned()).filter(|tag| tag != "[UNKNOWN]");
             }
             QuestsSnapshot::hold_readiness_line_for(q, st).and_then(|(line, _)| {
                 if line.starts_with("[HOLD READY]") {
@@ -6704,6 +7331,7 @@ impl TuiApp {
                 } else {
                     None
                 }
+                .map(str::to_owned)
             })
         };
 
@@ -6735,7 +7363,7 @@ impl TuiApp {
                     )
                 } else {
                     (
-                        format!("[>] Walk -> {} ({}h)", hop.next_room_name, hop.hops),
+                        format!("[>] Walk -> {} ({})", hop.next_room_name, hop.rooms_away()),
                         "route walk",
                     )
                 };
@@ -6768,7 +7396,7 @@ impl TuiApp {
                     && tq.finish_cmd.trim().eq_ignore_ascii_case(&sug_lower);
                 let dup_check =
                     tq.can_check_now && tq.check_cmd.trim().eq_ignore_ascii_case(&sug_lower);
-                let dup_recover = pushed_recover_rig_cmd && sug_lower == "+tv/1 recover go";
+                let dup_recover = pushed_recover_rig_cmd && sug_lower == recover;
                 if !dup_route && !dup_finish && !dup_check && !dup_recover {
                     pushed_suggested_cmd = sug_lower;
                     let detail = if tq.next_step.is_empty() {
@@ -6797,13 +7425,13 @@ impl TuiApp {
                 .and_then(|s| s.surface_mining_status(Some(tq.key.as_str())))
             {
                 if !mining.mine_done {
-                    if pushed_suggested_cmd != "+chart/ground" {
+                    if mining.pad.is_none() {
                         let ore_label = mining.target_ore_slug.replace('_', " ");
                         let label = format!(
                             "[>] Ground Chart: {ore_label} ({})",
                             mining.recommended_family
                         );
-                        let detail = "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)".to_string();
+                        let detail = "+chart/ground — The landing sites of Ceres".to_string();
                         let search = format!(
                             "ground chart mining {ore_label} {} +chart/ground quest",
                             mining.recommended_family
@@ -6823,19 +7451,21 @@ impl TuiApp {
                         .as_ref()
                         .is_some_and(|(line, _)| line.starts_with("[RECOVER RIG FIRST]"))
                     {
-                        if !pushed_recover_rig_cmd && pushed_suggested_cmd != "+tv/1 recover go" {
+                        if !pushed_recover_rig_cmd
+                            && mining.pad.is_none()
+                            && pushed_suggested_cmd != recover
+                        {
                             let ore_label = mining.target_ore_slug.replace('_', " ");
                             let label = format!(
                                 "[!] Recover Rig First [RECOVER RIG FIRST]{tracked_step_badge}"
                             );
                             let detail = format!(
-                                "+tv/1 recover go — Stow mined {ore_label} in ship hold before returning to port"
+                                "{recover} — Stow mined {ore_label} in ship hold before returning to port"
                             );
-                            let search = format!(
-                                "recover rig first {ore_label} +tv/1 recover go mined ore quest"
-                            );
+                            let search =
+                                format!("recover rig first {ore_label} {recover} mined ore quest");
                             consider(&search, &|| PaletteEntry {
-                                insert: "+tv/1 recover go".to_string(),
+                                insert: recover.to_string(),
                                 label: label.clone(),
                                 detail: detail.clone(),
                                 quest_action: Some(PaletteQuestAction::PrefillCommand),
@@ -6893,30 +7523,8 @@ impl TuiApp {
                     }
                 }
             }
-
-            if self.quests_snap.active.len() > 1 {
-                let cur_idx = self
-                    .quests_snap
-                    .active
-                    .iter()
-                    .position(|item| item.key == tq.key)
-                    .unwrap_or(0);
-                let next_q =
-                    &self.quests_snap.active[(cur_idx + 1) % self.quests_snap.active.len()];
-                let search = format!("cycle switch tracked quest {}", next_q.title);
-                consider(&search, &|| PaletteEntry {
-                    insert: "/quests".to_string(),
-                    label: format!(
-                        "[~] Cycle Tracked Quest ({}/{})",
-                        cur_idx + 1,
-                        self.quests_snap.active.len()
-                    ),
-                    detail: format!("Switch tracker to {}", next_q.title),
-                    quest_action: Some(PaletteQuestAction::CycleTracked),
-                });
-            }
         } else if let Some(next_guided) = self.quests_snap.next_guided_offer() {
-            let next_step_badge = format!(" [Step {}/7]", next_guided.step);
+            let next_step_badge = guided_step_badge(next_guided.key);
             if let Some(hop) = self.port_walk.next_quest_hop() {
                 let (route_base, search_head) = if hop.next_exit_command == "+ship/board" {
                     ("[>] Board Ship".to_string(), "board ship route walk")
@@ -6931,7 +7539,7 @@ impl TuiApp {
                     )
                 } else {
                     (
-                        format!("[>] Walk -> {} ({}h)", hop.next_room_name, hop.hops),
+                        format!("[>] Walk -> {} ({})", hop.next_room_name, hop.rooms_away()),
                         "route walk",
                     )
                 };
@@ -6981,25 +7589,26 @@ impl TuiApp {
                     .and_then(|st| {
                         self.quests_snap
                             .next_guided_offer_preflight_line(&st, cur_port)
-                            .map(|(_, ok)| {
-                                if ok {
-                                    "[PRE-FLIGHT OK] ".to_string()
-                                } else if let Some(r) = cur_port.and_then(|p| {
-                                    self.quests_snap.next_guided_offer_restock_need(&st, p)
-                                }) {
+                            .map(|(line, stocked)| {
+                                let tag = tag_in(&line).trim_end_matches(']');
+                                if !stocked
+                                    && let Some(r) = cur_port.and_then(|p| {
+                                        self.quests_snap.next_guided_offer_restock_need(&st, p)
+                                    })
+                                {
                                     if self.port_walk.is_aboard_ship() {
                                         format!(
-                                            "[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) -> {}] ",
+                                            "{tag} — Step ashore (+ship/leave) -> {}] ",
                                             r.room_name
                                         )
                                     } else {
                                         format!(
-                                            "[CHECK BEFORE UNDOCK — Restock {} at {}] ",
+                                            "{tag} — Restock {} at {}] ",
                                             r.commodity_slug, r.room_name
                                         )
                                     }
                                 } else {
-                                    "[CHECK BEFORE UNDOCK] ".to_string()
+                                    format!("{tag}] ")
                                 }
                             })
                     })
@@ -7017,8 +7626,9 @@ impl TuiApp {
                 next_guided.short_label, next_guided.giver_label, next_guided.giver_room_name
             );
             let label = format!(
-                "[!] Next Guided ({}/7): {}",
-                next_guided.step, next_guided.short_label
+                "[!] Next Guided ({}): {}",
+                super::quests::tour_step(next_guided.step),
+                next_guided.short_label
             );
             let detail = format!(
                 "Speak with {} ({})",
@@ -7046,6 +7656,21 @@ impl TuiApp {
                 label: label.clone(),
                 detail: detail.clone(),
                 quest_action: Some(PaletteQuestAction::PrefillCommand),
+            });
+        }
+
+        let trackable = self.quests_snap.trackable();
+        if trackable.len() > 1 {
+            let at = self.quests_snap.tracked_place(tracked_key);
+            let next = trackable[(at + 1) % trackable.len()];
+            let next = next.map_or(NEXT_TOUR_STEP, |q| &q.title);
+            consider(&format!("cycle switch tracked quest {next}"), &|| {
+                PaletteEntry {
+                    insert: "/quests".to_string(),
+                    label: format!("[~] Cycle Tracked Quest ({}/{})", at + 1, trackable.len()),
+                    detail: format!("Switch tracker to {next}"),
+                    quest_action: Some(PaletteQuestAction::CycleTracked),
+                }
             });
         }
 
@@ -7153,7 +7778,7 @@ impl TuiApp {
                     });
                 }
                 if let Some(plan) = gt::evaluate_ground_volley_plan(gf) {
-                    let lbl = if plan.trimmed_for_heat {
+                    let mut lbl = if plan.trimmed_for_heat {
                         format!(
                             "[Ground] Safe Volley ({}/{})",
                             plan.included, plan.total_ready
@@ -7161,7 +7786,11 @@ impl TuiApp {
                     } else {
                         format!("[Ground] Fire Volley All ({})", plan.total_ready)
                     };
-                    let detail = plan.commands.join(" ; ");
+                    // The entry only fills the line in; Enter on it is the second press.
+                    if let Some(reason) = gt::locked_non_threat_reason(gf) {
+                        lbl.push_str(&format!(" - lock is {}", reason.words()));
+                    }
+                    let detail = plan.commands.join(ORDER_JOINT);
                     let cmds = plan.commands;
                     consider("fire volley all safe", &|| PaletteEntry {
                         insert: cmds.first().cloned().unwrap_or_default(),
@@ -7246,7 +7875,11 @@ impl TuiApp {
                 });
             }
         } else if self.pixel.docking_active() {
-            if let Some(s) = self.pixel.docking_session() {
+            let session = self
+                .pixel
+                .docking_session()
+                .filter(|_| order_refusal(self.bridge_frame(), "+helm/dock tape").is_none());
+            if let Some(s) = session {
                 let overspeed = s.pose.vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
                 let lbl = if overspeed {
                     "[Docking] Emergency Closure Brake!"
@@ -7268,165 +7901,84 @@ impl TuiApp {
                     )),
                 });
             }
-            consider("abort 6-dof docking", &|| PaletteEntry {
-                insert: "+helm/dock abort".to_string(),
-                label: "[Docking] Abort 6-DOF Docking".to_string(),
-                detail: "+helm/dock abort".to_string(),
-                quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                    "+helm/dock abort".to_string(),
-                ])),
-            });
-        } else if let Some(space_val) = self
-            .panels
-            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-            .cloned()
-        {
+            let label = "[Docking] Abort 6-DOF Docking".to_string();
+            let orders = vec!["+helm/dock abort".to_string()];
+            let frame = self.bridge_frame();
+            order_entry(frame, "abort 6-dof docking", &label, &orders, &mut consider);
+        } else if let Some(frame) = self.bridge_frame() {
             use super::space_tactics as st;
-            let snap = st::SpaceFireSnapshot::decode(&space_val);
+            let snap = st::SpaceFireSnapshot::decode(frame);
             let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
-            let contacts = st::extract_orbital_contacts(Some(&space_val), holo);
-            let non_threat = snap.lock_id.as_deref().is_none_or(|lid| {
-                contacts
-                    .iter()
-                    .find(|c| c.id.eq_ignore_ascii_case(lid))
-                    .is_none_or(st::OrbitalContact::is_non_threat)
-            });
-            if !snap.is_wrecked() {
-                let alpha = st::evaluate_space_alpha_strike(
-                    &snap,
-                    non_threat,
-                    false,
-                    self.pixel.space_salvo(),
-                );
-                if alpha.len() >= 2 {
-                    let det = alpha.join(" ; ");
-                    consider("alpha strike space fire all", &|| PaletteEntry {
-                        insert: alpha.first().cloned().unwrap_or_default(),
-                        label: format!("[Space] Alpha Strike ({} mounts)", alpha.len()),
-                        detail: det.clone(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(alpha.clone())),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "laser", non_threat, false) {
-                    consider("fire space beam lasers", &|| PaletteEntry {
-                        insert: "+tac/beam".to_string(),
-                        label: "[Space] Fire Beam Lasers".to_string(),
-                        detail: "+tac/beam".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/beam".to_string(),
-                        ])),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "spinal", non_threat, false) {
-                    consider("fire space railgun spinal", &|| PaletteEntry {
-                        insert: "+tac/railgun".to_string(),
-                        label: "[Space] Fire Spinal Railgun".to_string(),
-                        detail: "+tac/railgun".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/railgun".to_string(),
-                        ])),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "tubes", non_threat, false) {
-                    consider("launch space torpedo", &|| PaletteEntry {
-                        insert: "+tac/torp".to_string(),
-                        label: "[Space] Launch Torpedo".to_string(),
-                        detail: "+tac/torp".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/torp".to_string(),
-                        ])),
-                    });
-                }
-                consider("space tactical scan", &|| PaletteEntry {
-                    insert: "+tac/scan".to_string(),
-                    label: "[Space] Tactical Scan".to_string(),
-                    detail: "+tac/scan".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+tac/scan".to_string(),
-                    ])),
-                });
-                let pdc_cmd = if snap.pdc_mode == Some(st::SpacePdcMode::Auto) {
-                    "+tac/pdc manual"
-                } else {
-                    "+tac/pdc auto"
-                };
-                consider("space pdc point defense auto", &|| PaletteEntry {
-                    insert: pdc_cmd.to_string(),
-                    label: format!("[Space] Switch PDC ({pdc_cmd})"),
-                    detail: pdc_cmd.to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        pdc_cmd.to_string(),
-                    ])),
-                });
-                let next_emcon = st::next_space_emcon(&snap.emcon);
-                let emcon_cmd = format!("+helm/emcon {next_emcon}");
-                consider("space cycle emcon posture", &|| PaletteEntry {
-                    insert: emcon_cmd.clone(),
-                    label: format!("[Space] EMCON -> {next_emcon}"),
-                    detail: emcon_cmd.clone(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![emcon_cmd.clone()])),
-                });
-                if snap.thrust_permille > 0 {
-                    consider("cut torch thrust 0", &|| PaletteEntry {
-                        insert: "+helm/thrust 0".to_string(),
-                        label: "[Space] Cut Torch Thrust".to_string(),
-                        detail: "+helm/thrust 0".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/thrust 0".to_string(),
-                        ])),
-                    });
-                }
-                if !snap.is_zero_dv() {
-                    consider("align prograde helm guidance", &|| PaletteEntry {
-                        insert: "+helm/guidance prograde".to_string(),
-                        label: "[Space] Align Prograde".to_string(),
-                        detail: "+helm/guidance prograde".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/guidance prograde".to_string(),
-                        ])),
-                    });
-                    consider("flip retrograde helm guidance", &|| PaletteEntry {
-                        insert: "+helm/guidance retrograde".to_string(),
-                        label: "[Space] Flip Retrograde".to_string(),
-                        detail: "+helm/guidance retrograde".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/guidance retrograde".to_string(),
-                        ])),
-                    });
-                    if let Some(lid) = &snap.lock_id
-                        && matches!(lid.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
-                    {
-                        let mcmd = format!("+helm/match {lid}");
-                        consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
-                            insert: mcmd.clone(),
-                            label: format!("[Space] Match Pocket ({lid})"),
-                            detail: mcmd.clone(),
-                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                                mcmd.clone(),
-                            ])),
-                        });
-                    }
-                }
-                consider("battle stations doctrine", &|| PaletteEntry {
-                    insert: "+helm/emcon combat".to_string(),
-                    label: "[Space] Doctrine: Battle Stations".to_string(),
-                    detail: "+helm/emcon combat ; +tac/pdc auto ; +tac/scan".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+helm/emcon combat".to_string(),
-                        "+tac/pdc auto".to_string(),
-                        "+tac/scan".to_string(),
-                    ])),
-                });
-                consider("silent running doctrine", &|| PaletteEntry {
-                    insert: "+helm/emcon ghost".to_string(),
-                    label: "[Space] Doctrine: Silent Running".to_string(),
-                    detail: "+helm/emcon ghost ; +helm/thrust 0".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+helm/emcon ghost".to_string(),
-                        "+helm/thrust 0".to_string(),
-                    ])),
-                });
+            let contacts = st::extract_orbital_contacts(Some(frame), holo);
+            let mut entry = |words: &str, label: String, orders: Vec<String>| {
+                order_entry(Some(frame), words, &label, &orders, &mut consider);
+            };
+            let one = |order: &str| vec![order.to_string()];
+            let alpha = st::evaluate_space_alpha_strike(&snap, self.pixel.space_salvo());
+            if alpha.len() >= 2 {
+                let label = format!("[Space] Alpha Strike ({} mounts)", alpha.len());
+                entry("alpha strike space fire all", label, alpha);
             }
+            for (words, label, order) in [
+                ("fire space beam lasers", "Fire Beam Lasers", "+tac/beam"),
+                (
+                    "fire space railgun spinal",
+                    "Fire Spinal Railgun",
+                    "+tac/railgun",
+                ),
+                ("launch space torpedo", "Launch Torpedo", "+tac/torp"),
+                ("space tactical scan", "Tactical Scan", "+tac/scan"),
+            ] {
+                entry(words, format!("[Space] {label}"), one(order));
+            }
+            let pdc_cmd = if snap.pdc_mode == Some(st::SpacePdcMode::Auto) {
+                "+tac/pdc manual"
+            } else {
+                "+tac/pdc auto"
+            };
+            let label = format!("[Space] Switch PDC ({pdc_cmd})");
+            entry("space pdc point defense auto", label, one(pdc_cmd));
+            let next_emcon = st::next_space_emcon(&snap.emcon);
+            entry(
+                "space cycle emcon posture",
+                format!("[Space] EMCON -> {next_emcon}"),
+                one(&format!("+helm/emcon {next_emcon}")),
+            );
+            if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
+                let label = "[Space] Cut Torch Thrust".to_string();
+                entry("cut torch thrust 0", label, one("+helm/thrust 0"));
+            }
+            for (order, label) in [
+                ("intercept", "[Space] Intercept the Target"),
+                ("match", "[Space] Match the Target's Velocity"),
+                ("prograde", "[Space] Align Prograde"),
+                ("retrograde", "[Space] Flip Retrograde"),
+            ] {
+                let words = format!("helm guidance {label}");
+                let order = one(&format!("+helm/guidance {order}"));
+                entry(&words, label.to_string(), order);
+            }
+            if let Some(lid) = self.pixel.target_rock(&contacts, &snap) {
+                entry(
+                    &format!("match velocity lock {lid}"),
+                    format!("[Space] Match Pocket ({lid})"),
+                    one(&format!("+helm/match {lid}")),
+                );
+            }
+            entry(
+                "battle stations doctrine",
+                "[Space] Doctrine: Battle Stations".to_string(),
+                ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"]
+                    .map(str::to_string)
+                    .to_vec(),
+            );
+            entry(
+                "silent running doctrine",
+                "[Space] Doctrine: Silent Running".to_string(),
+                ["+helm/emcon ghost", "+helm/thrust 0"]
+                    .map(str::to_string)
+                    .to_vec(),
+            );
             consider("copy space engagement log", &|| PaletteEntry {
                 insert: String::new(),
                 label: "[Space] Copy Engagement Log".to_string(),
@@ -7448,7 +8000,7 @@ impl TuiApp {
                 let end_ms = doc.end_ms();
                 let has_hl = !doc.combat_highlight_times_ms().is_empty();
                 let has_wrecks = !doc.destroyed().is_empty();
-                let has_top = doc.scorecard().top_gun.is_some();
+                let has_top = doc.best_unit().is_some();
                 if end_ms > 0 {
                     consider("replay play pause", &|| PaletteEntry {
                         insert: String::new(),
@@ -7470,7 +8022,7 @@ impl TuiApp {
                         consider("replay next combat highlight hit", &|| PaletteEntry {
                             insert: String::new(),
                             label: "[Replay] Next Combat Highlight".to_string(),
-                            detail: "]".to_string(),
+                            detail: "n".to_string(),
                             quest_action: Some(PaletteQuestAction::Local(
                                 PaletteLocalAction::ReplayNextHighlight,
                             )),
@@ -7478,7 +8030,7 @@ impl TuiApp {
                         consider("replay prev combat highlight hit", &|| PaletteEntry {
                             insert: String::new(),
                             label: "[Replay] Prev Combat Highlight".to_string(),
-                            detail: "[".to_string(),
+                            detail: "N".to_string(),
                             quest_action: Some(PaletteQuestAction::Local(
                                 PaletteLocalAction::ReplayPrevHighlight,
                             )),
@@ -7627,7 +8179,8 @@ impl TuiApp {
     }
 
     /// Replace the `/query` with the highlighted entry (a client-local
-    /// command keeps its slash) and close the palette. `true` when the line
+    /// command keeps its slash) and close the palette. An entry that promises
+    /// several orders fills in all of them (B-138). `true` when the line
     /// changed or a local action was executed.
     ///
     /// B-106: `Tab` (`allow_local_exec == false`) only fills the composer line
@@ -7644,20 +8197,22 @@ impl TuiApp {
         if let Some(action) = e.quest_action {
             match action {
                 PaletteQuestAction::SubmitCommands(cmds) => {
-                    let fill = if !e.insert.trim().is_empty() {
+                    let fill = if cmds.len() > 1 {
+                        cmds.join(ORDER_JOINT)
+                    } else if !e.insert.trim().is_empty() {
                         e.insert
                     } else {
                         cmds.into_iter().next().unwrap_or_default()
                     };
                     if !fill.is_empty() {
-                        self.line.set(&fill);
+                        self.prefill(&fill);
                         return true;
                     }
                     return false;
                 }
                 _ if !allow_local_exec => {
                     if !e.insert.trim().is_empty() {
-                        self.line.set(&e.insert);
+                        self.prefill(&e.insert);
                         return true;
                     }
                     return false;
@@ -7673,15 +8228,11 @@ impl TuiApp {
                     self.leave_input(false);
                     self.quests_overlay.cycle_tracked(&self.quests_snap);
                     self.sync_port_walk_quest_state();
-                    if let Some(tq) = self
-                        .quests_snap
-                        .ordered_active(self.quests_overlay.tracked_key.as_deref())
-                        .into_iter()
-                        .next()
-                    {
-                        let title = sanitize(&tq.title);
-                        self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
-                    }
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let active = self.quests_snap.ordered_active(tracked);
+                    let title = active.first().map_or(NEXT_TOUR_STEP, |q| &q.title);
+                    let title = sanitize(title);
+                    self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
                     return true;
                 }
                 PaletteQuestAction::Local(local) => {
@@ -7730,12 +8281,10 @@ impl TuiApp {
                             }
                         }
                         PaletteLocalAction::DockingBrake => {
-                            let _ = self.pixel.key(Key::Char('f'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('f', "DOCK CLOSURE REVERSE", r);
                         }
                         PaletteLocalAction::DockingToggleDampeners => {
-                            let _ = self.pixel.key(Key::Char('x'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('x', "DOCK DAMPENERS TOGGLE", r);
                         }
                         PaletteLocalAction::SwitchScreen(id) => {
                             self.switch_screen(id, r);
@@ -7749,11 +8298,8 @@ impl TuiApp {
                         PaletteLocalAction::TogglePortDrawer => {
                             self.switch_screen(1, r);
                             let mut queries = Vec::new();
-                            self.port_walk.toggle_contextual_drawer(
-                                &self.manifest.panels,
-                                &mut queries,
-                                Instant::now(),
-                            );
+                            self.port_walk
+                                .toggle_contextual_drawer(&self.manifest.panels, &mut queries);
                             r.extend_queries(queries);
                         }
                         PaletteLocalAction::OpenPortLocker => {
@@ -7763,7 +8309,6 @@ impl TuiApp {
                                 2,
                                 &self.manifest.panels,
                                 &mut queries,
-                                Instant::now(),
                             );
                             r.extend_queries(queries);
                         }
@@ -7774,7 +8319,6 @@ impl TuiApp {
                                 3,
                                 &self.manifest.panels,
                                 &mut queries,
-                                Instant::now(),
                             );
                             r.extend_queries(queries);
                         }
@@ -7793,12 +8337,9 @@ impl TuiApp {
                 PaletteQuestAction::PrefillCommand => {}
             }
         }
-        if e.insert != self.line.text() {
-            self.line.set(&e.insert);
-            true
-        } else {
-            false
-        }
+        let changed = e.insert != self.line.text();
+        self.prefill(&e.insert);
+        changed
     }
 
     /// Tab completion over `commands.list`: complete the first word to the
@@ -7918,6 +8459,11 @@ impl TuiApp {
             PaneContent::Scrollback | PaneContent::Who => PaneRows::default(),
             PaneContent::Panel { feed, render } => {
                 let feed = self.resolve_feed(feed);
+                if feed == SITE_MAP_FEED && spec.id == PaneId("rigs") {
+                    let data = self.panels.get(feed).unwrap_or(&Value::Null);
+                    let key = self.quarry_rig().map(|slot| self.mine_key_order(slot));
+                    return render_quarry_rigs_rows_with_key(data, &ctx, key.as_deref());
+                }
                 if feed == SITE_MAP_FEED && spec.id == PaneId("readings") {
                     let data = self.panels.get(feed).unwrap_or(&Value::Null);
                     let tracked = self.quests_overlay.tracked_key.as_deref();
@@ -7955,12 +8501,11 @@ impl TuiApp {
                         .map(|q| guided_step_badge(&q.key))
                         .unwrap_or_default();
                     let stowage = self.port_walk.quest_stowage_telemetry();
-                    let ore_stowed = mining.as_ref().filter(|m| m.mine_done).and_then(|m| {
-                        stowage
-                            .as_ref()
-                            .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
-                    });
-                    let ore_payout = self.port_walk.best_ore_payout_hint();
+                    let ore_stowed = mining
+                        .as_ref()
+                        .zip(stowage.as_ref())
+                        .and_then(|(m, st)| m.ore_stowed(st.commodity_qty(&m.target_ore_slug)));
+                    let ore_payouts = self.port_walk.ore_payout_lines();
                     return render_quarry_side_rows_with_quest_context(
                         data,
                         &ctx,
@@ -7970,7 +8515,7 @@ impl TuiApp {
                             step_badge: &step_badge,
                             ore_stowed,
                             show_pipeline: true,
-                            ore_payout_hint: ore_payout.as_deref(),
+                            ore_payouts: &ore_payouts,
                         },
                     );
                 }
@@ -7978,7 +8523,7 @@ impl TuiApp {
                     && spec.id == PaneId("tables")
                     && let Some(data) = self.panels.get(feed)
                 {
-                    return self.render_chart_table_rows_with_context(data, &ctx);
+                    return self.render_chart_table_rows_with_context(data, &ctx, None);
                 }
                 match self.panels.get(feed) {
                     Some(data) => render(data, &ctx),
@@ -8011,7 +8556,7 @@ impl TuiApp {
                         && !self.manifest.panels.is_empty()
                         && !manifest_has(&self.manifest, feed) =>
                     {
-                        PaneRows::placeholder("(not published by this server)")
+                        PaneRows::placeholder(NOT_PUBLISHED)
                     }
                     None => loading(),
                 }
@@ -8036,6 +8581,13 @@ impl TuiApp {
                     }
                     for line in self.port_walk.sim_honors_sheet_lines() {
                         rows.rows.push(PaneRow::plain(line));
+                    }
+                    if let Some(parts) = &self.avatar_modal.parts {
+                        // The sheet is the one pane of its screen: all but the frame and its margin.
+                        let width = usize::from(self.caps.width.saturating_sub(4));
+                        rows.rows.push(PaneRow::plain(Line::from("")));
+                        rows.rows
+                            .extend(parts.rows(width).into_iter().map(PaneRow::plain));
                     }
                     rows
                 }
@@ -8122,11 +8674,27 @@ impl TuiApp {
 
     /// Paint one frame into `frame`.
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
+        let utc = self.now();
+        self.port_walk.observe_trade_views(&self.port_feeds, utc);
+        let ports = self.passage_ports();
+        let news = self.port_walk.observe_passages(&self.port_feeds, &ports);
+        if news && let Some(at) = self.palette.as_ref().map(|palette| palette.selected) {
+            // The rows of the quests show the verdict.
+            self.refilter_palette();
+            if let Some(palette) = &mut self.palette {
+                palette.selected = at.min(palette.entries.len().saturating_sub(1));
+            }
+        }
+        // A click acts only on what this paint draws, so what the last one drew is forgotten first.
+        self.last_tab_hits = None;
+        self.last_offer_bar_hits = None;
+        self.last_action_bar_hits = None;
         let area = frame.area();
         if area.width == 0 || area.height == 0 {
             return;
         }
         let now = self.now();
+        self.panels.set_now(now);
         // Doc 21 cut G.12b: screen 0's picture where the state says.
         self.pixel_sync();
         // Doc 20 cut SM.9 (the 0z ruling 1): the quarry map places the viewer's moving rigs by
@@ -8191,8 +8759,6 @@ impl TuiApp {
             self.draw_tabs(frame, tabs_area, now);
             self.draw_status(frame, status_area);
             self.draw_legend(frame, legend_area);
-        } else {
-            self.last_tab_hits = None;
         }
         if gauge_h > 0 {
             frame.render_widget(
@@ -8274,10 +8840,10 @@ impl TuiApp {
             };
             if let Some(ore_qty) = ore_qty_opt {
                 let hold_badge = if qm.mine_done {
-                    if ore_qty > 0 {
-                        " [ORE HOLD READY]"
-                    } else {
-                        " [RECOVER RIG FIRST]"
+                    match qm.ore_stowed(ore_qty) {
+                        Some(true) => " [ORE HOLD READY]",
+                        Some(false) => " [RECOVER RIG FIRST]",
+                        None => "",
                     }
                 } else {
                     ""
@@ -8290,7 +8856,7 @@ impl TuiApp {
                     Style::default()
                         .fg(if ore_qty > 0 {
                             Color::Green
-                        } else if qm.mine_done {
+                        } else if qm.recover_rig {
                             Color::LightRed
                         } else {
                             Color::Gray
@@ -8306,21 +8872,30 @@ impl TuiApp {
                 format!(" (l: {} wash)  |  ", qm.recommended_family),
                 Style::default().fg(Color::Cyan),
             ));
-            let show_prep_hint = !(qm.mine_done && ore_qty_opt.is_some());
-            let next_key_hint = if !qm.scan_done {
+            let show_prep_hint =
+                qm.pad.is_none() && (!qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none()));
+            let recover_hint =
+                format!("Next: Recover Rig ({})", self.quests_snap.recover_command());
+            let pad_hint = qm
+                .pad
+                .as_ref()
+                .map(|pad| format!("Next: {}  |  ", pad.words()));
+            let next_key_hint = if let Some(hint) = &pad_hint {
+                hint.as_str()
+            } else if !qm.scan_done {
                 "Next: s(scan)  |  "
             } else if !qm.sound_done {
                 "Next: x(sound)  |  "
             } else if !qm.mine_done {
                 "Next: m(mine)  |  "
-            } else if ore_qty_opt == Some(0) {
-                "Next: Recover Rig (+tv/1 recover go)"
+            } else if qm.recover_rig && ore_qty_opt == Some(0) {
+                recover_hint.as_str()
             } else {
                 ""
             };
             if !next_key_hint.is_empty() {
                 spans.push(Span::styled(
-                    next_key_hint,
+                    next_key_hint.to_owned(),
                     Style::default()
                         .fg(if qm.mine_done && ore_qty_opt == Some(0) {
                             Color::LightRed
@@ -8331,6 +8906,7 @@ impl TuiApp {
                 ));
             }
             if !qm.mine_done
+                && qm.pad.is_none()
                 && let Some(drive_target) = self
                     .panels
                     .get(SITE_MAP_FEED)
@@ -8370,65 +8946,42 @@ impl TuiApp {
                         .fg(Color::Green)
                         .add_modifier(Modifier::BOLD),
                 ));
-                if let Some(st) = self.port_walk.quest_stowage_telemetry() {
-                    let fuel_t = st.propellant_kg.max(0) / 1000;
-                    let prov_d = st.provisions_days.max(0);
-                    let pf_ok = fuel_t > 0 && prov_d > 0;
-                    let pf_tag = if pf_ok {
-                        "[PRE-FLIGHT OK]"
-                    } else {
-                        "[CHECK BEFORE UNDOCK]"
-                    };
-                    spans.push(Span::styled(
-                        format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                        Style::default()
-                            .fg(if pf_ok {
-                                Color::Green
-                            } else {
-                                Color::LightYellow
-                            })
-                            .add_modifier(Modifier::BOLD),
-                    ));
+                if self.port_walk.quest_stowage_telemetry().is_some() {
+                    let line = self.port_walk.departure_to(&ret_id, &ret_label);
+                    let line = bar_words(&line);
+                    let style = departure_style(line);
+                    spans.push(Span::styled(format!("  |  {line}"), style));
                 }
             } else if !qm.mine_done {
                 if !self.port_walk.settled_pad()
-                    && let Some(st) = self.port_walk.quest_stowage_telemetry()
+                    && self.port_walk.quest_stowage_telemetry().is_some()
                 {
-                    let fuel_t = st.propellant_kg.max(0) / 1000;
-                    let prov_d = st.provisions_days.max(0);
                     if let Some((slug, _, desk_name)) = self.port_walk.origin_port_restock_desk() {
+                        let name = port_label(qm.site).unwrap_or(qm.site);
+                        let line = self.port_walk.departure_to(qm.site, name);
+                        let line = bar_words(&line);
                         let cue = if self.port_walk.is_aboard_ship() {
-                            format!(
-                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Step ashore (+ship/leave) -> {desk_name}  |  "
-                            )
+                            format!("{line}  |  Step ashore (+ship/leave) -> {desk_name}  |  ")
                         } else {
-                            format!(
-                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Restock {slug} at {desk_name} (+market/list)  |  "
-                            )
+                            format!("{line}  |  Restock {slug} at {desk_name} (+market/list)  |  ")
                         };
-                        spans.push(Span::styled(
-                            cue,
-                            Style::default()
-                                .fg(Color::LightYellow)
-                                .add_modifier(Modifier::BOLD),
-                        ));
+                        let style = departure_style(&cue);
+                        spans.push(Span::styled(cue, style));
                     } else if self.panels.get(BODY_GROUND_FEED).is_some()
                         && self.panels.get(SITE_MAP_FEED).is_none()
-                        && fuel_t > 0
-                        && prov_d > 0
                     {
-                        spans.push(Span::styled(
-                            format!("[PRE-FLIGHT OK] Fuel {fuel_t}t | Stores {prov_d}d  |  "),
-                            Style::default()
-                                .fg(Color::Green)
-                                .add_modifier(Modifier::BOLD),
-                        ));
+                        let name = port_label(qm.site).unwrap_or(qm.site);
+                        let line = self.port_walk.departure_to(qm.site, name);
+                        let line = bar_words(&line);
+                        let style = departure_style(line);
+                        spans.push(Span::styled(format!("{line}  |  "), style));
                     }
                 }
-                if let Some(site_rec) = self
-                    .panels
-                    .get(BODY_GROUND_FEED)
-                    .and_then(|f| qm.recommended_ground_site(f))
+                if qm.pad.is_none()
+                    && let Some(site_rec) = self
+                        .panels
+                        .get(BODY_GROUND_FEED)
+                        .and_then(|f| qm.recommended_ground_site(f))
                     && !site_rec.here
                 {
                     spans.push(Span::styled(
@@ -8496,11 +9049,13 @@ impl TuiApp {
                         }
                     })
                 })
-                .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
-            let step6_ore_stowed = qm_raw.as_ref().filter(|m| m.mine_done).and_then(|m| {
-                self.port_walk
-                    .quest_stowage_telemetry()
-                    .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
+                .or_else(|| {
+                    self.quests_snap
+                        .next_guided_destination_after(tracked, cur_port)
+                });
+            let step6_ore_stowed = qm_raw.as_ref().and_then(|m| {
+                let st = self.port_walk.quest_stowage_telemetry()?;
+                m.ore_stowed(st.commodity_qty(&m.target_ore_slug))
             });
             let arrived_at_dest = dest.as_ref().is_some_and(|d| {
                 if step6_ore_stowed == Some(false) {
@@ -8561,7 +9116,7 @@ impl TuiApp {
                         Style::default().fg(Color::Gray),
                     ));
                     spans.push(Span::styled(
-                        "(+tv/1 recover go)",
+                        format!("({})", self.quests_snap.recover_command()),
                         Style::default()
                             .fg(Color::LightRed)
                             .add_modifier(Modifier::BOLD),
@@ -8579,17 +9134,10 @@ impl TuiApp {
                                 .fg(Color::White)
                                 .add_modifier(Modifier::BOLD),
                         ));
-                        if let Some((hold_txt, hold_ok)) = dock_hold {
-                            let hold_col = if hold_ok {
-                                Color::Green
-                            } else if hold_txt.contains("RECOVER RIG") {
-                                Color::LightRed
-                            } else {
-                                Color::LightYellow
-                            };
+                        if let Some((hold_txt, _)) = dock_hold {
                             spans.push(Span::styled(
                                 format!("{hold_txt}  "),
-                                Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                hold_readiness_style(&hold_txt),
                             ));
                         }
                         spans.push(Span::styled(
@@ -8649,8 +9197,8 @@ impl TuiApp {
                             self.port_walk.quest_stowage_telemetry().and_then(|st| {
                                 if let Some(q) = tracked_quest {
                                     let (pf_line, pf_ok) =
-                                    super::quests::QuestsSnapshot::preflight_readiness_line_for(
-                                        q, &st,
+                                    super::quests::QuestsSnapshot::preflight_readiness_line_for_port(
+                                        q, &st, port_hint,
                                     )?;
                                     let restock_opt = if !pf_ok {
                                         port_hint.and_then(|p| {
@@ -8677,16 +9225,9 @@ impl TuiApp {
                                 }
                             });
                         if let Some((pf_line, pf_ok, restock_opt)) = pf_and_restock {
-                            spans.push(Span::styled(
-                                format!("  |  {pf_line}"),
-                                Style::default()
-                                    .fg(if pf_ok {
-                                        Color::Green
-                                    } else {
-                                        Color::LightYellow
-                                    })
-                                    .add_modifier(Modifier::BOLD),
-                            ));
+                            let pf_line = bar_words(&pf_line);
+                            let style = departure_style(pf_line);
+                            spans.push(Span::styled(format!("  |  {pf_line}"), style));
                             if !pf_ok {
                                 let (sell_only_missing, buy_cargo_missing) = tracked_quest
                                     .and_then(|q| {
@@ -8718,7 +9259,8 @@ impl TuiApp {
                                     .unwrap_or((None, false));
                                 let restock_cue = if let Some(ore_lbl) = sell_only_missing {
                                     format!(
-                                        "  |  Stow/mine {ore_lbl} (+tv/1 recover go | +chart/ground)"
+                                        "  |  Stow/mine {ore_lbl} ({} | +chart/ground)",
+                                        self.quests_snap.recover_command()
                                     )
                                 } else if self.port_walk.settled_pad() {
                                     "  |  Surface pad (no market) — restock at station".to_string()
@@ -8758,58 +9300,11 @@ impl TuiApp {
                         format!("— {}{step_badge}", m.quest_title),
                         Style::default().fg(Color::Gray),
                     ));
-                    if !self.port_walk.settled_pad()
-                        && let Some(q) = tracked_quest
-                        && let Some(st) = self.port_walk.quest_stowage_telemetry()
-                    {
-                        let fuel_t = st.propellant_kg.max(0) / 1000;
-                        let prov_d = st.provisions_days.max(0);
-                        let pf_ok = fuel_t > 0 && prov_d > 0;
-                        let pf_tag = if pf_ok {
-                            "[PRE-FLIGHT OK]"
-                        } else {
-                            "[CHECK BEFORE UNDOCK]"
-                        };
+                    if let Some(pad) = &m.pad {
                         spans.push(Span::styled(
-                            format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                            Style::default()
-                                .fg(if pf_ok {
-                                    Color::Green
-                                } else {
-                                    Color::LightYellow
-                                })
-                                .add_modifier(Modifier::BOLD),
+                            format!("  |  {}", pad.words()),
+                            Style::default().fg(Color::Cyan),
                         ));
-                        if !pf_ok {
-                            let port_hint = vantage_port.or(cur_port);
-                            let restock_opt = port_hint.and_then(|p| {
-                                super::quests::QuestsSnapshot::origin_port_restock_need(q, &st, p)
-                            });
-                            let restock_cue = if self.port_walk.is_aboard_ship()
-                                && !self.port_walk.settled_pad()
-                            {
-                                if let Some(ref r) = restock_opt {
-                                    format!("  |  Step ashore (+ship/leave) -> {}", r.room_name)
-                                } else {
-                                    "  |  Step ashore (+ship/leave) to restock".to_string()
-                                }
-                            } else if let Some(ref r) = restock_opt {
-                                format!(
-                                    "  |  Restock {} at {} (+market/list)",
-                                    r.commodity_slug, r.room_name
-                                )
-                            } else {
-                                String::new()
-                            };
-                            if !restock_cue.is_empty() {
-                                spans.push(Span::styled(
-                                    restock_cue,
-                                    Style::default()
-                                        .fg(Color::LightYellow)
-                                        .add_modifier(Modifier::BOLD),
-                                ));
-                            }
-                        }
                     }
                 }
                 if let Some(m) = qm {
@@ -8829,16 +9324,17 @@ impl TuiApp {
         } else {
             body_area
         };
+        let body_area = self.draw_rigs(frame, body_area);
         let body_area = if self.active == ScreenId(1)
-            && !self.chat_offers.is_empty()
             && body_area.height >= 7
+            && let offers = self.offer_buttons()
+            && !offers.is_empty()
         {
             let [top_body, offer_row] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(body_area);
-            self.draw_chat_offer_bar(frame, offer_row);
+            self.draw_offer_bar(frame, offer_row, &offers);
             top_body
         } else {
-            self.last_offer_bar_hits = None;
             body_area
         };
         let body_area = if self.mode == Mode::Nav
@@ -8867,7 +9363,6 @@ impl TuiApp {
             self.last_action_bar_hits = Some((bar_row, hits));
             top_body
         } else {
-            self.last_action_bar_hits = None;
             body_area
         };
         self.draw_body(frame, body_area);
@@ -8906,14 +9401,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         // An ask the engine has already expired is never painted: it would
         // stand in front of every live one behind it (I10).
         self.evict_expired_requests(now);
@@ -8939,8 +9427,8 @@ impl TuiApp {
     /// cleared for the picture [`Self::pixel_paint`] places over them after
     /// the frame, the text panel (armour, weapons and heat, contacts, the
     /// notices over the comms), the chat line and the key legend
-    /// ([`cockpit_text`]). The comms are the scrollback's tail, so they are
-    /// seen as they land.
+    /// ([`cockpit_text`]). The comms are the scrollback, seen as it lands
+    /// until the player scrolls it up.
     fn draw_pixel(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let now = Instant::now();
         let cockpit = self.panels.get(COCKPIT_FEED).cloned();
@@ -8951,9 +9439,12 @@ impl TuiApp {
             self.pixel.hud(cockpit.as_ref(), now)
         };
         let camera_mdeg = self.pixel.camera_mdeg(cockpit.as_ref(), now);
-        self.notice_unseen = 0;
+        if self.scroll_off == 0 {
+            self.notice_unseen = 0;
+        }
         let chatting = self.mode == Mode::Input;
         let areas = cockpit_text::areas(area);
+        let bottom = fit::keys(&bottom, usize::from(areas.legend.width));
         frame.render_widget(Clear, area);
         let mut status_spans = if self.pixel.kind() == PictureKind::StationWalk {
             let split_col = top
@@ -9002,7 +9493,7 @@ impl TuiApp {
                 .filter(|b| !b.is_empty())
                 .or_else(|| {
                     self.quests_snap
-                        .next_guided_offer()
+                        .next_guided_offer_after(tracked_key)
                         .map(|o| guided_step_badge(o.key))
                 })
                 .unwrap_or_default();
@@ -9016,6 +9507,7 @@ impl TuiApp {
                 stowage
                     .as_ref()
                     .map(|st| st.commodity_qty(&qm.target_ore_slug))
+                    .filter(|&held| qm.ore_stowed(held).is_some())
             });
             if let Some(dest) = self.port_walk.quest_dest_hint() {
                 let arrived_docked = self.pixel.kind() != PictureKind::Docking
@@ -9028,7 +9520,8 @@ impl TuiApp {
                 let (text, col) = if step6_ore_held == Some(0) && !self.pixel.docking_active() {
                     (
                         format!(
-                            "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_badge}"
+                            "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_badge}",
+                            self.quests_snap.recover_command()
                         ),
                         Color::LightRed,
                     )
@@ -9051,17 +9544,10 @@ impl TuiApp {
                                 .fg(Color::Yellow)
                                 .add_modifier(Modifier::BOLD),
                         ));
-                        if let Some((hold_txt, hold_ok)) = hold_info {
-                            let hold_col = if hold_ok {
-                                Color::Green
-                            } else if hold_txt.contains("RECOVER RIG") {
-                                Color::LightRed
-                            } else {
-                                Color::LightYellow
-                            };
+                        if let Some((hold_txt, _)) = hold_info {
                             status_spans.push(Span::styled(
                                 format!(" · {hold_txt}"),
-                                Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                hold_readiness_style(&hold_txt),
                             ));
                         }
                         (
@@ -9099,14 +9585,8 @@ impl TuiApp {
                                 self.quests_snap.next_guided_offer_preflight_line(st, ph)
                             }
                         })
-                        .map(|(_, ok)| {
-                            if ok {
-                                " [PRE-FLIGHT OK]"
-                            } else {
-                                " [CHECK HOLD]"
-                            }
-                        })
-                        .unwrap_or("");
+                        .map(|(line, _)| format!(" {}", tag_in(&line)))
+                        .unwrap_or_default();
                     (
                         format!(
                             "  |  [QUEST] Dest: {} (+ship/plan {}){step_badge}{pf_tag}",
@@ -9121,42 +9601,15 @@ impl TuiApp {
                 ));
             } else if let Some(qm) = self.quests_snap.surface_mining_status(tracked_key) {
                 let (text, col) = if !qm.mine_done {
-                    let pre_restock = if !self.port_walk.settled_pad() {
-                        tracked_q.zip(stowage.as_ref()).and_then(|(q, st)| {
-                            self.port_walk
-                                .docked_port_slug()
-                                .or_else(|| self.port_walk.current_port_slug())
-                                .and_then(|p| {
-                                    super::quests::QuestsSnapshot::origin_port_restock_need(
-                                        q, st, p,
-                                    )
-                                })
-                        })
-                    } else {
-                        None
+                    let act = match &qm.pad {
+                        Some(pad) => pad.words(),
+                        None => {
+                            let ore = &qm.target_ore_slug;
+                            let wash = &qm.recommended_family;
+                            format!("Mine {ore} (Alt+q quarry, z: ground, l: {wash})")
+                        }
                     };
-                    if let Some(r) = pre_restock {
-                        let cue = if self.port_walk.is_aboard_ship() {
-                            format!(
-                                "  |  [QUEST] Mine {} [CHECK HOLD] Step ashore (+ship/leave) -> {}{step_badge}",
-                                qm.target_ore_slug, r.room_name
-                            )
-                        } else {
-                            format!(
-                                "  |  [QUEST] Mine {} [CHECK HOLD] Restock {} at {} (+market/list){step_badge}",
-                                qm.target_ore_slug, r.commodity_slug, r.room_name
-                            )
-                        };
-                        (cue, Color::LightYellow)
-                    } else {
-                        (
-                            format!(
-                                "  |  [QUEST] Mine {} (Alt+q quarry, z: ground, l: {}){step_badge}",
-                                qm.target_ore_slug, qm.recommended_family
-                            ),
-                            Color::Yellow,
-                        )
-                    }
+                    (format!("  |  [QUEST] {act}{step_badge}"), Color::Yellow)
                 } else {
                     let slug = tracked_q
                         .and_then(|q| {
@@ -9172,11 +9625,13 @@ impl TuiApp {
                     };
                     let ore_held = stowage
                         .as_ref()
-                        .map(|st| st.commodity_qty(&qm.target_ore_slug));
+                        .map(|st| st.commodity_qty(&qm.target_ore_slug))
+                        .filter(|&held| qm.ore_stowed(held).is_some());
                     if ore_held == Some(0) && !self.pixel.docking_active() {
                         (
                             format!(
-                                "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_badge}"
+                                "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_badge}",
+                                self.quests_snap.recover_command()
                             ),
                             Color::LightRed,
                         )
@@ -9200,17 +9655,10 @@ impl TuiApp {
                                     .fg(Color::Yellow)
                                     .add_modifier(Modifier::BOLD),
                             ));
-                            if let Some((hold_txt, hold_ok)) = hold_info {
-                                let hold_col = if hold_ok {
-                                    Color::Green
-                                } else if hold_txt.contains("RECOVER RIG") {
-                                    Color::LightRed
-                                } else {
-                                    Color::LightYellow
-                                };
+                            if let Some((hold_txt, _)) = hold_info {
                                 status_spans.push(Span::styled(
                                     format!(" · {hold_txt}"),
-                                    Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                    hold_readiness_style(&hold_txt),
                                 ));
                             }
                             (
@@ -9243,21 +9691,22 @@ impl TuiApp {
                 ));
             }
         }
-        frame.render_widget(Paragraph::new(Line::from(status_spans)), areas.status);
+        let status = fit::status(status_spans.into(), usize::from(areas.status.width));
+        frame.render_widget(Paragraph::new(status), areas.status);
         let held = cockpit.clone().unwrap_or(Value::Null);
-        self.last_tab_hits = None;
+        let panel = self.draw_rigs(frame, areas.panel);
         let panel_area = if !chatting
             && self.pixel.kind() == PictureKind::StationWalk
-            && !self.chat_offers.is_empty()
-            && areas.panel.height >= 5
+            && panel.height >= 5
+            && let offers = self.offer_buttons()
+            && !offers.is_empty()
         {
             let [top_panel, offer_row] =
-                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(areas.panel);
-            self.draw_chat_offer_bar(frame, offer_row);
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(panel);
+            self.draw_offer_bar(frame, offer_row, &offers);
             top_panel
         } else {
-            self.last_offer_bar_hits = None;
-            areas.panel
+            panel
         };
         let panel_area = if !chatting
             && panel_area.height >= 4
@@ -9284,17 +9733,15 @@ impl TuiApp {
             self.last_action_bar_hits = Some((bar_row, hits));
             top_panel
         } else {
-            self.last_action_bar_hits = None;
             panel_area
         };
         let ctx = self.render_ctx();
-        let tail_limit = usize::from(panel_area.height).max(1);
+        let comms_area = std::cell::Cell::new(Rect::ZERO);
+        let comms = |area: Rect| comms_area.set(area);
         if self.pixel.kind() == PictureKind::StationWalk {
             let utf8 = self.caps.utf8;
             self.port_walk
-                .draw_bottom_panel(frame, panel_area, utf8, &|w| {
-                    self.scrollback_tail_rows(w, tail_limit)
-                });
+                .draw_bottom_panel(frame, panel_area, utf8, &comms);
         } else if self.pixel.kind() == PictureKind::Replay {
             // Doc 21 cut G.8: the replay's own panes under its picture.
             let pane = |f: fn(&RenderCtx<'_>) -> Option<PaneRows>| {
@@ -9308,14 +9755,14 @@ impl TuiApp {
             };
             let (status, shots, wrecks) = (
                 pane(super::replay::status_rows),
-                pane(super::replay::weapons_rows),
+                pane(super::replay::picture_shots_rows),
                 pane(super::replay::damage_rows),
             );
             cockpit_text::draw_replay_panel(
                 frame,
                 panel_area,
                 &[("MATCH", &status), ("SHOTS", &shots), ("WRECKS", &wrecks)],
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else if matches!(
             self.pixel.kind(),
@@ -9343,7 +9790,7 @@ impl TuiApp {
                 self.pixel.docking_session(),
                 dock.as_ref(),
                 Some(&self.space_log),
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else if self.pixel.kind() == PictureKind::Chart {
             let sky = self.panels.get(CHART_FEED).cloned().unwrap_or(Value::Null);
@@ -9357,9 +9804,15 @@ impl TuiApp {
                             pane: Some((w, h)),
                             ..ctx
                         },
+                        // This panel cuts its lines and does not scroll. At the helm Ctrl+G goes back to the room.
+                        Some(if self.active == CHART_SCREEN {
+                            "Ctrl+G"
+                        } else {
+                            "Ctrl+G, then Alt+c"
+                        }),
                     )
                 },
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else {
             cockpit_text::draw_panel(
@@ -9380,8 +9833,20 @@ impl TuiApp {
                         },
                     )
                 },
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
+        }
+        let area = comms_area.get();
+        if !area.is_empty() {
+            let rows = self.scrollback_window_rows(area.width.into(), area.height.into());
+            frame.render_widget(Paragraph::new(rows), area);
+            if self.scroll_off > 0 {
+                // On the COMMS header, the row above the text.
+                let mark = Rect::new(area.x, area.y.saturating_sub(1), area.width, 1);
+                let bold = Style::default().add_modifier(Modifier::BOLD);
+                let text = Line::styled(" scrolled, PgDn ", bold).right_aligned();
+                frame.render_widget(text, mark);
+            }
         }
         let cursor = match self.input_mode {
             InputMode::NoEcho => 0,
@@ -9461,6 +9926,28 @@ impl TuiApp {
         std::mem::take(&mut self.osc52_bytes)
     }
 
+    /// The desk that is open, when nothing waits for an answer.
+    fn draw_desks(&self, frame: &mut Frame<'_>, area: Rect) {
+        if self.answering.is_some() || self.input_mode != InputMode::Normal {
+            return;
+        }
+        let now = self.now();
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            void_offer: self.void_offer.open(&self.port_feeds, now),
+            now,
+        };
+        self.world_desk.draw(frame, area, feeds);
+        self.squad_desk.draw(frame, area, feeds);
+        self.exchange_desk.draw(frame, area, feeds);
+        self.treasury_desk.draw(frame, area, feeds);
+        self.jobs_desk.draw(frame, area, feeds);
+        if self.exchange_desk.open && !self.caps.utf8 {
+            super::trade_desk::sparklines_to_ascii(frame.buffer_mut(), area);
+        }
+    }
+
     /// Queue `text` for host clipboard copy via OSC 52 and emit a brief local notice.
     pub fn queue_osc52_copy(&mut self, text: &str, notice: &str) {
         let bytes = osc52_copy_bytes(text);
@@ -9472,111 +9959,101 @@ impl TuiApp {
         }
     }
 
-    /// Wave A: arm the 2.2s silent-query suppression window when `cmd` is a
-    /// read-only background UI hydration command, then push it onto `r`.
-    pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
-        if is_background_ui_query(&cmd) {
-            self.silent_ui_query_until =
-                Some(Instant::now() + std::time::Duration::from_millis(2_200));
+    /// **Whether `cmd` goes out now.** An act that spends or ends something, by the server's list, waits here for a
+    /// second press when no desk has `asked` for one with its own words (Q-53-7).
+    fn goes_out(&mut self, cmd: &str, asked: bool) -> bool {
+        match act_of(cmd).filter(|_| !asked) {
+            Some(act) => self.is_second_press(cmd, act.says),
+            None => true,
         }
-        r.push_submit(cmd);
     }
 
-    /// Active 1-click chat offers extracted from recent NPC speech / `Sys` lines.
-    #[must_use]
-    pub fn chat_offers(&self) -> &[ChatOfferAction] {
-        &self.chat_offers
-    }
-
-    /// Activate offer chip `idx`, arming first if it requires confirmation (B-60),
-    /// otherwise consuming it (and its quest accept/decline sibling) and submitting.
-    pub fn activate_chat_offer(&mut self, idx: usize, r: &mut InputResult) {
-        let Some(offer) = self.chat_offers.get(idx).cloned() else {
-            return;
-        };
-        if offer.requires_confirm && self.armed_offer_key.as_deref() != Some(offer.key.as_str()) {
-            self.armed_offer_key = Some(offer.key.clone());
-            self.push_local_line(&format!(
-                "[Confirm] Press Ctrl+Y (or click chip) again to run: {} ({})",
-                offer.label, offer.command
-            ));
-            return;
-        }
-        self.armed_offer_key = None;
-        consume_chat_offer_key(&mut self.chat_offers, &offer.key);
-        r.push_submit(offer.command);
-    }
-
-    /// Dismiss all pending chat offer chips.
-    pub fn dismiss_chat_offers(&mut self) {
-        self.chat_offers.clear();
-        self.armed_offer_key = None;
-    }
-
-    /// Render the 1-row PR #1347 Chat Offer Bar and record clickable column ranges.
-    fn draw_chat_offer_bar(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let mut spans: Vec<Span<'static>> = Vec::new();
-        let mut hits: Vec<(u16, u16, Option<String>)> = Vec::new();
-        let mut x = area.x;
-        let max_x = area.x.saturating_add(area.width);
-
-        let prefix = " Offers: ";
-        spans.push(Span::styled(
-            prefix,
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ));
-        x = x.saturating_add(prefix.len() as u16);
-
-        let primary_idx = self.chat_offers.iter().position(|o| !o.is_secondary);
-        for (i, offer) in self.chat_offers.iter().enumerate() {
-            let is_armed = self.armed_offer_key.as_deref() == Some(offer.key.as_str());
-            let tag = if is_armed {
-                format!("[Confirm: {}]", offer.label)
-            } else if Some(i) == primary_idx {
-                format!("[Ctrl+Y: {}]", offer.label)
-            } else {
-                format!("[{}]", offer.label)
-            };
-            let w = tag.chars().count() as u16;
-            if x.saturating_add(w).saturating_add(2) >= max_x {
-                break;
+    /// Sends what the keys of a picture ordered. An act that ends something asks first, as from a button.
+    fn send_picture_orders(&mut self, r: &mut InputResult) {
+        for line in self.pixel.take_orders() {
+            if self.goes_out(&line, false) {
+                r.push_submit(line);
             }
-            let style = if is_armed {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else if offer.is_secondary {
-                Style::default().fg(Color::Gray)
-            } else {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Green)
-                    .add_modifier(Modifier::BOLD)
-            };
-            spans.push(Span::styled(tag, style));
-            hits.push((x, x.saturating_add(w), Some(offer.key.clone())));
-            x = x.saturating_add(w);
-            spans.push(Span::raw(" "));
-            x = x.saturating_add(1);
         }
+    }
 
-        let dismiss = "[Alt+Shift+X Dismiss]";
-        let dw = dismiss.len() as u16;
-        if x.saturating_add(dw) <= max_x {
-            spans.push(Span::styled(dismiss, Style::default().fg(Color::DarkGray)));
-            hits.push((x, x.saturating_add(dw), None));
+    /// Whether this press of `cmd` is the second one. A first one tells what the line does, in the words of `says`.
+    fn is_second_press(&mut self, cmd: &str, says: &str) -> bool {
+        let (press, now) = ((cmd.to_owned(), says.to_owned()), Instant::now());
+        let waits = self.asks.waiting() == Some(&press);
+        if waits && self.asks_key.repeats(now) {
+            return false;
         }
+        if self.asks.is_second(&press, now) {
+            return true;
+        }
+        self.asks_key.press(now);
+        self.asks.wait(press, now);
+        let says = format!("Press again to send: {says} ({cmd})");
+        self.port_walk.push_drawer_log(format!("[Confirm] {says}"));
+        self.push_local_line(&says);
+        false
+    }
 
-        frame.render_widget(Paragraph::new(Line::from(spans)), area);
-        self.last_offer_bar_hits = Some((area, hits));
+    /// Sends the command of a desk's button or key.
+    pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
+        self.submit_command(cmd, false, r);
+    }
+
+    /// The same for one that the player may have been `asked` about already.
+    ///
+    /// An order of the bridge goes out only when its row is on, and otherwise says why (Q-53-1). Taking
+    /// the helm asks for the command, which a person who may not assign the stations goes without.
+    fn submit_command(&mut self, cmd: String, asked: bool, r: &mut InputResult) {
+        if let Some(why) = self.rig_busy(&cmd) {
+            self.push_local_line(&why);
+            return;
+        }
+        if is_space_order(&cmd)
+            && let Some(why) = order_refusal(self.bridge_frame(), &cmd)
+        {
+            if !cmd.starts_with("+helm/station ") {
+                self.push_local_line(&why);
+                return;
+            }
+            if self.bridge_frame().is_some() {
+                return;
+            }
+        }
+        if self.goes_out(&cmd, asked) {
+            r.push_submit(cmd);
+        }
+    }
+
+    /// Put a whole command in the box. What was typed, and a kept draft, go to the history as they
+    /// would have been sent, so Up brings them back.
+    fn fill_with_command(&mut self, command: String) {
+        // An unedited history entry is in the history already.
+        let typed = (!self.line.is_history_unedited()).then(|| self.line.text());
+        for text in [self.draft.take(), self.line.set_aside(), typed]
+            .into_iter()
+            .flatten()
+        {
+            if !text.trim().is_empty() && text != command {
+                let prefix = self.sticky_prefix(&text);
+                self.line.set(&format!("{prefix}{text}"));
+                self.line.submit(true);
+            }
+        }
+        self.order_prefill = false;
+        self.palette = None;
+        self.port_walk.stop_motion();
+        self.enter_input(Some(command));
     }
 
     /// Shared quest + underway transit-bar chart table renderer used by both
     /// text Screen `c` and Kitty `PictureKind::Chart`.
-    fn render_chart_table_rows_with_context(&self, data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    fn render_chart_table_rows_with_context(
+        &self,
+        data: &Value,
+        ctx: &RenderCtx<'_>,
+        places_keys: Option<&'static str>,
+    ) -> PaneRows {
         let tracked = self.quests_overlay.tracked_key.as_deref();
         let tracked_q = self.quests_snap.ordered_active(tracked).into_iter().next();
         let cur_port = data
@@ -9616,16 +10093,18 @@ impl TuiApp {
                     port_label: lbl.to_string(),
                 })
             })
-            .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+            .or_else(|| {
+                self.quests_snap
+                    .next_guided_destination_after(tracked, cur_port)
+            });
         let step_badge = tracked_q
             .map(|q| guided_step_badge(&q.key))
             .unwrap_or_default();
         let stowage = self.port_walk.quest_stowage_telemetry();
-        let ore_stowed = mining.as_ref().filter(|m| m.mine_done).and_then(|m| {
-            stowage
-                .as_ref()
-                .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
-        });
+        let ore_stowed = mining
+            .as_ref()
+            .zip(stowage.as_ref())
+            .and_then(|(m, st)| m.ore_stowed(st.commodity_qty(&m.target_ore_slug)));
         let arrived = dest.as_ref().is_some_and(|d| {
             if self.port_walk.settled_pad()
                 || ore_stowed == Some(false)
@@ -9653,13 +10132,13 @@ impl TuiApp {
             tracked_q
                 .zip(stowage.as_ref())
                 .and_then(|(q, st)| QuestsSnapshot::preflight_readiness_line_for(q, st))
+                .map(|(line, _)| line)
         } else {
             None
         };
-        let voyage_transit_line = self
-            .panels
-            .get(PORT_TRADE_FEED)
-            .and_then(|trade| chart_transit_bar_from_trade_panel(trade, ctx.utf8));
+        let voyage_transit_line = self.port_walk.ship_place().and_then(|place| {
+            chart_transit_bar(place, self.port_walk.ic_rate(), Instant::now(), ctx.utf8)
+        });
         render_chart_table_rows_with_quest_context(
             data,
             ctx,
@@ -9673,6 +10152,7 @@ impl TuiApp {
                 preflight_line,
                 ore_stowed,
                 voyage_transit_line,
+                places_keys,
             },
         )
     }
@@ -9695,7 +10175,7 @@ impl TuiApp {
                         super::pixel::picture_area(self.caps.width, self.caps.height);
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic {
+                    if in_pic && self.pixel.has_zoom() {
                         // B-145: zoom all pixel views cleanly including StationWalk.
                         let _ = self.pixel.zoom_delta(250);
                         return;
@@ -9709,7 +10189,7 @@ impl TuiApp {
                         super::pixel::picture_area(self.caps.width, self.caps.height);
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic {
+                    if in_pic && self.pixel.has_zoom() {
                         // B-145: zoom all pixel views cleanly including StationWalk.
                         let _ = self.pixel.zoom_delta(-250);
                         return;
@@ -9726,7 +10206,6 @@ impl TuiApp {
                     && let Some((_, _, sid)) =
                         hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
-                    self.armed_offer_key = None;
                     let digit = sid.0;
                     self.switch_screen(digit, r);
                     return;
@@ -9739,17 +10218,9 @@ impl TuiApp {
                     && let Some((_, _, key_opt)) =
                         hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
-                    match key_opt.clone() {
-                        Some(key) => {
-                            if let Some(idx) = self.chat_offers.iter().position(|o| o.key == key) {
-                                self.activate_chat_offer(idx, r);
-                            }
-                        }
-                        None => self.dismiss_chat_offers(),
-                    }
+                    self.click_offer(key_opt.clone().as_deref(), r);
                     return;
                 }
-                self.armed_offer_key = None;
                 // 3. Context Action Bar slot click (exact drawn slot hit ranges, B-105)
                 if let Some((rect, ref hits)) = self.last_action_bar_hits
                     && ev.row == rect.y
@@ -9761,44 +10232,10 @@ impl TuiApp {
                     let _ = self.trigger_context_action_slot(slot, r);
                     return;
                 }
-                // 4. Click inside active Kitty pixel viewport -> tactical click-to-lock
-                if self.pixel.is_active() && !self.has_modal_overlay() {
-                    let (_col, pic_row, _cols, pic_rows) =
-                        super::pixel::picture_area(self.caps.width, self.caps.height);
-                    let in_pic =
-                        ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic && self.pixel.kind() == PictureKind::Cockpit {
-                        if let Some(cockpit) = self.panels.get(COCKPIT_FEED)
-                            && !super::ground_tactics::is_ground_wrecked(cockpit)
-                            && let Some(best) =
-                                super::ground_tactics::pick_best_hostile_designator(cockpit)
-                        {
-                            r.push_submit(format!("LOCK {best}"));
-                            return;
-                        }
-                    } else if in_pic
-                        && matches!(
-                            self.pixel.kind(),
-                            PictureKind::SpaceCockpit | PictureKind::Holotank
-                        )
-                        && !self.pixel.docking_active()
-                    {
-                        let space = self
-                            .panels
-                            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED);
-                        let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
-                        let snap = space
-                            .map(super::space_tactics::SpaceFireSnapshot::decode)
-                            .unwrap_or_default();
-                        if !snap.is_wrecked() {
-                            let contacts =
-                                super::space_tactics::extract_orbital_contacts(space, holo);
-                            if let Some(foe) = contacts.iter().find(|c| c.is_hostile_ship()) {
-                                r.push_submit(format!("+tac/lock {}", foe.id));
-                                return;
-                            }
-                        }
-                    }
+                // 4. A contact in the picture: the one drawn under the click (B-357)
+                if let Some(order) = self.pixel.lock_under(ev.col, ev.row) {
+                    self.submit_ui_command(order, r);
+                    return;
                 }
                 r.redraw = false;
             }
@@ -9857,6 +10294,9 @@ impl TuiApp {
     pub fn pixel_take_orders(&mut self) -> Vec<String> {
         let mut out = self.pixel.take_orders();
         out.extend(self.port_walk.take_orders());
+        if !out.is_empty() {
+            self.void_offer.command_sent(&mut self.port_feeds);
+        }
         out
     }
 
@@ -10063,14 +10503,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         self.evict_expired_requests(now);
         if self.answering.is_none() && !self.requests.is_empty() {
             self.draw_request(frame, area);
@@ -10211,6 +10644,29 @@ impl TuiApp {
         frame.render_widget(Paragraph::new(line), area);
     }
 
+    /// The bars of the rigs at the foot of `area`, above the line where the player types, and what is left of it. They
+    /// stand there on every screen.
+    fn draw_rigs(&self, frame: &mut Frame<'_>, area: Rect) -> Rect {
+        let rigs = self.quests_snap.ship.at_work();
+        let rows = rig_doing::rows_of(rigs.len());
+        if rows == 0 || area.height < rows + 3 {
+            return area;
+        }
+        let [rest, bars] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(rows)]).areas(area);
+        let color = !matches!(self.caps.color, mush_proto::ColorDepth::None);
+        let clock = &self.game_clock;
+        rig_doing::draw(
+            frame,
+            bars,
+            &rigs,
+            clock.at(self.now()),
+            clock.rate(),
+            color,
+        );
+        rest
+    }
+
     fn draw_legend(&self, frame: &mut Frame<'_>, area: Rect) {
         let bindings: Vec<(char, &str)> = self.keys().iter().map(|b| (b.key, b.label)).collect();
         frame.render_widget(
@@ -10282,12 +10738,69 @@ impl TuiApp {
                 .map(|_| Constraint::Ratio(1, in_slot.len() as u32))
                 .collect();
             let areas = Layout::vertical(shares).split(column);
-            let mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
+            let mut mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
+            // The WHO pane takes from its neighbors the rows that the first two lines of the quest
+            // rail need, the next step and the title, and what else is done, under two people, a rule
+            // and the frame.
+            let spare = column.height.saturating_sub(mins.iter().sum());
+            for (spec, min) in in_slot.iter().zip(&mut mins) {
+                if matches!(spec.content, PaneContent::Who) {
+                    let width = usize::from(column.width.saturating_sub(2));
+                    let lines = self.quest_rail_lines();
+                    let is_done = |line: &&Line<'_>| line.to_string().starts_with("[?] ");
+                    let head: usize = lines
+                        .iter()
+                        .take(2 + lines.iter().filter(is_done).count())
+                        .map(|line| wrap_spans_count(&line.spans, width))
+                        .sum();
+                    let want = u16::try_from(head + 5).unwrap_or(u16::MAX);
+                    *min += want.saturating_sub(*min).min(spare);
+                }
+            }
             let rects = honour_min_heights(&areas, &mins);
             for (spec, rect) in in_slot.iter().zip(rects.iter()) {
                 self.draw_pane(frame, *spec, *rect);
             }
         }
+    }
+
+    /// The quest rail under the WHO list, before it wraps.
+    fn quest_rail_lines(&self) -> Vec<Line<'static>> {
+        let route_hop = self.port_walk.next_quest_hop();
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let cur_port = self.port_walk.current_port_slug().or_else(|| {
+            self.panels.get(CHART_FEED).and_then(|v| {
+                v.pointer("/chart/vantage/port")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        v.pointer("/chart/vantage/body")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                    })
+            })
+        });
+        let mut lines = render_quest_tracker_lines_full(
+            &self.quests_snap,
+            self.quests_overlay.tracked_key.as_deref(),
+            route_hop.as_ref(),
+            stowage.as_ref(),
+            cur_port,
+        );
+        let next = lines
+            .iter()
+            .position(|line| line.to_string().starts_with("Next: "));
+        if let Some((words, line)) = self.works_line().zip(next.and_then(|at| lines.get_mut(at))) {
+            line.spans.truncate(1);
+            line.push_span(words);
+        }
+        // What stands in the way of the next step comes right behind it.
+        if let Some(words) = self.port_walk.quest_in_the_way() {
+            let bold = Style::new().add_modifier(Modifier::BOLD);
+            let words = Line::styled(words, bold.fg(Color::LightYellow));
+            lines.insert(next.map_or(0, |at| at + 1), words);
+        }
+        lines
     }
 
     fn pane_block(&self, spec: PaneSpec, focused: bool) -> Block<'static> {
@@ -10342,54 +10855,7 @@ impl TuiApp {
         }
         match spec.content {
             PaneContent::Scrollback => self.draw_scrollback(frame, inner),
-            PaneContent::Who => {
-                let lines = if self.who.is_empty() {
-                    vec![Line::from(dim_span_owned("(loading...)"))]
-                } else {
-                    render_who_rail(&self.who, &self.theme, self.caps.color, self.caps.utf8)
-                };
-                let route_hop = self.port_walk.next_quest_hop();
-                let stowage = self.port_walk.quest_stowage_telemetry();
-                let cur_port = self.port_walk.current_port_slug().or_else(|| {
-                    self.panels.get(CHART_FEED).and_then(|v| {
-                        v.pointer("/chart/vantage/port")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                            .or_else(|| {
-                                v.pointer("/chart/vantage/body")
-                                    .and_then(Value::as_str)
-                                    .filter(|s| !s.is_empty())
-                            })
-                    })
-                });
-                let tracker_lines = render_quest_tracker_lines_full(
-                    &self.quests_snap,
-                    self.quests_overlay.tracked_key.as_deref(),
-                    route_hop.as_ref(),
-                    stowage.as_ref(),
-                    cur_port,
-                );
-                if !tracker_lines.is_empty() && inner.height >= 5 {
-                    let max_tracker = inner.height.saturating_sub(2);
-                    let tracker_h = (tracker_lines.len() as u16 + 1).min(max_tracker).max(3);
-                    let [who_rect, tracker_rect] =
-                        Layout::vertical([Constraint::Min(2), Constraint::Length(tracker_h)])
-                            .areas(inner);
-                    frame.render_widget(Paragraph::new(Text::from(lines)), who_rect);
-                    let q_block = Block::default()
-                        .borders(Borders::TOP)
-                        .border_style(Style::default().fg(Color::Yellow))
-                        .title(" Quests [F11] ");
-                    frame.render_widget(
-                        Paragraph::new(Text::from(tracker_lines))
-                            .block(q_block)
-                            .wrap(Wrap { trim: true }),
-                        tracker_rect,
-                    );
-                } else {
-                    frame.render_widget(Paragraph::new(Text::from(lines)), inner);
-                }
-            }
+            PaneContent::Who => self.draw_who(frame, inner),
             _ => {
                 // 16b cut Q.4: the one place a pane is told how big it is.
                 let rows = self.pane_rows(&spec, Some((inner.width, inner.height)));
@@ -10461,36 +10927,6 @@ impl TuiApp {
         // `/clear` hides a prefix rather than dropping it (see `cleared`).
         for entry in self.scrollback.iter().skip(self.cleared) {
             rows.extend(wrap_entry(entry, width));
-        }
-        rows
-    }
-
-    /// Wrap only enough entries from the tail of the visible scrollback to
-    /// supply at most `max_rows` rows at `width`, avoiding full-ring re-wrap
-    /// on every cockpit/pixel paint.
-    fn scrollback_tail_rows(&self, width: usize, max_rows: usize) -> Vec<Line<'static>> {
-        if max_rows == 0 || self.cleared >= self.scrollback.len() {
-            return Vec::new();
-        }
-        let mut chunks: Vec<Vec<Line<'static>>> = Vec::new();
-        let mut collected = 0usize;
-        for entry in self.scrollback.iter().skip(self.cleared).rev() {
-            let wrapped = wrap_entry(entry, width);
-            collected = collected.saturating_add(wrapped.len());
-            chunks.push(wrapped);
-            if collected >= max_rows {
-                break;
-            }
-        }
-        let mut rows = Vec::with_capacity(collected.min(max_rows));
-        let mut skip = collected.saturating_sub(max_rows);
-        for chunk in chunks.into_iter().rev() {
-            if skip >= chunk.len() {
-                skip -= chunk.len();
-                continue;
-            }
-            rows.extend(chunk.into_iter().skip(skip));
-            skip = 0;
         }
         rows
     }
@@ -10670,65 +11106,6 @@ impl TuiApp {
         }
     }
 
-    fn draw_palette(&self, frame: &mut Frame<'_>, body: Rect) {
-        let Some(p) = &self.palette else {
-            return;
-        };
-        let rows = p.entries.len().clamp(1, MAX_PALETTE_ROWS);
-        let h = u16::try_from(rows + 2).unwrap_or(u16::MAX).min(body.height);
-        if h < 3 || body.width < 10 {
-            return;
-        }
-        let w = body.width.min(60);
-        let area = Rect {
-            x: body.x,
-            y: body.y + body.height - h,
-            width: w,
-            height: h,
-        };
-        frame.render_widget(Clear, area);
-        let first = p.selected.saturating_sub(rows - 1);
-        let lines: Vec<Line<'static>> = if p.entries.is_empty() {
-            vec![Line::from(dim_span_owned("(no matches)"))]
-        } else {
-            p.entries
-                .iter()
-                .enumerate()
-                .skip(first)
-                .take(rows)
-                .map(|(i, e)| {
-                    let text = format!("{:<20} {}", sanitize(&e.label), sanitize(&e.detail));
-                    let mut style = if e.quest_action.is_some() {
-                        let col = if e.label.contains("[RECOVER RIG FIRST]")
-                            || e.detail.contains("[RECOVER RIG FIRST]")
-                        {
-                            Color::LightRed
-                        } else if e.label.starts_with("[?]")
-                            || e.label.contains("[ORE HOLD READY]")
-                            || e.detail.contains("[ORE HOLD READY]")
-                            || e.detail.contains("[PRE-FLIGHT OK]")
-                            || e.detail.contains("[READY]")
-                            || e.detail.contains("[HOLD READY]")
-                        {
-                            Color::Green
-                        } else {
-                            Color::Yellow
-                        };
-                        Style::default().fg(col).add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default()
-                    };
-                    if i == p.selected {
-                        style = style.add_modifier(Modifier::REVERSED);
-                    }
-                    Line::from(Span::styled(text, style))
-                })
-                .collect()
-        };
-        let block = Block::default().borders(Borders::ALL).title("palette");
-        frame.render_widget(Paragraph::new(Text::from(lines)).block(block), area);
-    }
-
     /// The server-initiated request overlay (interface plan I10): the prompt,
     /// the options (a confirm as `y`/`n`, a choice numbered), and the keys.
     fn draw_request(&self, frame: &mut Frame<'_>, area: Rect) {
@@ -10778,54 +11155,6 @@ impl TuiApp {
             n => format!("the game asks (1 of {n})"),
         };
         let block = Block::default().borders(Borders::ALL).title(title);
-        frame.render_widget(Paragraph::new(Text::from(lines)).block(block), rect);
-    }
-
-    fn draw_help(&self, frame: &mut Frame<'_>, area: Rect) {
-        let mut lines: Vec<Line<'static>> = vec![
-            Line::from(Span::styled(
-                format!("{} screen", self.screen().name),
-                Style::default().add_modifier(Modifier::BOLD),
-            )),
-            Line::from("0-9 screens   Tab focus   Up/Down PgUp/PgDn scroll   g/G top/bottom"),
-            Line::from("g (or /history) at the top loads older scene history from the server"),
-            Line::from("/clear hides what is on screen; @notui then @tui starts a fresh view"),
-            Line::from("Enter type   \" : ; \\ + / open the box   ^K palette   ^P mode   ^] leave"),
-            Line::from("In the box: Alt+key = the nav key   Esc keeps the draft   Enter stays"),
-            Line::from(
-                "Alt+letter opens a lettered screen where the server publishes one (c: the sky chart, q: the quarry, m: the market)",
-            ),
-            Line::from("F10 or /minds: owned mind cards, ordered rules and read-only source"),
-            Line::from(""),
-        ];
-        for b in self.keys() {
-            lines.push(Line::from(format!("{}  {}", b.key, b.label)));
-        }
-        if self.screen().exits_are_keys && !self.exit_keys.is_empty() {
-            let exits: Vec<String> = self
-                .exit_keys
-                .iter()
-                .map(|(k, n)| format!("{k} {}", sanitize(n)))
-                .collect();
-            lines.push(Line::from(format!("exits: {}", exits.join("  "))));
-        }
-        lines.push(Line::from(""));
-        lines.push(Line::from(dim_span_owned("Esc closes")));
-        let h = u16::try_from(lines.len() + 2)
-            .unwrap_or(u16::MAX)
-            .min(area.height);
-        let w = area.width.min(76);
-        if h < 3 || w < 10 {
-            return;
-        }
-        let rect = Rect {
-            x: area.x + (area.width - w) / 2,
-            y: area.y + (area.height - h) / 2,
-            width: w,
-            height: h,
-        };
-        frame.render_widget(Clear, rect);
-        let block = Block::default().borders(Borders::ALL).title("help");
         frame.render_widget(Paragraph::new(Text::from(lines)).block(block), rect);
     }
 
@@ -11032,14 +11361,37 @@ fn pane_feed(content: PaneContent) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    mod bars_and_desks;
+    mod bridge_asks;
+    mod offer_bar;
+    mod pad;
+    mod picture_clicks;
+    mod quest_way;
+    mod recover_rig;
+    mod rig_bars;
+    mod sticky_prefill;
+    mod tour_haul;
+
     use std::sync::atomic::{AtomicI64, Ordering};
 
+    use super::super::quests::assert_ready_to_leave;
     use super::super::screen::COCKPIT_ROWS;
+    use super::super::space_orders::testing::{with_orders, without_orders};
     use super::*;
     use mush_proto::{
         ClientKind, ColorDepth, NarrativeKind, NoticeAction, NoticeSeverity, ObjRef, PromptSpec,
         RequestKind, RequestOption, RespondChoice, RichText, SmolStr,
     };
+
+    /// The server pushes `marks` for the room on screen.
+    fn apply_marks(app: &mut TuiApp, marks: Value) {
+        let room = app.room.as_ref().map(|room| room.id.clone());
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(MARKS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({ "room_id": room, "marks": marks }),
+        });
+    }
 
     fn caps() -> ClientCaps {
         ClientCaps {
@@ -11052,7 +11404,15 @@ mod tests {
         }
     }
 
-    fn app() -> TuiApp {
+    /// Every step of the tour but the last one, whose giver is at Stickney.
+    fn six_steps_done() -> serde_json::Value {
+        let done = &crate::tui::quests::GUIDED_TOUR_KEYS[..7];
+        done.iter()
+            .map(|key| serde_json::json!({ "key": key, "title": key }))
+            .collect()
+    }
+
+    pub(super) fn app() -> TuiApp {
         let mut app = TuiApp::new(caps());
         app.set_clock(|| 3600 * 14 + 60 * 30);
         app
@@ -11184,15 +11544,15 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({ "folder": "inbox", "entries": [
                 { "index": 1, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
-                { "index": 2, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
+                { "index": 2, "id": 9, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
             ]}),
         });
         app.feed_input(b"\x1b[B");
         app.feed_input(b"\r");
-        assert_eq!(app.input_text(), "@mail 2");
+        assert_eq!(app.input_text(), "@mail id:9");
         app.feed_input(b"\x1b");
         let r = app.feed_input(b"d");
-        assert_eq!(app.input_text(), "@mail/delete 2");
+        assert_eq!(app.input_text(), "@mail/delete id:9");
         assert!(r.submit.is_empty(), "a prefill sends nothing");
     }
 
@@ -11892,9 +12252,9 @@ mod tests {
         assert_eq!(survivors(&app, 60, 18), vec!["sections"]);
 
         // The declared text paints, and no unit pane ever says "loading":
-        // a placeholder shows its two-row declaration, the contacts pane on
-        // a server whose manifest lacks the feed says so, and the unit panes
-        // read the no-unit line.
+        // the panes that no feed fills and the contacts pane on a server whose
+        // manifest lacks the feed say so, and the unit panes read the no-unit
+        // line.
         app.set_manifest(TuiManifest {
             panels: vec!["tactics.unit".into()],
             character: None,
@@ -11905,21 +12265,14 @@ mod tests {
         // (S4 produced the grid pane: the `atlas.map` frame, which on a
         // server whose manifest lacks the feed reads its own no-map line.)
         assert_eq!(
-            text.matches("projection (plan").count(),
-            2,
-            "one declaration per placeholder:\n{text}"
+            text.matches("(not published by this server)").count(),
+            3,
+            "never loading, and no word of a plan:\n{text}"
         );
         assert!(text.contains("grid"), "the grid pane stands:\n{text}");
-        for row in ["awaiting a weapons-cycle", "awaiting a station comms"] {
-            assert!(text.contains(row), "{row} missing:\n{text}");
-        }
         for title in ["grid", "weapons", "comms", "contacts"] {
             assert!(text.contains(title), "{title} missing:\n{text}");
         }
-        assert!(
-            text.contains("(not published by this server)"),
-            "a feed the manifest lacks is declared empty, never loading:\n{text}"
-        );
         assert!(
             text.contains("No tactical unit"),
             "no keyframe held is the no-unit line, never a spinner:\n{text}"
@@ -13526,6 +13879,40 @@ mod tests {
         assert_eq!(app.active_screen(), COCKPIT_SCREEN);
     }
 
+    /// The cockpit shows the time left of the match, and counts it on by the clock of the terminal: a
+    /// tank that stands still is sent no frame. It paints when the figure changes and not else.
+    #[test]
+    fn the_cockpit_counts_the_time_left_of_the_match() {
+        use std::sync::atomic::AtomicI64;
+        static CLOCK: AtomicI64 = AtomicI64::new(1_000);
+        let at = |app: &mut TuiApp, now: i64| {
+            CLOCK.store(now, Ordering::Relaxed);
+            let (_, repaint) = app.port_feeds_tick(Instant::now());
+            (repaint, super::super::frame_text(app, 120, 34))
+        };
+        let mut app = TuiApp::new(caps());
+        app.set_clock(|| CLOCK.load(Ordering::Relaxed));
+        app.set_manifest(arena_manifest());
+        let mut frame = arena_json(COCKPIT_FIXTURE);
+        frame["time_left_ms"] = serde_json::json!(136_000);
+        app.apply_event(&arena_keyframe(COCKPIT_FEED, frame.clone()));
+        let (_, text) = at(&mut app, 1_000);
+        assert!(text.contains("LEFT 2:16"), "{text}");
+        let (repaint, _) = at(&mut app, 1_000);
+        assert!(!repaint, "nothing changed");
+        let (repaint, text) = at(&mut app, 1_016);
+        assert!(repaint && text.contains("LEFT 2:00"), "{text}");
+        let (_, text) = at(&mut app, 1_500);
+        assert!(text.contains("LEFT 0:00"), "{text}");
+
+        // An IC field has no time limit.
+        let keys = frame.as_object_mut().expect("a frame");
+        keys.remove("time_left_ms");
+        app.apply_event(&arena_keyframe(COCKPIT_FEED, frame));
+        let (_, text) = at(&mut app, 1_501);
+        assert!(!text.contains("LEFT "), "{text}");
+    }
+
     /// 16b cut Q.4: `arena.map` is PULLED. Holding a cockpit frame of match M
     /// and no map of M is the condition that asks, at most once every
     /// [`MAP_HEAL_LATCH_S`]; the ask stops once the map is held, and a new
@@ -15109,6 +15496,39 @@ mod tests {
         assert!(bare.panels().get(ARENA_MAP_FEED).is_none());
     }
 
+    /// Doc 53 unit CL.16: under the picture on a small terminal the score takes the place of
+    /// neither the shots nor the line that says that the match was cut.
+    #[test]
+    fn cl16_the_score_leaves_the_cut_and_the_shots_under_a_small_picture() {
+        let mut data = arena_json(include_str!(
+            "../../../../web/src/lib/fixtures/replay/replay_score.json"
+        ));
+        data["schema"] = serde_json::json!({ "id": REPLAY_FEED, "version": 1, "shape": "replay" });
+        data["shots"] = (6..=9)
+            .flat_map(|s| [[s * 1_000, 0], [s * 1_000 + 500, 1]])
+            .map(|[t, shooter]| serde_json::json!([t, shooter, 2, "miss"]))
+            .collect();
+        let mut app = picture_app();
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.apply_event(&arena_keyframe(REPLAY_FEED, data));
+        app.handle_key(Key::Ctrl('g'), &mut InputResult::default());
+        assert_eq!(app.pixel_kind(), PictureKind::Replay);
+        app.handle_key(Key::Char('.'), &mut InputResult::default());
+        let small = super::super::frame_text(&mut app, 120, 34);
+        assert!(small.contains("Cut: shots to 0:09 kept."), "{small}");
+        assert!(small.contains("5/9 shots hit (55%), 1 kill"), "{small}");
+        let shots = small.matches(" at BA: miss").count();
+        assert_eq!(shots, 8, "every row of the pane is a shot:\n{small}");
+        // With room for both, the score stands under the shots.
+        let tall = super::super::frame_text(&mut app, 160, 60);
+        assert_eq!(tall.matches(" at BA: miss").count(), 8, "{tall}");
+        assert!(
+            tall.contains("Red: 6/11 shots hit (54%), 2 kills"),
+            "{tall}"
+        );
+    }
+
     /// **`available: false` closes the picture** (16b cut I.2): the viewer left
     /// the centre, or a server-half restart took the cursor — the picture ends
     /// and its match is dismissed, instead of a re-ask.
@@ -15477,6 +15897,30 @@ mod tests {
         // under the picture: `k` prefills no `lock `.
         let r = held.feed_input(b"k");
         assert!(r.submit.is_empty() && held.mode() == Mode::Nav);
+    }
+
+    /// B-115 (Q-53-14): the question a fire key asks at a neutral lock is on the screen the
+    /// pilot looks at, under the picture.
+    #[test]
+    fn b115_the_fire_question_is_shown_under_the_picture() {
+        let mut app = flying_app(|f| {
+            f["lock_designator"] = "BA".into();
+            for c in f["contacts"].as_array_mut().expect("contacts") {
+                if c["designator"] == "BA" {
+                    c["relation"] = "neutral".into();
+                }
+            }
+        });
+        // The terminal reports held letters, so a second `g` is a second press.
+        for keys in ["\x1b[?0u", "p", "p", "\x1b[?15u"] {
+            app.feed_input(keys.as_bytes());
+            app.pixel_sync();
+        }
+        assert!(app.pixel_active() && app.pixel.letters_held());
+        assert!(app.feed_input(b"g").submit.is_empty());
+        let text = super::super::frame_text(&mut app, 120, 40);
+        assert!(text.contains("BA is neutral. Press"), "{text}");
+        assert_eq!(app.feed_input(b"g").submit, ["FIRE ALL"]);
     }
 
     /// **The global keys pass through the picture** (§7.3): `^G` does
@@ -16156,13 +16600,15 @@ mod tests {
         assert!(app.pixel.is_active());
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // In SpaceCockpit on CHART_SCREEN, z/x/c submit +tac/beam, +tac/torp, +tac/railgun
-        let r_z = app.feed_input(b"z");
-        let r_x = app.feed_input(b"x");
-        let r_c = app.feed_input(b"c");
-        assert_eq!(r_z.submit, ["+tac/beam"]);
-        assert_eq!(r_x.submit, ["+tac/torp"]);
-        assert_eq!(r_c.submit, ["+tac/railgun"]);
+        // In SpaceCockpit on CHART_SCREEN, Space, t and f submit +tac/beam, +tac/torp, +tac/railgun
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
+        for (key, order) in [
+            (b" ", "+tac/beam"),
+            (b"t", "+tac/torp"),
+            (b"f", "+tac/railgun"),
+        ] {
+            assert_eq!(app.feed_input(key).submit, [order]);
+        }
 
         // Press 'v' again -> Docking remains active on CHART_SCREEN
         let _ = app.feed_input(b"v");
@@ -16212,10 +16658,16 @@ mod tests {
         assert!(app.pixel.is_active());
         assert_eq!(app.pixel.kind(), PictureKind::StationWalk);
         assert!(
-            r_open.queries.iter().any(|(n, _)| n == PORT_TRADE_FEED),
+            r_open.queries.iter().any(|(n, _)| n == TACSIM_CONTENT_FEED),
             "{:?}",
             r_open.queries
         );
+        let start = Instant::now();
+        let _ = app.port_feeds_tick(start);
+        let (asked, _) = app.port_feeds_tick(start + super::super::port_feeds::GATHER);
+        let sections =
+            serde_json::json!({ "sections": ["ship", "berth", "simulator", "listings"] });
+        assert_eq!((asked.len(), &asked[0].params), (1, &sections));
 
         let kitty_cutaway = app.pixel_paint();
         assert!(
@@ -16268,7 +16720,7 @@ mod tests {
             }),
         });
         let _ = app.feed_input(b"m");
-        let r_buy = app.feed_input(b"\r");
+        let r_buy = app.feed_input(b"\r\r");
         assert_eq!(r_buy.submit, ["+market/quote 91=5"]);
 
         let _ = app.apply_event(&OutputEvent::Panel {
@@ -16429,7 +16881,7 @@ mod tests {
     }
 
     #[test]
-    fn scrollback_window_and_tail_match_full_wrap_across_scroll_and_clear() {
+    fn scrollback_window_matches_full_wrap_across_scroll_and_clear() {
         let mut app = TuiApp::new(caps());
         for i in 0..60 {
             let body = if i % 5 == 0 {
@@ -16460,13 +16912,6 @@ mod tests {
                     full.iter().skip(start).take(h).cloned().collect();
                 assert_eq!(window, expected, "width={width} off={off}");
             }
-            let tail = app.scrollback_tail_rows(width, h);
-            let expected_tail: Vec<Line<'static>> = full
-                .iter()
-                .skip(full.len().saturating_sub(h))
-                .cloned()
-                .collect();
-            assert_eq!(tail, expected_tail, "tail width={width}");
         }
 
         // `/clear` hides prefix, then pushing new entries keeps wrap index aligned.
@@ -16484,7 +16929,6 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(window, expected, "post-clear window mismatch");
-        assert_eq!(app.scrollback_tail_rows(36, 7), expected);
     }
 
     #[test]
@@ -16607,6 +17051,8 @@ mod tests {
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
         // Deliver active 60 Hz docking session -> enters Docking automatically
+        let held = serde_json::json!({ "bridge": { "seat": "command", "assigned": true } });
+        app.apply_event(&cockpit_frame(with_orders(held, &[])));
         let _ = app.apply_event(&OutputEvent::Panel {
             feed: mush_pixel::docking::SPACE_DOCKING_FEED.into(),
             kind: PanelFrameKind::Keyframe,
@@ -16996,26 +17442,103 @@ mod tests {
     }
 
     #[test]
+    fn the_quest_rail_and_the_dialog_show_the_whole_next_step() {
+        let mut app = app();
+        app.manifest.panels.push(QUESTS_FEED.into());
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.safe_passage/quest.ma_safe_passage",
+                    "title": "See her safely there",
+                    "next_step": "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+                    "checkpoints": [{
+                        "id": "paid_arrival",
+                        "title": "Bring Nadia to Stickney and settle the fare",
+                        "checked": false,
+                        "live_ready": true
+                    }]
+                }],
+                "completed": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Berth"
+                }]
+            }),
+        });
+        // The tour comes first, until the player picks the side quest.
+        let rail = painted(&mut app, 120, 40);
+        assert!(find_in(&rail, "Next: Record this step", 90).is_none());
+        app.quests_overlay.cycle_tracked(&app.quests_snap);
+        let rail = painted(&mut app, 120, 40);
+        assert!(find_in(&rail, "Tour [", 90).is_none(), "a side quest");
+        let (_, first) =
+            find_in(&rail, "Next: Record this step", 90).expect("the rail's next step");
+        for (below, words) in (1..).zip(["at The Slack Line,", "Ceres Freeport", "(+quest/check)"])
+        {
+            assert_eq!(
+                find_in(&rail, words, 90).map(|(_, y)| y),
+                Some(first + below),
+                "{words}"
+            );
+        }
+
+        app.feed_input(b"\x1b[23~");
+        let dialog = painted(&mut app, 120, 40);
+        assert!(find_in(&dialog, "Next: Record this step at The Slack Line", 0).is_some());
+    }
+
+    #[test]
+    fn a_low_terminal_shows_the_whole_next_step_of_the_tour_in_the_quest_rail() {
+        for height in [40, 30] {
+            let mut app = app();
+            app.manifest.panels.push(QUESTS_FEED.into());
+            app.apply_event(&OutputEvent::Panel {
+                feed: SmolStr::new_static(QUESTS_FEED),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema": 1,
+                    "active": [{
+                        "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                        "title": "Metals Down the Corridor",
+                        "next_step": "Record this step with Jonas Achterberg-Nkemelu at Kasei Receiving Office, Stickney Yards (+quest/check)",
+                        "checkpoints": [{
+                            "id": "deliver_metals",
+                            "title": "Deliver 60t metals to Stickney Yards",
+                            "checked": false,
+                            "live_ready": true
+                        }]
+                    }],
+                }),
+            });
+            let rail = painted(&mut app, 120, height);
+            let (_, first) =
+                find_in(&rail, "Next: Record this step", 90).expect("the rail's next step");
+            let below = [
+                "with Jonas",
+                "Achterberg-Nkemelu at",
+                "Kasei Receiving",
+                "Office, Stickney Yards",
+                "(+quest/check)",
+                "[*] Metals Down the",
+            ];
+            for (row, words) in (first + 1..).zip(below) {
+                assert_eq!(
+                    find_in(&rail, words, 90).map(|(_, y)| y),
+                    Some(row),
+                    "{words} at 120x{height}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn quest_markers_tracker_dialog_and_abandon_work_end_to_end() {
         let mut app = app();
         app.manifest.panels.push(QUESTS_FEED.into());
 
-        // 1. RoomView with `ambient.quest_markers` decorates NPC name with `[!]`
-        let mut ambient = std::collections::BTreeMap::new();
-        ambient.insert(
-            "quest_markers".into(),
-            serde_json::json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Berth: Enroll in the Belt Co-op",
-                    "category": "guided"
-                }
-            ]),
-        );
+        // 1. The room's marks come after its view, and have a line of their own.
         app.apply_event(&OutputEvent::Room(RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -17026,8 +17549,21 @@ mod tests {
             }],
             exits: Vec::new(),
             zone: None,
-            ambient,
+            ambient: std::collections::BTreeMap::new(),
         }));
+        apply_marks(
+            &mut app,
+            serde_json::json!([
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Berth: Enroll in the Belt Co-op",
+                    "category": "guided"
+                }
+            ]),
+        );
         let room_buf = painted(&mut app, 130, 36);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
@@ -17040,8 +17576,8 @@ mod tests {
                 .join("\n")
         };
         assert!(
-            find_in(&room_buf, "Maren Halvorsen [!]", 0).is_some(),
-            "room view must render [!] quest marker next to Maren:\n{}",
+            find_in(&room_buf, "Here for you: Maren Halvorsen [!]", 0).is_some(),
+            "the marks that come with the room name Maren:\n{}",
             dump(&room_buf)
         );
 
@@ -17053,17 +17589,6 @@ mod tests {
                 "schema": 1,
                 "room_id": "#10",
                 "room_name": "Port Watch Arrivals",
-                "room_markers": [
-                    {
-                        "npc_id": "#42",
-                        "npc_name": "Maren Halvorsen",
-                        "marker": "available",
-                        "symbol": "!",
-                        "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                        "quest_title": "First Berth: Enroll in the Belt Co-op",
-                        "category": "guided"
-                    }
-                ],
                 "available": [
                     {
                         "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
@@ -17147,6 +17672,7 @@ mod tests {
             r_arm.submit.is_empty(),
             "first x must arm abandon confirmation"
         );
+        app.quests_overlay.let_go();
         let r_ab = app.feed_input(b"x");
         assert_eq!(
             r_ab.submit,
@@ -17237,9 +17763,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 3/7] Accepted: Metals Down the Corridor")
+                s.contains("[QUEST] [Step 7/8] Accepted: Metals Down the Corridor")
             }),
-            "post-hydration accepted quest must emit a [QUEST] [Step 3/7] scrollback notice"
+            "post-hydration accepted quest must emit a [QUEST] [Step 7/8] scrollback notice"
         );
         app.active = CHART_SCREEN;
         let cbuf = painted(&mut app, 130, 36);
@@ -17328,6 +17854,302 @@ mod tests {
         assert_eq!(app.quests_overlay.selected, 0);
     }
 
+    /// The player on the bridge of a ship, where the rows of her orders count.
+    fn aboard(app: &mut TuiApp) {
+        let bridge = serde_json::json!({ "mode": "interior", "room": "bridge" });
+        app.apply_event(&OutputEvent::Room(RoomView {
+            name: "Lark - Bridge".into(),
+            id: "#2".into(),
+            desc: RichText::plain("A room."),
+            contents: vec![],
+            exits: vec![],
+            zone: None,
+            ambient: [(SmolStr::new_static("tacsim"), bridge)].into(),
+        }));
+    }
+
+    fn cockpit_frame(data: Value) -> OutputEvent {
+        panel(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED, data)
+    }
+
+    fn panel(feed: &str, data: Value) -> OutputEvent {
+        OutputEvent::Panel {
+            feed: feed.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        }
+    }
+
+    /// B-138: an entry that promises several orders shows them all in the line, and one Enter
+    /// sends each as its own. A pose that holds the same joint goes whole.
+    #[test]
+    fn b138_a_palette_entry_of_several_orders_sends_them_all() {
+        let mut app = app();
+        aboard(&mut app);
+        let flying = |posture: &str| {
+            let frame = serde_json::json!({ "hull_pct": 100, "emcon": posture, "contacts": [] });
+            cockpit_frame(with_orders(frame, &[]))
+        };
+        app.apply_event(&flying("STD"));
+        let picked = app.feed_input(b"\x0bsilent running\r");
+        assert!(picked.submit.is_empty(), "the line asks first");
+        assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
+        // B-137: the palette's next posture follows the feed's word.
+        app.apply_event(&flying("GHOST"));
+        app.feed_input(b"\x0bcycle emcon\r");
+        assert_eq!(app.line.text(), "+helm/emcon passive");
+        app.feed_input(b"\x15");
+
+        // An edited line still goes order by order.
+        app.feed_input(b"\x0bsilent running\r");
+        let edited = app.feed_input(b"\x7f50\r");
+        assert_eq!(edited.submit, ["+helm/emcon ghost", "+helm/thrust 50"]);
+
+        let pose = app.feed_input(b":nods ; waits\r");
+        assert_eq!(
+            pose.submit.last().map(String::as_str),
+            Some(":nods ; waits")
+        );
+        let speech = "say do +helm/emcon ghost ; +helm/thrust 0";
+        let said = app.feed_input(format!("{speech}\r").as_bytes());
+        assert_eq!(said.submit, [speech], "quoted orders are speech");
+
+        // Every order edited, and a line recalled after another entry was picked.
+        app.feed_input(b"\x0bsilent running\r\x15");
+        let all = app.feed_input(b"+helm/emcon passive ; +helm/thrust 50\r");
+        assert_eq!(all.submit, ["+helm/emcon passive", "+helm/thrust 50"]);
+        app.feed_input(b"\x0bbattle stations\r");
+        let stations = ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"];
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+        app.feed_input(b"\x0bsilent running\r");
+        app.feed_input(b"\r");
+        app.feed_input(b"\x1b[A\x1b[A");
+        assert_eq!(app.line.text(), stations.join(ORDER_JOINT));
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+    }
+
+    /// B-007: the palette lists a guidance mode only where the server takes one.
+    #[test]
+    fn b007_the_palette_lists_guidance_in_free_flight_alone() {
+        for (flight, free) in [("free_flight", true), ("passage", false)] {
+            let mut app = app();
+            aboard(&mut app);
+            let frame = serde_json::json!({ "hull_pct": 100, "mode": flight, "contacts": [] });
+            let gone: &[&str] = if free { &[] } else { &["+helm/guidance"] };
+            app.apply_event(&cockpit_frame(without_orders(frame, gone)));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for mode in ["prograde", "retrograde"] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), free, "{listed:?}");
+            }
+        }
+    }
+
+    /// Q-53-15: the palette lists `intercept` and `match` where the frame opens them, and nowhere else.
+    #[test]
+    fn cl8b_the_palette_lists_the_guidance_that_the_frame_opens() {
+        for (intercept, matching) in [(true, false), (false, true), (false, false)] {
+            let mut app = app();
+            aboard(&mut app);
+            let frame = serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
+                "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
+            });
+            app.apply_event(&cockpit_frame(with_orders(frame, &[])));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for (mode, open) in [("intercept", intercept), ("match", matching)] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), open, "{listed:?}");
+            }
+        }
+    }
+
+    /// CL.8b: while an order steers her against her lock, the palette lists the order that ends it,
+    /// also when she coasts.
+    #[test]
+    fn cl8b_the_palette_cuts_the_thrust_of_a_ship_under_guidance() {
+        for (mode, guidance, listed) in [
+            ("bubble", "match", true),
+            ("bubble", "manual", false),
+            ("free_flight", "match", false),
+        ] {
+            let mut app = app();
+            aboard(&mut app);
+            let frame = serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
+                "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
+            });
+            app.apply_event(&cockpit_frame(with_orders(frame, &[])));
+            app.feed_input(b"\x0bcut torch");
+            let order = "+helm/thrust 0".to_owned();
+            assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
+        }
+    }
+
+    /// CL.11 (Q-53-7): no act that spends or ends something goes out on one press, by the server's list.
+    #[test]
+    fn every_act_of_the_list_takes_two_presses_and_goes_out_once() {
+        for act in mush_proto::acts::ACTS {
+            let line = format!("{} {} 7 {}", act.command, act.words, act.ends);
+            let mut app = app();
+            // Which orders of a ship are on is not asked here: that is Q-53-1.
+            let press = |app: &mut TuiApp| app.goes_out(&line, false);
+            assert!(!press(&mut app), "{line}");
+            assert!(!press(&mut app), "a key held down: {line}");
+            app.asks_key.let_go();
+            assert!(press(&mut app), "{line}");
+            assert!(!press(&mut app), "the third is a first one again: {line}");
+            app.asks_key.let_go();
+            app.asks.wait(
+                (line.clone(), act.says.to_owned()),
+                Instant::now() - std::time::Duration::from_secs(8),
+            );
+            assert!(!press(&mut app), "it has run out: {line}");
+            assert!(app.goes_out(&line, true), "its desk has asked: {line}");
+        }
+        let mut app = app();
+        let mut r = InputResult::default();
+        app.submit_ui_command("+quest/abandon #1=k".to_owned(), &mut r);
+        app.submit_ui_command("+quest/abandon #2=k".to_owned(), &mut r);
+        app.submit_ui_command("+credit".to_owned(), &mut r);
+        assert_eq!(r.submit, ["+credit"], "another line asks anew");
+        assert!(super::super::frame_text(&mut app, 160, 40).contains("gives the quest up"));
+    }
+
+    /// **A slot of the bar and a line of the palette follow the rows** (CL.8e): the gunner of the
+    /// server's own frame fires and does not steer, and a slot whose order is off says why.
+    #[test]
+    fn cl8e_the_bar_and_the_palette_follow_the_rows_of_the_orders() {
+        let sample = super::super::space_orders::testing::space_sample("space_cockpit.json");
+        let mut app = app();
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(sample));
+        app.port_walk.set_seated_at_helm(true);
+        for (query, order, listed) in [
+            ("beam lasers", "+tac/beam", true),
+            ("space torpedo", "+tac/torp", false),
+            ("cut torch thrust", "+helm/thrust 0", false),
+            ("intercept the target", "+helm/guidance intercept", false),
+        ] {
+            app.feed_input(b"\x0b");
+            app.feed_input(query.as_bytes());
+            let entries = app.palette_entries();
+            assert_eq!(entries.contains(&order.to_owned()), listed, "{entries:?}");
+            app.feed_input(b"\x15\x1b");
+        }
+
+        let bar = app.context_action_bar().expect("the bar of the helm");
+        let dim = |command: &str| {
+            let slot = bar.slots.iter().find(|slot| {
+                matches!(&slot.command, ActionSlotCommand::Prefill(line) if line.starts_with(command))
+            });
+            slot.unwrap_or_else(|| panic!("no slot of {command}"))
+                .cooling
+        };
+        assert!(!dim("+tac/beam"));
+        assert!(dim("+tac/torp") && dim("+tac/railgun") && dim("+helm/dock"));
+        let torpedo = bar.slots.iter().find(|slot| slot.label == "Torp");
+        let torpedo = torpedo.expect("a slot").slot;
+        let mut r = InputResult::default();
+        assert!(app.trigger_context_action_slot(torpedo, &mut r));
+        assert!(r.submit.is_empty() && app.line.text().is_empty());
+        assert!(
+            super::super::frame_text(&mut app, 120, 34).contains("No torpedo left her tubes"),
+            "the reason is on the screen"
+        );
+
+        // A command of a window goes the same way, and typing one is up to the server.
+        let mut r = InputResult::default();
+        app.submit_ui_command("+helm/dock stickney".to_owned(), &mut r);
+        app.submit_ui_command("+helm/station command".to_owned(), &mut r);
+        assert!(r.submit.is_empty(), "{:?}", r.submit);
+        app.submit_ui_command("+tac/scan".to_owned(), &mut r);
+        assert_eq!(r.submit, ["+tac/scan"]);
+    }
+
+    /// B-138: every builder of several orders opens with a verb the split knows.
+    #[test]
+    fn b138_every_order_sequence_is_split() {
+        use super::super::{ground_tactics as gt, space_tactics as st};
+        let ground = |free: bool| {
+            serde_json::json!({
+                "seated": true, "heading_deg": 90, "max_speed_kph": 60, "ecm": "on",
+                "weapons_free": free, "lock_designator": "BA",
+                "contacts": [{ "designator": "BA", "relation": "hostile", "range_m": 200 }],
+                "weapons": [{ "id": "cannon", "ammo": 9 }, { "id": "mg", "ammo": 9 }]
+            })
+        };
+        let space = st::SpaceFireSnapshot::decode(&serde_json::json!({
+            "hull_pct": 90,
+            "fire": { "lock_id": "K1", "mounts": [
+                { "id": "L1", "family": "laser", "state": "ready", "mode": "offense" },
+                { "id": "R1", "family": "spinal", "state": "ready", "rounds": 2, "rounds_max": 9 }
+            ] }
+        }));
+        for orders in [
+            gt::build_evade_break_commands(&ground(true)),
+            gt::build_ground_stance_commands(&ground(true), "ambush"),
+            gt::build_ground_stance_commands(&ground(false), "assault"),
+            st::evaluate_space_alpha_strike(&space, 1),
+        ] {
+            assert!(orders.len() > 1, "{orders:?}");
+            let line = orders.join(ORDER_JOINT);
+            let split: Vec<&str> = joined_orders(&line).expect("a known verb").collect();
+            assert_eq!(split, orders);
+        }
+    }
+
+    /// B-139: the palette's docking brake and dampeners work on a terminal without pictures.
+    #[test]
+    fn b139_the_docking_palette_needs_no_picture() {
+        let mut app = app();
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
+        app.apply_event(&panel(
+            mush_pixel::docking::SPACE_DOCKING_FEED,
+            serde_json::json!({
+                "session_id": "dock-1", "port_name": "Ceres Freeport",
+                "dz_mm": 15_000, "vx_mmps": 0, "vy_mmps": 0, "vz_mmps": 200
+            }),
+        ));
+        assert!(!app.pixel.is_active() && app.pixel.docking_active());
+        let brake = app.feed_input(b"\x0bclosure brake\r");
+        assert_eq!(brake.submit, ["+helm/dock DOCK CLOSURE REVERSE"]);
+        let damp = app.feed_input(b"\x0bdocking dampeners\r");
+        assert_eq!(damp.submit, ["+helm/dock DOCK DAMPENERS TOGGLE"]);
+    }
+
+    /// B-451: with nothing locked the bar's slot names the nearest hostile.
+    #[test]
+    fn b451_the_lock_slot_names_the_nearest_hostile() {
+        let prefill = |lock: Option<&str>| {
+            let mut app = arena_app();
+            app.apply_event(&panel(
+                COCKPIT_FEED,
+                serde_json::json!({
+                    "match": 7, "unit": 1, "seated": true, "lock_designator": lock,
+                    "contacts": [
+                        { "designator": "FAR", "relation": "hostile", "range_m": 900 },
+                        { "designator": "NEAR", "relation": "hostile", "range_m": 200 },
+                        { "designator": "PAL", "relation": "friend", "friendly": true, "range_m": 50 }
+                    ]
+                }),
+            ));
+            app.feed_input(b"0");
+            let mut r = InputResult::default();
+            assert!(app.trigger_context_action_slot(3, &mut r));
+            assert!(r.submit.is_empty());
+            app.line.text()
+        };
+        assert_eq!(prefill(None), "lock NEAR");
+        assert_eq!(prefill(Some("NEAR")), "lock FAR");
+        assert_eq!(prefill(Some("PAL")), "lock NEAR");
+    }
+
     #[test]
     fn palette_surfaces_quest_route_next_step_and_cycle_tracked() {
         let mut app = app();
@@ -17402,17 +18224,13 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
         });
 
-        // Off-station at Ceres between Steps 3 & 4 -> Ctrl-K + "sail" prefills +ship/plan stickney
+        // Off-station at Ceres between Steps 6 & 7 -> Ctrl-K + "sail" prefills +ship/plan stickney
         app.feed_input(b"\x0bsail");
         assert!(app.palette_open());
         app.feed_input(b"\r");
@@ -17505,7 +18323,7 @@ mod tests {
     fn palette_surfaces_step6_ground_chart_post_mine_return_and_corridor_captain_jobs() {
         let mut app = app();
 
-        // 1. Step 6 pre-mine -> Ctrl-K + "ground" prefills +chart/ground
+        // 1. Step 3 pre-mine -> Ctrl-K + "ground" prefills +chart/ground
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -17544,7 +18362,7 @@ mod tests {
         app.feed_input(b"\r");
         assert_eq!(app.line.text(), "+chart/ground");
 
-        // 2. Step 6 post-mine off-station -> Ctrl-K + "return" prefills +ship/plan ceres
+        // 2. Step 3 post-mine off-station -> Ctrl-K + "return" prefills +ship/plan ceres
         app.feed_input(b"\x1b");
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -17615,8 +18433,8 @@ mod tests {
     #[test]
     fn palette_cosurfaces_stowage_next_step_alongside_route_with_step_and_readiness_tags() {
         let mut app = app();
-        // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 3 with 5/5t metals stowed
-        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [PRE-FLIGHT OK].
+        // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 6 with 5/5t metals stowed
+        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 7/8] & [READY TO LEAVE].
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static("port.trade"),
             kind: PanelFrameKind::Keyframe,
@@ -17670,13 +18488,13 @@ mod tests {
             .find(|e| e.label.contains("[>] Walk ->") || e.label.contains("[>] Board Ship"))
             .expect("expected active route row");
         assert!(
-            route_row.label.contains("[Step 3/7]"),
-            "expected [Step 3/7] on route row: {}",
+            route_row.label.contains("[Step 7/8]"),
+            "expected [Step 7/8] on route row: {}",
             route_row.label
         );
         assert!(
-            route_row.detail.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] on route detail: {}",
+            route_row.detail.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] on route detail: {}",
             route_row.detail
         );
         let next_row = entries
@@ -17686,17 +18504,17 @@ mod tests {
         assert!(
             next_row
                 .label
-                .contains("Next: Plan Stickney Yards [Step 3/7]"),
-            "expected [Step 3/7] on co-surfaced Next row: {}",
+                .contains("Next: Plan Stickney Yards [Step 7/8]"),
+            "expected [Step 7/8] on co-surfaced Next row: {}",
             next_row.label
         );
         assert!(
-            next_row.detail.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] on co-surfaced Next detail: {}",
+            next_row.detail.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] on co-surfaced Next detail: {}",
             next_row.detail
         );
 
-        // Between steps (1-3 complete, at Ceres) -> Sail -> Stickney Yards [Step 4/7]
+        // Between steps (1-6 complete, at Ceres) -> Sail -> Stickney Yards [Step 8/8]
         app.feed_input(b"\x1b\x15");
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -17705,11 +18523,7 @@ mod tests {
                 "schema": 1,
                 "active": [],
                 "available": [],
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ]
+                "completed": six_steps_done()
             }),
         });
         app.feed_input(b"\x0bsail");
@@ -17717,9 +18531,9 @@ mod tests {
         assert!(
             sail_entries
                 .iter()
-                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 4/7]")
+                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 8/8]")
                     && e.insert == "+ship/plan stickney"),
-            "expected Sail -> Stickney Yards [Step 4/7], got {:?}",
+            "expected Sail -> Stickney Yards [Step 8/8], got {:?}",
             sail_entries
                 .iter()
                 .map(|e| (&e.label, &e.insert))
@@ -17730,17 +18544,13 @@ mod tests {
     #[test]
     fn sailing_drawer_auto_selects_between_steps_next_guided_offer_port_and_clears_at_port() {
         let mut app = app();
-        // Default PortWalkState starts at Ceres Freeport; Steps 1-3 complete -> Step 4 Jonas at Stickney Yards
+        // Default PortWalkState starts at Ceres Freeport; Steps 1-6 complete -> Step 7 Jonas at Stickney Yards
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
@@ -17750,27 +18560,21 @@ mod tests {
             .quest_dest_hint()
             .expect("expected off-station Next Guided destination hint");
         assert_eq!(hint.port_id, "stickney");
+        app.port_walk.read_a_plan();
         let mut queries = Vec::new();
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Sailing,
             &[],
             &mut queries,
-            std::time::Instant::now(),
         );
-        let out = app.port_walk.handle_key(
-            crate::tui::keys::Key::Enter,
-            false,
-            false,
-            &[],
-            std::time::Instant::now(),
-        );
-        assert!(
-            out.commands
-                .iter()
-                .any(|c| c == "+ship/order depart stickney" || c == "+ship/plan stickney"),
-            "expected Sailing drawer to auto-select stickney, got {:?}",
-            out.commands
-        );
+        let now = std::time::Instant::now();
+        let mut enter = || {
+            let key = crate::tui::keys::Key::Enter;
+            app.port_walk.let_go();
+            app.port_walk.handle_key(key, false, false, &[], now)
+        };
+        assert!(enter().commands.is_empty(), "a departure asks first");
+        assert_eq!(enter().commands, ["+ship/order depart stickney"]);
 
         // Once reading sky chart at Stickney Yards -> off-station Next Guided destination clears
         app.apply_event(&OutputEvent::Panel {
@@ -17789,19 +18593,21 @@ mod tests {
     #[test]
     fn npc_talk_drawer_renders_quest_banner_and_q_hands_off_to_f11_quest_dialog() {
         let mut app = app();
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
@@ -17821,7 +18627,6 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            std::time::Instant::now(),
         );
         let backend = ratatui::backend::TestBackend::new(96, 16);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
@@ -17865,17 +18670,13 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // Between Steps 3 & 4 at Ceres -> SpaceCockpit top status bar shows Stickney destination
+        // Between Steps 6 & 7 at Ceres -> SpaceCockpit top status bar shows Stickney destination
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
@@ -17897,7 +18698,7 @@ mod tests {
             "expected off-station Next Guided destination on SpaceCockpit status bar:\n{next_txt}"
         );
 
-        // Active Step 6 surface mining -> SpaceCockpit status bar shows Quarry ground-wash hint
+        // Active Step 3 surface mining -> SpaceCockpit status bar shows Quarry ground-wash hint
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -17915,14 +18716,19 @@ mod tests {
                 "completed": []
             }),
         });
+        // The site is the destination at a station. On the way there is none.
+        let ship = serde_json::json!({ "docked": false });
+        app.quests_snap
+            .observe_ship(|it| it.observe_room(true, Some(&ship)));
+        app.sync_port_walk_quest_state();
         let mine_txt = dump_buf(&mut app);
         assert!(
             mine_txt.contains("[QUEST] Mine carbon_ore (Alt+q quarry, z: ground, l: carbon)"),
-            "expected Step 6 mining hint on SpaceCockpit status bar:\n{mine_txt}"
+            "expected Step 3 mining hint on SpaceCockpit status bar:\n{mine_txt}"
         );
 
-        // Once Step 6 mining completes -> SpaceCockpit transitions to Return: Ceres Freeport (+ship/plan ceres)
-        // and text-mode CHART_SCREEN shows [Step 6/7] + Destination: Ceres Freeport (+ship/plan ceres)
+        // Once Step 3 mining completes -> SpaceCockpit transitions to Return: Ceres Freeport (+ship/plan ceres)
+        // and text-mode CHART_SCREEN shows [Step 4/8] + Destination: Ceres Freeport (+ship/plan ceres)
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -17948,12 +18754,12 @@ mod tests {
             ret_space_txt.contains("Ceres Freeport (+ship/plan ceres)"),
             "expected post-mine return cue on SpaceCockpit status bar:\n{ret_space_txt}"
         );
-        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 6/7] + Destination: Ceres Freeport
+        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 4/8] + Destination: Ceres Freeport
         let _ = app.feed_input(b"\x07");
         let text_chart_txt = dump_buf(&mut app);
         assert!(
-            text_chart_txt.contains("[Step 6/7]"),
-            "expected [Step 6/7] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
+            text_chart_txt.contains("[Step 4/8]"),
+            "expected [Step 4/8] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
         );
         assert!(
             text_chart_txt.contains("Destination: Ceres Freeport")
@@ -17965,6 +18771,7 @@ mod tests {
     #[test]
     fn docking_view_status_bar_shows_quest_dock_approach_and_dock_verb() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         app.pixel.probe_sent(std::time::Instant::now());
         app.pixel.graphics_reply(true);
         app.active = CHART_SCREEN;
@@ -18029,11 +18836,27 @@ mod tests {
         assert!(app.pixel.docking_active());
         let live_txt = dump_buf(&mut app);
         assert!(
-            live_txt.contains("[QUEST DOCK] [Step 3/7] Stickney Yards — Metals Down the Corridor"),
-            "expected live Docking status bar approach hint with Step 3/7:\n{live_txt}"
+            live_txt.contains("[QUEST DOCK] [Step 7/8] Stickney Yards — Metals Down the Corridor"),
+            "expected live Docking status bar approach hint with Step 7/8:\n{live_txt}"
         );
+        // What the client sees aboard has not the green of what the server has recorded.
+        let hold_fg = |app: &mut TuiApp, said: &str| -> Option<Color> {
+            let buf = painted(app, 180, 34);
+            find_in(&buf, said, 0).map(|at| buf[at].fg)
+        };
+        let items = serde_json::json!([{ "good": "metals", "label": "Metals", "qty": 5 }]);
+        let hold = serde_json::json!({ "cargo_kg": 5000, "items": items });
+        let ship = serde_json::json!({ "hull_id": "#99", "stowage": hold });
+        for (ship, color) in [(ship, Some(Color::Yellow)), (Value::Null, None)] {
+            app.apply_event(&OutputEvent::Panel {
+                feed: "port.trade".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({ "enabled": true, "ship": ship }),
+            });
+            assert_eq!(hold_fg(&mut app, "[HOLD READY]"), color);
+        }
 
-        // Post-mine Step 6 switches Docking status bar to Ceres Freeport return approach with [Step 6/7]
+        // Post-mine Step 3 switches Docking status bar to Ceres Freeport return approach with [Step 4/8]
         app.apply_event(&OutputEvent::Panel {
             feed: QUESTS_FEED.into(),
             kind: PanelFrameKind::Keyframe,
@@ -18056,9 +18879,9 @@ mod tests {
         let step6_dock_txt = dump_buf(&mut app);
         assert!(
             step6_dock_txt.contains(
-                "[QUEST DOCK] [Step 6/7] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
+                "[QUEST DOCK] [Step 4/8] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
             ),
-            "expected post-mine Step 6 Ceres return Docking bar:\n{step6_dock_txt}"
+            "expected post-mine Step 3 Ceres return Docking bar:\n{step6_dock_txt}"
         );
 
         // Live stowage with 0t ore -> [RECOVER RIG FIRST] on Kitty Docking bar; 1t carbon_ore -> [ORE HOLD READY]
@@ -18099,6 +18922,7 @@ mod tests {
             step6_ore_txt.contains("[ORE HOLD READY]"),
             "expected [ORE HOLD READY] on live Docking bar:\n{step6_ore_txt}"
         );
+        assert_eq!(hold_fg(&mut app, "[ORE HOLD READY]"), Some(Color::Yellow));
 
         // Text-mode CHART_SCREEN (no Kitty picture) also switches its quest bar to live Quest Dock Approach with [ORE HOLD READY]
         let _ = app.feed_input(b"\x07");
@@ -18108,14 +18932,16 @@ mod tests {
             "expected live text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
         assert!(
-            text_mode_txt.contains("[Step 6/7]") && text_mode_txt.contains("[ORE HOLD READY]"),
-            "expected [Step 6/7] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
+            text_mode_txt.contains("[Step 4/8]") && text_mode_txt.contains("[ORE HOLD READY]"),
+            "expected [Step 4/8] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
+        assert_eq!(hold_fg(&mut app, "[ORE HOLD READY]"), Some(Color::Yellow));
     }
 
     #[test]
     fn sheet_displays_guided_quests_and_room_arrival_emits_notice() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -18213,7 +19039,7 @@ mod tests {
         );
 
         // 3. Between guided steps (Step 1 done, Step 2 not yet accepted): moving into
-        //    Ilse's Registry room emits Next Guided Step (2/7) arrival notice
+        //    Ilse's Registry room emits Next Guided Step (2/8) arrival notice
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18234,12 +19060,12 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] Next Guided Step (2/7) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk (F11)")
+                s.contains("[QUEST] Next Guided Step (2/8) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk (F11)")
             }),
             "moving into between-steps Next Guided giver room must emit arrival notice"
         );
 
-        // 4. Cross-port Step 3 at Ceres: 0/5t metals -> Exchange Hall emits objective arrival;
+        // 4. Cross-port Step 6 at Ceres: 0/5t metals -> Exchange Hall emits objective arrival;
         //    after loading 5/5t metals -> Berth Gallery emits Board Ship (+ship/board) arrival.
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -18284,9 +19110,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 3/7] Arrived at objective: Exchange Hall")
+                s.contains("[QUEST] [Step 7/8] Arrived at objective: Exchange Hall")
             }),
-            "entering Exchange Hall while procuring Step 3 metals must emit [Step 3/7] arrival notice"
+            "entering Exchange Hall while procuring Step 6 metals must emit [Step 7/8] arrival notice"
         );
 
         app.apply_event(&OutputEvent::Panel {
@@ -18315,13 +19141,13 @@ mod tests {
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
                 s.contains(
-                    "[QUEST] [Step 3/7] Board Ship here: Visiting Berth Gallery (+ship/board)",
+                    "[QUEST] [Step 7/8] Board Ship here: Visiting Berth Gallery (+ship/board)",
                 )
             }),
-            "entering Berth Gallery once cargo is loaded must emit [Step 3/7] Board Ship notice"
+            "entering Berth Gallery once cargo is loaded must emit [Step 7/8] Board Ship notice"
         );
 
-        // 5. Step 6 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
+        // 5. Step 3 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18367,7 +19193,8 @@ mod tests {
                 "room": "bay",
                 "hull_name": "SS Prospector",
                 "unit": "dray_p",
-                "settled_pad": true
+                "settled_pad": true,
+                "rigs": [{ "slot": 1, "state": "out" }]
             }),
         );
         app.apply_event(&OutputEvent::Room(RoomView {
@@ -18382,9 +19209,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 6/7] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
+                s.contains("[QUEST] [Step 4/8] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
             }),
-            "entering Vehicle Bay during Step 6 rig recovery must emit Recover Rig arrival notice"
+            "entering Vehicle Bay during Step 3 rig recovery must emit Recover Rig arrival notice"
         );
     }
 
@@ -18422,10 +19249,7 @@ mod tests {
                     }]
                 }],
                 "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "Step 1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "Step 2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "Step 3" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "title": "Step 4" }
+                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "Step 1" }
                 ]
             }),
         });
@@ -18434,9 +19258,9 @@ mod tests {
         assert!(app.quests_overlay.open);
         let qbuf = painted(&mut app, 130, 36);
         assert!(
-            find_in(&qbuf, "Tour [####>--] 4/7", 0).is_some()
+            find_in(&qbuf, "Tour [#>------] 1/8", 0).is_some()
                 && find_in(&qbuf, "+coop/refit prospector", 0).is_some(),
-            "quest overlay must display 7-step guided tour progress bar and suggested command:\n{}",
+            "quest overlay must display the guided tour progress bar and suggested command:\n{}",
             dump(&qbuf)
         );
 
@@ -18553,6 +19377,7 @@ mod tests {
     #[test]
     fn quarry_screen_quest_bar_shows_next_key_drive_pocket_starter_site_and_post_mine_return() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -18571,9 +19396,10 @@ mod tests {
                 "width": 10,
                 "height": 10,
                 "site": {
-                    "family": "carbon",
+                    "family": "carbon feedstock",
+                    "family_word": "carbon",
                     "readings": [
-                        { "target": "B", "line": "B · 140 m N — rich carbon_ore pocket" }
+                        { "target": "B", "family": "carbon", "line": "B · 140 m N — rich carbon_ore pocket" }
                     ]
                 }
             }),
@@ -18586,7 +19412,7 @@ mod tests {
                 "height": 28,
                 "ground": {
                     "sites": [
-                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best": null, "best_line": "", "tenure": "open" }
+                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best_family": null, "open_block_count": 16 }
                     ]
                 }
             }),
@@ -18652,7 +19478,7 @@ mod tests {
         });
         let qbuf_rec = painted(&mut app, 240, 32);
         let text_rec = dump(&qbuf_rec);
-        assert!(text_rec.contains("[Step 6/7]"), "{text_rec}");
+        assert!(text_rec.contains("[Step 4/8]"), "{text_rec}");
         assert!(text_rec.contains("[RECOVER RIG FIRST]"), "{text_rec}");
         assert!(
             text_rec.contains("Next: Recover Rig (+tv/1 recover go)"),
@@ -18684,7 +19510,7 @@ mod tests {
         });
         let qbuf2 = painted(&mut app, 240, 32);
         let text2 = dump(&qbuf2);
-        assert!(text2.contains("[Step 6/7]"), "{text2}");
+        assert!(text2.contains("[Step 4/8]"), "{text2}");
         assert!(
             text2.contains("Hold: 2t carbon ore [ORE HOLD READY]"),
             "{text2}"
@@ -18713,18 +19539,21 @@ mod tests {
                 .join("\n")
         };
 
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#11",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#11",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers",
@@ -18735,22 +19564,25 @@ mod tests {
         });
         let offer_txt = dump(&painted(&mut app, 180, 24));
         assert!(
-            offer_txt.contains("[!] Maren Halvorsen: Offer [Step 1/7] (F11)"),
+            offer_txt.contains("[!] Maren Halvorsen: Offer [Step 1/8] (F11)"),
             "{offer_txt}"
         );
 
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers",
@@ -18762,7 +19594,7 @@ mod tests {
         });
         let turnin_txt = dump(&painted(&mut app, 180, 24));
         assert!(
-            turnin_txt.contains("[?] Ilse Oduya-Brandt: Turn-In [Step 1/7] (F11)"),
+            turnin_txt.contains("[?] Ilse Oduya-Brandt: Turn-In [Step 1/8] (F11)"),
             "{turnin_txt}"
         );
     }
@@ -18806,12 +19638,12 @@ mod tests {
             }),
         });
 
-        // Auto-track prefers Guided Step 6 even though side job is first
+        // Auto-track prefers Guided Step 3 even though side job is first
         assert_eq!(
             app.quests_overlay.tracked_key.as_deref(),
             Some("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining")
         );
-        assert!(app.port_walk.quest_dest_hint().is_none());
+        assert_eq!(app.port_walk.quest_dest_hint().unwrap().port_id, "commons");
 
         // Cycle to side job -> port_walk flips cleanly to Deimos without mining leakage
         app.quests_overlay.cycle_tracked(&app.quests_snap);
@@ -18873,12 +19705,12 @@ mod tests {
             .collect();
         let active_idx = labels
             .iter()
-            .position(|l| l.contains("Scan and Mine [Step 6/7]"))
-            .expect("expected active [Step 6/7]");
+            .position(|l| l.contains("Scan and Mine [Step 4/8]"))
+            .expect("expected active [Step 4/8]");
         let guided_offer_idx = labels
             .iter()
-            .position(|l| l.contains("[!] First Papers [Step 1/7]"))
-            .expect("expected guided offer [Step 1/7]");
+            .position(|l| l.contains("[!] First Papers [Step 1/8]"))
+            .expect("expected guided offer [Step 1/8]");
         let side_offer_idx = labels
             .iter()
             .position(|l| l.contains("[!] Side Barge Audit"))
@@ -18893,6 +19725,7 @@ mod tests {
     #[test]
     fn quarry_screen_distinguishes_recover_rig_first_vs_ore_hold_ready() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -18939,11 +19772,11 @@ mod tests {
             "{text1}"
         );
         assert!(
-            !text1.contains("[PRE-FLIGHT OK]") && !text1.contains("[CHECK BEFORE UNDOCK]"),
+            !text1.contains("[READY TO LEAVE]") && !text1.contains("SHORT]"),
             "must not show return pre-flight before rig recovery:\n{text1}"
         );
 
-        // 2. Rig recovered -> 1t carbon_ore in ship hold, 0 fuel/stores -> [ORE HOLD READY] + [CHECK BEFORE UNDOCK]
+        // 2. Rig recovered -> 1t carbon_ore in ship hold, 0 fuel/stores -> [ORE HOLD READY] + [FUEL AND PROVISIONS SHORT]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18962,11 +19795,11 @@ mod tests {
         assert!(text2.contains("[ORE HOLD READY]"), "{text2}");
         assert!(!text2.contains("[RECOVER RIG FIRST]"), "{text2}");
         assert!(
-            text2.contains("[CHECK BEFORE UNDOCK] Fuel 0t | Stores 0d"),
-            "expected [CHECK BEFORE UNDOCK] when fuel/stores empty:\n{text2}"
+            text2.contains("[FUEL AND PROVISIONS SHORT] Fuel 0/1 t (1 t short)"),
+            "expected the shortage when fuel/stores empty:\n{text2}"
         );
 
-        // 3. Fuel + provisions stocked -> [PRE-FLIGHT OK] Fuel 10t | Stores 10d
+        // 3. Fuel + provisions stocked -> [READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18981,17 +19814,20 @@ mod tests {
                 }
             }),
         });
-        let text3 = dump(&painted(&mut app, 260, 32));
+        let buf3 = painted(&mut app, 260, 32);
+        assert_ready_to_leave(&buf3);
+        let text3 = dump(&buf3);
         assert!(text3.contains("[ORE HOLD READY]"), "{text3}");
         assert!(
-            text3.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
-            "expected [PRE-FLIGHT OK] once fuel & stores ready:\n{text3}"
+            text3.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
+            "expected [READY TO LEAVE] once fuel & stores ready:\n{text3}"
         );
     }
 
     #[test]
     fn chart_screen_shows_preflight_before_departure_and_quest_arrived_at_destination() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19049,10 +19885,10 @@ mod tests {
         });
         app.active = CHART_SCREEN;
 
-        // 1. Origin port with 0 fuel/stores -> Destination + [CHECK BEFORE UNDOCK]
+        // 1. Origin port with 0 fuel/stores -> Destination + the shortage
         let txt1 = dump(&painted(&mut app, 240, 28));
         assert!(txt1.contains("Destination: Stickney Yards"), "{txt1}");
-        assert!(txt1.contains("[CHECK BEFORE UNDOCK]"), "{txt1}");
+        assert!(txt1.contains("[FUEL AND PROVISIONS SHORT]"), "{txt1}");
 
         // 2. Arrived at Stickney Yards -> [QUEST ARRIVED] At Stickney Yards
         app.apply_event(&OutputEvent::Panel {
@@ -19069,7 +19905,7 @@ mod tests {
         let txt2 = dump(&painted(&mut app, 240, 28));
         assert!(txt2.contains("[QUEST ARRIVED]"), "{txt2}");
         assert!(txt2.contains("At Stickney Yards"), "{txt2}");
-        assert!(!txt2.contains("[CHECK BEFORE UNDOCK]"), "{txt2}");
+        assert!(!txt2.contains("SHORT]"), "{txt2}");
 
         let find_fg = |b: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
             for y in 0..b.area.height {
@@ -19081,7 +19917,7 @@ mod tests {
             None
         };
 
-        // 3. Step 6 post-mine with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go),
+        // 3. Step 3 post-mine with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go),
         //    suppressing premature [QUEST ARRIVED] even when vantage port is Ceres Freeport and ready_to_finish is true
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
@@ -19126,7 +19962,7 @@ mod tests {
         let txt3 = dump(&buf3);
         assert!(txt3.contains("[RECOVER RIG FIRST]"), "{txt3}");
         assert!(txt3.contains("(+tv/1 recover go)"), "{txt3}");
-        assert!(txt3.contains("[Step 6/7]"), "{txt3}");
+        assert!(txt3.contains("[Step 4/8]"), "{txt3}");
         assert!(!txt3.contains("[QUEST ARRIVED]"), "{txt3}");
         assert!(!txt3.contains("(+ship/plan ceres)"), "{txt3}");
         assert_eq!(
@@ -19167,7 +20003,7 @@ mod tests {
         assert!(txt4.contains("[ORE HOLD READY]"), "{txt4}");
         assert!(txt4.contains("Return: Ceres Freeport"), "{txt4}");
         assert!(txt4.contains("(+ship/plan ceres)"), "{txt4}");
-        assert!(txt4.contains("[PRE-FLIGHT OK]"), "{txt4}");
+        assert_ready_to_leave(&buf4);
         assert_eq!(
             find_fg(&buf4, "[ORE HOLD READY]"),
             Some(Color::Green),
@@ -19178,6 +20014,7 @@ mod tests {
     #[test]
     fn space_cockpit_status_bar_shows_preflight_arrived_and_step6_rig_recovery() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19217,7 +20054,7 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [PRE-FLIGHT OK]
+        // 1. Step 6 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19252,7 +20089,7 @@ mod tests {
         let s3_missing = dump(&painted(&mut app, 220, 28));
         assert!(
             s3_missing
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [CHECK HOLD]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 7/8] [CARGO MISSING]"),
             "{s3_missing}"
         );
 
@@ -19273,9 +20110,12 @@ mod tests {
                 }
             }),
         });
-        let s3_ok = dump(&painted(&mut app, 220, 28));
+        let s3_buf = painted(&mut app, 220, 28);
+        assert_ready_to_leave(&s3_buf);
+        let s3_ok = dump(&s3_buf);
         assert!(
-            s3_ok.contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [PRE-FLIGHT OK]"),
+            s3_ok
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 7/8] [READY TO LEAVE]"),
             "{s3_ok}"
         );
 
@@ -19301,11 +20141,11 @@ mod tests {
         }));
         let s3_arrived = dump(&painted(&mut app, 220, 28));
         assert!(
-            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 3/7]"),
+            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 7/8]"),
             "{s3_arrived}"
         );
 
-        // 3. Step 6 post-mine on landing pad: 0t carbon_ore -> [RECOVER RIG FIRST]; 1t stowed -> [ORE HOLD READY]
+        // 3. Step 3 post-mine on landing pad: 0t carbon_ore -> [RECOVER RIG FIRST]; 1t stowed -> [ORE HOLD READY]
         app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
             id: "#20".into(),
             name: "Bridge".into(),
@@ -19322,7 +20162,8 @@ mod tests {
                     "hull_name": "Salt Moth",
                     "docked": false,
                     "settled_pad": true,
-                    "port": "ceres"
+                    "port": "ceres",
+                    "rigs": [{ "slot": 1, "state": "out" }]
                 }),
             )]),
         }));
@@ -19357,7 +20198,7 @@ mod tests {
         });
         let s6_recover = dump(&painted(&mut app, 220, 28));
         assert!(
-            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 6/7]"),
+            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 4/8]"),
             "{s6_recover}"
         );
 
@@ -19381,7 +20222,7 @@ mod tests {
         let s6_ready = dump(&painted(&mut app, 220, 28));
         assert!(
             s6_ready
-                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 6/7]"),
+                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 4/8]"),
             "{s6_ready}"
         );
     }
@@ -19389,7 +20230,8 @@ mod tests {
     #[test]
     fn command_palette_surfaces_stowage_preflight_tags_and_step6_rig_recovery_guard() {
         let mut app = app();
-        // 1. Step 3 with 0/5 metals -> Buy Cargo (+market/list) with [CHECK BEFORE UNDOCK]
+        app.quests_snap.set_rig_out(true);
+        // 1. Step 6 with 0/5 metals -> Buy Cargo (+market/list) with [CARGO MISSING]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19428,11 +20270,11 @@ mod tests {
             .find(|e| e.insert == "+market/list")
             .expect("expected Buy Cargo entry");
         assert!(buy.label.contains("Buy Cargo (+market/list)"), "{buy:?}");
-        assert!(buy.detail.contains("[CHECK BEFORE UNDOCK]"), "{buy:?}");
+        assert!(buy.detail.contains("[CARGO MISSING]"), "{buy:?}");
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [PRE-FLIGHT OK]
+        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19457,11 +20299,11 @@ mod tests {
             .find(|e| e.insert == "+ship/plan stickney")
             .unwrap_or_else(|| panic!("expected Plan Stickney Yards entry, got: {entries2:?}"));
         assert!(sail.label.contains("Plan Stickney Yards"), "{sail:?}");
-        assert!(sail.detail.contains("[PRE-FLIGHT OK]"), "{sail:?}");
+        assert!(sail.detail.contains("[READY TO LEAVE]"), "{sail:?}");
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 3. Step 6 post-mine with 0t ore stowed -> Recover Rig First [RECOVER RIG FIRST] (+tv/1 recover go), no premature +ship/plan ceres
+        // 3. Step 3 post-mine with 0t ore stowed -> Recover Rig First [RECOVER RIG FIRST] (+tv/1 recover go), no premature +ship/plan ceres
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19512,7 +20354,7 @@ mod tests {
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
+        // 4. Step 3 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19550,6 +20392,7 @@ mod tests {
         use crate::tui::port_walk::{PortDrawerKind, PortWalkState};
 
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let now = Instant::now();
         let draw_npc = |pw: &mut PortWalkState| -> String {
             let backend = ratatui::backend::TestBackend::new(112, 16);
@@ -19565,25 +20408,28 @@ mod tests {
         };
 
         // 1. Available Step 1 offer from Maren -> Talk drawer shows objective + reward + [a:Accept Now], 'a' emits accept_cmd & closes
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#11",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#11",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
                     "giver_id": "#11",
                     "giver_name": "Maren Halvorsen",
                     "accept_cmd": "+quest/accept #11=tok1",
-                    "reward_summary": "Guided Tour Step 1/7",
+                    "reward_summary": "Guided Tour Step 1/8",
                     "checkpoints": [{
                         "id": "enroll_coop",
                         "title": "Enroll your Dray hull with Ilse",
@@ -19598,7 +20444,7 @@ mod tests {
         });
         let mut queries = Vec::new();
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let offer_txt = draw_npc(&mut app.port_walk);
         assert!(offer_txt.contains("[a:Accept Now]"), "{offer_txt}");
         assert!(
@@ -19606,7 +20452,7 @@ mod tests {
             "{offer_txt}"
         );
         assert!(
-            offer_txt.contains("Reward: Guided Tour Step 1/7"),
+            offer_txt.contains("Reward: Guided Tour Step 1/8"),
             "{offer_txt}"
         );
 
@@ -19616,7 +20462,7 @@ mod tests {
         assert_eq!(accept_out.commands, vec!["+quest/accept #11=tok1"]);
         assert!(!app.port_walk.drawer_open());
 
-        // 2. Active Step 5 refit with cargo/stores aboard -> Talk drawer shows Next + [REFIT CHECK]
+        // 2. Active Step 2 refit with cargo/stores aboard -> Talk drawer shows Next + [REFIT CHECK]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19634,18 +20480,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                "title": "Refit the Dray for Surface Mining"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-                    "quest_title": "Refit the Dray for Surface Mining"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
                     "title": "Refit the Dray for Surface Mining",
@@ -19665,7 +20514,7 @@ mod tests {
             }),
         });
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let refit_txt = draw_npc(&mut app.port_walk);
         assert!(
             refit_txt.contains("Next: Empty hold and run +coop/refit prospector"),
@@ -19674,18 +20523,21 @@ mod tests {
         assert!(refit_txt.contains("[REFIT CHECK]"), "{refit_txt}");
 
         // 3. Turn-in ready quest -> shows [f:Complete Now], 'f' emits finish_cmd & closes
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
+                "title": "Stock the Locker and Tanks"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
-                    "quest_title": "Stock the Locker and Tanks"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
                     "title": "Stock the Locker and Tanks",
@@ -19709,7 +20561,7 @@ mod tests {
         assert_eq!(fin_out.commands, vec!["+quest/finish #18=tok2"]);
         assert!(!app.port_walk.drawer_open());
 
-        // 4. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+        // 4. Step 3 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
         //    -> LightRed [!] Recover Rig First + [f:Recover Rig (+tv/1 recover go)], suppresses premature turn-in
         let draw_npc_buf =
             |pw: &mut crate::tui::port_walk::PortWalkState| -> ratatui::buffer::Buffer {
@@ -19741,25 +20593,28 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                    "quest_title": "Scan, Sound, and Mine a Landing Site"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
                     "title": "Scan, Sound, and Mine a Landing Site",
                     "giver_name": "Ilse Oduya-Brandt",
                     "turn_in_name": "Ilse Oduya-Brandt",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "finish_cmd": "+quest/finish #18=tok6",
                     "next_step": "Recover rig and report back",
                     "checkpoints": [
@@ -19773,7 +20628,7 @@ mod tests {
             }),
         });
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let rec_buf = draw_npc_buf(&mut app.port_walk);
         let rec_txt: String = rec_buf.content.iter().map(|c| c.symbol()).collect();
         assert!(rec_txt.contains("[!] Recover Rig First"), "{rec_txt}");
@@ -19797,6 +20652,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(rec_out.commands, vec!["+tv/1 recover go"]);
 
+        app.quests_snap.active[0].can_finish_now = true;
         // Once 1t carbon_ore is stowed -> Green [?] Turn In Quest + [f:Complete Now] resumes
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
@@ -19816,7 +20672,7 @@ mod tests {
             }),
         });
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let ok_buf = draw_npc_buf(&mut app.port_walk);
         let ok_txt: String = ok_buf.content.iter().map(|c| c.symbol()).collect();
         assert!(ok_txt.contains("[?] Turn In Quest"), "{ok_txt}");
@@ -19831,6 +20687,7 @@ mod tests {
     #[test]
     fn palette_guards_step6_premature_finish_and_colors_recover_rig_lightred() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let draw_palette_buf = |app: &TuiApp| -> ratatui::buffer::Buffer {
             let backend = ratatui::backend::TestBackend::new(100, 20);
             let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
@@ -19849,7 +20706,7 @@ mod tests {
             None
         };
 
-        // 1. Step 6 with can_finish_now=true & turn_in_here=true but 0t carbon_ore stowed ->
+        // 1. Step 3 with the rig out and 0t carbon_ore stowed ->
         //    suppresses premature +quest/finish, promotes LightRed [!] Recover Rig First (+tv/1 recover go),
         //    and replaces [?] on the active quest row with [!].
         app.apply_event(&OutputEvent::Panel {
@@ -19876,7 +20733,7 @@ mod tests {
                     "next_room_entry": "room.c07_exchange",
                     "next_step": "Recover rig and report back",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "turn_in_here": true,
                     "finish_cmd": "+quest/finish #31=tok6",
                     "checkpoints": [
@@ -19902,7 +20759,7 @@ mod tests {
             .unwrap_or_else(|| panic!("expected +tv/1 recover go entry: {entries:?}"));
         assert!(
             rec.label
-                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]"),
+                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 4/8]"),
             "{rec:?}"
         );
         let active_row = entries
@@ -19919,6 +20776,7 @@ mod tests {
         // 2. Rig recovered (1t carbon_ore stowed) -> Green [?] Complete (+quest/finish #31=tok6) resumes
         app.feed_input(b"\x1b");
         app.line.clear();
+        app.quests_snap.active[0].can_finish_now = true;
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19951,9 +20809,92 @@ mod tests {
         assert_eq!(find_fg(&ready_buf, "[?] Complete:"), Some(Color::Green));
     }
 
+    /// B-456: the ore is sold, so an empty hold says nothing about the rig.
+    #[test]
+    fn sold_ore_leaves_the_quest_to_finish_and_only_a_rig_known_to_be_out_is_asked_for() {
+        let mut app = app();
+        app.manifest.panels.push(QUESTS_FEED.to_string());
+        let frame = |app: &mut TuiApp, feed: &'static str, data: Value| {
+            app.apply_event(&OutputEvent::Panel {
+                feed: SmolStr::new_static(feed),
+                kind: PanelFrameKind::Keyframe,
+                data,
+            });
+        };
+        let rig =
+            |slot: u8, state: &str| serde_json::json!({ "rig": { "slot": slot, "state": state } });
+        let quests = |here: bool| {
+            serde_json::json!({ "active": [{
+                "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_entry": "room.c07_exchange",
+                "ready_to_finish": true,
+                "can_finish_now": here,
+                "finish_cmd": "+quest/finish #31",
+                "checkpoints": [
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                ]
+            }]})
+        };
+        let offers = |app: &mut TuiApp| -> Vec<String> {
+            app.feed_input(b"\x0bquest");
+            let found = app.palette.as_ref().expect("palette open").entries.iter();
+            let found = found.map(|e| e.insert.clone()).collect();
+            app.feed_input(b"\x1b");
+            app.line.clear();
+            found
+        };
+        let recover = "+tv/1 recover go".to_string();
+        frame(
+            &mut app,
+            PORT_TRADE_FEED,
+            serde_json::json!({ "enabled": true, "venue": "ceres", "ship": {
+                "hull_id": "#99",
+                "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+            }}),
+        );
+
+        // A new session: nothing says where the rig is.
+        frame(&mut app, QUESTS_FEED, quests(false));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        assert!(!offers(&mut app).contains(&recover));
+
+        // The command names the rig that is out, and of several the lowest number (53a B-469).
+        frame(&mut app, TV_STATUS_FEED, rig(2, "out"));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), Some(false));
+        assert!(offers(&mut app).contains(&"+tv/2 recover go".to_string()));
+        assert_eq!(
+            app.port_walk.walk_quest_quick_action_label().as_deref(),
+            Some("[!] f:Recover Rig (+tv/2 recover go)")
+        );
+        frame(&mut app, TV_STATUS_FEED, rig(1, "out"));
+        assert!(offers(&mut app).contains(&recover));
+        frame(&mut app, TV_STATUS_FEED, rig(2, "bay"));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), Some(false));
+        assert!(offers(&mut app).contains(&recover));
+
+        // Beside the giver the quest can be finished, wherever the rig is.
+        frame(&mut app, QUESTS_FEED, quests(true));
+        let here = offers(&mut app);
+        assert!(here.contains(&"+quest/finish #31".to_string()), "{here:?}");
+        assert!(!here.contains(&recover), "{here:?}");
+        assert_eq!(
+            app.port_walk.walk_quest_quick_action_label().as_deref(),
+            Some("[?] f:Turn In Quest")
+        );
+
+        // The rig comes home, and a new quest frame keeps that.
+        frame(&mut app, TV_STATUS_FEED, rig(1, "bay"));
+        frame(&mut app, QUESTS_FEED, quests(false));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        assert!(!offers(&mut app).contains(&recover));
+    }
+
     #[test]
     fn step6_milestones_and_exchange_arrival_guard_until_port_trade_stows_ore() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let quest_lines = |app: &TuiApp| -> Vec<String> {
             app.scrollback
                 .iter()
@@ -19966,7 +20907,7 @@ mod tests {
                 .filter(|l| l.contains("[QUEST]"))
                 .collect()
         };
-        // 1. Hydrate with empty ship hold & Step 6 active (not yet mined)
+        // 1. Hydrate with empty ship hold & Step 3 active (not yet mined)
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20006,7 +20947,7 @@ mod tests {
         let initial_quest_lines = quest_lines(&app);
         assert!(initial_quest_lines.is_empty(), "{initial_quest_lines:?}");
 
-        // 2. Step 6 mine_carbon_ore + ready_to_finish flips while 0t ore stowed -> Recover Rig First, NOT Ready to turn in
+        // 2. Step 3 mine_carbon_ore + ready_to_finish flips while 0t ore stowed -> Recover Rig First, NOT Ready to turn in
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20020,7 +20961,7 @@ mod tests {
                     "next_room_name": "Exchange Hall",
                     "next_step": "Recover rig and report back",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "checkpoints": [
                         { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
                         { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
@@ -20035,7 +20976,7 @@ mod tests {
         assert!(
             after_mine.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 6/7] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+                    "[QUEST] [Step 4/8] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
                 )
             }),
             "expected Recover Rig First milestone: {after_mine:?}"
@@ -20073,7 +21014,7 @@ mod tests {
         let after_walk = quest_lines(&app);
         assert!(
             after_walk.iter().any(|l| {
-                l.contains("[QUEST] [Step 6/7] Recover Rig here: Exchange Hall (+tv/1 recover go)")
+                l.contains("[QUEST] [Step 4/8] Recover Rig here: Exchange Hall (+tv/1 recover go)")
             }),
             "expected Recover Rig here on Exchange arrival: {after_walk:?}"
         );
@@ -20104,7 +21045,7 @@ mod tests {
         assert!(
             after_recover.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 6/7] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
+                    "[QUEST] [Step 4/8] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
                 )
             }),
             "expected deferred Ready to turn in after ore stowed: {after_recover:?}"
@@ -20276,9 +21217,9 @@ mod tests {
                         "letter": "A",
                         "site": "Freeport Commons",
                         "venue": "commons",
-                        "tenure": "open",
+                        "open_block_count": 16,
                         "here": false,
-                        "best": "carbon"
+                        "best_family": "carbon"
                     }]
                 }
             }),
@@ -20299,10 +21240,9 @@ mod tests {
         // 1. Ashore at Ceres with 0d provisions -> Restock provisions at Co-op Chandlery (+market/list)
         let ashore_txt = dump(&painted(&mut app, 340, 28));
         assert!(
-            ashore_txt.contains(
-                "[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d -> Restock provisions at Co-op Chandlery (+market/list)"
-            ),
-            "expected Step 6 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)")
+                && ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
+            "expected Step 3 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
         );
 
         // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) -> Co-op Chandlery
@@ -20326,10 +21266,10 @@ mod tests {
         let aboard_txt = dump(&painted(&mut app, 340, 28));
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
-            "expected Step 6 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
+            "expected Step 3 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
         );
 
-        // 3. Provisions stocked -> flips cleanly to [PRE-FLIGHT OK]
+        // 3. Provisions stocked -> flips cleanly to [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20350,10 +21290,12 @@ mod tests {
                 }
             }),
         });
-        let ready_txt = dump(&painted(&mut app, 340, 28));
+        let ready_buf = painted(&mut app, 340, 28);
+        assert_ready_to_leave(&ready_buf);
+        let ready_txt = dump(&ready_buf);
         assert!(
-            ready_txt.contains("[PRE-FLIGHT OK] Fuel 12t | Stores 10d"),
-            "expected [PRE-FLIGHT OK] once restocked:\n{ready_txt}"
+            ready_txt.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 10/1 d"),
+            "expected [READY TO LEAVE] once restocked:\n{ready_txt}"
         );
     }
 
@@ -20426,12 +21368,12 @@ mod tests {
 
         let ashore_txt = dump(&painted(&mut app, 320, 28));
         assert!(
-            ashore_txt.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d"),
-            "expected Step 6 preflight on Sky Chart:\n{ashore_txt}"
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
+            "expected Step 3 preflight on Sky Chart:\n{ashore_txt}"
         );
         assert!(
             ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
-            "expected Step 6 restock desk cue on Sky Chart:\n{ashore_txt}"
+            "expected Step 3 restock desk cue on Sky Chart:\n{ashore_txt}"
         );
 
         app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
@@ -20454,7 +21396,7 @@ mod tests {
         let aboard_txt = dump(&painted(&mut app, 320, 28));
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
-            "expected Step 6 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
+            "expected Step 3 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
         );
     }
 
@@ -20496,19 +21438,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#31",
-                    "npc_name": "Rosalind Qureshi-Mbeki",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                    "quest_title": "Scan, Sound, and Mine a Landing Site"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
                     "title": "Scan, Sound, and Mine a Landing Site",
@@ -20550,12 +21494,12 @@ mod tests {
 
         let mut queries = Vec::new();
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let dry_txt = draw_npc(&mut app.port_walk);
         assert!(
-            dry_txt.contains("[CHECK BEFORE UNDOCK]")
+            dry_txt.contains("[PROVISIONS SHORT]")
                 && dry_txt.contains("Restock provisions at Co-op Chandlery"),
-            "expected Step 6 preflight restock line in NPC Talk drawer:\n{dry_txt}"
+            "expected Step 3 preflight restock line in NPC Talk drawer:\n{dry_txt}"
         );
         assert!(
             dry_txt.contains("[f:Restock provisions (+market/list)]"),
@@ -20566,7 +21510,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out.commands, vec!["+market/list"]);
 
-        // Stock provisions -> flips cleanly to [PRE-FLIGHT OK] and drops restock quick action
+        // Stock provisions -> flips cleanly to [READY TO LEAVE] and drops restock quick action
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20585,16 +21529,62 @@ mod tests {
             }),
         });
         app.port_walk
-            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let ok_txt = draw_npc(&mut app.port_walk);
         assert!(
-            ok_txt.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] in NPC Talk drawer once stocked:\n{ok_txt}"
+            ok_txt.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] in NPC Talk drawer once stocked:\n{ok_txt}"
         );
         assert!(
             !ok_txt.contains("f:Restock provisions"),
             "expected restock quick action cleared once stocked:\n{ok_txt}"
         );
+
+        // A full hold is green on its own. With a departure check in the same line it is not.
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "tank_kg": 12_000, "stores_days": 10,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "title": "Metals Down the Corridor",
+                    "giver_id": "#31",
+                    "giver_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.p07_receiving",
+                    "checkpoints": [{
+                        "id": "deliver_metals",
+                        "title": "Buy 5t metals and deliver to Stickney Yards",
+                        "instructions": "+ship/plan stickney and sell 5t metals.",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }]
+            }),
+        });
+        app.sync_port_walk_quest_state();
+        let mut term =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(220, 22)).expect("term");
+        term.draw(|f| app.port_walk.draw_drawer_box(f, f.area(), true))
+            .expect("draw npc");
+        let hold_txt = draw_npc(&mut app.port_walk);
+        assert!(hold_txt.contains("[HOLD READY]"), "{hold_txt}");
+        assert_ready_to_leave(term.backend().buffer());
     }
 
     #[test]
@@ -20770,13 +21760,12 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Trade drawer displays BOTH tracked Step 3 trade guidance AND [? READY HERE] secondary turn-in; 'f' finishes secondary
+        // 1. Trade drawer displays BOTH tracked Step 6 trade guidance AND [? READY HERE] secondary turn-in; 'f' finishes secondary
         let mut queries = Vec::new();
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Trade,
             &[],
             &mut queries,
-            now,
         );
         let trade_txt = draw_drawer(&mut app.port_walk);
         assert!(
@@ -20793,12 +21782,11 @@ mod tests {
             vec!["+quest/finish side.ceres_assay_receipt"]
         );
 
-        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 3/7]
+        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Coop,
             &[],
             &mut queries,
-            now,
         );
         let coop_txt = draw_drawer(&mut app.port_walk);
         assert!(
@@ -20806,8 +21794,8 @@ mod tests {
             "expected secondary [QUEST READY] in Co-op drawer:\n{coop_txt}"
         );
         assert!(
-            !coop_txt.contains("[Step 3/7]"),
-            "secondary turn-in must not inherit tracked quest Step 3/7 badge:\n{coop_txt}"
+            !coop_txt.contains("[Step 7/8]"),
+            "secondary turn-in must not inherit tracked quest Step 7/8 badge:\n{coop_txt}"
         );
 
         // 3. Walk HUD exposes [?] f:Turn In Quest and 'f' submits secondary finish_cmd
@@ -20863,19 +21851,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                "title": "Refit to a Dray-P Prospector"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-                    "quest_title": "Refit to a Dray-P Prospector"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
                     "title": "Refit to a Dray-P Prospector",
@@ -20921,13 +21911,12 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let blocked_txt = draw_npc(&mut app.port_walk);
         assert!(
             blocked_txt.contains("[REFIT CHECK]")
                 && blocked_txt.contains("[f:Clear Hold (+market/list)]"),
-            "expected Step 5 [REFIT CHECK] + Clear Hold quick action in NPC Talk drawer:\n{blocked_txt}"
+            "expected Step 2 [REFIT CHECK] + Clear Hold quick action in NPC Talk drawer:\n{blocked_txt}"
         );
         let out_clear = app
             .port_walk
@@ -20956,13 +21945,12 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let ready_txt = draw_npc(&mut app.port_walk);
         assert!(
             ready_txt.contains("[READY]")
                 && ready_txt.contains("[f:Refit Dray-P (+coop/refit prospector)]"),
-            "expected Step 5 [READY] + Refit Dray-P quick action in NPC Talk drawer:\n{ready_txt}"
+            "expected Step 2 [READY] + Refit Dray-P quick action in NPC Talk drawer:\n{ready_txt}"
         );
         let out_refit = app
             .port_walk
@@ -21007,19 +21995,21 @@ mod tests {
                 }),
             )]),
         }));
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
@@ -21047,7 +22037,6 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let step1_txt = draw_npc(&mut app.port_walk);
         assert!(
@@ -21061,7 +22050,7 @@ mod tests {
             vec!["+coop"]
         );
 
-        // 2. Step 3 at Ceres: 0t metals -> [f:Open Exchange (+market/list)], 5t metals + fuel/stores -> [f:Plan Stickney Yards (+ship/plan stickney)]
+        // 2. Step 6 at Ceres: 0t metals -> [f:Open Exchange (+market/list)], 5t metals + fuel/stores -> [f:Plan Stickney Yards (+ship/plan stickney)]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -21079,19 +22068,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                "title": "Metals Down the Corridor"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
-                    "quest_title": "Metals Down the Corridor"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
                     "title": "Metals Down the Corridor",
@@ -21118,12 +22109,11 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let buy_txt = draw_npc(&mut app.port_walk);
         assert!(
             buy_txt.contains("[f:Open Exchange (+market/list)]"),
-            "expected Step 3 Open Exchange quick action:\n{buy_txt}"
+            "expected Step 6 Open Exchange quick action:\n{buy_txt}"
         );
         assert_eq!(
             app.port_walk
@@ -21153,12 +22143,11 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let sail_txt = draw_npc(&mut app.port_walk);
         assert!(
             sail_txt.contains("[f:Plan Stickney Yards (+ship/plan stickney)]"),
-            "expected Step 3 Plan Stickney Yards quick action:\n{sail_txt}"
+            "expected Step 6 Plan Stickney Yards quick action:\n{sail_txt}"
         );
         assert_eq!(
             app.port_walk
@@ -21167,7 +22156,7 @@ mod tests {
             vec!["+ship/plan stickney"]
         );
 
-        // 3. Arrived at Stickney Yards talking to Jonas with 5t metals -> [f:Sell at Exchange (+market/list)] (no stale [CHECK BEFORE UNDOCK])
+        // 3. Arrived at Stickney Yards talking to Jonas with 5t metals -> [f:Sell at Exchange (+market/list)] (no stale [PROVISIONS SHORT])
         app.apply_event(&OutputEvent::Room(RoomView {
             id: "#40".into(),
             name: "Receiving Counter".into(),
@@ -21201,19 +22190,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#44",
+                "npc_name": "Jonas Achterberg-Nkemelu",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                "title": "Metals Down the Corridor"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#44",
-                    "npc_name": "Jonas Achterberg-Nkemelu",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
-                    "quest_title": "Metals Down the Corridor"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
                     "title": "Metals Down the Corridor",
@@ -21240,630 +22231,465 @@ mod tests {
             crate::tui::port_walk::PortDrawerKind::Npc,
             &[],
             &mut queries,
-            now,
         );
         let sell_txt = draw_npc(&mut app.port_walk);
         assert!(
             sell_txt.contains("[f:Sell at Exchange (+market/list)]")
-                && !sell_txt.contains("[CHECK BEFORE UNDOCK]"),
-            "expected Step 3 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
+                && !sell_txt.contains("SHORT]"),
+            "expected Step 6 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
         );
     }
 
+    /// The space log follows the frames and takes no line of text (CL.8e), so neither mail nor a
+    /// person's words reach it (B-145, B-367).
     #[test]
-    fn wave191_unified_context_action_bar_swaps_stances_and_triggers_shift_digits() {
+    fn cl8e_the_space_log_takes_no_line_of_text() {
         let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.into(),
-                TACSIM_CONTENT_FEED.into(),
-                SITE_MAP_FEED.into(),
-                BODY_GROUND_FEED.into(),
-                TV_STATUS_FEED.into(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
-        let walk_bar = app.context_action_bar().expect("station walk action bar");
-        assert_eq!(walk_bar.context, ActionBarContext::StationWalk);
-        assert_eq!(walk_bar.slots.len(), 8);
-
-        // Shift+5 ('%') on Station Walk prefills `+ship/board` into input box (D-I-18 safe)
-        let mut r = InputResult::default();
-        app.handle_key(Key::Char('%'), &mut r);
-        assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.shown_input(), "+ship/board");
-        app.handle_key(Key::Esc, &mut r);
-        assert_eq!(app.mode, Mode::Nav);
-
-        // Switching to Quarry (`Alt+q`) swaps bottom action bar cleanly to Surface Rig
-        app.handle_key(Key::Alt('q'), &mut r);
-        assert_eq!(app.active_screen(), QUARRY_SCREEN);
-        let rig_bar = app.context_action_bar().expect("surface rig action bar");
-        assert_eq!(rig_bar.context, ActionBarContext::SurfaceRig);
-        app.handle_key(Key::Char('!'), &mut r); // Shift+1 -> Scan
-        assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.shown_input(), "+tv/1 scan go");
-    }
-
-    #[test]
-    fn wave194_focus_telemetry_stance_swap_notice_and_active_slot_pulse() {
-        let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.into(),
-                TACSIM_CONTENT_FEED.into(),
-                SITE_MAP_FEED.into(),
-                BODY_GROUND_FEED.into(),
-                TV_STATUS_FEED.into(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
-        let walk_bar = app.context_action_bar().expect("station walk action bar");
-        assert!(
-            walk_bar
-                .focus_summary
-                .as_deref()
-                .is_some_and(|s| s.contains("Concourse") || s.contains("Focus:")),
-            "Station Walk bar must include live focus/room summary: {:?}",
-            walk_bar.focus_summary
-        );
-        assert!(app.observe_action_bar_stance().is_none());
-
-        // Switching to Quarry swaps stance to Surface Rig, surfaces stance-swap notice, and Shift+1 records active_slot
-        let mut r = InputResult::default();
-        app.handle_key(Key::Alt('q'), &mut r);
-        let notice = app.observe_action_bar_stance().expect("stance swap notice");
-        assert!(notice.contains("Stance -> Surface Rig"));
-        app.handle_key(Key::Char('!'), &mut r);
-        let rig_bar = app.context_action_bar().expect("surface rig action bar");
-        assert_eq!(rig_bar.active_slot, Some(1));
-        assert!(
-            rig_bar
-                .focus_summary
-                .as_deref()
-                .is_some_and(|s| s.contains("Rig #")),
-            "Surface Rig bar must surface active rig focus summary: {:?}",
-            rig_bar.focus_summary
-        );
-    }
-
-    #[test]
-    fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
-        let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![PORT_TRADE_FEED.into(), QUESTS_FEED.into()],
-            ..TuiManifest::default()
-        });
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        // Open StationWalk via Ctrl+G
-        let mut r = InputResult::default();
-        app.handle_key(Key::Ctrl('g'), &mut r);
-        assert!(app.pixel_active());
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // Opening Quest Overlay (F11) must suspend StationWalk so the overlay is visible
-        app.handle_key(Key::F(11), &mut r);
-        assert!(app.quests_overlay.open);
-        assert!(
-            !app.pixel_active(),
-            "Kitty graphic must suspend while modal is open"
-        );
-
-        // Closing Quest Overlay (Esc) restores StationWalk seamlessly
-        app.handle_key(Key::Esc, &mut r);
-        assert!(!app.quests_overlay.open);
-        assert!(
-            app.pixel_active(),
-            "Kitty graphic must restore after modal closes"
-        );
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // PR #1347 + Wave A + B-60: extract signed chat offer, sanitize prose, 2-step Ctrl+Y confirm
+        aboard(&mut app);
+        let hailed = |hailed: bool| {
+            cockpit_frame(serde_json::json!({
+                "callsign": "Lark", "picket": { "hailed": hailed, "pending": null }
+            }))
+        };
+        app.apply_event(&hailed(false));
         app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
+            "[PICKET] Heave to for inspection.",
         )));
-        assert_eq!(app.chat_offers().len(), 1);
-        assert!(app.chat_offers()[0].has_signed_token);
-        assert!(app.chat_offers()[0].requires_confirm);
-        let mut r2 = InputResult::default();
-        app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit.is_empty(),
-            "1st Ctrl+Y must arm paid passage chip"
-        );
-        app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit
-                .iter()
-                .any(|c| c.starts_with("+passage/accept #801=30000."))
-        );
-        assert!(app.chat_offers().is_empty());
-
-        // Wave A + B-25: silent background UI query suppresses non-urgent Sys scrollback
-        // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
-        let mut r3 = InputResult::default();
-        app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-        app.submit_ui_command("+factions".to_string(), &mut r3);
-        let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Factions in the Inner Belt: Ceres Freeport",
-        )));
-        assert_eq!(
-            app.scrollback.len(),
-            before,
-            "silent UI table must not flood scrollback while desk is open"
-        );
-        app.handle_key(Key::Esc, &mut r3);
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Refused: insufficient funds.",
-        )));
-        assert!(
-            app.scrollback.len() > before,
-            "urgent refusal must appear in scrollback"
-        );
-
-        // PORT_TRADE_FEED stored in panels + /ship/voyage/status sets under_way cleanly
-        app.apply_event(&OutputEvent::Panel {
-            feed: PORT_TRADE_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "ship": {
-                    "voyage": { "status": "under_way", "dest": "stickney" }
-                }
-            }),
-        });
-        assert!(app.panels.get(PORT_TRADE_FEED).is_some());
+        assert!(app.space_log.entries().is_empty());
+        app.apply_event(&hailed(true));
+        assert_eq!(app.space_log.entries().len(), 1);
     }
 
+    /// B-361: while a desk is open no key acts behind it, and the key that opened it closes it.
     #[test]
-    fn milestone1_ground_action_bar_reads_weapons_free_and_mouse_zooms_pixel() {
-        let mut app = app();
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Panel {
-            feed: COCKPIT_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "match": 7,
-                "unit": 1,
-                "seated": true,
-                "weapons_free": false,
-                "weapons": [{ "id": "main", "ready": true }]
-            }),
-        });
-        let bar = app.context_action_bar().expect("ground action bar");
-        assert_eq!(bar.context, ActionBarContext::GroundCombat);
-        let hold_slot = bar.slots.iter().find(|s| {
-            matches!(&s.command, ActionSlotCommand::Prefill(cmd) if cmd.eq_ignore_ascii_case("FIRE FREE"))
-        });
-        assert!(
-            hold_slot.is_some(),
-            "weapons_free=false must surface FIRE FREE slot"
-        );
-
-        // OSC 52 copy queues escape bytes
-        app.queue_osc52_copy("hello", "Copied.");
-        let osc = app.take_osc52_bytes();
-        assert!(osc.starts_with(b"\x1b]52;c;"));
+    fn a_desk_has_every_key_and_its_own_key_closes_it() {
+        type IsOpen = fn(&TuiApp) -> bool;
+        let desks: [(&[u8], IsOpen); 3] = [
+            (b"\x1b[24~", |app| app.world_desk.open),
+            (b"\x02", |app| app.squad_desk.open),
+            (b"\x06", |app| app.avatar_modal.open),
+        ];
+        for (opener, open) in desks {
+            let mut app = app();
+            app.apply_event(&room_with_exits());
+            app.pixel.probe_sent(Instant::now());
+            app.pixel.graphics_reply(true);
+            app.apply_event(&offer_bar::offered(&["accept_fare"]));
+            app.feed_input(opener);
+            assert!(open(&app), "{opener:?} opens");
+            // Ctrl+K, F3, Ctrl+P, Ctrl+R, Ctrl+G and Alt+Shift+X.
+            app.feed_input(b"\x0b\x1bOR\x10\x12\x07\x1bX");
+            assert!(open(&app), "{opener:?} stays open");
+            assert!(app.palette.is_none());
+            assert_eq!(app.active, ScreenId(1));
+            assert_eq!((app.sticky, app.mode()), (StickyMode::None, Mode::Nav));
+            assert_eq!(app.offer_buttons().len(), 1);
+            app.feed_input(opener);
+            assert!(!open(&app), "{opener:?} closes");
+            assert!(!app.pixel.is_active(), "no picture opened behind the desk");
+            app.feed_input(opener);
+            assert!(app.feed_input(&[0x1d]).detach, "Ctrl+] still detaches");
+        }
     }
 
+    /// B-361: closing the avatar editor on its own key drops the colors that were not saved, as
+    /// Esc does.
     #[test]
-    fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
-        let mut caps = caps();
-        caps.width = 120;
-        caps.height = 40;
-        let mut app = TuiApp::new(caps);
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.to_string(),
-                crate::tui::avatar_modal::AVATAR_FEED.to_string(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
+    fn ctrl_f_drops_the_colors_the_editor_did_not_save() {
+        for close in [&b"\x06"[..], b"q"] {
+            let mut app = app();
+            app.apply_event(&OutputEvent::Panel {
+                feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema_version": 1,
+                    "self_id": "#42",
+                    "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c",
+                    "avatars": {}
                 }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
+            });
+            let color = |app: &TuiApp| {
+                let feed = app.port_walk.to_feed_value();
+                let hex = feed.pointer("/you/primary_hex").and_then(Value::as_str);
+                hex.map(str::to_owned)
+            };
+            app.feed_input(b"\x06jjjjjjjjl");
+            assert_ne!(color(&app).as_deref(), Some("a8323c"), "the draft shows");
+            app.feed_input(close);
+            assert!(!app.avatar_modal.open);
+            assert_eq!(color(&app).as_deref(), Some("a8323c"), "{close:?}");
+        }
+    }
 
-        // Open StationWalk Kitty graphic on screen 1
-        let mut r = InputResult::default();
-        app.handle_key(Key::Ctrl('g'), &mut r);
-        assert!(app.pixel_active());
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // F12 opens World Affairs Desk, suspends Kitty picture, hydrates silently
-        let mut r_world = InputResult::default();
-        app.handle_key(Key::F(12), &mut r_world);
-        assert!(app.world_desk.open);
-        assert!(
-            !app.pixel_active(),
-            "World Affairs Desk must suspend Kitty graphic"
-        );
-        assert!(r_world.submit.contains(&"+factions".to_string()));
-        assert!(r_world.submit.contains(&"+standing".to_string()));
-        app.handle_key(Key::Esc, &mut r_world);
-        assert!(!app.world_desk.open);
-        assert!(
-            app.pixel_active(),
-            "Closing World Affairs Desk restores Kitty graphic"
-        );
-
-        // Ctrl+B opens Squad & Operations Desk
-        let mut r_squad = InputResult::default();
-        app.handle_key(Key::Ctrl('b'), &mut r_squad);
-        assert!(app.squad_desk.open);
-        assert!(!app.pixel_active());
-        assert!(r_squad.submit.contains(&"+party".to_string()));
-        app.handle_key(Key::Esc, &mut r_squad);
-        assert!(!app.squad_desk.open);
-        assert!(app.pixel_active());
-
-        // Wave N: tacsim.avatar Keyframe populates avatar customizer + StationWalk sprite tints
-        app.apply_event(&OutputEvent::Panel {
+    /// CL.14a: the sheet and the avatar window show both parts of what people read, each by its name,
+    /// and `d` puts the player's own in the box to edit. Nothing is sent before Enter.
+    #[test]
+    fn the_sheet_and_the_avatar_window_show_what_people_read_in_two_parts() {
+        let mut app = app();
+        let frame = |kind, data| OutputEvent::Panel {
             feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
+            kind,
+            data,
+        };
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static("tacsim.sheet"),
             kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "schema_version": 1,
-                "self_id": "#42",
-                "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
-                "avatars": {
-                    "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c"
-                }
-            }),
+            data: serde_json::json!({ "schema": 1, "sections": [] }),
         });
-        let walk_feed = app.port_walk.to_feed_value();
-        assert_eq!(
-            walk_feed
-                .pointer("/you/primary_hex")
-                .and_then(Value::as_str),
-            Some("a8323c")
-        );
-        assert_eq!(
-            walk_feed.pointer("/you/accent_hex").and_then(Value::as_str),
-            Some("f0b83c")
+        app.active = ScreenId(2);
+        let shows = |app: &mut TuiApp, words: &str| {
+            let buf = painted(app, 120, 32);
+            find_in(&buf, words, 0).is_some()
+        };
+        assert!(
+            !shows(&mut app, "What people read"),
+            "not before it is known"
         );
 
-        // Ctrl+F opens Avatar Customizer and Enter saves via +avatar/set
-        let mut r_av = InputResult::default();
-        app.handle_key(Key::Ctrl('f'), &mut r_av);
-        assert!(app.avatar_modal.open);
-        assert!(!app.pixel_active());
-        let mut r_save = InputResult::default();
-        app.handle_key(Key::Enter, &mut r_save);
+        let line = "Blue eyes, fair skin and dark brown hair. Wears a steel blue pressure suit and a backpack.";
+        app.apply_event(&frame(
+            PanelFrameKind::Keyframe,
+            serde_json::json!({
+                "self_id": "#42", "self_avatar": "v1:a=trooper_f", "avatars": {},
+                "self_line": line, "self_description": null,
+            }),
+        ));
+        assert!(shows(
+            &mut app,
+            "First, the game's line about your saved look: Blue eyes, fair"
+        ));
+        assert!(shows(
+            &mut app,
+            "Below it, your own description: you have written none."
+        ));
+        // A change brings one part, and the other stays.
+        app.apply_event(&frame(
+            PanelFrameKind::Delta,
+            serde_json::json!({ "self_description": "A scar." }),
+        ));
+        for open in [false, true] {
+            if open {
+                app.feed_input(b"\x06");
+                assert!(app.avatar_modal.open);
+            }
+            assert!(
+                shows(&mut app, "line about your saved look: Blue"),
+                "{open}"
+            );
+            assert!(shows(&mut app, "your own description: A scar."), "{open}");
+        }
+        let typed = app.feed_input(b"d");
+        assert!(typed.submit.is_empty());
         assert!(!app.avatar_modal.open);
-        assert!(
-            r_save
-                .submit
-                .iter()
-                .any(|c| c.starts_with("+avatar/set v1:a=astra;"))
-        );
+        assert_eq!(app.input_text(), "@desc me=A scar.");
 
-        // Waves B–LV: port.trade v2 decodes locker, bulletins, voyage, cost basis, ore payout hint
-        app.apply_event(&OutputEvent::Panel {
-            feed: PORT_TRADE_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "venue": "ceres",
-                "balance_minor": 200000,
-                "ship": {
-                    "hull_id": "#9",
-                    "hull_name": "Copperfinch",
-                    "stowage": {
-                        "vault_id": 100,
-                        "charter_locked": false,
-                        "cargo_kg": 10000,
-                        "cargo_limit_kg": 40000,
-                        "cargo_l": 10000,
-                        "cargo_limit_l": 40000,
-                        "tank_kg": 5000,
-                        "tank_limit_kg": 10000,
-                        "stores_days": 10,
-                        "stores_limit_days": 30,
-                        "items": [
-                            {
-                                "good": "metal_ore",
-                                "label": "Metal Ore",
-                                "stowage": "stow.ore",
-                                "qty": 10,
-                                "unit": "t",
-                                "total_mass_kg": 10000,
-                                "cost_source": "mined"
-                            }
-                        ],
-                        "supplies": []
-                    },
-                    "voyage": {
-                        "status": "under_way",
-                        "destination": "Stickney Yards",
-                        "leg": 1,
-                        "legs": 1,
-                        "eta_real_seconds": 90,
-                        "progress_permille": 300,
-                        "summary": "-> Stickney Yards"
-                    }
-                },
-                "locker": {
-                    "open": true,
-                    "venue": "ceres",
-                    "vault_id": 200,
-                    "mass_kg": 0,
-                    "mass_limit_kg": 20000,
-                    "volume_l": 0,
-                    "volume_limit_l": 40000,
-                    "rate_minor": 0,
-                    "rate_text": "0cr",
-                    "arrears_minor": 0,
-                    "arrears_text": "0cr",
-                    "items": []
-                },
-                "market_bulletins": {
-                    "published_ic_day": 5,
-                    "age_ic_hours": 1,
-                    "by_good": {
-                        "metal_ore": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_bid_minor": 4000, "bid_qty": 30, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 6000, "bid_qty": 30, "is_current_port": false }
-                        ]
-                    }
-                }
-            }),
-        });
-        let payout_hint = app
-            .port_walk
-            .best_ore_payout_hint()
-            .expect("ore payout hint");
-        assert!(payout_hint.contains("Stickney Yards"));
-        let transit = app
-            .port_walk
-            .living_bridge_transit_banner()
-            .expect("living bridge");
-        assert!(transit.contains("Accel Burn 30%"));
-        assert!(transit.contains("Est Payout 600cr"));
+        // In Say mode it is still a command, and the room does not hear it. A draft goes to the history.
+        app.feed_input(b"\x1b");
+        app.feed_input(b"\r\x15\x10hold on");
+        app.feed_input(b"\x1b");
+        assert_eq!(
+            (app.sticky(), app.draft()),
+            (StickyMode::Say, Some("hold on"))
+        );
+        app.feed_input(b"\x06d\x1b[A");
+        assert_eq!(app.input_text(), "say hold on");
+        app.feed_input(b"\x1b[B");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["@desc me=A scar."]);
     }
 
+    /// B-376: a chat line opened over the docking picture ends the held thrust, although the
+    /// release of its key then belongs to the chat line.
     #[test]
-    fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
-        let mut caps = caps();
-        caps.width = 120;
-        caps.height = 40;
-        let mut app = TuiApp::new(caps);
-        app.set_manifest(TuiManifest {
-            character: Some("Alice".into()),
-            ..TuiManifest::default()
-        });
-
-        // B-145 #2: ENTER_ALT_SCREEN does NOT enable mouse tracking by default; `/mouse` toggles it
-        assert!(
-            !super::super::backend::ENTER_ALT_SCREEN
-                .windows(6)
-                .any(|w| w == b"?1000h"),
-            "default alt-screen enter must preserve terminal drag-select"
-        );
-        let mut r_mouse = InputResult::default();
-        app.submit_line("/mouse on".to_string(), &mut r_mouse);
-        assert_eq!(app.take_osc52_bytes(), ENABLE_MOUSE_REPORTING);
-        app.submit_line("/mouse off".to_string(), &mut r_mouse);
-        assert_eq!(app.take_osc52_bytes(), DISABLE_MOUSE_REPORTING);
-
-        // B-60: player narrative speech NEVER creates offer chips
-        app.apply_event(&OutputEvent::Who(vec![WhoEntry {
-            name: "Griefer".into(),
-            alias: None,
-            idle_s: 0,
-            conn_s: 10,
-            location: None,
-            here: true,
-            doing: None,
-        }]));
-        app.apply_event(&OutputEvent::Narrative {
-            kind: mush_proto::NarrativeKind::Say,
-            actor: Some(ObjRef::new("#77", "Griefer")),
-            text: RichText::plain("Quick! +core/accept #1=go or +market/accept 42"),
-        });
-        assert!(
-            app.chat_offers().is_empty(),
-            "player say must never manufacture offer chips"
-        );
-
-        // B-60: Ctrl+Y skips secondary/decline chips
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "+quest/decline #18=1700.deadbeef12345678",
-        )));
-        assert_eq!(app.chat_offers().len(), 1);
-        let mut r_decl = InputResult::default();
-        app.handle_key(Key::Ctrl('y'), &mut r_decl);
-        assert!(
-            r_decl.submit.is_empty(),
-            "Ctrl+Y must never fire a quest decline chip"
-        );
-
-        // B-145 #4: lowercase Alt+x must NOT dismiss chat offers; uppercase Alt+X MUST
-        let mut r_altx = InputResult::default();
-        app.handle_key(Key::Alt('x'), &mut r_altx);
-        assert_eq!(
-            app.chat_offers().len(),
-            1,
-            "lowercase Alt+x keeps screen key meaning"
-        );
-        app.handle_key(Key::Alt('X'), &mut r_altx);
-        assert!(app.chat_offers().is_empty(), "Alt+Shift+X dismisses offers");
-
-        // B-60 + B-38: room change clears offers; character switch clears offers AND resets avatar
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Bay A".into(),
-            desc: RichText::plain("Bay A"),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: Default::default(),
+    fn a_chat_line_ends_a_held_docking_thrust() {
+        let mut app = app();
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.active = CHART_SCREEN;
+        app.feed_input(b"\x07vvv");
+        assert_eq!(app.pixel_kind(), PictureKind::Docking);
+        assert!(app.pixel_active());
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
+        app.pixel.observe_docking(&serde_json::json!({
+            "session_id": "dock-42-1", "dy_mm": -420, "dz_mm": 2400, "dampeners": false,
+            "rcs_authority": { "trans_dv_mmps_per_frame": 32 }
         }));
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "+quest/accept #18=1700.deadbeef12345678",
-        )));
-        assert_eq!(app.chat_offers().len(), 1);
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#11".into(),
-            name: "Bay B".into(),
-            desc: RichText::plain("Bay B"),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: Default::default(),
-        }));
-        assert!(
-            app.chat_offers().is_empty(),
-            "room change must clear stale offers"
-        );
+        let climb = |app: &TuiApp| app.pixel.docking_session().expect("a session").pose.vy_mmps;
+        let mut r = InputResult::default();
+        for opener in ['"', '/'] {
+            for key in [Key::Char('w'), Key::CharRepeat('w')] {
+                app.handle_key(key, &mut r);
+            }
+            let before = climb(&app);
+            app.pixel.tick(Instant::now());
+            assert_eq!(climb(&app), before + 32, "held");
+            for key in [Key::Char(opener), Key::CharRelease('w')] {
+                app.handle_key(key, &mut r);
+            }
+            assert_eq!(app.mode(), Mode::Input);
+            app.pixel.tick(Instant::now());
+            assert_eq!(climb(&app), before + 32, "{opener}");
+            app.handle_key(Key::Esc, &mut r);
+        }
+    }
 
-        app.apply_event(&OutputEvent::Panel {
-            feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "self_id": "#42",
-                "self_avatar": "v1:a=astra;p=a8323c;x=f0b83c",
-                "avatars": { "#42": "v1:a=astra;p=a8323c;x=f0b83c" }
-            }),
-        });
-        assert_eq!(app.avatar_modal.saved_self.archetype().wire_id, "astra");
-        app.set_manifest(TuiManifest {
-            character: Some("Bob".into()),
-            ..TuiManifest::default()
-        });
+    /// B-362: over a picture without a zoom the wheel scrolls the text; over the station walk it
+    /// zooms, and at the end of the zoom it does nothing.
+    #[test]
+    fn the_wheel_zooms_a_picture_or_scrolls_the_text() {
+        const WHEEL_UP: &[u8] = b"\x1b[<64;20;5M";
+        const WHEEL_DOWN: &[u8] = b"\x1b[<65;20;5M";
+        let mut app = app();
+        app.apply_event(&room_with_exits());
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.feed_input(b"\x07");
+        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+        let zoom = app.pixel.zoom_permille();
+        for _ in 0..12 {
+            app.feed_input(WHEEL_UP);
+        }
+        assert!(app.pixel.zoom_permille() > zoom);
+        assert_eq!(app.scroll_off, 0);
+
+        app.feed_input(b"\x07");
+        app.port_walk.set_seated_at_helm(true);
+        app.local_action(LocalAction::ClearScrollback, &mut InputResult::default());
+        for i in 10..90 {
+            app.push_local_line(&format!("said-{i}"));
+        }
+        // The oldest and the newest line on the screen.
+        let shown = |app: &mut TuiApp| {
+            let text = super::super::frame_text(app, 120, 34);
+            let said = |part: &str| part[..2].parse::<usize>().expect("a number");
+            let mut lines = text.split("said-").skip(1).map(said);
+            let first = lines.next().expect("a line");
+            (first, lines.last().unwrap_or(first))
+        };
+        for (screen, keys, kind) in [
+            (ScreenId(1), &b"\x07"[..], PictureKind::SpaceCockpit),
+            (ScreenId(1), b"\x07v", PictureKind::Docking),
+            (CHART_SCREEN, b"\x07", PictureKind::Chart),
+            (
+                super::super::screen::DAMAGE_SCREEN,
+                b"\x07",
+                PictureKind::Doll,
+            ),
+        ] {
+            // The scene stands scrolled up; the picture's text opens at the newest line.
+            app.scroll_off = 20;
+            app.active = screen;
+            if screen == CHART_SCREEN {
+                app.pixel.switch_kind_live(PictureKind::Chart);
+            }
+            app.feed_input(keys);
+            assert!(app.pixel_active(), "{kind:?}");
+            assert_eq!(app.pixel_kind(), kind);
+            let (first, last) = shown(&mut app);
+            assert_eq!(last, 89, "{kind:?}");
+            app.feed_input(WHEEL_UP);
+            assert_eq!(shown(&mut app), (first - 3, 86), "{kind:?}");
+            for _ in 0..40 {
+                app.feed_input(WHEEL_UP);
+            }
+            let (top, _) = shown(&mut app);
+            assert_eq!(top, 10, "{kind:?}");
+            app.feed_input(WHEEL_DOWN);
+            assert_eq!(
+                shown(&mut app).0,
+                13,
+                "{kind:?}: no notch is lost at the top"
+            );
+            app.feed_input(b"\x07");
+            assert!(!app.pixel_active(), "{kind:?}");
+        }
+    }
+
+    /// The station walk's picture, on a terminal that reports when a letter is let go.
+    fn walking_app() -> TuiApp {
+        let mut app = app();
+        app.apply_event(&room_with_exits());
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.feed_input(b"\x1b[?0u\x07\x1b[?15u");
+        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+        assert!(app.pixel_active() && app.pixel.letters_held());
+        app
+    }
+
+    /// B-362: PgDn over a picture brings back the newest line after the chat line scrolled the
+    /// text up, and the heading says that it is scrolled until then.
+    #[test]
+    fn page_down_over_a_picture_brings_back_the_newest_line() {
+        for mut app in [flying_app(|_| {}), walking_app()] {
+            let kind = app.pixel_kind();
+            for i in 10..90 {
+                app.push_local_line(&format!("said-{i}"));
+            }
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-89") && !text.contains("scrolled"));
+            for keys in [&b"\""[..], b"\x1b[5~", b"\x1b"] {
+                app.feed_input(keys);
+            }
+            assert_eq!(app.mode(), Mode::Nav);
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(!text.contains("said-89"), "{kind:?}: {text}");
+            let heading = text.lines().find(|l| l.contains(" COMMS "));
+            assert!(
+                heading.is_some_and(|l| l.contains(" scrolled, PgDn")),
+                "{kind:?}: {text}"
+            );
+            let r = app.feed_input(b"\x1b[6~");
+            assert!(r.submit.is_empty() && app.pixel_active());
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-89"), "{kind:?}: {text}");
+            assert!(!text.contains("scrolled"), "{kind:?}: {text}");
+        }
+    }
+
+    /// B-362: a window that closes over a picture leaves the text where the reader had it, and
+    /// `/history` from the palette shows the oldest line.
+    #[test]
+    fn a_window_over_a_picture_keeps_the_place_in_its_text() {
+        for mut app in [flying_app(|_| {}), walking_app()] {
+            let kind = app.pixel_kind();
+            app.local_action(LocalAction::ClearScrollback, &mut InputResult::default());
+            for i in 10..90 {
+                app.push_local_line(&format!("said-{i}"));
+            }
+            let _ = super::super::frame_text(&mut app, 120, 34);
+            app.feed_input(b"\x1b[5~");
+            assert_eq!(app.scroll_off(), PAGE, "{kind:?}");
+            app.feed_input(b"?");
+            assert!(app.help_open() && !app.pixel_active());
+            let _ = super::super::frame_text(&mut app, 120, 34);
+            app.feed_input(b"\x1b");
+            assert!(app.pixel_active());
+            assert_eq!(app.scroll_off(), PAGE, "{kind:?}: the place is kept");
+            app.feed_input(b"\x0bhistory\r");
+            assert!(app.pixel_active() && !app.palette_open());
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-10"), "{kind:?}: {text}");
+        }
+        // The screen's own picture opens at the newest line when the player comes back to it.
+        let mut app = flying_app(|_| {});
+        app.scroll_off = 20;
+        app.feed_input(b"1");
+        app.feed_input(b"0");
+        assert!(app.pixel_active());
+        assert_eq!(app.scroll_off(), 0);
+    }
+
+    /// B-376: a step held in the station walk ends when the walk loses the keys, for its release
+    /// then goes to the chat line, a window or another screen.
+    #[test]
+    fn a_held_step_ends_when_the_walk_loses_the_keys() {
+        let walking = |app: &TuiApp| {
+            // Later than the last step still counts for: only a held key is left.
+            let later = Instant::now() + std::time::Duration::from_secs(2);
+            app.port_walk.avatar_posture_badge(later) == "Walking"
+        };
+        let esc = &b"\x1b"[..];
+        let ways: [(&[u8], &[&[u8]]); 6] = [
+            (b"\"", &[esc]),
+            (b"\x0b", &[esc, esc]),
+            (b"?", &[esc]),
+            (b"\x1b[24~", &[b"\x1b[24~"]),
+            (b"3", &[b"1", b"\x07"]),
+            (b"\x07", &[b"\x07"]),
+        ];
+        for (away, back) in ways {
+            let mut app = walking_app();
+            let mut r = InputResult::default();
+            app.handle_key(Key::Char('w'), &mut r);
+            app.handle_key(Key::CharRepeat('w'), &mut r);
+            assert!(walking(&app), "held");
+            app.feed_input(away);
+            app.handle_key(Key::CharRelease('w'), &mut r);
+            for keys in back {
+                app.feed_input(keys);
+            }
+            assert!(app.pixel_active() && app.mode() == Mode::Nav, "{away:?}");
+            assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+            assert!(!walking(&app), "{away:?}");
+        }
+    }
+
+    /// B-363: the palette names the keys that jump between highlights.
+    #[test]
+    fn the_replay_palette_names_its_highlight_keys() {
+        let mut app = picture_app();
+        app.feed_input(b"\x0bhighlight");
+        let palette = app.palette.as_ref().expect("the palette");
+        let detail = |label: &str| {
+            let entry = palette.entries.iter().find(|e| e.label == label);
+            entry.map(|e| e.detail.clone())
+        };
         assert_eq!(
-            app.avatar_modal.saved_self,
-            super::super::avatar_modal::AvatarProfile::default(),
-            "character switch must reset cached avatar profile"
-        );
-
-        // B-105: mouse clicks are blocked while a modal is open
-        let backend = ratatui::backend::TestBackend::new(120, 40);
-        let mut terminal = ratatui::Terminal::new(backend).expect("term");
-        terminal.draw(|f| app.draw(f)).expect("draw");
-        let initial_active = app.active;
-        let tab2_hit = app
-            .last_tab_hits
-            .as_ref()
-            .and_then(|(rect, hits)| {
-                hits.iter()
-                    .find(|(_, _, sid)| *sid != initial_active)
-                    .map(|(s, _, _)| (rect.y, *s))
-            })
-            .expect("drawn tab hit");
-        let mut r_modal = InputResult::default();
-        app.handle_key(Key::F(12), &mut r_modal); // open World Affairs Desk
-        assert!(app.world_desk.open);
-        app.handle_key(
-            Key::Mouse(MouseEvent {
-                kind: MouseKind::Down(MouseButton::Left),
-                col: tab2_hit.1,
-                row: tab2_hit.0,
-                shift: false,
-                alt: false,
-                ctrl: false,
-            }),
-            &mut r_modal,
+            detail("[Replay] Next Combat Highlight").as_deref(),
+            Some("n")
         );
         assert_eq!(
-            app.active, initial_active,
-            "mouse click must not switch tabs behind open modal"
+            detail("[Replay] Prev Combat Highlight").as_deref(),
+            Some("N")
         );
-        app.handle_key(Key::Esc, &mut r_modal);
+    }
 
-        // B-106: Command Palette Tab and Enter on SubmitCommands prefill composer only (no submit)
-        app.palette = Some(Palette {
-            entries: vec![PaletteEntry {
-                insert: "+tac/beam".to_string(),
-                label: "[Space] Fire Beam Lasers".to_string(),
-                detail: "+tac/beam".to_string(),
-                quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                    "+tac/beam".to_string(),
-                ])),
-            }],
-            selected: 0,
-        });
-        app.mode = Mode::Input;
-        let mut r_pal = InputResult::default();
-        app.handle_key(Key::Tab, &mut r_pal);
-        assert!(
-            r_pal.submit.is_empty(),
-            "Palette Tab must never submit commands"
-        );
-        assert_eq!(app.line.text(), "+tac/beam");
+    /// B-365: `/mouse`, the desks and the offer keys are named where a player looks.
+    #[test]
+    fn the_help_and_the_palette_name_the_mouse_the_desks_and_the_offers() {
+        let mut app = app();
+        app.feed_input(b"\x0bmouse");
+        let palette = app.palette.as_ref().expect("the palette");
+        assert!(palette.entries.iter().any(|e| e.insert == "/mouse"));
+        // The palette closes, then the box.
+        app.feed_input(b"\x1b");
+        app.feed_input(b"\x1b");
+        let r = app.feed_input(b"?");
+        assert!(r.submit.is_empty() && app.help);
+        let help = super::super::frame_text(&mut app, 120, 34);
+        for said in [
+            "F11 quests",
+            "F12 World Affairs",
+            "^B Squad desk",
+            "^F your avatar's look",
+            "^Y first offer to the box",
+            "Alt+Shift+X clears offers",
+            "/mouse on or off",
+        ] {
+            assert!(help.contains(said), "{said}: {help}");
+        }
+    }
 
-        // B-145 #11: non-space Sys lines do not pollute space_log when space cockpit is inactive
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Railgun direct hit on Corsair-2.",
-        )));
-        assert!(
-            app.space_log.entries().is_empty(),
-            "engagement log must stay empty outside space context"
-        );
+    /// B-366: below the width floor nothing is drawn to click on, so a click does nothing.
+    #[test]
+    fn a_click_below_the_width_floor_hits_nothing() {
+        let mut app = app();
+        let OutputEvent::Room(mut room) = room_with_exits() else {
+            unreachable!()
+        };
+        let atlas = serde_json::json!({ "entry": "room.c04_concourse", "venue": "ceres" });
+        room.ambient.insert("atlas".into(), atlas);
+        app.apply_event(&OutputEvent::Room(room));
+        app.apply_event(&offer_bar::offered(&["accept_fare"]));
+        let _ = super::super::frame_text(&mut app, 140, 34);
+        let cell = |row: &Rect, col: u16| (row.y, col);
+        let (row, tabs) = app.last_tab_hits.clone().expect("the tab strip");
+        let tab = tabs.iter().find(|(_, _, id)| *id == ScreenId(3));
+        let mut cells = vec![cell(&row, tab.expect("the mail tab").0)];
+        let (row, offers) = app.last_offer_bar_hits.clone().expect("the offer bar");
+        cells.push(cell(&row, offers[0].0));
+        let (row, slots) = app.last_action_bar_hits.clone().expect("the action bar");
+        cells.extend(slots.iter().map(|slot| cell(&row, slot.0)));
+
+        let _ = super::super::frame_text(&mut app, 100, 34);
+        for (row, col) in cells {
+            let click = format!("\x1b[<0;{};{}M", col + 1, row + 1);
+            let r = app.feed_input(click.as_bytes());
+            assert_eq!((r.submit.len(), r.queries.len()), (0, 0));
+            assert_eq!((app.active, app.mode()), (ScreenId(1), Mode::Nav));
+            assert!(!app.port_walk.drawer_open() && !app.has_modal_overlay());
+        }
     }
 }

@@ -1,0 +1,406 @@
+// The boards, the desks and the planners (review 53a, unit TD-3). The words come from the server's own source,
+// so a sentence that changes there fails here.
+
+import { PORT_IDS } from "./reference";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+import { parseChartFrame } from "../chart";
+import { TacsimPortStore } from "../stores/tacsim.svelte";
+import {
+  buildCoopDormancyAndReleaseGuard,
+  buildFuelBunkeringAdvisor,
+  buildGovernedCoreDieChainAdvisor,
+  buildHistoryPriceSignalAdvisor,
+  buildLoopAutopilotSequencer,
+  buildPersonalOrderBookAdvisor,
+  buildPolityCustomsDutyAdvisor,
+  buildRelayManufacturingAdvisor,
+  buildRelayServiceTariffAdvisor,
+  buildRoundTripCircuitPlan,
+  buildVendorOreIntakeSaturationAdvisor,
+  PASSAGE_NOT_KNOWN,
+  rankCorridorTradeOpportunities,
+  salvageAuthorityEnd,
+  buildInterplanetaryCorridorMatrixPlanner,
+  buildJobAndTradeStackPlan,
+  buildLandingTwrAndThrottleOptimizer,
+  buildOuterSystemArbitragePlanner,
+  buildPortServicesAndReleaseFeeAdvisor,
+  buildShipyardHullCommissionScheduler,
+  buildSpaceInterdictionThreatAdvisor,
+  buildSurfaceRaiderThreatAdvisor,
+  planLabel,
+} from "./economy";
+import { haulRow } from "../fixtures/jobRows";
+import { jobFacts } from "./jobsDesk";
+import { bayJob, bayOf, historyOf, listingsOf } from "../fixtures/heldFeeds";
+import { parseGoodsJson, venueNamed } from "./trade";
+
+const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
+const one = (source: string, pattern: RegExp): string => {
+  const found = pattern.exec(source)?.[1];
+  if (!found) throw new Error(`the server no longer says ${pattern}`);
+  return found.replaceAll("\\n", "\n");
+};
+const say = (words: string, values: Record<string, string>): string =>
+  Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, value), words);
+
+type LaneEntry = { kind: string; def: { label: string; location: string; venue: string; routes: Record<string, string[]> } };
+const LANE = (
+  JSON.parse(rust("tacsim/content/lane/ceres_phobos.json")) as { entries: Record<string, LaneEntry> }
+).entries;
+const PORTS = Object.entries(LANE)
+  .filter(([, entry]) => entry.kind === "port")
+  .map(([id, { def }]) => ({ id, venue: def.venue, name: LANE[def.location]!.def.label, clears: Object.keys(def.routes) }));
+
+/**
+ * The `port.trade` frame in a room of a ship docked at `venue`, as `build_port_trade_frame` makes it: no venue, no
+ * listings, and no bulletin row is of this port.
+ */
+const aboard = (venue: string, bulletins: Record<string, object[]> = {}, stowage: object = {}) => {
+  const at = PORTS.find((p) => p.venue === venue)!;
+  return {
+    venue: null, port_name: null, aboard_docked_port: at.name, listings: [], next_after: null,
+    market_bulletins: { by_good: bulletins },
+    ship: { hull_id: "#77", hull_name: "Lark", docked: true, port: at.id, stowage },
+  };
+};
+const bulletin = (venue: string, over: object) => ({
+  venue, port_id: venue, port_name: venueNamed(venue)!.label, best_bid_minor: null, best_bid_qty: 0, bid_qty: 0,
+  best_ask_minor: null, best_ask_qty: 0, ask_qty: 0, is_current_port: false, ...over,
+});
+
+function store() {
+  const asked: string[] = [];
+  const notice = vi.fn();
+  const port = new TacsimPortStore({
+    hasPanel: () => true,
+    subscribePanel: (feed: string) => {
+      asked.push(feed);
+      return true;
+    },
+    sendCommand: vi.fn(),
+    selfCharacterId: () => "#7",
+    notice,
+  } as unknown as ConstructorParameters<typeof TacsimPortStore>[0]);
+  return { port, asked, notice };
+}
+
+describe("the job board", () => {
+  const SERVICES = rust("mush-market/src/services.rs");
+  const WAGES = rust("tacsim/src/detachment/crew/wages.rs");
+  const JOB = one(SERVICES, /JOB_LINE: &str = "([^"]+)"/);
+  const TAKE = one(SERVICES, /JOB_TAKE: &str = "([^"]+)"/);
+  const HIRE = say(one(WAGES, /BOARD_SUBJECT: &str = "([^"]+)"/), { rank: "rating", duties: "mining, technician" });
+  const listing = (name: string) => [
+    say(JOB, { kind: "Crew", subject: HIRE, pay: "10.00cr to open", bond: "" }),
+    say(TAKE, {
+      term: one(SERVICES, /TERM_DAILY: &str = "([^"]+)"/),
+      poster: name,
+      take: say(one(WAGES, /BOARD_TAKE: &str = "([^"]+)"/), { name }),
+    }),
+  ];
+
+  it("knows a port by its whole name, for a job and the planner (B-082)", () => {
+    expect(PORTS).toHaveLength(PORT_IDS.length);
+    for (const { id, venue, name } of PORTS) {
+      for (const words of [venue, name, id, name.toUpperCase()]) expect(venueNamed(words)?.id, words).toBe(venue);
+      const origin = venue === "stickney" ? "ceres" : "stickney";
+      const plan = buildJobAndTradeStackPlan(jobFacts({ rows: [haulRow({ good: "metals", massKg: 10_000, volumeL: 4_000, to: venue })] }), { venueId: origin, creditsMinor: 1_000_000 }, venue);
+      expect(plan.matchedJobCount, name).toBe(1);
+    }
+    for (const part of ["freeport", "commons", "Vesta", ""]) expect(venueNamed(part === "commons" ? "The Commons" : part)).toBeNull();
+  });
+});
+
+describe("a plan button", () => {
+  const cards = (venueId: string, clearedVenues: string[] | null) => {
+    const trade = { venueId, clearedVenues, creditsMinor: 1_000_000 };
+    const landing = buildLandingTwrAndThrottleOptimizer(trade);
+    return [
+      buildPortServicesAndReleaseFeeAdvisor(trade).planWorkshopPortCommand,
+      buildCoopDormancyAndReleaseGuard(trade).planCeresCommand,
+      buildSurfaceRaiderThreatAdvisor(trade).planSafeSiteCommand,
+      buildSpaceInterdictionThreatAdvisor(trade).planDirectCommand,
+      buildShipyardHullCommissionScheduler(trade).planHeavyYardCommand,
+      buildInterplanetaryCorridorMatrixPlanner(trade).planCoreLegCommand,
+      buildOuterSystemArbitragePlanner(trade).planTopRunCommand,
+      landing.planCeresSafeCommand,
+      landing.planEcoOrbitalCommand,
+    ];
+  };
+
+  it("names only a port that the port here clears for, and is not there when it clears for none (B-063)", () => {
+    for (const { venue, clears } of PORTS) {
+      for (const command of cards(venue, clears).filter(Boolean)) {
+        expect(clears, `${venue}: ${command}`).toContain(/^\+ship\/plan (\w+)/.exec(command)?.[1]);
+      }
+      // Before the chart of this port is read, no button guesses.
+      expect(cards(venue, null).filter(Boolean), venue).toEqual([]);
+    }
+    expect(cards("stickney", ["ceres", "isidis"])[0]).toBe("+ship/plan ceres");
+    expect(cards("luna", ["deimos", "titan"])[0]).toBe("");
+    expect(planLabel("+ship/plan luna throttle=250")).toBe("Plan Aitken Highport");
+  });
+
+  it("reads the cleared ports from the sky chart, and asks for the chart again at the next port (B-063)", () => {
+    const { port, asked } = store();
+    const chart = (venue: string) => {
+      const at = PORTS.find((p) => p.venue === venue)!;
+      const shipped = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8")) as {
+        chart: { routes: object[]; vantage: object };
+      };
+      const frame = parseChartFrame({
+        ...shipped,
+        chart: {
+          ...shipped.chart,
+          vantage: { ...shipped.chart.vantage, port: at.name, occupants: 2, load: "aboard" },
+          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to, loaded: { total_s: 300_000, burn_t: 40, crew_days: 8 }, full: { total_s: 356_451, burn_t: 50, crew_days: 5 } })),
+        },
+      });
+      if (!frame) throw new Error("the chart did not read");
+      port.observeSkyChart(frame);
+    };
+    const docked = (venue: string) => port.observePortTrade(aboard(venue));
+    docked("ceres");
+    expect(port.trade.clearedVenues).toBeNull();
+    expect(asked).toEqual(["sky.chart"]);
+    chart("ceres");
+    expect(port.trade.clearedVenues).toEqual(PORTS.find((p) => p.venue === "ceres")!.clears);
+    // A trade run is of a full hold, with one soul aboard, whatever she has now.
+    expect(port.trade.passages).toMatchObject({ port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5, burnT: 50 } } });
+    docked("luna");
+    expect(port.trade.clearedVenues).toBeNull();
+    expect(port.trade.passages).toBeNull();
+    docked("luna");
+    expect(asked).toEqual(["sky.chart", "sky.chart"]);
+    // That question was lost. Another room asks again, once.
+    port.observeRoom({ id: "#900", name: "Berth Gallery", contents: [], exits: [] } as never);
+    docked("luna");
+    docked("luna");
+    expect(asked).toHaveLength(3);
+    chart("luna");
+    expect(port.trade.clearedVenues).toEqual(["deimos", "titan"]);
+    port.observeRoom({ id: "#901", name: "Exchange", contents: [], exits: [] } as never);
+    docked("luna");
+    expect(asked).toHaveLength(3);
+  });
+});
+
+describe("what a card says of a price", () => {
+  const goods = parseGoodsJson(rust("tacsim/content/market/goods.json"));
+  const quote = (portId: string, over: object) => ({
+    venue: portId, portId, portName: venueNamed(portId)!.label, isCurrentPort: false,
+    bestBidMinor: null, bidQty: 0, bestAskMinor: null, askQty: 0, ...over,
+  });
+
+  it("judges the ore of another port by no Ceres buyer, and names the best known bid (B-068)", () => {
+    const hold = { cargoLines: [{ good: "metal_ore", qty: 86 }] };
+    const bids = [quote("ceres", { bestBidMinor: 7_000, bidQty: 240 }), quote("stickney", { bestBidMinor: 6_000, bidQty: 40 })];
+    const away = buildVendorOreIntakeSaturationAdvisor({
+      venueId: "kerwan", portName: "Kerwan Floor", stowage: hold, marketBulletins: { byGood: { metal_ore: bids } },
+    });
+    expect(away).toMatchObject({ status: "sold_elsewhere", overflowCount: 0, saturatedCount: 0, totalOverflowTonnes: 0 });
+    expect(away.advisoryNote).toBe("86t Metal Ore: Ceres Freeport pays 70cr/t for 240t.");
+    expect(away.topAttentionRow).toMatchObject({ oreSlug: "metal_ore", depthVenue: "ceres" });
+    const unknown = buildVendorOreIntakeSaturationAdvisor({ venueId: "kerwan", stowage: hold });
+    expect(unknown.advisoryNote).toBe("86t Metal Ore: no bid is known.");
+    // At Ceres the card is about the buyers there, as before.
+    expect(buildVendorOreIntakeSaturationAdvisor({ venueId: "ceres", stowage: hold }).status).toBe("overflow_blocked");
+    // Aboard a ship docked at Ceres their board is not read, so a missing bid says nothing there either.
+    const { port } = store();
+    port.observePortTrade(
+      aboard("ceres", { metal_ore: [bulletin("ceres", { best_bid_minor: 7_000, best_bid_qty: 240, bid_qty: 240 })] },
+        { items: [{ good: "metal_ore", label: "metal ore", qty: 86, unit: "t" }] }),
+    );
+    expect(port.trade.portName).toBe("Ceres Freeport");
+    const home = buildVendorOreIntakeSaturationAdvisor(port.trade);
+    expect(home).toMatchObject({ status: "sold_elsewhere", overflowCount: 0, saturatedCount: 0, statusLabel: "86t Ore Aboard" });
+    expect(home.advisoryNote).toBe("86t Metal Ore: Ceres Freeport pays 70cr/t for 240t.");
+  });
+
+  it("offers no fuel and no stores where nobody sells them, and says who does (B-075)", () => {
+    const empty = { propellantKg: 0, propellantMaxKg: 80_000, provisionsCrewDays: 0, provisionsMaxCrewDays: 120 };
+    const ahuna = {
+      venueId: "ahuna", portName: "Ahuna Flank", clearedVenues: ["ceres"], stowage: empty,
+      marketBulletins: {
+        byGood: {
+          propellant: [quote("luna", { bestAskMinor: 3_000, askQty: 90 }), quote("ceres", { bestAskMinor: 4_000, askQty: 90 })],
+          provisions: [quote("ceres", { bestAskMinor: 1_000, askQty: 90 })],
+        },
+      },
+    };
+    const plan = buildFuelBunkeringAdvisor(ahuna);
+    expect(plan).toMatchObject({
+      verdict: "not_sold_here", buyFuelCommand: null, buyStoresCommand: null, planCheapestFuelPortCommand: "+ship/plan ceres",
+    });
+    // Ceres is one passage away, and Luna is cheaper but further off.
+    expect(plan.advisoryNote).toBe(
+      "No fuel is sold here. Ceres Freeport asks 40cr/t. No stores are sold here. Ceres Freeport asks 10cr/day.",
+    );
+    expect(buildFuelBunkeringAdvisor({ venueId: "ahuna", stowage: empty }).advisoryNote).toContain(
+      "No bulletin names a port that sells it.",
+    );
+    const asks = [
+      { listingId: 1, goodId: "propellant", quantity: 200, unitPriceMinor: 4_000 },
+      { listingId: 2, goodId: "provisions", quantity: 200, unitPriceMinor: 1_000 },
+    ];
+    // A full tank gets no advice on fuel.
+    const full = buildFuelBunkeringAdvisor({ venueId: "ceres", asks, stowage: { ...empty, propellantKg: 80_000 } });
+    expect(full).toMatchObject({ verdict: "stores_short", buyFuelCommand: null, buyStoresCommand: "+market/buy provisions 120" });
+    expect(full.advisoryNote).toBe("The tank is full (80/80t). Stores need 120 crew-days (1,200cr).");
+    expect(buildFuelBunkeringAdvisor({ venueId: "ceres", asks, stowage: empty })).toMatchObject({
+      verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 80",
+    });
+  });
+
+  it("reads the docked port's own bulletin aboard, and says when its prices are not read (B-075)", () => {
+    const ask = (venue: string, price: number) => bulletin(venue, { best_ask_minor: price, best_ask_qty: 90, ask_qty: 90 });
+    const plan = (venue: string, bulletins: Record<string, object[]>) => {
+      const { port } = store();
+      port.observePortTrade(aboard(venue, bulletins, { tank_kg: 0, tank_limit_kg: 80_000, stores_days: 0, stores_limit_days: 120, items: [], supplies: [] }));
+      port.trade = { ...port.trade, clearedVenues: ["ceres", "stickney", "deimos"] };
+      return buildFuelBunkeringAdvisor(port.trade);
+    };
+    for (const venue of ["ceres", "luna"]) {
+      const sold = plan(venue, { propellant: [ask(venue, 4_000), ask("stickney", 4_100)], provisions: [ask(venue, 1_000)] });
+      // Buying needs the exchange, and a ship's rooms have none.
+      expect(sold, venue).toMatchObject({
+        verdict: "bunker_now", buyFuelCommand: null, buyStoresCommand: null, planCheapestFuelPortCommand: null,
+      });
+      expect(sold.advisoryNote).toContain("Cheap local propellant (40cr/t)");
+      expect(sold.advisoryNote).toContain("The exchange that sells it is ashore.");
+    }
+    const unread = plan("luna", { propellant: [ask("deimos", 3_000)] });
+    expect(unread).toMatchObject({ verdict: "not_read", planCheapestFuelPortCommand: null });
+    expect(unread.advisoryNote).toBe("The prices here are not read: only a port's exchange shows them.");
+  });
+
+  it("prices instrument boards and the pair's two more boards, the same on each card (B-076)", () => {
+    const recipe = JSON.parse(rust("tacsim/content/relays/manufacture-v1.json")) as object;
+    expect(JSON.stringify(recipe)).toContain("instrument_boards");
+    const price = (id: string) => goods.get(id)!.referencePriceCr * 100;
+    const blank = 2 * price("structural_alloys") + price("instrument_boards");
+    const pair = blank + 2 * price("instrument_boards");
+    expect(buildRelayServiceTariffAdvisor(null).pairInputBomMinor).toBe(pair);
+    expect(buildRelayManufacturingAdvisor(null)).toMatchObject({ blankCraftInputMinor: blank, pairTotalChainInputMinor: pair });
+    // The dies of a Class III core take 4 boards and 2 strategic ore.
+    const classThree = buildGovernedCoreDieChainAdvisor(null).rows[2]!;
+    expect(classThree.dieChainBomMinor).toBe(4 * price("instrument_boards") + 2 * price("strategic_ore"));
+    // Every reference price is the goods table's own, and a good without one is not priced.
+    const cargo = [...goods.keys()].map((good) => ({ good, qty: 1 }));
+    const customs = buildPolityCustomsDutyAdvisor({ venueId: "ceres", stowage: { cargoLines: cargo } });
+    for (const row of customs.rows) expect(row.catalogRefUnitMinor, row.goodSlug).toBe(price(row.goodSlug));
+    expect(customs.advisoryNote).toContain("no catalog price here");
+    expect(customs.advisoryNote).toContain("tacsim.hull_kit.dray");
+    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.hull_kit.")).length);
+  });
+
+  it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {
+    const bay = bayOf({}, bayJob("replace:radar", 480, { part_minor: 250_000, part_text: "2500.00cr" }));
+    const card = buildPortServicesAndReleaseFeeAdvisor({ venueId: "ceres", creditsMinor: 10_000_000 }, bay);
+    expect(card).toMatchObject({ laborQuoteMinor: 48_000, stickneyLaborMinor: 40_000, stickneyLaborSavingsMinor: 8_000 });
+    expect(card.statusLabel).toBe("Save 80cr @ Stickney");
+    // A site has no workshop of its own, so there is no rate to compare.
+    expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
+  });
+
+  it("weighs the player's own listings against the board here, and no other port's (B-083)", () => {
+    const listings = listingsOf({ id: 5 }, { id: 6, object_id: "#6", object_name: "Slack Water", unit_price_minor: 900_000 });
+    const asks = [
+      { listingId: 5, goodId: "metals", quantity: 20, unitPriceMinor: 18_000 },
+      { listingId: 9, goodId: "metals", quantity: 50, unitPriceMinor: 16_000 },
+    ];
+    const book = buildPersonalOrderBookAdvisor(listings, null, { venueId: "ceres", asks });
+    expect(book.rows.find((row) => row.listingId === "5")).toMatchObject({ status: "undercut", goodId: "metals", depthVenue: "" });
+    expect(book.rows.find((row) => row.listingId === "6")).toMatchObject({ goodId: null, itemName: "Slack Water" });
+
+    // The list has the player's listings at every port. Another port's is not weighed against the board here.
+    const away = listingsOf({ unit_price_minor: 20_000, venue: "stickney" });
+    for (const venueId of ["ceres", ""]) {
+      const other = buildPersonalOrderBookAdvisor(away, null, { venueId, asks });
+      expect(other, venueId).toMatchObject({ undercutCount: 0, notComparedCount: 1 });
+      expect(other.rows[0]).toMatchObject({
+        statusLabel: "Not Compared", bestCompetitorMinor: null, suggestedPriceMinor: null, depthVenue: "stickney",
+      });
+    }
+    expect(buildPersonalOrderBookAdvisor(away, null, { venueId: "stickney", asks }).rows[0]?.statusLabel).toBe("Undercut");
+    // A row without its price is no listing at nothing.
+    expect(buildPersonalOrderBookAdvisor(listingsOf({ unit_price_minor: undefined }), null, { venueId: "ceres", asks }).rows).toEqual([]);
+  });
+
+  it("weighs a history against the prices here only when it is of the port here (B-083, B-097)", () => {
+    const ask = { listingId: 9, goodId: "metals", quantity: 50, unitPriceMinor: 15_000 };
+    const card = (over: object = {}, asks = [ask]) =>
+      buildHistoryPriceSignalAdvisor(historyOf("metals", [[200, 180], [200, 180]], { ...over }), { venueId: "ceres", asks });
+    expect(card()).toMatchObject({ goodId: "metals", liveAskMinor: 15_000, liveAskVsAvgPct: -25, verdict: "buy_dip" });
+    expect(card({ venue: "stickney" })).toMatchObject({
+      goodLabel: "metals at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
+    });
+    // B-500: a good that nobody asks or bids for now has no price, whatever its last week says.
+    expect(card({ latest_ask_minor: null, latest_bid_minor: null }, [])).toMatchObject({
+      liveAskVsAvgPct: null, liveBidVsAvgPct: null, askBandPositionPct: null, verdict: "fair_band",
+    });
+  });
+});
+
+describe("the trade planners", () => {
+  const stickney = { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: null, askQty: 0, isCurrentPort: false };
+  const boards = {
+    venueId: "ceres", portName: "Ceres Freeport", clearedVenues: ["stickney"], creditsMinor: 100_000_000, hasCreditBalance: true,
+    stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000 },
+    asks: [
+      { listingId: 1, goodId: "industrial_parts", itemName: "yard fittings, crated", quantity: 500, unitPriceMinor: 40_000 },
+      { listingId: 2, goodId: "ammo_ap_30", itemName: "30 mm AP rounds", quantity: 500, unitPriceMinor: 1_000 },
+    ],
+    marketBulletins: {
+      byGood: {
+        industrial_parts: [
+          { ...stickney, bestBidMinor: 52_000, bidQty: 500 },
+        ],
+        ammo_ap_30: [
+          { ...stickney, bestBidMinor: 1_500, bidQty: 500 },
+        ],
+      },
+    },
+  };
+
+  it("give no days, fuel, stores or profit for a passage that the server has not priced (B-105)", () => {
+    for (const name of ["economy.ts", "economyLines.ts"]) {
+      const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim", name), "utf8");
+      expect(source, name).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    }
+    const [circuit] = buildRoundTripCircuitPlan(boards);
+    const figures = /days|fuel|propellant|provisions|operating|net|stores/i;
+    expect(Object.keys(circuit!).filter((key) => figures.test(key))).toEqual([]);
+    expect(circuit).toMatchObject({ destPortId: "stickney", grossLoopProfitMinor: 52 * 12_000 });
+    const loop = buildLoopAutopilotSequencer(boards, null, [circuit!], []);
+    expect(loop.advisoryNote).toContain(PASSAGE_NOT_KNOWN);
+    expect(Object.keys(loop).filter((key) => figures.test(key))).toEqual([]);
+  });
+
+  it("recommend no more than the hold takes, by volume and by each good's own mass (B-106)", () => {
+    const rank = (stowage = boards.stowage) =>
+      rankCorridorTradeOpportunities({ ...boards, stowage }, 6, parseGoodsJson(rust("tacsim/content/market/goods.json")));
+    // A yard fitting is 2,300 L, so 52 go in the 120,000 L of an empty Dray, not the 100 that its mass allows.
+    expect(rank()[0]).toMatchObject({ goodId: "industrial_parts", recommendedQty: 52, tripProfitMinor: 624_000 });
+    // A round is one kilogram and one liter: 500 of them are no 500 tonnes.
+    expect(rank().find((row) => row.goodId === "ammo_ap_30")?.recommendedQty).toBe(500);
+    expect(rank({ ...boards.stowage, cargoL: 118_000 }).map((row) => row.goodId)).toEqual(["ammo_ap_30"]);
+    expect(rank({ ...boards.stowage, cargoKg: 100_000 })).toEqual([]);
+  });
+});
+
+describe("a salvage authorization", () => {
+  it("ends on the clock that the server reads for its kind (B-094)", () => {
+    const CLAIM = rust("tacsim/src/surface/claim.rs");
+    expect(CLAIM).toContain("+salvage/authorize <hull>=<who> [until=<UTC seconds>]");
+    expect(CLAIM).toContain("+salvage/authorize <site>/<block>=<who> [until=<IC seconds>]");
+    const clock = { nowMs: 1_800_000_000_000, icNow: 5_000 };
+    expect(salvageAuthorityEnd("#801", 1, clock)).toBe(1_800_086_400);
+    expect(salvageAuthorityEnd("occator/A", 1.5, clock)).toBe(5_000 + 129_600);
+    expect(salvageAuthorityEnd("occator/A", 1, { ...clock, icNow: null })).toBeNull();
+  });
+});

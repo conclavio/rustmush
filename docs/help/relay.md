@@ -9,8 +9,8 @@ conventional route when positions are known; an unknown endpoint waits until it
 can be located or the message expires. All mail travels IC; OOC channels remain immediate.
 
 
-`+relay` shows public links, private links you may discover, and your class; `relay.board` is the matching
-web query. `+relay/receipts` shows timestamps for your retained, arrived traffic.
+`+relay` shows public links, private links you may discover, and your class; a client reads the same links
+from the `relays` section of the `port.network` feed. `+relay/receipts` shows timestamps for your retained, arrived traffic.
 Leaving a channel removes access to its receipts as well as its history. Private
 link stamps also require current discovery rights.
 
@@ -331,8 +331,12 @@ Exchange's eight. Each station covers its own room and uses its operator's polic
 Its power and structural loss follow the ordinary installed-station rules.
 
 `+relaypair/discover #half` requires physical inspection of a completed private
-installation. It files intelligence and advances the Concord's anti-proliferation
-front once per pair. Repeated inspections and restarts do not advance it again.
+installation: stand in its room, where `look` at its mount shows you the half. It
+files intelligence, puts the pair in the public chronicle for good with your name
+(`help chronicle`), and advances the Concord's anti-proliferation front, once per
+pair. That holds for a pair of your own too. Repeated inspections and restarts do
+not advance it again. The Concord Fleet's own pair is no private pair, since the
+Postmaster consented to it, so nobody can discover it.
 
 
 ## Concord Fleet mobile program

@@ -64,12 +64,12 @@ pub const CHUNK_BYTES: usize = 16 * 1024;
 /// [`EventKind::Locked`], [`EventKind::Fired`], [`EventKind::Impact`] and
 /// [`EventKind::Miss`]; **16b cut I.3** adds the staff levers' three kinds,
 /// [`EventKind::TempoFloor`], [`EventKind::Placed`] and
-/// [`EventKind::PlaceRefused`]; **16b cut O.2** adds [`EventKind::Emcon`]
-/// (twenty-nine kinds); **17b cut M1b.5** adds the card lever's two,
-/// [`EventKind::MindCard`] and [`EventKind::MindCardRefused`] (thirty-one);
+/// [`EventKind::PlaceRefused`]; **16b cut O.2** adds [`EventKind::Emcon`];
+/// **17b cut M1b.5** adds the card lever's two,
+/// [`EventKind::MindCard`] and [`EventKind::MindCardRefused`];
 /// **17b cut M3.3** adds [`EventKind::MindSealed`],
 /// [`EventKind::SortieClosed`], [`EventKind::MindFault`] and
-/// [`EventKind::MindDropped`] (thirty-five) — defined in 17b cut M3.3 so the
+/// [`EventKind::MindDropped`] — defined in 17b cut M3.3 so the
 /// kind vocabulary is one reviewed diff; `mind_fault` and `mind_dropped`
 /// journalled since 17b cut M3.4 (`Arena::mind_think`, `Arena::mind_land`),
 /// `mind_sealed` and `sortie_closed` since 17b cut M3.6 (`Arena::new`,

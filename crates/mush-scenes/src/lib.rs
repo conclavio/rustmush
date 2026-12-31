@@ -204,9 +204,10 @@ impl GameModule for ScenesModule {
         reg.command_gate(Arc::new(TurnGate));
         // S4: the start/end hooks another module registers at its boot.
         reg.state(data::SceneHooks::default());
-        // The `scenes` panel feed (a keyframe to every member on each
-        // lifecycle transition), its same-named query, and the room-band
-        // glance under `RoomView.ambient["scene"]` (interface plan I1).
+        // The `scenes` panel feed (a keyframe to every member, and to the
+        // staff in the room, on each lifecycle transition), its same-named
+        // query, and the room-band glance under `RoomView.ambient["scene"]`
+        // (interface plan I1).
         let _ = reg.panel_feed(panel::FEED)?;
         reg.query_handler(panel::FEED, Arc::new(panel::ScenesQuery))?;
         reg.hook(HookPoint::RoomAmbient, Arc::new(panel::SceneAmbient));
@@ -497,7 +498,7 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
                 ctx.w.clear_exclusive_scene_member(obj);
                 persist_scene(ctx.out, &record);
                 if let Some(fac) = new_facilitator {
-                    let name = display_name(ctx.w, fac);
+                    let name = commands::public_name(ctx.w, fac);
                     announce_scene(
                         ctx,
                         record.anchor,

@@ -165,6 +165,14 @@ impl WorkshopCommands {
             }
             // Dispatched in `invoke` before the principal gate (17g C3a for `Market`).
             MindRequest::Trace { .. } | MindRequest::Market { .. } => Err(RollError::Missing),
+            // Doc 53 unit CL.23: the author's switches that submit an action. The line meets the
+            // same principal gate before them.
+            MindRequest::Rate { .. }
+            | MindRequest::File { .. }
+            | MindRequest::Update { .. }
+            | MindRequest::Claim { .. } => {
+                Ok(crate::minds::market_commands::typed::author(ctx, request))
+            }
             MindRequest::List {} => Ok(MindResponse::Library {
                 names: roll(ctx)?
                     .names(ctx.actor)

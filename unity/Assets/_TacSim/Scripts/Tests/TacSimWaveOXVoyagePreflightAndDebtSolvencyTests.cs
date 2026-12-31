@@ -48,67 +48,31 @@ namespace TacSim.Tests
                     ""items"": []
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
-        private static readonly string[] DamagedBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
-            "hull  damaged  300/400",
-            "      cannon_105  intact  10/40 rounds",
-            "armor hull  400.00cr  2h00"
-        };
+        private static JsonNode DamagedBay => TacSimBayRows.Row(@"""needs_repair"":true,""components"":[{""component"":""cannon"",""rounds"":10,""rounds_max"":40}]");
 
-        private static readonly string[] DebtEchoLines =
-        {
-            "#19 1,000.00cr to Ceres Port (due) — +debts/pay 19",
-            "#42 3,000.00cr to Co-op Trust (delinquent) — +debts/pay 42"
-        };
+        private static JsonNode Debts => BookFeed.List(
+            BookFeed.Debt(19, 100000, "Ceres Port"), BookFeed.Debt(42, 300000, "Co-op Trust", "delinquent"), BookFeed.Debt(50, 777, "Ceres Port", canPay: false));
 
         [Test]
-        public void Parsers_ComputeVoyagePreflightReadinessAndDelinquentFirstDebtSolvency()
+        public void Parsers_DelinquentFirstDebtSolvency()
         {
             var trade = BuildTradeFixture(10000L, 20);
-            var bay = TacSimEconomyParsers.ParseBayLines(DamagedBayLines);
-
-            var preflight = TacSimEconomyParsers.BuildVoyagePreflightChecklist(trade, "stickney", bay, 2, true, "#77");
-            Assert.AreEqual("needs_supplies", preflight.Status);
-            Assert.AreEqual(14, preflight.MissingPropellantTonnes);
-            Assert.AreEqual(28, preflight.MissingProvisionsDays);
-            Assert.AreEqual(84000L, preflight.TotalTopUpCostMinor);
-            Assert.IsTrue(preflight.Affordable);
-            Assert.AreEqual("+market/quote 1301=14", preflight.PropellantQuoteCommand);
-            Assert.AreEqual("+market/quote 1302=28", preflight.ProvisionsQuoteCommand);
-            Assert.IsTrue(preflight.HullDamaged);
-            Assert.IsTrue(preflight.OrdnanceShort);
-            Assert.AreEqual("+bay #77", preflight.InspectBayCommand);
-            Assert.AreEqual("+bay/order #77=rearm", preflight.RearmBayCommand);
-            Assert.AreEqual("+ship/plan stickney", preflight.PlotRouteCommand);
-
-            var fueledTrade = BuildTradeFixture(40000L, 60);
-            var fueled = TacSimEconomyParsers.BuildVoyagePreflightChecklist(fueledTrade, "stickney", bay, 2, true, "#77");
-            Assert.AreEqual("needs_repair", fueled.Status);
-
-            var debts = TacSimEconomyParsers.ParseDebtLines(DebtEchoLines, out _);
-            var mockCircuits = new List<RoundTripCircuitRow>
-            {
-                new RoundTripCircuitRow { Id = "ceres_stickney", RoundTripIcDays = 24, NetTakeHomeMinor = 80000L }
-            };
-            var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade, mockCircuits);
+            var debts = TacSimMarketBooks.DebtsOf(Debts).FindAll(debt => debt.IsPaidByHand);
+            var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade);
             Assert.AreEqual("delinquent_urgent", solvency.Status);
             Assert.AreEqual(1, solvency.DelinquentCount);
-            Assert.AreEqual(410000L, solvency.TotalObligationsMinor);
-            Assert.AreEqual(160000L, solvency.ShortfallToDebtFreeMinor);
+            Assert.AreEqual(400000L, solvency.TotalObligationsMinor);
+            Assert.AreEqual(150000L, solvency.ShortfallToDebtFreeMinor);
             Assert.IsNotNull(solvency.PriorityDebt);
             Assert.AreEqual("42", solvency.PriorityDebt.Id);
             Assert.AreEqual("+debts/pay 42", solvency.PriorityDebt.PayCommand);
-            Assert.AreEqual(2, solvency.TripsToDebtFree);
-            Assert.AreEqual(48, solvency.EstIcDaysToDebtFree);
         }
 
         [Test]
-        public void EconomyPanels_DispatchesPreflightTopUpsBayChecksAndConfirmedPriorityDebtPay()
+        public void EconomyPanels_DispatchesPreflightBayChecksAndConfirmedPriorityDebtPay()
         {
             var root = new GameObject("WaveOXRoot");
             try
@@ -121,33 +85,21 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, DebtEchoLines);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, DamagedBayLines);
+                BookFeed.Give(panels, TradeTerminalTab.History, ("obligations", Debts));
                 panels.SetProfitAdvisorOpen(true);
-                panels.SetCircuitCrewCountForTests(2);
-                panels.SetPreflightTargetForTests("stickney", true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("obligations", Debts), ("bay", BookFeed.List(DamagedBay)));
+                panels.SetProfitAdvisorOpen(true);
+                panels.SetPreflightTargetForTests("stickney");
 
-                Assert.IsNotNull(panels.LatestVoyagePreflight);
                 Assert.IsNotNull(panels.LatestDebtSolvency);
                 Assert.AreEqual("42", panels.LatestDebtSolvency.PriorityDebt.Id);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_fuel", string.Empty));
-                Assert.AreEqual("+market/quote 1301=14", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_stores", string.Empty));
-                Assert.AreEqual("+market/quote 1302=28", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_bay", string.Empty));
-                Assert.AreEqual("+bay #77", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
-                Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
-
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_plot", string.Empty));
-                Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
+                Assert.AreEqual(TradeTerminalTab.Sailing, hud.ActiveTradeTab);
+                CollectionAssert.IsEmpty(emitted.FindAll(cmd => cmd.StartsWith("+ship")));
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("solvency_refresh", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
 
                 int beforePay = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("solvency_pay_priority", string.Empty));

@@ -387,7 +387,7 @@ namespace TacSim.UI
                 Fallback = new[] { "Hand me a torque wrench and ask again after this seal holds.", "I fix hulls and drives; talk to the registry desk about port politics." },
                 Watch = new[] { "hull", "repair", "thruster" },
                 Interfaces = new[] { "hire" },
-                CommandRefs = new[] { "+sortie", "+crew" },
+                CommandRefs = new[] { "+sortie" },
                 Tags = new[] { "corridor_trade" },
             },
             new StudioNpcRolePresetSpec
@@ -525,7 +525,8 @@ namespace TacSim.UI
             string presetId,
             out StudioNpcModel createdModel,
             string roomPack = null,
-            string room = null)
+            string room = null,
+            ContentStudioCatalog catalog = null)
         {
             StudioNpcRolePresetSpec preset = NpcRolePresets[0];
             for (int i = 0; i < NpcRolePresets.Count; i++)
@@ -540,7 +541,8 @@ namespace TacSim.UI
             string entryId = TacSimContentStudioModel.NextUniqueEntryId(doc, "npc", preset.BaseSlug);
             string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
             string resolvedRoomPack = !string.IsNullOrWhiteSpace(roomPack) ? roomPack.Trim() : InferDefaultRoomPack(doc);
-            string resolvedRoom = !string.IsNullOrWhiteSpace(room) ? room.Trim() : "room.c04_concourse";
+            // An empty room is one that the author picks. Only a missing one has a stand-in.
+            string resolvedRoom = room?.Trim() ?? "room.c04_concourse";
 
             var model = new StudioNpcModel
             {
@@ -565,43 +567,87 @@ namespace TacSim.UI
             model.CommandRefs.AddRange(preset.CommandRefs);
             model.Tags.AddRange(preset.Tags);
 
+            string port = VenueOfStation(catalog, resolvedRoomPack);
             if (string.Equals(preset.Role, "crew", StringComparison.Ordinal))
             {
-                model.CrewTerms = new StudioCrewTerms
-                {
-                    Schema = 1,
-                    Npc = entryId,
-                    Port = "ceres",
-                    FeeMinor = 45000,
-                    DailyWageMinor = 2200,
-                    EntryKey = "crew." + slug,
-                    EntryKind = "crew_offer",
-                    MissionScope = "subordinate_operator",
-                };
-                model.CrewTerms.Duties.Clear();
-                model.CrewTerms.Duties.Add("recovery");
-                model.CrewTerms.Duties.Add("mining");
+                model.CrewTerms = StarterCrewTerms(entryId, slug, port);
             }
             else if (string.Equals(preset.Role, "passenger", StringComparison.Ordinal))
             {
-                model.PassengerTerms = new StudioPassengerTerms
-                {
-                    Npc = entryId,
-                    Origin = "ceres",
-                    Destination = "stickney",
-                    FareMinor = 48000,
-                    OpeningFareMinor = 48000,
-                    MaxFareMinor = 62000,
-                    FundingMinor = 75000,
-                    DeadlineDays = 14,
-                    Opening = "Need a clean cabin to Stickney Yards before the settlement window closes.",
-                    Settled = "Prompt arrival and fair ledger, Captain.",
-                    EntryKey = "passenger." + slug,
-                };
+                model.PassengerTerms = StarterPassengerTerms(entryId, slug, port);
             }
 
             createdModel = model;
-            return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model);
+            return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model, catalog);
+        }
+
+        /// <summary>The venue of the port of a station. The game offers a person only at the port of the station they stand in.</summary>
+        private static string VenueOfStation(ContentStudioCatalog catalog, string roomPack)
+        {
+            string venue = catalog?.Ports.Find(p => p.Area == roomPack)?.Venue;
+            return string.IsNullOrEmpty(venue) ? "ceres" : venue;
+        }
+
+        private static StudioCrewTerms StarterCrewTerms(string entryId, string slug, string port)
+        {
+            var terms = new StudioCrewTerms
+            {
+                Schema = 1,
+                Npc = entryId,
+                Port = port,
+                EntryKey = "crew." + slug,
+                EntryKind = "crew_offer",
+                MissionScope = "subordinate_operator",
+            };
+            terms.Duties.Clear();
+            terms.Duties.Add("recovery");
+            terms.Duties.Add("mining");
+            return terms;
+        }
+
+        private static StudioPassengerTerms StarterPassengerTerms(string entryId, string slug, string port)
+        {
+            return new StudioPassengerTerms
+            {
+                Npc = entryId,
+                Origin = port,
+                Destination = port == "stickney" ? "ceres" : "stickney",
+                OpeningFareMinor = 48000,
+                MaxFareMinor = 62000,
+                FundingMinor = 75000,
+                EntryKey = "passenger." + slug,
+            };
+        }
+
+        /// <summary>
+        /// Give an NPC another role. Crew and passengers get a contract entry with starter terms when they
+        /// have none. `removed` names the contract entries that the new role takes out of the pack.
+        /// </summary>
+        public static JsonNode ChangeNpcRole(JsonNode doc, StudioNpcModel npc, string role, out List<string> removed, ContentStudioCatalog catalog = null)
+        {
+            string port = VenueOfStation(catalog, npc.RoomPack);
+            npc.Role = role;
+            npc.Interfaces.Remove("hire");
+            npc.Interfaces.Remove("passenger");
+            if (role == "crew")
+            {
+                npc.CrewTerms = npc.CrewTerms ?? StarterCrewTerms(npc.EntryId, npc.Slug, port);
+                npc.Interfaces.Add("hire");
+                if (!npc.CommandRefs.Contains("+sortie")) npc.CommandRefs.Add("+sortie");
+            }
+            else if (role == "passenger")
+            {
+                npc.PassengerTerms = npc.PassengerTerms ?? StarterPassengerTerms(npc.EntryId, npc.Slug, port);
+                npc.Interfaces.Add("passenger");
+                if (!npc.CommandRefs.Contains("+passage")) npc.CommandRefs.Add("+passage");
+            }
+
+            var next = TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc);
+            removed = new List<string>();
+            foreach (string key in doc["entries"].AsObject().Keys)
+                if (!next["entries"].ContainsKey(key)) removed.Add(key);
+            removed.Sort(StringComparer.Ordinal);
+            return next;
         }
 
         private static string FirstNonEmpty(IReadOnlyList<string> items, string fallback)
@@ -696,12 +742,14 @@ namespace TacSim.UI
                 case "trade":
                 case "market_purchase":
                 case "market_sale":
+                case "works_order":
                 case "passenger":
                 case "paid_passage":
                     return "trade";
                 case "survey":
                 case "survey_commission":
                 case "surface_mine":
+                case "rig_aboard":
                     return "exploration";
                 case "ship_refit":
                     return "combat_ops";
@@ -984,9 +1032,12 @@ namespace TacSim.UI
             {
                 case "observation": return 1.5;
                 case "contact": return 2.0;
+                case "prospecting_license": return 1.5;
+                case "rig_aboard": return 2.5;
                 case "coop_enrolment": return 2.5;
                 case "market_purchase": return 2.5;
                 case "market_sale": return 2.5;
+                case "works_order": return 3.0;
                 case "ship_refit": return 3.0;
                 case "trade": return 3.5;
                 case "passenger": return 4.5;
@@ -1043,9 +1094,6 @@ namespace TacSim.UI
             ("warp", "transit burn"),
             ("FTL", "high-G flip"),
         };
-
-        private const string CanonicalSafeGuardrail =
-            "Classified naval cipher keys; private syndicate black-market ledgers.";
 
         private static readonly HashSet<string> DialogueStopWords = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -1138,15 +1186,6 @@ namespace TacSim.UI
             return (passed, total, pct);
         }
 
-        private static string GradeForDialogueScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         private static bool IsWordBoundaryChar(char ch) =>
             (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
 
@@ -1169,41 +1208,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private static string ReplaceWholeTermCaseInsensitive(string text, string term, string replacement, out bool replaced)
-        {
-            replaced = false;
-            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(term)) return text ?? string.Empty;
-            string hay = text.ToLowerInvariant();
-            string needle = term.ToLowerInvariant();
-            int pos = 0;
-            var sb = new StringBuilder(text.Length);
-            while (pos < text.Length)
-            {
-                int idx = hay.IndexOf(needle, pos, StringComparison.Ordinal);
-                if (idx < 0)
-                {
-                    sb.Append(text, pos, text.Length - pos);
-                    break;
-                }
-                bool beforeOk = idx == 0 || !IsWordBoundaryChar(hay[idx - 1]);
-                int afterIdx = idx + needle.Length;
-                bool afterOk = afterIdx >= hay.Length || !IsWordBoundaryChar(hay[afterIdx]);
-                if (beforeOk && afterOk)
-                {
-                    sb.Append(text, pos, idx - pos);
-                    sb.Append(replacement);
-                    pos = afterIdx;
-                    replaced = true;
-                }
-                else
-                {
-                    sb.Append(text, pos, idx - pos + 1);
-                    pos = idx + 1;
-                }
-            }
-            return replaced ? sb.ToString() : text;
-        }
-
         private static List<string> FindBannedTermsInNpc(StudioNpcModel npc)
         {
             var texts = new List<string> { npc.Persona, npc.Background, npc.SpeechStyle };
@@ -1222,18 +1226,6 @@ namespace TacSim.UI
             var list = new List<string>(found);
             list.Sort(StringComparer.Ordinal);
             return list;
-        }
-
-        private static string ScrubBannedTermsInText(string text, out bool changed)
-        {
-            string cur = text ?? string.Empty;
-            changed = false;
-            for (int r = 0; r < Dialogue2350Replacements.Length; r++)
-            {
-                cur = ReplaceWholeTermCaseInsensitive(cur, Dialogue2350Replacements[r].term, Dialogue2350Replacements[r].replacement, out bool rep);
-                if (rep) changed = true;
-            }
-            return cur;
         }
 
         private static bool HasSelfConflictingGuardrail(StudioNpcModel npc, IReadOnlyList<StudioLorePoolModel> lorePools)
@@ -1370,136 +1362,9 @@ namespace TacSim.UI
                 : 100;
             int rawScore = Math.Max(0, 100 - errs * 18 - warns * 6);
             rep.QaScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
-            rep.Grade = GradeForDialogueScore(rep.QaScore);
             rep.ReadyForRelease = errs == 0 && rep.QaScore >= 85;
-            rep.Summary = $"Cast Dialogue QA Grade {rep.Grade} {rep.QaScore}% ({rep.CleanNpcCount}/{rep.NpcCount} clean · avg grounding {rep.AverageGroundingPct}% · {errs}e/{warns}w)";
+            rep.Summary = $"Cast dialogue advice score {rep.QaScore}% ({rep.CleanNpcCount}/{rep.NpcCount} clean · avg grounding {rep.AverageGroundingPct}% · {errs}e/{warns}w)";
             return rep;
-        }
-
-        public static StudioCastPackDialogueAutoGroundResult AutoGroundCastPackDialogue(JsonNode doc)
-        {
-            var before = RunCastPackDialogueQa(doc);
-            var workingDoc = doc != null ? doc.Clone() : JsonNode.NewObject();
-            if (before.AutoFixableCount == 0)
-            {
-                return new StudioCastPackDialogueAutoGroundResult
-                {
-                    Doc = workingDoc,
-                    Changed = false,
-                    BeforeReport = before,
-                    AfterReport = before,
-                    Summary = "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-                };
-            }
-
-            var npcs = TacSimContentStudioModel.ExtractNpcModels(workingDoc);
-            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            var lorePools = TacSimContentStudioModel.ExtractLorePools(workingDoc);
-
-            int scrubbed = 0, conflicts = 0, seeded = 0, syncedCmds = 0;
-
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                var npc = npcs[i];
-                bool dirty = false;
-
-                npc.Persona = ScrubBannedTermsInText(npc.Persona, out bool pc);
-                if (pc) { scrubbed++; dirty = true; }
-                npc.Background = ScrubBannedTermsInText(npc.Background, out bool bc);
-                if (bc) { scrubbed++; dirty = true; }
-                npc.SpeechStyle = ScrubBannedTermsInText(npc.SpeechStyle, out bool sc);
-                if (sc) { scrubbed++; dirty = true; }
-
-                for (int k = 0; k < npc.Knows.Count; k++)
-                {
-                    npc.Knows[k] = ScrubBannedTermsInText(npc.Knows[k], out bool kc);
-                    if (kc) { scrubbed++; dirty = true; }
-                }
-                for (int f = 0; f < npc.Fallback.Count; f++)
-                {
-                    npc.Fallback[f] = ScrubBannedTermsInText(npc.Fallback[f], out bool fc);
-                    if (fc) { scrubbed++; dirty = true; }
-                }
-
-                if (!npc.Knows.Exists(k => !string.IsNullOrWhiteSpace(k)))
-                {
-                    npc.Knows.Clear();
-                    npc.Knows.Add($"{(!string.IsNullOrEmpty(npc.Name) ? npc.Name : npc.EntryId)} station roster; local berth schedules.");
-                    seeded++;
-                    dirty = true;
-                }
-                if (!npc.Fallback.Exists(f => !string.IsNullOrWhiteSpace(f)))
-                {
-                    npc.Fallback.Clear();
-                    npc.Fallback.Add("Check posted concourse notices; manifest desk is logging traffic.");
-                    seeded++;
-                    dirty = true;
-                }
-                if (!npc.DoesNotKnow.Exists(d => !string.IsNullOrWhiteSpace(d)))
-                {
-                    npc.DoesNotKnow.Clear();
-                    npc.DoesNotKnow.Add(CanonicalSafeGuardrail);
-                    seeded++;
-                    dirty = true;
-                }
-
-                if (HasSelfConflictingGuardrail(npc, lorePools))
-                {
-                    var surviving = new List<string>();
-                    for (int d = 0; d < npc.DoesNotKnow.Count; d++)
-                    {
-                        if (string.IsNullOrWhiteSpace(npc.DoesNotKnow[d])) continue;
-                        bool conflictsAny = false;
-                        for (int k = 0; k < npc.Knows.Count; k++)
-                        {
-                            if (!string.IsNullOrWhiteSpace(npc.Knows[k]) && MatchesGuardrailContent(ContentTokens(npc.Knows[k]), npc.DoesNotKnow[d]))
-                            {
-                                conflictsAny = true;
-                                break;
-                            }
-                        }
-                        if (!conflictsAny) surviving.Add(npc.DoesNotKnow[d]);
-                    }
-                    if (surviving.Count == 0) surviving.Add(CanonicalSafeGuardrail);
-                    npc.DoesNotKnow.Clear();
-                    npc.DoesNotKnow.AddRange(surviving);
-                    conflicts++;
-                    dirty = true;
-                }
-
-                var synced = SyncRecommendedCommands(npc);
-                if (synced.Count > 8) synced.RemoveRange(8, synced.Count - 8);
-                if (synced.Count > npc.CommandRefs.Count)
-                {
-                    syncedCmds += synced.Count - npc.CommandRefs.Count;
-                    npc.CommandRefs.Clear();
-                    npc.CommandRefs.AddRange(synced);
-                    dirty = true;
-                }
-
-                if (dirty)
-                    workingDoc = TacSimContentStudioModel.ApplyNpcModelToDoc(workingDoc, npc);
-            }
-
-            int totalActions = scrubbed + conflicts + seeded + syncedCmds;
-            bool changed = totalActions > 0;
-            var after = changed ? RunCastPackDialogueQa(workingDoc) : before;
-
-            return new StudioCastPackDialogueAutoGroundResult
-            {
-                Doc = workingDoc,
-                Changed = changed,
-                ScrubbedBannedTermsCount = scrubbed,
-                ResolvedGuardrailConflictsCount = conflicts,
-                SeededGroundingFieldsCount = seeded,
-                SyncedCommandsCount = syncedCmds,
-                TotalActions = totalActions,
-                BeforeReport = before,
-                AfterReport = after,
-                Summary = changed
-                    ? $"Auto-grounded cast dialogue ({totalActions} action(s): Grade {before.Grade} {before.QaScore}% -> Grade {after.Grade} {after.QaScore}%)."
-                    : "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-            };
         }
     }
 
@@ -1539,24 +1404,9 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int QaScore = 100;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public readonly List<StudioCastNpcDialogueQaRow> Rows = new List<StudioCastNpcDialogueQaRow>();
         public readonly List<StudioCastDialogueFinding> Findings = new List<StudioCastDialogueFinding>();
-        public string Summary = string.Empty;
-    }
-
-    public sealed class StudioCastPackDialogueAutoGroundResult
-    {
-        public JsonNode Doc;
-        public bool Changed;
-        public int ScrubbedBannedTermsCount;
-        public int ResolvedGuardrailConflictsCount;
-        public int SeededGroundingFieldsCount;
-        public int SyncedCommandsCount;
-        public int TotalActions;
-        public StudioCastPackDialogueQaReport BeforeReport;
-        public StudioCastPackDialogueQaReport AfterReport;
         public string Summary = string.Empty;
     }
 }

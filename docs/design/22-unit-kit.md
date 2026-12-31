@@ -414,7 +414,8 @@ Neither is a frame version: fields added for the person in the seat are not one 
 - A contract test (`mush-contract-tests`, which sees both halves) holds every shipped unit type to
   a look and every look to its unit: the unit exists, every section is in the doll, every legend
   section and facet exists on the unit, every `weapons` key is a weapon component of the unit,
-  every muzzle names one.
+  every muzzle names one (a muzzle of a model's sheet names one of a unit that some look draws with
+  that model).
 - A unit type with no look draws as the `unknown` look and its pilot gets the section lines with
   no doll — never a failure.
 - **The matrix check** (D-22-10, U.6): the baked pack's header names each look and its

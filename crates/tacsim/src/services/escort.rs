@@ -459,12 +459,23 @@ pub fn escort_key(contract: u64) -> String {
     format!("{ESCORT_PREFIX}{contract}")
 }
 
+/// Whether an escort's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    super::book(w).is_some_and(|book| book.escorts.values().any(|job| job.present().is_none()))
+}
+
 /// Delete an escort record from RAM and persistent storage.
 pub(crate) fn delete(ctx: &mut Ctx<'_>, contract: u64) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.services.escorts.remove(&contract);
+    let gone = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         store.services.live_escorts.remove(&contract);
         store.services.closed_escorts.remove(&contract);
+        store.services.escorts.remove(&contract)
+    });
+    if let Some(job) = gone.as_ref().and_then(Held::present)
+        && job.stage != EscortStage::Closed
+    {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::store::push_op(
         ctx.out,
@@ -501,7 +512,7 @@ pub(crate) fn prune_closed(ctx: &mut Ctx<'_>) {
 
 /// Install a record and queue its document.
 pub(crate) fn put(ctx: &mut Ctx<'_>, job: &EscortJob) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+    let before = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         if job.stage == EscortStage::Closed {
             store.services.live_escorts.remove(&job.contract);
             store.services.closed_escorts.insert(job.contract);
@@ -512,7 +523,14 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, job: &EscortJob) {
         store
             .services
             .escorts
-            .insert(job.contract, Held::Present(Box::new(job.clone())));
+            .insert(job.contract, Held::Present(Box::new(job.clone())))
+    });
+    // What the list tells of an escort changes with these alone. The watch is written at every fire
+    // of a journey, and nobody is told of it before the end.
+    let was = before.as_ref().and_then(Held::present);
+    if was.map(|old| (old.stage, old.protected)) != Some((job.stage, job.protected)) {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::port::owned::write(ctx, job.key(), job);
     if job.stage == EscortStage::Closed {
@@ -705,17 +723,18 @@ pub fn captured(w: &World, hull: ObjId) -> bool {
     crate::field::raiders::yielded(w, hull)
 }
 
-/// Whether the journey is running for `job`, and whether it has ended (arrived or withdrew).
-fn journey_now(w: &World, job: &EscortJob) -> (bool, bool) {
+/// Whether the journey of `protected` is running for `job`, and whether it has ended (arrived or
+/// withdrew).
+fn journey_now(w: &World, job: &EscortJob, protected: ObjId) -> (bool, bool) {
     match &job.journey {
         Journey::Passage { to, .. } => {
             // Doc 50 cut OP.3 (doc 50a A-8b): under way is off any berth on a journey begun
             // since the escort was taken; the end is the destination, not the first port.
-            let docked = super::docked_venue(w, job.protected);
+            let docked = super::docked_venue(w, protected);
             let under_way = docked.is_none()
                 && w.module_state::<mush_sim::JourneyBook>()
                     .is_some_and(|book| {
-                        book.get(job.protected).is_some_and(|j| {
+                        book.get(protected).is_some_and(|j| {
                             job.accepted_ic.is_some_and(|at| j.departed().at >= at)
                         })
                     });
@@ -723,11 +742,62 @@ fn journey_now(w: &World, job: &EscortJob) -> (bool, bool) {
             (under_way, arrived)
         }
         Journey::Field { site } => {
-            let inside = crate::field::field_of_unit(w, job.protected)
+            let inside = crate::field::field_of_unit(w, protected)
                 .is_some_and(|s| s.as_str() == site.as_str());
             (inside, !inside)
         }
     }
+}
+
+/// **The ship of an escort whose time runs**: her journey has begun and is not judged yet, or one of
+/// the two is [`setting_out`].
+pub(crate) fn under_way(w: &World) -> Option<ObjId> {
+    live_escorts(w).find_map(|job| {
+        let hull = protected_hull(w, job)?;
+        let runs = match job.stage {
+            EscortStage::Watching => true,
+            EscortStage::Taken => journey_now(w, job, hull).0 || setting_out(w, job, hull),
+            EscortStage::Posted | EscortStage::Kept | EscortStage::Failed | EscortStage::Closed => {
+                false
+            }
+        };
+        runs.then_some(hull)
+    })
+}
+
+/// The hull that `job` protects. Until the port's next fire binds the escort of a haul, that is the
+/// hull in which the haul was taken: she may clear before that fire.
+fn protected_hull(w: &World, job: &EscortJob) -> Option<ObjId> {
+    if job.protected != UNBOUND {
+        return Some(job.protected);
+    }
+    super::haul::haul_of(w, job.haul?)?.hull
+}
+
+/// Whether `protected` or her escort has a departure from the port where she lies that the
+/// other can still join ([`together_ic`]). A cleared hull departs at the instant of the filing, though
+/// the port launches her some seconds later.
+fn setting_out(w: &World, job: &EscortJob, protected: ObjId) -> bool {
+    let Some(port) = super::docked_venue(w, protected) else {
+        return false;
+    };
+    let departure = |hull: ObjId| {
+        if let Some(pending) = crate::port::voyage::pending_of(w, hull) {
+            return Some((super::docked_venue(w, hull)?, pending.filed_ic));
+        }
+        let journey = w.module_state::<mush_sim::JourneyBook>()?.get(hull)?;
+        let from = journey.route().endpoints().0;
+        let (_, def) = crate::port::voyage::entry_of_host(w, from)
+            .filter(|_| journey.state().is_under_way())?;
+        let from = mush_market::MarketId::new(def.venue.as_str())?;
+        Some((from, journey.departed().at))
+    };
+    let joinable = w.world_ic_now().at.saturating_sub(together_ic(w));
+    [Some(protected), job.with]
+        .into_iter()
+        .flatten()
+        .filter_map(departure)
+        .any(|(from, at)| from == port && at >= joinable)
 }
 
 /// Whether the escort is near, by the journey's rule.
@@ -788,7 +858,7 @@ fn needs_step(ctx: &Ctx<'_>, job: &EscortJob) -> bool {
                 || (job.protected != UNBOUND
                     && (wrecked(ctx.w, job.protected)
                         || captured(ctx.w, job.protected)
-                        || journey_now(ctx.w, job).0))
+                        || journey_now(ctx.w, job, job.protected).0))
         }
         EscortStage::Watching => true,
         EscortStage::Kept | EscortStage::Failed => !live,
@@ -1053,7 +1123,7 @@ fn watch(ctx: &mut Ctx<'_>, job: &mut EscortJob, now: i64, live: bool) -> bool {
         fail(ctx, job, WHY_CAPTURED);
         return true;
     }
-    let (running, ended) = journey_now(ctx.w, job);
+    let (running, ended) = journey_now(ctx.w, job, job.protected);
     let wall = ctx.w.now();
     if job.stage == EscortStage::Taken {
         if !running {
@@ -1186,23 +1256,33 @@ fn journey_words(w: &World, journey: &Journey) -> String {
             super::venue_name(w, from),
             super::venue_name(w, to)
         ),
-        Journey::Field { site } => format!("a sortie in {site}"),
+        Journey::Field { site } => format!(
+            "a sortie in {}",
+            mush_core::CanonicalId::new(site.as_str()).map_or_else(
+                |_| site.to_string(),
+                |site| crate::surface::retrieval::port_name(w, &site)
+            )
+        ),
     }
 }
 
+/// The ship as people read her, also while nobody has taken the haul that says which she is.
 fn name(w: &World, hull: ObjId) -> String {
+    if hull == UNBOUND {
+        return "whoever takes the haul".to_owned();
+    }
     w.get(hull)
         .map_or_else(|| format!("#{}", hull.0), |o| o.name.to_string())
 }
 
+/// Who reads `job` in their list: its poster, and those who act for its escort.
+pub(crate) fn readers(w: &World, job: &EscortJob) -> std::collections::BTreeSet<ObjId> {
+    super::readers(w, [job.poster], job.escort.as_ref())
+}
+
 fn list(ctx: &Ctx<'_>) -> String {
     let rows: Vec<String> = live_escorts(ctx.w)
-        .filter(|j| {
-            j.poster == ctx.actor
-                || j.escort
-                    .as_ref()
-                    .is_some_and(|e| crate::surface::retrieval::acts_for(ctx.w, ctx.actor, e))
-        })
+        .filter(|j| readers(ctx.w, j).contains(&ctx.actor))
         .map(|j| {
             ROW.replace("{job}", &j.job())
                 .replace("{name}", &name(ctx.w, j.protected))
@@ -1227,17 +1307,48 @@ fn hull_word(word: &str) -> Option<ObjId> {
 }
 
 /// Whether `who` answers for `hull`: her title, her helm, a live lease of the rig, or the seat.
-fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
+pub(crate) fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
     crate::port::coop::helm_of(w, who).is_some_and(|h| h.hull == hull)
         || w.module_state::<mush_economy::EconomyStore>()
             .and_then(|store| store.snapshot().asset(hull))
             .is_some_and(|asset| asset.title_owner == PrincipalId::Object(who))
-        || w.module_state::<TacsimStore>().is_some_and(|store| {
-            store
-                .tv_leases_of(who)
-                .any(|lease| lease.live() && lease.tv == hull)
-        })
+        || w.module_state::<TacsimStore>()
+            .and_then(|store| store.tv_lease_on(hull))
+            .is_some_and(|lease| lease.pilot == who)
         || crate::field::crew::seated_in(w, hull) == Some(who)
+}
+
+/// Every hull and rig that `who` answers for by [`holds`], for a list to choose from.
+fn held_by(w: &World, who: ObjId) -> std::collections::BTreeSet<ObjId> {
+    let owner = PrincipalId::Object(who);
+    let titled = w
+        .module_state::<mush_economy::EconomyStore>()
+        .into_iter()
+        .flat_map(|store| store.snapshot().assets_of(&owner))
+        .map(|asset| asset.object);
+    let leased = w
+        .module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(|store| store.tv_leases_live_of(who))
+        .map(|lease| lease.tv);
+    let seated = w
+        .module_state::<mush_sim::SpatialState>()
+        .and_then(|state| state.derived.assignments_by_actor.get(&who))
+        .into_iter()
+        .flatten()
+        .copied();
+    crate::port::coop::helm_of(w, who)
+        .map(|helm| helm.hull)
+        .into_iter()
+        .chain(titled)
+        .chain(leased)
+        .chain(seated)
+        .filter(|hull| {
+            crate::port::ship::hull_view(w, *hull).is_some()
+                || mush_tactics::module::unit_of(w, *hull).is_some()
+        })
+        .filter(|hull| holds(w, who, *hull))
+        .collect()
 }
 
 /// Whether the poster may post for `principal`'s haul or hull: themself, or the organization.
@@ -1462,6 +1573,82 @@ fn post_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
         .replace("{fee}", &money_minor(ctx, fee)))
 }
 
+/// Whether `job` is `actor`'s to take, whatever they take it with. `word` is the job as typed.
+fn open_to(w: &World, actor: ObjId, job: &EscortJob, word: &str) -> Result<(), String> {
+    if job
+        .haul
+        .is_some_and(|contract| haul_cancelled_before_journey(w, contract))
+    {
+        return Err(NO_SUCH_JOB.replace("{job}", word));
+    }
+    if job.poster == actor {
+        return Err(OWN_JOB.to_owned());
+    }
+    Ok(())
+}
+
+/// Whether `actor` may guard the hull of `job` with `with`.
+fn may_guard(w: &World, actor: ObjId, job: &EscortJob, with: ObjId) -> Result<(), String> {
+    if with == job.protected {
+        return Err(SAME_HULL.to_owned());
+    }
+    if !holds(w, actor, with) {
+        return Err(NOT_YOURS.to_owned());
+    }
+    escort_matches_journey(w, &job.journey, with).map_err(|why| ACCEPT_FAILED.replace("{why}", why))
+}
+
+/// The terms on which `taker` joins `job`. Its poster does not.
+fn join_terms(
+    job: &EscortJob,
+    (acceptor, account): (PrincipalId, mush_economy::AccountId),
+) -> Result<mush_economy::JoinTerms, String> {
+    if acceptor == PrincipalId::Object(job.poster)
+        || job
+            .poster_org
+            .is_some_and(|org| acceptor == PrincipalId::Organization(mush_org::OrgId(org)))
+    {
+        return Err(OWN_JOB.to_owned());
+    }
+    let term = ESCORT_TERM_IC_DAYS.saturating_mul(DAY);
+    Ok(mush_economy::JoinTerms {
+        acceptor,
+        account,
+        bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
+        term_ic: Some(term.saturating_add(DECIDE_LEAD_IC)),
+    })
+}
+
+/// Each hull or rig that a taker could guard with, and the line that refuses her, or none.
+pub(crate) type Guards = Vec<(ObjId, Result<(), String>)>;
+
+/// **Whether `+escort/accept` takes `job` from `actor` now**, for themselves: with the first hull
+/// or rig of theirs that will do, and once for each that they answer for.
+pub(crate) fn may_take(w: &World, actor: ObjId, job: &EscortJob) -> (Result<(), String>, Guards) {
+    let open = open_to(w, actor, job, &job.job());
+    // The same for every hull, and asked only when one of them will do.
+    let joins = std::cell::LazyCell::new(|| {
+        let terms = join_terms(job, super::own_taker(w, actor)?)?;
+        mush_economy::may_join_job(w, actor, ContractId(job.contract), &terms)
+            .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
+    });
+    let with: Guards = held_by(w, actor)
+        .into_iter()
+        .map(|hull| {
+            let taken = open
+                .clone()
+                .and_then(|()| may_guard(w, actor, job, hull))
+                .and_then(|()| (*joins).clone());
+            (hull, taken)
+        })
+        .collect();
+    let answers = || with.iter().map(|(_, taken)| taken);
+    let first = answers().find(|taken| taken.is_ok()).or(answers().next());
+    // With no hull of theirs, every one that they could name is somebody else's.
+    let whole = first.map_or_else(|| open.and(Err(NOT_YOURS.to_owned())), Clone::clone);
+    (whole, with)
+}
+
 fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let (words, opts) = super::options(rest);
     let [word] = words.as_slice() else {
@@ -1474,28 +1661,12 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         .and_then(|c| escort_of(ctx.w, c))
         .filter(|j| j.stage == EscortStage::Posted)
         .ok_or_else(|| NO_SUCH_JOB.replace("{job}", word))?;
-    if job
-        .haul
-        .is_some_and(|contract| haul_cancelled_before_journey(ctx.w, contract))
-    {
-        return Err(NO_SUCH_JOB.replace("{job}", word));
-    }
-    if job.poster == ctx.actor {
-        return Err(OWN_JOB.to_owned());
-    }
+    open_to(ctx.w, ctx.actor, &job, word)?;
     let with = opts
         .get("with")
         .and_then(|w| hull_word(w))
         .ok_or_else(|| ESCORT_USAGE.to_owned())?;
-    if with == job.protected {
-        return Err(SAME_HULL.to_owned());
-    }
-    if !holds(ctx.w, ctx.actor, with) {
-        return Err(NOT_YOURS.to_owned());
-    }
-    if let Err(why) = escort_matches_journey(ctx.w, &job.journey, with) {
-        return Err(ACCEPT_FAILED.replace("{why}", why));
-    }
+    may_guard(ctx.w, ctx.actor, &job, with)?;
     let bond = if job.bond_minor > 0 {
         BOND_CLAUSE.replace("{bond}", &money_minor(ctx, job.bond_minor))
     } else {
@@ -1510,26 +1681,12 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         line.push_str(&bond);
         return Ok(line);
     }
-    let (taker, account) = super::taker(ctx, opts.get("as").map(String::as_str))?;
-    if taker == PrincipalId::Object(job.poster)
-        || job
-            .poster_org
-            .is_some_and(|org| taker == PrincipalId::Organization(mush_org::OrgId(org)))
-    {
-        return Err(OWN_JOB.to_owned());
-    }
+    let taker = super::taker(ctx, opts.get("as").map(String::as_str))?;
+    let terms = join_terms(&job, taker)?;
+    let taker = terms.acceptor.clone();
+    mush_economy::join_job(ctx, ContractId(job.contract), terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let term = ESCORT_TERM_IC_DAYS.saturating_mul(DAY);
-    mush_economy::join_job(
-        ctx,
-        ContractId(job.contract),
-        mush_economy::JoinTerms {
-            acceptor: taker.clone(),
-            account,
-            bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
-            term_ic: Some(term.saturating_add(DECIDE_LEAD_IC)),
-        },
-    )
-    .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let now = ctx.w.world_ic_now().at;
     job.escort = Some(taker.clone());
     job.with = Some(with);
@@ -1551,13 +1708,22 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
     Ok(line)
 }
 
-/// Whether `actor` may withdraw `job` (`P2-TSW-48`): for an organization-owned job, live
-/// [`super::JOBS_POST_CAPABILITY`] on the posting organization; for a personal job, the poster.
-fn may_withdraw(w: &World, actor: ObjId, job: &EscortJob) -> bool {
-    match job.poster_org {
+/// **Whether `+escort/withdraw` takes `job` from `actor` now** (`P2-TSW-48`): nobody has taken it,
+/// and they hold [`super::JOBS_POST_CAPABILITY`] on the organization that posted it, or are its
+/// poster when none did.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_withdraw(w: &World, actor: ObjId, job: &EscortJob) -> Result<(), &'static str> {
+    let posts = match job.poster_org {
         Some(org) => super::may_post_for_org(w, actor, mush_org::OrgId(org)),
         None => job.poster == actor,
+    };
+    if posts && job.stage == EscortStage::Posted {
+        return Ok(());
     }
+    Err(NOT_WITHDRAWABLE)
 }
 
 fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
@@ -1567,8 +1733,8 @@ fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, Strin
         .parse::<u64>()
         .ok()
         .and_then(|c| escort_of(ctx.w, c))
-        .filter(|j| j.stage == EscortStage::Posted && may_withdraw(ctx.w, ctx.actor, j))
-        .ok_or_else(|| NOT_WITHDRAWABLE.to_owned())?;
+        .ok_or(NOT_WITHDRAWABLE)?;
+    may_withdraw(ctx.w, ctx.actor, &job)?;
     if !go {
         return Ok(format!(
             "Escort {} is {}. To withdraw it, type: +escort/withdraw {} go",
@@ -1589,41 +1755,73 @@ fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, Strin
 /// **The escorts on `venue`'s board** (Q-48-12): each posted job, where it was posted.
 #[must_use]
 pub fn services(w: &World, venue: &MarketId) -> Vec<mush_market::Service> {
-    let instrument = mush_economy::InstrumentId::new(crate::economy::CREDIT);
     live_escorts(w)
         .filter(|j| j.stage == EscortStage::Posted && j.venue.as_str() == venue.as_str())
-        .map(|j| mush_market::Service {
-            kind: mush_market::ServiceKind::Escort,
-            side: mush_market::ServiceSide::Wanted,
-            venue: venue.clone(),
-            poster: PrincipalId::Object(j.poster),
-            poster_name: w
-                .get(j.poster)
-                .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
-            subject: format!(
-                "escort {} on {}{}",
-                name(w, j.protected),
-                journey_words(w, &j.journey),
-                // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
-                crate::op_page::job_tag(w, j.contract)
-            )
-            .into(),
-            pay: Amount::from_minor(j.fee_minor),
-            instrument: instrument.clone(),
-            negotiable: false,
-            bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
-            term: mush_market::ServiceTerm::FromAcceptance {
-                ic_secs: ESCORT_TERM_IC_DAYS.saturating_mul(DAY),
-            },
-            contract: Some(ContractId(j.contract)),
-            take: format!("+escort/accept {} with=<hull>", j.job()).into(),
-        })
+        .map(|j| service_of(w, j, venue.clone()))
         .collect()
 }
 
+/// A posted escort as the board of `venue` has it.
+pub(crate) fn service_of(w: &World, j: &EscortJob, venue: MarketId) -> mush_market::Service {
+    mush_market::Service {
+        kind: mush_market::ServiceKind::Escort,
+        side: mush_market::ServiceSide::Wanted,
+        venue,
+        poster: PrincipalId::Object(j.poster),
+        poster_name: w
+            .get(j.poster)
+            .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
+        subject: format!(
+            "escort {} on {}{}",
+            name(w, j.protected),
+            journey_words(w, &j.journey),
+            // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
+            crate::op_page::job_tag(w, j.contract)
+        )
+        .into(),
+        pay: Amount::from_minor(j.fee_minor),
+        instrument: mush_economy::InstrumentId::new(crate::economy::CREDIT),
+        negotiable: false,
+        bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
+        term: mush_market::ServiceTerm::FromAcceptance {
+            ic_secs: ESCORT_TERM_IC_DAYS.saturating_mul(DAY),
+        },
+        contract: Some(ContractId(j.contract)),
+        take: format!("+escort/accept {} with=<hull>", j.job()).into(),
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// An escort of a passage from Ceres, at `stage`.
+    pub(crate) fn sample(contract: u64, stage: EscortStage) -> EscortJob {
+        EscortJob {
+            schema: ESCORT_SCHEMA,
+            contract,
+            poster: ObjId(5),
+            poster_org: None,
+            haul: None,
+            protected: ObjId(10),
+            journey: Journey::Passage {
+                from: "ceres".into(),
+                to: "vesta".into(),
+            },
+            venue: "ceres".into(),
+            fee_minor: 5_000,
+            bond_minor: 0,
+            posted_ic: 1,
+            accept_by_ic: 100,
+            escort: None,
+            with: None,
+            accepted_ic: None,
+            due_ic: None,
+            watch: None,
+            why: None,
+            stage,
+        }
+    }
 
     /// **Doc 50b (P3): the launch grace carries into the proximity test.** At 24:1 the gap is
     /// [`TOGETHER_IC`]; at 3,600:1 it is the IC seconds [`LAUNCH_GRACE_WALL_S`] make.
@@ -1718,31 +1916,6 @@ mod tests {
             switches: Default::default(),
             module: Some(crate::NS.into()),
             typed_state: mush_core::ModuleActionState::unavailable(),
-        };
-
-        let sample = |contract: u64, stage: EscortStage| EscortJob {
-            schema: ESCORT_SCHEMA,
-            contract,
-            poster: ObjId(5),
-            poster_org: None,
-            haul: None,
-            protected: ObjId(10),
-            journey: Journey::Passage {
-                from: "ceres".into(),
-                to: "vesta".into(),
-            },
-            venue: "ceres".into(),
-            fee_minor: 5_000,
-            bond_minor: 0,
-            posted_ic: 1,
-            accept_by_ic: 100,
-            escort: None,
-            with: None,
-            accepted_ic: None,
-            due_ic: None,
-            watch: None,
-            why: None,
-            stage,
         };
 
         for id in 1..=(MAX_CLOSED_ESCORTS as u64 + 4) {
@@ -2034,11 +2207,11 @@ mod tests {
             why: None,
             stage: EscortStage::Posted,
         };
-        assert!(!may_withdraw(tw.world(), ex_poster, &org_job));
-        assert!(may_withdraw(tw.world(), officer, &org_job));
+        assert!(may_withdraw(tw.world(), ex_poster, &org_job).is_err());
+        assert!(may_withdraw(tw.world(), officer, &org_job).is_ok());
 
         org_job.poster_org = None;
-        assert!(may_withdraw(tw.world(), ex_poster, &org_job));
-        assert!(!may_withdraw(tw.world(), officer, &org_job));
+        assert!(may_withdraw(tw.world(), ex_poster, &org_job).is_ok());
+        assert!(may_withdraw(tw.world(), officer, &org_job).is_err());
     }
 }

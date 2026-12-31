@@ -81,6 +81,48 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ARepairButton_ListsItsChangesFirstAndSaysWhyItHasNone()
+        {
+            var shipped = TacSimContentWizardGoldenTests.Read("content", "resolution.json");
+            const string id = "tacsim.resolution.stock";
+            JsonNode committed = null;
+            var host = new GameObject("HostRepairStep");
+            try
+            {
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                view.SetVisible(true);
+                var high = shipped.Clone();
+                high["entries"][id]["def"]["p_max"] = JsonNode.FromLong(1200);
+                view.Refresh(high, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                Assert.That(TacSimEncounterStudioTests.Shown(host), Does.Contain("p_max").And.Contain("Press again to apply."));
+                // A redraw takes the list away, so the next press lists again.
+                view.Refresh(high, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                view.TriggerAction(1);
+                Assert.AreEqual(1000, committed["entries"][id]["def"].Int("p_max", -1));
+
+                // Only the order of the curve is wrong.
+                committed = null;
+                var odd = shipped.Clone();
+                odd["entries"][id]["def"]["hit_curve"] = JsonNode.Parse("[[0,0],[250,500],[500,150],[1000,350]]");
+                view.Refresh(odd, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                Assert.That(TacSimEncounterStudioTests.Shown(host),
+                    Does.Contain("probability drops at knot #2").And.Contain("Nothing says which point of the curve is wrong")
+                        .And.Contain("This repair changes nothing."));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
         public void NormalizeResolutionCurveAndPowerPlant_HealsInvertedBoundsAndLifecycleStates()
         {
             JsonNode committed = null;
@@ -105,11 +147,30 @@ namespace TacSim.Tests
             view.Refresh(brokenRes, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
             Assert.GreaterOrEqual(view.LastResolutionAnalysis.Warnings.Count, 2);
             int resFixes = view.TriggerNormalizeResolutionCurve();
-            Assert.GreaterOrEqual(resFixes, 3);
+            Assert.AreEqual(5, resFixes); // p_max and the four weights, three of them missing.
             view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastResolutionAnalysis.Warnings.Count);
+            // The curve is out of order, so that mend is the author's.
+            Assert.AreEqual(1, view.LastResolutionAnalysis.Warnings.Count);
+            StringAssert.Contains("hit_curve", view.LastResolutionAnalysis.Warnings[0]);
             var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(view.LastResolutionAnalysis);
             Assert.AreEqual(6, refs.Count);
+
+            // B-389: the band's cone and the stock gunnery term of 1 mrad, on the packs' own silhouettes.
+            var stock = TacSimBallisticsPowerModel.AnalyzeResolution(
+                TacSimStationTestGround.Shipped("resolution.json")["entries"]["tacsim.resolution.stock"]["def"]);
+            var stockRefs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(stock);
+            Assert.AreEqual(4.0, stockRefs[1].ErrorConeMrad, 1e-9);
+            Assert.AreEqual(30.0, stockRefs[1].HitChancePct, 1e-9);
+            Assert.AreEqual(5.0, stockRefs[2].HitChancePct, 1e-9);
+            string[] packs = { "line_tank", "line_tank", "line_tank", "scout_mk1", "biped_mk1", "drone_mk1" };
+            for (int i = 0; i < packs.Length; i++)
+            {
+                foreach (var unit in TacSimStationTestGround.Shipped($"units/{packs[i]}.json")["entries"].AsObject().Values)
+                {
+                    foreach (var s in unit["def"]["silhouettes"].AsArray())
+                        if (s.Str("band", "") == "front") Assert.AreEqual(s.Double("width_cm", 0), stockRefs[i].TargetWidthCm, packs[i]);
+                }
+            }
 
             var brokenPlant = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.plants"", ""version"": 1, ""kind"": ""rules_definition"" },
@@ -124,10 +185,12 @@ namespace TacSim.Tests
             view.Refresh(brokenPlant, "tacsim.plant.broken", ContentStudioCatalog.Empty());
             Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.Warnings.Count, 4); // mass_kg, duplicate state, off, starting
             int plantFixes = view.TriggerNormalizePowerPlant();
-            Assert.GreaterOrEqual(plantFixes, 3);
+            Assert.AreEqual(2, plantFixes); // The mass and the repeated state.
             view.Refresh(committed, "tacsim.plant.broken", ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastPowerPlantAnalysis.Warnings.Count);
-            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 50.0);
+            // The loader asks for no particular state, so the two missing ones stay advice.
+            CollectionAssert.AreEqual(new[] { "online" }, view.LastPowerPlantAnalysis.States);
+            Assert.AreEqual(2, view.LastPowerPlantAnalysis.Warnings.Count);
+            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 1.0);
 
             // Resolution analyzer parses error_terms and warns on negative error_terms & out-of-bounds p_min/p_max
             var badEt = JsonNode.Parse(@"{ ""label"": ""Bad ET"", ""p_min"": -5, ""p_max"": 1200, ""hit_curve"": [[0, 0], [1000, 500]], ""error_terms"": { ""shooter_speed"": -20 } }");
@@ -141,7 +204,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzePackReadinessAndHealPack_SynthesizesMissingCoreClassesAndPlantTiers()
+        public void AnalyzePackReadinessAndHealPack_AddNoStockEntryToASmallPack()
         {
             JsonNode committed = null;
             var host = new GameObject("HostBPReadiness");
@@ -159,48 +222,36 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(partialCores, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastBallisticsPowerReadiness);
-                Assert.Less(view.LastBallisticsPowerReadiness.ReadinessScore, 100);
+                Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
+                Assert.IsTrue(view.LastBallisticsPowerReadiness.ReadyForRelease);
                 Assert.AreEqual(2, view.LastBallisticsPowerReadiness.MissingCoreClasses.Count);
 
-                var healRes = view.TriggerHealBallisticsPowerPack();
-                Assert.IsNotNull(healRes);
-                Assert.IsTrue(healRes.Changed);
-                Assert.AreEqual(3, healRes.SynthesizedCores);
-                Assert.AreEqual(100, healRes.AfterReadiness.ReadinessScore);
-                Assert.AreEqual("A", healRes.AfterReadiness.Grade);
-                Assert.IsTrue(healRes.AfterReadiness.ReadyForRelease);
-                Assert.IsNotNull(committed);
+                Assert.IsFalse(view.TriggerHealBallisticsPowerPack().Changed);
+                Assert.IsNull(committed);
 
-                view.Refresh(committed, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
-                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(committed).Changed);
                 Assert.IsNotNull(view.LastCatalogBallisticsPowerSuite);
                 Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.TotalSupportPacks);
                 Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.ReadyPackCount);
-                Assert.AreEqual(4, view.LastCatalogBallisticsPowerSuite.CoreCount);
-                Assert.AreEqual(3, view.LastCatalogBallisticsPowerSuite.CoveredCoreClasses.Count);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.CoreCount);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.CoveredCoreClasses.Count);
                 Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasGovernedCore);
-                Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasUngovernedCore);
-                Assert.AreEqual("A", view.LastCatalogBallisticsPowerSuite.Grade);
+                Assert.IsFalse(view.LastCatalogBallisticsPowerSuite.HasUngovernedCore);
 
-                // Empty pack synthesizes stock direct-fire resolution cleanly
+                // An empty pack stays empty: the stock resolution belongs to the shipped pack.
                 var emptyDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
                     ""entries"": {}
                 }");
                 Assert.IsFalse(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyDoc));
                 var emptyHeal = TacSimBallisticsPowerModel.HealPack(emptyDoc);
-                Assert.IsTrue(emptyHeal.Changed);
-                Assert.IsTrue(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyHeal.Doc));
-                Assert.AreEqual(100, emptyHeal.AfterReadiness.ReadinessScore);
-                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(emptyHeal.Doc).Changed);
+                Assert.IsFalse(emptyHeal.Changed);
+                Assert.AreEqual(emptyDoc.ToJson(), emptyHeal.Doc.ToJson());
 
                 // Empty multi-pack suite guard
                 var emptySuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(
                     new System.Collections.Generic.List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput>());
                 Assert.AreEqual(0, emptySuite.TotalSupportPacks);
                 Assert.AreEqual(0, emptySuite.SuiteScore);
-                Assert.AreEqual("F", emptySuite.Grade);
                 Assert.AreEqual(1, emptySuite.Findings.Count);
                 Assert.AreEqual("EMPTY_SUPPORT_SUITE", emptySuite.Findings[0].Code);
             }

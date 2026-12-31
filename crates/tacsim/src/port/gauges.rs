@@ -217,7 +217,9 @@ pub fn goods_list(
             let qty = contents.get(&good.id).copied().unwrap_or(0);
             (qty > 0).then(|| {
                 // Doc 39 cut IN.1: a part is counted, not measured.
-                if good.class == crate::definitions::GoodClass::Part {
+                if good.is_find {
+                    crate::port::board::goods_words(goods, &good.id, qty)
+                } else if good.class == crate::definitions::GoodClass::Part {
                     format!("{qty} {}", good.label)
                 } else {
                     format!("{qty} {} {}", unit_word(good), good.label)
@@ -325,9 +327,11 @@ fn load_cell_lines(
     for good in accepted(goods, comp) {
         let qty = contents.get(&good.id).copied().unwrap_or(0);
         // Doc 39 cut IN.1: a part is listed only when one is aboard; thirteen zero lines would
-        // bury the bulk goods the line is for.
-        let part = good.class == crate::definitions::GoodClass::Part;
-        if qty == 0 && part {
+        // bury the bulk goods the line is for. The lode test: nor a mineral, in cases, nor a find.
+        let small = good.class == crate::definitions::GoodClass::Part
+            || good.ledger_unit == "case"
+            || good.is_find;
+        if qty == 0 && small {
             continue;
         }
         let mut parts: Vec<String> = Vec::with_capacity(comp.limits.len());
@@ -339,7 +343,7 @@ fn load_cell_lines(
                     measure: measure.clone(),
                 })?;
             let value = qty.checked_mul(per_unit).ok_or(CapacityError::Overflow)?;
-            parts.push(if part && measure.as_str() == MASS_KG {
+            parts.push(if small && measure.as_str() == MASS_KG {
                 format!("{} t", part_tonnes(value))
             } else {
                 render_load(goods, measure, value)
@@ -537,6 +541,7 @@ mod tests {
                 "  space torpedoes, canistered: 0 t · 0.0 m³",
                 "  spinal gun rounds: 0 t · 0.0 m³",
                 "  point-defense rounds, boxed: 0 t · 0.0 m³",
+                "  decoy canister, crated: 0 t · 0.0 m³",
                 "  TOTAL: 100 t · 120.0 m³",
                 "  LIMIT: 100 t · 120 m³",
                 "  FULL: mass and packed volume",
@@ -560,6 +565,7 @@ mod tests {
                 "  space torpedoes, canistered: 0 t · 0.0 m³",
                 "  spinal gun rounds: 0 t · 0.0 m³",
                 "  point-defense rounds, boxed: 0 t · 0.0 m³",
+                "  decoy canister, crated: 0 t · 0.0 m³",
                 "  TOTAL: 85 t · 119.0 m³",
                 "  LIMIT: 100 t · 120 m³",
             ]
@@ -746,6 +752,7 @@ mod tests {
                 "    space torpedoes, canistered: 0 t · 0.0 m³",
                 "    spinal gun rounds: 0 t · 0.0 m³",
                 "    point-defense rounds, boxed: 0 t · 0.0 m³",
+                "    decoy canister, crated: 0 t · 0.0 m³",
                 "    TOTAL: 100 t · 120.0 m³",
                 "    LIMIT: 100 t · 120 m³",
                 "    FULL: mass and packed volume",

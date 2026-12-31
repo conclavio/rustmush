@@ -34,24 +34,13 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] MultiJobBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
-            "hull  damaged  60/100",
-            "rebuild hull  400.00cr  2h00",
-            "mend drive  300.00cr  1h30",
-            "rearm autocannon  250.00cr  0h30",
-            "replace radar  500.00cr  1h00",
-            "No radar in the workshop's stores.",
-            "mend paint  150.00cr  0h30"
-        };
 
         [Test]
         public void BuildNetWorthAllocationAdvisor_ComputesNetWorthWithoutDoubleCountingLockerAndFlagsIdleCapital()
         {
             var trade = BuildTradeWithCash(500000L); // 5,000cr cash
-            var cargoLiq = new CargoLiquidationPlan { TotalLocalValueMinor = 900000L }; // 9,000cr hold+locker
+            var cargoLiq = new CargoLiquidationPlan(); // 3t in the hold and 6t in the locker, worth 9,000cr together
+            cargoLiq.Rows.Add(new CargoLiquidationRow { GoodId = "metals", HoldQty = 3, LockerQty = 6, TotalQty = 9, BestValueMinor = 900000L });
             var locker = new LockerEconomicsAdvisor { IsOpen = true, TotalLockerValueMinor = 600000L };
             var book = new PersonalOrderBookAdvisorPlan
             {
@@ -81,23 +70,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildRefitCashflowSequencer_PrioritizesFlightCriticalSkipsMissingPartsAndCapsAtCash()
-        {
-            var bay = TacSimEconomyParsers.ParseBayLines(MultiJobBayLines);
-            var seq = TacSimEconomyParsers.BuildRefitCashflowSequencer(bay, 80000L, "#77"); // 800.00cr
-
-            Assert.AreEqual(5, seq.TotalJobCount);
-            Assert.AreEqual(2, seq.AffordableJobCount);
-            Assert.AreEqual(1, seq.BlockedByPartCount);
-            Assert.AreEqual(2, seq.UnaffordableJobCount);
-            Assert.AreEqual(70000L, seq.AffordableBatchCostMinor);
-            Assert.AreEqual(10000L, seq.RemainingCashAfterAffordableMinor);
-            Assert.AreEqual("partial_funded", seq.Status);
-            StringAssert.Contains("autocannon", seq.FirstLiquidityBreakJob);
-            Assert.AreEqual("+bay/order #77=drive,hull", seq.MaxAffordableOrderCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WavePJNetWorthAndRefitCashflowOrderBatchGuardTwoClickConfirm()
         {
             var root = new GameObject("WavePJRoot");
@@ -111,25 +83,26 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, MultiJobBayLines);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty,
+                    TacSimBayRows.Job("rebuild:hull", 400), TacSimBayRows.Job("mend:drive", 300), TacSimBayRows.Job("rearm:autocannon", 250), TacSimBayRows.Job("mend:paint", 150)))));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestNetWorthAllocation);
                 Assert.AreEqual(80000L, panels.LatestNetWorthAllocation.NetWorthMinor);
-                Assert.IsNotNull(panels.LatestRefitCashflowSequence);
-                Assert.AreEqual("partial_funded", panels.LatestRefitCashflowSequence.Status);
+                Assert.AreEqual("Fund 3/4 Now", panels.LatestRepairBudget.Label);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_debts", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_accounts", string.Empty));
-                Assert.AreEqual("@account/list", emitted[emitted.Count - 1]);
+                Assert.IsTrue(panels.IsTreasuryDeskOpen);
 
-                // 2-click confirm guard on max-affordable priority repair batch
+                // 2-click confirm guard on max-affordable repair batch
                 int beforeOrder = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_cashflow_order", string.Empty));
+                const string order = "+bay/order #77=mend:drive,rearm:autocannon,mend:paint";
+                panels.BayActForTests(order).onClick.Invoke();
                 Assert.AreEqual(beforeOrder, emitted.Count, "First click on ORDER must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_cashflow_order", string.Empty));
-                Assert.AreEqual("+bay/order #77=drive,hull", emitted[emitted.Count - 1]);
+                panels.BayActForTests(order).onClick.Invoke();
+                Assert.AreEqual(order, emitted[emitted.Count - 1]);
             }
             finally
             {

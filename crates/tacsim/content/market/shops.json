@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "ports": {
+    "ceres": [
+      {
+        "id": "metals",
+        "name": "Metals and ore",
+        "keeper": "npc.sondergaard",
+        "rooms": ["exchange"],
+        "goods": ["metals", "metal_ore", "carbon_ore", "strategic_ore", "structural_alloys"]
+      },
+      {
+        "id": "ice",
+        "name": "Ice and fuel",
+        "keeper": "npc.qureshi",
+        "rooms": ["exchange", "chandlery"],
+        "goods": ["volatiles", "propellant", "ice_ore"]
+      },
+      {
+        "id": "stores",
+        "name": "Ship's stores",
+        "keeper": "npc.akintola",
+        "rooms": ["chandlery"],
+        "goods": ["provisions", "industrial_parts"]
+      },
+      {
+        "id": "arms",
+        "name": "Arms and parts",
+        "keeper": "npc.zabala_quinn",
+        "rooms": ["dockmaster"],
+        "goods": ["ammo_ap_30", "ammo_ball_762", "ammo_he_105", "ammo_missile"],
+        "parts": true
+      },
+      {
+        "id": "assay",
+        "name": "Minerals and finds",
+        "keeper": "npc.kalu",
+        "rooms": ["registry"],
+        "goods": [
+          "rust_cake_ore", "star_iron_ore", "penny_copper_ore", "cobalt_bloom_ore",
+          "sky_silver_ore", "magnet_sand_ore", "wire_gold_ore", "iridium_shot_ore",
+          "soda_streak_ore", "smelling_salt_ore", "bluewater_ice_ore", "lithium_rime_ore",
+          "ice_opal_ore", "boot_clay_ore", "lamp_shale_ore", "amber_tar_ore",
+          "bone_phosphate_ore", "black_diamond_ore", "survey_rover", "sealed_crate",
+          "flight_recorder", "star_window"
+        ],
+        "own_list": true
+      }
+    ],
+    "stickney": [
+      {
+        "id": "metals",
+        "name": "Metals, ice and fuel",
+        "keeper": "npc.achterberg",
+        "rooms": ["receiving", "exchange"],
+        "goods": ["metals", "volatiles", "propellant", "structural_alloys", "strategic_ore", "carbon_ore"]
+      },
+      {
+        "id": "parts",
+        "name": "Fittings and parts",
+        "keeper": "npc.castillo_haugen",
+        "rooms": ["yard", "exchange"],
+        "goods": ["industrial_parts", "instrument_boards"],
+        "parts": true
+      },
+      {
+        "id": "rounds",
+        "name": "Rounds and decoys",
+        "keeper": "npc.castillo_haugen",
+        "rooms": ["yard"],
+        "goods": [
+          "ammo_ap_30",
+          "ammo_ball_762",
+          "ammo_he_105",
+          "ammo_missile",
+          "torpedo",
+          "spinal_round",
+          "pd_box",
+          "decoy_canister"
+        ]
+      },
+      {
+        "id": "stores",
+        "name": "Voyage provisions",
+        "keeper": "npc.okonkwo",
+        "rooms": ["commissary"],
+        "goods": ["provisions"]
+      }
+    ],
+    "luna": [
+      {
+        "id": "metals",
+        "name": "Metals",
+        "keeper": "npc.mwangi_eriksen",
+        "rooms": ["exchange", "receiving"],
+        "goods": ["structural_alloys", "metals"]
+      },
+      {
+        "id": "instruments",
+        "name": "Instruments",
+        "keeper": "npc.okafor_thistlewood",
+        "rooms": ["exchange", "receiving", "clearing"],
+        "goods": ["instrument_boards", "strategic_ore"]
+      },
+      {
+        "id": "ice",
+        "name": "Ice and carbon",
+        "keeper": "npc.albrecht_sato",
+        "rooms": ["receiving", "exchange"],
+        "goods": ["volatiles", "carbon_feedstock"]
+      },
+      {
+        "id": "stores",
+        "name": "Ship's stores",
+        "keeper": "npc.batista_okeke",
+        "rooms": ["chandlery", "dockmaster"],
+        "goods": ["provisions", "propellant"]
+      }
+    ],
+    "deimos": [
+      {
+        "id": "reserve",
+        "name": "Fuel and stores",
+        "keeper": "npc.abiodun_fleck",
+        "rooms": ["receiving", "commissary", "harbourmaster"],
+        "goods": ["propellant", "provisions", "volatiles", "carbon_feedstock"]
+      },
+      {
+        "id": "bonded",
+        "name": "Bonded goods",
+        "keeper": "npc.strand_villanueva",
+        "rooms": ["exchange", "receiving"],
+        "goods": ["structural_alloys", "instrument_boards"]
+      }
+    ],
+    "isidis": [
+      {
+        "id": "fuel",
+        "name": "Tank farm",
+        "keeper": "npc.achterberg",
+        "rooms": ["receiving", "exchange"],
+        "goods": ["propellant"]
+      }
+    ],
+    "titan": [
+      {
+        "id": "company",
+        "name": "Company sales",
+        "keeper": "npc.marangoni_teague",
+        "rooms": ["exchange", "yard", "receiving", "dockmaster"],
+        "goods": ["carbon_feedstock", "volatiles", "propellant", "carbon_ore", "ice_ore"]
+      },
+      {
+        "id": "stores",
+        "name": "Company store",
+        "keeper": "npc.oyelowo_krauss",
+        "rooms": ["commissary"],
+        "goods": ["provisions"]
+      },
+      {
+        "id": "townships",
+        "name": "Townships' receiving",
+        "keeper": "npc.tupou_lindahl",
+        "rooms": ["receiving", "exchange"],
+        "goods": ["structural_alloys", "instrument_boards"]
+      }
+    ]
+  }
+}

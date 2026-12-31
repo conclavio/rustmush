@@ -684,7 +684,8 @@ pools' funded way back to it.
 - **The order.** `+yard` at a port whose `yard` row exists, the way `+bay` fronts the bay: `+yard`
   lists the designs the yard builds and the orders standing, `+yard/quote <design>` prints the bill,
   the days and the fee, `+yard/order <design>` books the order (§4.12: an escrow endpoint at the
-  yard, the booking fee held), `+yard/deliver <order>=<good> <qty>` moves bill lines from a hold
+  yard, the booking fee held), `+yard/deliver <order>=<good> <qty>` *(note, 2026-12-21: it also takes
+  several goods with commas between them, or `=all`)* moves bill lines from a hold
   docked at the port or from a part lot the requester holds into the escrow, in as many trips as the
   bill takes (a Dray's 218 t over a 100 t hold is three), or buys them at the port's asks straight
   into escrow; the order submits itself when the bill is covered, the fee held and the slot reserved

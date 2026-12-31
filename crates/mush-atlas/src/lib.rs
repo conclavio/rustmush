@@ -43,6 +43,7 @@ pub mod theme_cmd;
 pub mod trace;
 pub mod travel;
 pub mod travel_cmd;
+mod travel_panel;
 pub mod validate;
 pub mod view;
 pub mod window;
@@ -89,6 +90,7 @@ pub use travel::{
     JourneyState, MAX_INTERCEPT_HOLD_REAL_S, MAX_JOURNEYS, Node, RESUME_GRACE_S, TICK_TAG,
     TravelState, Traveler, Way, plan_legs,
 };
+pub use travel_panel::TRAVEL_FEED;
 pub use validate::{
     Finding, Severity, ValidateContext, ValidateScope, blocking, check_pack, validate,
 };
@@ -97,5 +99,9 @@ pub use window::{
     DEFAULT_ARC_APEX_CM, DEFAULT_CELL_SIZES, DEFAULT_WINDOW_MARGIN_M, DEFAULT_WINDOW_MAX_CELLS,
     FeatureOverlay, MAX_INFLIGHT_COMPOSITES, OpenRequest, STREET_CELL_CM, StepReport, StepTarget,
     SurfaceComposite, WINDOW_PERSIST_DEBOUNCE_SECS, WindowEntry, WindowFrame, Windows,
-    arc_geometry, capture, choose_cell, composite, register_cell_size, resolve_room, run_async,
+    arc_geometry, capture, choose_cell, composite, next_through, register_cell_size, resolve_room,
+    run_async,
 };
+
+#[cfg(test)]
+mod help_figures;

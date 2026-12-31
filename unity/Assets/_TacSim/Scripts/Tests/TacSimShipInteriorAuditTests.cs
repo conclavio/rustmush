@@ -165,16 +165,14 @@ namespace TacSim.Tests
             Assert.IsTrue(badRep.Findings.Exists(f => f.Contains("[GAUGE_NON_WALKABLE_ROOM]")));
 
             var healed = TacSimShipInteriorAuditModel.HealShipInterior(broken, out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 5);
+            Assert.AreEqual(3, fixedCount); // the berths, the two halves of one hatch, and its second name
             var mergedNames = healed["entries"]["tacsim.unit.broken"]["def"]["interior"]["exits"][0]["names"].AsArray();
             Assert.AreEqual("Bridge;u", mergedNames[0].AsString());
             Assert.AreEqual("Airlock;d", mergedNames[1].AsString());
             var cleanHealed = TacSimShipInteriorAuditModel.Analyze(healed);
-            Assert.AreEqual(0, cleanHealed.ErrorCount);
-            Assert.AreEqual(0, cleanHealed.WarningCount);
-            Assert.AreEqual(100, cleanHealed.ReadinessScore);
+            Assert.AreEqual(4, cleanHealed.ErrorCount); // the hatch to the store, the crew room and the two gauges
 
-            // Heals missing airlock reference and links a 2-room island with one single bridge hatch
+            // A lost airlock and an island of rooms are for the author.
             var island = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.island"", ""version"": 1 },
                 ""entries"": {
@@ -195,12 +193,17 @@ namespace TacSim.Tests
                     }
                 }
             }");
-            var healedIsland = TacSimShipInteriorAuditModel.HealShipInterior(island, out int islandFixes);
-            Assert.AreEqual(2, islandFixes);
-            var islandRep = TacSimShipInteriorAuditModel.Analyze(healedIsland);
-            Assert.AreEqual("airlock", islandRep.AirlockRoomId);
-            Assert.AreEqual(0, islandRep.ErrorCount);
-            Assert.AreEqual(100, islandRep.ReadinessScore);
+            Assert.AreSame(island, TacSimShipInteriorAuditModel.HealShipInterior(island, out _));
+            Assert.AreSame(island, TacSimShipInteriorAuditModel.HealInteriorFull(island, out _));
+            Assert.IsFalse(TacSimShipInteriorAuditModel.AnalyzeResilience(island).NeedsHealing);
+
+            // Two hatches between the same rooms stay when their names differ.
+            var twins = drayP.Clone();
+            var exits = twins["entries"]["tacsim.unit.dray_p"]["def"]["interior"]["exits"];
+            exits.Add(JsonNode.Parse(@"{ ""from"": ""passage"", ""to"": ""airlock"", ""names"": [""Lock"", ""Ladder""] }"));
+            Assert.AreSame(twins, TacSimShipInteriorAuditModel.HealShipInterior(twins, out _));
+            exits[2]["names"] = JsonNode.Parse(@"[""Airlock;al"", ""Inner;in""]");
+            Assert.AreEqual(drayP.ToJson(), TacSimShipInteriorAuditModel.HealShipInterior(twins, out _).ToJson());
         }
 
         [Test]
@@ -261,16 +264,13 @@ namespace TacSim.Tests
                 var res = view.TriggerHealShipInteriorFull();
                 Assert.IsTrue(res.Healed);
                 Assert.IsTrue(res.PayloadCeilingRaised);
-                Assert.AreEqual(1, res.StoreRoomFixed);
                 Assert.AreEqual(4, res.BaysFixed);
                 Assert.IsNotNull(committedDoc);
                 StringAssert.Contains("Healed ship interior", committedMsg);
 
                 view.Refresh(committedDoc, null);
                 Assert.IsFalse(view.LastInteriorResilience.NeedsHealing);
-                Assert.AreEqual(100, view.LastInteriorResilience.ResilienceScore);
-                Assert.AreEqual("A", view.LastInteriorResilience.ResilienceGrade);
-                Assert.AreEqual(0, view.LastInteriorAudit.ErrorCount);
+                Assert.AreEqual(1, view.LastInteriorAudit.ErrorCount); // the store that is no store room
 
                 var second = view.TriggerHealShipInteriorFull();
                 Assert.IsFalse(second.Healed);

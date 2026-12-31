@@ -19,10 +19,11 @@
     formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
+    isQuestMark,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveQuestShipTargetCompartment,
-    resolveStowageObjectiveRoom,
+    questRoom,
     sortRoomQuestMarkers,
   } from "$lib/stores/quests.svelte";
 
@@ -71,7 +72,7 @@
 
   function addressNpcInComposer(fullName: string): void {
     const current = app.composer?.text() ?? "";
-    const next = applyNpcAddressPrefill(current, fullName, roomNpcAddress.allActorNames);
+    const next = applyNpcAddressPrefill(current, fullName);
     app.focusComposer(next);
   }
 
@@ -86,11 +87,7 @@
     ),
   );
 
-  const trackedQuest = $derived(
-    app.quests
-      ? (app.quests.active.find((q) => q.key === app.quests.trackedKey) ?? app.quests.active[0] ?? null)
-      : null,
-  );
+  const trackedQuest = $derived(app.quests?.trackedQuest ?? null);
   const liveStowage = $derived(
     app.tacsim?.ambient?.ownStowage ??
       app.tacsim?.ambient?.stowage ??
@@ -111,7 +108,7 @@
     const tracked = trackedQuest;
     const nextOffer = !tracked ? quests.nextGuidedOffer : null;
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
+      if (aboardDockingActive) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -129,6 +126,8 @@
         const targetPort = inferStationPortFromRoomEntry(nextOffer.giverRoomEntry);
         targetComp = dockedPortId && targetPort && dockedPortId === targetPort ? "airlock" : "bridge";
       }
+      // From the helm only the way out is shown.
+      if (tacsim.seatedAtBridgeHelm && targetComp !== "airlock") return null;
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -140,19 +139,8 @@
       tacsim.ambient?.port ??
       tacsim.trade?.hullPort ??
       null;
-    const refitClearRoom = resolveStowageObjectiveRoom(
-      quests.active,
-      quests.trackedKey,
-      liveStowage,
-      currentPort,
-      nextOffer,
-    );
-    const targetEntry =
-      refitClearRoom ||
-      tracked?.nextRoomEntry ||
-      tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-      nextOffer?.giverRoomEntry ||
-      null;
+    const here = { entry: currentEntry, id: quests.roomId };
+    const targetEntry = questRoom(quests.active, quests.trackedKey, liveStowage, currentPort, here, nextOffer);
     const needsOriginExchange = needsOriginPortProcurement(
       quests.active,
       quests.trackedKey,
@@ -234,36 +222,26 @@
     {@const sortedRoomMarkers = sortRoomQuestMarkers(app.quests?.roomMarkers ?? [])}
     {#each sortedRoomMarkers as qm (qm.npcId)}
       {@const stepNo = guidedStepNumber(qm.questKey)}
-      {@const isRecover =
-        step6RecoverRigFirst &&
-        qm.marker === "turn_in" &&
-        (!qm.questKey || !trackedQuest?.key || qm.questKey === trackedQuest.key)}
       <button
         type="button"
         class="qmarker"
-        data-marker={isRecover ? "recover" : qm.marker}
-        title={isRecover
-          ? `${qm.npcName} — Recover Rig First (+tv/1 recover go) before turning in${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}`
-          : `${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
+        data-marker={qm.marker}
+        title={`${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => {
-          if (qm.marker === "passenger") {
-            addressNpcInComposer(qm.npcName);
-          } else if (qm.marker === "crew_hire") {
-            onCmd("+sortie/crew");
-          } else {
+          if (isQuestMark(qm)) {
             app.quests?.openNpcDialog(qm.npcId);
+          } else {
+            onCmd(qm.command);
           }
         }}
       >
-        <span class="qsym" aria-hidden="true">{isRecover ? "!" : qm.symbol}</span>{qm.npcName}
-        {#if isRecover}
-          <span class="qrole">Recover Rig</span>
-        {:else if qm.marker === "turn_in"}
+        <span class="qsym" aria-hidden="true">{qm.symbol}</span>{qm.npcName}
+        {#if qm.marker === "turn_in"}
           <span class="qrole">Turn In</span>
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
         {:else if qm.marker === "passenger"}
-          <span class="qrole">Passage</span>
+          <span class="qrole">Ask for a fare</span>
         {:else if qm.marker === "crew_hire"}
           <span class="qrole">Crew</span>
         {/if}
@@ -275,34 +253,35 @@
         {/if}
       </button>
     {/each}
-    {#if sortedRoomMarkers.length === 0 && (app.quests?.active?.length ?? 0) === 0}
-      {#if app.quests?.nextGuidedOffer}
-        {@const nextOffer = app.quests.nextGuidedOffer}
-        <button
-          type="button"
-          class="qmarker"
-          data-marker="available"
-          aria-label="next guided quest step"
-          title="Next Guided Step ({nextOffer.step}/{GUIDED_TOUR_KEYS.length}): Speak with {nextOffer.giverLabel} in {nextOffer.giverRoomName}"
-          onclick={() => app.quests?.openLog("completed")}
-        >
-          <span class="qsym" aria-hidden="true">!</span>Next: {nextOffer.giverLabel}
-          <span class="qrole">{nextOffer.giverRoomName}</span>
-          <span class="qstep">Step {nextOffer.step}/{GUIDED_TOUR_KEYS.length}</span>
-        </button>
-      {:else if app.quests?.guidedTourProgress?.allDone}
-        <button
-          type="button"
-          class="qmarker qmaster"
-          data-marker="mastered"
-          aria-label="guided tour mastered"
-          title="Guided Corridor Tour Complete ({GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}) — Open Quest Log"
-          onclick={() => app.quests?.openLog("completed")}
-        >
-          <span class="qsym" aria-hidden="true">★</span>Corridor Captain
-          <span class="qstep">{GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}</span>
-        </button>
-      {/if}
+    {#if app.quests?.nextGuidedOffer}
+      {@const nextOffer = app.quests.nextGuidedOffer}
+      <button
+        type="button"
+        class="qmarker"
+        data-marker="available"
+        aria-label="next guided quest step"
+        title="Next Guided Step ({nextOffer.step}/{GUIDED_TOUR_KEYS.length}): Speak with {nextOffer.giverLabel} in {nextOffer.giverRoomName}"
+        onclick={() => app.quests?.openLog("completed")}
+      >
+        <span class="qsym" aria-hidden="true">!</span>Next: {nextOffer.giverLabel}
+        <span class="qrole">{nextOffer.giverRoomName}</span>
+        <span class="qstep">Step {nextOffer.step}/{GUIDED_TOUR_KEYS.length}</span>
+      </button>
+    {:else if !sortedRoomMarkers.some(isQuestMark) && (app.quests?.active?.length ?? 0) === 0 && app.quests?.guidedTourProgress?.allDone}
+      <button
+        type="button"
+        class="qmarker qmaster"
+        data-marker="mastered"
+        aria-label="guided tour mastered"
+        title="Guided Corridor Tour Complete ({GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}) — Open Quest Log"
+        onclick={() => app.quests?.openLog("completed")}
+      >
+        <span class="qsym" aria-hidden="true">★</span>Corridor Captain
+        <span class="qstep">{GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}</span>
+      </button>
+    {/if}
+    {#if app.nextRoomsLine}
+      <span class="muted">{app.nextRoomsLine}</span>
     {/if}
     <span class="grow"></span>
     {#if roomNpcAddress.chips.length > 0}
@@ -315,8 +294,8 @@
             class="npc-chip"
             class:thinking
             title={thinking
-              ? `${npc.fullName} is thinking… (click to address as "${npc.shortName}, ")`
-              : `Address ${npc.fullName} directly ("say ${npc.shortName}, ")`}
+              ? `${npc.fullName} is thinking… (click to address as "${npc.fullName}, ")`
+              : `Address ${npc.fullName} directly ("say ${npc.fullName}, ")`}
             onclick={() => addressNpcInComposer(npc.fullName)}
           >
             {npc.shortName}{#if thinking}…{/if}
@@ -535,18 +514,6 @@
     background: rgba(251, 191, 36, 0.22);
     color: #fef3c7;
     box-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
-  }
-
-  .qmarker[data-marker="recover"] {
-    border-color: #f87171;
-    background: rgba(127, 29, 29, 0.36);
-    color: #fecaca;
-    box-shadow: 0 0 8px rgba(248, 113, 113, 0.35);
-  }
-
-  .qmarker[data-marker="recover"] .qsym {
-    background: #f87171;
-    color: #450a0a;
   }
 
   .qmarker[data-marker="in_progress"] {

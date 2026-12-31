@@ -78,6 +78,9 @@ namespace TacSim.UI
         private GameObject _bannerRoot;
         private Image _bannerAccent;
         private Text _bannerText;
+        private Text _bannerWalkText;
+        /// <summary>The character walks the trail now, and the button of the banner stops it.</summary>
+        public bool IsWalking { get; set; }
 
         // [N] Modal
         private GameObject _modalRoot;
@@ -112,13 +115,7 @@ namespace TacSim.UI
         private SurfaceMiningController _surface;
         private OocArenaController _arena;
         private TacSimQuestJournal _questJournal;
-        private TacSimSolarSystemMap _solarMap;
         private MushRoomView _lastRoomView;
-
-        public void BindSolarMap(TacSimSolarSystemMap map)
-        {
-            _solarMap = map;
-        }
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
@@ -137,6 +134,24 @@ namespace TacSim.UI
         public bool IsArenaScanOpsInteractable => _arenaScanOpsBtn != null && _arenaScanOpsBtn.gameObject.activeSelf && _arenaScanOpsBtn.interactable;
         public bool IsSpaceOpsActionsVisible => _spaceOpsActionsRow != null && _spaceOpsActionsRow.activeSelf;
         public bool IsSpaceCutThrustOpsInteractable => _spaceCutThrustOpsBtn != null && _spaceCutThrustOpsBtn.gameObject.activeSelf && _spaceCutThrustOpsBtn.interactable;
+        /// <summary>The orders of the bridge buttons, in their order.</summary>
+        private static readonly string[] SpaceOpsOrders = { "+tac/scan", "+tac/pdc auto", "+tac/pdc manual", "+helm/thrust 0", "+helm/status" };
+
+        /// <summary>
+        /// The left button of a contact. `+helm/match` takes a rock and never a ship (B-09).
+        /// </summary>
+        private static string SpaceTrailOrder(bool isRock, bool isDerelict) =>
+            isRock ? "+helm/match" : isDerelict ? "+helm/approach" : "+tac/hail";
+
+        private void GiveSpaceOrder(string command, string contactId)
+        {
+            if (_space == null || !MushProtocol.TryValidateSafeCommandToken(contactId, out string safeId, maxLen: 48)) return;
+            string line = $"{command} {safeId}";
+            if (!_space.MayOrder(line)) return;
+            SetOpen(false);
+            OnCommandRequested?.Invoke(line);
+        }
+
         public bool IsSpaceOpsActionInteractableForTests(int index)
         {
             if (_spaceOpsActionsRow == null || !_spaceOpsActionsRow.activeSelf || index < 0 || index >= _spaceOpsButtons.Count)
@@ -164,6 +179,13 @@ namespace TacSim.UI
                 _trade.OnStateChanged += HandleTradeStateChanged;
         }
 
+        private TacSimSailingPlan _sailingPlan = new TacSimSailingPlan();
+        public void ShowSailingPlan(TacSimSailingPlan plan)
+        {
+            _sailingPlan = plan;
+            if (IsOpen) RefreshModalContents();
+        }
+
         private void HandleTradeStateChanged()
         {
             SyncWayfinderBanner(_activeStage);
@@ -172,7 +194,7 @@ namespace TacSim.UI
 
         public void BuildUi(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _tabImages.Clear();
             _dirPool.Clear();
             _presPool.Clear();
@@ -183,10 +205,10 @@ namespace TacSim.UI
 
         private void BuildWayfinderBanner(Transform parent)
         {
-            // Sits cleanly top-center below TopStrip (-64..-10) and between UnitFrames (left) and Minimap (right)
+            // TacSimWindowRoom puts it in a row of its own, between the frames at the left and the clock at the right.
             _bannerRoot = CreatePanel(
                 parent,
-                "WayfinderCompassBanner",
+                TacSimWindowRoom.Wayfinder,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(-276f, -104f),
@@ -197,8 +219,12 @@ namespace TacSim.UI
 
             _bannerText = CreateText(_bannerRoot.transform, "WAYFINDER ACTIVE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.96f, 1f));
             SetRect(_bannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-132f, 0f));
+            _bannerText.resizeTextForBestFit = true;
+            _bannerText.resizeTextMinSize = 9;
+            _bannerText.resizeTextMaxSize = 12;
 
             var walkBtn = CreateButton(_bannerRoot.transform, "WALK", new Color(0.14f, 0.46f, 0.42f), () => OnStepWayfinderWalkRequested?.Invoke());
+            _bannerWalkText = walkBtn.GetComponentInChildren<Text>();
             SetRect(walkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 4f), new Vector2(-46f, -4f));
 
             var clearBtn = CreateButton(_bannerRoot.transform, "×", new Color(0.42f, 0.16f, 0.18f), () => OnClearWayfinderRequested?.Invoke());
@@ -257,7 +283,7 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabDeckDirectory", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -92f), new Color(0.04f, 0.08f, 0.13f, 0.85f));
             _tabBodies[0] = body;
 
-            var hint = CreateText(body.transform, "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or step there automatically (`WALK`).", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
+            var hint = CreateText(body.transform, "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or walk there (`WALK`).", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
             SetRect(hint.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -4f));
 
             var scrollContent = CreateScrollList(body.transform, "DirectoryScroll", new Vector2(10f, 10f), new Vector2(-10f, -34f));
@@ -282,20 +308,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     if (row.BoundIsSpaceContact)
                     {
-                        bool needsDv = row.BoundIsSpaceRock || row.BoundIsSpaceDerelict;
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (needsDv && _space.HasDeltaV && _space.DeltaVMps <= 0)))
-                            return;
-                        SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
-                        {
-                            // Review B-09: Server `+helm/match` accepts only asteroid pockets (A/B/C), never ships/derelicts.
-                            if (row.BoundIsSpaceRock)
-                                OnCommandRequested?.Invoke($"+helm/match {safeId}");
-                            else if (row.BoundIsSpaceDerelict)
-                                OnCommandRequested?.Invoke($"+helm/approach {safeId}");
-                            else
-                                OnCommandRequested?.Invoke($"+tac/hail {safeId}");
-                        }
+                        GiveSpaceOrder(SpaceTrailOrder(row.BoundIsSpaceRock, row.BoundIsSpaceDerelict), row.BoundId);
                     }
                     else if (row.BoundIsArenaSpot)
                     {
@@ -326,11 +339,10 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     if (row.BoundIsSpaceContact)
                     {
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (row.BoundIsSpaceRock && _space.HasDeltaV && _space.DeltaVMps <= 0)))
+                        // An approach to the rock that is matched already costs 12 m/s and the match (B-321).
+                        if (_space != null && row.BoundIsSpaceRock && _space.IsVelocityMatchedToRock(row.BoundId))
                             return;
-                        SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
-                            OnCommandRequested?.Invoke(row.BoundIsSpaceRock ? $"+helm/approach {safeId}" : $"+tac/lock {safeId}");
+                        GiveSpaceOrder(row.BoundIsSpaceRock ? "+helm/approach" : "+tac/lock", row.BoundId);
                     }
                     else if (row.BoundIsArenaSpot)
                     {
@@ -478,22 +490,18 @@ namespace TacSim.UI
             shlg.childForceExpandHeight = true;
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "TACTICAL SCAN", new Color(0.14f, 0.44f, 0.52f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/scan");
             }));
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC AUTO", new Color(0.18f, 0.42f, 0.36f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/pdc auto");
             }));
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC MANUAL", new Color(0.46f, 0.24f, 0.18f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/pdc manual");
             }));
             _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () =>
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
                 OnCommandRequested?.Invoke("+helm/thrust 0");
             });
             _spaceOpsButtons.Add(_spaceCutThrustOpsBtn);
@@ -573,6 +581,7 @@ namespace TacSim.UI
                         ((_wayfinder.Scope == WayfinderScope.Station && stage == TacSimActiveStage.StationWalk) ||
                          (_wayfinder.Scope == WayfinderScope.Ship && stage == TacSimActiveStage.ShipInteriorWalk));
             _bannerRoot.SetActive(show);
+            _bannerWalkText.text = IsWalking ? "STOP" : "WALK";
             if (show && _bannerText != null)
             {
                 bool isQuest = _wayfinder.IsQuestTrail;
@@ -715,9 +724,7 @@ namespace TacSim.UI
                 var spots = _arena.TerrainGrid.KeySpots;
                 if (spots != null)
                 {
-                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective && !string.IsNullOrEmpty(_arena.State.ObjectiveLetter)
-                        ? _arena.State.ObjectiveLetter
-                        : (_arena.TerrainGrid.HoldSpotLetter ?? string.Empty);
+                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective ? _arena.State.ObjectiveLetter : string.Empty;
                     Vector3 ownLocal = _arena.PlayerVehicleTransform != null
                         ? _arena.PlayerVehicleTransform.position - OocArenaController.ArenaStageOrigin
                         : (_arena.State != null ? _arena.ArenaWorldMetersToLocalPos(_arena.State.Xm, _arena.State.Zm) : Vector3.zero);
@@ -736,6 +743,8 @@ namespace TacSim.UI
                         row.BoundIsShip = false;
                         row.BoundIsArenaSpot = true;
                         row.BoundIsSpaceContact = false;
+                        TacSimOrderButton.Clear(row.TrailButton);
+                        TacSimOrderButton.Clear(row.WalkButton);
                         row.BoundIsSpaceRock = false;
                         string objTag = isObj ? " <color=#FFDD55>[OBJECTIVE]</color>" : string.Empty;
                         string spotTitle = string.IsNullOrWhiteSpace(sp.Name) ? $"Sector {row.BoundId}" : sp.Name;
@@ -802,9 +811,9 @@ namespace TacSim.UI
                     if (row.TrailButtonLabel != null)
                         row.TrailButtonLabel.text = b.IsRock ? "MATCH" : (b.IsDerelict ? "APPROACH" : "HAIL");
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
-                    bool trailNeedsDv = b.IsRock || b.IsDerelict;
-                    row.TrailButton.interactable = !spaceWrecked && !spaceDocking && (!trailNeedsDv || !dryDv);
-                    row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || !dryDv);
+                    TacSimOrderButton.Show(row.TrailButton, _space, $"{SpaceTrailOrder(b.IsRock, b.IsDerelict)} {safeId}", keepPlace: true);
+                    TacSimOrderButton.Show(row.WalkButton, _space, (b.IsRock ? "+helm/approach " : "+tac/lock ") + safeId,
+                        also: !b.IsRock || !_space.IsVelocityMatchedToRock(safeId), keepPlace: true);
                     row.Root.SetActive(true);
                 }
             }
@@ -819,7 +828,7 @@ namespace TacSim.UI
                 string questComp = string.Empty;
                 if (_questJournal != null)
                 {
-                    bool settledPad = _lastRoomView?.TacSim?.SettledPad == true;
+                    bool settledPad = _trade != null ? _trade.IsOnPad : _lastRoomView?.TacSim?.SettledPad == true;
                     string dockedHint = !settledPad
                         ? (!string.IsNullOrEmpty(_lastRoomView?.TacSim?.Port)
                             ? _lastRoomView.TacSim.Port
@@ -859,6 +868,8 @@ namespace TacSim.UI
                     row.BoundIsShip = true;
                     row.BoundIsArenaSpot = false;
                     row.BoundIsSpaceContact = false;
+                    TacSimOrderButton.Clear(row.TrailButton);
+                    TacSimOrderButton.Clear(row.WalkButton);
                     row.BoundIsSpaceRock = false;
                     if (isQuestComp)
                     {
@@ -926,6 +937,8 @@ namespace TacSim.UI
                     row.BoundIsShip = false;
                     row.BoundIsArenaSpot = false;
                     row.BoundIsSpaceContact = false;
+                    TacSimOrderButton.Clear(row.TrailButton);
+                    TacSimOrderButton.Clear(row.WalkButton);
                     row.BoundIsSpaceRock = false;
                     if (isQuestRoom)
                     {
@@ -960,14 +973,14 @@ namespace TacSim.UI
         private MushNpcQuestMarker FindQuestMarkerForNpc(string npcId, string npcName, out int distinctQuestCount)
         {
             distinctQuestCount = 0;
-            var panel = _questJournal?.LatestPanel;
-            if (panel == null || panel.RoomMarkers == null) return null;
+            var marks = _questJournal?.RoomMarkers;
+            if (marks == null) return null;
             MushNpcQuestMarker best = null;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxReportedCount = 0;
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < marks.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = marks[i];
                 if (m == null) continue;
                 bool matches = (!string.IsNullOrEmpty(npcId) && string.Equals(m.NpcId, npcId, StringComparison.Ordinal)) ||
                                (!string.IsNullOrEmpty(npcName) && string.Equals(m.NpcName, npcName, StringComparison.OrdinalIgnoreCase));
@@ -1024,7 +1037,7 @@ namespace TacSim.UI
                     row.BoundName = obj.Name.Trim();
                     row.BoundIsPlayer = isPlayer;
 
-                    if (marker != null)
+                    if (marker != null && marker.IsQuestMarker)
                     {
                         bool isTurnIn = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                         bool isAvailable = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase);
@@ -1059,7 +1072,7 @@ namespace TacSim.UI
                                 ? $"<color=#FFDD44>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>"
                                 : $"<color=#C8D6E4>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>");
                         int stepNo = TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
-                        string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
+                        string stepTag = stepNo > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(stepNo)}</color>" : string.Empty;
                         int extra = Math.Max(0, entry.questCount - 1);
                         string moreTag = extra > 0 ? $" <color=#AACCDE>(+{extra} more)</color>" : string.Empty;
                         row.Label.text = $"{qBadge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>{stepTag}{moreTag}";
@@ -1082,7 +1095,14 @@ namespace TacSim.UI
                         string badge = isPlayer
                             ? "<color=#66FFAA>[PILOT]</color>"
                             : (isDormant ? "<color=#99AABB>[CAST · IDLE]</color>" : "<color=#66CCFF>[NPC CAST]</color>");
-                        row.Label.text = $"{badge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>";
+                        string line = string.Empty;
+                        if (marker != null)
+                        {
+                            // A passenger or a person for hire: the server's line, and no quest.
+                            badge = $"<color={(marker.IsPassenger ? "#66FFAA" : "#66CCFF")}>[{MushProtocol.EscapeUnityRichText(marker.Symbol)}]</color>";
+                            line = $" — {MushProtocol.EscapeUnityRichText(marker.QuestTitle)}";
+                        }
+                        row.Label.text = $"{badge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>{line}";
                         row.Background.color = isPlayer ? new Color(0.08f, 0.18f, 0.16f, 0.94f) : new Color(0.07f, 0.12f, 0.19f, 0.92f);
                         row.BoundHasQuestDialog = false;
                         if (row.TalkButtonLabel != null) row.TalkButtonLabel.text = "COMMS";
@@ -1109,22 +1129,11 @@ namespace TacSim.UI
                               string.Equals(_lastRoomView.Atlas.Entry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase);
 
             bool inSpaceHelm = !inArena && _activeStage == TacSimActiveStage.ShipHelmSeated && _space != null;
-            bool spaceWrecked = inSpaceHelm && _space.IsHullWrecked;
-            bool spaceDocking = inSpaceHelm && _space.IsDockingActive;
             if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby && !inSpaceHelm);
             if (_arenaOpsActionsRow != null) _arenaOpsActionsRow.SetActive(inArena || inSimLobby);
             if (_spaceOpsActionsRow != null) _spaceOpsActionsRow.SetActive(inSpaceHelm);
-            for (int i = 0; i < _spaceOpsButtons.Count; i++)
-            {
-                var btn = _spaceOpsButtons[i];
-                if (btn == null) continue;
-                if (btn == _spaceCutThrustOpsBtn)
-                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.ThrottlePermille > 0;
-                else if (i <= 2)
-                    btn.interactable = inSpaceHelm && !spaceWrecked;
-                else
-                    btn.interactable = inSpaceHelm;
-            }
+            for (int i = 0; inSpaceHelm && i < _spaceOpsButtons.Count; i++)
+                TacSimOrderButton.Show(_spaceOpsButtons[i], _space, SpaceOpsOrders[i], also: SpaceOpsOrders[i] != "+helm/thrust 0" || _space.CanCutThrust);
             if (_arenaScanOpsBtn != null)
             {
                 _arenaScanOpsBtn.gameObject.SetActive(inArena);
@@ -1135,8 +1144,6 @@ namespace TacSim.UI
             {
                 var st = _arena.State;
                 var ti = _arena.CurrentTerrainIntel;
-                int shots = st.MatchHits + st.MatchMisses;
-                int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
                 bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                 bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
@@ -1171,9 +1178,9 @@ namespace TacSim.UI
                     MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
                     st.RedAliveCount,
                     st.BlueAliveCount);
-                sb.AppendFormat("• Combat: <b>{0}</b> kills · <b>{1}/{2}</b> hits ({3}%)  |  {4}\n",
-                    st.MatchKills, st.MatchHits, shots, accPct, lockDesc);
-                sb.AppendFormat("• Terrain &amp; Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
+                sb.AppendFormat("• Combat: <b>{0}</b>  |  {1}\n",
+                    string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText, lockDesc);
+                sb.AppendFormat("• Terrain & Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
                     MushProtocol.EscapeUnityRichText(coverDesc),
                     MushProtocol.EscapeUnityRichText(losDesc),
                     st.SightMeters,
@@ -1290,7 +1297,7 @@ namespace TacSim.UI
                         if (tracked.Checkpoints[i].Checked) done++;
                     }
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked.Key);
-                    string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
+                    string stepTag = stepNo > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(stepNo)}</color>" : string.Empty;
                     bool hasHoldSummary = _questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out bool holdReady);
                     bool recoverRigFirst = hasHoldSummary && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
                     string readyTag = recoverRigFirst
@@ -1314,9 +1321,9 @@ namespace TacSim.UI
                             holdHex,
                             MushProtocol.EscapeUnityRichText(holdSummary));
                     }
-                    if (_questJournal.TryGetQuestPreflightReadinessSummary(tracked, out string pfSummary, out bool pfReady))
+                    if (_questJournal.TryGetQuestPreflightReadinessSummary(tracked, out string pfSummary, out _))
                     {
-                        string pfHex = pfReady ? "#66FFAA" : "#FFBB55";
+                        string pfHex = TacSimQuestJournal.PreflightColorHex(pfSummary);
                         sb.AppendFormat("• <color={0}><b>{1}</b></color>\n",
                             pfHex,
                             MushProtocol.EscapeUnityRichText(pfSummary));
@@ -1328,7 +1335,7 @@ namespace TacSim.UI
                 {
                     var offer = _questJournal.LatestPanel.Available[0];
                     int offerStep = TacSimQuestJournal.GuidedStepNumber(offer.Key);
-                    string offerStepTag = offerStep > 0 ? $" <color=#66EEAA>[Step {offerStep}/7]</color>" : string.Empty;
+                    string offerStepTag = offerStep > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(offerStep)}</color>" : string.Empty;
                     sb.AppendLine("<color=#FFDD44><b>ACTIVE GUIDED QUEST</b></color>");
                     sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>{0}</b>{1} — speak with {2} (Completed: {3})\n\n",
                         MushProtocol.EscapeUnityRichText(offer.Title),
@@ -1339,8 +1346,8 @@ namespace TacSim.UI
                 else if (_questJournal.TryGetNextGuidedOffer(out var nextOffer))
                 {
                     sb.AppendLine("<color=#FFDD44><b>NEXT GUIDED STEP</b></color>");
-                    sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>Step {0}/7: {1}</b> — visit {2} at <b>{3}</b> ({4})\n",
-                        nextOffer.Step,
+                    sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>Step {0}: {1}</b> — visit {2} at <b>{3}</b> ({4})\n",
+                        TacSimQuestJournal.StepOf(nextOffer.Step),
                         MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName),
@@ -1359,9 +1366,9 @@ namespace TacSim.UI
                         sb.AppendFormat("• <color=#77DDFF>Sail:</color> <b>+ship/plan {0}</b> ({1})\n",
                             MushProtocol.EscapeUnityRichText(sailDest.PortId),
                             MushProtocol.EscapeUnityRichText(sailDest.PortLabel));
-                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
                         {
-                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
                             sb.AppendFormat("• <color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
                         }
                     }
@@ -1375,7 +1382,7 @@ namespace TacSim.UI
                     bool ashoreBlocked = aboardOps &&
                         ((_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) ||
                          (_trade != null && _trade.HasActiveVoyage));
-                    sb.AppendLine("<color=#66FFAA><b>★ CORRIDOR CAPTAIN (7/7)</b></color>");
+                    sb.AppendLine($"<color=#66FFAA><b>★ CORRIDOR CAPTAIN ({TacSimQuestJournal.StepOf(TacSimQuestJournal.TourSteps)})</b></color>");
                     sb.AppendLine(ashoreBlocked
                         ? "• Guided Corridor Tour Complete — press <b>[J]</b> to review Journal.\n"
                         : "• Guided Corridor Tour Complete — open Jobs Board (<b>+market/jobs</b>) or press <b>[J]</b>.\n");
@@ -1394,24 +1401,18 @@ namespace TacSim.UI
             }
             else
             {
-                sb.AppendLine("• No active 3D wayfinder trail. Use the Deck Directory tab or click any room on the minimap.\n");
+                sb.AppendLine("• No active 3D wayfinder trail. Use the Deck Directory tab or click any room on the map.\n");
             }
 
-            sb.AppendLine("<color=#FFCC66><b>SAILING PLAN &amp; CORRIDOR ORDERS</b></color>");
+            sb.AppendLine("<color=#FFCC66><b>SAILING PLAN & CORRIDOR ORDERS</b></color>");
             if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
             {
-                if (_trade.HasActiveVoyage)
+                if (_trade.IsAwayOrCleared)
                 {
-                    string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination) ? _trade.VoyageDestination : "Destination";
-                    string etaTxt = _trade.FormatCompactVoyageEta();
-                    string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" · {MushProtocol.EscapeUnityRichText(etaTxt)}" : string.Empty;
-                    string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPayout)
+                    string haulPart = _trade.HasPassage && _trade.TryEstimateDestinationCargoPayout(_trade.VoyageDestination, out var haulPayout)
                         ? $" · <color=#FFEE88>Hauling {MushProtocol.EscapeUnityRichText(haulPayout.ItemSummary)} (~{haulPayout.EstimatedGrossMinor / 100}cr)</color>"
                         : string.Empty;
-                    sb.AppendFormat("• <color=#66EEFF><b>Voyage Under Way → {0}</b></color>{1}{2}\n",
-                        MushProtocol.EscapeUnityRichText(destName),
-                        etaPart,
-                        haulPart);
+                    sb.AppendFormat("• <color=#66EEFF><b>{0}</b></color>{1}\n", MushProtocol.EscapeUnityRichText(_trade.VoyageLine), haulPart);
                 }
                 else
                 {
@@ -1434,77 +1435,15 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(localSell.ItemSummary),
                             localSell.EstimatedGrossMinor / 100);
                     }
-                    string destCode = !string.IsNullOrWhiteSpace(_trade.SelectedDestinationPort) ? _trade.SelectedDestinationPort : "stickney";
-                    if (_questJournal != null &&
-                        _questJournal.TryGetActiveDestinationPort(out var qDest) &&
-                        !string.IsNullOrEmpty(qDest.PortId))
-                    {
-                        destCode = qDest.PortId;
-                    }
-                    if (!string.IsNullOrEmpty(curPort) &&
-                        string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
-                    {
-                        destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
-                    }
-                    var route = _solarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-                    var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-                    if (passage != null && (passage.BurnTonnes > 0.0 || passage.CrewDays > 0.0))
-                    {
-                        string destLabel = !string.IsNullOrWhiteSpace(route.To)
-                            ? route.To
-                            : TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-                        int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-                        int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
-                        bool lowFuel = needFuelT > 0 && _trade.TankTonnes < needFuelT;
-                        bool lowStores = needStoresD > 0 && _trade.StoresCrewDays < needStoresD;
-                        string realEta = passage.TotalSeconds > 0.0
-                            ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
-                            : string.Empty;
-                        string etaPart = passage.TotalSeconds > 0.0
-                            ? (!string.IsNullOrEmpty(realEta)
-                                ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
-                                : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
-                            : string.Empty;
-                        string cargoPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
-                            ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
-                            : string.Empty;
-                        if (lowFuel || lowStores)
-                        {
-                            var defs = new List<string>(2);
-                            if (lowFuel) defs.Add($"Low fuel {_trade.TankTonnes}/{needFuelT}t (+{needFuelT - _trade.TankTonnes}t)");
-                            if (lowStores) defs.Add($"Low stores {_trade.StoresCrewDays}/{needStoresD}d (+{needStoresD - _trade.StoresCrewDays}d)");
-                            sb.AppendFormat("• <color=#FFBB44><b>Check Supplies → {0}:</b></color> {1}{2}{3}\n",
-                                MushProtocol.EscapeUnityRichText(destLabel),
-                                string.Join(" · ", defs),
-                                etaPart,
-                                cargoPart);
-                        }
-                        else
-                        {
-                            sb.AppendFormat("• <color=#66EEAA><b>Ready → {0}:</b></color> Fuel {1}/{2}t · Stores {3}/{4}d{5}{6}\n",
-                                MushProtocol.EscapeUnityRichText(destLabel),
-                                _trade.TankTonnes,
-                                needFuelT,
-                                _trade.StoresCrewDays,
-                                needStoresD,
-                                etaPart,
-                                cargoPart);
-                        }
-                    }
+                    string dest = null;
+                    if (_questJournal != null && _questJournal.TryGetActiveDestinationPort(out var qDest)) dest = qDest.PortId;
+                    string departure = TacSimQuestJournal.DepartureMarkup(_trade, _trade.Passages.Bound(dest));
+                    if (departure.Length > 0) sb.Append("• ").AppendLine(departure);
                 }
             }
-            if (_trade != null && _trade.SailingOrderLines.Count > 0)
-            {
-                int n = Mathf.Min(_trade.SailingOrderLines.Count, 6);
-                for (int i = 0; i < n; i++)
-                    sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(_trade.SailingOrderLines[i]));
-            }
-            else
-            {
-                sb.AppendLine("• No active sailing orders. Open Solar Chart [M] or Sailing Planner to plot a corridor leg.");
-            }
+            foreach (string line in _sailingPlan.Lines(6)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));
 
-            sb.AppendLine("\n<color=#66FFAA><b>TACTICAL &amp; FIELD TELEMETRY</b></color>");
+            sb.AppendLine("\n<color=#66FFAA><b>TACTICAL & FIELD TELEMETRY</b></color>");
             if (_space != null && (_space.ActiveLock != null || !string.IsNullOrEmpty(_space.SelectedRockId)))
             {
                 string lockDesc = _space.ActiveLock != null
@@ -1540,7 +1479,7 @@ namespace TacSim.UI
         {
             var vp = CreatePanel(parent, name, Vector2.zero, Vector2.one, offMin, offMax, new Color(0.02f, 0.05f, 0.09f, 0.85f));
             vp.AddComponent<RectMask2D>();
-            var scroll = vp.AddComponent<ScrollRect>();
+            var scroll = TacSimScroll.AddTo(vp);
 
             var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             content.transform.SetParent(vp.transform, false);
@@ -1584,15 +1523,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

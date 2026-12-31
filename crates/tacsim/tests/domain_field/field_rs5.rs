@@ -244,8 +244,8 @@ fn charter_on(ground: &Ground) {
         let queued = crate::driving_rig::drain(&mut rig.tw);
         crate::driving_rig::land_quietly(&mut rig, &queued);
         if store(&rig.tw)
-            .tv_leases_on(prospect)
-            .any(|r| r.lease == lease.lease && r.status == TvLeaseStatus::Returned)
+            .tv_lease_last_on(prospect)
+            .is_some_and(|r| r.lease == lease.lease && r.status == TvLeaseStatus::Returned)
         {
             break;
         }
@@ -254,8 +254,8 @@ fn charter_on(ground: &Ground) {
         crate::driving_rig::land_quietly(&mut rig, &queued);
     }
     let ended = store(&rig.tw)
-        .tv_leases_on(prospect)
-        .find(|r| r.lease == lease.lease)
+        .tv_lease_last_on(prospect)
+        .filter(|r| r.lease == lease.lease)
         .cloned()
         .expect("the record");
     assert_eq!(
@@ -362,6 +362,11 @@ fn charter_on(ground: &Ground) {
     );
     let bay = run(&mut rig.tw, b, &format!("+bay #{}", prospect.0));
     assert!(bay.contains("Your right: retrieval"), "{bay}");
+    // Their client shows her too, with no more than that (B-489).
+    let args = serde_json::json!({});
+    let seen = crate::support::bay_block(&mut rig.tw, b, prospect, args).expect("in B's bay");
+    assert_eq!(seen["standing"], "retrieval", "{seen}");
+    assert!(seen["orders_total"].is_null(), "{seen}");
     let t = file_and_launch(&mut rig, b, b_carrier, "+ship/undock ceres leave=1");
     let _ = to_ic(&mut rig, t.plan.depart_ic + t.plan.total_s);
     assert!(
@@ -467,17 +472,24 @@ fn rs5_urvara_a_repossessed_rig_is_retrieved_by_a_player_who_is_paid_and_the_des
     charter_on(&URVARA_REACH);
 }
 
-/// Move the world on to IC `target` without firing (`field_gc5`'s `skip_to_ic`), then fire.
-fn skip_and_fire(rig: &mut Rig, target: i64) {
+/// Move the world on to IC `target` without firing (`field_gc5`'s `skip_to_ic`), then fire; what
+/// the fires said.
+fn skip_and_fire(
+    rig: &mut Rig,
+    target: i64,
+) -> Vec<(mush_core::Audience, mush_proto::OutputEvent)> {
     let w = rig.tw.world();
     let rate = i64::from(w.world_timeline().current().rate.max(1));
     let ahead = target.saturating_sub(w.world_ic_now().at).max(0);
     let t = w.now().saturating_add((ahead + rate - 1) / rate);
     rig.tw.set_now(t);
+    let mut said = Vec::new();
     for _ in 0..3 {
-        let (_, queued) = fire(rig);
+        let (events, queued) = fire(rig);
+        said.extend(events);
         crate::driving_rig::land_quietly(rig, &queued);
     }
+    said
 }
 
 /// **The clerk's windows** (Q-41-11): an unaccepted job is Tycho's at 28 IC days on the same
@@ -606,16 +618,20 @@ fn p2_tsw_14_lapsed_bay_held_retrieval_places_owner_hold_and_closes_not_house() 
     let b_carrier = ObjId(b_row.hull);
     let tug = b_tvs[0];
     let owner = occator(&rig);
-    let occ_acct = occator_account(&rig);
+    let poster = (owner.clone(), occator_account(&rig));
+    // A acts for Occator, so a person hears what the lapse says to the poster.
+    let PrincipalId::Organization(org) = &owner else {
+        panic!("Occator is an organization: {owner:?}");
+    };
+    let granted = run(
+        &mut rig.tw,
+        mush_core::GOD,
+        &format!("@org/grant #{}=#{} economy.account.post", a.0, org.0),
+    );
+    assert!(!granted.contains("Permission denied"), "{granted}");
     let dest = mush_core::CanonicalId::new("ceres_port").expect("ceres");
     let posted = staff_hand(&mut rig, |ctx| {
-        tacsim::surface::retrieval::post(
-            ctx,
-            prospect,
-            (owner.clone(), occ_acct),
-            dest.clone(),
-            None,
-        )
+        tacsim::surface::retrieval::post(ctx, prospect, poster.clone(), dest.clone(), None)
     });
     assert!(posted.is_ok(), "{posted:?}");
 
@@ -664,7 +680,22 @@ fn p2_tsw_14_lapsed_bay_held_retrieval_places_owner_hold_and_closes_not_house() 
     // B sits in B's bay past perform_by_ic without delivering: retrieval::lapse must close the
     // job (not hand it to Tycho as RetrievalStage::House), place a bay hold for Occator, and
     // expire the contract forfeiting B's performance bond.
-    skip_and_fire(&mut rig, perform_by + 60);
+    let told = skip_and_fire(&mut rig, perform_by + 60);
+    // Review 53a B-448: each party reads what the lapse did to them, and neither is told that
+    // Tycho Mutual has a job that has closed.
+    let to_acceptor = crate::driving_rig::said(&rig.tw, &told, b);
+    let to_poster = crate::driving_rig::said(&rig.tw, &told, a);
+    let held = "The job is closed, and she is held for her owner aboard Red Moth.";
+    assert!(
+        to_acceptor.contains("is forfeit to the poster.") && to_acceptor.contains(held),
+        "{to_acceptor}"
+    );
+    assert!(
+        to_poster.contains("Your fee comes back to you, with the bond") && to_poster.contains(held),
+        "{to_poster}"
+    );
+    assert!(!to_acceptor.contains("Tycho Mutual's now"), "{to_acceptor}");
+    assert!(!to_poster.contains("Tycho Mutual's now"), "{to_poster}");
     let lapsed = order_of(rig.tw.world(), prospect).expect("lapsed order");
     assert_eq!(
         lapsed.stage,

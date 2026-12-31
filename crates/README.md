@@ -68,6 +68,7 @@ process, but the division of work is the same.
 | [`mush-session`](mush-session/) | Session attachment, multi-connect delivery, flood control, backpressure and reconnect replay. | Maps character identities to live transports without owning the game world. |
 | [`mush-net-ssh`](mush-net-ssh/) | SSH listener, authentication hooks, line editor, terminal capabilities, ANSI output, the full-screen TUI and terminal picture encoding. | Runs inside the gateway process and renders each SSH connection with `mush-ansi` and `mush-pixel`; the world server never renders. |
 | [`mush-net-web`](mush-net-web/) | HTTP authentication, WebSocket transport, SPA serving, health and metrics endpoints. | Serves the [web client](../web/README.md) and its structured event stream. |
+| [`mush-content-pr`](mush-content-pr/) | The `content-pr` program: a Content Studio set applied to a checkout, committed, and offered as a pull request. | Run by its own user, apart from the server, which has no route to a checkout: [operations](../docs/ops.md#content-pull-requests). |
 | [`mush-net-discord`](mush-net-discord/) | Discord event/REST adapters, account-link commands, DM follow/input and bounded output delivery. | An optional transport whose game operations cross gateway hooks. |
 | [`mush-sshdoorway`](mush-sshdoorway/) | The `sshdoorway` executable: instance routing, trusted upstream connections, authentication relay and connection limits. | An optional shared SSH front door, separate from instance account and world state. |
 | [`mush-sshdoorway-proto`](mush-sshdoorway-proto/) | Versioned trusted-ingress preamble and readiness/authentication messages. | Carries the original peer address and verified key information from doorway to instance. |
@@ -82,7 +83,7 @@ process, but the division of work is the same.
 | [`mush-store`](mush-store/) | Store interface, Redis persistence, atomic batches, durable records, migrations, archive access and in-memory backend. | The server driver's persistence boundary, with real and test implementations. |
 | [`mush-ruleset`](mush-ruleset/) | Ruleset interfaces, composable sheet schemas, validated sheet storage, chargen budgets, rendering and NPC grounding. | Reusable character-sheet machinery consumed by TacSim's pilot module. |
 | [`mush-dice`](mush-dice/) | Dice-expression parser, per-die results, injectable RNG and pool mechanics. | Roll resolution independent of the world engine. |
-| [`mush-content`](mush-content/) | Content-pack format, digests, dependency pins, entry-kind registry and apply/update/retire tracking. | Gives authored content a versioned lifecycle while each consuming module interprets its own entries. |
+| [`mush-content`](mush-content/) | Content-pack format, digests, dependency pins, the data file of shipped packs, entry-kind registry and apply/update/retire tracking. | Gives authored content a versioned lifecycle while each consuming module interprets its own entries. |
 
 ## Social play and world services
 

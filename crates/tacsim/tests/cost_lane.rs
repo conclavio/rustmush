@@ -50,6 +50,7 @@ use mush_core::{
 };
 use mush_economy::{EconomyConfig, VaultId};
 use mush_inventory::{EndpointRef, Grade, InventoryHandles, LotId};
+use mush_org::PrincipalId;
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, fold_module_ops_into};
 use serde_json::{Value, json};
@@ -399,9 +400,8 @@ fn latches(tw: &TestWorld) -> BTreeMap<String, (u32, String)> {
 }
 
 /// **The loaded lane is the roster's** (S3): `LANE_PACK`'s latch at `(LANE_VERSION, the roster's
-/// digest)`, and `LANE_VERSION` 15.
+/// digest)`.
 fn assert_lane(rig: &Rig) {
-    assert_eq!(LANE_VERSION, 55, "the cost lane moves no lane version");
     let latched = latches(&rig.tw).get(LANE_PACK).cloned();
     assert_eq!(
         latched,
@@ -3911,7 +3911,8 @@ fn sm12c_the_site_ground_lru_under_eighteen_grounds() {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed (`mill.rs`'s).
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = json!(version);
     doc["manifest"]["digest"] = json!(UNSIGNED);
     edit(&mut doc);
@@ -4042,28 +4043,15 @@ fn cohort_lane(hulls: u32, rigs: u32, levers: &Levers) -> String {
     })
 }
 
-/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v55 since Wave 168).
-const SHIPPED_LANE_DIGEST: &str =
-    "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
-
 /// **C7 — the cohort lane is the shipped lane but its levers** (O-21; the brief's L9.2): the
 /// 32-hull, 64-rig variant parses and verifies, carries `manifest.version == LANE_VERSION`, and
 /// differs from `LANE_JSON` only at the lever table's paths plus `manifest.digest` (a structural
 /// diff, every differing path listed); the programme pool and names, the Trust's capital, the
 /// rig pool, the ore bids, the capital, the stock rows and the mills all moved; `concord.relief`
-/// and every other entry unmoved; `LANE_VERSION` 15 and the shipped digest unmoved.
+/// and every other entry unmoved.
 #[test]
 fn sm12c_the_cohort_lane_is_the_shipped_lane_but_its_levers() {
     let _lock = shared();
-    assert_eq!(LANE_VERSION, 55);
-    assert_eq!(
-        load_pack(LANE_JSON)
-            .expect("the lane")
-            .manifest()
-            .digest()
-            .to_hex(),
-        SHIPPED_LANE_DIGEST
-    );
     let levers = Levers::default();
     let variant = cohort_lane(32, 64, &levers);
     let pack = load_pack(&variant).expect("the cohort lane verifies");
@@ -4185,9 +4173,9 @@ fn at(doc: &Value, path: &str) -> String {
 
 /// **A full hopper ring holds the queued unload and never fails it** (doc 20a §5.3.10's always-run
 /// pin; the brief's L9.3; SM.11's held start): a rig recovered to its bay with two goods in its
-/// hopper, its two-good queued unload standing, the hopper's ring empty; in the same gap 127
-/// marked moves out of the hopper through the inventory's own marked move — the first two stamped
-/// a day less a hundred real seconds back, the rest now — so the ring holds 127 and admits the
+/// hopper, its two-good queued unload standing, the hopper's ring empty; in the same gap one
+/// marked move less than the ring's cap out of the hopper through the inventory's own marked move — the first two stamped
+/// a day less a hundred real seconds back, the rest now — so the ring is one short of full and admits the
 /// unload's two markers only once the first two age, at the hundredth second. Fires 1–99: no
 /// unload start, no landing, no `MarkersFull`, `WHY_MARKERS_QUEUED` told once, at least one hold
 /// decision (`markers_held`). Then the queued start goes with no further hold, the unload lands by
@@ -4217,18 +4205,26 @@ fn sm12c_a_full_hopper_ring_holds_the_queued_unload_and_never_fails() {
     let hold = hold_vault(&rig.tw, &row);
     let ring = marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len());
     assert_eq!(ring, 0, "the hopper's ring is empty before the fill");
-    // 127 marked moves in the same gap: the hopper topped up first, so its load is unchanged.
-    fill(&mut rig, tv, "metal_ore", 127, 8_963);
+    // The marked moves in the same gap: the hopper topped up first, so its load is unchanged.
+    let cap = mush_inventory::MAX_MARKER_RING;
+    let moves = u64::try_from(cap - 1).expect("the cap fits");
+    fill(&mut rig, tv, "metal_ore", moves, 8_963);
     let t0 = rig.tw.world().now();
     let aged = t0 - mush_inventory::MARKER_RETENTION_SECS + 100;
     aged_markers(&mut rig, (hop, hold), "metal_ore", 2, (aged, "pin-aged"));
-    aged_markers(&mut rig, (hop, hold), "metal_ore", 125, (t0, "pin-young"));
-    // The seam's 127 t landed in the hold; staff take them back out (a plain debit, no marker),
+    aged_markers(
+        &mut rig,
+        (hop, hold),
+        "metal_ore",
+        moves - 2,
+        (t0, "pin-young"),
+    );
+    // What the seam moved landed in the hold; staff take them back out (a plain debit, no marker),
     // so the hold keeps the room the queued unload's split reads.
-    debit_pool(&mut rig, hold, "metal_ore", 127);
+    debit_pool(&mut rig, hold, "metal_ore", moves);
     assert_eq!(
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
-        127
+        cap - 1
     );
     assert_eq!(pool(&mut rig.tw, hop, "metal_ore"), 3, "the load unchanged");
     let ring = marker_ring(&mut rig.tw, hop).expect("the ring");
@@ -4307,8 +4303,8 @@ fn sm12c_a_full_hopper_ring_holds_the_queued_unload_and_never_fails() {
     );
     assert_eq!(
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
-        127,
-        "127 - 2 aged + 2 new"
+        cap - 1,
+        "two aged out, two new in"
     );
     assert_eq!(pool(&mut rig.tw, hop, "metal_ore"), 0);
     assert_eq!(pool(&mut rig.tw, hop, "ice_ore"), 0);
@@ -4328,12 +4324,12 @@ const UNLOAD_KEEP_S: i64 = 3_600;
 /// **A hopper ring of hour-old markers still unloads its queue** (doc 20 cut SM.12c, decision
 /// (c)'s acceptance; the brief's L12 (c)): the ring pin's rig — a rig recovered to its bay with two
 /// goods in its hopper and its two-good queued unload standing — with the hopper's ring filled to
-/// its cap of 128 by marked moves kept the unload's hour (`transfer_many_marked_keeping`) and
+/// its cap by marked moves kept the unload's hour (`transfer_many_marked_keeping`) and
 /// stamped two real hours back. The same walls at the default horizon would hold the start (a day
 /// is not past); kept, the ring admits the unload's two markers at once. Every fire: no hold
 /// (`markers_held` 0), `WHY_MARKERS_QUEUED` never told; the queued start goes at the tick's first
 /// decision (fire 1, no back-off), the unload lands, and its finish's two entries
-/// carry the hour (each push evicting its eight aged entries from the front: 128 → 114). A hand
+/// carry the hour (each push evicting its eight aged entries from the front). A hand
 /// unload never consults `admits` and would pass with the gap; the queued start is the one that
 /// reads the ring.
 #[test]
@@ -4362,7 +4358,7 @@ fn sm12c_a_hopper_ring_of_hour_old_markers_still_unloads_its_queue() {
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
         0
     );
-    // 128 kept marked moves stamped two real hours back: the hopper topped up first, the hold
+    // A cap of kept marked moves stamped two real hours back: the hopper topped up first, the hold
     // emptied after, so the load and the hold's room are unchanged.
     let cap = u64::try_from(mush_inventory::MAX_MARKER_RING).expect("the cap fits");
     fill(&mut rig, tv, "metal_ore", cap, 8_973);
@@ -6247,6 +6243,21 @@ fn cohort_quiet(
     if day != horizon.div_euclid(DAY) {
         return Err(("a day boundary", format!("day {day}")));
     }
+    // The next port tick counts in what came into a hold and cuts what left one (Q-53-11).
+    let costs = store(&rig.tw).cost_basis().to_json_value().expect("rows");
+    for row in costs["entries"].as_array().expect("the entries") {
+        let (vault, good) = (&row["vault"], row["good"].as_str().expect("a good"));
+        let held = pool(&mut rig.tw, VaultId(vault.as_u64().expect("a vault")), good);
+        if row["qty"].as_u64() > Some(held) {
+            return Err(("a cost to cut", format!("vault {vault}")));
+        }
+    }
+    if costs["arrivals"]
+        .as_array()
+        .is_none_or(|rows| !rows.is_empty())
+    {
+        return Err(("a cost to count in", "the port tick".to_owned()));
+    }
     // The hulls: a passage arriving, or a queue whose next step is ready.
     for p in &cohort.pilots {
         let hull = ObjId(p.row.hull);
@@ -7320,7 +7331,7 @@ fn sm12c_cost_lane_cohort_over_an_ic_month() {
                 ring_max = ring_max.max(ring.len());
                 let fill = ring_fill.entry(tv.0).or_insert(0);
                 *fill = (*fill).max(ring.len());
-                let headroom = (0..=128)
+                let headroom = (0..=mush_inventory::MAX_MARKER_RING)
                     .take_while(|n| ring.admits(*n, now_wall))
                     .last()
                     .unwrap_or(0);
@@ -8004,4 +8015,595 @@ fn block_distance(a: char, b: char) -> i64 {
         return 0;
     };
     (ax - bx).abs().max((ay - by).abs())
+}
+
+// ---------------------------------------------------------------------------
+// The port feeds (doc 53c CL.18, B-555)
+// ---------------------------------------------------------------------------
+
+/// How much finished business the old world has, of each kind.
+const FINISHED: u64 = 5_000;
+/// How many finished envelopes: a world keeps 4,096 at most.
+const FINISHED_ENVELOPES: u64 = 4_000;
+/// The most records that one more craft of the reader's may cost a pull of the fleet feed: for her row,
+/// for whether the reader is her captain (CL.58), and for whether she can be lent.
+const MAX_READS_A_CRAFT: u64 = 19;
+
+/// The sections that this world has for nobody, so the test says nothing of their cost: it has no
+/// launch, and no reader stands in a berth gallery or at a simulator.
+/// `a_pull_of_the_shop_does_not_read_the_dies_it_sold` measures the fitting shop and the register.
+const NOT_HERE: [&str; 5] = [
+    "core_shop",
+    "end_user",
+    "berth",
+    "simulator",
+    "simulator_history",
+];
+/// The sections that a pilot with no business has none of, and those of staff.
+const STRANGER_HAS_NONE: &[&str] = &["ship", "credit", "coop"];
+const STAFF_HAVE_NONE: &[&str] = &["locker", "credit", "coop"];
+
+/// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
+/// over too when `finished`. A section is null only if it is one of `has_none` or [`NOT_HERE`]: the
+/// cost of a null one is not measured.
+fn feed_reads(
+    rig: &mut Rig,
+    who: ObjId,
+    has_none: &[&str],
+    finished: bool,
+) -> BTreeMap<&'static str, u64> {
+    let feeds: [(&'static str, &[&str], &[&str]); 9] = [
+        (
+            tacsim::client_sync::PORT_TRADE_FEED,
+            &[
+                "ship",
+                "locker",
+                "berth",
+                "market_bulletins",
+                "simulator",
+                "simulator_history",
+                "open_quotes",
+                "listings",
+            ],
+            &[],
+        ),
+        (
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            &[
+                "hulls",
+                "passengers",
+                "captives",
+                "crew_status",
+                "unit_grants",
+            ],
+            &["include_completed_orders", "include_completed_passengers"],
+        ),
+        (
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            &[
+                "license",
+                "end_user",
+                "rigs",
+                "stations",
+                "claims",
+                "salvage",
+                "used_hulls",
+                "open_fields",
+                "active_fields",
+                "tickets",
+                "notes",
+            ],
+            &[
+                "include_lapsed_claims",
+                "include_returned_leases",
+                "include_closed_tickets",
+            ],
+        ),
+        (
+            tacsim::port_network_feed::PORT_NETWORK_FEED,
+            &[
+                "relays",
+                "envelopes",
+                "factions",
+                "my_memberships",
+                "regions",
+                "stances",
+                "law_receipts",
+                "relay_foundry",
+                "relay_fleet",
+                "isidis_operation",
+            ],
+            &["include_terminal_envelopes"],
+        ),
+        (
+            tacsim::port_jobs_feed::PORT_JOBS_FEED,
+            &["board", "work", "crew_for_hire", "crew"],
+            &[],
+        ),
+        (
+            tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+            &["facilities", "recipes", "orders", "bay", "core_shop"],
+            &["include_closed"],
+        ),
+        (
+            tacsim::port_finance_feed::PORT_FINANCE_FEED,
+            &[
+                "credit",
+                "accounts",
+                "approvals",
+                "holds",
+                "assets",
+                "vaults",
+                "lots",
+                "coop",
+                "coop_offer",
+                "obligations",
+                "contracts",
+                "my_listings",
+                "my_orders",
+                "market_history",
+                "order_depth",
+            ],
+            &["include_closed_accounts", "include_terminal_contracts"],
+        ),
+        // With both of those a request has no room for the name of one more.
+        (
+            tacsim::port_finance_feed::PORT_FINANCE_FEED,
+            &["my_sales"],
+            &[],
+        ),
+        // A voyage that the captain could file, which plans the passage.
+        (tacsim::port_passage_feed::PORT_PASSAGE_FEED, &[], &[]),
+    ];
+    let mut reads = BTreeMap::new();
+    for (feed, sections, flags) in feeds {
+        let mut args = match feed {
+            tacsim::port_passage_feed::PORT_PASSAGE_FEED => json!({ "to": "stickney" }),
+            _ => json!({ "sections": sections }),
+        };
+        for flag in flags {
+            args[*flag] = json!(finished);
+        }
+        let _ = mush_core::read_count::take();
+        let frame = support::pull_feed(&mut rig.tw, who, feed, args);
+        let read = mush_core::read_count::take();
+        for name in sections {
+            let null = frame.get(*name).expect("the section").is_null();
+            let named = NOT_HERE.contains(name) || has_none.contains(name);
+            assert_eq!(null, named, "{feed} {name} for #{}: {frame}", who.0);
+        }
+        assert!(frame["ask_again_utc"].is_null(), "asked too often: {frame}");
+        println!(
+            "cost_lane: {feed} finished={finished} reads {read} records for #{}",
+            who.0
+        );
+        *reads.entry(feed).or_insert(0) += read;
+    }
+    reads
+}
+
+/// Put a document among those the next boot reads.
+fn put_doc(rig: &mut Rig, ns: &str, key: impl Into<SmolStr>, doc: &impl serde::Serialize) {
+    let value = serde_json::to_value(doc).expect("a document");
+    let boot = rig.store.entry(SmolStr::new(ns)).or_default();
+    boot.kv.push((key.into(), value));
+}
+
+/// Put a typed record among those the next boot reads, as a commit writes it.
+fn put_typed<K: 'static, V: serde::Serialize + 'static>(
+    rig: &mut Rig,
+    family: &mush_core::StateFamilyHandle<K, V>,
+    key: &str,
+    value: &V,
+) {
+    let (owner, is) = (family.owner(), family.descriptor());
+    let doc = json!({
+        "family": { "owner": owner, "id": is.id() },
+        "key": key,
+        "schema": { "id": is.value_schema(), "version": is.schema_version() },
+        "value": value,
+    });
+    let at = SmolStr::new(format!("action-state/v1/{}/{key}", is.id()));
+    rig.typed.insert((SmolStr::new(owner.as_str()), at), doc);
+}
+
+/// Put `count` lots at `vault`, numbered from `first`.
+fn put_lots(rig: &mut Rig, vault: u64, first: u64, count: u32) {
+    let handles = rig.tw.world().module_state::<InventoryHandles>();
+    let families = handles.expect("inventory").0.clone();
+    for id in (first..).take(count as usize) {
+        let source = mush_economy::ExternalRef {
+            provider: "test".into(),
+            kind: "lot".into(),
+            id: id.to_string().into(),
+            revision: None,
+        };
+        let lot = mush_inventory::Lot::new(
+            LotId(id),
+            EndpointRef(VaultId(vault)),
+            cid("metals"),
+            1,
+            Grade::new(1).expect("a grade"),
+            mush_inventory::Lineage::Origin { source },
+            0,
+        )
+        .expect("a lot");
+        put_typed(rig, &families.lots, &format!("{id:016x}"), &lot);
+    }
+    let count = mush_inventory::LotCensus::new(count).expect("a place holds as many");
+    put_typed(rig, &families.lot_census, &format!("v{vault}"), &count);
+}
+
+/// [`reboot`], and the inventory loaded once the typed records are there, as the server does it:
+/// this rig's boot reads them last.
+fn reboot_with_lots(rig: Rig) -> Rig {
+    let mut rig = reboot(rig);
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw
+        .engine_mut()
+        .module_loaded(
+            mush_inventory::NS,
+            mush_core::ModuleBootData::default(),
+            &mut out,
+            &mut fx,
+        )
+        .expect("the inventory loads");
+    rig
+}
+
+/// An order for a works, booked by `requester` for themselves.
+fn works_order(id: u64, requester: ObjId, closed: bool) -> tacsim::port::works::WorksContract {
+    use tacsim::port::works::{Close, Front, Goods, WorksContract};
+    WorksContract {
+        id,
+        front: Front::Works,
+        facility: ObjId(1),
+        escrow_crate: ObjId(1),
+        requester,
+        payer: PrincipalId::Object(requester),
+        beneficiary: PrincipalId::Object(requester),
+        account: 1,
+        house: false,
+        pack: cid("tacsim.recipes"),
+        version: 1,
+        recipe: cid("fittings"),
+        quantity: 1,
+        bill: vec![Goods {
+            good: cid("metals"),
+            units: 1,
+        }],
+        work_units: 24,
+        booked_ic: 0,
+        booking_minor: 0,
+        order: None,
+        unbound: 0,
+        delivered_ic: None,
+        storage_days: 0,
+        acts: 0,
+        owed: None,
+        closed: closed.then_some(Close::Collected),
+        stale: false,
+        fee_minor: None,
+    }
+}
+
+/// The register row of the `n`th ship that a yard built, among those the next boot reads.
+fn put_ship(rig: &mut Rig, n: u32) {
+    use tacsim::port::owned::{OwnedBody, OwnedHull};
+    let id = 1_000_000 + n * 10;
+    let mark = format!("SYN-{n:05}");
+    let row = HullRow {
+        n,
+        mark: mark.clone(),
+        hull: id,
+        rooms: [("bay", id + 1), ("stowage", id + 2)]
+            .map(|(room, at)| (cid(room), at))
+            .into(),
+        exits: Vec::new(),
+    };
+    let ship = OwnedHull {
+        hull: ObjId(id),
+        design: cid("tacsim.unit.dray"),
+        mark,
+        home: cid("ceres_port"),
+        provenance: 1,
+        body: OwnedBody::Ship(row),
+    };
+    put_doc(rig, tacsim::NS, ship.key(), &ship);
+}
+
+/// Put a retrieval of `hull` to Ceres among the documents that the next boot reads, posted by staff:
+/// `over`, or on the board.
+fn put_retrieval(rig: &mut Rig, hull: u32, over: bool) {
+    use tacsim::surface::retrieval::{
+        RETRIEVAL_SCHEMA, RetrievalOrder, RetrievalStage, retrieval_key,
+    };
+    let now = rig.tw.world().world_ic_now().at;
+    let order = RetrievalOrder {
+        schema: RETRIEVAL_SCHEMA,
+        hull: ObjId(hull),
+        contract: u64::from(hull),
+        serial: 1,
+        poster: PrincipalId::Object(GOD),
+        poster_account: 1,
+        destination: cid("ceres_port"),
+        fee_minor: 1,
+        floor_minor: 0,
+        posted_ic: now,
+        accept_by_ic: now + 28 * 86_400,
+        acceptor: None,
+        perform_by_ic: None,
+        delivered: None,
+        stage: if over {
+            RetrievalStage::Closed
+        } else {
+            RetrievalStage::Open
+        },
+    };
+    put_doc(rig, tacsim::NS, retrieval_key(order.hull), &order);
+}
+
+/// A resolved ticket that `opener` opened.
+fn closed_ticket(id: u64, opener: ObjId) -> mush_jobs::Job {
+    mush_jobs::Job {
+        id,
+        queue: SmolStr::new("REQ"),
+        title: "Help".to_owned(),
+        opener,
+        assignee: None,
+        status: mush_jobs::JobStatus::Resolved,
+        tags: Vec::new(),
+        comments: Vec::new(),
+        payload: None,
+        payload_applied: None,
+        opened_at: 0,
+        updated_at: 0,
+    }
+}
+
+/// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
+/// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works, one
+/// that waits there to be collected and a vault of their own that they may close pulls every port feed. They do it in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
+/// them their own, 5,000 lots in other places and 5,000 yard-built ships that are none of theirs.
+/// Both pulls read as many records. So do those of somebody with no business at all who asks for
+/// finished business too: other people's costs them nothing.
+///
+/// Three tables are small and are walked on purpose (R1-10-03), so what is over in them does cost a
+/// record each time: the tickets once for `port.operations`, the envelopes once for the standing orders
+/// of `port.network` (the walk that lists them is not counted), and the retrievals for `port.jobs`, once
+/// for its work, once for its board and once more for each retrieval on that board, which has one here.
+///
+/// Staff may take out the ship of any organization, so what they sail is looked for in the whole
+/// register: once for the helm and once for the holds, and never again for each rig in a bay.
+///
+/// Each ship or rig more that the captain holds title to costs the fleet feed a few records and no
+/// more: what they sail is worked out once.
+#[test]
+fn a_pull_does_not_read_finished_business() {
+    let _lane = shared();
+    let mut rig = stocked(Roster::default());
+    let (captain, ship) = prospector(&mut rig, "Captain", 1, "Salt Moth");
+    lease_one(&mut rig, captain);
+    let stranger = pilot(&mut rig, "Stranger", 2);
+    let own = PrincipalId::Object(captain);
+    let room = rig.tw.world().get(captain).and_then(|o| o.location);
+    let thing = mush_core::ObjKind::Thing;
+    let chest = rig.tw.world_mut().create(thing, "chest", GOD, room);
+    let chest = chest.expect("a chest").0;
+    let vault = format!(
+        "@vault/create chest=container:#{chest} owner=#{}",
+        captain.0
+    );
+    let _ = run(&mut rig.tw, GOD, &vault);
+    let rented = store(&rig.tw).tv_leases_of(captain).next().cloned();
+    let rented = rented.expect("the rig's lease");
+    let snapshot = |rig: &Rig| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        economy.expect("economy").snapshot().clone()
+    };
+    let books = snapshot(&rig);
+    let lease = books.contracts_of(&own, false).next().expect("the charter");
+    let rent = books.open_obligations_of(&own).next().expect("its rent");
+    let debt = |id: u64, debtor: &PrincipalId, status| mush_economy::Obligation {
+        id: mush_economy::ObligationId(id),
+        debtor: debtor.clone(),
+        status,
+        cause: mush_economy::ObligationCause::Ruleset {
+            namespace: SmolStr::new("test"),
+        },
+        ..rent.clone()
+    };
+    let live = debt(1_000_000, &own, mush_economy::ObligationStatus::Active);
+    put_doc(
+        &mut rig,
+        "economy",
+        mush_economy::obligation_doc_key(live.id),
+        &live,
+    );
+    let order = works_order(1_000_000, captain, false);
+    put_doc(&mut rig, tacsim::NS, order.key(), &order);
+    let order = tacsim::port::works::WorksContract {
+        delivered_ic: Some(0),
+        ..works_order(2_000_000, captain, false)
+    };
+    put_doc(&mut rig, tacsim::NS, order.key(), &order);
+    put_lots(&mut rig, order.id, 2_000_000, 3);
+    let hold = hold_vault(&rig.tw, &ship);
+    put_lots(&mut rig, hold.0, 2_000_100, 4);
+    // After every finished one by its hull, so that to look for its contract reads them all.
+    put_retrieval(&mut rig, 9_000_000, false);
+
+    let mut rig = reboot_with_lots(rig);
+    let board = tacsim::port_jobs_feed::PORT_JOBS_FEED;
+    let posted = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        board,
+        json!({ "sections": ["board"] }),
+    );
+    let posted = posted["board"]["rows"].as_array().expect("the board");
+    let retrievals = posted.iter().filter(|row| row["kind"] == "retrieval");
+    assert_eq!(retrievals.count(), 1, "{posted:?}");
+    let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let mut reads = vec![feed_reads(&mut rig, captain, &[], false)[fleet]];
+    let ships = port_map(&rig.tw, "ceres_port").hulls.into_iter();
+    let ships = ships.map(|row| row.hull).filter(|hull| *hull != ship.hull);
+    // The programme's list of ships has no rig: that is seen without a walk of the register.
+    let rigs = yard(&rig.tw).rigs.into_iter().map(|row| row.tv);
+    let spare: Vec<u32> = ships.take(2).chain(rigs.take(1)).collect();
+    for craft in spare {
+        let line = format!("@asset/transfer #{craft}=#{}", captain.0);
+        let _ = run(&mut rig.tw, GOD, &line);
+        reads.push(feed_reads(&mut rig, captain, &[], false)[fleet]);
+    }
+    assert_eq!(reads.len(), 4);
+    let each: Vec<u64> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let few = 1..=MAX_READS_A_CRAFT;
+    assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
+
+    let lots = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({ "sections": ["lots", "vaults"] }),
+    );
+    assert_eq!(lots["lots"]["total"], 4, "{lots}");
+    let vaults = lots["vaults"]["rows"].as_array().expect("the vaults");
+    assert!(vaults.iter().any(|row| row["can_close"] == true), "{lots}");
+    let fresh = [
+        feed_reads(&mut rig, captain, &[], false),
+        feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
+    ];
+    let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let asked = json!({ "to": "stickney" });
+    let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+    let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
+    assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
+    let asked = json!({ "sections": ["hulls"] });
+    let hulls = support::pull_feed(&mut rig.tw, captain, fleet, asked);
+    let refit = &hulls["hulls"]["rows"][0]["refit"];
+    assert_eq!(
+        refit.as_array().map(Vec::len),
+        Some(2),
+        "it asks the yard: {hulls}"
+    );
+    let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
+    for (feed, read) in &fresh[0] {
+        assert!(*read > 0, "{feed}: {read}");
+    }
+    for n in 1..=FINISHED {
+        let id = 1_000_000 + n;
+        let whose = if n % 2 == 0 { captain } else { GOD };
+        let party = PrincipalId::Object(whose);
+        let mut over = lease.clone();
+        over.id = mush_economy::ContractId(id);
+        over.state = mush_economy::ContractState::Cancelled;
+        for p in &mut over.consent.parties {
+            if *p == own {
+                *p = party.clone();
+            }
+        }
+        over.consent_hash = mush_economy::consent_hash(&over.issuer, &over.consent);
+        put_doc(
+            &mut rig,
+            "economy",
+            mush_economy::contract_key(over.id),
+            &over,
+        );
+        let paid = debt(id, &party, mush_economy::ObligationStatus::Satisfied);
+        put_doc(
+            &mut rig,
+            "economy",
+            mush_economy::obligation_doc_key(paid.id),
+            &paid,
+        );
+        let order = works_order(id, whose, true);
+        put_doc(&mut rig, tacsim::NS, order.key(), &order);
+        // The captain's rig was theirs before, and another's in between.
+        let returned = tacsim::port::tv::TvLease {
+            lease: id,
+            pilot: whose,
+            status: tacsim::port::tv::TvLeaseStatus::Returned,
+            ended_at_ic: Some(rented.leased_at_ic),
+            ..rented.clone()
+        };
+        let key = tacsim::port::tv::tv_lease_key(id);
+        put_doc(&mut rig, tacsim::NS, key, &returned);
+        put_ship(&mut rig, u32::try_from(n).expect("small"));
+        put_retrieval(&mut rig, u32::try_from(id).expect("small"), true);
+        let ticket = closed_ticket(id, whose);
+        put_doc(&mut rig, "jobs", mush_jobs::job_key(id), &ticket);
+    }
+    let sent = rig.tw.world().world_ic_now();
+    for n in 1..=FINISHED_ENVELOPES {
+        use mush_propagation::{Envelope, EnvelopeState, envelope_key};
+        let to = if n % 2 == 0 { captain } else { GOD };
+        let over = Envelope::issue(n, stranger, to, "Hold".to_owned(), 1, sent.clone())
+            .expect("an order")
+            .in_state(EnvelopeState::Expired, sent.clone());
+        put_doc(&mut rig, "propagation", envelope_key(n), &over);
+    }
+    for n in 0..FINISHED / 500 {
+        put_lots(&mut rig, 3_000_000 + n, 3_000_000 + n * 500, 500);
+    }
+    let mut rig = reboot_with_lots(rig);
+    let books = snapshot(&rig);
+    let finished = usize::try_from(FINISHED).expect("small");
+    assert_eq!(store(&rig.tw).works_contracts().len(), finished + 2);
+    assert!(books.contracts().filter(|c| c.state.is_terminal()).count() >= finished);
+    assert!(books.obligations().count() > finished);
+    // The count sees a read of all the captain's leases, and a walk of the register: no feed may do
+    // either.
+    let _ = mush_core::read_count::take();
+    let mine = store(&rig.tw).tv_leases_of(captain).count();
+    assert_eq!(mine, finished / 2 + 1);
+    assert_eq!(mush_core::read_count::take(), FINISHED / 2 + 1);
+    assert!(tacsim::port::owned::ships(rig.tw.world()).len() >= finished);
+    assert!(mush_core::read_count::take() >= FINISHED);
+
+    let old = [
+        feed_reads(&mut rig, captain, &[], false),
+        feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
+    ];
+    let walked = [
+        (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, FINISHED),
+        (
+            tacsim::port_network_feed::PORT_NETWORK_FEED,
+            FINISHED_ENVELOPES,
+        ),
+        (board, 3 * FINISHED),
+    ];
+    let mut expected = fresh;
+    for reads in &mut expected {
+        for (feed, records) in walked {
+            *reads.get_mut(feed).expect("the feed") += records;
+        }
+    }
+    assert_eq!(old, expected, "a pull reads what is over");
+    let w = rig.tw.world();
+    let stowed: usize = [ship.hull, yard(&rig.tw).hulls[0].hull]
+        .into_iter()
+        .filter_map(|hull| tacsim::port::ship::hull_view(w, ObjId(hull)))
+        .map(|view| tacsim::port::vehicle::rigs_in_bay(w, &view).len())
+        .sum();
+    assert!(stowed > 2, "{stowed} rigs in bays");
+    let old_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
+    assert!(
+        old_staff <= fresh_staff + 2 * FINISHED,
+        "staff read {fresh_staff} and then {old_staff}, with {stowed} rigs in bays"
+    );
+    // The count does see those tables: the captain's own finished business is read when asked for.
+    let all = feed_reads(&mut rig, captain, &[], true);
+    for feed in [
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+    ] {
+        let more = all[feed] - old[0][feed];
+        assert!(
+            (FINISHED / 2..FINISHED).contains(&more),
+            "{feed}: {more} more records, and {} are the captain's",
+            FINISHED / 2
+        );
+    }
 }

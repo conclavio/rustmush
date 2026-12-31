@@ -133,20 +133,19 @@ describe("supply-chain-graph", () => {
     expect(rep.goodsPackCount).toBe(1);
     expect(rep.recipePackCount).toBe(1);
     expect(rep.hullPackCount).toBe(1);
-    expect(rep.totalGoods).toBe(53);
-    expect(rep.totalRecipes).toBe(45);
-    expect(rep.standardRecipeCount).toBe(28);
+    expect(rep.totalGoods).toBe(76);
+    expect(rep.totalRecipes).toBe(46);
+    expect(rep.standardRecipeCount).toBe(29);
     expect(rep.hullKitRecipeCount).toBe(17);
     expect(rep.maxChainDepth).toBeGreaterThanOrEqual(3);
     expect(rep.errorCount).toBe(0);
     expect(rep.unpricedCount).toBe(0);
     expect(rep.cycleCount).toBe(0);
-    expect(rep.grade).toBe("B");
+    expect(rep.networkScore).toBeGreaterThanOrEqual(75);
     expect(rep.markdownReport).toContain("## Cross-Catalog Goods & Industry Economy Network Matrix");
 
     const empty = auditCatalogEconomyNetwork([]);
     expect(empty.networkScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_ECONOMY_NETWORK"]);
   });
 });

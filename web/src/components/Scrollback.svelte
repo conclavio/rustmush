@@ -25,6 +25,14 @@
   } = $props();
 
   let viewport: HTMLDivElement | undefined = $state();
+  /** The height of the viewport: what stands above it takes and gives room. */
+  let height = $state(0);
+  $effect(() => {
+    if (!viewport || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => (height = viewport?.clientHeight ?? 0));
+    watch.observe(viewport);
+    return () => watch.disconnect();
+  });
 
   /** Pinned = within this many px of the bottom. */
   const PIN_SLOP = 48;
@@ -66,11 +74,12 @@
     sb.setPinned(true);
   }
 
-  // Autoscroll on new content while pinned — and nothing else here: the
+  // Autoscroll on new content while pinned, or on a new height — and nothing else here: the
   // anchor restore below keys on a real prepend, never on an unrelated live
   // push while a fetch is in flight.
   $effect(() => {
     void sb.entries.length; // track
+    void height;
     if (sb.pinned) {
       void tick().then(() => {
         if (viewport) {
@@ -166,7 +175,8 @@
   .wrap {
     position: relative;
     flex: 1;
-    min-height: 0;
+    /* The column around it scrolls sooner than that the talk is gone. */
+    min-height: 8rem;
     display: flex;
   }
 

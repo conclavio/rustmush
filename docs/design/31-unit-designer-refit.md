@@ -1,5 +1,11 @@
 # 31. The unit designer and the refit bay
 
+> **Note, 2026-12-23: the designer is part of the Content Studio now** (Q-53-24, cut CS.10a,
+> [doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)). `UnitDesignerStudio.svelte` and its
+> tab are deleted. A design starts in Ships & Units from the open unit, with `New Design from This Unit`, and its
+> look is edited in Looks & Dolls, which has the preview and the look check of §6. Publish and the registry work as
+> written here (D-31-9). Export and the pull request are those of the studio's workspace.
+
 **Draft 0.7 — 2026-10-30, UD.4 split; UD.4a built; refit families found by mount.** The owner
 ruled refit families match by mount, not by renamed slot ids (D-31-14 amended). UD.4a is the
 engine; UD.4b is the authoritative bay order (the IC custody participant does not yet close a
@@ -212,8 +218,9 @@ game itself runs, never by a second implementation:
   ready to commit; nothing is stored. A check takes well under a tenth of a second.
 - **The look is checked in the editor**, by `mush_pixel::design::check_look` in
   `mush-pixel-wasm` (`mp_check_look`): every section of the unit in the doll, every doll part a
-  section and facet the unit has, every weapon name and sheet muzzle a weapon component of it, the
-  model in the catalogue and its height and width within the matrix check's bounds of the look's
+  section and facet the unit has, every weapon name and every muzzle of the look's own sheet a weapon
+  component of it (a muzzle of the model's sheet need not be, since CS.10a: the line tank's model shows
+  the laser's too, so no design from that tank could keep it), the model in the catalogue and its height and width within the matrix check's bounds of the look's
   `size_cm` (D-31-5; a weapon the model shows no muzzle for is a note, not a refusal). The
   `unit_looks` contract test holds every shipped look to the same function. The model preview
   (`mp_preview`) draws in the editor too.
@@ -229,12 +236,17 @@ publishing needs anyway.
 **D-31-8 Two exits: the repo and the instance.** Like the map editor, the studio exports files: a
 rules pack for `crates/tacsim/content/units/` and a look for `crates/mush-pixel/looks/`, downloaded
 or (when the studio runs against a dev checkout) written beside it, and a person commits them; a
-committed design is shipped content, embedded and digest-pinned like the rest. Unlike the map
+committed design is shipped content, embedded and digest-pinned like the rest. Both files are named
+`design_<slug>.json`, so a design never takes the file of a shipped unit or look. Unlike the map
 editor, the studio can also **publish** a design to the running instance (D-31-9), so staff can
 field and play a design the day it is drawn and commit it once it has earned its place. The
 committed form and the published form are the same bytes: committing a published design is
 copying two files, and the shipped pack then dedupes against the ledger row by digest exactly as an
 operator pack on `pack_paths` does today (`Catalog::build_from`).
+
+*(Note, 2026-12-21: there is a third exit. The Content Studio can hand its workspace to the content
+pull request service, [ops.md](../ops.md#content-pull-requests). The server then makes the commit, and
+with pushing switched on it opens a pull request. A person still reviews and merges it.)*
 
 **D-31-9 The runtime design registry rides the pack ledger.** A published design is an operator
 pack whose bytes live in Redis instead of on a path: `tacsim:design:{id}@{version}` holds the pack

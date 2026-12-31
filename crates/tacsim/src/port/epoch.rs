@@ -47,7 +47,7 @@ use crate::port::map::PortMap;
 use crate::port::ship::{Berth, berth_of, hull_view, is_hangar_port};
 use crate::port::ship_mind::{self, MindOp};
 use crate::port::voyage::{LAUNCH_GRACE_FIRES, VoyageState, lane_ports};
-use crate::port_tick::{Fire, PortTickState, Step, SwapRefused, gone, port_error};
+use crate::port_tick::{Fire, PortTickState, Reads, Step, SwapRefused, gone, port_error};
 use crate::store::TacsimStore;
 use crate::surface::black_box::{self, BlackBoxLine, BlackBoxParticipant, SealFacts};
 use crate::surface::excursion::ClaimCursor;
@@ -267,9 +267,9 @@ pub(crate) fn open_id_in(engine: &mush_core::Engine, hull: ObjId) -> Option<Sort
 }
 
 /// A hull's epoch record through the tick's own typed-state lens; `Err` when the lens refuses.
-pub(crate) fn record_at(ctx: &Ctx<'_>, hull: ObjId) -> Result<Option<ShipEpochRecord>, ()> {
-    let handles = ctx.w.module_state::<PortHandles>().ok_or(())?;
-    ctx.action_state(&handles.families.epochs, &EpochKey(hull))
+pub(crate) fn record_at(ctx: &impl Reads, hull: ObjId) -> Result<Option<ShipEpochRecord>, ()> {
+    let handles = ctx.world().module_state::<PortHandles>().ok_or(())?;
+    ctx.record(&handles.families.epochs, &EpochKey(hull))
         .map(|found| found.cloned())
         .map_err(|_| ())
 }

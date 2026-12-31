@@ -6,11 +6,15 @@ import {
   applyNpcModelToDoc,
   extractLorePools,
   extractNpcModels,
+  newCrewTerms,
+  newPassengerTerms,
   nextUniqueEntryId,
+  venueOfStation,
   type LorePoolEditorModel,
   type NpcEditorModel,
 } from "./npc-editor";
-import type { QuestEditorModel } from "./quest-editor";
+import { extractQuestModels, type QuestEditorModel } from "./quest-editor";
+import type { CatalogData, PackSummary } from "./store";
 
 export interface NpcPromptPreview {
   assembledPrompt: string;
@@ -108,11 +112,14 @@ const TIER_TOKEN_CAPS: Record<string, number> = {
 
 const OBJECTIVE_MINUTES: Record<string, number> = {
   observation: 1.5,
+  prospecting_license: 1.5,
   contact: 2.0,
   coop_enrolment: 2.5,
   market_purchase: 2.5,
   market_sale: 2.5,
+  rig_aboard: 2.5,
   ship_refit: 3.0,
+  works_order: 3.0,
   trade: 3.5,
   passenger: 4.5,
   paid_passage: 5.0,
@@ -484,7 +491,7 @@ export const NPC_ROLE_PRESETS: readonly NpcRolePresetSpec[] = [
     ],
     watch: ["hull", "repair", "thruster"],
     interfaces: ["hire"],
-    commandRefs: ["+sortie", "+crew"],
+    commandRefs: ["+sortie"],
     tags: ["corridor_trade"],
   },
   {
@@ -567,18 +574,44 @@ function inferDefaultRoomPack(doc: JsonValue | null): string {
   return "neighborhood.ceres_freeport";
 }
 
+/**
+ * The room that a new person or a new quest step of this pack starts in: one that the pack's own people
+ * or quests use, else the first room of the station that the pack belongs to or requires. The room is
+ * empty when the catalog does not know the station, and the author picks one.
+ */
+export function defaultRoomOf(
+  doc: JsonValue | null,
+  stations: CatalogData["stations"],
+): { roomPack: string; room: string } {
+  const npc = extractNpcModels(doc).find((n) => n.roomPack && n.room);
+  if (npc) return { roomPack: npc.roomPack, room: npc.room };
+  const step = extractQuestModels(doc).flatMap((q) => q.checkpoints).find((c) => c.roomPack && c.roomEntry);
+  if (step) return { roomPack: step.roomPack, room: step.roomEntry };
+  const manifest = (doc as { manifest?: { id?: unknown; requires?: unknown } } | null)?.manifest;
+  const required = Array.isArray(manifest?.requires) ? (manifest.requires as Array<{ id?: unknown } | null>) : [];
+  const named = [manifest?.id, ...required.map((r) => r?.id)]
+    .map((id) => String(id ?? "").trim().replace(/^tacsim\.cast\./, "neighborhood."))
+    .find((id) => id.startsWith("neighborhood."));
+  const roomPack = named ?? stations[0]?.pack_id ?? "";
+  return { roomPack, room: stations.find((s) => s.pack_id === roomPack)?.rooms[0]?.id ?? "" };
+}
+
 /** Create a complete, byte-budget-clean, guardrail-verified NPC from a canonical archetype preset. */
 export function createNpcFromRolePreset(
   doc: JsonValue,
   presetId: NpcRolePresetId | string,
   roomPack?: string,
   room?: string,
+  packs: readonly PackSummary[] = [],
+  ports: CatalogData["ports"] = [],
 ): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
   const preset =
     NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
   const { slug, entryId } = nextUniqueEntryId(doc, "npc", preset.baseSlug);
   const resolvedRoomPack = roomPack?.trim() || inferDefaultRoomPack(doc);
-  const resolvedRoom = room?.trim() || "room.c04_concourse";
+  // An empty room is one that the author picks. Only a missing one has a stand-in.
+  const resolvedRoom = room?.trim() ?? "room.c04_concourse";
+  const port = venueOfStation(ports, resolvedRoomPack);
 
   const model: NpcEditorModel = {
     slug,
@@ -606,12 +639,8 @@ export function createNpcFromRolePreset(
     crewTerms:
       preset.role === "crew"
         ? {
-            schema: 1,
-            npc: entryId,
-            port: "ceres",
+            ...newCrewTerms(entryId, port),
             duties: ["recovery", "mining"],
-            fee_minor: 45_000,
-            daily_wage_minor: 2_200,
             entryKey: `crew.${slug}`,
             entryKind: "crew_offer",
             mission_scope: "subordinate_operator",
@@ -620,24 +649,17 @@ export function createNpcFromRolePreset(
     passengerTerms:
       preset.role === "passenger"
         ? {
-            npc: entryId,
-            origin: "ceres",
-            destination: "stickney",
-            fare_minor: 48_000,
+            ...newPassengerTerms(entryId, port),
             opening_fare_minor: 48_000,
             max_fare_minor: 62_000,
             funding_minor: 75_000,
-            deadline_days: 14,
-            opening:
-              "Need a clean cabin to Stickney Yards before the settlement window closes.",
-            settled: "Prompt arrival and fair ledger, Captain.",
             entryKey: `passenger.${slug}`,
           }
         : null,
   };
 
   return {
-    doc: applyNpcModelToDoc(doc, model),
+    doc: applyNpcModelToDoc(doc, model, packs),
     model,
     entryId,
   };
@@ -767,12 +789,14 @@ function classifyObjectiveActivity(kind: string): QuestActivityBucket {
     case "trade":
     case "market_purchase":
     case "market_sale":
+    case "works_order":
     case "passenger":
     case "paid_passage":
       return "trade";
     case "survey":
     case "survey_commission":
     case "surface_mine":
+    case "rig_aboard":
       return "exploration";
     case "ship_refit":
       return "combat_ops";
@@ -1128,8 +1152,6 @@ export function qualifyBareQuestPrerequisites(
   };
 }
 
-export type CastDialogueQaGrade = "A" | "B" | "C" | "D" | "F";
-
 export type CastDialogueFindingCode =
   | "SELF_CONFLICTING_GUARDRAIL"
   | "BANNED_2350_DIALOGUE_TERM"
@@ -1170,23 +1192,9 @@ export interface CastPackDialogueQaReport {
   warningCount: number;
   autoFixableCount: number;
   qaScore: number;
-  grade: CastDialogueQaGrade;
   readyForRelease: boolean;
   rows: CastNpcDialogueQaRow[];
   findings: CastDialogueFinding[];
-  summary: string;
-}
-
-export interface CastPackDialogueAutoGroundResult {
-  doc: JsonValue;
-  changed: boolean;
-  scrubbedBannedTermsCount: number;
-  resolvedGuardrailConflictsCount: number;
-  seededGroundingFieldsCount: number;
-  syncedCommandsCount: number;
-  totalActions: number;
-  beforeReport: CastPackDialogueQaReport;
-  afterReport: CastPackDialogueQaReport;
   summary: string;
 }
 
@@ -1199,9 +1207,6 @@ const DIALOGUE_2350_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
   ["warp", "transit burn"],
   ["FTL", "high-G flip"],
 ];
-
-const CANONICAL_SAFE_GUARDRAIL =
-  "Classified naval cipher keys; private syndicate black-market ledgers.";
 
 const DIALOGUE_STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
@@ -1304,14 +1309,6 @@ function cmpOrdinalDlg(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function gradeForDialogueScore(score: number): CastDialogueQaGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
 function isWordBoundaryChar(ch: string | undefined): boolean {
   if (!ch) return false;
   const code = ch.charCodeAt(0);
@@ -1339,38 +1336,6 @@ function containsWholeTermCaseInsensitive(text: string, term: string): boolean {
   return false;
 }
 
-function replaceWholeTermCaseInsensitive(
-  text: string,
-  term: string,
-  replacement: string,
-): { next: string; replaced: boolean } {
-  if (!text || !term) return { next: text, replaced: false };
-  const hay = text.toLowerCase();
-  const needle = term.toLowerCase();
-  let pos = 0;
-  let out = "";
-  let replaced = false;
-  while (pos < text.length) {
-    const idx = hay.indexOf(needle, pos);
-    if (idx < 0) {
-      out += text.slice(pos);
-      break;
-    }
-    const beforeOk = idx === 0 || !isWordBoundaryChar(hay[idx - 1]);
-    const afterIdx = idx + needle.length;
-    const afterOk = afterIdx >= hay.length || !isWordBoundaryChar(hay[afterIdx]);
-    if (beforeOk && afterOk) {
-      out += text.slice(pos, idx) + replacement;
-      pos = afterIdx;
-      replaced = true;
-    } else {
-      out += text.slice(pos, idx + 1);
-      pos = idx + 1;
-    }
-  }
-  return replaced ? { next: out, replaced: true } : { next: text, replaced: false };
-}
-
 function findBannedTermsInNpc(npc: NpcEditorModel): string[] {
   const texts = [npc.persona, npc.background, npc.speechStyle, ...npc.knows, ...npc.fallback];
   const found = new Set<string>();
@@ -1383,19 +1348,6 @@ function findBannedTermsInNpc(npc: NpcEditorModel): string[] {
     }
   }
   return [...found].sort(cmpOrdinalDlg);
-}
-
-function scrubBannedTermsInText(text: string): { next: string; changed: boolean } {
-  let cur = text;
-  let changed = false;
-  for (const [term, replacement] of DIALOGUE_2350_REPLACEMENTS) {
-    const res = replaceWholeTermCaseInsensitive(cur, term, replacement);
-    if (res.replaced) {
-      cur = res.next;
-      changed = true;
-    }
-  }
-  return { next: cur, changed };
 }
 
 function hasSelfConflictingGuardrail(
@@ -1520,7 +1472,6 @@ export function runCastPackDialogueQa(doc: JsonValue | null): CastPackDialogueQa
     npcs.length > 0 ? roundIntAway(groundingSum / npcs.length) : 100;
   const rawScore = Math.max(0, 100 - errorCount * 18 - warningCount * 6);
   const qaScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
-  const grade = gradeForDialogueScore(qaScore);
   const readyForRelease = errorCount === 0 && qaScore >= 85;
 
   return {
@@ -1533,145 +1484,10 @@ export function runCastPackDialogueQa(doc: JsonValue | null): CastPackDialogueQa
     warningCount,
     autoFixableCount,
     qaScore,
-    grade,
     readyForRelease,
     rows,
     findings,
-    summary: `Cast Dialogue QA Grade ${grade} ${qaScore}% (${cleanNpcCount}/${npcs.length} clean · avg grounding ${averageGroundingPct}% · ${errorCount}e/${warningCount}w)`,
+    summary: `Cast dialogue advice score ${qaScore}% (${cleanNpcCount}/${npcs.length} clean · avg grounding ${averageGroundingPct}% · ${errorCount}e/${warningCount}w)`,
   };
 }
 
-/**
- * 1-Click Strictly Idempotent Cast Dialogue Auto-Grounder: scrubs banned 2350
- * tropes, resolves self-conflicting guardrails, seeds missing knows/does_not_know/
- * fallback grounding lines, and syncs interface command refs across every character
- * in the cast pack (Engine #113).
- */
-export function autoGroundCastPackDialogue(
-  doc: JsonValue,
-): CastPackDialogueAutoGroundResult {
-  const beforeReport = runCastPackDialogueQa(doc);
-  let workingDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  if (beforeReport.autoFixableCount === 0) {
-    return {
-      doc: workingDoc,
-      changed: false,
-      scrubbedBannedTermsCount: 0,
-      resolvedGuardrailConflictsCount: 0,
-      seededGroundingFieldsCount: 0,
-      syncedCommandsCount: 0,
-      totalActions: 0,
-      beforeReport,
-      afterReport: beforeReport,
-      summary: "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-    };
-  }
-
-  const npcs = extractNpcModels(workingDoc).sort((a, b) => cmpOrdinalDlg(a.entryId, b.entryId));
-  const lorePools = extractLorePools(workingDoc);
-
-  let scrubbedBannedTermsCount = 0;
-  let resolvedGuardrailConflictsCount = 0;
-  let seededGroundingFieldsCount = 0;
-  let syncedCommandsCount = 0;
-
-  for (const npc of npcs) {
-    let npcDirty = false;
-
-    const pRes = scrubBannedTermsInText(npc.persona);
-    if (pRes.changed) {
-      npc.persona = pRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    const bRes = scrubBannedTermsInText(npc.background);
-    if (bRes.changed) {
-      npc.background = bRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    const sRes = scrubBannedTermsInText(npc.speechStyle);
-    if (sRes.changed) {
-      npc.speechStyle = sRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    npc.knows = npc.knows.map((line) => {
-      const r = scrubBannedTermsInText(line);
-      if (r.changed) {
-        scrubbedBannedTermsCount += 1;
-        npcDirty = true;
-      }
-      return r.next;
-    });
-    npc.fallback = npc.fallback.map((line) => {
-      const r = scrubBannedTermsInText(line);
-      if (r.changed) {
-        scrubbedBannedTermsCount += 1;
-        npcDirty = true;
-      }
-      return r.next;
-    });
-
-    if (!npc.knows.some((k) => k.trim().length > 0)) {
-      npc.knows = [`${npc.name || npc.entryId} station roster; local berth schedules.`];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-    if (!npc.fallback.some((f) => f.trim().length > 0)) {
-      npc.fallback = ["Check posted concourse notices; manifest desk is logging traffic."];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-    if (!npc.doesNotKnow.some((d) => d.trim().length > 0)) {
-      npc.doesNotKnow = [CANONICAL_SAFE_GUARDRAIL];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-
-    if (hasSelfConflictingGuardrail(npc, lorePools)) {
-      const surviving = npc.doesNotKnow.filter((d) => {
-        if (!d.trim()) return false;
-        return !npc.knows.some((k) => k.trim() && matchesGuardrailContent(contentTokens(k), d));
-      });
-      if (surviving.length === 0) surviving.push(CANONICAL_SAFE_GUARDRAIL);
-      npc.doesNotKnow = surviving;
-      resolvedGuardrailConflictsCount += 1;
-      npcDirty = true;
-    }
-
-    const synced = syncRecommendedCommands(npc).slice(0, 8);
-    if (synced.length > npc.commandRefs.length) {
-      syncedCommandsCount += synced.length - npc.commandRefs.length;
-      npc.commandRefs = synced;
-      npcDirty = true;
-    }
-
-    if (npcDirty) {
-      workingDoc = applyNpcModelToDoc(workingDoc, npc);
-    }
-  }
-
-  const totalActions =
-    scrubbedBannedTermsCount +
-    resolvedGuardrailConflictsCount +
-    seededGroundingFieldsCount +
-    syncedCommandsCount;
-  const changed = totalActions > 0;
-  const afterReport = changed ? runCastPackDialogueQa(workingDoc) : beforeReport;
-
-  return {
-    doc: workingDoc,
-    changed,
-    scrubbedBannedTermsCount,
-    resolvedGuardrailConflictsCount,
-    seededGroundingFieldsCount,
-    syncedCommandsCount,
-    totalActions,
-    beforeReport,
-    afterReport,
-    summary: changed
-      ? `Auto-grounded cast dialogue (${totalActions} action(s): Grade ${beforeReport.grade} ${beforeReport.qaScore}% -> Grade ${afterReport.grade} ${afterReport.qaScore}%).`
-      : "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-  };
-}

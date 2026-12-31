@@ -264,5 +264,55 @@ namespace TacSim.Tests
             Assert.AreEqual(14, cleanSheet.Facings["front"].Still.Count);
             Assert.AreEqual('g', cleanSheet.Facings["front"].Still[10][5]);
         }
+
+        [Test]
+        public void B408_ARepairKeepsThePixelsAndTheEntryOfAGlyphWhoseMaterialItDoesNotKnow()
+        {
+            var doc = TacSimSpriteSheetModel.ApplyToDoc(null, TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon"));
+            doc["sprites"]["palette"]["t"] = JsonNode.FromString("chrome");
+            var sheet = TacSimSpriteSheetModel.Parse(doc);
+            var issues = TacSimSpriteSheetModel.Validate(sheet);
+            Assert.AreEqual(1, issues.Count);
+            StringAssert.Contains("\"t\" has the unknown material \"chrome\"", issues[0].Message);
+
+            sheet.Anchor = new StudioPixelCoord(99, 99);
+            Assert.AreEqual(1, TacSimSpriteSheetModel.RepairSheet(sheet));
+            doc["sprites"]["anchor"] = JsonNode.Parse("[15, 13]");
+            Assert.AreEqual(doc.ToPrettyJson(), TacSimSpriteSheetModel.ApplyToDoc(null, sheet).ToPrettyJson());
+        }
+
+        [Test]
+        public void B408_ALiveryChangesNothingOnASecondPressAndLeavesAnAuthorsOwnMaterialsToStandardHull()
+        {
+            StudioSpriteSheetModel Stock() => TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            string Palette(StudioSpriteSheetModel s) => TacSimSpriteSheetModel.ApplyToDoc(null, s)["sprites"]["palette"].ToPrettyJson();
+            var own = Stock();
+            own.Palette.Find(e => e.Glyph == 't').Material = "team-dark";
+            own.Palette.Find(e => e.Glyph == 'm').Material = "steel-dark";
+            own.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'x', Material = "steel-dark" });
+            own.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'z', Material = "team" });
+            var ownDoc = TacSimSpriteSheetModel.ApplyToDoc(null, own);
+            foreach (string id in new[] { "standard_hull", "faction_parade", "gunmetal_stealth", "high_vis_industrial" })
+            {
+                foreach (var sheet in new[] { Stock(), TacSimSpriteSheetModel.Parse(ownDoc) })
+                {
+                    TacSimSpriteSheetModel.ApplyMaterialLivery(sheet, id);
+                    Assert.AreEqual(0, TacSimSpriteSheetModel.ApplyMaterialLivery(sheet, id), id);
+                }
+            }
+            // Back to the stock materials from any livery, and from one livery to another as from the stock.
+            var worn = Stock();
+            TacSimSpriteSheetModel.ApplyMaterialLivery(worn, "high_vis_industrial");
+            TacSimSpriteSheetModel.ApplyMaterialLivery(worn, "faction_parade");
+            var parade = Stock();
+            TacSimSpriteSheetModel.ApplyMaterialLivery(parade, "faction_parade");
+            Assert.AreEqual(Palette(parade), Palette(worn));
+            TacSimSpriteSheetModel.ApplyMaterialLivery(worn, "standard_hull");
+            Assert.AreEqual(Palette(Stock()), Palette(worn));
+
+            var tracks = Stock();
+            tracks.Palette.Find(e => e.Glyph == 't').Material = "rubber";
+            Assert.AreEqual(0, TacSimSpriteSheetModel.ApplyMaterialLivery(tracks, "standard_hull"));
+        }
     }
 }

@@ -53,7 +53,7 @@ fn state_ref<'a>(ctx: &'a Ctx<'_>) -> &'a ScenesState {
         .expect("scenes state slot installed at registration")
 }
 
-fn is_staff(w: &World, who: ObjId) -> bool {
+pub(crate) fn is_staff(w: &World, who: ObjId) -> bool {
     perm::has_role(w, who, Role::Royalty)
 }
 
@@ -65,6 +65,15 @@ fn announce(ctx: &mut Ctx<'_>, room: ObjId, text: impl Into<String>) {
 fn to_actor(ctx: &mut Ctx<'_>, text: impl Into<String>) {
     let actor = ctx.actor;
     ctx.out.sys_to_actor(actor, "scene", text.into());
+}
+
+/// One scene event as a line that opens with the game's own `before`. The rest
+/// is marked as player text whatever its kind: an emit is all the player's
+/// words, and nothing in a transcript is for a client to read a state from.
+fn event_to_actor(ctx: &mut Ctx<'_>, before: &str, event: &str) {
+    let actor = ctx.actor;
+    ctx.out
+        .player_text_to_actor(actor, "scene", before, event, "", None);
 }
 
 /// The actor's current room, or a user error.
@@ -107,7 +116,7 @@ pub(crate) fn can_see_actor(w: &World, viewer: ObjId, target: ObjId) -> bool {
     viewer == target || is_staff(w, viewer) || !is_dark(w, target)
 }
 
-fn public_name(w: &World, who: ObjId) -> String {
+pub(crate) fn public_name(w: &World, who: ObjId) -> String {
     if is_dark(w, who) {
         "Someone".to_string()
     } else {
@@ -327,26 +336,25 @@ fn timestop_start(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The scene that goes on for `who`: the one they are in, or, for **staff** who
+/// are in none, the one anchored to the room they are standing in — the recovery
+/// path when, say, the facilitator was destroyed and an admin walks in to end
+/// it. The `scenes` feed asks this too, so its reader sees what they can drive.
+pub(crate) fn current_scene(w: &World, who: ObjId) -> Option<&SceneRecord> {
+    let scenes = w.module_state::<ScenesState>()?;
+    scenes.active_scene_of(who).or_else(|| {
+        let room = w.get(who).filter(|_| is_staff(w, who))?.location?;
+        scenes.active_scene_at(room)
+    })
+}
+
 /// Resolve the scene the actor may drive, checking the facilitator/staff gate.
-/// A participant drives their own scene; **staff** may additionally drive the
-/// scene anchored to the room they are standing in even if they were never a
-/// participant — the recovery path when, say, the facilitator was destroyed and
-/// an admin walks in to end it.
 fn driver_scene(ctx: &Ctx<'_>) -> Result<SceneRecord, CmdError> {
     let actor = ctx.actor;
-    let staff = is_staff(ctx.w, actor);
-    let s = state_ref(ctx)
-        .active_scene_of(actor)
+    let s = current_scene(ctx.w, actor)
         .cloned()
-        .or_else(|| {
-            if !staff {
-                return None;
-            }
-            let room = ctx.w.get(actor).and_then(|o| o.location)?;
-            state_ref(ctx).active_scene_at(room).cloned()
-        })
         .ok_or_else(|| CmdError::msg("You are not in a scene."))?;
-    if s.facilitator != actor && !staff {
+    if s.facilitator != actor && !is_staff(ctx.w, actor) {
         return Err(CmdError::msg(
             "Only the scene's facilitator (or staff) can do that.",
         ));
@@ -734,7 +742,7 @@ fn record_consent(
             "scene",
             format!(
                 "{} on {about} (scene #{}): {choice}. Tally: {}.",
-                display_name(ctx.w, participant),
+                viewer_name(ctx.w, facilitator, participant),
                 updated.id,
                 counts.join(", ")
             ),
@@ -1028,7 +1036,7 @@ fn release_member(
         );
     }
     crate::panel::publish(ctx, &updated);
-    crate::panel::publish_none(ctx, who);
+    crate::panel::publish_released(ctx, who);
     Ok(())
 }
 
@@ -1423,15 +1431,15 @@ impl StoreReadCompletion for ScenesArchiveRead {
                 to_actor(ctx, "  (nothing you witnessed)");
             }
             for l in lines {
-                to_actor(ctx, format!("  {l}"));
+                event_to_actor(ctx, "  ", &l);
             }
         } else {
             let privileged = actor == s.facilitator || staff;
-            let lines: Vec<String> = events
+            let lines: Vec<(u64, String)> = events
                 .iter()
                 .filter_map(|(seq, ev)| {
                     render_event(ctx.w, &s, actor, staff, privileged, ev)
-                        .map(|rendered| format!("  {:>3}. {rendered}", seq))
+                        .map(|rendered| (*seq, rendered))
                 })
                 .collect();
             to_actor(
@@ -1445,8 +1453,8 @@ impl StoreReadCompletion for ScenesArchiveRead {
                     lines.len()
                 ),
             );
-            for l in lines {
-                to_actor(ctx, l);
+            for (seq, l) in lines {
+                event_to_actor(ctx, &format!("  {seq:>3}. "), &l);
             }
         }
     }
@@ -1514,13 +1522,9 @@ fn render_event(
     if is_hidden_dark_visitor_event(w, scene, viewer, staff, ev) {
         return None;
     }
-    let who = ev.actor.map_or_else(String::new, |a| {
-        if staff || a == viewer || !is_dark(w, a) {
-            display_name(w, a)
-        } else {
-            "Someone".to_string()
-        }
-    });
+    let who = ev
+        .actor
+        .map_or_else(String::new, |a| viewer_name(w, viewer, a));
     let s = |k: &str| ev.detail.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let line = match ev.kind {
         SceneEventKind::Started => "The scene began.".to_string(),
@@ -1603,13 +1607,13 @@ fn timestop_log(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let viewer = ctx.actor;
     let entries = state_ref(ctx).events.open_entries(&log_id).to_vec();
     let archived = total.saturating_sub(entries.len() as u64);
-    let lines: Vec<String> = entries
+    let lines: Vec<(u64, String)> = entries
         .iter()
         .filter_map(|e| {
             serde_json::from_value::<SceneEvent>(e.value.clone())
                 .ok()
                 .and_then(|ev| render_event(ctx.w, &s, viewer, staff, privileged, &ev))
-                .map(|rendered| format!("  {:>3}. {rendered}", e.seq))
+                .map(|rendered| (e.seq, rendered))
         })
         .collect();
     let header = if archived > 0 {
@@ -1626,8 +1630,8 @@ fn timestop_log(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         format!("Scene #{} — {} event(s):", s.id, lines.len())
     };
     to_actor(ctx, header);
-    for line in lines {
-        to_actor(ctx, line);
+    for (seq, line) in lines {
+        event_to_actor(ctx, &format!("  {seq:>3}. "), &line);
     }
     Ok(())
 }
@@ -1647,7 +1651,7 @@ fn recap_line(
     }
     let who = ev
         .actor
-        .map_or_else(String::new, |a| display_name(ctx.w, a));
+        .map_or_else(String::new, |a| viewer_name(ctx.w, viewer, a));
     let s = |k: &str| {
         ev.detail
             .get(k)
@@ -1749,7 +1753,7 @@ fn scene_recap(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         to_actor(ctx, "  (nothing you witnessed)");
     }
     for l in lines {
-        to_actor(ctx, format!("  {l}"));
+        event_to_actor(ctx, "  ", &l);
     }
     Ok(())
 }
@@ -1793,6 +1797,12 @@ fn show_scene(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether `viewer` may read who answered what in the consent requests of `s`: the facilitator and
+/// staff. Everybody else reads the counts. The `scenes` feed asks this too.
+pub(crate) fn reads_votes(w: &World, viewer: ObjId, s: &SceneRecord) -> bool {
+    viewer == s.facilitator || is_staff(w, viewer)
+}
+
 /// The consent tally for `+timestop/who` (D6): everyone sees counts; the
 /// facilitator and staff also see who answered what.
 fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
@@ -1802,7 +1812,7 @@ fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
     if subjects.is_empty() {
         return Vec::new();
     }
-    let privileged = ctx.actor == s.facilitator || is_staff(ctx.w, ctx.actor);
+    let privileged = reads_votes(ctx.w, ctx.actor, s);
     let mut lines = vec!["Consent:".to_string()];
     for about in subjects {
         let tally = s.consent_tally(about);

@@ -423,6 +423,8 @@ impl GameModule for AtlasModule {
         let map_feed = reg.panel_feed(crate::frame::MAP_FEED)?;
         reg.state(crate::frame::MapFeed(Some(map_feed)));
         reg.query_handler(crate::frame::MAP_FEED, Arc::new(MapQuery))?;
+        // Doc 53c, CL.44: the `atlas.travel` feed, which is asked for.
+        crate::travel_panel::register(reg)?;
         // S6: the receptionist's and the bus-watcher's interfaces (doc 14 §4.6).
         reg.interface_provider(
             crate::interface::ATLAS_INTERFACE,
@@ -733,17 +735,39 @@ pub(crate) fn push_op(ctx: &mut Ctx<'_>, op: ModuleWrite) {
 struct MapQuery;
 
 impl mush_core::QueryHandler for MapQuery {
+    /// Without a registry nobody can say who is hidden, so the asker sees only their own unit.
     fn query(
         &self,
         w: &World,
         actor: ObjId,
         _params: &serde_json::Value,
     ) -> Result<mush_proto::OutputEvent, mush_proto::RichText> {
+        Self::answer(w, actor, &|_| false)
+    }
+
+    fn query_with_context(
+        &self,
+        context: &mush_core::HookReadContext<'_>,
+        actor: ObjId,
+        _params: &serde_json::Value,
+    ) -> Result<mush_proto::OutputEvent, mush_proto::RichText> {
+        Self::answer(context.world(), actor, &|who| {
+            context.can_perceive(actor, who)
+        })
+    }
+}
+
+impl MapQuery {
+    fn answer(
+        w: &World,
+        actor: ObjId,
+        perceives: &dyn Fn(ObjId) -> bool,
+    ) -> Result<mush_proto::OutputEvent, mush_proto::RichText> {
         let domain = mush_sim::pose_of(w, actor).map(|(d, _)| d);
         let frame = domain
             .and_then(|d| {
                 w.module_state::<AtlasState>()
-                    .and_then(|st| crate::frame::frame_for(w, st, actor, d))
+                    .and_then(|st| crate::frame::frame_for(w, st, actor, d, perceives))
             })
             .unwrap_or_else(|| crate::frame::empty_frame(mush_sim::DomainId(0)));
         let data = serde_json::to_value(frame).map_err(|e| {

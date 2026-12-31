@@ -382,6 +382,38 @@ impl TestWorld {
         out.take()
     }
 
+    /// The offers that `panel.offers` has for `actor` now, newest first. It makes a new connection,
+    /// which always gets the list, and lets a second go by.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no module makes offers, for nobody gets a frame then.
+    pub fn panel_offers(&mut self, actor: ObjId) -> Vec<serde_json::Value> {
+        let _ = self.connect(actor);
+        let list = self.told_offers(actor);
+        list.expect("a new connection gets the list")
+    }
+
+    /// Lets a second go by. The offers of the `panel.offers` frame that it brought `actor`, or `None`
+    /// when no frame came.
+    pub fn told_offers(&mut self, actor: ObjId) -> Option<Vec<serde_json::Value>> {
+        self.set_now(self.world().now().saturating_add(1));
+        let mut out = Outbox::new();
+        self.engine.send_panel_offers(&mut out);
+        let sent = out.take();
+        sent.iter().find_map(|(to, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if feed == mush_core::panel_offers::PANEL_OFFERS_FEED
+                    && *to == Audience::Actor(actor) =>
+            {
+                data.pointer("/offers/rows")
+                    .and_then(serde_json::Value::as_array)
+                    .cloned()
+            }
+            _ => None,
+        })
+    }
+
     /// Feed wall time in (unix seconds) — module ticks and `@wait` due
     /// times are relative to it.
     pub fn set_now(&mut self, unix_seconds: i64) {
@@ -711,6 +743,32 @@ pub fn last_room_view(events: &[(Audience, OutputEvent)]) -> Option<&RoomView> {
         OutputEvent::Room(rv) => Some(rv),
         _ => None,
     })
+}
+
+/// The commands the server marked as its own offers ([`mush_proto::OFFER_TAG`]) in `events`: the
+/// only words of a system line a client may make a button of.
+pub fn offered(events: &[(Audience, OutputEvent)]) -> Vec<String> {
+    tagged_spans(events, mush_proto::OFFER_TAG)
+}
+
+/// The words the server marked as another person's ([`mush_proto::PLAYER_TEXT_TAG`]) in `events`:
+/// the words a client shows and reads nothing from.
+pub fn player_text(events: &[(Audience, OutputEvent)]) -> Vec<String> {
+    tagged_spans(events, mush_proto::PLAYER_TEXT_TAG)
+}
+
+/// The text of every system-line span tagged `tag`.
+fn tagged_spans(events: &[(Audience, OutputEvent)], tag: &str) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|(_, event)| match event {
+            OutputEvent::Sys(text) => Some(text),
+            _ => None,
+        })
+        .flat_map(|text| &text.0)
+        .filter(|span| span.tag.as_deref() == Some(tag))
+        .map(|span| span.text.to_string())
+        .collect()
 }
 
 /// Assert that some event addressed to `actor` (their [`Audience::Actor`]

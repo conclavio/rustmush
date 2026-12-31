@@ -1394,3 +1394,96 @@ fn p2_mod_41_delegation_respects_policy_deny_on_grantor() {
         "independent direct grant to 200 must still authorize"
     );
 }
+
+/// **A person's orgs are found without a walk of all of them** (doc 53c, CL.18): each way that
+/// `authorize` can say yes puts the org in reach, and an org with none of them is not in it.
+#[test]
+fn every_org_that_can_authorize_somebody_is_in_their_reach() {
+    let (view, me, friend) = ("economy.account.view", 100, 200);
+    let root = |org: u64| ScopeSelector::Exact(OrgScopeId(org * 10));
+    let mut ops: Vec<OrgMutationOp> = (1..=5)
+        .map(|org| OrgMutationOp::CreateOrg {
+            org: org_rec(org, org * 10),
+            root: scope_rec(org * 10, org, None, 0, 1),
+        })
+        .collect();
+    // 1: a role of theirs. 2: a grant. 3: a friend's grant, delegated. 4: a policy. 5: nothing.
+    ops.push(OrgMutationOp::CreateRole {
+        role: OrgRole {
+            id: RoleId(1),
+            org: OrgId(1),
+            name: "clerk".into(),
+            revision: 1,
+            grants: vec![GrantTemplate {
+                capability: cap(view),
+                scope: root(1),
+                limit: None,
+                delegable: false,
+            }],
+        },
+    });
+    for (org, member) in [(1, me), (5, friend)] {
+        ops.push(OrgMutationOp::PutMembership {
+            membership: OrgMembership {
+                org: OrgId(org),
+                member: ObjId(member),
+                status: MembershipStatus::Active,
+                titles: vec![],
+                roles: (org == 1).then_some(RoleId(1)).into_iter().collect(),
+                visibility: Visibility::Public,
+                since: 0,
+                revision: 1,
+            },
+        });
+    }
+    for (id, org, grantee) in [(1, 2, me), (2, 3, friend)] {
+        ops.push(OrgMutationOp::PutGrant {
+            grant: grant(id, org, grantee, view, root(org), true),
+        });
+    }
+    ops.push(OrgMutationOp::Delegate {
+        delegation: Delegation {
+            id: mush_org::DelegationId(1),
+            org: OrgId(3),
+            grantor: ObjId(friend),
+            grantee: ObjId(me),
+            source_grant: mush_org::GrantId(2),
+            capability: cap(view),
+            scope: root(3),
+            limit: None,
+            expires_at: 1000,
+            source_revision: 1,
+            status: DelegationStatus::Active,
+        },
+    });
+    ops.push(OrgMutationOp::PutPolicy {
+        policy: AccessPolicy {
+            id: mush_org::PolicyId(1),
+            org: OrgId(4),
+            owner: PrincipalId::Organization(OrgId(4)),
+            default: PolicyEffect::Deny,
+            revision: 1,
+            rules: vec![PolicyRule {
+                effect: PolicyEffect::Allow,
+                subject: PolicySubject::Principal(PrincipalId::Object(ObjId(me))),
+                capability: cap(view),
+                scope: root(4),
+                conditions: vec![],
+            }],
+        },
+    });
+    let state = apply(&OrgState::new(), ops);
+
+    let allowed: BTreeSet<OrgId> = state
+        .orgs()
+        .filter(|org| {
+            let asked = req(me, view, org.root_scope.0, 0);
+            mush_org::authorize(&state, &asked, &NoPredicates).is_allow()
+        })
+        .map(|org| org.id)
+        .collect();
+    assert_eq!(allowed, [1, 2, 3, 4].map(OrgId).into());
+    assert_eq!(state.orgs_in_reach(ObjId(me)), allowed);
+    // Of a stranger only the policy has to be asked.
+    assert_eq!(state.orgs_in_reach(ObjId(999)), [OrgId(4)].into());
+}

@@ -8,28 +8,27 @@ description = "mush-party (E6a): the ephemeral party subsystem — a game-neutra
 
 # D-E6-5: a party is NOT an economic principal, and the contract never points back
 # at it. That is a *dependency* claim before it is a design claim, so this list is
-# the enforcement: mush-core plus serde, serde_json and smol_str, and nothing else.
-# No mush-economy, no mush-org, no mush-faction edge — ever. `cargo tree -p
+# the enforcement: mush-core plus serde, serde_json and smol_str, and no other game
+# crate. No mush-economy, no mush-org, no mush-faction edge — ever. `cargo tree -p
 # mush-party` is the test.
 #
-# `tracing` is the one addition to that list, and it is not a game edge: it is the
-# logging facade mush-core already pulls in, needed because a party document that
-# fails its wire is dropped **loudly** at boot rather than failing it.
+# Two entries stand beside that list, and neither is a game edge. mush-core pulls in
+# both. `tracing` is the logging facade: a party document that fails its wire is
+# dropped **loudly** at boot rather than failing it. `mush-proto` is the wire types
+# that a panel frame is made of (the `party` feed, doc 53 unit CL.27).
 [dependencies]
 mush-core.workspace = true
+mush-proto.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 smol_str.workspace = true
 tracing.workspace = true
 
 # Dev-only, and therefore not part of the D-E6-5 claim above (`cargo tree -p
-# mush-party` without `--all-targets` shows none of these). `mush-proto` is here so
-# the acceptance suite can name `OutputEvent` when it asserts that a refusal really
-# was a refusal; neither `mush-core` nor `mush-testkit` re-exports it.
+# mush-party` without `--all-targets` shows none of these).
 [dev-dependencies]
 mush-testkit.workspace = true
 mush-store.workspace = true
-mush-proto.workspace = true
 tokio.workspace = true
 
 [lints]

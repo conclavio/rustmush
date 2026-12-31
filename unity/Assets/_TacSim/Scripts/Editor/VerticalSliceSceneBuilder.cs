@@ -1,4 +1,6 @@
+using System.Linq;
 using TacSim.Arena;
+using TacSim.Catalog;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Space;
@@ -6,6 +8,7 @@ using TacSim.Surface;
 using TacSim.UI;
 using TacSim.World;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -24,6 +27,7 @@ namespace TacSim.Editor
     {
         public const string ScenePath = "Assets/_TacSim/Scenes/VerticalSlice1.unity";
         public const string StandaloneScenePath = "Assets/_TacSim/Scenes/StandaloneBootstrap.unity";
+        public const string CatalogRunnerScenePath = "Assets/_TacSim/Scenes/CatalogRunnerBootstrap.unity";
 
         [MenuItem("TacSim/2. Build Vertical Slice Scene", priority = 20)]
         public static void BuildFromMenu()
@@ -57,37 +61,10 @@ namespace TacSim.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 1. Lighting & Sky / Volume
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
-
-            var keyLightGo = new GameObject("DirectionalKeyLight");
-            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
-            var dirLight = keyLightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
-            dirLight.intensity = 1.15f;
-            dirLight.shadows = LightShadows.Soft;
-
-            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
-            if (volumeProfile != null)
-            {
-                var volGo = new GameObject("GlobalPostProcessVolume");
-                var vol = volGo.AddComponent<Volume>();
-                vol.isGlobal = true;
-                vol.sharedProfile = volumeProfile;
-            }
+            AddLights();
 
             // 2. Main Camera + TacSimCameraRig
-            var camGo = new GameObject("Main Camera");
-            camGo.tag = "MainCamera";
-            var cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
-            camGo.AddComponent<AudioListener>();
-            var camRig = camGo.AddComponent<TacSimCameraRig>();
-            camRig.ControlledCamera = cam;
+            var camRig = AddCamera();
 
             // 3. Top-Level Game Coordinator (builds stages, player, and HUD on Start)
             var coordGo = new GameObject("TacSimGameCoordinator");
@@ -122,6 +99,48 @@ namespace TacSim.Editor
             AssetDatabase.SaveAssets();
         }
 
+        /// <summary>
+        /// Builds the minimal dev-only bootstrap scene for <c>TacSimCatalogRunner.exe</c>.
+        /// Attaches <see cref="StandaloneCatalogRunner"/> plus the baked <see cref="TacSimAssetCatalog"/>,
+        /// URP <see cref="VolumeProfile"/>, and shader-variant keep-alive anchor onto one
+        /// <c>DontDestroyOnLoad</c> host so per-screen scene swaps keep all 3D models and shaders loaded.
+        /// </summary>
+        public static void BuildCatalogRunnerBootstrapScene()
+        {
+            UrpBootstrap.EnsureUrpAssigned();
+            EnsureFolder("Assets/_TacSim", "Scenes");
+
+            AssetPackImporter.EnsureIdaFaberHumanoidRigs();
+            var controller = HumanoidAnimatorBuilder.BuildOrRefreshController();
+            var catalog = AssetPackImporter.PopulateOrRefreshCatalog(controller);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var hostGo = new GameObject("CatalogRunnerHost");
+            var runner = hostGo.AddComponent<StandaloneCatalogRunner>();
+            runner.AssetCatalog = catalog;
+            runner.PostProcessProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
+
+            Material[] keepAliveMats = EnsureRuntimeShaderKeepAliveMaterials(catalog);
+            if (keepAliveMats.Length > 0)
+            {
+                var anchor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                anchor.name = "ShaderVariantAnchor";
+                anchor.transform.SetParent(hostGo.transform, false);
+                anchor.transform.position = new Vector3(0f, -9000f, 0f);
+                anchor.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+                var col = anchor.GetComponent<Collider>();
+                if (col != null)
+                    UnityEngine.Object.DestroyImmediate(col);
+                var mr = anchor.GetComponent<MeshRenderer>();
+                if (mr != null)
+                    mr.sharedMaterials = keepAliveMats;
+            }
+
+            EditorSceneManager.SaveScene(scene, CatalogRunnerScenePath);
+            AssetDatabase.SaveAssets();
+        }
+
         private static Material[] EnsureRuntimeShaderKeepAliveMaterials(TacSimAssetCatalog catalog)
         {
             EnsureFolder("Assets/_TacSim/Scenes", "ShaderKeepAlive");
@@ -151,6 +170,7 @@ namespace TacSim.Editor
                 : (Texture)keepAliveTex;
 
             var list = new System.Collections.Generic.List<Material>();
+            Material glass = null;
 
             if (lit != null)
             {
@@ -189,19 +209,12 @@ namespace TacSim.Editor
                     mat.EnableKeyword("_EMISSION");
                 }));
 
-                list.Add(SaveKeepAliveMaterial($"{dir}/KeepAlive_Lit_Transparent.mat", lit, mat =>
+                glass = SaveKeepAliveMaterial($"{dir}/KeepAlive_Lit_Transparent.mat", lit, mat =>
                 {
-                    if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-                    if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                    mat.SetOverrideTag("RenderType", "Transparent");
-                    mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                    mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                    mat.SetInt("_ZWrite", 0);
-                    mat.renderQueue = (int)RenderQueue.Transparent;
+                    UrpMaterialFactory.MakeGlass(mat);
                     if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.32f, 0.68f, 0.90f, 0.15f));
-                }));
+                });
+                list.Add(glass);
             }
 
             if (unlit != null)
@@ -224,8 +237,37 @@ namespace TacSim.Editor
                 }));
             }
 
+            // The packs save each suit with dirt or without it, and the client switches.
+            foreach (var suits in new[] { catalog?.trooperSuitMaterials, catalog?.cyberClothesMaterials })
+                foreach (Material suit in (suits ?? new System.Collections.Generic.List<Material>()).Where(m => m != null && m.shader != null && m.HasProperty("_ENABLE_DIRT")))
+                    foreach (bool weathered in new[] { false, true })
+                        list.Add(SaveKeepAliveMaterial($"{dir}/KeepAlive_{suit.name}_{(weathered ? "Worn" : "Clean")}.mat", suit.shader, mat =>
+                        {
+                            mat.CopyPropertiesFromMaterial(suit);
+                            CharacterVisualSpawner.SetDirt(mat, weathered);
+                        }));
+
             AssetDatabase.SaveAssets();
+            if (glass != null)
+                RequireSameVariant(glass, UrpMaterialFactory.GetArmourglass("KeepAliveCheck", Color.white));
             return list.ToArray();
+        }
+
+        /// <summary>A player lacks the variant of a run-time material whose keep-alive twin asks for another, so the build stops.</summary>
+        public static void RequireSameVariant(Material saved, Material runtime)
+        {
+            string wanted = VariantOf(runtime), found = VariantOf(saved);
+            if (found != wanted)
+                throw new BuildFailedException(
+                    $"[TacSim Builder] The build would lack the shader variant of '{runtime.name}'. It needs {wanted}, but '{saved.name}' keeps {found}. " +
+                    "Delete Assets/_TacSim/Scenes/ShaderKeepAlive and build again.");
+        }
+
+        private static string VariantOf(Material mat)
+        {
+            string[] keywords = (string[])mat.shaderKeywords.Clone();
+            System.Array.Sort(keywords, System.StringComparer.Ordinal);
+            return $"{(mat.shader != null ? mat.shader.name : "no shader")} [{string.Join(" ", keywords)}]";
         }
 
         private static Material SaveKeepAliveMaterial(string assetPath, Shader shader, System.Action<Material> configure)
@@ -237,12 +279,10 @@ namespace TacSim.Editor
                 configure?.Invoke(mat);
                 AssetDatabase.CreateAsset(mat, assetPath);
             }
-            else
-            {
-                mat.shader = shader;
-                configure?.Invoke(mat);
-                EditorUtility.SetDirty(mat);
-            }
+            mat.shader = shader;
+            // Again for a new file: URP sets up a material of its own accord when the file is first made.
+            configure?.Invoke(mat);
+            EditorUtility.SetDirty(mat);
             return mat;
         }
 
@@ -258,27 +298,7 @@ namespace TacSim.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 1. Lighting & Sky / Volume
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
-
-            var keyLightGo = new GameObject("DirectionalKeyLight");
-            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
-            var dirLight = keyLightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
-            dirLight.intensity = 1.15f;
-            dirLight.shadows = LightShadows.Soft;
-
-            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
-            if (volumeProfile != null)
-            {
-                var volGo = new GameObject("GlobalPostProcessVolume");
-                var vol = volGo.AddComponent<Volume>();
-                vol.isGlobal = true;
-                vol.sharedProfile = volumeProfile;
-            }
+            AddLights();
 
             // 2. Ceres Freeport Station (3 decks)
             var stationGo = new GameObject("CeresFreeportStation");
@@ -305,14 +325,7 @@ namespace TacSim.Editor
             arenaStage.Catalog = catalog;
 
             // 5. Main Camera + TacSimCameraRig
-            var camGo = new GameObject("Main Camera");
-            camGo.tag = "MainCamera";
-            var cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
-            camGo.AddComponent<AudioListener>();
-            var camRig = camGo.AddComponent<TacSimCameraRig>();
-            camRig.ControlledCamera = cam;
+            var camRig = AddCamera();
 
             // 6. 3rd-Person Player Character spawned in Port Watch Arrivals
             var playerGo = new GameObject("PlayerCharacter");
@@ -321,7 +334,7 @@ namespace TacSim.Editor
             var vis = playerGo.AddComponent<CharacterVisualSpawner>();
             var player = playerGo.AddComponent<ThirdPersonPlayerController>();
             player.VisualSpawner = vis;
-            player.CameraTransform = cam.transform;
+            player.CameraTransform = camRig.transform;
             vis.BuildPlayerVisual(catalog, PlayerAvatarPreset.StellarTrooperFemale);
 
             Vector3 spawnPos = station.GetRoomSpawnPosition("room.c03_arrivals");
@@ -356,6 +369,42 @@ namespace TacSim.Editor
                 new EditorBuildSettingsScene(ScenePath, enabled: true)
             };
             AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>The key light, the ambient light and the post-processing of the open scene.</summary>
+        public static void AddLights()
+        {
+            InteriorLighting.ApplyAmbient();
+
+            var keyLightGo = new GameObject("DirectionalKeyLight");
+            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
+            var dirLight = keyLightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
+            dirLight.intensity = 1.15f;
+            dirLight.shadows = LightShadows.Soft;
+
+            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
+            if (volumeProfile != null)
+            {
+                var volGo = new GameObject("GlobalPostProcessVolume");
+                var vol = volGo.AddComponent<Volume>();
+                vol.isGlobal = true;
+                vol.sharedProfile = volumeProfile;
+            }
+        }
+
+        public static TacSimCameraRig AddCamera()
+        {
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
+            camGo.AddComponent<AudioListener>();
+            var camRig = camGo.AddComponent<TacSimCameraRig>();
+            camRig.ControlledCamera = cam;
+            return camRig;
         }
 
         private static void EnsureFolder(string parent, string child)

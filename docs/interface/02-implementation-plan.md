@@ -638,10 +638,10 @@ these deviations and details:
    (`tests/tui_line_proptest.rs`) feeds the same key bytes to both drivers
    and compares text, cursor and submissions.
 3. **Panes carry rows, rows carry their prefill** (`PaneRows` /
-   `PaneRow { prefill, row_key }`): a mail row prefills `@mail <n>`, an
+   `PaneRow { prefill, row_key }`): a mail row prefills `@mail id:<id>`, an
    action `+act <verb>`, a channel its alias. `KeyAction::PrefillRow(prefix)`
    was added beside `Prefill` so `d` on the mail screen becomes
-   `@mail/delete <n>` of the highlighted row. `KeyAction::Local` covers
+   `@mail/delete id:<id>` of the highlighted row. `KeyAction::Local` covers
    `Refresh`, `Backlog` and `ClearScrollback`.
 4. **The scene screen's right column** is the WHO rail, the `scenes` glance
    and the legal-actions pane (the vitals live on the gauge row above the
@@ -960,8 +960,7 @@ a reason the plan did not have in front of it:
   there too. So the combat content lives on **screen 5 (rolls)** in both
   clients, which becomes the dice-and-damage screen: the TUI's screen 5 is
   a vitals pane (left, `PaneContent::Vitals`, cyan frame) beside the rolls
-  pane; the web's rolls screen is the roll builder above, the vitals board
-  beside the roll list. The manifest gate is the `.vitals` feed, not the
+  pane; the web's rolls screen is the vitals board beside the roll list. The manifest gate is the `.vitals` feed, not the
   ruleset: a WoD character gets the same board (health, blood, willpower)
   as a Shadowrun one (monitors, edge, wound, limits, initiative) — the
   frame is the contract and the client names nothing.
@@ -974,20 +973,15 @@ a reason the plan did not have in front of it:
   grouped by three with the level and detail, `✓ ◐ ✗` condition column;
   ASCII fallbacks). The Shadowrun wound modifier is the frame's `detail`,
   shown beside the track (the current penalty; look-back I6-C12).
-- **Roll builder.** Web: `RollBuilder.svelte` over `src/lib/rollbuilder.ts`
-  — pickers from every dotted, categorised, player-visible field grouped in
-  schema order, difficulty 3–9, the `/spec` switch, `Roll` sends and
-  `Edit` puts the line in the composer. The `/wp` toggle is **not**
-  offered: the WoD `+roll/wp` path answers "Willpower-backed rolls use the
-  authoritative action surface; open +actions" (K8.4), so a toggle would
-  build a refused line. TUI: `^R` opens the box with `+roll ` ready and
-  Tab completes the sheet's categorised traits inside the line (after a
-  space or `+`) — the TUI's roll builder is the line itself, which fits a
+- **Roll builder.** The web had a form of pickers, which went on 2026-12-22
+  (B-478): this game never opens the rolls screen. TUI: `^R` opens the box
+  with `+roll ` ready and Tab completes the sheet's categorised traits
+  inside the line (after a space or `+`) — the TUI's roll builder is the line itself, which fits a
   line-oriented client better than a pane overlay would.
 - **Tests.** Web: `widgets.test.ts` (clamping, grouping, the map, cells),
-  `rollbuilder.test.ts` (groups, band, lines), `vitalsboard.test.ts` (the
-  probe: no `stun|edge|blood|willpower|shadowrun|wod|…` in the widget,
-  board or builder sources); the vitals store's lower-revision rule and
+  `vitalsboard.test.ts` (the probe: no
+  `stun|edge|blood|willpower|shadowrun|wod|…` in the widget or board
+  sources); the vitals store's lower-revision rule and
   the sheet's staff-only gate were pinned in I4/I1. Rust:
   `render_vitals_rows` tests (each widget kind, ASCII and UTF-8, empty
   boxes and `min > max` never panic), the `^R`/Tab completion test in
@@ -1422,7 +1416,9 @@ presentation-only:
   want of 8 and 9) is a later question; §9's `keys` legend hand-back is its
   eventual home.
 - **D-I-18 holds:** a row action is always a Prefill; the generic renderer
-  carries no Run allowlist. `legal.actions` and its authoritative `Ack` path
+  carries no Run allowlist. *(Note, 2026-12-21: this is still true of the
+  generic renderer. The web client's desks have their own buttons, and those
+  send at once.)* `legal.actions` and its authoritative `Ack` path
   are untouched — the equivalence is proven by adapting the actions
   presentation into a generic list and matching the label and `+act` line,
   not by rewiring the store.
@@ -2305,7 +2301,12 @@ Six standing rules:
   for the user's `Enter`. The carve-out is D-I-19's exit walk on the scene
   screen. Rationale: mode confusion is the failure mode of every modal UI,
   and this rule makes its worst case "a screen switched, or a room walked
-  out of" rather than "a missile launched".
+  out of" rather than "a missile launched". *(Note, 2026-12-21: two action
+  bars built since depart from this. The web client's (`ContextActionBar.svelte`)
+  sends a slot's command on a bare digit 1 to 8. The TUI's prefills on Shift+1
+  to 8, but its slot for leaving the helm sends `+helm/station off` at once.)*
+  *(Q-53-7, 2026-12-21: this rule is for keys. A button sends a plain act on one press, and an act that spends or
+  ends something, by the list in `crates/mush-proto/src/acts.rs`, asks for a second one.)*
 - **D-I-19** **Exits are nav keys on the scene screen** (owner 2026-09-05).
   A one-letter exit name or alias in the current `RoomView` binds that
   letter while the scene screen shows; the binding is rebuilt on every
@@ -2336,7 +2337,11 @@ Six standing rules:
   is whether a request may instead carry a runnable action; the default
   refuses it. Rationale: mode confusion and replay are the failure modes of an
   interactive prompt, and choice-only keeps the worst case "a stale choice
-  ignored" rather than "a held token fired twice".
+  ignored" rather than "a held token fired twice". *(Note, 2026-12-21: the
+  offer chips built since are not a `Request`. The server sends each offer as
+  data with its command, and a press sends that command. One that costs money
+  asks again first (Q-53-6 and Q-53-7 in
+  `docs/design/53-clients-and-studio-retrospective.md`).)*
 - **D-I-22 ★** A server-initiated request (I10) is **ephemeral / RAM-only**
   (owner 2026-09-05): a RAM `pending_requests` map on the engine, the deadline
   on the existing `Scheduler`, the resume through the `AsyncCompletion` re-entry

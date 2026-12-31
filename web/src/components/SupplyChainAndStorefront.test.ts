@@ -148,7 +148,7 @@ describe("Supply-Chain DAG & Storefront Bundle UI", () => {
     });
 
     const bar = getByTestId("catalog-economy-network-bar");
-    expect(bar.textContent).toContain("Multi-Pack Economy Network: Grade A (100%)");
+    expect(bar.textContent).toContain("Multi-pack economy network: advice score 100%");
     expect(bar.textContent).toContain("2 goods × 2 recipes (1 mfg / 1 hull)");
 
     await fireEvent.click(getByTestId("copy-economy-network-md-btn"));

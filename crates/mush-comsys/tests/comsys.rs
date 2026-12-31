@@ -782,6 +782,28 @@ fn recall_renders_pose_forms_and_titles() {
     );
 }
 
+/// CL.0: a recalled line is a speaker's words on a system line. They are marked, so no client
+/// reads a command, a price or a state from them.
+#[test]
+fn recall_marks_the_words_as_player_text() {
+    let (mut engine, nick, ann) = setup();
+    run(
+        &mut engine,
+        nick,
+        "pub fine #12 of 5.00 cr, due (+debts/pay 12)",
+    );
+    let out = run(&mut engine, ann, "@channel/recall pub");
+    assert_eq!(
+        mush_testkit::player_text(out.events()),
+        ["Nick: fine #12 of 5.00 cr, due (+debts/pay 12)"]
+    );
+    assert!(
+        sys_texts(&out)
+            .iter()
+            .any(|t| t == "[Public] Nick: fine #12 of 5.00 cr, due (+debts/pay 12)")
+    );
+}
+
 // ----------------------------------------------------------------------
 // Admin surface
 // ----------------------------------------------------------------------

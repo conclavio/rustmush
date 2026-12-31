@@ -262,17 +262,29 @@ fn org_for(
     let Some(text) = org else {
         return Ok(None);
     };
-    let refuse = || words::word!(NOT_FOR_ORG);
-    let org = mush_economy::resolve_org_visible(ctx, text).ok_or_else(refuse)?;
+    let org =
+        mush_economy::resolve_org_visible(ctx, text).ok_or_else(|| words::word!(NOT_FOR_ORG))?;
+    org_standing(ctx.w, ctx.actor, org, scope)?;
+    Ok(Some(org))
+}
+
+/// Whether `actor` acts for `org` on `scope`, else `NOT_FOR_ORG`. An organization
+/// that does not exist, or that the actor may not see, has nobody acting for it
+/// here, so it reads alike.
+fn org_standing(
+    w: &mush_core::World,
+    actor: ObjId,
+    org: mush_org::OrgId,
+    scope: OrgScope,
+) -> Result<(), Refusal> {
     match scope {
         // Doc 17h §3 M8f (P2a): the pre-gate moves no money (the provider
         // re-asks with the amount), so a limited grant passes it.
-        OrgScope::Root => mush_roll::commerce::org_holder::reads_for(ctx.w, org, ctx.actor),
+        OrgScope::Root => mush_roll::commerce::org_holder::reads_for(w, org, actor),
         // H7: asked as a read too (`acts_anywhere` asks every scope so).
-        OrgScope::Title => mush_roll::commerce::org_holder::acts_anywhere(ctx.w, org, ctx.actor),
+        OrgScope::Title => mush_roll::commerce::org_holder::acts_anywhere(w, org, actor),
     }
-    .map_err(|_| refuse())?;
-    Ok(Some(org))
+    .map_err(|_| words::word!(NOT_FOR_ORG))
 }
 
 /// The actor, when it is a live, connected, non-GOING player with an account.
@@ -297,7 +309,7 @@ fn principal(ctx: &Ctx<'_>) -> Option<ObjId> {
 /// `mind.<verb>.<subject>`. It writes nothing else: the mechanic is the
 /// provider's and the confirmation the driver's, after the durable receipt.
 /// 17g C3a: `stage`, then the request line printed (`print`), for the forms
-/// C3 leaves on the line alone (the author's and the Registry operators').
+/// that are the line's alone (the Registry operators').
 pub(crate) fn submit(
     ctx: &mut Ctx<'_>,
     verb: &str,

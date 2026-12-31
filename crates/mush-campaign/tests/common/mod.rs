@@ -17,6 +17,7 @@ use mush_core::{
 use mush_org::CapabilityId;
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, text_of};
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 pub const NS: &str = "sim";
@@ -98,7 +99,7 @@ pub fn vocabulary() -> BTreeSet<CapabilityId> {
         .collect()
 }
 
-pub fn boot_with(audit: Arc<dyn SeatAudit>) -> TestWorld {
+pub fn boot_with(campaign: mush_campaign::CampaignModule) -> TestWorld {
     TestWorld::with_modules(vec![
         Box::new(
             mush_org::OrgModule::new()
@@ -109,7 +110,7 @@ pub fn boot_with(audit: Arc<dyn SeatAudit>) -> TestWorld {
         Box::new(mush_canon::CanonModule::new()),
         Box::new(mush_sim::SimulationModule::new()),
         Box::new(mush_economy::EconomyModule::with_custody(vec![])),
-        Box::new(mush_campaign::CampaignModule::new().with_seat_audit(audit)),
+        Box::new(campaign),
     ])
 }
 
@@ -219,7 +220,12 @@ pub struct Fx {
 /// billeted on each, a commander who owns them, a would-be proxy driver and a
 /// bystander with no authority at all.
 pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
-    let mut tw = boot_with(audit);
+    scene_with(mush_campaign::CampaignModule::new().with_seat_audit(audit))
+}
+
+/// [`scene`] over this campaign.
+pub fn scene_with(campaign: mush_campaign::CampaignModule) -> (TestWorld, Fx) {
+    let mut tw = boot_with(campaign);
     let commander = tw.spawn_player("Commander");
     let driver = tw.spawn_player("Driver");
     let bystander = tw.spawn_player("Bystander");
@@ -243,51 +249,14 @@ pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
         .world_mut()
         .create(ObjKind::Npc, "Duce", commander, Some(LIMBO))
         .unwrap();
-    bind(&mut tw, field, "sim.domain");
-    bind(&mut tw, atlas, "sim.participant");
-    bind(&mut tw, locust, "sim.participant");
     let oracle = Arc::new(MapOracle::default());
     if let Ok(mut map) = oracle.0.lock() {
         map.insert(commander, AccountId::mint("CommanderAcct", 1).unwrap());
         map.insert(driver, AccountId::mint("DriverAcct", 2).unwrap());
         map.insert(bystander, AccountId::mint("BystanderAcct", 3).unwrap());
     }
-    *tw.world_mut()
-        .module_state_mut::<mush_sim::AccountOracle>()
-        .unwrap() = mush_sim::AccountOracle::new(oracle.clone());
-    ok(
-        &mut tw,
-        GOD,
-        &format!("@domain/create #{}=sim.passive", field.0),
-    );
-    for unit in [atlas, locust] {
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@spatial/place/domain #{}=0", unit.0),
-        );
-        ok(
-            &mut tw,
-            GOD,
-            &format!(
-                "@spatial/station #{}=pilot,pilot,channels:movement+fire",
-                unit.0
-            ),
-        );
-    }
-    for (unit, npc) in [(atlas, ace), (locust, duce)] {
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@spatial/assign #{}=pilot,#{}", unit.0, npc.0),
-        );
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@station/fallback #{}/pilot=#{}", unit.0, npc.0),
-        );
-        tw.world_mut().move_to(npc, field).unwrap();
-    }
+    install_oracle(&mut tw, &oracle);
+    crew(&mut tw, field, [(atlas, ace), (locust, duce)]);
     for who in [commander, driver, bystander] {
         tw.world_mut().move_to(who, field).unwrap();
     }
@@ -313,6 +282,70 @@ pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
             oracle,
         },
     )
+}
+
+/// Say whose account each character is on.
+pub fn install_oracle(tw: &mut TestWorld, oracle: &Arc<MapOracle>) {
+    *tw.world_mut()
+        .module_state_mut::<mush_sim::AccountOracle>()
+        .unwrap() = mush_sim::AccountOracle::new(oracle.clone());
+}
+
+/// Put each unit on `field` with a two-channel `pilot` station, and its NPC at it.
+pub fn crew(tw: &mut TestWorld, field: ObjId, crews: [(ObjId, ObjId); 2]) {
+    bind(tw, field, "sim.domain");
+    for (unit, _) in crews {
+        bind(tw, unit, "sim.participant");
+    }
+    ok(tw, GOD, &format!("@domain/create #{}=sim.passive", field.0));
+    for (unit, _) in crews {
+        ok(tw, GOD, &format!("@spatial/place/domain #{}=0", unit.0));
+        ok(
+            tw,
+            GOD,
+            &format!(
+                "@spatial/station #{}=pilot,pilot,channels:movement+fire",
+                unit.0
+            ),
+        );
+    }
+    for (unit, npc) in crews {
+        ok(
+            tw,
+            GOD,
+            &format!("@spatial/assign #{}=pilot,#{}", unit.0, npc.0),
+        );
+        ok(
+            tw,
+            GOD,
+            &format!("@station/fallback #{}/pilot=#{}", unit.0, npc.0),
+        );
+        tw.world_mut().move_to(npc, field).unwrap();
+    }
+}
+
+/// The `campaign` feed as `who`'s client asks for it with `args`, or nothing when the server
+/// refuses.
+pub fn ask(tw: &mut TestWorld, who: ObjId, args: serde_json::Value) -> Option<serde_json::Value> {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor: who,
+            id: 1,
+            name: mush_campaign::CAMPAIGN_FEED.into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Declare, make public, and commit both units — the operation every seat hangs
@@ -452,4 +485,46 @@ pub fn fire(tw: &mut TestWorld) {
     let t = tw.world().now() + period + 1;
     tw.set_now(t);
     let _ = tw.fire_due(t.saturating_mul(1_000));
+}
+
+/// The seats, as `who` reads them, and how often they have changed for them.
+pub fn seats(tw: &mut TestWorld, who: ObjId) -> (Vec<Value>, Value) {
+    let frame = ask(tw, who, json!({ "sections": ["seats"] })).expect("the feed answers");
+    let rows = frame["seats"]["rows"].as_array().expect("a list").clone();
+    assert_eq!(frame["seats"]["total"], json!(rows.len()));
+    (rows, frame["revisions"]["campaign/seats"].clone())
+}
+
+/// The one seat that `who` reads.
+pub fn seat_row(tw: &mut TestWorld, who: ObjId) -> Value {
+    let (rows, _) = seats(tw, who);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    rows[0].clone()
+}
+
+/// The state of a seat and its three flags: accept, activate, leave.
+pub fn stands(row: &Value) -> (&str, [bool; 3]) {
+    let state = row["state"].as_str().expect("a word");
+    let flags = ["can_accept", "can_activate", "can_leave"];
+    (
+        state,
+        flags.map(|flag| row[flag].as_bool().expect("a flag")),
+    )
+}
+
+pub type Kv = BTreeMap<SmolStr, Vec<(SmolStr, Value)>>;
+
+/// The server starts again over the documents of this world, with `edit` made to them. Who drives
+/// what (a RAM slot that boot never hydrates) and the log of who took a seat are not among them.
+pub fn restart(tw: &mut TestWorld, audit: &TestAudit, edit: impl FnOnce(&mut Kv)) {
+    let mut kv = BTreeMap::new();
+    fold_kv(tw, &mut kv);
+    edit(&mut kv);
+    audit.0.lock().expect("the rows").clear();
+    *tw.world_mut()
+        .module_state_mut::<mush_sim::FocusState>()
+        .expect("focus state") = mush_sim::FocusState::default();
+    reboot(tw, &kv);
+    fire(tw);
+    drain(tw);
 }

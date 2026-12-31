@@ -217,7 +217,8 @@ fn review_map_text_must_hide_private_participants() {
     let viewer = tw.spawn_player("Viewer");
     tw.world_mut().move_to(viewer, forecourt).unwrap();
     tw.run(viewer, "lobby");
-    let frame = mush_atlas::frame::frame_for(tw.world(), atlas(&tw), viewer, domain).unwrap();
+    let frame =
+        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), viewer, domain, &|_| true).unwrap();
     assert_eq!(frame.units.len(), 1, "filtered frame correctly hides staff");
     let events = tw.run(viewer, "+map");
     let output = text(&tw, &events, viewer);

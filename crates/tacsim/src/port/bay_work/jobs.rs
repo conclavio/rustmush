@@ -10,13 +10,14 @@ use mush_core::{CanonicalId, ObjId};
 use mush_tactics::TacticalUnit;
 use mush_tactics::field_ops::{
     ComponentCondition, CustodyTitleStatus, ReplacementPartSpec, SectionCondition,
-    UnitAnatomyProfile, WorkshopBook, WorkshopFacilityTariff, assess_tactical_unit,
+    UnitAnatomyProfile, WorkshopBook, WorkshopError, WorkshopFacilityTariff, assess_tactical_unit,
 };
 use mush_tactics::unit::{CellAddr, CellId, ComponentId, SectionId};
 use serde::{Deserialize, Serialize};
 
 use crate::definitions::unit::{ComponentRole, UnitSpec};
 use crate::definitions::{Catalog, GoodsTable};
+use crate::space::bubble::SubsystemCrit;
 
 /// **Where the work is done** (Q-36-35 as ruled 2026-11-02).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -62,6 +63,12 @@ pub enum BayJob {
         /// The part.
         component: ComponentId,
     },
+    /// Repair a point-defense or sensor crit on a space hull's record, which no part of hers
+    /// stands for ([`crate::space::custody::partless_crits`]; Q-53-12).
+    Crit {
+        /// The subsystem.
+        crit: SubsystemCrit,
+    },
     /// Clear a jammed part.
     Unjam {
         /// The part.
@@ -92,7 +99,7 @@ pub enum BayJob {
     /// space munitions good, drawn from her hold or bought from the workshop's stores
     /// ([`super::magazines`]).
     Magazine {
-        /// The mount, by its id on her hull.
+        /// The mount, by its id on her hull, or [`crate::definitions::space_mount::DECOY_RACK`].
         mount: ComponentId,
         /// The rounds it loads: `units` times the good's rounds a unit, never past her fit.
         rounds: i64,
@@ -111,6 +118,7 @@ impl BayJob {
         match self {
             Self::Armor { .. }
             | Self::Mend { .. }
+            | Self::Crit { .. }
             | Self::Unjam { .. }
             | Self::Rearm { .. }
             | Self::Magazine { .. } => FacilityClass::CarrierBay,
@@ -131,10 +139,47 @@ impl BayJob {
         match self {
             Self::Armor { .. } => "armor",
             Self::Rebuild { .. } => "rebuild",
-            Self::Mend { .. } => "mend",
+            Self::Mend { .. } | Self::Crit { .. } => "mend",
             Self::Unjam { .. } => "unjam",
             Self::Replace { .. } => "replace",
             Self::Rearm { .. } | Self::Magazine { .. } => "rearm",
+        }
+    }
+
+    /// Which kind of job this is, as its record and the panel feed name it. Unlike
+    /// [`Self::kind_word`] it tells every kind from the rest.
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::Armor { .. } => "armor",
+            Self::Rebuild { .. } => "rebuild",
+            Self::Mend { .. } => "mend",
+            Self::Crit { .. } => "crit",
+            Self::Unjam { .. } => "unjam",
+            Self::Replace { .. } => "replace",
+            Self::Rearm { .. } => "rearm",
+            Self::Magazine { .. } => "magazine",
+        }
+    }
+
+    /// **The word that picks this job alone** in `+bay/order`: its kind and what it is on, as
+    /// `unjam:turret.cannon`. A jammed mount that is short of rounds has two jobs, and its name
+    /// alone picks both.
+    #[must_use]
+    pub fn selector(&self) -> String {
+        format!("{}:{}", self.kind(), self.target())
+    }
+
+    /// Whether `word` picks this job: a kind, a section or part, or the two with a colon between.
+    /// Either word for the kind will do, so that what `+bay` prints can be typed.
+    #[must_use]
+    pub fn answers_to(&self, word: &str) -> bool {
+        let is_kind = |word: &str| {
+            word.eq_ignore_ascii_case(self.kind()) || word.eq_ignore_ascii_case(self.kind_word())
+        };
+        let is_target = |word: &str| word.eq_ignore_ascii_case(self.target());
+        match word.split_once(':') {
+            Some((kind, target)) => is_kind(kind) && is_target(target),
+            None => word.eq_ignore_ascii_case(self.kind_word()) || is_target(word),
         }
     }
 
@@ -150,30 +195,7 @@ impl BayJob {
             | Self::Magazine {
                 mount: component, ..
             } => component.as_str(),
-        }
-    }
-
-    /// One line for the quote: `unjam turret.cannon`, `rearm hull.cannon (10 rounds, 10 ammo_he_105)`.
-    #[must_use]
-    pub fn describe(&self) -> String {
-        match self {
-            Self::Rearm {
-                rounds,
-                good: Some(good),
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Rearm { rounds, .. } => {
-                format!("recharge {} ({rounds} rounds)", self.target())
-            }
-            Self::Magazine {
-                rounds,
-                good,
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Replace { lot: Some(lot), .. } => format!("fit {} from {lot}", self.target()),
-            _ => format!("{} {}", self.kind_word(), self.target()),
+            Self::Crit { crit } => crit.slug(),
         }
     }
 }
@@ -262,8 +284,10 @@ impl BayQuote {
         })
     }
 
-    /// The jobs a selector picks: `all`, a kind word (`armor`, `unjam`, `rearm`, …) or a
-    /// section or part id; several, comma-separated. `None` when a word picks nothing.
+    /// The jobs a selector picks: `all`, or what [`BayJob::answers_to`] takes: a kind word
+    /// (`armor`, `unjam`, `rearm`, …), a section or part id, or one job's own
+    /// [`BayJob::selector`], which picks no other; several, comma-separated. `None` when a word
+    /// picks nothing.
     #[must_use]
     pub fn select(&self, selector: &str) -> Option<Vec<QuotedJob>> {
         let mut picked: Vec<QuotedJob> = Vec::new();
@@ -273,10 +297,14 @@ impl BayQuote {
             .filter(|word| !word.is_empty())
         {
             let before = picked.len();
+            let names = |job: &QuotedJob| word.eq_ignore_ascii_case(&job.job.selector());
+            let named = self.jobs.iter().any(names);
             for job in &self.jobs {
-                let hit = word.eq_ignore_ascii_case("all")
-                    || word.eq_ignore_ascii_case(job.job.kind_word())
-                    || word.eq_ignore_ascii_case(job.job.target());
+                let hit = if named {
+                    names(job)
+                } else {
+                    word.eq_ignore_ascii_case("all") || job.job.answers_to(word)
+                };
                 if hit && !picked.contains(job) {
                     picked.push(job.clone());
                 }
@@ -343,7 +371,8 @@ fn ammunition_of<'a>(
 /// **Every job `unit` needs, priced** (Q-36-31, Q-36-35, Q-36-40), split between what `class`
 /// may do and what needs a workshop. A section that stands but is down points is `armor`; a
 /// destroyed or wrecked one `rebuild`. A damaged part is `mend`, a jammed one `unjam`, a
-/// destroyed or missing one `replace` (GC.2's `Missing`). A weapon short of rounds whose part
+/// destroyed or missing one `replace` (GC.2's `Missing`). A space hull's point-defense or
+/// sensor crit is a `mend` of its own (Q-53-12). A weapon short of rounds whose part
 /// is not being replaced is `rearm`, its rounds taken from the munitions good that loads its
 /// ammunition (GC.7), or from the bay's own charge for beam charge.
 ///
@@ -427,6 +456,16 @@ pub fn quote(
             job,
             cost_minor,
             secs,
+            points: 0,
+            part_minor: 0,
+        });
+    }
+    // Q-53-12: a point-defense or sensor crit has no part to mend, and costs what one does.
+    for crit in crate::space::custody::partless_crits(unit) {
+        all.push(QuotedJob {
+            job: BayJob::Crit { crit },
+            cost_minor: tariff.cost_repair_component,
+            secs: tariff.duration_ic_repair_component,
             points: 0,
             part_minor: 0,
         });
@@ -541,7 +580,7 @@ const fn rank(job: &BayJob) -> u8 {
         BayJob::Rebuild { .. } => 0,
         BayJob::Armor { .. } => 1,
         BayJob::Replace { .. } => 2,
-        BayJob::Mend { .. } | BayJob::Unjam { .. } => 3,
+        BayJob::Mend { .. } | BayJob::Crit { .. } | BayJob::Unjam { .. } => 3,
         BayJob::Rearm { .. } | BayJob::Magazine { .. } => 4,
     }
 }
@@ -572,7 +611,17 @@ pub fn work(
     let mut ordered: Vec<&QuotedJob> = jobs.iter().collect();
     ordered.sort_by_key(|job| rank(&job.job));
     let mut now = unit.clone();
-    let say = |e: mush_tactics::field_ops::WorkshopError| e.to_string();
+    // The one of the engine's refusals that a quoted job meets, in the bay's own words. No rebuild
+    // goes with a part from a lot: `+bay/fit` takes that part alone.
+    let say = |e: WorkshopError| match e {
+        WorkshopError::HostSectionNotFunctional { section, .. } if !fitted.is_empty() => {
+            format!("the {section} is destroyed: have a workshop rebuild it first")
+        }
+        WorkshopError::HostSectionNotFunctional { section, .. } => {
+            format!("the {section} is destroyed: order its rebuild with this work")
+        }
+        e => e.to_string(),
+    };
     for quoted in ordered {
         let cost = quoted.cost_minor;
         let secs = quoted.secs.max(1);
@@ -598,6 +647,8 @@ pub fn work(
                 .map_err(say)?
                 .0
             }
+            // Off her record below, with the rest of what a repair clears there.
+            BayJob::Crit { .. } => continue,
             BayJob::Replace { component, lot } => {
                 let installed = now
                     .component(component)
@@ -664,7 +715,7 @@ pub fn work(
 
     // 48e review rounds:G5: the hull's radiator and its space crits are repairs, healed only by
     // an order that holds a repair job; a rearm-only order (`Rearm`/`Magazine`) loads rounds and
-    // leaves them as they were.
+    // leaves them as they were. Q-53-12: a crit with a job of its own waits for that job.
     if jobs.iter().any(|job| job.job.is_repair()) {
         let mut cleanup_ops = Vec::new();
         if let Ok(hull_sec) = SectionId::new("hull")
@@ -683,18 +734,16 @@ pub fn work(
                 });
             }
         }
-        if let Ok(cap_id) =
-            mush_tactics::CapabilityId::new(crate::space::custody::SPACE_SUBSYSTEMS_CAPABILITY)
-        {
-            let subsys_key = mush_tactics::CapabilityKey {
-                id: cap_id,
-                source: None,
-            };
-            if now.capability(&subsys_key).is_some() {
-                cleanup_ops
-                    .push(mush_tactics::UnitMutationOp::RevokeCapability { key: subsys_key });
-            }
-        }
+        let mended: Vec<SubsystemCrit> = jobs
+            .iter()
+            .filter_map(|job| match job.job {
+                BayJob::Crit { crit } => Some(crit),
+                _ => None,
+            })
+            .collect();
+        cleanup_ops.extend(
+            crate::space::custody::mended_crits_op(&now, &mended).map_err(|e| e.to_string())?,
+        );
         if !cleanup_ops.is_empty()
             && let Ok(plan) =
                 mush_tactics::UnitMutationPlan::new(cleanup_ops, Some(now.revision()), None)
@@ -705,4 +754,100 @@ pub fn work(
     }
 
     Ok(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A quote with one job of each kind, all on the same mount where a job is on one.
+    fn one_of_each() -> Result<BayQuote, Box<dyn std::error::Error>> {
+        let mount = || ComponentId::new("turret.cannon");
+        let section = || SectionId::new("bow");
+        let good = CanonicalId::new("ammo_he_105")?;
+        let jobs = [
+            BayJob::Armor {
+                section: section()?,
+            },
+            BayJob::Rebuild {
+                section: section()?,
+            },
+            BayJob::Mend {
+                component: mount()?,
+            },
+            BayJob::Crit {
+                crit: SubsystemCrit::PdcOffline,
+            },
+            BayJob::Unjam {
+                component: mount()?,
+            },
+            BayJob::Replace {
+                component: mount()?,
+                lot: None,
+            },
+            BayJob::Rearm {
+                component: mount()?,
+                rounds: 10,
+                good: Some(good.clone()),
+                units: 10,
+            },
+            BayJob::Magazine {
+                mount: mount()?,
+                rounds: 10,
+                good,
+                units: 10,
+            },
+        ];
+        let quoted = |job| QuotedJob {
+            job,
+            cost_minor: 0,
+            secs: 0,
+            points: 0,
+            part_minor: 0,
+        };
+        Ok(BayQuote {
+            hull: ObjId(1),
+            class: FacilityClass::Workshop,
+            jobs: jobs.into_iter().map(quoted).collect(),
+            elsewhere: Vec::new(),
+        })
+    }
+
+    /// A job's selector begins with the kind that its record and the panel feed give it, and picks
+    /// that job and no other.
+    #[test]
+    fn a_selector_picks_one_job() -> TestResult {
+        let quote = one_of_each()?;
+        for job in &quote.jobs {
+            let record = serde_json::to_value(&job.job)?;
+            check_eq!(record["job"], serde_json::json!(job.job.kind()));
+            check_eq!(quote.select(&job.job.selector()), Some(vec![job.clone()]));
+        }
+        Ok(())
+    }
+
+    /// The words that `+bay` prints pick as they did, alone and with a colon between them.
+    #[test]
+    fn a_kind_or_a_part_picks_every_job_of_it() -> TestResult {
+        let quote = one_of_each()?;
+        for (word, picked) in [
+            ("mend", 2),
+            ("rearm", 2),
+            ("TURRET.CANNON", 5),
+            ("bow", 2),
+            ("pdc", 1),
+            ("mend:pdc", 1),
+            ("rearm:turret.cannon,pdc", 2),
+            ("unjam:Turret.Cannon", 1),
+            ("unjam:bow", 0),
+            ("crit", 0),
+            ("cannon", 0),
+        ] {
+            let count = quote.select(word).map_or(0, |jobs| jobs.len());
+            check_eq!((word, count), (word, picked));
+        }
+        Ok(())
+    }
 }

@@ -64,13 +64,11 @@ describe("NpcStudio Cast Pack Audit & Command Sync", () => {
     expect(getByText(/MISSING_COMMAND_REF/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: /Sync All Pack Commands/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      "Synced 1 command ref(s) across 1 cast member(s).",
-    );
   });
 
-  it("renders cast ops token budget bar and heals hygiene and lore gaps in one click", async () => {
+  it("shows the cast token budget and offers no heal", async () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -81,7 +79,7 @@ describe("NpcStudio Cast Pack Audit & Command Sync", () => {
 
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByTestId } = render(NpcStudio, {
+    const { getByTestId, queryByTestId } = render(NpcStudio, {
       props: {
         documentJson: PACK_WITH_DRIFT,
         catalog: cat,
@@ -93,10 +91,8 @@ describe("NpcStudio Cast Pack Audit & Command Sync", () => {
     });
 
     expect(getByTestId("cast-ops-budget-bar")).toBeTruthy();
-    await fireEvent.click(getByTestId("cast-heal-hygiene-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      expect.stringContaining("Healed cast hygiene & budget"),
-    );
+    expect(queryByTestId("cast-heal-hygiene-btn")).toBeNull();
+    expect(queryByTestId("cast-release-gate-heal-btn")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

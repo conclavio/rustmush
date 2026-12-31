@@ -9,11 +9,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
+
+import { claimsWith, ownClaim, rigsAt } from "$lib/fixtures/claims";
+import { heldFeeds, list } from "$lib/fixtures/heldFeeds";
+import { render } from "$lib/fixtures/passages";
+import { RecordedServer } from "$lib/fixtures/recordedServer";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuarryScreen from "./QuarryScreen.svelte";
-import type { GameApp } from "$lib/game.svelte";
+import { GameApp } from "$lib/game.svelte";
 import { QuarryStore } from "$lib/stores/quarry.svelte";
 import { QuestsStore } from "$lib/stores/quests.svelte";
 
@@ -23,17 +29,21 @@ function fixture(name: string): { site: Record<string, unknown> } {
   ) as { site: Record<string, unknown> };
 }
 
+/** What the screen reads of the Registry and of the bay. */
+const held = (claims: ReturnType<typeof claimsWith>, rigs: Parameters<typeof rigsAt>[0] = {}) =>
+  heldFeeds({ "port.operations/claims": claims, "port.operations/rigs": rigsAt(rigs) });
+
 function mount(raw: unknown): void {
   const quarry = new QuarryStore();
   quarry.applySite(raw, Date.now());
-  const app = { quarry, focusComposer: vi.fn(), refreshQuarry: vi.fn() } as unknown as GameApp;
+  const app = { quarry, quests: new QuestsStore(), focusComposer: vi.fn(), refreshQuarry: vi.fn() } as unknown as GameApp;
   render(QuarryScreen, { props: { app } });
 }
 
 /** The side pane's paragraphs' text. */
 function sideTexts(): string[] {
   const side = document.querySelector(".side");
-  return [...(side?.querySelectorAll("p") ?? [])].map((p) => p.textContent ?? "");
+  return [...(side?.querySelectorAll("p") ?? [])].filter((p) => !p.closest(".claims-portfolio")).map((p) => p.textContent ?? "");
 }
 
 describe("QuarryScreen's side pane", () => {
@@ -78,7 +88,7 @@ describe("QuarryScreen's side pane", () => {
     const raw = fixture("site_map_other.json");
     raw.site.family = "carbon";
     raw.site.readings = [
-      { target: "B", line: "B · 140 m N — rich carbon_ore pocket" },
+      { target: "B", line: "B · 140 m N — rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
     ];
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
@@ -103,7 +113,7 @@ describe("QuarryScreen's side pane", () => {
 
     const nextBtn = screen.getByRole("button", { name: /Next: Sound Pocket/i });
     nextBtn.click();
-    expect(focusComposer).toHaveBeenCalledWith("+tv sound go");
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 sound go");
 
     const readingBtn = screen.getByRole("button", { name: /\[QUEST\] B · 140 m N — rich carbon_ore pocket/i });
     expect(readingBtn.classList.contains("quest-match")).toBe(true);
@@ -122,6 +132,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -162,7 +173,7 @@ describe("QuarryScreen's side pane", () => {
     });
     render(QuarryScreen, { props: { app } });
     screen.getByRole("button", { name: /Next: Recover Rig/i }).click();
-    expect(focusComposer).toHaveBeenCalledWith("+tv recover go");
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
   });
 
   it("offers 1-click Plan button for matching carbon landing site on Ground Chart and Return button after mining", () => {
@@ -172,7 +183,7 @@ describe("QuarryScreen's side pane", () => {
     const commons = rawGround.ground.sites.find((s) => s.venue === "commons");
     if (commons) {
       commons.best = "carbon_ore";
-      commons.best_line = "Your readings: carbon_ore rich.";
+      Object.assign(commons, { best_line: "Your readings: carbon_ore rich.", best_family: "carbon", best_grade: "rich", best_grade_low: "rich" });
     }
     const quarry = new QuarryStore();
     quarry.mode = "ground";
@@ -261,7 +272,7 @@ describe("QuarryScreen's side pane", () => {
     // 2. Site Map with a matching carbon pocket exposes 1-click Drive: B prefill button
     const rawSite = fixture("site_map_other.json");
     rawSite.site.family = "carbon";
-    rawSite.site.readings = [{ target: "B", line: "B · 140 m N — rich carbon_ore pocket" }];
+    rawSite.site.readings = [{ target: "B", line: "B · 140 m N — rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" }];
     const quarrySite = new QuarryStore();
     quarrySite.applySite(rawSite, Date.now());
     render(QuarryScreen, {
@@ -285,7 +296,7 @@ describe("QuarryScreen's side pane", () => {
     }
     const lastSite = rawGround.ground.sites[rawGround.ground.sites.length - 1]!;
     lastSite.best = "carbon_ore";
-    lastSite.best_line = "Your readings: carbon_ore rich.";
+    Object.assign(lastSite, { best_line: "Your readings: carbon_ore rich.", best_family: "carbon", best_grade: "rich", best_grade_low: "rich" });
 
     const quarryGround = new QuarryStore();
     quarryGround.mode = "ground";
@@ -318,8 +329,8 @@ describe("QuarryScreen's side pane", () => {
     const rawSite = fixture("site_map_other.json");
     rawSite.site.family = "volatiles";
     rawSite.site.readings = [
-      { target: "A", line: "A · 90 m W — lean water_ice trace" },
-      { target: "C", line: "C · 170 m NE — rich carbon_ore pocket" },
+      { target: "A", line: "A · 90 m W — lean water_ice trace", family: "volatiles", grade: "lean", grade_low: "lean" },
+      { target: "C", line: "C · 170 m NE — rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
     ];
     const quarrySite = new QuarryStore();
     quarrySite.applySite(rawSite, Date.now());
@@ -334,7 +345,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv drive C");
   });
 
-  it("displays Step 6/7 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
+  it("displays Step 4/8 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
     const quarry = new QuarryStore();
     quarry.applySite(fixture("site_map_other.json"), Date.now());
     const quests = new QuestsStore();
@@ -376,7 +387,7 @@ describe("QuarryScreen's side pane", () => {
     });
 
     const checklist = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(checklist.textContent).toContain("Step 6/7");
+    expect(checklist.textContent).toContain("Step 4/8");
     expect(checklist.textContent).toContain("Hold: 2t carbon ore");
     const retBtn = screen.getByRole("button", { name: /Return: Ceres Freeport/i });
     retBtn.click();
@@ -387,6 +398,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.rig = 1;
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -421,7 +433,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c1 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 4/8");
     expect(c1.classList.contains("recover")).toBe(true);
     expect(screen.queryByLabelText("quarry return preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /Return: Ceres Freeport/i })).toBeNull();
@@ -429,7 +441,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     r1.unmount();
 
-    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [PRE-FLIGHT OK]
+    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [READY TO LEAVE]
     focusComposer.mockClear();
     const r2 = render(QuarryScreen, {
       props: {
@@ -452,11 +464,12 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c2 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c2.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(c2.textContent).toContain("[ORE HOLD READY] Step 4/8");
     expect(c2.classList.contains("stowed")).toBe(true);
     const pfOk = screen.getByLabelText("quarry return preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
-    expect(pfOk.textContent).toContain("Fuel 5t");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
+    expect(pfOk.textContent).toContain("Fuel 5/1 t");
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     screen.getByRole("button", { name: /Return: Ceres Freeport/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
@@ -485,12 +498,12 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const pfWarn = screen.getByLabelText("quarry return preflight");
-    expect(pfWarn.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfWarn.textContent).toContain("Stores 0d");
+    expect(pfWarn.textContent).toContain("[PROVISIONS SHORT]");
+    expect(pfWarn.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(pfWarn.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
   });
 
-  it("shows Step 6 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
+  it("shows Step 3 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
     const quarry = new QuarryStore();
     quarry.mode = "ground";
     const quests = new QuestsStore();
@@ -529,7 +542,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const pfAshore = screen.getByLabelText("quarry expedition preflight");
-    expect(pfAshore.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfAshore.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfAshore.textContent).toContain("Restock provisions at Co-op Chandlery");
     screen.getByRole("button", { name: /Restock Provisions \(Co-op Chandlery\)/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
@@ -562,7 +575,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
     r2.unmount();
 
-    // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & no restock button
+    // 3. Stocked at Ceres -> [READY TO LEAVE] & no restock button
     render(QuarryScreen, {
       props: {
         app: {
@@ -581,7 +594,8 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const pfOk = screen.getByLabelText("quarry expedition preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
 
@@ -592,7 +606,7 @@ describe("QuarryScreen's side pane", () => {
     const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
     expect(ahuna).toBeTruthy();
     if (ahuna) {
-      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      Object.assign(ahuna, { passage: "passage 6 h 0 min at this load, burn 12 t", passage_ic_secs: 21600, passage_burn_t: 12 });
       ahuna.here = false;
     }
 
@@ -601,11 +615,13 @@ describe("QuarryScreen's side pane", () => {
     quarry.applyGround(rawGround);
     const focusComposer = vi.fn();
 
-    // 1. Sandbox prospector (no quest) with 5t fuel against 12t passage burn -> amber Check Supplies & Low Fuel — Undock
+    // 1. Sandbox prospector (no quest) with 5t fuel against 12t passage burn -> what is short
     const r1 = render(QuarryScreen, {
       props: {
         app: {
+          quests: new QuestsStore(),
           quarry,
+          needs: { ahuna: { burn_t: 12, crew_days: 1, total_ic_secs: 21_600 } },
           tacsim: {
             isAboardShip: false,
             trade: {
@@ -627,24 +643,26 @@ describe("QuarryScreen's side pane", () => {
     });
     const barLow = screen.getByRole("status", { name: "ground chart ship readiness" });
     expect(barLow.classList.contains("warn")).toBe(true);
-    expect(barLow.textContent).toContain("Check Supplies");
+    expect(barLow.textContent).toContain("[FUEL SHORT]");
     expect(barLow.textContent).toContain("Fuel 5/80t · Stores 10d");
-    expect(barLow.textContent).toContain("Low fuel 5/12t (+7t)");
+    expect(barLow.textContent).toContain("Fuel 5/12 t (7 t short)");
 
     screen.getByRole("button", { name: /Restock Supplies/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
-    screen.getByRole("button", { name: /Low Fuel — Undock/i }).click();
+    screen.getByRole("button", { name: /\[FUEL SHORT\] Undock/ }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
     expect(document.querySelector(".side")?.textContent).toContain("~15m real");
     expect(document.querySelector(".side")?.textContent).toContain("Low fuel (5/12t)");
     r1.unmount();
 
-    // 2. Fueled to 20t -> Ready to Hop with burn 12t · ~15m real and emerald Undock: Ahuna Flank
+    // 2. Fueled to 20t -> burn 12t · ~15m real, sent to +ship/plan and cleared by nothing (B-027)
     focusComposer.mockClear();
-    render(QuarryScreen, {
+    const r2 = render(QuarryScreen, {
       props: {
         app: {
+          quests: new QuestsStore(),
           quarry,
+          needs: { ahuna: { burn_t: 12, crew_days: 1, total_ic_secs: 21_600 } },
           tacsim: {
             isAboardShip: false,
             trade: {
@@ -665,19 +683,61 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const barOk = screen.getByRole("status", { name: "ground chart ship readiness" });
-    expect(barOk.classList.contains("ready")).toBe(true);
-    expect(barOk.textContent).toContain("Ready to Hop");
-    expect(barOk.textContent).toContain("burn 12t");
+    expect(barOk.classList.contains("ready")).toBe(false);
+    expect(barOk.textContent).toContain("[READY TO LEAVE]");
+    expect(barOk.textContent).toContain("Fuel 20/12 t");
     expect(barOk.textContent).toContain("~15m real");
     expect(screen.queryByRole("button", { name: /Restock Supplies/i })).toBeNull();
-    screen.getByRole("button", { name: /Undock: Ahuna Flank/i }).click();
+    const undock = screen.getByRole("button", { name: /Undock: Ahuna Flank/i });
+    expect(undock.classList.contains("ready")).toBe(false);
+    undock.click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
+    r2.unmount();
+  });
+
+  it("says the server's own words for a site it plans no passage to, and invents no burn (B-027)", () => {
+    for (const [passage, fuelKg, lack] of [
+      ["no passage from Ceres Freeport", 20_000, ""],
+      ["not plannable now (the sky cannot state its revision)", 0, "Fuel 0 t"],
+    ] as const) {
+      const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
+      rawGround.ground.sites = [
+        { letter: "A", site: "Kerwan Floor", venue: "kerwan", tenure: "open", open_block_count: 16, commons_block_count: 0, here: false, dark: false, best: "*", best_line: "", passage },
+      ];
+      const quarry = new QuarryStore();
+      quarry.mode = "ground";
+      quarry.applyGround(rawGround);
+      const r = render(QuarryScreen, {
+        props: {
+          app: {
+            quests: new QuestsStore(),
+            quarry,
+            needs: { kerwan: passage },
+            tacsim: {
+              isAboardShip: false,
+              trade: {
+                venueId: "ceres",
+                stowage: { cargoKg: 0, cargoMaxKg: 100_000, propellantKg: fuelKg, propellantMaxKg: 80_000, provisionsCrewDays: 10, cargoLines: [] },
+              },
+            },
+            focusComposer: vi.fn(),
+            refreshQuarry: vi.fn(),
+          } as unknown as GameApp,
+        },
+      });
+      const bar = screen.getByRole("status", { name: "ground chart ship readiness" });
+      expect(bar.classList.contains("warn")).toBe(true);
+      expect(bar.textContent).toContain(passage);
+      expect(bar.textContent).toContain(lack || "[NO PASSAGE]");
+      expect(bar.textContent).not.toMatch(/burn|\/1t|RUN \+SHIP/);
+      r.unmount();
+    }
   });
 
   it("Wave D: renders 4-stage Surface Prospecting Pipeline Strip (Scan -> Sound -> Drill -> Recover) and prefills rig commands", () => {
     const raw = fixture("site_map_other.json");
     raw.site.readings = [
-      { target: "B", line: "B · 120 m N — sounded rich carbon_ore pocket" },
+      { target: "B", line: "B · 120 m N — sounded rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
     ];
     raw.site.rigs = [
       {
@@ -685,7 +745,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "1",
         cell: [12, 12],
         charge_pct: 84,
-        hopper: "2 of 6 t",
+        hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "Rig 1: on ground, charge 84 %, hopper 2 of 6 t.",
@@ -697,7 +757,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     const focusComposer = vi.fn();
-    const app = { quarry, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp;
+    const app = { quests: new QuestsStore(), quarry, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp;
 
     render(QuarryScreen, { props: { app } });
 
@@ -723,19 +783,16 @@ describe("QuarryScreen's side pane", () => {
     const raw = fixture("site_map_other.json");
     raw.site.grid = { x0: 0, y0: 0, span: 1, cell_cm: 1000 };
     raw.site.readings = [
-      { target: "B", cell: [4, 5], m: 120, dir: "N", text: "B", line: "B · 120 m N — sounded rich carbon_ore pocket" },
+      { target: "B", cell: [4, 5], m: 120, dir: "N", text: "B", line: "B · 120 m N — sounded rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
     ];
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
-    const focusComposer = vi.fn();
+    const [focusComposer, press] = [vi.fn(), vi.fn()];
     const app = {
+      quests: new QuestsStore(),
       quarry,
-      tacsim: {
-        miningClaimLines: [
-          "Your claims (1 of 2):\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-          "The Freeport Registry's claims at Ahuna Flank:\n  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.\n  12 open, 2 commons, unclaimed.",
-        ],
-      },
+      portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40)], { sites: [{ site: "ahuna_port", port_name: "Ahuna Flank", open_block_count: 12, commons_block_count: 2 }] })),
+      press,
       focusComposer,
       refreshQuarry: vi.fn(),
     } as unknown as GameApp;
@@ -750,14 +807,18 @@ describe("QuarryScreen's side pane", () => {
 
     // 2. Mining Claims & Registry portfolio renders worked/floor bar + 1-click Plot / Renew / Stake Block
     const portfolio = screen.getByLabelText("mining claims portfolio");
-    expect(portfolio.textContent).toContain("Ahuna Flank · Block C");
-    expect(portfolio.textContent).toContain("Worked 40/40t (100%)");
-    expect(portfolio.textContent).toContain("12 open · 2 commons");
+    expect(portfolio.textContent).toContain("Block C at Ahuna Flank");
+    expect(portfolio.textContent).toContain("Worked 40 of 40 t this term.");
+    expect(portfolio.textContent).toContain("Nobody claims 12 open blocks and 2 common blocks.");
 
-    within(portfolio).getByRole("button", { name: "Plot" }).click();
+    within(portfolio).getByRole("button", { name: "Plot Ahuna Flank" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ahuna");
-    within(portfolio).getByRole("button", { name: "Renew" }).click();
-    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
+    const renew = within(portfolio).getByRole("button", { name: "Renew" });
+    await fireEvent.click(renew);
+    expect(press).not.toHaveBeenCalled();
+    expect(renew.textContent).toContain("Confirm: Renew block C at Ahuna Flank for one more term, for 2000.00cr");
+    await fireEvent.click(renew);
+    expect(press).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
     within(portfolio).getByRole("button", { name: "Stake Block" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+claim/stake");
   });
@@ -768,7 +829,7 @@ describe("QuarryScreen's side pane", () => {
     };
     const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
     if (ahuna) {
-      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      Object.assign(ahuna, { passage: "passage 6 h 0 min at this load, burn 12 t", passage_ic_secs: 21600, passage_burn_t: 12 });
       ahuna.here = false;
     }
     const quarry = new QuarryStore();
@@ -778,6 +839,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: { spaceDockingData: opts.docking ? { active: true } : null },
         tacsim: {
@@ -825,7 +887,7 @@ describe("QuarryScreen's side pane", () => {
     };
     const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
     if (ahuna) {
-      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      Object.assign(ahuna, { passage: "passage 6 h 0 min at this load, burn 12 t", passage_ic_secs: 21600, passage_burn_t: 12 });
       ahuna.here = false;
     }
     const quarry = new QuarryStore();
@@ -834,6 +896,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: {
           spaceMode: opts.docking ? "docking" : null,
@@ -880,10 +943,10 @@ describe("QuarryScreen's side pane", () => {
     };
     const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
     if (ahuna) {
-      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      Object.assign(ahuna, { passage: "passage 6 h 0 min at this load, burn 12 t", passage_ic_secs: 21600, passage_burn_t: 12 });
       ahuna.here = false;
       ahuna.best = "rich carbon_ore";
-      ahuna.best_line = "Best: rich carbon_ore seam";
+      Object.assign(ahuna, { best_line: "Best: rich carbon_ore seam", best_family: "carbon", best_grade: "rich", best_grade_low: "rich" });
     }
     const quarry = new QuarryStore();
     quarry.mode = "ground";
@@ -900,11 +963,15 @@ describe("QuarryScreen's side pane", () => {
     }) =>
       ({
         quarry,
+        portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40)])),
         picture: {
           spaceMode: opts.docking ? "docking" : null,
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         quests: {
+          rigBusy: () => null,
+          rigBusyLine: () => null,
+          rigOrder: () => ({}),
           trackedKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
           trackedQuest: {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -934,18 +1001,17 @@ describe("QuarryScreen's side pane", () => {
             scanDone: Boolean(opts.mineDone),
             soundDone: Boolean(opts.mineDone),
             mineDone: Boolean(opts.mineDone),
+            recoverRig: Boolean(opts.mineDone),
+            recoverCommand: "+tv/1 recover go",
           },
           activeDestinationPort: opts.mineDone
             ? { questTitle: "Surface Prospecting", portId: "ceres", portLabel: "Ceres Freeport" }
-            : null,
+            : { questTitle: "Surface Prospecting", portId: "ahuna", portLabel: "Ahuna Flank" },
         },
         tacsim: {
           isAboardShip: true,
           ambient: { docked: !opts.underway, settledPad: false, port: "ceres" },
           spaceFire: { hullPct: opts.hullPct ?? 100 },
-          miningClaimLines: [
-            "Your claims (1 of 2):\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-          ],
           trade: {
             venueId: "ceres",
             voyage: opts.underway ? { status: "departing", destination: "ahuna" } : null,
@@ -973,7 +1039,7 @@ describe("QuarryScreen's side pane", () => {
     const planBtn = screen.getByRole("button", { name: /Plan: Ahuna Flank/i }) as HTMLButtonElement;
     expect(planBtn.disabled).toBe(true);
     const portfolio = screen.getByLabelText("mining claims portfolio");
-    const claimPlotBtn = within(portfolio).getByRole("button", { name: "Plot" }) as HTMLButtonElement;
+    const claimPlotBtn = within(portfolio).getByRole("button", { name: "Plot Ahuna Flank" }) as HTMLButtonElement;
     expect(claimPlotBtn.disabled).toBe(true);
     const siteRowBtns = document.querySelectorAll<HTMLButtonElement>(".side button.row");
     expect(siteRowBtns.length).toBeGreaterThan(0);
@@ -1014,15 +1080,15 @@ describe("QuarryScreen's side pane", () => {
         mark: "1",
         cell: [128, 128],
         charge_pct: 20,
-        hopper: "6 of 6 t",
+        hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "Rig 1: on ground, charge 20 %, hopper 6 of 6 t.",
       },
     ];
     rawSite.site.readings = [
-      { target: "A", cell: [128, 131], m: 30, dir: "N", line: "A · 30 m N — lean carbon_ore trace" },
-      { target: "C", cell: [134, 134], m: 80, dir: "NE", line: "C · 80 m NE — rich carbon_ore pocket" },
+      { target: "A", cell: [128, 131], m: 30, dir: "N", line: "A · 30 m N — lean carbon_ore trace", family: "carbon", grade: "lean", grade_low: "lean" },
+      { target: "C", cell: [134, 134], m: 80, dir: "NE", line: "C · 80 m NE — rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
     ];
     const quarry = new QuarryStore();
     quarry.applySite(rawSite, Date.now());
@@ -1030,6 +1096,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeSiteApp = (hullPct = 100) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
@@ -1095,7 +1162,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "1",
         cell: [128, 128],
         charge_pct: 100,
-        hopper: "empty",
+        hopper: "empty", hopper_kg: 0, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "Rig 1: in the bay, charge 100 %, hopper empty.",
@@ -1134,6 +1201,7 @@ describe("QuarryScreen's side pane", () => {
           here?: boolean;
           best?: string;
           best_line?: string;
+          [figure: string]: unknown;
         }>;
       };
     };
@@ -1144,31 +1212,31 @@ describe("QuarryScreen's side pane", () => {
         letter: "A",
         site: "Ahuna Flank",
         venue: "ahuna",
-        tenure: "open ground",
-        passage: "passage 4 h 0 min at this load, burn 8 t",
+        tenure: "open ground", open_block_count: 16, commons_block_count: 0,
+        passage: "passage 4 h 0 min at this load, burn 8 t", passage_ic_secs: 14400, passage_burn_t: 8,
         here: false,
         best: "*",
-        best_line: "Rich carbon_ore pocket",
+        best_line: "Rich carbon_ore pocket", best_family: "carbon", best_grade: "rich", best_grade_low: "rich",
       },
       {
         letter: "B",
         site: "Occator Lease",
         venue: "occator",
-        tenure: "claimed",
-        passage: "passage 2 h 0 min at this load, burn 3 t",
+        tenure: "claimed", open_block_count: 0, commons_block_count: 0,
+        passage: "passage 2 h 0 min at this load, burn 3 t", passage_ic_secs: 7200, passage_burn_t: 3,
         here: false,
         best: "+",
-        best_line: "Fair carbon_ore seam",
+        best_line: "Fair carbon_ore seam", best_family: "carbon", best_grade: "fair", best_grade_low: "fair",
       },
       {
         letter: "C",
         site: "Kerwan Floor",
         venue: "kerwan",
-        tenure: "open commons",
-        passage: "passage 3 h 0 min at this load, burn 4 t",
+        tenure: "open commons", open_block_count: 16, commons_block_count: 0,
+        passage: "passage 3 h 0 min at this load, burn 4 t", passage_ic_secs: 10800, passage_burn_t: 4,
         here: false,
         best: "-",
-        best_line: "Lean carbon_ore trace",
+        best_line: "Lean carbon_ore trace", best_family: "carbon", best_grade: "lean", best_grade_low: "lean",
       },
     ];
     const quarry = new QuarryStore();
@@ -1176,6 +1244,7 @@ describe("QuarryScreen's side pane", () => {
     quarry.applyGround(rawGround);
 
     const app = {
+      quests: new QuestsStore(),
       quarry,
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
@@ -1222,9 +1291,9 @@ describe("QuarryScreen's side pane", () => {
     expect(washBar.textContent).toContain("Free Hold (90t)");
     expect(washBar.textContent).toContain("9,900.00 Cr");
 
-    // 2. Ground ship readiness warns Est. Unladen RT Short (10/16t · +6t+ to return) for 8t one-way hop
+    // 2. The ship's own passage is the server's answer
     const shipBar = screen.getByLabelText("ground chart ship readiness");
-    expect(shipBar.textContent).toContain("Est. Unladen RT Short (10/16t · +6t+ to return)");
+    expect(shipBar.textContent).toContain("Fuel 10/1 t");
 
     // 3. Site filter chips filter All (3) -> Open (2) -> Rich (1: Ahuna Flank)
     const filterGroup = screen.getByRole("group", { name: "ground site filters" });
@@ -1232,7 +1301,7 @@ describe("QuarryScreen's side pane", () => {
 
     await fireEvent.click(within(filterGroup).getByRole("button", { name: "Open" }));
     expect(document.querySelectorAll(".side button.row").length).toBe(2);
-    expect(document.querySelector(".side")?.textContent).not.toContain("Occator Lease");
+    expect([...document.querySelectorAll(".side button.row")].some((row) => row.textContent?.includes("Occator Lease"))).toBe(false);
 
     await fireEvent.click(within(filterGroup).getByRole("button", { name: "Rich" }));
     expect(document.querySelectorAll(".side button.row").length).toBe(1);
@@ -1252,7 +1321,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [2, 2],
         charge_pct: 80,
-        hopper: "2 of 6 t",
+        hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "1  #1  bat 80%  hopper 2 of 6 t",
@@ -1265,7 +1334,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#2",
         cell: [4, 4],
         charge_pct: 18,
-        hopper: "6 of 6 t",
+        hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "2  #2  bat 18%  hopper 6 of 6 t",
@@ -1278,7 +1347,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#3",
         cell: null,
         charge_pct: 100,
-        hopper: "4 of 6 t",
+        hopper: "4 of 6 t", hopper_kg: 4_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "3  #3  bat 100%  hopper 4 of 6 t",
@@ -1292,15 +1361,13 @@ describe("QuarryScreen's side pane", () => {
     quarry.rig = 1;
     quarry.applySite(rawSite, Date.now());
 
-    const focusComposer = vi.fn();
+    const [focusComposer, press] = [vi.fn(), vi.fn()];
     const refreshQuarry = vi.fn();
     const app = {
+      quests: new QuestsStore(),
       quarry,
-      tacsim: {
-        miningClaimLines: [
-          "Your claims (2 of 2):\n  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-        ],
-      },
+      portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40)]), { "#3": "bay" }),
+      press,
       focusComposer,
       refreshQuarry,
     } as unknown as GameApp;
@@ -1325,15 +1392,13 @@ describe("QuarryScreen's side pane", () => {
     expect(quarry.rig).toBe(2);
     expect(refreshQuarry).toHaveBeenCalled();
 
-    // 3. Claims portfolio sorts renewable Block C first with Renew Ready pill, shows need 25t on Block A, and offers 1-click Renew Ready CTA
+    // 3. The claims say why one cannot be renewed yet, and the bar offers the one that can
     const claims = screen.getByLabelText("mining claims portfolio");
-    const claimCards = claims.querySelectorAll("li.claim-card");
-    expect(claimCards[0]?.textContent).toContain("Ahuna Flank · Block C");
-    expect(claimCards[0]?.textContent).toContain("Renew Ready");
-    expect(claimCards[1]?.textContent).toContain("need 25t");
-
-    await fireEvent.click(within(claims).getByRole("button", { name: "Renew Ready (Blk C)" }));
-    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
+    expect(claims.textContent).toContain("worked 15 of 40 t this term");
+    const ready = within(claims).getByRole("button", { name: "Renew Ready (Blk C)" });
+    await fireEvent.click(ready);
+    await fireEvent.click(ready);
+    expect(press).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
     r.unmount();
   });
 
@@ -1347,7 +1412,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [2, 2],
         charge_pct: 90,
-        hopper: "4 of 6 t",
+        hopper: "4 of 6 t", hopper_kg: 4_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "1  #1  bat 90%  hopper 4 of 6 t",
@@ -1357,8 +1422,8 @@ describe("QuarryScreen's side pane", () => {
       },
     ];
     rawSite.site.readings = [
-      { target: "A", cell: [2, 5], m: 30, dir: "N", line: "A · 30 m N — rich carbon_ore pocket" },
-      { target: "B", cell: [6, 6], m: 90, dir: "NE", line: "B · 90 m NE — fair strategic_ore pocket" },
+      { target: "A", cell: [2, 5], m: 30, dir: "N", line: "A · 30 m N — rich carbon_ore pocket", family: "carbon", grade: "rich", grade_low: "rich" },
+      { target: "B", cell: [6, 6], m: 90, dir: "NE", line: "B · 90 m NE — fair strategic_ore pocket", family: "strategic", grade: "fair", grade_low: "fair" },
     ];
     const quarry = new QuarryStore();
     quarry.mode = "site";
@@ -1399,7 +1464,6 @@ describe("QuarryScreen's side pane", () => {
             },
           },
         },
-        miningClaimsLines: [],
       },
     } as unknown as GameApp;
 
@@ -1438,12 +1502,12 @@ describe("QuarryScreen's side pane", () => {
         lat_mdeg: 10_000,
         lon_mdeg: 20_000,
         survey: "open",
-        tenure: "open",
-        passage: "12h, burn 4t",
+        tenure: "open", open_block_count: 16, commons_block_count: 0,
+        passage: "12h, burn 4t", passage_ic_secs: 43200, passage_burn_t: 4,
         here: false,
         best: "*",
         dark: false,
-        best_line: "carbon ore — rich",
+        best_line: "carbon ore — rich", best_family: "carbon", best_grade: "rich", best_grade_low: "rich",
       },
       {
         letter: "B",
@@ -1453,12 +1517,12 @@ describe("QuarryScreen's side pane", () => {
         lat_mdeg: 25_000,
         lon_mdeg: 40_000,
         survey: "open",
-        tenure: "open",
-        passage: "1d, burn 10t",
+        tenure: "open", open_block_count: 16, commons_block_count: 0,
+        passage: "1d, burn 10t", passage_ic_secs: 86400, passage_burn_t: 10,
         here: false,
         best: "+",
         dark: false,
-        best_line: "strategic ore — fair",
+        best_line: "strategic ore — fair", best_family: "strategic", best_grade: "fair", best_grade_low: "fair",
       },
     ];
 
@@ -1469,7 +1533,7 @@ describe("QuarryScreen's side pane", () => {
     const app = {
       quarry,
       focusComposer,
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: true,
@@ -1504,16 +1568,15 @@ describe("QuarryScreen's side pane", () => {
             },
           },
         },
-        miningClaimsLines: [],
       },
     } as unknown as GameApp;
 
     const r = render(QuarryScreen, { props: { app } });
 
-    // 1. Best Ground Yield banner highlights Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)
+    // 1. Best Ground Yield banner highlights Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t)
     const bestBar = screen.getByRole("status", { name: "best ground yield site" });
     expect(bestBar.textContent).toContain("Best Yield Site: Occator Ridge");
-    expect(bestBar.textContent).toContain("Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t");
+    expect(bestBar.textContent).toContain("Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t");
     const planBestBtn = within(bestBar).getByRole("button", { name: "Plan Best: Occator Ridge" }) as HTMLButtonElement;
     expect(planBestBtn.disabled).toBe(false);
     await fireEvent.click(planBestBtn);
@@ -1527,7 +1590,7 @@ describe("QuarryScreen's side pane", () => {
     const sortedRows = [...document.querySelectorAll(".side button.row")];
     expect(sortedRows[0]?.textContent).toContain("Best Yield");
     expect(sortedRows[0]?.textContent).toContain("Occator Ridge");
-    expect(document.querySelector(".side")?.textContent).toContain("800cr/t · 3200cr/fuel t");
+    expect(document.querySelector(".side")?.textContent).toContain("800cr/t · 6400cr/fuel t");
 
     r.unmount();
 
@@ -1552,11 +1615,11 @@ describe("QuarryScreen's side pane", () => {
     rawSite.site.family = "strategic";
     rawSite.site.addressed = 1;
     rawSite.site.rigs = [
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 80, hopper: "2 of 6 t", act: null, leg: null, line: "1  #1  bat 80%  hopper 2 of 6 t", run: null, queued: null, plan: null },
-      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 18, hopper: "6 of 6 t", act: null, leg: null, line: "2  #2  bat 18%  hopper 6 of 6 t", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 80, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1  #1  bat 80%  hopper 2 of 6 t", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 18, hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "2  #2  bat 18%  hopper 6 of 6 t", run: null, queued: null, plan: null },
     ];
     rawSite.site.readings = [
-      { target: "A", cell: [3, 3], m: 40, dir: "NE", line: "A  40m NE  strategic_ore fair pocket" },
+      { target: "A", cell: [3, 3], m: 40, dir: "NE", line: "A  40m NE  strategic_ore fair pocket", family: "strategic", grade: "fair", grade_low: "fair" },
     ];
 
     const makeSiteApp = (selectedSlot: number) => {
@@ -1566,8 +1629,9 @@ describe("QuarryScreen's side pane", () => {
       const focusComposer = vi.fn();
       const app = {
         quarry,
+        portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40)])),
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -1594,30 +1658,25 @@ describe("QuarryScreen's side pane", () => {
               cadence: "daily",
               byGood: {
                 strategic_ore: [
-                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 5, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
                 ],
               },
             },
           },
-          miningClaimLines: [
-            "Your claims (2 of 2):",
-            "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
-            "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-          ],
         },
       } as unknown as GameApp;
       return { app, focusComposer };
     };
 
-    // 1. Healthy Rig 1 selected: Fleet Hoppers 8/12t (~6400cr) · ~12 loads to fill 80t hold; Mine & Core/Drill enabled; Claims Summary shows 25t (~20000cr)
+    // 1. Healthy Rig 1 selected: the bid takes 5 t: Fleet Hoppers 8/12t (~4000cr) · ~12 loads to fill 80t hold; Mine & Core/Drill enabled; Claims Summary shows 25t (~4000cr)
     const healthy = makeSiteApp(1);
     const r1 = render(QuarryScreen, { props: { app: healthy.app } });
     const fleetEst = screen.getByRole("status", { name: "fleet extraction estimator" });
-    expect(fleetEst.textContent).toContain("Fleet Hoppers: 8/12t (~6400cr) · ~12 loads to fill 80t hold");
+    expect(fleetEst.textContent).toContain("Fleet Hoppers: 8/12t (~4000cr) · ~12 loads to fill 80t hold");
     const mineBtn1 = screen.getByRole("button", { name: "Mine" }) as HTMLButtonElement;
     expect(mineBtn1.disabled).toBe(false);
     const claimsSummary = screen.getByRole("status", { name: "mining claims work summary" });
-    expect(claimsSummary.textContent).toContain("2 claims · 1 renew ready · 25t work floor left (~20000cr)");
+    expect(claimsSummary.textContent).toContain("2 claims · 1 renew ready · 25t work floor left (~4000cr)");
     r1.unmount();
 
     // 2. Full-hopper / low-battery Rig 2 selected: disables per-reading Mine & Core / Drill action slot
@@ -1643,14 +1702,13 @@ describe("QuarryScreen's side pane", () => {
       const app = {
         quarry,
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
           spaceFire: { hullPct: 100 },
           ambient: { docked: true, settledPad: true },
           trade: { venueId: "ceres", voyage: null },
-          miningClaimLines: [],
         },
       } as unknown as GameApp;
       return { app, focusComposer };
@@ -1658,10 +1716,10 @@ describe("QuarryScreen's side pane", () => {
 
     // 1. Healthy rig with sounded pockets -> Auto-Fill Plan prefills +tv/1 plan A,B family=strategic go
     const s1 = makeApp(
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "1 of 6 t", act: null, leg: null, line: "1  #1  bat 85%  hopper 1 of 6 t", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "1 of 6 t", hopper_kg: 1_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1  #1  bat 85%  hopper 1 of 6 t", run: null, queued: null, plan: null },
       [
-        { target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" },
-        { target: "B", cell: [4, 4], m: 50, dir: "E", line: "B  50m E  strategic_ore fair pocket" },
+        { target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket", family: "strategic", grade: "rich", grade_low: "rich" },
+        { target: "B", cell: [4, 4], m: 50, dir: "E", line: "B  50m E  strategic_ore fair pocket", family: "strategic", grade: "fair", grade_low: "fair" },
       ],
     );
     const r1 = render(QuarryScreen, { props: { app: s1.app } });
@@ -1680,7 +1738,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [3, 3],
         charge_pct: 70,
-        hopper: "3 of 6 t",
+        hopper: "3 of 6 t", hopper_kg: 3_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "1  #1  bat 70%  hopper 3 of 6 t",
@@ -1711,7 +1769,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [3, 3],
         charge_pct: 15,
-        hopper: "3 of 6 t",
+        hopper: "3 of 6 t", hopper_kg: 3_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "1  #1  bat 15%  hopper 3 of 6 t",
@@ -1719,7 +1777,7 @@ describe("QuarryScreen's side pane", () => {
         queued: null,
         plan: null,
       },
-      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" }],
+      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket", family: "strategic", grade: "rich", grade_low: "rich" }],
     );
     const r3 = render(QuarryScreen, { props: { app: s3.app } });
     const autoGroup3 = screen.getByRole("group", { name: "surface automation controls" });
@@ -1742,15 +1800,15 @@ describe("QuarryScreen's side pane", () => {
       const focusComposer = vi.fn();
       const app = {
         quarry,
+        portFeeds: held(claimsWith([]), { "#1": "bay" }),
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
           spaceFire: { hullPct: 100 },
           ambient: { docked: true, settledPad: true },
           trade: { venueId: "ceres", voyage: null },
-          miningClaimLines: [],
         },
       } as unknown as GameApp;
       return { app, focusComposer };
@@ -1758,8 +1816,8 @@ describe("QuarryScreen's side pane", () => {
 
     // 1. Rig cradled in Vehicle Bay (cell: null) -> shows In Bay + Launch Rig #1 prefilling +tv/1 launch go and hides Auto-Fill Plan
     const bay = makeRigApp(
-      { slot: 1, mark: "#1", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "1  #1  in bay", run: null, queued: null, plan: null },
-      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" }],
+      { slot: 1, mark: "#1", cell: null, charge_pct: 100, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1  #1  in bay", run: null, queued: null, plan: null },
+      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket", family: "strategic", grade: "rich", grade_low: "rich" }],
     );
     const r1 = render(QuarryScreen, { props: { app: bay.app } });
     const autoGroup1 = screen.getByRole("group", { name: "surface automation controls" });
@@ -1772,7 +1830,7 @@ describe("QuarryScreen's side pane", () => {
 
     // 2. Review B-142: Rig deployed on ground with 4/6t hopper -> shows Dump Spoil (4t) prefilling bare `+tv/1 dump` preview
     const ground = makeRigApp(
-      { slot: 1, mark: "#1", cell: [3, 3], charge_pct: 80, hopper: "4 of 6 t", act: null, leg: null, line: "1  #1  bat 80%  hopper 4 of 6 t", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [3, 3], charge_pct: 80, hopper: "4 of 6 t", hopper_kg: 4_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1  #1  bat 80%  hopper 4 of 6 t", run: null, queued: null, plan: null },
       [],
     );
     const r2 = render(QuarryScreen, { props: { app: ground.app } });
@@ -1809,7 +1867,7 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry,
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -1838,7 +1896,6 @@ describe("QuarryScreen's side pane", () => {
             },
           },
         },
-        miningClaimLines: [],
       },
     } as unknown as GameApp;
 
@@ -1871,6 +1928,13 @@ describe("QuarryScreen's side pane", () => {
     expect(screen.queryByRole("button", { name: /Best Wash:/i })).toBeNull();
     expect(screen.getByRole("status", { name: "wash family ore market" }).textContent).toContain("Top Paying Wash");
     r2.unmount();
+
+    // 4. A family whose ore no port bids for keeps its button, without a price
+    (app.tacsim.trade.marketBulletins!.byGood as Record<string, unknown>).metal_ore = [];
+    const r3 = render(QuarryScreen, { props: { app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Metals no bid now" }));
+    expect(quarry.family).toBe("metals");
+    r3.unmount();
   });
 
   it("Wave NC: Multi-rig Site Map surfaces Fleet Triage posture and priority 1-click Recover > Unload > Launch CTA", async () => {
@@ -1885,16 +1949,16 @@ describe("QuarryScreen's side pane", () => {
       const focusComposer = vi.fn();
       const app = {
         quarry,
+        portFeeds: held(claimsWith([]), { "#3": "bay", "#4": "bay" }),
         focusComposer,
         refreshQuarry: vi.fn(),
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
           spaceFire: { hullPct: 100 },
           ambient: { docked: true, settledPad: true },
           trade: { venueId: "ceres", voyage: null },
-          miningClaimLines: [],
         },
       } as unknown as GameApp;
       return { app, focusComposer };
@@ -1902,10 +1966,10 @@ describe("QuarryScreen's side pane", () => {
 
     // 1. 4-rig fleet: Low-battery Rig #3 wins priority triage over Full Rig #2 and Bay Rig #4
     const s1 = makeFleetApp([
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: { addr: "A", ore: "strategic_ore", k: 1, cycles: 4, due_ic: 100, stop: false, blind: false, text: "Drilling A" }, queued: null, plan: null },
-      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
-      { slot: 3, mark: "#3", cell: [6, 6], charge_pct: 15, hopper: "1 of 6 t", act: null, leg: null, line: "3 #3 low", run: null, queued: null, plan: null },
-      { slot: 4, mark: "#4", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "4 #4 bay", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: { addr: "A", ore: "strategic_ore", k: 1, cycles: 4, due_ic: 100, stop: false, blind: false, text: "Drilling A" }, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: [6, 6], charge_pct: 15, hopper: "1 of 6 t", hopper_kg: 1_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "3 #3 low", run: null, queued: null, plan: null },
+      { slot: 4, mark: "#4", cell: null, charge_pct: 100, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "4 #4 bay", run: null, queued: null, plan: null },
     ]);
     const r1 = render(QuarryScreen, { props: { app: s1.app } });
     const bar1 = screen.getByRole("status", { name: "surface fleet triage" });
@@ -1916,9 +1980,9 @@ describe("QuarryScreen's side pane", () => {
 
     // 2. Review B-95: Without low-battery rig, Full Rig #2 on the ground surfaces Recover Rig #2 (6t) -> +tv/2 recover go
     const s2 = makeFleetApp([
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
-      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
-      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
     ]);
     const r2 = render(QuarryScreen, { props: { app: s2.app } });
     const bar2 = screen.getByRole("status", { name: "surface fleet triage" });
@@ -1928,8 +1992,8 @@ describe("QuarryScreen's side pane", () => {
 
     // 2b. Rig in bay with ore surfaces Unload Rig #3 (4t) -> +tv/3 unload go
     const s2b = makeFleetApp([
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
-      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "4 of 6 t", act: null, leg: null, line: "3 #3 bay loaded", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "4 of 6 t", hopper_kg: 4_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "3 #3 bay loaded", run: null, queued: null, plan: null },
     ]);
     const r2b = render(QuarryScreen, { props: { app: s2b.app } });
     const bar2b = screen.getByRole("status", { name: "surface fleet triage" });
@@ -1939,8 +2003,8 @@ describe("QuarryScreen's side pane", () => {
 
     // 3. Only bay rig remaining -> Launch Rig #3 (In Bay) prefills +tv/3 launch go
     const s3 = makeFleetApp([
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
-      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
     ]);
     const r3 = render(QuarryScreen, { props: { app: s3.app } });
     const bar3 = screen.getByRole("status", { name: "surface fleet triage" });
@@ -1950,8 +2014,8 @@ describe("QuarryScreen's side pane", () => {
 
     // 4. All rigs deployed & healthy -> All Clear with no triage button
     const s4 = makeFleetApp([
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
-      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 70, hopper: "1 of 6 t", act: null, leg: null, line: "2 #2 ok", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 70, hopper: "1 of 6 t", hopper_kg: 1_000, hopper_capacity_kg: 6_000, act: null, leg: null, line: "2 #2 ok", run: null, queued: null, plan: null },
     ]);
     const r4 = render(QuarryScreen, { props: { app: s4.app } });
     const bar4 = screen.getByRole("status", { name: "surface fleet triage" });
@@ -1965,14 +2029,14 @@ describe("QuarryScreen's side pane", () => {
     rawSite.site.family = "strategic";
     rawSite.site.addressed = 1;
     rawSite.site.rigs = [
-      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
     ];
     rawSite.site.readings = [
-      { target: "A", cell: [1, 1], m: 380, dir: "SW", line: "A  380m SW  strategic_ore trace" },
-      { target: "B", cell: [2, 3], m: 190, dir: "N", line: "B  190m N   strategic_ore lean" },
-      { target: "E", cell: [3, 4], m: 110, dir: "NW", line: "E  110m NW  strategic_ore fair" },
-      { target: "D", cell: [5, 5], m: 140, dir: "E", line: "D  140m E   strategic_ore rich" },
-      { target: "C", cell: [4, 4], m: 80, dir: "NE", line: "C  80m NE   strategic_ore rich" },
+      { target: "A", cell: [1, 1], m: 380, dir: "SW", line: "A  380m SW  strategic_ore trace", family: "strategic", grade: "lean", grade_low: "lean" },
+      { target: "B", cell: [2, 3], m: 190, dir: "N", line: "B  190m N   strategic_ore lean", family: "strategic", grade: "lean", grade_low: "lean" },
+      { target: "E", cell: [3, 4], m: 110, dir: "NW", line: "E  110m NW  strategic_ore fair", family: "strategic", grade: "fair", grade_low: "fair" },
+      { target: "D", cell: [5, 5], m: 140, dir: "E", line: "D  140m E   strategic_ore rich", family: "strategic", grade: "rich", grade_low: "rich" },
+      { target: "C", cell: [4, 4], m: 80, dir: "NE", line: "C  80m NE   strategic_ore rich", family: "strategic", grade: "rich", grade_low: "rich" },
     ];
     const quarry = new QuarryStore();
     quarry.applySite(rawSite, Date.now());
@@ -1981,14 +2045,13 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
         spaceFire: { hullPct: 100 },
         ambient: { docked: true, settledPad: true },
         trade: { venueId: "ceres", voyage: null },
-        miningClaimLines: [],
       },
     } as unknown as GameApp;
 
@@ -1996,14 +2059,14 @@ describe("QuarryScreen's side pane", () => {
 
     // 1. Portfolio summary shows yield grade counts and nearest Rich pocket C (80m NE)
     const portfolioBar = screen.getByRole("status", { name: "site pocket portfolio summary" });
-    expect(portfolioBar.textContent).toContain("Pockets (5): 2 Rich · 1 Fair · 1 Lean · 1 Trace · Top: C (80m NE)");
+    expect(portfolioBar.textContent).toContain("Pockets (5): 2 Rich · 1 Fair · 2 Lean · Top: C (80m NE)");
 
-    // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — never trace A)
+    // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean, the nearer first (C,D,E,B)
     const autoGroup = screen.getByRole("group", { name: "surface automation controls" });
     const autoBtn = autoGroup.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement;
     expect(autoBtn.textContent).toContain("Auto-Fill Plan (C,D,E,B)");
 
-    // 3. Clicking Rich+ (3) filters out Trace A and Lean B from readings and narrows Auto-Fill Plan to C,D,E
+    // 3. Clicking Rich+ (3) filters out the lean A and B from readings and narrows Auto-Fill Plan to C,D,E
     const filterGroup = screen.getByRole("group", { name: "filter site readings by yield" });
     await fireEvent.click(within(filterGroup).getByRole("button", { name: "Rich+ (3)" }));
     expect(r.container.textContent).toContain("C  80m NE");
@@ -2023,23 +2086,62 @@ describe("QuarryScreen's side pane", () => {
     r.unmount();
   });
 
+  it("B-130: a field cannot join a route plan, and the queue does not follow the player to another rig", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    const rig = (slot: number) => ({ slot, mark: `#${slot}`, cell: [2, slot], charge_pct: 90, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: `${slot} ok`, run: null, queued: null, plan: null });
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [rig(1), rig(2)];
+    rawSite.site.readings = [
+      { target: "C117", cell: [4, 4], m: 80, dir: "NE", line: "C117  80m NE   strategic_ore rich", family: "strategic", grade: "rich", grade_low: "rich" },
+      { target: "C-NW", cell: [5, 5], m: 140, dir: "E", line: "C-NW  140m E   strategic_ore rich", family: "strategic", grade: "rich", grade_low: "rich" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(rawSite, Date.now());
+    const app = {
+      quarry,
+      focusComposer: vi.fn(),
+      refreshQuarry: vi.fn(),
+      quests: new QuestsStore(),
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: true },
+        trade: { venueId: "ceres", voyage: null },
+      },
+    } as unknown as GameApp;
+    render(QuarryScreen, { props: { app } });
+    const plan = screen.getAllByRole("button", { name: "+Plan" });
+    expect(plan).toHaveLength(1);
+    // B-345: Mine names the reading beside it. A field has no address, so its row has no Mine.
+    await fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(app.focusComposer).toHaveBeenLastCalledWith("+tv/1 plan C117 family=metals go");
+    await fireEvent.click(plan[0]!);
+    expect(screen.getByLabelText("queued surface route plan").textContent).toContain("Plan (1): C117");
+    quarry.stepRig();
+    await tick();
+    expect(screen.queryByLabelText("queued surface route plan")).toBeNull();
+  });
+
   it("Wave NN: Claims portfolio steps multi-claim Renew Ready, adds Work Floor navigator guarded while under way, and requires 2-click Release confirmation", async () => {
     const makeClaimsApp = (underWay: boolean) => {
       const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
       rawSite.site.family = "carbon";
       rawSite.site.addressed = 1;
       rawSite.site.rigs = [
-        { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+        { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", hopper_kg: 0, hopper_capacity_kg: 6_000, act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
       ];
       rawSite.site.readings = [];
       const quarry = new QuarryStore();
       quarry.applySite(rawSite, Date.now());
-      const focusComposer = vi.fn();
+      const [focusComposer, press] = [vi.fn(), vi.fn()];
       const app = {
         quarry,
+        portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40), ownClaim("occator", "B", 45, 40)])),
+        press,
         focusComposer,
         refreshQuarry: vi.fn(),
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -2048,18 +2150,12 @@ describe("QuarryScreen's side pane", () => {
           trade: {
             venueId: "ceres",
             voyage: underWay
-              ? { status: "under_way", destination: "stickney", leg: 1, legs: 1, etaIcDays: "1.5", etaUtc: null, summary: "under way" }
+              ? { status: "under_way", destination: "stickney", leg: 1, legs: 1, etaIcDays: "1.5" }
               : null,
           },
-          miningClaimLines: [
-            "Your claims (3 of 3):",
-            "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
-            "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-            "  Occator Rim block B: term to Day 198; worked 45 of 40 t.",
-          ],
         },
       } as unknown as GameApp;
-      return { app, focusComposer };
+      return { app, focusComposer, press };
     };
 
     // 1. Multi-claim Renew Ready steps through both renewable claims (1/2 -> 2/2)
@@ -2069,11 +2165,14 @@ describe("QuarryScreen's side pane", () => {
 
     const renewBtn1 = within(claims).getByRole("button", { name: "Renew Ready (1/2: Blk C)" });
     await fireEvent.click(renewBtn1);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
+    expect(s1.press).not.toHaveBeenCalled();
+    await fireEvent.click(renewBtn1);
+    expect(s1.press).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
 
     const renewBtn2 = within(claims).getByRole("button", { name: "Renew Ready (2/2: Blk B)" });
     await fireEvent.click(renewBtn2);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew occator_rim B");
+    await fireEvent.click(renewBtn2);
+    expect(s1.press).toHaveBeenCalledWith("+claim/renew occator_port B go");
 
     // 2. Work Floor navigator targets Kerwan Floor block A (-25t) and prefills canonical venue `+ship/plan kerwan` (B-96)
     s1.focusComposer.mockClear();
@@ -2082,18 +2181,15 @@ describe("QuarryScreen's side pane", () => {
     await fireEvent.click(workBtn);
     expect(s1.focusComposer).toHaveBeenCalledWith("+ship/plan kerwan");
 
-    // 3. 2-click Release confirmation guard on Kerwan Floor block A: click 1 arms Confirm Release without prefilling; click 2 prefills +claim/release
-    s1.focusComposer.mockClear();
-    const cards = claims.querySelectorAll("li.claim-card");
-    const kerwanCard = Array.from(cards).find((el) => el.textContent?.includes("Kerwan Floor")) as HTMLElement;
-    expect(kerwanCard).toBeTruthy();
-    const relBtn = within(kerwanCard).getByRole("button", { name: "Release" });
+    // 3. 2-click Release confirmation guard on Kerwan Floor block A: click 1 arms Confirm Release and sends nothing; click 2 sends +claim/release
+    s1.press.mockClear();
+    const kerwan = within(claims).getByRole("group", { name: "Block A at Kerwan Floor" });
+    const relBtn = within(kerwan).getByRole("button", { name: "Release" });
     await fireEvent.click(relBtn);
-    expect(s1.focusComposer).not.toHaveBeenCalled();
-    expect(relBtn.textContent?.trim()).toBe("Confirm Release");
+    expect(s1.press).not.toHaveBeenCalled();
+    expect(relBtn.textContent).toContain("Confirm: Release block A at Kerwan Floor: the claim ends now");
     await fireEvent.click(relBtn);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/release kerwan_floor A");
-    expect(relBtn.textContent?.trim()).toBe("Release");
+    expect(s1.press).toHaveBeenCalledWith("+claim/release kerwan_port A go");
     r1.unmount();
 
     // 4. Under way voyage disables Work Floor navigator cleanly
@@ -2108,9 +2204,9 @@ describe("QuarryScreen's side pane", () => {
   it("Wave NQ: Ground Chart adds My Claims site filter chip and per-site My Claim work-floor/renew badges", async () => {
     const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
     rawGround.ground.sites = [
-      { letter: "A", site: "Ahuna Flank", venue: "ahuna", tenure: "claimed", here: false, dark: false, best: "*", best_line: "Rich carbon pocket", passage: "passage 2 h 0 min, burn 4 t" },
-      { letter: "B", site: "Occator Crater", venue: "occator", tenure: "open", here: false, dark: false, best: "+", best_line: "Fair carbon pocket", passage: "passage 3 h 0 min, burn 5 t" },
-      { letter: "C", site: "Kerwan Floor", venue: "kerwan", tenure: "claimed", here: false, dark: false, best: "-", best_line: "Lean carbon pocket", passage: "passage 4 h 0 min, burn 6 t" },
+      { letter: "A", site: "Ahuna Flank", venue: "ahuna", tenure: "claimed", open_block_count: 0, commons_block_count: 0, here: false, dark: false, best: "*", best_line: "Rich carbon pocket", best_family: "carbon", best_grade: "rich", best_grade_low: "rich", passage: "passage 2 h 0 min, burn 4 t", passage_ic_secs: 7200, passage_burn_t: 4 },
+      { letter: "B", site: "Occator Crater", venue: "occator", tenure: "open", open_block_count: 16, commons_block_count: 0, here: false, dark: false, best: "+", best_line: "Fair carbon pocket", best_family: "carbon", best_grade: "fair", best_grade_low: "fair", passage: "passage 3 h 0 min, burn 5 t", passage_ic_secs: 10800, passage_burn_t: 5 },
+      { letter: "C", site: "Kerwan Floor", venue: "kerwan", tenure: "claimed", open_block_count: 0, commons_block_count: 0, here: false, dark: false, best: "-", best_line: "Lean carbon pocket", best_family: "carbon", best_grade: "lean", best_grade_low: "lean", passage: "passage 4 h 0 min, burn 6 t", passage_ic_secs: 14400, passage_burn_t: 6 },
     ];
     const quarry = new QuarryStore();
     quarry.mode = "ground";
@@ -2118,20 +2214,16 @@ describe("QuarryScreen's side pane", () => {
     const focusComposer = vi.fn();
     const app = {
       quarry,
+      portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40), ownClaim("kerwan", "A", 15, 40)])),
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
         spaceFire: { hullPct: 100 },
         ambient: { docked: true, settledPad: true },
         trade: { venueId: "ceres", voyage: null },
-        miningClaimLines: [
-          "Your claims (2 of 2):",
-          "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-          "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
-        ],
       },
     } as unknown as GameApp;
 
@@ -2164,7 +2256,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [2, 2],
         charge_pct: 15,
-        hopper: "6 of 6 t",
+        hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "1 #1 busy",
@@ -2177,7 +2269,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#2",
         cell: [4, 4],
         charge_pct: 70,
-        hopper: "6 of 6 t",
+        hopper: "6 of 6 t", hopper_kg: 6_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "2 #2 full idle",
@@ -2187,10 +2279,10 @@ describe("QuarryScreen's side pane", () => {
       },
     ];
     rawSite.site.readings = [
-      { target: "C-NW", m: 120, dir: "NW", line: "Rich metals scan field" },
-      { target: "B-SE-NE", m: 150, dir: "SE", line: "Rich metals scan field" },
-      { target: "A1", m: 300, dir: "N", line: "Fair metals pocket" },
-      { target: "D4", m: 220, dir: "E", line: "Rich metals pocket" },
+      { target: "C-NW", m: 120, dir: "NW", line: "Rich metals scan field", family: "metals", grade: "rich", grade_low: "rich" },
+      { target: "B-SE-NE", m: 150, dir: "SE", line: "Rich metals scan field", family: "metals", grade: "rich", grade_low: "rich" },
+      { target: "A1", m: 300, dir: "N", line: "Fair metals pocket", family: "metals", grade: "fair", grade_low: "fair" },
+      { target: "D4", m: 220, dir: "E", line: "Rich metals pocket", family: "metals", grade: "rich", grade_low: "rich" },
     ];
     const quarry = new QuarryStore();
     quarry.mode = "site";
@@ -2201,14 +2293,13 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
         spaceFire: { hullPct: 100 },
         ambient: { docked: true, settledPad: true },
         trade: { venueId: "ceres", voyage: null },
-        miningClaimLines: [],
       },
     } as unknown as GameApp;
 
@@ -2227,10 +2318,10 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/2 recover go");
     r.unmount();
 
-    // 2. B-97: Ground preflight with plenty of fuel shows honest 1-Way OK wording (never unconditional Round-Trip OK)
+    // 2. B-97: Ground preflight with plenty of fuel shows the estimated round-trip burn and clears neither way
     const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
     rawGround.ground.sites = [
-      { letter: "A", site: "Kerwan Floor", venue: "kerwan", tenure: "open", here: false, dark: false, best: "*", best_line: "Rich metals pocket", passage: "passage 2 h 0 min, burn 4 t" },
+      { letter: "A", site: "Kerwan Floor", venue: "kerwan", tenure: "open", open_block_count: 16, commons_block_count: 0, here: false, dark: false, best: "*", best_line: "Rich metals pocket", best_family: "metals", best_grade: "rich", best_grade_low: "rich", passage: "passage 2 h 0 min, burn 4 t", passage_ic_secs: 7200, passage_burn_t: 4 },
     ];
     const qg = new QuarryStore();
     qg.mode = "ground";
@@ -2239,7 +2330,7 @@ describe("QuarryScreen's side pane", () => {
       quarry: qg,
       focusComposer: vi.fn(),
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2260,13 +2351,12 @@ describe("QuarryScreen's side pane", () => {
             cargoLines: [],
           },
         },
-        miningClaimLines: [],
       },
     } as unknown as GameApp;
     const rg = render(QuarryScreen, { props: { app: appG } });
     const shipBar = screen.getByLabelText("ground chart ship readiness");
-    expect(shipBar.textContent).toContain("1-Way OK (Est. ~8t+ RT; laden return higher)");
-    expect(shipBar.textContent).not.toContain("Round-Trip OK");
+    expect(shipBar.textContent).toContain("Fuel 20/1 t");
+    expect(shipBar.textContent).not.toMatch(/\bOK\b/);
     rg.unmount();
   });
 
@@ -2280,7 +2370,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#1",
         cell: [2, 2],
         charge_pct: 80,
-        hopper: "2 of 6 t",
+        hopper: "2 of 6 t", hopper_kg: 2_000, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "Rig 1: (2, 2), charge 80 %, hopper 2 of 6 t.",
@@ -2293,7 +2383,7 @@ describe("QuarryScreen's side pane", () => {
         mark: "#2",
         cell: null,
         charge_pct: 90,
-        hopper: "empty",
+        hopper: "empty", hopper_kg: 0, hopper_capacity_kg: 6_000,
         act: null,
         leg: null,
         line: "Rig 2: away, charge 90 %, hopper empty.",
@@ -2309,16 +2399,16 @@ describe("QuarryScreen's side pane", () => {
     quarry.applySite(rawSite, Date.now());
     const app = {
       quarry,
+      portFeeds: held(claimsWith([]), { "#1": "ground", "#2": "away" }),
       focusComposer: vi.fn(),
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
         spaceFire: { hullPct: 100 },
         ambient: { docked: true, settledPad: true },
         trade: { venueId: "ceres", voyage: null },
-        miningClaimLines: [],
       },
     } as unknown as GameApp;
 
@@ -2334,5 +2424,144 @@ describe("QuarryScreen's side pane", () => {
     const fleetExt = screen.getByLabelText("fleet extraction estimator");
     expect(fleetExt.textContent).toContain("2/12t");
     r.unmount();
+  });
+});
+
+describe("the quarry on the pad of a landing site", () => {
+  /** The screen with `done` steps of the mining quest, a pocket of carbon some way off, and rig 1 out. */
+  function onPad(done: number, act: string | null = null, cargo: object[] = [], toast = vi.fn(), portFeeds?: GameApp["portFeeds"]) {
+    const quests = new QuestsStore();
+    const steps = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
+    quests.applyFrame({
+      schema: 1,
+      active: [{ key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", title: "Mine", next_room_entry: "room.c07_exchange", checkpoints: steps.map((id, at) => ({ id, title: id, live_ready: at < done })) }],
+    });
+    quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state: "out" }] });
+    const raw = fixture("site_map_other.json");
+    raw.site.addressed = 1;
+    raw.site.family_word = "carbon";
+    raw.site.readings = [{ target: "C117", m: 90, line: "C117", family: "carbon", grade: "rich", cell: [21, 12] }];
+    raw.site.rigs = [{ slot: 1, mark: "1", cell: [12, 12], charge_pct: 84, doing: act && { kind: act, started_ic: 0, due_ic: 9 }, leg: null, line: "Rig 1: at work.", run: null, queued: null, plan: null }];
+    const quarry = new QuarryStore();
+    quarry.applySite(raw, Date.now());
+    quests.observeSite(quarry.site!.site);
+    const focusComposer = vi.fn();
+    const stowage = { cargoKg: 0, propellantKg: 5000, provisionsCrewDays: 10, cargoLines: cargo };
+    const tacsim = { isAboardShip: true, ambient: { docked: true, settledPad: true, port: "ahuna_port" }, trade: { stowage } };
+    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, toast, refreshQuarry: vi.fn(), ...(portFeeds && { portFeeds }) } as unknown as GameApp } });
+    return focusComposer;
+  }
+  const lit = () => [...document.querySelectorAll(".sp-step.active")].map((it) => it.textContent?.trim());
+  const bar = () => screen.getByRole("toolbar");
+
+  it("has the act of the pad first in the bar, and nothing else is next", () => {
+    const focusComposer = onPad(2);
+    const [first, ...rest] = within(bar()).getAllByRole("button");
+    expect(first!.textContent).toMatch(/Drive to C117.*Next/s);
+    expect(rest.filter((it) => /Next/.test(it.textContent ?? ""))).toEqual([]);
+    expect(lit()).toEqual([]);
+    first!.click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive C117 go");
+  });
+
+  it("says that a field is open here, and turns off what waits until it settles", () => {
+    const at = (port: string): GameApp["portFeeds"] =>
+      heldFeeds(
+        { "port.operations/open_fields": list({ ordinal: 1, site: "ahuna_port", port_name: "Ahuna Flank" }) },
+        { aboard_docked_port_name: port },
+      );
+    const says = "Field 1 is being fought on Ahuna Flank. Surface work there waits until it settles.";
+    const toast = vi.fn();
+    const focusComposer = onPad(2, null, [], toast, at("Ahuna Flank"));
+    expect(screen.getByRole("status", { name: "open field" }).textContent).toBe(says);
+    const button = (name: RegExp) => within(bar()).getByRole<HTMLButtonElement>("button", { name });
+    for (const name of [/Sound Pocket/, /Core \/ Drill/, /Unload Hopper/]) {
+      expect(button(name).disabled).toBe(true);
+      expect(button(name).textContent).toContain("Field 1 is open");
+    }
+    // A rig that has left the field comes home.
+    expect(button(/Ramp Recover/).disabled).toBe(false);
+    cleanup();
+    onPad(2, null, [], toast, at("Occator Rim"));
+    expect(screen.queryByRole("status", { name: "open field" })).toBeNull();
+    expect(button(/Sound Pocket/).disabled).toBe(false);
+    expect(focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("asks for the open fields again when the ship lands, for the last answer names no port or another one", async () => {
+    const server = new RecordedServer();
+    const { app } = server;
+    vi.spyOn(app, "refreshQuarry").mockImplementation(() => {});
+    const frame = server.frames["port.operations"]!;
+    Object.assign(frame["open_fields"] as object, { rows: [{ ordinal: 1, site: "ahuna_port", port_name: "Ahuna Flank" }] });
+    frame["aboard_docked_port_name"] = null;
+    app.quarry.applySite(fixture("site_map_other.json"), Date.now());
+    app.tacsim.isAboardShip = true;
+    render(QuarryScreen, { props: { app } });
+    const line = () => screen.queryByRole("status", { name: "open field" });
+    await vi.waitFor(() => expect(app.portFeeds.view("port.operations", "open_fields").state).toBe("data"));
+    frame["aboard_docked_port_name"] = "Ahuna Flank";
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true };
+    await tick();
+    expect(line()).toBeNull();
+    await vi.waitFor(() => expect(line()?.textContent).toContain("Field 1 is being fought on Ahuna Flank."));
+  });
+
+  it("asks for the map again when the ship lands, for the one from under way shows no site", async () => {
+    const app = new GameApp();
+    const raw: Partial<ReturnType<typeof fixture>> = fixture("site_map_other.json");
+    delete raw.site;
+    app.quarry.applySite(raw, Date.now());
+    const asks = vi.spyOn(app, "refreshQuarry").mockImplementation(() => {});
+    app.tacsim.isAboardShip = true;
+    render(QuarryScreen, { props: { app } });
+    await tick();
+    expect(asks).not.toHaveBeenCalled();
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true };
+    await tick();
+    expect(asks).toHaveBeenCalledOnce();
+  });
+
+  it("offers nothing as next while the rig works", () => {
+    onPad(1, "drive");
+    expect(bar().textContent).toContain("Scan Site");
+    expect(bar().textContent).not.toContain("Next");
+    expect(lit()).toEqual([]);
+  });
+
+  it("turns off what the server would refuse, and leaves on what it allows", () => {
+    const busy = (kind: string): (string | undefined)[] => {
+      const focusComposer = onPad(1, kind);
+      const all = screen.getAllByRole<HTMLButtonElement>("button");
+      for (const it of all.filter(({ disabled }) => disabled)) it.click();
+      expect(focusComposer).not.toHaveBeenCalled();
+      const off = all.filter((it) => it.disabled).map((it) => it.textContent!.trim().replace(/\s+/g, " "));
+      expect(all.filter((it) => it.dataset["busy"]).every((it) => it.disabled)).toBe(true);
+      cleanup();
+      return ["Scan Site", "Sound Pocket", "Core / Drill", "Unload Hopper", "Ramp Recover", "Drive", "Quiet Sound", "Launch Sealed", "Stop Drill"].filter((label) => off.some((it) => it.includes(label)));
+    };
+    const always = ["Core / Drill", "Unload Hopper", "Ramp Recover", "Launch Sealed"];
+    expect(busy("drive")).toEqual(["Scan Site", "Sound Pocket", "Core / Drill", "Unload Hopper", "Ramp Recover", "Drive", "Quiet Sound", "Launch Sealed"]);
+    expect(busy("mine")).toEqual(always);
+    onPad(1, "drive");
+    expect(bar().textContent).toMatch(/Scan Site\s*Driving/);
+  });
+
+  it("says what the rig does at a press on a mark of the map", () => {
+    const toast = vi.fn();
+    const focusComposer = onPad(1, "drive", [], toast);
+    document.querySelector("[data-sounding-pin]")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(toast.mock.calls).toEqual([["Rig 1: Driving."]]);
+    expect(focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("asks for the rig before the flight home, also with ore in the hold", () => {
+    const focusComposer = onPad(3, null, [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }]);
+    const list = screen.getByRole("status", { name: "quest mining checklist" });
+    expect(list.textContent).toContain("[RECOVER RIG FIRST]");
+    expect(document.body.textContent).not.toMatch(/ORE HOLD READY|Ore Stowed/);
+    expect(within(list).queryByRole("button", { name: /Return:/ })).toBeNull();
+    within(list).getByRole("button", { name: "Next: Recover Rig" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
   });
 });

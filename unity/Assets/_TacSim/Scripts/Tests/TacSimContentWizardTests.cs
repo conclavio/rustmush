@@ -28,7 +28,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("Vesta " + arch, bp.Name);
                 Assert.AreEqual(3, bp.Decks.Count);
                 Assert.GreaterOrEqual(bp.Rooms.Count, 6);
-                Assert.AreEqual(0, TacSimStationLayoutModel.Validate(bp).Count, $"Expected 0 issues for {arch}");
+                var issues = TacSimStationLayoutModel.Validate(bp);
+                Assert.AreEqual(0, issues.Count, $"Expected 0 issues for {arch}");
                 Assert.AreEqual(100, TacSimStationProseLinterModel.LintStationProse(bp).ProseScore);
                 Assert.AreEqual(100, TacSimStationDetailAuditModel.Audit(bp).DetailScore);
                 // B-74: StructureDef strictly omits unknown name/setting; exits are canonical 2-name pairs with portal.at on lifts
@@ -43,7 +44,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(structDef.ContainsKey("name"));
                 Assert.IsFalse(structDef.ContainsKey("setting"));
                 Assert.IsTrue(bp.Exits.TrueForAll(e => e.Names.Count == 2));
-                Assert.IsTrue(bp.Exits.Exists(e => e.PortalMode == "lift" && e.HasPortalAt));
+                Assert.IsTrue(bp.Exits.Exists(e => e.PortalMode == "ladder" && e.HasPortalAt));
 
                 if (arch == "relay_platform") Assert.AreEqual("relay_compound", bp.Category);
                 if (arch == "mining_outpost") Assert.AreEqual("surface_site", bp.Category);
@@ -61,10 +62,17 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship", dockDef["profile"]["command_refs"][0].AsString(string.Empty));
             }
 
-            // Default station draft keeps 1 companion (starter Cast)
+            // B-203: a new station brings its own ground unless the author says otherwise.
             var defaultStation = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true);
-            Assert.AreEqual(1, defaultStation.Companions.Count);
+            Assert.AreEqual(2, defaultStation.Companions.Count);
             Assert.AreEqual("cast/vesta_outpost.json", defaultStation.Companions[0].RepoPath);
+            Assert.AreEqual("atlas/region.vesta_outpost.json", defaultStation.Companions[1].RepoPath);
+
+            // B-202: the preview is advice, and never says that a pack is ready.
+            // It gives a score and counts, with no letter.
+            StringAssert.IsMatch(
+                @"^Advice only, not checked by the server: Quality \d+% \(3/3 audited, \d+ err, \d+ warn\) · Refs \d+%$",
+                TacSimContentWizardModel.PreviewDraftQuality(defaultStation, null).Summary);
 
             // All 6 Unit & Ship archetypes pass hardpoint, logistics rail, and ship interior auditors at 100%
             string[] unitArchetypes = { "bulk_hauler", "corvette", "line_tank", "scout_recon", "assault_biped", "drone" };
@@ -136,6 +144,15 @@ namespace TacSim.Tests
             Assert.AreEqual("weapons/plasma_test.json", fallbackComp.Primary.RepoPath);
             Assert.AreEqual("weapon", fallbackComp.Primary.Doc["entries"]["tacsim.weapon.plasma_test"].Str("kind", string.Empty));
 
+            // B-405: an empty list of mounts is an unarmed unit, and only a missing list falls back.
+            foreach (var slots in new[] { null, new string[0] })
+            {
+                var bare = TacSimContentWizardModel.BuildNewLookDraft("hauler", "Hauler", weaponSlots: slots).Primary.Doc;
+                var mounts = slots == null ? new[] { "primary_weapon" } : slots;
+                CollectionAssert.AreEqual(mounts, TacSimLookStudioModel.Parse(bare).Weapons.Keys);
+                CollectionAssert.AreEqual(mounts, TacSimSpriteSheetModel.Parse(bare).Facings["front"].Muzzles.Keys);
+            }
+
             // New Unit Look Wizard parity across vehicle, walker, drone
             string[] lookKinds = { "vehicle", "walker", "drone" };
             for (int k = 0; k < lookKinds.Length; k++)
@@ -174,14 +191,17 @@ namespace TacSim.Tests
             modal.CreateNewStationFromWizard("vesta_outpost", "Vesta Outpost", "orbital_hub", 2);
             Assert.AreEqual(ContentStudioTab.Stations, modal.ActiveTab);
             Assert.AreEqual("neighborhood.vesta_outpost", modal.SelectedDocumentId);
-            Assert.AreEqual(2, modal.Workspace.Count);
+            Assert.AreEqual(3, modal.Workspace.Count);
+            Assert.IsNotNull(modal.Workspace.Get("region.vesta_outpost"));
+            Assert.AreEqual("region.vesta_outpost", modal.ActiveDocument["entries"]["neighborhood"]["def"].Str("region"));
+            Assert.That(modal.StatusMessage, Does.Contain("region.vesta_outpost, neighborhood.vesta_outpost, tacsim.cast.vesta_outpost"));
 
             modal.CreateNewUnitFromWizard("clipper_mk1", "Clipper", "corvette");
             Assert.AreEqual(ContentStudioTab.Units, modal.ActiveTab);
             Assert.AreEqual("tacsim.pack.clipper_mk1", modal.SelectedDocumentId);
-            Assert.AreEqual(3, modal.Workspace.Count);
+            Assert.AreEqual(4, modal.Workspace.Count);
 
-            modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: true);
+            modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: false);
             Assert.AreEqual(6, modal.Workspace.Count);
 
             modal.CreateNewLookFromWizard("vanguard_tank", "Vanguard Tank");
@@ -189,26 +209,21 @@ namespace TacSim.Tests
             Assert.AreEqual("crates/mush-pixel/looks/vanguard_tank.json", modal.SelectedDocumentId);
             Assert.AreEqual(7, modal.Workspace.Count);
 
-            modal.CreateNewCorridorFromWizard("vesta_pallas_spur", "Vesta-Pallas Trade Spur", "belt_trade_spur", "Vesta Anchor", "Pallas Terminus", true);
-            Assert.AreEqual(ContentStudioTab.Corridor, modal.ActiveTab);
-            Assert.AreEqual("tacsim.lane.vesta_pallas_spur", modal.SelectedDocumentId);
-            Assert.AreEqual(8, modal.Workspace.Count);
-
             modal.CreateNewQuestPackFromWizard("freeport_dispatch", "Freeport Dispatch", "branching_choice_arc");
             Assert.AreEqual(ContentStudioTab.Quests, modal.ActiveTab);
             Assert.AreEqual("tacsim.quests.freeport_dispatch", modal.SelectedDocumentId);
-            Assert.AreEqual(9, modal.Workspace.Count);
+            Assert.AreEqual(8, modal.Workspace.Count);
 
             modal.CreateNewArenaFromWizard("dust_basin", "Dust Basin", "twin_ridge_assault");
             Assert.AreEqual(ContentStudioTab.Components, modal.ActiveTab);
             Assert.AreEqual("tacsim.pack.dust_basin", modal.SelectedDocumentId);
-            Assert.AreEqual(10, modal.Workspace.Count);
+            Assert.AreEqual(9, modal.Workspace.Count);
 
             UnityEngine.Object.DestroyImmediate(go);
         }
 
         [Test]
-        public void StorefrontBundleEconomics_DetectsInsolvencyAndAutoTunesIdempotentlyToGradeA()
+        public void StorefrontBundleEconomics_DetectsInsolvencyAndAutoTunesIdempotentlyTo100Percent()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport", Version = 4 };
@@ -224,15 +239,14 @@ namespace TacSim.Tests
                 RoomId = "room.missing",
                 CapitalMajor = 5000,
             };
-            spec.Goods.Add(new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 200, StockQty = 100, BidPriceMajor = 195, IntakeQty = 100 });
+            spec.Goods.Add(new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 0, StockQty = 0, BidPriceMajor = 195, IntakeQty = 100 });
 
             var before = TacSimStorefrontBundleModel.AnalyzeBundleEconomics(spec, cat);
-            Assert.IsFalse(before.ReadyToStage);
+            Assert.IsFalse(before.ClientAuditsClean);
             Assert.GreaterOrEqual(before.ErrorCount, 2);
 
             var tuned = TacSimStorefrontBundleModel.AutoTuneBundleSpec(spec, cat);
             Assert.IsTrue(tuned.Changed);
-            Assert.AreEqual("A", tuned.AfterReport.Grade);
             Assert.AreEqual(100, tuned.AfterReport.ReadinessScore);
             Assert.AreEqual("room.c10_exchange", tuned.TunedSpec.RoomId);
             Assert.AreEqual("ceres_port", tuned.TunedSpec.PortId);
@@ -240,48 +254,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorWizard_GeneratesStronglyConnectedGradeACorridorsAcrossAllArchetypes()
-        {
-            string[] archetypes = { "belt_trade_spur", "outer_mining_loop", "patrol_escort_lane" };
-            for (int i = 0; i < archetypes.Length; i++)
-            {
-                string arch = archetypes[i];
-                var draft = TacSimContentWizardModel.BuildNewCorridorDraft(
-                    "lane_" + arch,
-                    "Lane " + arch,
-                    arch,
-                    "Vesta Anchor",
-                    "Pallas Terminus",
-                    true);
-                Assert.AreEqual("tacsim.lane.lane_" + arch, draft.Primary.Id);
-                Assert.AreEqual("lane/lane_" + arch + ".json", draft.Primary.RepoPath);
-                Assert.AreEqual(ContentStudioTab.Corridor, draft.Primary.Tab);
-
-                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
-                Assert.AreEqual(100, prev.Rollup.OverallScore);
-
-                var net = TacSimCorridorNetworkAuditModel.Audit(draft.Primary.Doc);
-                Assert.IsTrue(net.StronglyConnected);
-                Assert.AreEqual(2, net.HubCount);
-                Assert.AreEqual(1, net.SiteCount);
-                Assert.AreEqual(0, net.Findings.Count);
-
-                var svc = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(draft.Primary.Doc);
-                Assert.AreEqual(100, svc.ReadinessScore);
-                Assert.AreEqual("A", svc.ReadinessGrade);
-
-                var arb = TacSimCorridorArbitrageModel.AuditArbitrageStability(draft.Primary.Doc);
-                Assert.AreEqual(100, arb.Score);
-                Assert.AreEqual("A", arb.Grade);
-                Assert.AreEqual(4, arb.ProfitableCommodityCount);
-                Assert.AreEqual(0, arb.Findings.Count);
-            }
-        }
-
-        [Test]
-        public void QuestPackWizard_GeneratesBalancedGradeAQuestChainsAcrossAllArchetypes()
+        public void QuestPackWizard_GeneratesBalancedQuestChainsAcrossAllArchetypes()
         {
             string[] archetypes = { "station_onboarding", "trade_delivery", "branching_choice_arc" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -297,8 +270,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(ContentStudioTab.Quests, draft.Primary.Tab);
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.IsTrue(prev.ClientAuditsClean);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var quests = TacSimContentStudioModel.ExtractQuestModels(draft.Primary.Doc);
@@ -311,13 +283,12 @@ namespace TacSim.Tests
 
                 var camp = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, null, draft.Primary.Id);
                 Assert.AreEqual(100, camp.CampaignReadinessScore);
-                Assert.AreEqual("A", camp.CampaignReadinessGrade);
                 Assert.IsFalse(camp.NeedsHealing);
             }
         }
 
         [Test]
-        public void ArenaWizard_GeneratesSymmetricGradeATacticalArenasAcrossAllArchetypes()
+        public void ArenaWizard_GeneratesSymmetricTacticalArenasAcrossAllArchetypes()
         {
             string[] archetypes = { "crossroads_skirmish", "twin_ridge_assault", "proving_duel_ground" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -329,13 +300,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(ContentStudioTab.Components, draft.Primary.Tab);
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.IsTrue(prev.ClientAuditsClean);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var ready = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
                 Assert.AreEqual(100, ready.ReadinessScore);
                 Assert.AreEqual(100, ready.RouteHealthScore);
                 Assert.AreEqual(100, ready.MatchFairnessScore);
@@ -345,48 +314,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EncounterWizard_GeneratesGradeAFrontierRaiderTablesAcrossAllArchetypes()
-        {
-            string[] archetypes = { "frontier_skirmish", "convoy_interdiction", "heavy_raider_gauntlet" };
-            for (int i = 0; i < archetypes.Length; i++)
-            {
-                string arch = archetypes[i];
-                var draft = TacSimContentWizardModel.BuildNewEncounterDraft("raids_" + arch, "Raids " + arch, arch);
-                Assert.AreEqual("tacsim.field.raids_" + arch, draft.Primary.Id);
-                Assert.AreEqual("field/raids_" + arch + ".json", draft.Primary.RepoPath);
-                Assert.AreEqual(ContentStudioTab.Components, draft.Primary.Tab);
-
-                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
-                Assert.AreEqual(100, prev.Rollup.OverallScore);
-
-                var parsed = TacSimEncounterStudioModel.AnalyzeRaiders(draft.Primary.Doc);
-                Assert.AreEqual(5, parsed.Schema);
-                for (int p = 0; p < parsed.Parties.Count; p++)
-                    Assert.IsTrue(parsed.Parties[p].RampValid);
-
-                var audit = TacSimEncounterStudioModel.AuditRaiders(draft.Primary.Doc, null);
-                Assert.AreEqual(100, audit.EncounterScore);
-                Assert.AreEqual(0, audit.ErrorCount);
-                Assert.AreEqual(0, audit.WarningCount);
-
-                var curve = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(draft.Primary.Doc, null);
-                Assert.AreEqual(100, curve.CampaignCurveScore);
-                Assert.AreEqual("A", curve.CurveGrade);
-                Assert.LessOrEqual(curve.MaxStepRatio, 2.2);
-
-                var ready = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(draft.Primary.Doc, "raiders_table", null);
-                Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
-                Assert.AreEqual(100, ready.ReadinessScore);
-                Assert.AreEqual(0, ready.TotalErrors);
-                Assert.AreEqual(0, ready.TotalWarnings);
-            }
-        }
-
-        [Test]
-        public void BuildNewCastPackDraft_AllArchetypesScoreGradeA100AcrossCastReleaseGateAndPreview()
+        public void BuildNewCastPackDraft_AllArchetypesScore100AcrossCastReleaseGateAndPreview()
         {
             string[] archetypes = { "station_operations", "trade_consortium", "frontier_garrison" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -398,14 +326,13 @@ namespace TacSim.Tests
                     arch,
                     "neighborhood.ceres_freeport",
                     "room.c04_concourse",
-                    "room.c06_exchange");
+                    "room.c07_exchange");
                 Assert.AreEqual("tacsim.cast.hub_" + arch, draft.Primary.Id);
                 Assert.AreEqual("cast/hub_" + arch + ".json", draft.Primary.RepoPath);
                 Assert.AreEqual(ContentStudioTab.Npcs, draft.Primary.Tab);
 
                 var gate = TacSimCastPackAuditModel.AnalyzeReleaseGate(draft.Primary.Doc, null);
                 Assert.IsTrue(gate.ReadyForRelease);
-                Assert.AreEqual("A", gate.Grade);
                 Assert.AreEqual(100, gate.ReadinessScore);
                 Assert.AreEqual(0, gate.ErrorCount);
                 Assert.AreEqual(0, gate.WarningCount);
@@ -413,14 +340,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, gate.LorePoolCount);
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.IsTrue(prev.ClientAuditsClean);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
 
         [Test]
-        public void BuildNewRegionBiomeDraft_AllArchetypesScoreGradeA100AcrossRegionReadinessAndPreview()
+        public void BuildNewRegionBiomeDraft_AllArchetypesScore100AcrossRegionReadinessAndPreview()
         {
             string[] archetypes = { "regolith_crater_basin", "orbital_belt_cluster", "canyon_ice_shelf" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -429,11 +355,10 @@ namespace TacSim.Tests
                 var draft = TacSimContentWizardModel.BuildNewRegionBiomeDraft("zone_" + arch, "Zone " + arch, arch);
                 Assert.AreEqual("region.zone_" + arch, draft.Primary.Id);
                 Assert.AreEqual("atlas/region.zone_" + arch + ".json", draft.Primary.RepoPath);
-                Assert.AreEqual(ContentStudioTab.Stations, draft.Primary.Tab);
+                Assert.AreEqual(ContentStudioTab.Corridor, draft.Primary.Tab);
 
                 var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
                 Assert.AreEqual(100, ready.ReadinessScore);
                 Assert.AreEqual(0, ready.ErrorCount);
                 Assert.AreEqual(0, ready.WarningCount);
@@ -441,14 +366,13 @@ namespace TacSim.Tests
                 Assert.IsTrue(ready.Has2350ThemeGuardrails);
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.IsTrue(prev.ClientAuditsClean);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
 
         [Test]
-        public void BuildNewMindDoctrineDraft_AllArchetypesScoreGradeA100AcrossTriadAndFleetMatrix()
+        public void BuildNewMindDoctrineDraft_AllArchetypesScore100AcrossTriadAndFleetMatrix()
         {
             string[] archetypes = { "skirmish_picket", "armored_vanguard", "command_overwatch" };
             var fleet = new System.Collections.Generic.List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>();
@@ -456,7 +380,7 @@ namespace TacSim.Tests
             {
                 string arch = archetypes[i];
                 var draft = TacSimContentWizardModel.BuildNewMindDoctrineDraft("doc_" + arch, "Doctrine " + arch, arch, "house");
-                Assert.AreEqual("tacsim.mind.doc_" + arch, draft.Primary.Id);
+                Assert.AreEqual("minds/house/doc_" + arch + ".manifest.json", draft.Primary.Id);
                 Assert.AreEqual("minds/house/doc_" + arch + ".manifest.json", draft.Primary.RepoPath);
                 Assert.AreEqual(ContentStudioTab.Components, draft.Primary.Tab);
                 Assert.AreEqual(2, draft.Companions.Count);
@@ -482,8 +406,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, triad.ErrorCount);
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                Assert.IsTrue(prev.ReadyToStage);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.IsTrue(prev.ClientAuditsClean);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 fleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
@@ -497,7 +420,6 @@ namespace TacSim.Tests
 
             var fleetReport = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(fleet);
             Assert.AreEqual(100, fleetReport.FleetScore);
-            Assert.AreEqual("A", fleetReport.Grade);
             Assert.AreEqual(3, fleetReport.CoveredClassCount);
         }
     }

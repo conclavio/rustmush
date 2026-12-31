@@ -490,7 +490,7 @@ fn e7r1_r1_the_orders_own_owner_cannot_release_or_capture_the_engine_owned_hold(
 
     let refused = err(&mut tw, GOD, &format!("@hold/release {}", hold.id.0));
     assert!(
-        refused.contains("industry.workorder") && refused.contains("nothing else"),
+        refused.contains("budget of a work order") && refused.contains("nothing else"),
         "the lockout names the owning system and its one settlement seam (cut 9's \
          own wording, which deliberately tells the placer where to look rather than \
          pretending the hold is absent): {refused}"
@@ -501,7 +501,7 @@ fn e7r1_r1_the_orders_own_owner_cannot_release_or_capture_the_engine_owned_hold(
         &format!("@hold/capture {}={payee} {}", hold.id.0, price(1)),
     );
     assert!(
-        captured.contains("industry.workorder"),
+        captured.contains("budget of a work order"),
         "the beneficiary cannot take it either: {captured}"
     );
 

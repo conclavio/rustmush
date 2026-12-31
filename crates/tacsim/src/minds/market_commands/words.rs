@@ -218,6 +218,13 @@ pub mod named {
 /// Typed-only: `+minds/renew` on the line stays silent, as 17g C2h built it,
 /// and the service's own words follow on the actor's ordinary output.
 pub const RENEW_HANDED: &str = "Handing license {licence} to the renewal service.";
+/// Doc 53 unit CL.23: the typed `Rate`'s answer, once the Registry has taken the
+/// revision. Typed-only: the Registry's own line is all that `@mind/rate` prints,
+/// and it follows on the actor's ordinary output here too.
+pub const RATING_HANDED: &str = "Handing {reference} to the Registry for its rating.";
+/// Doc 53 unit CL.23: the typed `Claim`'s answer, once the claim is staged.
+/// Typed-only: `@mind/claim` prints nothing before its receipt.
+pub const CLAIM_HANDED: &str = "Handing your claim to the Registry.";
 
 /// 17g C3a (the C3 plan §2.1, "the `parse → run` split with typed
 /// refusals"): a refusal with the word it came from. The line prints `text`
@@ -233,23 +240,23 @@ pub const RENEW_HANDED: &str = "Handing license {licence} to the renewal service
 /// with `\n`: the line command prints them as the refusal then info lines
 /// (`trade::accept`), and the typed reply keeps the first line alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Refusal {
+pub(in crate::minds) struct Refusal {
     pub(super) word: &'static str,
     pub(super) text: String,
 }
 impl Refusal {
-    pub(super) fn of(word: &'static str, text: impl Into<String>) -> Self {
+    pub(in crate::minds) fn of(word: &'static str, text: impl Into<String>) -> Self {
         Self {
             word,
             text: text.into(),
         }
     }
     /// `NOT_OPEN`, the refusal of every form without its composed read.
-    pub(super) fn not_open() -> Self {
+    pub(in crate::minds) fn not_open() -> Self {
         Self::of("NOT_OPEN", NOT_OPEN)
     }
     /// A refusal that is not one of the words (`REFUSED`).
-    pub(super) fn usage(text: impl Into<String>) -> Self {
+    pub(in crate::minds) fn usage(text: impl Into<String>) -> Self {
         Self::of(REFUSED, text)
     }
 }
@@ -311,7 +318,7 @@ macro_rules! word {
         )
     };
 }
-pub(super) use word;
+pub(in crate::minds) use word;
 
 /// `template` with each `{key}` replaced by its value, in one pass over the
 /// template, so text the player typed is never itself substituted. 17g C2c:

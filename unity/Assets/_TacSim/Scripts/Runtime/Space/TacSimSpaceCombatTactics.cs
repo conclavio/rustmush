@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
+using UnityEngine;
 
 namespace TacSim.Space
 {
@@ -23,12 +26,129 @@ namespace TacSim.Space
 
     public struct SpaceCombatEventItem
     {
-        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "lock" | "picket" | "warning" | "helm"
+        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "pdc_mode" | "impact" | "report" | "lock" | "picket" | "warning" | "helm"
         public string ToneHex;  // Unity rich text hex color
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
-        public string TargetId; // Optional target id extracted from backticks
-        public bool PicketActive;
+        public string TargetId; // The contact that the row can lock
+        public bool IsKill;     // On an "impact": the shot put the target out of the fight
+    }
+
+    /// <summary>A row of `space.cockpit.combat`: what the crew was told of one shot (Q-53-16).</summary>
+    public struct SpaceCombatRow
+    {
+        public long Seq;
+        public string Kind;      // "launch" | "hit" | "intercept" | "disabled"
+        public string Arm;       // "torpedo" | "laser" | "railgun", or empty
+        public int Count;
+        public string ShooterId; // Empty when the crew cannot know it
+        public bool ByOwnShip;
+        public string TargetId;
+        public bool AtOwnShip;
+        public string StoppedBy; // What of the player's own ship stopped the torpedo, or empty
+        public string Text;
+
+        public static List<SpaceCombatRow> Read(JsonNode frame)
+        {
+            var rows = new List<SpaceCombatRow>();
+            JsonNode list = frame != null ? frame["combat"] : JsonNode.Null;
+            for (int i = 0; list.IsArray && i < list.Count; i++)
+            {
+                JsonNode row = list[i], shooter = row["shooter"], target = row["target"];
+                if (!row["seq"].IsNumber || string.IsNullOrEmpty(row.Str("text", string.Empty))) continue;
+                rows.Add(new SpaceCombatRow
+                {
+                    Seq = row.Long("seq"),
+                    Kind = row.Str("kind", string.Empty),
+                    Arm = row.Str("arm", string.Empty),
+                    Count = Math.Max(1, row.Int("count", 1)),
+                    ShooterId = shooter.Str("id", string.Empty),
+                    ByOwnShip = shooter.Bool("you"),
+                    TargetId = target.Str("id", string.Empty),
+                    AtOwnShip = target.Bool("you"),
+                    StoppedBy = row.Str("stopped_by", string.Empty),
+                    Text = row.Str("text", string.Empty)
+                });
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// The log's event of the row. "beam" (a laser shot that landed), "railgun", "torpedo", "impact" and "pdc"
+        /// are what the player's own ship did, "warning" is what was done to it, and "report" is what the crew saw
+        /// besides. The web's `combatRowEvent` holds the same rule.
+        /// </summary>
+        public SpaceCombatEventItem ToEvent()
+        {
+            var (kind, tag, tone) = Kind switch
+            {
+                "launch" when !ByOwnShip => ("report", AtOwnShip ? "INCOMING" : "LAUNCH", "#FFCC55"),
+                "launch" when Arm == "railgun" => ("railgun", "RAIL", "#66DDFF"),
+                "launch" => ("torpedo", "TORP", "#FF9944"),
+                "intercept" when !string.IsNullOrEmpty(StoppedBy) => ("pdc", "PDC", "#55EEFF"),
+                "intercept" => ("report", "STOPPED", "#88CCEE"),
+                "hit" when AtOwnShip => ("warning", "HIT TAKEN", "#FF6677"),
+                "hit" when !ByOwnShip => ("report", "HIT", "#88CCEE"),
+                "hit" when Arm == "laser" => ("beam", "LASER HIT", "#FF6677"),
+                "hit" => ("impact", "HIT", "#FFEE66"),
+                "disabled" when AtOwnShip => ("warning", "DISABLED", "#FF6677"),
+                "disabled" when ByOwnShip => ("impact", "DISABLED", "#66EEAA"),
+                "disabled" => ("report", "DISABLED", "#88CCEE"),
+                _ => ("report", "TAC", "#88CCEE")
+            };
+            return new SpaceCombatEventItem
+            {
+                Kind = kind,
+                Tag = tag,
+                ToneHex = tone,
+                Summary = Text,
+                TargetId = AtOwnShip ? ShooterId : TargetId,
+                IsKill = kind == "impact" && Kind == "disabled"
+            };
+        }
+    }
+
+    /// <summary>The count of the player's own fight, from the combat rows and from nothing else.</summary>
+    public struct SpaceCombatTally
+    {
+        public int Fired;    // Laser shots and railgun rounds
+        public int Salvos;   // Torpedo salvos
+        public int Hits;
+        public int Stopped;  // Torpedoes that the ship stopped
+        public int Disabled; // Ships that a shot of the player's own ship put out of the fight
+        public int Taken;    // Hits on the player's own ship
+
+        /// <summary>A laser shot lands at once, so its hit row is also the row of its launch.</summary>
+        public void Add(SpaceCombatRow row)
+        {
+            if (row.Kind == "intercept" && !string.IsNullOrEmpty(row.StoppedBy)) Stopped += row.Count;
+            else if (row.Kind == "hit" && row.AtOwnShip) Taken += row.Count;
+            else if (row.Kind == "hit" && row.ByOwnShip)
+            {
+                Hits += row.Count;
+                if (row.Arm == "laser") Fired += row.Count;
+            }
+            else if (row.Kind == "launch" && row.ByOwnShip)
+            {
+                if (row.Arm == "torpedo") Salvos++;
+                else Fired += row.Count;
+            }
+            else if (row.Kind == "disabled" && row.ByOwnShip && !row.AtOwnShip) Disabled++;
+        }
+
+        /// <summary>`3 Fired · 1 Salvo · 2 Hits`, or empty.</summary>
+        public override string ToString()
+        {
+            var parts = new List<string>(6);
+            void Part(int n, string word) { if (n > 0) parts.Add($"{n} {word}"); }
+            Part(Fired, "Fired");
+            Part(Salvos, Salvos == 1 ? "Salvo" : "Salvos");
+            Part(Hits, Hits == 1 ? "Hit" : "Hits");
+            Part(Stopped, "Stopped");
+            Part(Disabled, "Disabled");
+            Part(Taken, "Taken");
+            return string.Join(" · ", parts);
+        }
     }
 
     /// <summary>
@@ -102,66 +222,26 @@ namespace TacSim.Space
             return $"+helm/roll {clamped}";
         }
 
-        public static string BuildCombatBurnCommand(int axMps2, int ayMps2, int azMps2, int durationIcSec = 10)
-        {
-            int ax = Math.Max(-100, Math.Min(100, axMps2));
-            int ay = Math.Max(-100, Math.Min(100, ayMps2));
-            int az = Math.Max(-100, Math.Min(100, azMps2));
-            int dur = Math.Max(1, Math.Min(86400, durationIcSec));
-            return $"+helm/burn {ax},{ay},{az} {dur}";
-        }
+        /// <summary>
+        /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use `+helm/thrust` in bubble
+        /// combat and `+helm/burn` in decoupled free flight. `way` is `ahead`, `astern`, `port`, `starboard`,
+        /// `up` or `down`: the server turns the word with the ship (Q-53-15). A burn also takes `brake`,
+        /// against her course.
+        /// </summary>
+        public static string BuildSpaceManeuverCommand(string way, bool inFreeFlight) =>
+            inFreeFlight ? $"+helm/burn 5,{way} 10" : $"+helm/thrust 500,{way}";
 
         /// <summary>
-        /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use directional
-        /// `+helm/thrust 500,<dx>,<dy>,<dz>` in bubble combat and `+helm/burn` in decoupled free flight.
+        /// Half thrust against the ship's own velocity in the bubble, or thrust off when the ship is at rest.
+        /// `ownVelocityUnityMps` is `SpaceFlightController.OwnVelocityUnityMps` (map x is its z, y its x, z its y).
         /// </summary>
-        public static string BuildSpaceManeuverBurnCommand(
-            int axMps2,
-            int ayMps2,
-            int azMps2,
-            int durationIcSec = 10,
-            bool inFreeFlight = false)
+        public static string BuildBubbleBrakeCommand(Vector3 ownVelocityUnityMps)
         {
-            if (inFreeFlight)
-                return BuildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
-            double mag = Math.Sqrt((double)axMps2 * axMps2 + (double)ayMps2 * ayMps2 + (double)azMps2 * azMps2);
-            if (mag < 1e-6)
+            double mag = ownVelocityUnityMps.magnitude;
+            if (mag < 1.0)
                 return "+helm/thrust 0";
-            int dx = Math.Max(-1000, Math.Min(1000, (int)Math.Round(axMps2 * 1000.0 / mag)));
-            int dy = Math.Max(-1000, Math.Min(1000, (int)Math.Round(ayMps2 * 1000.0 / mag)));
-            int dz = Math.Max(-1000, Math.Min(1000, (int)Math.Round(azMps2 * 1000.0 / mag)));
-            return $"+helm/thrust 500,{dx},{dy},{dz}";
-        }
-
-        /// <summary>
-        /// Review B-196 / B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
-        /// so server prose refs match holotank contact IDs.
-        /// </summary>
-        public static string NormalizeSpaceHullToken(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim();
-            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
-            else if (s.StartsWith("hull.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            else if (s.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            return s.Trim().ToLowerInvariant();
-        }
-
-        /// <summary>
-        /// Review B-196 / B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
-        /// channel permissions. Unassigned/solo seat permits all channels.
-        /// </summary>
-        public static bool BridgeSeatHasChannel(string seat, string channel)
-        {
-            string norm = (seat ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(norm) || norm == "command") return true;
-            string ch = (channel ?? string.Empty).Trim().ToLowerInvariant();
-            if (norm == "helm") return ch == "movement";
-            if (norm == "tactical") return ch == "sensors" || ch == "fire";
-            if (norm == "ew") return ch == "sensors";
-            if (norm == "engineering") return ch == "damage_control";
-            if (norm == "flight_ops") return ch == "flight_ops";
-            return true;
+            int Against(float mps) => (int)Math.Round(-mps * 1000.0 / mag);
+            return $"+helm/thrust 500,{Against(ownVelocityUnityMps.z)},{Against(ownVelocityUnityMps.x)},{Against(ownVelocityUnityMps.y)}";
         }
 
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
@@ -318,148 +398,71 @@ namespace TacSim.Space
             };
         }
 
-        private static string ExtractBacktickToken(string text)
+        /// <summary>
+        /// What the log says of the change from one `space.cockpit` to the next: an encounter, customs, the lock, point
+        /// defense and the helm. A key that a frame leaves out is unknown, and unknown is no change. No line of text is
+        /// read. The web's `cockpitChanges` holds the same rule, and all clients read
+        /// `web/src/lib/fixtures/space/bridge_changes.json` in their tests.
+        /// </summary>
+        public static List<SpaceCombatEventItem> CockpitChanges(JsonNode was, JsonNode now)
         {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            int first = text.IndexOf('`');
-            if (first < 0) return string.Empty;
-            int second = text.IndexOf('`', first + 1);
-            if (second <= first + 1) return string.Empty;
-            return text.Substring(first + 1, second - first - 1).Trim();
+            var events = new List<SpaceCombatEventItem>();
+            if (was == null || !was.IsObject || now == null || !now.IsObject) return events;
+            if (was.Str("callsign") != now.Str("callsign")) return events;
+            const string Info = "#88CCEE", Warn = "#FFCC55";
+            void Say(string kind, string tone, string tag, string summary, string target = "") => events.Add(
+                new SpaceCombatEventItem { Kind = kind, ToneHex = tone, Tag = tag, Summary = summary, TargetId = target });
+            static string Changed(JsonNode a, JsonNode b, string key)
+            {
+                string from = a.Str(key), to = b.Str(key);
+                return from != null && to != null && from != to ? to : null;
+            }
+
+            string mode = Changed(was, now, "mode");
+            if (mode == "bubble") Say("picket", Warn, "Contact", "Contact: the ship is in an encounter.");
+            else if (mode == "adrift") Say("picket", Warn, "Contact", "Drive offline. The hull is adrift.");
+            else if (mode != null && was.Str("mode") == "bubble") Say("picket", Info, "Contact", "The encounter is over.");
+
+            JsonNode oldPicket = was["picket"], picket = now["picket"];
+            if (oldPicket.IsObject && picket.IsObject)
+            {
+                string before = oldPicket.Str("pending"), pending = picket.Str("pending");
+                if (!picket.Bool("hailed"))
+                {
+                    if (oldPicket.Bool("hailed")) Say("picket", Info, "Picket", "The customs picket no longer holds the ship.");
+                }
+                else if (pending == "submit" && before != "submit")
+                    Say("picket", Info, "Picket", "Inspection ordered: hold your heave-to for the ruling.");
+                else if (pending == "run" && before != "run")
+                    Say("picket", Warn, "Picket", "Run ordered: the corvette is logging it.");
+                else if (!oldPicket.Bool("hailed"))
+                    Say("picket", Warn, "Picket", "Customs hails: heave to under 10 m/s and submit for inspection.");
+            }
+
+            JsonNode oldFire = was["fire"], fire = now["fire"];
+            if (oldFire.IsObject && fire.IsObject && oldFire.Str("lock_id") != fire.Str("lock_id"))
+            {
+                string id = fire.Str("lock_id");
+                if (id == null) Say("lock", "#FFEE66", "Lock", "Target lock cleared.");
+                else Say("lock", "#FFEE66", "Lock", $"Target lock on {fire["lock"].Str("label", id)}.", id);
+            }
+
+            string pdc = Changed(was, now, "pdc_mode");
+            if (pdc != null) Say("pdc_mode", "#55EEFF", "Point Def", $"Point defense is {(pdc == "AUTO" ? "automatic" : "manual")}.");
+            string emcon = Changed(was, now, "emcon")?.ToLowerInvariant();
+            if (emcon != null) Say("helm", Info, "Helm", $"EMCON is {(emcon == "std" ? "standard" : emcon)}.");
+            string guidance = Changed(was["bridge"], now["bridge"], "guidance");
+            if (guidance != null) Say("helm", Info, "Helm", $"Guidance is {guidance}.");
+            return events;
         }
 
-        private static string Truncate(string text, int maxLen)
+        /// <summary>The words of the customs banner for a ship that a picket holds.</summary>
+        public static string FormatPicketBanner(string pending) => pending switch
         {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLen) return text ?? string.Empty;
-            return text.Substring(0, maxLen - 1).TrimEnd() + "…";
-        }
-
-        public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
-        {
-            ev = default;
-            if (string.IsNullOrWhiteSpace(plainLine)) return false;
-            string line = plainLine.Trim();
-            string low = line.ToLowerInvariant();
-            string target = ExtractBacktickToken(line);
-
-            if (low.Contains("laser battery fired"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "beam",
-                    ToneHex = "#FF6677",
-                    Tag = "BEAM",
-                    Summary = !string.IsNullOrEmpty(target) ? $"Laser fired on {target}" : Truncate(line, 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("railgun salvo fired"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "railgun",
-                    ToneHex = "#66DDFF",
-                    Tag = "RAIL",
-                    Summary = !string.IsNullOrEmpty(target) ? $"Railgun fired at {target}" : Truncate(line, 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("launched torpedo salvo") || low.Contains("torpedo launched"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "torpedo",
-                    ToneHex = "#FF9944",
-                    Tag = "TORP",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("pdc auto-intercept") || low.Contains("intercepted torpedo") || low.Contains("point defense") || low.Contains("point-defense"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "pdc",
-                    ToneHex = "#55EEFF",
-                    Tag = "PDC",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("no torpedo left") || low.Contains("no round left"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "warning",
-                    ToneHex = "#FFCC55",
-                    Tag = "HOLD",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("target lock acquired") || low.Contains("target lock cleared"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "lock",
-                    ToneHex = "#FFEE66",
-                    Tag = "LOCK",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            bool isSalvageTowLine = low.StartsWith("[salvage]", StringComparison.Ordinal) ||
-                                    low.Contains("tow line") ||
-                                    low.Contains("collar clamp");
-            if (!isSalvageTowLine &&
-                (low.Contains("disabled derelict") || low.Contains("hull disabled") || low.Contains("torpedo impact") || low.Contains("slug impact")))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "impact",
-                    ToneHex = "#FF5544",
-                    Tag = "HIT",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("customs") || low.Contains("heave to") || low.Contains("picket") || low.Contains("interdict"))
-            {
-                bool resolved = low.Contains("cleared") || low.Contains("free to go") ||
-                                low.Contains("inspection complete") || low.Contains("stood down") ||
-                                low.Contains("ran the picket") || low.Contains("refuse inspection");
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    ToneHex = resolved ? "#88CCEE" : "#FFCC55",
-                    Tag = "PICKET",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target,
-                    PicketActive = !resolved
-                };
-                return true;
-            }
-            if (low.StartsWith("emcon posture set:", StringComparison.Ordinal) || low.StartsWith("helm guidance mode set:", StringComparison.Ordinal))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "helm",
-                    ToneHex = "#88CCEE",
-                    Tag = "HELM",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = string.Empty
-                };
-                return true;
-            }
-            return false;
-        }
+            "submit" => "PICKET: Inspection ordered: hold your heave-to",
+            "run" => "PICKET: Run ordered: the corvette is logging it",
+            _ => "PICKET: Heave to under 10 m/s and submit"
+        };
 
         public static string FormatDockingClosureAlert(long closureMmps, long rangeZMm)
         {
@@ -502,7 +505,6 @@ namespace TacSim.Space
             string actionKey,
             string lockedShipId,
             int salvoCount,
-            bool shiftHeld,
             string currentPdcMode = null)
         {
             switch ((actionKey ?? string.Empty).Trim().ToLowerInvariant())
@@ -516,7 +518,6 @@ namespace TacSim.Space
                 case "scan":
                     return "+tac/scan";
                 case "pdc":
-                    if (shiftHeld) return "+tac/pdc auto";
                     if (!string.IsNullOrWhiteSpace(currentPdcMode))
                         return string.Equals(currentPdcMode.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase)
                             ? "+tac/pdc manual"
@@ -525,6 +526,19 @@ namespace TacSim.Space
                 default:
                     return string.Empty;
             }
+        }
+
+        private static readonly int[] ThrottleSteps = { 0, 350, 700, 1000 };
+
+        /// <summary>
+        /// The order for one step more (1) or less (-1) thrust, or null at the end of the scale. More goes ahead, and
+        /// less keeps the way that she burns. A frame can say 699 for 700, so a step counts from a little beside it.
+        /// </summary>
+        public static string ThrottleStepCommand(float atPermille, int dir)
+        {
+            float from = atPermille + dir * 25;
+            int at = dir > 0 ? Array.FindIndex(ThrottleSteps, step => step > from) : Array.FindLastIndex(ThrottleSteps, step => step < from);
+            return at < 0 ? null : $"+helm/thrust {ThrottleSteps[at]}{(dir < 0 && at > 0 ? ",same" : string.Empty)}";
         }
 
         public static string BuildAutopilotCommand(string dest)
@@ -616,7 +630,7 @@ namespace TacSim.Space
             double pdcRangeKm = 0.0)
         {
             int safeHull = Math.Max(0, Math.Min(100, hullPct));
-            int safeHeatPct = Math.Max(0, Math.Min(100, (int)Math.Round(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
+            int safeHeatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
             int safeDv = Math.Max(0, deltaVMps);
             string hullCol = safeHull < 30 ? "#FF5555" : (safeHull < 60 ? "#FFCC55" : "#66FFAA");
             string heatCol = safeHeatPct >= 85 ? "#FF5555" : (safeHeatPct >= 65 ? "#FFBB44" : "#66DDFF");
@@ -650,14 +664,21 @@ namespace TacSim.Space
             return $"INCOMING TORPEDOES ({count}){rangePart}{pdcInPart}{pdcWarn}{laserWarn}";
         }
 
+        /// <summary>A ship's own speed: in km/s from 10,000 m/s up, as on any passage.</summary>
+        public static string FormatShipSpeed(float speedMps)
+        {
+            return speedMps >= 10000f
+                ? (speedMps / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km/s"
+                : $"{Math.Max(0, (int)Math.Round(speedMps))} m/s";
+        }
+
         public static string FormatSpaceAttitudeBadge(float yawDeg, float pitchDeg, float rollDeg, float speedMps)
         {
             int yaw = (((int)Math.Round(yawDeg) % 360) + 360) % 360;
             int pitch = Math.Max(-90, Math.Min(90, (int)Math.Round(pitchDeg)));
             int roll = Math.Max(-180, Math.Min(180, (int)Math.Round(rollDeg)));
-            int speed = Math.Max(0, (int)Math.Round(speedMps));
             string pitchSign = pitch >= 0 ? $"+{pitch}" : pitch.ToString();
-            return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {speed} m/s";
+            return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {FormatShipSpeed(speedMps)}";
         }
 
         public static int ComputeClosingSpeedMps(
@@ -825,7 +846,7 @@ namespace TacSim.Space
                 }
                 if (heatPermille >= 850)
                 {
-                    int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round(heatPermille / 10.0)));
+                    int heatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(heatPermille / 10.0)));
                     alerts.Add(new SpaceCombatAlertItem
                     {
                         Id = "heat_critical",
@@ -1065,7 +1086,6 @@ namespace TacSim.Space
             public string Kind;
             public string RichBadge;
             public bool NeedsOffenseSwitch;
-            public bool NeedsCloseIntercept;
         }
 
         public static SpaceEngagementSolutionResult EvaluateSpaceEngagementSolution(
@@ -1141,7 +1161,7 @@ namespace TacSim.Space
             if (hasTooHot)
                 return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
             if (hasPastReach)
-                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>" };
             if (hasEmpty)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "ordnance_dry", RichBadge = "<color=#FF7766><b>ORDNANCE DRY</b></color>" };
             if (hasDown)
@@ -1191,9 +1211,11 @@ namespace TacSim.Space
             public bool Valid;
             public string Kind;
             public string RichBadge;
-            public string ActionCommand;
         }
 
+        /// <summary>
+        /// `ResolveSpaceTacticalAdvisoryAction` names the guidance order that answers `overshoot` and `opening`.
+        /// </summary>
         public static SpaceInterceptAdvisoryResult EvaluateSpaceInterceptAdvisory(
             bool hasLock,
             long rangeM,
@@ -1202,7 +1224,7 @@ namespace TacSim.Space
             int closingMps,
             bool lockedIsNonThreat = false)
         {
-            var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty, ActionCommand = string.Empty };
+            var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty };
             if (!hasLock) return res;
 
             if (hasClosingSpeed && closingMps >= 150 && rangeM > 0 && rangeM <= 15000)
@@ -1211,8 +1233,7 @@ namespace TacSim.Space
                 {
                     Valid = true,
                     Kind = "overshoot",
-                    RichBadge = $"<color=#FF9955><b>OVERSHOOT (+{closingMps}m/s)</b></color>",
-                    ActionCommand = "+helm/guidance match"
+                    RichBadge = $"<color=#FF9955><b>OVERSHOOT (+{closingMps}m/s)</b></color>"
                 };
             }
             if (hasClosingSpeed && closingMps <= -25)
@@ -1221,8 +1242,7 @@ namespace TacSim.Space
                 {
                     Valid = true,
                     Kind = "opening",
-                    RichBadge = $"<color=#FFCC55><b>OPENING ({closingMps}m/s)</b></color>",
-                    ActionCommand = "+helm/guidance intercept"
+                    RichBadge = $"<color=#FFCC55><b>OPENING ({closingMps}m/s)</b></color>"
                 };
             }
             if (!lockedIsNonThreat)
@@ -1234,8 +1254,7 @@ namespace TacSim.Space
                     {
                         Valid = true,
                         Kind = "weak_band",
-                        RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>",
-                        ActionCommand = string.Empty
+                        RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>"
                     };
                 }
             }
@@ -1323,6 +1342,9 @@ namespace TacSim.Space
             public string Command;
         }
 
+        public const string InterceptCommand = "+helm/guidance intercept";
+        public const string MatchCommand = "+helm/guidance match";
+
         public static SpaceTacticalAdvisoryAction ResolveSpaceTacticalAdvisoryAction(
             SpaceEmconAdvisoryResult emconAdv,
             SpaceEngagementSolutionResult solution,
@@ -1334,51 +1356,19 @@ namespace TacSim.Space
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "LASER OFFENSE", Command = "+tac/pdc offense" };
             if (solution.Valid && solution.Kind == "thermal_hold")
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "CUT THRUST", Command = "+helm/thrust 0" };
-            if (interceptAdv.Valid && interceptAdv.Kind == "overshoot" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = interceptAdv.ActionCommand };
-            if (interceptAdv.Valid && interceptAdv.Kind == "opening" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = interceptAdv.ActionCommand };
-            if (solution.Valid && solution.NeedsCloseIntercept)
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = "+helm/guidance intercept" };
+            if (interceptAdv.Valid && interceptAdv.Kind == "overshoot")
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = MatchCommand };
+            if ((interceptAdv.Valid && interceptAdv.Kind == "opening") || (solution.Valid && solution.Kind == "past_reach"))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = InterceptCommand };
             if (emconAdv.Valid && emconAdv.Kind == "hot_signature" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON STD", Command = emconAdv.ActionCommand };
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
         }
 
-        public struct SpaceCombatTally
+        public static string FormatSpaceCombatTallyRich(SpaceCombatTally tally)
         {
-            public int Fired;
-            public int Salvos;
-            public int Impacts;
-            public int PdcIntercepts;
-            public string RichSummary;
-        }
-
-        public static string FormatSpaceCombatTallyRich(int fired, int salvos, int impacts, int pdcIntercepts)
-        {
-            var parts = new List<string>(4);
-            if (fired > 0) parts.Add($"{fired} FIRED");
-            if (salvos > 0) parts.Add(salvos == 1 ? "1 SALVO" : $"{salvos} SALVOS");
-            if (impacts > 0) parts.Add(impacts == 1 ? "<color=#FFCC55><b>1 HIT</b></color>" : $"<color=#FFCC55><b>{impacts} HITS</b></color>");
-            if (pdcIntercepts > 0) parts.Add($"<color=#55EEFF>{pdcIntercepts} PDC</color>");
-            if (parts.Count == 0) return string.Empty;
-            return $"<color=#88CCEE><b>TALLY:</b></color> {string.Join(" · ", parts)}";
-        }
-
-        public static SpaceCombatTally SummarizeSpaceCombatEvents(IReadOnlyList<SpaceCombatEventItem> events)
-        {
-            var res = new SpaceCombatTally { RichSummary = string.Empty };
-            if (events == null || events.Count == 0) return res;
-            for (int i = 0; i < events.Count; i++)
-            {
-                string k = (events[i].Kind ?? string.Empty).Trim().ToLowerInvariant();
-                if (k == "beam" || k == "railgun") res.Fired++;
-                else if (k == "torpedo") res.Salvos++;
-                else if (k == "impact") res.Impacts++;
-                else if (k == "pdc") res.PdcIntercepts++;
-            }
-            res.RichSummary = FormatSpaceCombatTallyRich(res.Fired, res.Salvos, res.Impacts, res.PdcIntercepts);
-            return res;
+            string counts = tally.ToString().ToUpperInvariant();
+            return counts.Length == 0 ? string.Empty : $"<color=#88CCEE><b>TALLY:</b></color> {counts}";
         }
 
         public static bool TryBuildLockSlewCommand(
@@ -1439,21 +1429,13 @@ namespace TacSim.Space
 
         public static string FormatSpaceEngagementReport(
             string bubbleTitle,
-            int fired,
-            int salvos,
-            int impacts,
-            int pdcIntercepts,
+            SpaceCombatTally tally,
             IReadOnlyList<SpaceCombatEventItem> recentEvents)
         {
-            var stats = new List<string>(4);
-            if (fired > 0) stats.Add($"{fired} Fired");
-            if (salvos > 0) stats.Add(salvos == 1 ? "1 Salvo" : $"{salvos} Salvos");
-            if (impacts > 0) stats.Add(impacts == 1 ? "1 Hit" : $"{impacts} Hits");
-            if (pdcIntercepts > 0) stats.Add($"{pdcIntercepts} PDC");
-
+            string stats = tally.ToString();
             string sector = !string.IsNullOrWhiteSpace(bubbleTitle) ? $" ({bubbleTitle.Trim()})" : string.Empty;
-            string head = stats.Count > 0
-                ? $"Naval Engagement{sector} · {string.Join(" · ", stats)}"
+            string head = stats.Length > 0
+                ? $"Naval Engagement{sector} · {stats}"
                 : $"Naval Engagement{sector}";
 
             if (recentEvents == null || recentEvents.Count == 0)

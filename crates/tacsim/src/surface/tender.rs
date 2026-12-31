@@ -955,9 +955,7 @@ fn load(
         }),
     };
     let actor = ctx.actor;
-    if !tow::submit(ctx, actor, rig.tv, order, 0) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    tow::submit(ctx, actor, rig.tv, order, 0).map_err(CmdError::msg)?;
     crate::port::coop::say(ctx, fill(STORES_LOADED));
     Ok(())
 }
@@ -1040,9 +1038,7 @@ fn open(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Result<(), CmdError> {
         }),
     };
     let actor = ctx.actor;
-    if !tow::submit(ctx, actor, rig.tv, order, 0) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    tow::submit(ctx, actor, rig.tv, order, 0).map_err(CmdError::msg)?;
     crate::port::coop::say(ctx, STORES_OPENED.replace("{n}", &n));
     Ok(())
 }
@@ -1230,7 +1226,7 @@ fn work(
         target_pose,
     };
     let actor = ctx.actor;
-    if !tow::submit(
+    tow::submit(
         ctx,
         actor,
         rig.tv,
@@ -1238,9 +1234,8 @@ fn work(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     crate::port::coop::say(
         ctx,
         TEND_FILED
@@ -1546,7 +1541,7 @@ pub(crate) fn step(ctx: &mut Ctx<'_>, site: &CanonicalId, act: &tow::TowAct, ste
         site: site.clone(),
         step,
     };
-    if tow::submit(ctx, act.operator, act.tug, order, tag) {
+    if tow::submit(ctx, act.operator, act.tug, order, tag).is_ok() {
         ctx.out.sys_to_actor(act.operator, "tacsim.tow", line);
     }
 }

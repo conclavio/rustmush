@@ -39,12 +39,31 @@ cargo, to the figures `+ship/plan` gives for the load you actually carry — and
 in a sailing plan, file the fuel and stores **before** the cargo buys, so the
 port keeps back the money the next departure needs (`help orders`).
 
+If you have no money left for the fuel, you are not stuck. A ship that coasts burns
+less and takes longer. The Arrival: line of `+ship/plan <port>` names the `fuel=`
+that fits what is aboard and when she is there on it, and
+`+ship/undock <port> fuel=<tonnes>` leaves on it. When it says that so little is
+not enough, sell some of the cargo here: that pays for fuel, and a lighter ship
+burns less (`help ships`).
+
 ## Prices
 
 Prices are the boards' (`help ports`): they are posted by each house, they move
 when the houses move them, and stock and intake are finite. Read them where you
-stand with `+market/list`; `+market/depth <catalog>:<code>` gives the public
-picture of one good.
+stand with `+market/list`; its last line names the shops of the port, and
+`+market/list shop=<id>` shows one of them. `+market/depth <catalog>:<code>` gives
+the public picture of one good.
+
+Every port's best posted prices are common knowledge, wherever you are.
+`+market/list market=<port>` for another port reads them from the daily bulletin,
+and the web and 3D clients show the same rows. The bulletin says how old it is,
+and how much is on offer at each best price: one cheap unit does not make a cheap
+port. A price may have moved since, so read the board at the port before you count
+on one.
+
+The web and 3D clients also show what your cargo cost you. That figure is your
+own and an estimate: it counts what you bought, takes ore your own rig unloads as
+free, follows goods you move to your locker, and forgets goods that are gone.
 
 ## Buying
 
@@ -84,10 +103,12 @@ Every figure below is one you read off the game, not one to remember.
   A port's bids follow its season. When the sky has carried a port far from the
   ports that supply a good — the passage is long against the port's usual — its
   standing bid for that good is posted above its list price, up to half again;
-  when the passage is short, the bid is the list price. The price is set when the
-  bid is posted and holds until it lapses and is posted anew, so `+market/list`
-  is the word; `+chart <port>` shows how the passage runs over the coming year,
-  and what each of the port's bids posts at today.
+  when the passage is short, the bid is the list price. A bid also moves once an
+  IC week, by at most 5%, as the house's stores fill or empty (`help exchange`),
+  so it may have moved by the time you arrive, and a quote taken before the
+  change no longer stands: `+market/list` is the word; `+chart <port>` shows how
+  the passage runs over the coming year, and what each of the port's bids posts
+  at today.
 
   When a port's season runs long enough — the passage half again its usual — the
   port's house posts emergency bids for provisions, volatiles and propellant (at
@@ -100,8 +121,12 @@ Every figure below is one you read off the game, not one to remember.
 
 ## Ore at Ceres
 
-Ore is bought only at Ceres Freeport, by standing bids on the Exchange Hall's
+Most ore is sold at Ceres Freeport, by standing bids on the Exchange Hall's
 board, and only the hold sells ore: a rig's hopper never does (`help mining`).
+Elsewhere Stickney Yards buys a little strategic ore and carbon ore, Crisium at
+Aitken a little strategic ore, and the Company at Ligeia carbon ore and ice ore.
+The boards at Ceres trade strategic ore only with a person who holds the papers for
+it (`help law`).
 The Freeport Exchange takes metal ore, carbon ore and strategic ore, and Occator
 takes ice ore. Each intake refreshes once an IC day: metal ore by 40 t a
 day to 240 t, ice ore by 40 t to 240 t, carbon ore by 20 t to 120 t, and strategic
@@ -119,8 +144,12 @@ the sale would come from, and what selling all of it would take and pay; it sell
 nothing. `+market/sell <listing>=all` sells what the bid takes and leaves the
 rest aboard; `+market/sell <listing>=<tonnes>` sells that many.
 
-The Co-op's share on ore is a quarter of the margin over half the bid: no port
-sells ore, so its reference price is fixed at half the bid (`help coop`).
+No port sells metal ore or ice ore, so the Co-op's reference price for them is
+fixed: 35.00cr and 17.50cr a tonne, half the list bid at Ceres. For carbon ore and
+strategic ore it is Freeport Works' asking price at Ceres, which is mostly at or over
+what a house pays, so the share on them is small or nothing (`help coop`). The
+minerals and finds of the trial at Ahuna Flank (`help mining`) have a fixed reference
+price too, half of what Ceres bids.
 
 ## The moons
 
@@ -196,15 +225,16 @@ runs about 52 to 65 IC days — the sky decides, so plan it. One soul is the
 rule: two need twice the crew-days, and in a slow season more than the locker
 holds, so take a second only when `+ship/plan` reads the stores inside the
 locker. Pass the throttle to `+ship/plan`, `+ship/undock` and the sailing
-plan's departure (`help orders`); when the throttle you ask for will not fit
-even on full tanks, `+ship/plan` names the highest that does, or says none
-does (`help ships`).
+plan's departure (`help orders`). Or coast: with a full tank a bare departure
+is there as soon as that allows, and with `arrive=` she burns less
+(`help ships`).
 
 Ligeia sells the cheapest reaction mass in the system and the dearest
 provisions, both at the Company's price. The Townships buy little: about a
-dozen full loads of alloy and boards between all comers, and then their lines
-read not buying. To Ligeia the alloy earns more per credit than the boards, so
-when money is short buy it first.
+dozen full loads of alloy and boards between all comers. A line that has filled
+opens again each IC day by about what the Townships use, some ten tonnes. To
+Ligeia the alloy earns more per credit than the boards, so when money is short
+buy it first.
 
 Over a Saturn year Titan nets about 1.5 times the shuttle per IC day, as a
 median, and not in every season: at the campaign's opening in 2351 the shuttle

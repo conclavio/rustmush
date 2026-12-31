@@ -1295,6 +1295,11 @@ pub fn board(ctx: &mut Ctx<'_>) -> Result<(), CockpitError> {
     if let Some(room) = room {
         tell_room(ctx, room, Vec::new(), room_line);
     }
+    ctx.emit_world_event(&mush_core::WorldEvent::Moved {
+        who: actor,
+        from: room,
+        to: pod,
+    });
 
     // (4) The centre, and — when this was the last seat — cut K.1's trigger.
     //
@@ -1430,6 +1435,13 @@ pub(super) fn reclaim_seat(
         tell_room(ctx, room, Vec::new(), room_line);
     }
     ctx.show_room(actor, pod);
+    if moved {
+        ctx.emit_world_event(&mush_core::WorldEvent::Moved {
+            who: actor,
+            from: room,
+            to: pod,
+        });
+    }
     Ok(())
 }
 
@@ -2367,6 +2379,13 @@ pub(super) fn mind_now_ms(w: &World, held: &CockpitFrame) -> i64 {
         .and_then(|registry| registry.mirror(held.match_id))
         .map_or(held.arena_ms, |mirror| mirror.now_ms)
         .max(held.arena_ms)
+}
+
+/// **How long the match of a held frame still has**, on the clock of
+/// [`mind_now_ms`]: a frame that is sent again is older than the time it
+/// states. `None` in an IC field.
+pub(crate) fn time_left_ms(w: &World, held: &CockpitFrame) -> Option<i64> {
+    lobby::time_left_ms(w, held.match_id, mind_now_ms(w, held))
 }
 
 /// **The whole seconds until the next switch is allowed** (17b cut M5.4),

@@ -79,6 +79,8 @@ export interface SpriteSheetModel {
   height: number;
   anchor: [number, number];
   palette: SpritePaletteEntry[];
+  /** Palette entries whose material the game does not know, as written. Only the author can mend them. */
+  unknownPalette?: Record<string, JsonValue>;
   facings: Partial<Record<SpriteFacing, SpriteFacingModel>>;
   wreck: string[][];
 }
@@ -204,10 +206,13 @@ export function parseSpriteSheet(doc: JsonValue | null): SpriteSheetModel | null
   const anchor = readPair(sp.anchor, [Math.floor(width / 2), Math.max(0, height - 1)]);
 
   const palette: SpritePaletteEntry[] = [];
+  const unknownPalette: Record<string, JsonValue> = {};
   if (isRecord(sp.palette)) {
     for (const [glyph, rawMat] of Object.entries(sp.palette)) {
       if (typeof rawMat === "string" && isSpriteMaterial(rawMat)) {
         palette.push({ glyph, material: rawMat });
+      } else {
+        unknownPalette[glyph] = rawMat as JsonValue;
       }
     }
   }
@@ -235,7 +240,15 @@ export function parseSpriteSheet(doc: JsonValue | null): SpriteSheetModel | null
     ? sp.wreck.map((f) => readRows(f))
     : [];
 
-  return { width, height, anchor, palette, facings, wreck };
+  return {
+    width,
+    height,
+    anchor,
+    palette,
+    ...(Object.keys(unknownPalette).length > 0 ? { unknownPalette } : {}),
+    facings,
+    wreck,
+  };
 }
 
 /** Serialize a `SpriteSheetModel` (or remove `sprites` when `null`) back onto a look JSON doc. */
@@ -251,7 +264,7 @@ export function applySpriteSheetToDoc(
     return base;
   }
 
-  const paletteObj: Record<string, JsonValue> = {};
+  const paletteObj: Record<string, JsonValue> = { ...sheet.unknownPalette };
   for (const entry of sheet.palette) {
     if (entry.glyph.length === 1 && entry.glyph !== ".") {
       paletteObj[entry.glyph] = entry.material;
@@ -649,6 +662,13 @@ export function validateSpriteSheet(sheet: SpriteSheetModel): SpriteValidationIs
     } else {
       paletteKeys.add(entry.glyph);
     }
+  }
+  for (const [glyph, material] of Object.entries(sheet.unknownPalette ?? {})) {
+    issues.push({
+      severity: "error",
+      message: `Palette key "${glyph}" has the unknown material ${JSON.stringify(material)}. Give it one of: ${SPRITE_MATERIALS.join(", ")}.`,
+    });
+    paletteKeys.add(glyph);
   }
 
   for (const req of REQUIRED_FACINGS) {
@@ -1395,7 +1415,9 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
   const anchorY = Math.max(0, Math.min(height - 1, rawAnchorY));
   if (anchorX !== sheet.anchor[0] || anchorY !== sheet.anchor[1]) fixedCount++;
 
-  const seenPalette = new Set<string>();
+  // The pixels of a glyph with an unknown material stay: the material may be a slip of the pen.
+  const unknownGlyphs = Object.keys(sheet.unknownPalette ?? {});
+  const seenPalette = new Set<string>(unknownGlyphs);
   const palette: SpritePaletteEntry[] = [];
   for (const entry of sheet.palette) {
     if (
@@ -1410,7 +1432,7 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
       fixedCount++;
     }
   }
-  if (palette.length === 0) {
+  if (palette.length === 0 && unknownGlyphs.length === 0) {
     for (const def of DEFAULT_STARTER_PALETTE) {
       palette.push({ ...def });
       seenPalette.add(def.glyph);
@@ -1492,6 +1514,7 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
     height,
     anchor: [anchorX, anchorY],
     palette,
+    ...(sheet.unknownPalette ? { unknownPalette: sheet.unknownPalette } : {}),
     facings,
     wreck: sheet.wreck.map((w) => sanitizeFrame(w)),
   };
@@ -1750,7 +1773,7 @@ export function enhanceSpriteContrast(sheet: SpriteSheetModel): {
   modifiedPixels: number;
 } {
   const palette = sheet.palette.map((e) => ({ ...e }));
-  const usedGlyphs = new Set(palette.map((e) => e.glyph));
+  const usedGlyphs = new Set([...palette.map((e) => e.glyph), ...Object.keys(sheet.unknownPalette ?? {})]);
 
   const ensureMaterial = (
     matches: (m: SpriteMaterial) => boolean,
@@ -1930,57 +1953,54 @@ export const SPRITE_LIVERY_SCHEMES: readonly SpriteLiveryScheme[] = [
   },
 ];
 
-/** Remap a sprite sheet's semantic material palette into a canonical faction livery scheme. */
+/** What each livery paints a material of the stock sheet with. A material that it leaves alone is not listed. */
+const LIVERY_PAINT: Record<SpriteLiverySchemeId, Partial<Record<SpriteMaterial, SpriteMaterial>>> = {
+  standard_hull: {},
+  faction_parade: {
+    "steel-dark": "team-dark",
+    steel: "team",
+    "steel-light": "team-light",
+    "rubber-light": "pale",
+  },
+  gunmetal_stealth: {
+    "team-light": "steel",
+    team: "steel-dark",
+    "steel-light": "steel",
+    pale: "steel",
+    "rubber-light": "rubber",
+  },
+  high_vis_industrial: {
+    "team-dark": "team",
+    team: "team-light",
+    "steel-dark": "steel",
+    steel: "steel-light",
+    "steel-light": "pale",
+    rubber: "rubber-light",
+  },
+};
+
+/**
+ * Remap a sprite sheet's semantic material palette into a canonical faction livery scheme. An entry of
+ * the stock sheet, in whatever livery it wears, is painted from its stock material. An entry of the
+ * author's own is painted from what it is now, once: a second press changes nothing.
+ */
 export function applySpriteMaterialLivery(
   sheet: SpriteSheetModel,
   schemeId: SpriteLiverySchemeId | string,
 ): { sheet: SpriteSheetModel; changedEntries: number } {
-  const defaultByGlyph: Record<string, SpriteMaterial> = {
-    d: "team-dark",
-    t: "team",
-    l: "team-light",
-    k: "black",
-    s: "steel-dark",
-    m: "steel",
-    h: "steel-light",
-    p: "pale",
-    r: "rubber",
-    u: "rubber-light",
-    g: "lamp",
-  };
+  const paint = LIVERY_PAINT[schemeId as SpriteLiverySchemeId];
+  if (!paint) return { sheet, changedEntries: 0 };
+  const painted = new Set(Object.values(paint));
   const remapMaterial = (glyph: string, mat: SpriteMaterial): SpriteMaterial => {
-    switch (schemeId) {
-      case "standard_hull":
-        return defaultByGlyph[glyph] ?? mat;
-      case "faction_parade":
-        if (mat === "steel-dark") return "team-dark";
-        if (mat === "steel") return "team";
-        if (mat === "steel-light") return "team-light";
-        if (mat === "rubber-light") return "pale";
-        return mat;
-      case "gunmetal_stealth":
-        if (mat === "team-light") return "steel";
-        if (mat === "team") return "steel-dark";
-        if (mat === "steel-light") return "steel";
-        if (mat === "pale") return "steel";
-        if (mat === "rubber-light") return "rubber";
-        return mat;
-      case "high_vis_industrial":
-        if (mat === "team-dark") return "team";
-        if (mat === "team") return "team-light";
-        if (mat === "steel-dark") return "steel";
-        if (mat === "steel") return "steel-light";
-        if (mat === "steel-light") return "pale";
-        if (mat === "rubber") return "rubber-light";
-        return mat;
-      default:
-        return mat;
-    }
+    const stock = DEFAULT_STARTER_PALETTE.find((e) => e.glyph === glyph)?.material;
+    if (stock && Object.values(LIVERY_PAINT).some((p) => (p[stock] ?? stock) === mat)) return paint[stock] ?? stock;
+    return painted.has(mat) ? mat : (paint[mat] ?? mat);
   };
 
   let changedEntries = 0;
   const nextPalette = sheet.palette.map((entry) => {
-    const nextMat = remapMaterial(entry.glyph, entry.material);
+    // Painting an entry of the author's own can make it look like a stock one, so it is painted again.
+    const nextMat = remapMaterial(entry.glyph, remapMaterial(entry.glyph, entry.material));
     if (nextMat !== entry.material) changedEntries++;
     return { glyph: entry.glyph, material: nextMat };
   });

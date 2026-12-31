@@ -1353,6 +1353,8 @@ jobs:
           bash -n deploy/vps-runner/dispatch-timers-install.sh
           bash scripts/tests/workflow-dispatch.sh
           for s in deploy/redeploy/*.sh; do bash -n "$s"; done
+          # The one recipe for servers and Unity client, against stubs.
+          bash scripts/tests/redeploy.sh
           # Doc 52: the backup's installer and the copy's forced command.
           for s in deploy/backup/*.sh; do bash -n "$s"; done
       # Doc 52: the backup tool's cycle tests stand a tiny instance up over a
@@ -1595,6 +1597,11 @@ jobs:
   # crates/mush-contract-tests/test-tiers.toml, with its last run's revision. By hand:
   # cargo test --release -p tacsim --test domain_arena twin::cc2_the_ruled_palette_measured -- --ignored --exact --nocapture
 
+  # The screens of the terminal client as cells with their colors (crates/mush-net-ssh/src/tui/screens.rs), from
+  # which scripts/screens/run.mjs makes pictures for a design round (docs/interface/09-screens.md). No job takes
+  # pictures. The tier of `take_the_pictures` is by-hand in crates/mush-contract-tests/test-tiers.toml. By hand:
+  # node scripts/screens/run.mjs --client terminal
+
   # Doc 40 cut FR.7c: FR.7's round story at 256 and 512 (crates/mush-bot/tests/mining_cohort/
   # fr7_round.rs): the production root in the bot's test binary, the bot over SSH, a raid, a
   # reinforcement, a tow struck and released under fire, a jammed sight, a segment rolled and
@@ -1782,10 +1789,16 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
-      - name: Source commit stamp
-        run: node --test scripts/stamp-commit.test.mjs
+      - name: The build's own scripts (the source commit stamp, the size budget)
+        run: node --test scripts/stamp-commit.test.mjs scripts/login-size.test.mjs
       - name: Build
         run: npm run build
+      # Doc 53 unit CL.15 (ruling Q-53-27): what a browser loads before the
+      # login form shows, into the run's summary. The step fails above 5 MB
+      # minified, or when any of it is studio code or a trade planner, and its
+      # message says what to do (web/README.md, "What loads when").
+      - name: What the login page loads, against its budget
+        run: npm run size
 
   unity:
     runs-on: ubuntu-latest
@@ -1794,7 +1807,11 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "8.0.x"
-      - name: Compile C# scripts and run NUnit tests
+      # The client's three assemblies are compiled apart, each against only
+      # what its own .asmdef references, over stubs of the engine (doc 53
+      # unit CL.4, ruling Q-53-29). unity/CI~/TacSim.CI.csproj says how, and
+      # what this does not prove: Unity itself is never opened here.
+      - name: Compile the three Unity assemblies apart and run NUnit tests
         run: dotnet test unity/CI~/TacSim.CI.csproj --configuration Release --verbosity normal
 
   # Doc 43 TS.2's failure channel (D-43-3) is GitHub's own email for a failed

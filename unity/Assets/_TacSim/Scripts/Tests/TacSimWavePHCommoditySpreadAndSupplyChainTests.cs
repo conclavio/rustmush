@@ -33,7 +33,7 @@ namespace TacSim.Tests
                     ""volume_l"": 8400,
                     ""volume_limit_l"": 40000,
                     ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 6, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""unit_volume_l"": 1400 }
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 6, ""movable_qty"": 6, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""unit_volume_l"": 1400 }
                     ]
                 },
                 ""market_bulletins"": {
@@ -41,15 +41,15 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {
                         ""industrial_parts"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 50000, ""ask_qty"": 40, ""best_bid_minor"": 46000, ""bid_qty"": 20 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 64000, ""ask_qty"": 10, ""best_bid_minor"": 60000, ""bid_qty"": 20 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 50000, ""best_ask_qty"": 40, ""best_bid_minor"": 46000, ""best_bid_qty"": 20 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 64000, ""best_ask_qty"": 10, ""best_bid_minor"": 60000, ""best_bid_qty"": 20 }
                         ],
                         ""metal_ore"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 3000, ""ask_qty"": 100, ""best_bid_minor"": 2800, ""bid_qty"": 80 },
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna"", ""best_ask_minor"": 4500, ""ask_qty"": 50, ""best_bid_minor"": 4200, ""bid_qty"": 50 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 3000, ""best_ask_qty"": 100, ""best_bid_minor"": 2800, ""best_bid_qty"": 80 },
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna"", ""best_ask_minor"": 4500, ""best_ask_qty"": 50, ""best_bid_minor"": 4200, ""best_bid_qty"": 50 }
                         ],
                         ""carbon_feedstock"": [
-                            { ""port_id"": ""deimos"", ""port_name"": ""Deimos"", ""best_ask_minor"": 22000, ""ask_qty"": 15, ""best_bid_minor"": 20000, ""bid_qty"": 15 }
+                            { ""port_id"": ""deimos"", ""port_name"": ""Deimos"", ""best_ask_minor"": 22000, ""best_ask_qty"": 15, ""best_bid_minor"": 20000, ""best_bid_qty"": 15 }
                         ]
                     }
                 },
@@ -76,16 +76,10 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
-        private static readonly string[] BayDamageLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
-            "hull  damaged  60/100",
-            "Her bale after it: 0 kg of alloys and 500 kg of fittings left."
-        };
+        private static JsonNode BayWork => TacSimBayRows.Row(@"""quote"":{""jobs"":[],""draws"":[{""good"":""structural_alloys"",""units"":1,""source"":""hold""},{""good"":""torpedo_lr"",""units"":2,""source"":""stores""}]}");
 
         [Test]
         public void BuildCommoditySpreadMatrixAdvisor_RanksVolumeCappedSpreadsAndSourcingPorts()
@@ -103,7 +97,7 @@ namespace TacSim.Tests
             Assert.AreEqual(10000L, matrix.BestOpportunity.UnitSpreadMinor);
             Assert.AreEqual(20, matrix.BestOpportunity.SpreadPct);
             Assert.AreEqual(200000L, matrix.BestOpportunity.EstExecutableProfitMinor);
-            Assert.AreEqual("+ship/plan ceres", matrix.BestOpportunity.PlotSourceCommand);
+            Assert.IsEmpty(matrix.BestOpportunity.PlotSourceCommand, "The ship is at Ceres.");
             Assert.AreEqual("+ship/plan stickney", matrix.BestOpportunity.PlotSellCommand);
             Assert.AreEqual("+market/depth tacsim:industrial_parts", matrix.BestOpportunity.DepthCommand);
             StringAssert.Contains("metal_ore", matrix.CheapestOreSummary);
@@ -114,21 +108,12 @@ namespace TacSim.Tests
         public void BuildSupplyChainBottleneckAdvisor_FusesHoldLockerExchangeAndBayRepairSpares()
         {
             var trade = BuildWavePHTradeFixture();
-            var quote = new TacSimEconomyParsers.ParsedIndustryQuote
+            var quote = new TacSimOrderFacts
             {
                 Recipe = "alloy_bundle",
-                Quantity = 1,
-                IsYard = false,
-                BillItems = new List<TacSimEconomyParsers.ParsedIndustryQuoteBillItem>
-                {
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "metals", RequiredQty = 10 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "volatiles", RequiredQty = 5 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "structural_alloys", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "carbon_feedstock", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "strategic_ore", RequiredQty = 8 }
-                }
+                Shortfalls = { ("metals", 10), ("volatiles", 5), ("structural_alloys", 3), ("carbon_feedstock", 3), ("strategic_ore", 8) }
             };
-            var bay = TacSimEconomyParsers.ParseBayLines(BayDamageLines);
+            var bay = TacSimBayDesk.FactsOf(BayWork);
             var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, null, quote, bay);
 
             Assert.AreEqual(5, supply.TotalMaterialsCount);
@@ -149,9 +134,9 @@ namespace TacSim.Tests
             Assert.AreEqual("buy_local", bySlug["structural_alloys"].CoverageStatus);
             Assert.AreEqual("+market/buy structural_alloys 4", bySlug["structural_alloys"].ActionCommand);
             Assert.AreEqual("source_remote", bySlug["carbon_feedstock"].CoverageStatus);
-            Assert.AreEqual("+ship/plan deimos", bySlug["carbon_feedstock"].ActionCommand);
+            Assert.IsEmpty(bySlug["carbon_feedstock"].ActionCommand, "Ceres clears no ship for Deimos.");
             Assert.AreEqual("mine_or_craft", bySlug["strategic_ore"].CoverageStatus);
-            Assert.AreEqual("@deposit/list", bySlug["strategic_ore"].ActionCommand);
+            Assert.AreEqual("+market/depth tacsim:strategic_ore", bySlug["strategic_ore"].ActionCommand);
         }
 
         [Test]
@@ -168,7 +153,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, BayDamageLines);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(BayWork)));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestCommoditySpreadMatrix);
@@ -180,10 +165,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/list", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_depth", "industrial_parts"));
-                Assert.AreEqual("+market/depth tacsim:industrial_parts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "industrial_parts");
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"));
-                Assert.AreEqual("+ship/plan ceres", emitted[emitted.Count - 1]);
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"), "The ship is at Ceres.");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("supply_chain_top", string.Empty));
                 Assert.AreEqual("+market/buy structural_alloys 1", emitted[emitted.Count - 1]);

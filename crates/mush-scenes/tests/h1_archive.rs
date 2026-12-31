@@ -272,6 +272,9 @@ fn h1_the_archive_of_a_scene_closed_before_a_restart_renders_its_whole_log() {
     let t = texts(&out);
     assert!(t.contains("archive page 0"), "{t}");
     assert!(t.contains("hello all"), "{t}");
+    // CL.0: marked as player text, as in the live log.
+    let said = mush_testkit::player_text(out.events());
+    assert!(said.iter().any(|l| l.contains("hello all")), "{said:?}");
     let archive_lines = event_lines(&t);
     assert_eq!(&archive_lines[..live_lines.len()], &live_lines[..], "{t}");
     assert!(

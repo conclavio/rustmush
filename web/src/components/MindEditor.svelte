@@ -3,12 +3,35 @@
   import { basicSetup } from "codemirror";
   import { Compartment, EditorState } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
+  import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
   import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
+  import { tags } from "@lezer/highlight";
   import { rhaiLanguage } from "$lib/rhai-language";
 
   interface SourceDiagnostic { message: string; line: number | null; column: number | null }
   let { value, disabled = false, diagnostics = [], onchange }:
     { value: string; disabled?: boolean; diagnostics?: SourceDiagnostic[]; onchange: (source: string) => void } = $props();
+  // The colors of the client. CodeMirror's own are for a white page.
+  const colors = HighlightStyle.define([
+    { tag: tags.comment, color: "var(--fg-muted)", fontStyle: "italic" },
+    { tag: tags.keyword, color: "var(--c-npc)" },
+    { tag: tags.string, color: "var(--c-exit)" },
+    { tag: [tags.number, tags.atom], color: "var(--c-room)" },
+  ]);
+  const look = EditorView.theme({
+    "&": { color: "var(--fg)", backgroundColor: "var(--bg-input)", border: "1px solid var(--border)", minHeight: "18rem", maxHeight: "55vh" },
+    "&.cm-focused": { outline: "2px solid var(--accent)" },
+    ".cm-scroller": { overflow: "auto", fontFamily: "var(--font-mono)" },
+    ".cm-content": { whiteSpace: "pre-wrap", caretColor: "var(--fg)" },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--fg)" },
+    ".cm-gutters": { color: "var(--fg-muted)", backgroundColor: "var(--bg-panel)", borderRight: "1px solid var(--border)" },
+    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)" },
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
+      backgroundColor: "color-mix(in srgb, var(--accent) 35%, transparent)",
+    },
+    ".cm-panels, .cm-tooltip": { color: "var(--fg)", backgroundColor: "var(--bg-panel)", borderColor: "var(--border)" },
+    ".cm-textfield, .cm-button": { color: "var(--fg)", background: "var(--bg-input)", border: "1px solid var(--border)" },
+  });
   let host: HTMLDivElement;
   let view: EditorView | undefined = $state();
   const editability = new Compartment();
@@ -29,9 +52,7 @@
         return transaction;
       }),
       EditorView.updateListener.of(update => { if (update.docChanged) onchange(update.state.doc.toString()); }),
-      EditorView.theme({ "&": { border: "1px solid #666", minHeight: "18rem", maxHeight: "55vh" },
-        ".cm-scroller": { overflow: "auto", fontFamily: "monospace" },
-        ".cm-content": { whiteSpace: "pre-wrap" } }),
+      look, syntaxHighlighting(colors),
     ] });
     view = editor;
     return () => { editor.destroy(); view = undefined; };

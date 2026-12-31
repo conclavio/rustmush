@@ -1082,6 +1082,38 @@ keep the cadence well under the threshold; the boot warns when it is not. A froz
 clock, deliberate (`@tacsim/time freeze`) or in a countdown, is never
 checkpointed, so a restart during a countdown restarts the countdown in full.
 
+**Skipping the clock ahead.** On a test world nobody has to sit out a voyage of six
+real hours: staff (SIM_ADMIN or Royalty) type `@tacsim/time skip=6h`, read what it
+would do, and type it again with `go`. The clock then runs one IC hour in a real
+second, so six hours of waiting take about two and a half minutes, and goes on at
+its usual rate. Voyages, work orders, rigs, daily charges and the ports' daily
+rounds all happen on the way, each on its day. The rate stays what it was, so no
+work order has to be restamped and the Co-op goes on enrolling: use this and not
+`rate=` to get through a wait. `help @tacsim` has the forms, and
+`@tacsim/time skip=stop` ends it early.
+
+- Use it on a test world, or with everybody on it asked. **It takes time from
+  players who are away**: their free storage, hauls, licenses, rig leases, berth
+  charges and wages run on by the whole span, while they had only minutes to act.
+  The preview counts the work orders and voyages that come due and four of those
+  windows, and lists who is on. It does not count everything that has a date.
+- What is dated in real time stays where it is: price quotes, contracts with a UTC
+  deadline, sessions, and the hours a sailing plan waits for.
+- It does not begin while a player is in a field, an encounter in space or a match,
+  and it ends when a player gets into one. A customs picket on a voyage is such an
+  encounter; type the skip again when it is over.
+- The same goes for an escort job that is under way, whoever posted it: from the
+  clearance of the ship until the escort is judged. The refusal names the ship. An
+  escort that clears first counts too, for the IC hour (two and a half minutes at
+  24:1) in which the ship can still join it. A job whose ships both lie at the berth
+  holds up nothing.
+- The works look at their orders every few real seconds, so an order is recorded as
+  delivered up to about ten IC hours late in a skip. Its free storage counts from
+  that later time.
+- A restart in its middle ends it. The clock goes on from the last checkpoint, and
+  the boot logs `the server stopped while staff skipped the clock ahead`.
+- Backups and the sweeps that compare the books run on real time and do not speed up.
+
 **Weather.** The weather module ticks a deterministic per-zone state machine
 (a Coarse module tick, default every 300s of real time) and persists one cell
 per opted-in zone (see Migrations / Key layout). Staff drive it with the
@@ -1829,6 +1861,16 @@ charter line. Once the sweep ends the lease, the return arm takes the hull back 
 she is docked at Ceres with an empty hold, and otherwise pages "a revoked hull is
 not back in the pool".
 
+### No way back once a ship coasts (doc 54 unit DP.2)
+
+A departure that names `arrive=` or `fuel=` writes new keys into the voyage, the
+burn ticket and the sailing plan (`coast_s`, `asked`, `arrive`, `fuel_t`). Those
+records refuse keys that they do not know. **A server from before the coast cannot
+read a world that holds such a ship or such an order**, not even after the ship has
+arrived, since her ticket stays. Take a backup before the redeploy that brings it
+(doc 52) if the world is to be kept. Worlds from before it read as they did, and a
+bare departure writes no new key.
+
 ### The play rate: the rate-24 deploy line
 
 Play runs at **24 IC seconds per real second**, and the Rate line refuses
@@ -1836,7 +1878,8 @@ enrolment at any other rate on a production world. The rate is a global knob
 that moves contracts and cooldowns, so it is set **only on an owner-approved
 redeploy**: `@tacsim/time rate=24` on a kept world, or `IC_RATIO=24` (the
 `[game].ic_ratio` the deploy renders) on a fresh store. Never flip dev1's rate
-for a session.
+for a session: to get through a wait in a play test, skip the clock ahead (above,
+"Skipping the clock ahead").
 
 ### Kept worlds: the boot never upgrades a latched pack
 
@@ -1847,12 +1890,134 @@ then `@atlas/pack apply <fingerprint>`. Doc 18 cut IC12 shipped
 `neighborhood.stickney_yards` at version 4 (three meta-text clauses struck from
 its boards); a world latched at an older version of either takes it that way.
 
+A pack names the exact version of each pack that it requires. So take a new
+version also when its plan says "No entry changes": that apply only moves the
+version, and without it a later change to a pack that requires this one is refused.
+
+Stickney Yards is at version 5 since B-570: the observation gallery has two
+windows. The ten packs that stand on it moved with it, and none of their entries
+changed. Plan and apply all eleven, in this order:
+
+1. `neighborhood.stickney_yards`
+2. `tacsim.cast.stickney_yards`
+3. `neighborhood.phobos_exchange`
+4. `tacsim.relay.luna_ceres` (it also requires the shipped lane pack)
+5. `tacsim.passengers.stickney`
+6. `tacsim.passengers.ceres`
+7. `tacsim.quests.first_steps`
+8. `tacsim.quests.leila_followup`
+9. `tacsim.quests.safe_passage`
+10. `tacsim.quests.survey_work`
+11. `tacsim.quests.guided_onboarding`
+
+No person, booking or quest is touched. Until then the world runs as before.
+
+Four quest packs changed on 2026-12-28: `tacsim.quests.first_steps` 4,
+`tacsim.quests.leila_followup` 4, `tacsim.quests.survey_work` 4 and
+`tacsim.quests.guided_onboarding` 10. Plan and apply them in that order. The plans
+of the first two retire one quest each, Dov Akintola's fittings and Leila's trade:
+nobody can accept those from then on, and players who have accepted one can still
+finish or abandon it.
+Version 10 of the tour changes texts only against version 9: its steps and Dov's job name
+the port shops of PT12. A world at version 8 takes version 10 at once: its plan creates one
+quest, `quest.dov_milling`, changes five and retires none. A quest that a player has
+accepted keeps its old text, which is still true.
+
+The lane is at version 57 since the lode test: Ceres bids for 18 minerals and four finds
+([how to switch the trial on](#the-trial-at-ahuna-flank-lode-test)). Version 56 is doc 53 unit
+CL.13b: Stickney Yards makes and sells decoy canisters. The relay pack moved with each, and none of
+its entries changed.
+
+**Between the restart and the lane pack no ship can leave a port.** This holds for every new version of the
+lane: the server looks for the version that it ships, and until that one is applied a departure answers "passage
+cannot be planned right now. Nothing was burned." and the log repeats that the lane could not be read. So have
+the packs ready, and plan and apply them at once after the restart, in this order:
+
+1. `tacsim.lane.ceres_phobos`
+2. `tacsim.relay.luna_ceres` (after the packs above, if the world has not taken them)
+
+The good and its works recipe come with the server and need no apply. Until the lane is
+taken no port sells a canister, so a ship's spent decoys wait for one from a works.
+
+The cast of Ceres is at version 2 since the port shops (PT12): it has one more person, the armorer
+Ines Zabala-Quinn, at the counter of the Dockmaster's Office. The shops themselves come with the server
+and need no apply (`crates/tacsim/content/market/shops.json`). Until staff apply the cast, the shop of
+arms and parts has no keeper, Dov Akintola signs for its rounds as before, and no client shows the armorer.
+
+1. Note what `@econ/census`, `@industry/census` and `@tacsim/port status` say.
+2. `@atlas/pack plan tacsim.cast.ceres_freeport`. It must create one entry, `npc.zabala_quinn`, change one,
+   `npc.kalu` (one sentence of his background: he buys the minerals and finds), and retire none.
+3. `@atlas/pack apply <fingerprint>`.
+4. Look into the Dockmaster's Office. The armorer stands there, and `+market/list shop=arms` lists their
+   rows.
+5. Read the three reports again. The apply moves no money, no stock and no listing, so the money drift is
+   zero, the balance of matter is the same, and the port has no new line that is not ready.
+
+**Never retire `tacsim.cast.ceres_freeport` to undo this**: that takes every person out of Ceres, among them
+those who sign for its houses. To take out the armorer alone, use `@destroy` on them by number. The shop
+stays open without a keeper, and Dov Akintola signs again. Going back to an older server needs no
+content step: it knows no shops, and leaves the cast and the armorer as they are.
+
+Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its bay records
+name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship
+is held until staff repair it. No deployed world ran one by 2026-12-24.
+
+### The trial at Ahuna Flank (lode test)
+
+At one site a sounding tells echoes, and a rig takes one core at a time (`help mining`). It is off by
+default. The goods, the shop `assay` and the odds come with the server; the bids are in the lane pack.
+
+The switch is the key `SURFACE_TRIAL_SITE` in the box's `instance.env` of the repository
+(`deploy/dev1/instance.env`): `ahuna_port` is on, empty is off. Every deploy installs that file on the box and
+`deploy/instance/render.sh` writes the line `trial_site` from it under the one `[tacsim.surface]` table of
+`mushd.toml`. Do not edit `mushd.toml` on the box: the next deploy and the bring-up both write it anew, and a second
+`[tacsim.surface]` table is refused. dev1 has the trial on, and dev2 has it off.
+
+The raids go on during the trial. Where `RAID_DIRECTOR` is true, raiders land at the site when three rigs are out
+there with at least 1 t of ore aboard, whoever owns them, and at most once in 12 IC hours.
+
+**On:**
+
+1. Set `SURFACE_TRIAL_SITE=ahuna_port` in the box's `instance.env` and commit it. Deploy the server and the Unity
+   client of the same commit. An older client does not know the new goods.
+2. A fresh world has applied the cast, the lane and the relay by itself at its first boot, so go to step 3. On a
+   world that was kept, at once after the restart apply `tacsim.cast.ceres_freeport`, then
+   `tacsim.lane.ceres_phobos`, then `tacsim.relay.luna_ceres`, as above. A restart does not apply a pack, and until the lane is applied no ship
+   can leave a port. The 22 bids follow within some minutes of game ticks.
+   `+market/list shop=assay` at Ceres lists them, and `@tacsim/port status` must not name one as missing.
+3. The log says at the start `the lode test is on`, with the site and whether the table is the shipped one.
+   Sound at Ahuna Flank: the answer must name an echo and no class. If it names a class, the log has one
+   error with the reason: a table that fails its checks leaves the site as every other one.
+4. The quest pack has two commands, on a fresh world too. `@atlas/pack plan tacsim.quests.ahuna_minerals` must
+   create two quests and retire none. Then `@atlas/pack apply <fingerprint>` with the fingerprint that it prints.
+   Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for three cases of bone phosphate,
+   whoever has done the mining step of the tour. No boot applies this pack, on a new world either: without the
+   trial nobody can mine a case. It requires version 10 of the tour.
+
+**To tune the odds** without a build, copy `crates/tacsim/content/surface/lode_ahuna.json` to the box, set
+`trial_table = "<path>"` beside `trial_site` in the box's `mushd.toml`, change the copy, and restart. No key of
+`instance.env` carries that line, so add it again after each deploy. A new table changes what lies
+in the holes that nobody emptied, and never their tonnes. Prices and intakes are in the lane pack. Each core
+writes one line to the log, `a core of the lode test`, with the depth, the sign, the grade and the worth.
+
+**Off:** first `@atlas/pack retire tacsim.quests.ahuna_minerals`, so that nobody new is asked for a mineral;
+whoever has accepted one of the two quests can still finish or abandon it. Then empty `SURFACE_TRIAL_SITE`,
+commit and deploy, which takes both lines out of `mushd.toml`. A core in flight ends as plain ore. Leave the
+other packs as they are, so that players can sell what they hold. To switch the trial on again, plan and apply
+the quest pack again too.
+
+**Back to an older server** needs three things first. Take both lines out of `mushd.toml`, since an older server
+refuses a config with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an
+unload of more than 8 goods or a voyage with more than 16. And a hold that sold more than 128 times within a
+real day has a longer ring of markers than an older server reads. An older server also starts the log of each
+rig that took a core anew.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is
 also the move's replay guard across a reboot. Retention is a **bound, not a
 closure**. Each source endpoint (a hold, a storefront) keeps at least its newest 32
-markers and every marker younger than a real day, at most 128; a full ring of
+markers and every marker younger than a real day, at most 512; a full ring of
 markers all younger than a day refuses the next move out of that endpoint ("this
 endpoint has recorded too many moves in the last day to record another; try again
 later") rather than drop a guard. The mirror still holds 4,096 markers and still
@@ -3666,6 +3831,23 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 2.5 MB of script and styles, and
+the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
+passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
+
+- **The gateway and `mushd`** gzip the web client's files for a browser that accepts it, so a box without a
+  proxy is served well too. Their API answers are not compressed.
+- **Caddy** (`encode zstd gzip` in `deploy/caddy/Caddyfile`) passes those files on as they are, and
+  compresses the rest. The live file on the box changes only when somebody installs it
+  (`deploy/README.md`, "Behind Caddy").
+
+Files under `/assets/` have a hash in their name and are cached for a year. `index.html` is `no-cache`, so
+a deploy is picked up on the next load. A hashed file that a deploy removed answers 404. A page that was
+open since before the deploy then says that it must be reloaded.
+
+To check a box: `curl -sk -o /dev/null -D - -H 'Accept-Encoding: gzip' https://<name>/` should show
+`content-encoding: gzip` and `cache-control: no-cache`.
+
 Because a WS session attaches as a structured connection into the same
 transport-agnostic session manager an SSH session does, **the connection-holding
 hot restart covers web players too**: a WS connection is never sent a Close frame
@@ -3676,6 +3858,158 @@ keeps playing. Proven by `crates/mush-gateway/tests/split_halves/web_restart_sur
 A web **bind/serve failure is non-fatal**: the gateway logs it and keeps serving
 SSH (and keeping the boundary), so a bad `[web]` config never takes the whole
 front door down.
+
+### Content pull requests
+
+The Content Studio, in the web and the Unity client, changes files of this repository. **The game has no
+part in that.** The server has no route to a checkout and holds no credential for one. A client gives out a
+**set**: one file, `content-studio-pr-bundle.json`, with the edited files, a hash of the text that each edit
+started from, and the name of the character that wrote it. A program of its own, `content-pr`
+(`crates/mush-content-pr/`), applies the set to the checked-out text, commits it and opens the pull request.
+
+**The steps of the program.** Each takes the set, or `-` for the standard input, and a checkout with its
+**full history**:
+
+```sh
+cargo run -q -p mush-content-pr -- <step> content-studio-pr-bundle.json . > content-studio-answer.json
+```
+
+| Step | What it does |
+|---|---|
+| `preflight` | compares the set with the base branch, and lists the open studio branches |
+| `dry-run` | shows the diff |
+| `commit` | commits the set to a new branch of the checkout |
+| `push` | commits, pushes the branch, and opens the pull request with `gh` |
+| `apply` | writes the files into the checkout itself and runs no git; the scripts of "PR Waves" use it |
+
+The answer goes to the standard output as JSON. What a person should read goes to the standard error. A set
+that is refused changes nothing, and the program fails. "Copy PR Command" in the web client gives the line for
+`push`. It is for Git Bash or another POSIX shell: Windows PowerShell 5.1 writes the answer as UTF-16.
+
+**The answer goes back to the studio.** "Load Answer" in the web client reads the file, and "Read Answer" in
+the Unity client reads the clipboard. The client then shows the comparison, the refusal, the diff or the
+address of the pull request beside the staged files. After a refusal for a stale base it can go on from the
+base branch's text, which the answer holds. It takes an answer only about the files that it has staged.
+
+**Who runs it, and with which credentials.** There are two ways:
+- **A staff member with a checkout of their own** runs the line above. It uses their own git and `gh` login.
+  Nothing has to be set up.
+- **A machine that takes sets from staff who have no checkout.** Nothing in `deploy/` sets it up, and it must
+  not be the machine that serves the game.
+  - Give the program a user of its own there, for example `studio-pr`, with no password. In that user's home are
+    the built program and a full clone of the repository.
+  - The user's only credential is a fine-grained GitHub token for this repository alone, with write access to
+    contents and pull requests and to nothing else. Store it with `gh auth login`, then run
+    `gh auth setup-git`. It stays in `~/.config/gh/hosts.yml`, which only that user may read (mode 600). It
+    never goes into this repository, into the config of the game, or onto the machine that serves it. Protect
+    `main` on GitHub, so that the token cannot push there.
+  - Each staff member who may send sets gets one line in the user's `~/.ssh/authorized_keys`. The line lets the
+    key run the program and nothing else. To take the right away, remove the line:
+
+    ```text
+    command="case $SSH_ORIGINAL_COMMAND in preflight|dry-run|push) exec ~/bin/content-pr $SSH_ORIGINAL_COMMAND - ~/rustmush ;; esac; exit 2",restrict ssh-ed25519 AAAA... a-staff-member
+    ```
+
+  - They send a set, and get the answer, with one command:
+
+    ```sh
+    ssh studio-pr@the-machine push < content-studio-pr-bundle.json > content-studio-answer.json
+    ```
+
+**The change names its author.** The commit and the pull request end with the line "Written in the Content
+Studio by:" and the name of the character that was logged in. That is text from the set, and its sender can edit
+it, so it proves nothing. The program keeps only letters, digits, spaces, `-`, `'` and `.` of it. The git author
+is always "RustMUSH Content Studio". On a machine that takes sets, the log of `sshd` says whose key sent one.
+A set without a name is refused.
+
+**What it accepts.** A set can hold any number of files of up to 1 MiB each. The studios advise at most 32 files
+and 4 MiB in one pull request, for its reader's sake. A file must be `.json` or `.rhai`, and be under
+`crates/tacsim/content/` or `crates/mush-pixel/looks/`. Its path is taken in one plain spelling: no `//`, no `/./`,
+and no other capitals of a file or folder that is there. A signed pack must verify. A commit is made in a temporary
+worktree, so the checkout's own files are not touched, and on a new `content-studio/<name>-<random>` branch, so a
+name can be used again. Each step first fetches the base branch and the studio branches from `origin`, if there is
+one. When a run is stopped, its worktree stays behind. The next run removes the worktrees of this kind that belong
+to the checkout and whose process is gone.
+
+**A stale file is refused.** Each file says which text the author started from. When the base branch has
+moved on since, or has deleted the file, nothing is committed, and the answer holds the base branch's
+text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
+so there the set is refused too; `git fetch --unshallow` mends the checkout.
+
+**A base branch that could not be fetched is named.** The step goes on with the last commit that the checkout
+knows, which may be old. The answer says so with the error of `git fetch`: preflight in `base_stale`, which both
+clients show, and the other steps in `notes`, or at the end of `error` when they refuse. When the fetch only met
+that of another run in the same checkout, the step fetches once more first.
+
+**The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
+that are merged into the base branch.
+
+**A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
+pins. So each pin of a submitted pack must name the version of a pack in the same set, or else the
+version on the base branch. Preflight marks the file `invalid`. Two more sets that the game would not load are
+refused in the same way:
+- A pack with a new version, while a pack of the base branch that is not in the set still pins the old one. The
+  answer names that pack. Add it with the new pin.
+- A new file with the id of a pack that another file holds. An old version that is kept beside its pack is no such
+  file.
+
+`apply` runs no git, so it does not check these three.
+
+**The data file of the content.** `crates/tacsim/content/shipped.json` pins each pack file to a version and a
+digest, and lists the packs that the game loads. The program writes it, so a set never holds it:
+- A pack that changed gets its new version and digest, and the old ones go to its `retired` row. **Content that
+  moves without its version is refused.** Both studios say so before the set leaves, and `Prepare PR` (in Unity
+  `Prepare Pull Request`) raises the versions. Then sign with Check.
+- A new unit, component, station, cast or quest pack also joins the list of its folder, so the next build loads it,
+  behind the packs that it requires. In `atlas/` that is a pack whose id starts with `neighborhood.` or `region.`; the
+  ground of an arena is there too, and is no station. Any other new pack is pinned only, and a new file that is no pack, such
+  as an encounter table, is not in the data file. The `notes` of the answer say that a developer must name it in the
+  code.
+- An old version that the author keeps beside the pack takes no pin. It is one when the pack shipped with its version
+  and digest before. A new pack may have a name such as `x_v1`, and is a pack like any other.
+
+The tests hold the content folder to this file, so a studio pull request needs no change to the code for its pins.
+A test that holds a number of the game's design still fails when a set changes that number. After an edit by hand,
+raise the version and run `TACSIM_WRITE_CONTENT=1 cargo test -p tacsim --test domain_arena every_shipped_file`,
+which signs the packs and moves the pins by the same rule.
+
+**Only the edited lines move.** A studio client sends the values of a file and not its layout. The program applies
+them to the text on the base branch, which keeps its key order, number spelling, indentation and line ends.
+The `notes` of the answer say where that has an effect on the author:
+- A file is written whole, as it was sent, when its text cannot be edited. The same happens when another file
+  of the set holds the digest of its exact text, as a house mind's manifest does for its envelope. So send
+  such a pair in one set.
+- A browser reads `10.0` as `10`, and the digest of a pack is over the numbers as they are written. When a
+  `10.0` stays in the file, the program checks the author's digest and then writes the one of the new text.
+
+An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
+
+**A pack never goes back to an older version.** A text whose version is lower than that of the file on the base
+branch is refused, also when the author has just compared it with the base branch.
+
+**One warning at boot can be harmless.** An author tries out an edit in the running world, and the same edit is
+then merged and built. The world keeps the digest over `10`, and the file has the one over `10.0`, under one
+version. The boot then says that the world holds another text under the version of the shipped pack. The values
+are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
+
+**To keep both a stale edit and the newer work,** apply the set to the commit that the author's server was built
+from, and merge.
+
+"PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
+for Windows PowerShell 5.1, call `apply` once for each wave. A script first commits each wave to its
+branch, and then pushes the branches and opens the pull requests. It stops at the first wave that is refused.
+Nothing is pushed by then, so the script can be run again. When a push or a pull request fails, run the lines that
+are left by hand, since a second run makes the commits again and their push is rejected.
+
+`apply` runs no git, so two things differ from the other steps:
+- It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the set. In a script of
+  "PR Waves" the set is the JSON in the line above the program.
+- It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
+
+**When a push works and the pull request fails,** the answer is still a success. `pushed` is true, `pr_error`
+says what went wrong, and `next_command` is the `gh pr create` that is left to run. **Pushing has never been tried
+against GitHub.** The tests push to a folder, and no test opens a pull request.
 
 ### Accepted losses across a restart
 

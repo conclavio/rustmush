@@ -48,29 +48,25 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// DPI-aware 3-tab Settings Console (`DISPLAY` | `AUDIO` | `CAMERA &amp; HUD`):
+    /// 3-tab Settings Console (`DISPLAY` | `AUDIO` | `CAMERA &amp; HUD`):
     /// - Display Mode, Resolution, Live UI Scale, and Graphics Quality
     /// - Master / Ambient / SFX Volume Mixer, Mute Toggle &amp; Live SFX Preview Buttons
     /// - Camera Sensitivity, Scroll Zoom Speed, Invert-Y, Field of View &amp; HUD Density (`STANDARD` / `COMPACT` / `CINEMATIC [F9]`)
     /// </summary>
     public sealed class TacSimDisplayOptions : MonoBehaviour
     {
-        public const float BaseRefWidth = 1920f;
-        public const float BaseRefHeight = 1080f;
-        public const float MinUiScale = 0.75f;
-        public const float MaxUiScale = 2.00f;
-
         private const string PrefSaved = "TacSim_DisplayPrefsSaved_v1";
         private const string PrefMode = "TacSim_DisplayMode";
         private const string PrefWidth = "TacSim_ResWidth";
         private const string PrefHeight = "TacSim_ResHeight";
-        private const string PrefUiScalePct = "TacSim_UiScalePct";
+        // A name of its own: 100 meant another size before the board of 1600 by 900, so an older choice is not read.
+        private const string PrefUiScalePct = "TacSim_UiScaleOfBoardPct";
         private const string PrefQuality = "TacSim_QualityLevel";
         private const string PrefHudDensity = "TacSim_HudDensityPreset";
         private const string PrefArenaRings = "TacSim_ArenaShowRings";
         private const string PrefArenaPopups = "TacSim_ArenaShowPopups";
 
-        private static readonly int[] UiScalePresetsPct = { 100, 125, 135, 150, 175, 200 };
+        private static readonly int[] UiScalePresetsPct = { TacSimScreenFit.FollowsWindow, 100, 120, 140, 160, 200 };
         private static readonly int[] VolumeStepPresets = { 0, 25, 50, 75, 100 };
         private static readonly int[] SensPresets = { 50, 75, 100, 125, 150, 200 };
         private static readonly int[] FovPresets = { 55, 62, 72, 80 };
@@ -82,10 +78,13 @@ namespace TacSim.UI
         public event Action OnArenaVfxPreferencesChanged;
 
         public bool IsOpen => _modalOverlay != null && _modalOverlay.activeSelf;
-        public bool IsAnyInputFocused =>
-            (_customWidthInput != null && _customWidthInput.isFocused) ||
-            (_customHeightInput != null && _customHeightInput.isFocused);
-        public int SelectedUiScalePct => _selectedUiScalePct;
+        internal RectTransform Card { get; private set; }
+        /// <summary>The dimmed screen with the card on it.</summary>
+        internal RectTransform Overlay => _modalOverlay != null ? (RectTransform)_modalOverlay.transform : null;
+        /// <summary>The scale on the screen. It is under the player's choice while the window is too small for that.</summary>
+        public int SelectedUiScalePct => TacSimScreenFit.PctFor(_chosenUiScalePct, Screen.width, Screen.height);
+        /// <summary>0 while the scale follows the window.</summary>
+        internal int ChosenUiScalePct => _chosenUiScalePct;
         public TacSimResolutionChoice SelectedResolutionForTests => GetSelectedResolution();
         public TacSimOptionsTab ActiveTab { get; private set; } = TacSimOptionsTab.Display;
         public string ArenaShakeButtonSnapshot => _arenaShakeBtnLabel != null ? _arenaShakeBtnLabel.text : string.Empty;
@@ -111,7 +110,7 @@ namespace TacSim.UI
         private Text _liveStatusText;
         private bool _suppressScaleSliderCallback;
         private readonly List<Image> _modeButtonImages = new List<Image>();
-        private readonly List<Image> _scaleButtonImages = new List<Image>();
+        private readonly List<Button> _scaleButtons = new List<Button>();
         private List<TacSimResolutionChoice> _resolutionChoices = new List<TacSimResolutionChoice>();
 
         // Tab 1: Audio Mixer
@@ -144,7 +143,11 @@ namespace TacSim.UI
 
         private TacSimDisplayModeOption _selectedMode = TacSimDisplayModeOption.Windowed;
         private int _selectedResolutionIndex;
-        private int _selectedUiScalePct = 100;
+        private int _chosenUiScalePct = TacSimScreenFit.FollowsWindow;
+        private (int width, int height) _window;
+        private (int width, int height) _notGranted;
+        private float _windowSince;
+        private bool _windowIsNew;
         private int _selectedQualityIndex;
         private int _lastWindowedWidth = 1600;
         private int _lastWindowedHeight = 900;
@@ -183,39 +186,10 @@ namespace TacSim.UI
                 targetH *= ratio;
             }
 
-            int finalW = Mathf.Clamp(Mathf.RoundToInt(targetW / 16f) * 16, Math.Min(1280, monW), monW);
-            int finalH = Mathf.Clamp(Mathf.RoundToInt(targetH / 4f) * 4, Math.Min(720, monH), monH);
+            TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(monW, monH);
+            int finalW = Mathf.Clamp(Mathf.RoundToInt(targetW / 16f) * 16, smallest.Width, monW);
+            int finalH = Mathf.Clamp(Mathf.RoundToInt(targetH / 4f) * 4, smallest.Height, monH);
             return new TacSimResolutionChoice(finalW, finalH);
-        }
-
-        public static int ComputeRecommendedUiScalePct(float dpiScale, int screenWidth, int screenHeight)
-        {
-            float scale = Mathf.Clamp(dpiScale, 1.0f, 2.5f);
-            float effective = scale;
-            if (effective <= 1.05f && (screenHeight >= 1800 || screenWidth >= 3200))
-                effective = 1.25f;
-            else if (effective > 1.5f)
-                effective = 1.5f;
-
-            int best = 100;
-            float bestDiff = float.MaxValue;
-            int targetPct = Mathf.RoundToInt(effective * 100f);
-            for (int i = 0; i < UiScalePresetsPct.Length; i++)
-            {
-                float d = Mathf.Abs(UiScalePresetsPct[i] - targetPct);
-                if (d < bestDiff)
-                {
-                    bestDiff = d;
-                    best = UiScalePresetsPct[i];
-                }
-            }
-            return best;
-        }
-
-        public static Vector2 ComputeScaledReferenceResolution(float uiScale)
-        {
-            float clamped = Mathf.Clamp(uiScale, MinUiScale, MaxUiScale);
-            return new Vector2(BaseRefWidth / clamped, BaseRefHeight / clamped);
         }
 
         public static List<TacSimResolutionChoice> BuildResolutionChoices(
@@ -225,12 +199,13 @@ namespace TacSim.UI
         {
             int maxW = monitorWidth > 0 ? monitorWidth : 3840;
             int maxH = monitorHeight > 0 ? monitorHeight : 2160;
+            TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(maxW, maxH);
             var seen = new HashSet<TacSimResolutionChoice>();
             var list = new List<TacSimResolutionChoice>();
 
             void TryAdd(int w, int h)
             {
-                if (w < 1024 || h < 600) return;
+                if (w < smallest.Width || h < smallest.Height) return;
                 if (w > maxW || h > maxH) return;
                 var c = new TacSimResolutionChoice(w, h);
                 if (seen.Add(c)) list.Add(c);
@@ -256,8 +231,7 @@ namespace TacSim.UI
             TryAdd(2240, 1260);
             TryAdd(1920, 1200);
             TryAdd(1920, 1080);
-            TryAdd(1600, 900);
-            TryAdd(1280, 720);
+            TryAdd(smallest.Width, smallest.Height);
 
             if (list.Count == 0)
                 list.Add(new TacSimResolutionChoice(1600, 900));
@@ -272,17 +246,12 @@ namespace TacSim.UI
 
         public static void ApplyUiScaleToAllCanvasScalers(float uiScale)
         {
-            CurrentUiScale = Mathf.Clamp(uiScale, MinUiScale, MaxUiScale);
-            Vector2 refRes = ComputeScaledReferenceResolution(CurrentUiScale);
+            CurrentUiScale = uiScale;
             var scalers = FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None);
             if (scalers == null) return;
             for (int i = 0; i < scalers.Length; i++)
             {
-                var sc = scalers[i];
-                if (sc == null) continue;
-                sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                sc.referenceResolution = refRes;
-                sc.matchWidthOrHeight = 0.5f;
+                if (scalers[i] != null) TacSimScreenFit.Set(scalers[i], CurrentUiScale);
             }
         }
 
@@ -303,7 +272,7 @@ namespace TacSim.UI
                 _modalOverlay = null;
             }
             _modeButtonImages.Clear();
-            _scaleButtonImages.Clear();
+            _scaleButtons.Clear();
             _masterVolPills.Clear();
             _ambientVolPills.Clear();
             _sfxVolPills.Clear();
@@ -333,8 +302,9 @@ namespace TacSim.UI
                 new Vector2(372f, 346f),
                 new Color(0.06f, 0.10f, 0.16f, 0.985f));
 
+            Card = card.GetComponent<RectTransform>();
             var optHdrBar = CreatePanel(card.transform, "OptionsHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -48f), new Vector2(-8f, -4f), new Color(0.07f, 0.13f, 0.22f, 0.96f));
-            TacSimUiTheme.ApplyHeaderChrome(optHdrBar.GetComponent<Image>(), new Color(0.07f, 0.13f, 0.22f, 0.96f), new Color(0.32f, 0.88f, 1f));
+            TacSimUiTheme.ApplyHeaderChrome(optHdrBar.GetComponent<Image>(), new Color(0.07f, 0.13f, 0.22f, 0.96f));
             CreatePanel(card.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.88f, 1f, 0.95f));
 
             var title = CreateText(card.transform, "SETTINGS — DISPLAY, AUDIO & CAMERA", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.90f, 1f));
@@ -369,7 +339,7 @@ namespace TacSim.UI
             BuildCameraAndHudTab(_tabBodies[2].transform);
 
             // Shared bottom action row
-            var autoBtn = CreateButton(card.transform, "AUTO-DETECT DPI", new Color(0.22f, 0.30f, 0.42f), ResetToAutoDpiDefaults);
+            var autoBtn = CreateButton(card.transform, "DEFAULT WINDOW & SCALE", new Color(0.22f, 0.30f, 0.42f), ResetWindowAndScale);
             SetRect(autoBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.48f, 0f), new Vector2(22f, 16f), new Vector2(-6f, 56f));
 
             var applyBtn = CreateButton(card.transform, "APPLY & SAVE", new Color(0.14f, 0.54f, 0.38f), ApplyAndSaveSelections);
@@ -477,11 +447,11 @@ namespace TacSim.UI
             SetRect(applyCustomBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(396f, 0f), Vector2.zero);
 
             // 3. UI Scale (Live Slider 75%-200% + Quick Chips)
-            var scaleLbl = CreateText(body, "UI / HUD SCALE  (LIVE SLIDER — 75% TO 200%, IDEAL FOR HIGH-DPI / ULTRAWIDE)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
+            var scaleLbl = CreateText(body, "UI SCALE  (UP TO THE LARGEST THAT SHOWS A WHOLE SCREEN IN THIS WINDOW)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
             SetRect(scaleLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -224f), new Vector2(-22f, -202f));
 
             var sliderRow = CreatePanel(body, "UiScaleSliderRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -258f), new Vector2(-22f, -226f), Color.clear);
-            var minusScaleBtn = CreateButton(sliderRow.transform, "-5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(_selectedUiScalePct - 5));
+            var minusScaleBtn = CreateButton(sliderRow.transform, "-5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(SelectedUiScalePct - 5));
             SetRect(minusScaleBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 2f), new Vector2(54f, -2f));
 
             _uiScaleSlider = CreateScaleSlider(sliderRow.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(62f, 4f), new Vector2(-132f, -4f));
@@ -491,7 +461,7 @@ namespace TacSim.UI
                 SetUiScalePct(Mathf.RoundToInt(val));
             });
 
-            var plusScaleBtn = CreateButton(sliderRow.transform, "+5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(_selectedUiScalePct + 5));
+            var plusScaleBtn = CreateButton(sliderRow.transform, "+5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(SelectedUiScalePct + 5));
             SetRect(plusScaleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 2f), new Vector2(-70f, -2f));
 
             var readoutBox = CreatePanel(sliderRow.transform, "ScaleReadoutBox", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-64f, 2f), new Vector2(0f, -2f), new Color(0.09f, 0.16f, 0.25f, 0.96f));
@@ -508,8 +478,8 @@ namespace TacSim.UI
             for (int i = 0; i < UiScalePresetsPct.Length; i++)
             {
                 int pct = UiScalePresetsPct[i];
-                var sBtn = CreateButton(scalePresetsRow.transform, $"{pct}%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(pct));
-                _scaleButtonImages.Add(sBtn.GetComponent<Image>());
+                var sBtn = CreateButton(scalePresetsRow.transform, pct == TacSimScreenFit.FollowsWindow ? "Fit window" : $"{pct}%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(pct));
+                _scaleButtons.Add(sBtn);
             }
 
             // 4. Graphics Quality
@@ -532,9 +502,40 @@ namespace TacSim.UI
 
         public void SetUiScalePct(int pct)
         {
-            _selectedUiScalePct = Mathf.Clamp(pct, Mathf.RoundToInt(MinUiScale * 100f), Mathf.RoundToInt(MaxUiScale * 100f));
-            ApplyUiScaleToAllCanvasScalers(_selectedUiScalePct / 100f);
+            _chosenUiScalePct = pct == TacSimScreenFit.FollowsWindow ? pct : TacSimScreenFit.PctFor(pct, Screen.width, Screen.height);
+            ApplyScale();
             RefreshVisualState();
+        }
+
+        private void ApplyScale() => ApplyUiScaleToAllCanvasScalers(SelectedUiScalePct / 100f);
+
+        private void Update() => WatchWindow();
+
+        /// <summary>
+        /// Draws at the scale of the window's new size, and gives a window that was pulled too small its smallest size. That waits
+        /// until the hand is off the edge. A system that does not grant the size is asked once.
+        /// </summary>
+        internal void WatchWindow()
+        {
+            var window = (Screen.width, Screen.height);
+            if (window != _window)
+            {
+                _window = window;
+                _windowSince = Time.unscaledTime;
+                _windowIsNew = true;
+                ApplyScale();
+                if (IsOpen) RefreshVisualState();
+            }
+            if (!_windowIsNew || Time.unscaledTime - _windowSince < 0.5f) return;
+            _windowIsNew = false;
+            if (Screen.fullScreenMode != FullScreenMode.Windowed) return;
+            TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+            if (window.Item1 >= smallest.Width && window.Item2 >= smallest.Height) _notGranted = default;
+            else if (window != _notGranted)
+            {
+                _notGranted = window;
+                Screen.SetResolution(Math.Max(window.Item1, smallest.Width), Math.Max(window.Item2, smallest.Height), FullScreenMode.Windowed);
+            }
         }
 
         public bool TryApplyCustomResolution(string rawWidth, string rawHeight, bool applyNow = false)
@@ -548,8 +549,9 @@ namespace TacSim.UI
             }
             int maxW = Math.Max(3840, GetMonitorWidth());
             int maxH = Math.Max(2160, GetMonitorHeight());
-            int clampedW = Mathf.Clamp(w, 1024, maxW);
-            int clampedH = Mathf.Clamp(h, 600, maxH);
+            TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+            int clampedW = Mathf.Clamp(w, smallest.Width, maxW);
+            int clampedH = Mathf.Clamp(h, smallest.Height, maxH);
             SelectOrInsertResolution(clampedW, clampedH);
             if (applyNow)
                 ApplyAndSaveSelections();
@@ -744,7 +746,7 @@ namespace TacSim.UI
             var vHlg = vfxRow.AddComponent<HorizontalLayoutGroup>();
             vHlg.spacing = 8f; vHlg.childControlWidth = true; vHlg.childControlHeight = true; vHlg.childForceExpandWidth = true;
 
-            var autoPanBtn = CreateButton(vfxRow.transform, "AUTO-PAN: ON", new Color(0.16f, 0.48f, 0.36f), () => SetAllowOrbitalAutoPan(!(_cameraRig == null || _cameraRig.AllowOrbitalAutoPan)));
+            var autoPanBtn = CreateButton(vfxRow.transform, "AUTO-PAN: OFF", new Color(0.16f, 0.48f, 0.36f), () => SetAllowOrbitalAutoPan(_cameraRig != null && !_cameraRig.AllowOrbitalAutoPan));
             _orbitalAutoPanBtnLabel = autoPanBtn.GetComponentInChildren<Text>();
             _orbitalAutoPanBtnImage = autoPanBtn.GetComponent<Image>();
 
@@ -812,7 +814,7 @@ namespace TacSim.UI
         {
             _cameraRig?.ApplyCameraPreferences(100, 100, false, 62, savePrefs: save);
             _cameraRig?.SetCameraShakeScalePct(100, savePrefs: save);
-            _cameraRig?.SetAllowOrbitalAutoPan(true, savePrefs: save);
+            _cameraRig?.SetAllowOrbitalAutoPan(false, savePrefs: save);
             SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: save);
             SetShowArenaTacticalRings(true, save: save);
             SetShowArenaCombatPopups(true, save: save);
@@ -897,15 +899,25 @@ namespace TacSim.UI
             int monW = GetMonitorWidth();
             int monH = GetMonitorHeight();
             TacSimResolutionChoice defSize = ComputeDefaultWindowSize(monW, monH, dpiScale);
-            _selectedMode = TacSimDisplayModeOption.Windowed;
+            _selectedMode = DefaultMode(monW, monH);
             _lastWindowedWidth = defSize.Width;
             _lastWindowedHeight = defSize.Height;
-            SelectOrInsertResolution(defSize.Width, defSize.Height);
-            _selectedUiScalePct = ComputeRecommendedUiScalePct(dpiScale, defSize.Width, defSize.Height);
+            SelectDefaultSize(defSize);
+            _chosenUiScalePct = TacSimScreenFit.FollowsWindow;
             _selectedQualityIndex = QualitySettings.GetQualityLevel();
 
             ApplyCurrentSettingsToEngine();
             RefreshVisualState();
+        }
+
+        /// <summary>On a monitor that has no room for the smallest window with its frame, the board needs all of it.</summary>
+        internal static TacSimDisplayModeOption DefaultMode(int monitorWidth, int monitorHeight) =>
+            TacSimScreenFit.HoldsBoard(monitorWidth, monitorHeight) ? TacSimDisplayModeOption.Windowed : TacSimDisplayModeOption.BorderlessFullscreen;
+
+        private void SelectDefaultSize(TacSimResolutionChoice window)
+        {
+            if (_selectedMode == TacSimDisplayModeOption.Windowed) SelectOrInsertResolution(window.Width, window.Height);
+            else SelectOrInsertResolution(GetMonitorWidth(), GetMonitorHeight());
         }
 
         public void ToggleBorderlessFullscreen()
@@ -915,8 +927,9 @@ namespace TacSim.UI
 
             if (Screen.fullScreenMode == FullScreenMode.Windowed)
             {
-                _lastWindowedWidth = Math.Max(1024, Screen.width);
-                _lastWindowedHeight = Math.Max(600, Screen.height);
+                TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+                _lastWindowedWidth = Math.Max(smallest.Width, Screen.width);
+                _lastWindowedHeight = Math.Max(smallest.Height, Screen.height);
                 _selectedMode = TacSimDisplayModeOption.BorderlessFullscreen;
                 int monW = GetMonitorWidth();
                 int monH = GetMonitorHeight();
@@ -926,10 +939,14 @@ namespace TacSim.UI
             else
             {
                 _selectedMode = TacSimDisplayModeOption.Windowed;
-                int w = _lastWindowedWidth >= 1024 ? _lastWindowedWidth : 1600;
-                int h = _lastWindowedHeight >= 600 ? _lastWindowedHeight : 900;
-                SelectOrInsertResolution(w, h);
-                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                if (!TacSimScreenFit.HoldsBoard(GetMonitorWidth(), GetMonitorHeight()))
+                {
+                    TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+                    _lastWindowedWidth = Math.Min(_lastWindowedWidth, smallest.Width);
+                    _lastWindowedHeight = Math.Min(_lastWindowedHeight, smallest.Height);
+                }
+                SelectOrInsertResolution(_lastWindowedWidth, _lastWindowedHeight);
+                Screen.SetResolution(_lastWindowedWidth, _lastWindowedHeight, FullScreenMode.Windowed);
             }
             SavePreferences();
             RefreshVisualState();
@@ -942,21 +959,21 @@ namespace TacSim.UI
             RefreshVisualState();
         }
 
-        public void ResetToAutoDpiDefaults()
+        public void ResetWindowAndScale()
         {
             float dpiScale = ComputeWindowsDpiScale(Screen.dpi);
             int monW = GetMonitorWidth();
             int monH = GetMonitorHeight();
             TacSimResolutionChoice defSize = ComputeDefaultWindowSize(monW, monH, dpiScale);
-            _selectedMode = TacSimDisplayModeOption.Windowed;
-            SelectOrInsertResolution(defSize.Width, defSize.Height);
-            _selectedUiScalePct = ComputeRecommendedUiScalePct(dpiScale, defSize.Width, defSize.Height);
+            _selectedMode = DefaultMode(monW, monH);
+            SelectDefaultSize(defSize);
+            _chosenUiScalePct = TacSimScreenFit.FollowsWindow;
             ApplyAndSaveSelections();
         }
 
         private void ApplyCurrentSettingsToEngine()
         {
-            ApplyUiScaleToAllCanvasScalers(_selectedUiScalePct / 100f);
+            ApplyScale();
 
             if (!Application.isPlaying)
                 return;
@@ -993,7 +1010,7 @@ namespace TacSim.UI
                 int w = PlayerPrefs.GetInt(PrefWidth, Screen.width);
                 int h = PlayerPrefs.GetInt(PrefHeight, Screen.height);
                 SelectOrInsertResolution(w, h);
-                _selectedUiScalePct = Mathf.Clamp(PlayerPrefs.GetInt(PrefUiScalePct, 100), 75, 200);
+                _chosenUiScalePct = PlayerPrefs.GetInt(PrefUiScalePct, TacSimScreenFit.FollowsWindow);
                 _selectedQualityIndex = PlayerPrefs.GetInt(PrefQuality, QualitySettings.GetQualityLevel());
             }
             else
@@ -1004,7 +1021,6 @@ namespace TacSim.UI
                         ? TacSimDisplayModeOption.ExclusiveFullscreen
                         : TacSimDisplayModeOption.Windowed);
                 SelectNearestResolution(Screen.width, Screen.height);
-                _selectedUiScalePct = Mathf.RoundToInt(CurrentUiScale * 100f);
                 _selectedQualityIndex = QualitySettings.GetQualityLevel();
             }
         }
@@ -1017,7 +1033,7 @@ namespace TacSim.UI
             PlayerPrefs.SetInt(PrefMode, (int)_selectedMode);
             PlayerPrefs.SetInt(PrefWidth, res.Width);
             PlayerPrefs.SetInt(PrefHeight, res.Height);
-            PlayerPrefs.SetInt(PrefUiScalePct, _selectedUiScalePct);
+            PlayerPrefs.SetInt(PrefUiScalePct, _chosenUiScalePct);
             PlayerPrefs.SetInt(PrefQuality, _selectedQualityIndex);
             PlayerPrefs.SetInt(PrefHudDensity, (int)CurrentHudDensity);
             PlayerPrefs.Save();
@@ -1047,9 +1063,10 @@ namespace TacSim.UI
 
         private void SelectOrInsertResolution(int width, int height)
         {
-            if (width < 1024 || height < 600)
+            TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+            if (width < smallest.Width || height < smallest.Height)
             {
-                SelectNearestResolution(1600, 900);
+                SelectNearestResolution(smallest.Width, smallest.Height);
                 return;
             }
             var target = new TacSimResolutionChoice(width, height);
@@ -1105,10 +1122,13 @@ namespace TacSim.UI
                 if (_modeButtonImages[i] != null)
                     _modeButtonImages[i].color = (i == (int)_selectedMode) ? activeCol : idleCol;
             }
-            for (int i = 0; i < _scaleButtonImages.Count && i < UiScalePresetsPct.Length; i++)
+            int scalePct = SelectedUiScalePct;
+            int largestPct = TacSimScreenFit.LargestPct(Screen.width, Screen.height);
+            for (int i = 0; i < _scaleButtons.Count && i < UiScalePresetsPct.Length; i++)
             {
-                if (_scaleButtonImages[i] != null)
-                    _scaleButtonImages[i].color = (UiScalePresetsPct[i] == _selectedUiScalePct) ? activeCol : idleCol;
+                if (_scaleButtons[i] == null) continue;
+                _scaleButtons[i].interactable = UiScalePresetsPct[i] <= largestPct;
+                _scaleButtons[i].GetComponent<Image>().color = UiScalePresetsPct[i] == _chosenUiScalePct ? activeCol : idleCol;
             }
             var selRes = GetSelectedResolution();
             if (_resolutionValueText != null)
@@ -1120,11 +1140,13 @@ namespace TacSim.UI
             if (_uiScaleSlider != null)
             {
                 _suppressScaleSliderCallback = true;
-                _uiScaleSlider.value = _selectedUiScalePct;
+                _uiScaleSlider.minValue = Math.Min(TacSimScreenFit.MinPct, largestPct);
+                _uiScaleSlider.maxValue = largestPct;
+                _uiScaleSlider.value = scalePct;
                 _suppressScaleSliderCallback = false;
             }
             if (_uiScaleReadoutText != null)
-                _uiScaleReadoutText.text = $"{_selectedUiScalePct}%";
+                _uiScaleReadoutText.text = $"{scalePct}%";
             if (_qualityValueText != null)
             {
                 string[] names = QualitySettings.names;
@@ -1134,9 +1156,9 @@ namespace TacSim.UI
             }
             if (_liveStatusText != null)
             {
-                int dpiPct = Mathf.RoundToInt(ComputeWindowsDpiScale(Screen.dpi) * 100f);
+                string room = largestPct < TacSimScreenFit.MaxPct ? $"up to {largestPct}% in this window, more in a larger one" : $"up to {largestPct}%";
                 _liveStatusText.text =
-                    $"Active: {Screen.width}x{Screen.height} | Monitor: {GetMonitorWidth()}x{GetMonitorHeight()} | OS DPI: {dpiPct}% | UI Scale: {_selectedUiScalePct}%";
+                    $"Window {Screen.width} x {Screen.height} on a monitor of {GetMonitorWidth()} x {GetMonitorHeight()}. UI scale {scalePct}%, {room}.";
             }
 
             // Audio Mixer UI state
@@ -1181,7 +1203,7 @@ namespace TacSim.UI
             bool showPopups = OocArenaController.ShowArenaCombatPopups;
             Color onGreen = new Color(0.16f, 0.50f, 0.38f, 1f);
 
-            bool autoPan = _cameraRig == null || _cameraRig.AllowOrbitalAutoPan;
+            bool autoPan = _cameraRig != null && _cameraRig.AllowOrbitalAutoPan;
             if (_orbitalAutoPanBtnLabel != null)
                 _orbitalAutoPanBtnLabel.text = autoPan ? "AUTO-PAN: ON" : "AUTO-PAN: OFF";
             if (_orbitalAutoPanBtnImage != null)
@@ -1238,15 +1260,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _uiFont;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _uiFont, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;
@@ -1268,7 +1282,7 @@ namespace TacSim.UI
 
         private InputField CreateNumericInputField(Transform parent, string placeholderText, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
         {
-            var go = new GameObject("Input_" + placeholderText, typeof(RectTransform), typeof(Image), typeof(InputField));
+            var go = new GameObject("Input_" + placeholderText, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
             var img = go.GetComponent<Image>();
@@ -1280,7 +1294,7 @@ namespace TacSim.UI
             var txt = CreateText(go.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
 
-            var input = go.GetComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             input.targetGraphic = img;
             input.placeholder = ph;
             input.textComponent = txt;
@@ -1313,13 +1327,13 @@ namespace TacSim.UI
 
             var slider = go.GetComponent<Slider>();
             slider.direction = Slider.Direction.LeftToRight;
-            slider.minValue = Mathf.RoundToInt(MinUiScale * 100f);
-            slider.maxValue = Mathf.RoundToInt(MaxUiScale * 100f);
+            slider.minValue = TacSimScreenFit.MinPct;
+            slider.maxValue = TacSimScreenFit.MaxPct;
             slider.wholeNumbers = true;
             slider.fillRect = fill.GetComponent<RectTransform>();
             slider.handleRect = handle.GetComponent<RectTransform>();
             slider.targetGraphic = handleImg;
-            slider.value = _selectedUiScalePct;
+            slider.value = SelectedUiScalePct;
             return slider;
         }
 

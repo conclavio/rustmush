@@ -87,6 +87,29 @@ pub const CHAIN_BULK: &[&str] = &[
     "carbon_feedstock",
     // Doc 48 unit PL.2b: the relay foundry's blanks, made of alloys and boards.
     "relay_blank",
+    // The lode test: what a core sorts a tonne of ore into, and what somebody lost in the ground.
+    "rust_cake_ore",
+    "star_iron_ore",
+    "penny_copper_ore",
+    "cobalt_bloom_ore",
+    "sky_silver_ore",
+    "magnet_sand_ore",
+    "wire_gold_ore",
+    "iridium_shot_ore",
+    "soda_streak_ore",
+    "smelling_salt_ore",
+    "bluewater_ice_ore",
+    "lithium_rime_ore",
+    "ice_opal_ore",
+    "boot_clay_ore",
+    "lamp_shale_ore",
+    "amber_tar_ore",
+    "bone_phosphate_ore",
+    "black_diamond_ore",
+    "survey_rover",
+    "sealed_crate",
+    "flight_recorder",
+    "star_window",
 ];
 /// **The goods outside the chain the census counts by id** (doc 48 cut EX.0; Q-48-31): the
 /// volatiles, and the ice ore Occator's mill makes them from, so the mill balances. Propellant
@@ -242,7 +265,7 @@ impl MatterCensus {
 /// Every value of one family, page by page. `true` when it read the whole family; `false` when a
 /// page did not read or the page bound stopped it (doc 48e, services G30: the census says so).
 pub(crate) fn scan<K, V>(
-    ctx: &Ctx<'_>,
+    ctx: &impl crate::port_tick::Reads,
     handle: &mush_core::StateFamilyHandle<K, V>,
     mut each: impl FnMut(&V),
 ) -> bool
@@ -252,7 +275,7 @@ where
 {
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_PAGES {
-        let Ok(page) = ctx.scan_action_state(handle, cursor.as_deref(), PAGE) else {
+        let Ok(page) = ctx.page(handle, cursor.as_deref(), PAGE) else {
             return false;
         };
         for entry in page.entries() {

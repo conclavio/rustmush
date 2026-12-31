@@ -1155,14 +1155,13 @@ fn staff_lobby_v5() -> String {
     serde_json::to_string(&doc).expect("json")
 }
 
-/// **On a live world the staff lobby's version 5 is nothing to do** (16b cut
-/// Z.3): its one change is the `requires` a fresh boot needs beside
+/// **On a live world the staff lobby's version 5 moves the latch and nothing else** (16b cut
+/// Z.3, B-570): its one change is the `requires` a fresh boot needs beside
 /// `ooc_area@7`, so a world standing at 6 and 4 that takes the OOC pack by hand
-/// plans the staff lobby as a no-op, `apply` refuses it, and the latch stays at 4
-/// — the one info line a later boot logs about it is harmless, which is what
-/// `deploy/README.md` tells the operator.
+/// plans the staff lobby with no changed entry, and `apply` takes the latch to 5,
+/// which is what `deploy/README.md` tells the operator. After that there is nothing to do.
 #[test]
-fn z3_the_staff_lobby_is_nothing_to_do_on_a_world_that_took_version_seven() {
+fn z3_the_staff_lobby_only_moves_its_latch_on_a_world_that_took_version_seven() {
     let mut boot = shipped();
     boot[1] = ooc_v6();
     boot[2] = staff_lobby_v4();
@@ -1188,19 +1187,26 @@ fn z3_the_staff_lobby_is_nothing_to_do_on_a_world_that_took_version_seven() {
         "{applied}"
     );
 
-    let planned = say(
-        &mut tw,
-        &format!("@atlas/pack plan {}", starter::STAFF_LOBBY_PACK),
-    );
+    let objects = tw.world().iter().count();
+    let (planned, applied) = replan(&mut tw, starter::STAFF_LOBBY_PACK);
     assert!(
         planned.contains("0 create, 0 update, 0 retire"),
         "{planned}"
     );
+    assert!(
+        planned.contains("No entry changes. Apply only moves this world from version 4 to 5."),
+        "{planned}"
+    );
+    assert!(
+        applied.contains("neighborhood.staff_lobby@5: 0 created, 0 updated, 0 retired"),
+        "{applied}"
+    );
+    assert_eq!(version_of(&tw, starter::STAFF_LOBBY_PACK), Some(5));
+    assert_eq!(tw.world().iter().count(), objects);
+    let planned = say(
+        &mut tw,
+        &format!("@atlas/pack plan {}", starter::STAFF_LOBBY_PACK),
+    );
     assert!(planned.contains(" Nothing to do."), "{planned}");
     assert!(!planned.contains("fingerprint "), "{planned}");
-    assert_eq!(
-        version_of(&tw, starter::STAFF_LOBBY_PACK),
-        Some(4),
-        "the live latch stays at 4"
-    );
 }

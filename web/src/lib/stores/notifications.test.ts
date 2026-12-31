@@ -69,7 +69,7 @@ describe("NotificationStore", () => {
     const n = s.fromMail("Zoe", "Docks", 3, 100)!;
     expect(n.category).toBe("mail");
     expect(n.severity).toBe("info");
-    expect(n.action).toEqual({ label: "Open", prefill: "@mail 3" });
+    expect(n.action).toEqual({ label: "Open", prefill: "@mail id:3" });
     // A server notice with id 3 does not dedup against the mail one.
     s.push({ id: 3, severity: "info", category: "mail", text: [{ text: "other" }] }, 200);
     expect(s.list).toHaveLength(2);
@@ -103,14 +103,14 @@ describe("NotificationStore", () => {
     const obj = s.fromQuestArrival("Co-op Registry", false, 400)!;
     const ti = s.fromQuestArrival("Port Watch Arrivals", true, 500)!;
     const nextG = s.fromQuestArrival("Exchange Hall", false, 600, {
-      step: 6,
+      step: 4,
       giverLabel: "Rosalind Qureshi-Mbeki",
     })!;
     expect(obj.category).toBe("quest");
     expect(obj.text[0]?.text).toBe("Quest Objective: Co-op Registry");
     expect(ti.text[0]?.text).toBe("Quest Turn-In Here: Port Watch Arrivals");
     expect(nextG.text[0]?.text).toBe(
-      "Next Guided Step (6/7) [!]: Speak with Rosalind Qureshi-Mbeki in Exchange Hall",
+      "Next Guided Step (4/8) [!]: Speak with Rosalind Qureshi-Mbeki in Exchange Hall",
     );
     const board = s.fromQuestArrival("Visiting Berth Gallery", false, 700, undefined, true)!;
     expect(board.text[0]?.text).toBe("Board Ship Here: Visiting Berth Gallery (+ship/board)");
@@ -119,19 +119,19 @@ describe("NotificationStore", () => {
     expect(s.toasts).toHaveLength(3);
     expect(s.list).toHaveLength(4);
 
-    // Guided step badges and Step 6 Vehicle Bay rig-recovery arrival toast
-    const gObj = s.fromQuestArrival("Exchange Hall", false, 800, undefined, false, { step: 3 })!;
-    expect(gObj.text[0]?.text).toBe("Quest Objective [Step 3/7]: Exchange Hall");
-    const gTurn = s.fromQuestArrival("Receiving Counter", true, 900, undefined, false, { step: 3 })!;
-    expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 3/7]: Receiving Counter");
-    const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 3 })!;
-    expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)");
-    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 6, recoverRig: true })!;
-    expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)");
+    // Guided step badges and Step 3 Vehicle Bay rig-recovery arrival toast
+    const gObj = s.fromQuestArrival("Exchange Hall", false, 800, undefined, false, { step: 7 })!;
+    expect(gObj.text[0]?.text).toBe("Quest Objective [Step 7/8]: Exchange Hall");
+    const gTurn = s.fromQuestArrival("Receiving Counter", true, 900, undefined, false, { step: 7 })!;
+    expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 7/8]: Receiving Counter");
+    const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 7 })!;
+    expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 7/8]: Visiting Berth Gallery (+ship/board)");
+    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 4, recoverRig: "+tv/1 recover go" })!;
+    expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 4/8]: Vehicle Bay (+tv/1 recover go)");
     expect(gBay.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 
-  it("fromQuestMilestone formats checkpoint, restartable abandon, and 7/7 Corridor Captain mastery toasts", () => {
+  it("fromQuestMilestone formats checkpoint, restartable abandon, and 8/8 Corridor Captain mastery toasts", () => {
     const s = new NotificationStore();
     const cp = s.fromQuestMilestone("checkpoint", "Stock the Locker", 100, {
       detail: "Buy 10 provisions",
@@ -144,16 +144,16 @@ describe("NotificationStore", () => {
     })!;
     expect(cp.text[0]?.text).toBe("Objective Complete: Buy 10 provisions");
     expect(ab.text[0]?.text).toBe("Quest Abandoned (restartable anytime): Stock the Locker");
-    expect(cap.text[0]?.text).toContain("Corridor Captain (7/7)");
+    expect(cap.text[0]?.text).toContain("Corridor Captain (8/8)");
     expect(cap.text[0]?.text).toContain("Deliver Your Mined Ore to Market");
     expect(cap.text[0]?.text).toContain("+market/jobs");
     expect(cap.action).toEqual({ label: "Jobs Board", prefill: "+market/jobs" });
 
-    const nextDone = s.fromQuestMilestone("completed", "Return Load", 400, {
-      nextStepHint: "Next (5/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
+    const nextDone = s.fromQuestMilestone("completed", "First Papers", 400, {
+      nextStepHint: "Next (2/8): Ilse Oduya-Brandt in Registry & Co-op Desk",
     })!;
     expect(nextDone.text[0]?.text).toBe(
-      "Quest Completed: Return Load · Next (5/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
+      "Quest Completed: First Papers · Next (2/8): Ilse Oduya-Brandt in Registry & Co-op Desk",
     );
     const readyWho = s.fromQuestMilestone("ready", "Metals Haul", 500, {
       turnInHint: "Jonas Achterberg-Nkemelu (Receiving Counter)",
@@ -169,36 +169,36 @@ describe("NotificationStore", () => {
       "Quest Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker",
     );
 
-    const accStep3 = s.fromQuestMilestone("accepted", "Metals Down the Corridor", 700, { step: 3 })!;
-    expect(accStep3.text[0]?.text).toBe("Quest Accepted [Step 3/7]: Metals Down the Corridor");
-    const readyStep3 = s.fromQuestMilestone("ready", "Metals Down the Corridor", 800, {
-      step: 3,
+    const accStep6 = s.fromQuestMilestone("accepted", "Metals Down the Corridor", 700, { step: 7 })!;
+    expect(accStep6.text[0]?.text).toBe("Quest Accepted [Step 7/8]: Metals Down the Corridor");
+    const readyStep6 = s.fromQuestMilestone("ready", "Metals Down the Corridor", 800, {
+      step: 7,
       turnInHint: "Jonas Achterberg-Nkemelu (Receiving Counter)",
     })!;
-    expect(readyStep3.text[0]?.text).toBe(
-      "Ready to Turn In [?] [Step 3/7]: Metals Down the Corridor → Jonas Achterberg-Nkemelu (Receiving Counter)",
+    expect(readyStep6.text[0]?.text).toBe(
+      "Ready to Turn In [?] [Step 7/8]: Metals Down the Corridor → Jonas Achterberg-Nkemelu (Receiving Counter)",
     );
-    const cpStep6 = s.fromQuestMilestone("checkpoint", "Prospect the Surface", 900, {
-      step: 6,
+    const cpStep3 = s.fromQuestMilestone("checkpoint", "Prospect the Surface", 900, {
+      step: 4,
       detail: "Mine 1t carbon_ore",
     })!;
-    expect(cpStep6.text[0]?.text).toBe("Objective Complete [Step 6/7]: Mine 1t carbon_ore");
-    const doneStep3 = s.fromQuestMilestone("completed", "Metals Down the Corridor", 1000, {
-      step: 3,
-      nextStepHint: "Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    expect(cpStep3.text[0]?.text).toBe("Objective Complete [Step 4/8]: Mine 1t carbon_ore");
+    const doneStep6 = s.fromQuestMilestone("completed", "Metals Down the Corridor", 1000, {
+      step: 7,
+      nextStepHint: "Next (8/8): Speak with Jonas Achterberg-Nkemelu here",
     })!;
-    expect(doneStep3.text[0]?.text).toBe(
-      "Quest Completed [Step 3/7]: Metals Down the Corridor · Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    expect(doneStep6.text[0]?.text).toBe(
+      "Quest Completed [Step 7/8]: Metals Down the Corridor · Next (8/8): Speak with Jonas Achterberg-Nkemelu here",
     );
 
-    const recStep6 = s.fromQuestMilestone("recover_rig", "Scan, Sound, and Mine a Landing Site", 1100, {
-      step: 6,
+    const recStep3 = s.fromQuestMilestone("recover_rig", "Scan, Sound, and Mine a Landing Site", 1100, {
+      step: 4,
       detail: "+tv/1 recover go",
     })!;
-    expect(recStep6.severity).toBe("warn");
-    expect(recStep6.text[0]?.text).toBe(
-      "Recover Rig First [!] [Step 6/7]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+    expect(recStep3.severity).toBe("warn");
+    expect(recStep3.text[0]?.text).toBe(
+      "Recover Rig First [!] [Step 4/8]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
     );
-    expect(recStep6.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
+    expect(recStep3.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 });

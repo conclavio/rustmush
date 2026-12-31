@@ -6,7 +6,10 @@
 .DESCRIPTION
     1. Runs the fast .NET C# & NUnit preflight (`unity/CI~/TacSim.CI.csproj`) unless -SkipTests is set.
     2. Auto-detects the Unity Editor matching `unity/ProjectSettings/ProjectVersion.txt`.
-    3. Invokes `TacSim.Editor.TacSimStandaloneBuilder.Build*Batch` in headless batchmode
+       With -PackFolder, imports the bought model packs again when the importer has changed since
+       the last import in this checkout.
+    3. Imports Unity's own TextMeshPro resources in an editor run of its own, when the checkout has none.
+       Then invokes `TacSim.Editor.TacSimStandaloneBuilder.Build*Batch` in headless batchmode
        (automatically staging sanitized fallback content packs via `IPreprocessBuildWithReport`).
     4. Strips `*_DoNotShip` / `*_BackUpThisFolder_*` folders, creates zipped release bundles +
        `<archive>.zip.json` sidecar manifests + `SHA256SUMS.txt` under `unity/Builds/Releases/`.
@@ -37,6 +40,9 @@ param(
 
     [switch]$OnlyIfChanged,
 
+    # The folder of the bought model packs. An old import can lack what a newer importer unpacks.
+    [string]$PackFolder = "",
+
     [switch]$SkipTests,
 
     [switch]$SkipBuild,
@@ -59,6 +65,9 @@ param(
 
     [switch]$AllowGraybox,
 
+    # Build although the shaders of some bought materials are missing. The log names those materials.
+    [switch]$AllowMissingShaders,
+
     [switch]$DryRun
 )
 
@@ -71,6 +80,11 @@ $BuildsRoot = Join-Path $UnityProject "Builds"
 $ReleasesDir = Join-Path $BuildsRoot "Releases"
 $LogsDir = Join-Path $UnityProject "Logs"
 $LastBuildShaFile = Join-Path $BuildsRoot ".last-unity-build-sha"
+$LastImportFile = Join-Path $BuildsRoot ".last-pack-import"
+$ImporterSources = @(
+    "Assets\_TacSim\Scripts\Editor\AssetPackImporter.cs",
+    "Assets\_TacSim\Scripts\Runtime\Core\UnityPackageArchiveExtractor.cs"
+)
 
 $WatchPaths = @(
     "unity/Assets/_TacSim",
@@ -228,8 +242,52 @@ $TargetMeta = @{
 $BuiltEntries = New-Object System.Collections.Generic.List[hashtable]
 $TimestampUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
+# Runs the Unity editor headless and stops with the message of the build, or else the end of the log, when it fails.
+function Invoke-Unity([string]$Method, [string]$LogFile, [switch]$NoQuit) {
+    $unityArgs = @("-batchmode")
+    if (-not $NoQuit) { $unityArgs += "-quit" }
+    $unityArgs += @("-nographics", "-projectPath", "`"$UnityProject`"", "-executeMethod", $Method, "-logFile", "`"$LogFile`"")
+    if ($DryRun) {
+        Write-Host "     [DryRun] `"$UnityExe`" $($unityArgs -join ' ')"
+        return
+    }
+    $proc = Start-Process -FilePath $UnityExe -ArgumentList $unityArgs -Wait -PassThru -NoNewWindow
+    if ($proc.ExitCode -eq 0) { return }
+    Write-Host "`nUnity failed in $Method (exit $($proc.ExitCode)). From ${LogFile}:" -ForegroundColor Red
+    if (Test-Path $LogFile) {
+        $lines = @(Get-Content $LogFile)
+        $stop = $lines | Select-String -SimpleMatch "BuildFailedException:" | Select-Object -First 1
+        $shown = if ($stop) { $lines | Select-Object -Skip ($stop.LineNumber - 1) -First 200 } else { $lines | Select-Object -Last 40 }
+        $shown | ForEach-Object { Write-Host "  $_" }
+    }
+    throw "Unity failed in $Method."
+}
+
 # 2. Build each requested target via Unity batchmode
 Write-Host "`n[2/5] Building standalone target(s)..." -ForegroundColor Cyan
+if (-not $SkipBuild -and -not [string]::IsNullOrWhiteSpace($PackFolder)) {
+    if (-not (Test-Path $PackFolder)) { throw "-PackFolder not found: $PackFolder" }
+    $importer = ($ImporterSources | ForEach-Object { (Get-FileHash -Path (Join-Path $UnityProject $_) -Algorithm SHA256).Hash }) -join " "
+    $imported = if (Test-Path $LastImportFile) { (Get-Content $LastImportFile -Raw).Trim() } else { "" }
+    if ($imported -eq $importer) {
+        Write-Host "  -> The model packs were imported by this importer already"
+    } else {
+        Write-Host "  -> Importing the model packs from $PackFolder"
+        $prevPacks = $env:TACSIM_3D_ASSETS
+        try {
+            $env:TACSIM_3D_ASSETS = $PackFolder
+            Invoke-Unity -Method "TacSim.Editor.AssetPackImporter.ImportAllBatch" -LogFile (Join-Path $LogsDir "release-pack-import.log")
+        } finally {
+            $env:TACSIM_3D_ASSETS = $prevPacks
+        }
+        if (-not $DryRun) { Write-Utf8NoBom -Path $LastImportFile -Text ($importer + "`n") }
+    }
+}
+# Without these resources the player shows no 3D text. The import works on after its method returns, so no -quit.
+if (-not $SkipBuild -and -not (Test-Path (Join-Path $UnityProject "Assets\TextMesh Pro\Resources\TMP Settings.asset"))) {
+    Write-Host "  -> TextMeshPro resources are missing; importing them"
+    Invoke-Unity -Method "TacSim.Editor.TacSimStandaloneBuilder.ImportTextMeshProBatch" -LogFile (Join-Path $LogsDir "release-textmeshpro.log") -NoQuit
+}
 foreach ($t in $Targets) {
     $meta = $TargetMeta[$t]
     $stageDir = Join-Path $BuildsRoot $t
@@ -249,7 +307,7 @@ foreach ($t in $Targets) {
 
     if ($DryRun) {
         Write-Host "     [DryRun] TACSIM_BUILD_OUTPUT=$outExe"
-        Write-Host "     [DryRun] `"$UnityExe`" -batchmode -quit -nographics -projectPath `"$UnityProject`" -executeMethod $($meta.Method) -logFile `"$logFile`""
+        Invoke-Unity -Method $meta.Method -LogFile $logFile
         $BuiltEntries.Add(@{
             Target      = $t
             Slug        = $meta.Slug
@@ -279,28 +337,16 @@ foreach ($t in $Targets) {
 
         $prevEnv = $env:TACSIM_BUILD_OUTPUT
         $prevGraybox = $env:TACSIM_ALLOW_GRAYBOX
+        $prevShaders = $env:TACSIM_ALLOW_MISSING_SHADERS
         try {
             $env:TACSIM_BUILD_OUTPUT = $outExe
             if ($AllowGraybox) { $env:TACSIM_ALLOW_GRAYBOX = "1" } else { $env:TACSIM_ALLOW_GRAYBOX = $null }
-            $unityArgs = @(
-                "-batchmode",
-                "-quit",
-                "-nographics",
-                "-projectPath", $UnityProject,
-                "-executeMethod", $meta.Method,
-                "-logFile", $logFile
-            )
-            $proc = Start-Process -FilePath $UnityExe -ArgumentList $unityArgs -Wait -PassThru -NoNewWindow
-            if ($proc.ExitCode -ne 0) {
-                Write-Host "`nUnity build failed for $t (exit $($proc.ExitCode)). Last 40 lines of ${logFile}:" -ForegroundColor Red
-                if (Test-Path $logFile) {
-                    Get-Content $logFile -Tail 40 | ForEach-Object { Write-Host "  $_" }
-                }
-                throw "Unity standalone build failed for $t."
-            }
+            if ($AllowMissingShaders) { $env:TACSIM_ALLOW_MISSING_SHADERS = "1" } else { $env:TACSIM_ALLOW_MISSING_SHADERS = $null }
+            Invoke-Unity -Method $meta.Method -LogFile $logFile
         } finally {
             $env:TACSIM_BUILD_OUTPUT = $prevEnv
             $env:TACSIM_ALLOW_GRAYBOX = $prevGraybox
+            $env:TACSIM_ALLOW_MISSING_SHADERS = $prevShaders
         }
     }
 

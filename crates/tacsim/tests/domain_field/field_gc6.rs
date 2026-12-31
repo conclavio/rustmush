@@ -92,6 +92,35 @@ fn towing(rig: &mut crate::driving_rig::Rig, tug: ObjId) -> Option<ObjId> {
     record(rig).tows.towing(tug).map(|op| op.casualty())
 }
 
+/// The salvage claims `port.operations` lists for `who`, as `[hull, roles, contests]`. `+salvage` has
+/// a line for each and no more (B-514).
+fn feed_claims(rig: &mut crate::driving_rig::Rig, who: ObjId) -> Vec<serde_json::Value> {
+    let rows = feed_custody(rig, who);
+    let said = run(&mut rig.tw, who, "+salvage");
+    let lines = said
+        .lines()
+        .filter(|line| line.contains(" — recovered at "));
+    assert_eq!(lines.count(), rows.len(), "{said}");
+    rows.iter()
+        .map(|row| {
+            let hull = row["hull_id"].as_str().expect("a hull");
+            assert!(said.contains(&format!("{hull} the ")), "{hull}: {said}");
+            serde_json::json!([hull, row["roles"], row["claim_contest_count"]])
+        })
+        .collect()
+}
+
+fn feed_custody(rig: &mut crate::driving_rig::Rig, who: ObjId) -> Vec<serde_json::Value> {
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        serde_json::json!({ "sections": ["salvage"] }),
+    );
+    let rows = frame["salvage"]["custody"]["rows"].as_array();
+    rows.expect("the custody list").clone()
+}
+
 /// O's rig takes `casualty` in tow from beside it.
 fn attach(rig: &mut crate::driving_rig::Rig, who: ObjId, tug: ObjId, casualty: ObjId) {
     let out = go(rig, who, &format!("+tv/1 tow #{} go", casualty.0));
@@ -352,6 +381,37 @@ async fn gc6_story_b_the_contested_salvage_on_urvara_reach() {
             .is_some_and(|f| f.entitlement_at_attach.is_lawful())
     );
 
+    // B-514: each reads the claims they stand in and their part in them, and nobody else does. A row
+    // of somebody else's custody has nothing that `+salvage` does not print.
+    let row = |hull: ObjId, roles: &[&str], contests: u32| {
+        serde_json::json!([hull.to_string(), roles, contests])
+    };
+    let mut both = [near, far];
+    both.sort();
+    let of_t = |contests: u32| {
+        both.map(|hull| {
+            if hull == near {
+                row(near, &["title", "evidence"], contests)
+            } else {
+                row(far, &["title"], 0)
+            }
+        })
+    };
+    assert_eq!(feed_claims(&mut rig, t), of_t(0));
+    assert_eq!(feed_claims(&mut rig, l), [row(near, &["landholder"], 0)]);
+    let mut of_o = feed_claims(&mut rig, o);
+    of_o.sort_by_key(|row| row[0] != near.to_string());
+    let held = [near, far].map(|hull| row(hull, &["custodian"], 0));
+    assert_eq!(of_o, held);
+    assert!(feed_claims(&mut rig, s).is_empty(), "a stranger");
+    let of_l = feed_custody(&mut rig, l).remove(0);
+    assert_eq!(of_l["site"], URVARA, "{of_l}");
+    assert_eq!(of_l["claim_contract_id"], c_near, "{of_l}");
+    assert_eq!(of_l["claim_window_ends_utc"], filed_at + WINDOW, "{of_l}");
+    for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
+        assert!(of_l[withheld].is_null(), "{withheld}: {of_l}");
+    }
+
     // 4. Evidence. T may not read the black box from outside O's carrier; O, aboard, may.
     let refused = run(&mut rig.tw, t, &format!("+salvage/inspect #{}", near.0));
     assert!(refused.contains("read aboard the Red Moth"), "{refused}");
@@ -368,6 +428,7 @@ async fn gc6_story_b_the_contested_salvage_on_urvara_reach() {
     let refused = run(&mut rig.tw, l, &format!("+salvage/contest #{}", near.0));
     assert!(refused.contains("neither evidence"), "{refused}");
     let _ = go(&mut rig, t, &format!("+salvage/contest #{} go", near.0));
+    assert_eq!(feed_claims(&mut rig, t), of_t(1));
     let _ = go(
         &mut rig,
         t,
@@ -408,6 +469,10 @@ async fn gc6_story_b_the_contested_salvage_on_urvara_reach() {
             .is_some_and(|rem| rem > 0),
         "the window is paused"
     );
+    // While it is paused nobody can say when it ends.
+    let paused = feed_custody(&mut rig, t).remove(0);
+    assert_eq!(paused["claim_window_paused"], true, "{paused}");
+    assert!(paused["claim_window_ends_utc"].is_null(), "{paused}");
     let outage = WINDOW + 300;
     jump(&mut rig, outage);
     for _ in 0..5 {

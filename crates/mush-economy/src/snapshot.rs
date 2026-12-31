@@ -18,10 +18,11 @@ use crate::ids::{
     AccountId, ApprovalRequestId, CadenceId, ContractId, HoldId, InstrumentId, ObligationId,
     TransactionId, VaultId,
 };
-use crate::obligation::Obligation;
+use crate::obligation::{Obligation, ObligationStatus};
+use crate::party_index::PartyIndex;
 use crate::record::{
-    Account, ApprovalRequest, ApprovalStatus, CustodyRef, EconomicAsset, Hold, HoldPurpose,
-    HoldStatus, IdempotencyKey, IdempotencyRecord, InstrumentDef, Vault,
+    Account, ApprovalRequest, ApprovalStatus, AssetLifecycle, CustodyRef, EconomicAsset, Hold,
+    HoldPurpose, HoldStatus, IdempotencyKey, IdempotencyRecord, InstrumentDef, Vault,
 };
 
 /// The authoritative economic state (pre-image for validation). In the live module
@@ -56,13 +57,6 @@ pub struct EconomySnapshot {
     assets_by_owner: HashMap<PrincipalId, BTreeSet<ObjId>>,
     /// Derived: one vault per backing.
     vaults_by_backing: BTreeMap<CustodyRef, VaultId>,
-    /// Derived: the vaults each principal owns, in id order (E6b independent verify
-    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
-    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
-    /// `status`/`revision` only, so this cannot drift. It is
-    /// the indexed answer to "where does this principal's property go home to",
-    /// which `owner_home` asked by walking every vault.
-    vaults_by_owner: HashMap<PrincipalId, BTreeSet<VaultId>>,
     // ---- E4a ----
     holds: BTreeMap<HoldId, Hold>,
     /// Derived: every hold on an account, in id order — the `held_amount`
@@ -93,6 +87,61 @@ pub struct EconomySnapshot {
     /// condition holds, and which contract holds each. Only that contract's own
     /// settlement or refund may withdraw the object (§3.5).
     contract_locks: BTreeMap<(ObjId, VaultId), ContractId>,
+    /// Derived: what each principal has. It lies on the heap, because a boot holds several snapshots
+    /// on its stack.
+    by_principal: Box<ByPrincipal>,
+}
+
+/// Indexes of an [`EconomySnapshot`] by principal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ByPrincipal {
+    /// Derived: the vaults each principal owns, in id order (E6b independent verify
+    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
+    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
+    /// `status`/`revision` only, so this cannot drift. It is
+    /// the indexed answer to "where does this principal's property go home to",
+    /// which `owner_home` asked by walking every vault.
+    vaults: HashMap<PrincipalId, BTreeSet<VaultId>>,
+    /// The assets each principal holds title to or has assigned, the written-off ones last.
+    assets: PartyIndex<ObjId>,
+    /// The obligations each principal owes or is owed, the satisfied and the cancelled ones last.
+    obligations: PartyIndex<ObligationId>,
+    /// The contracts each principal is a party to, the terminal ones last.
+    contracts: PartyIndex<ContractId>,
+    /// The holds each principal placed or is to have, the ended ones last.
+    holds: PartyIndex<HoldId>,
+    /// The holds on each account that still stand.
+    held: BTreeMap<AccountId, BTreeSet<HoldId>>,
+    untold: Untold,
+}
+
+/// **What the posts changed of the assets and nobody was told of yet**: each with how it was before,
+/// `None` for a new one. It says nothing of the state, so two snapshots are equal whatever is in it.
+#[derive(Clone, Debug, Default)]
+struct Untold(Vec<(ObjId, Option<EconomicAsset>)>);
+
+impl PartialEq for Untold {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for Untold {}
+
+/// Those whose `asset` is: who holds the title, and who has it assigned.
+fn parties_to(asset: &EconomicAsset) -> impl Iterator<Item = &PrincipalId> {
+    let assignment = asset.assignment.as_ref();
+    std::iter::once(&asset.title_owner).chain(assignment.map(|to| &to.assigned_to))
+}
+
+/// Whether `asset` is no more, and only its record is kept.
+fn is_written_off(asset: &EconomicAsset) -> bool {
+    asset.lifecycle == AssetLifecycle::WrittenOff
+}
+
+/// Hand out one record, and count it as read ([`mush_core::read_count`]).
+fn read<T>(record: T) -> T {
+    mush_core::read_count::note();
+    record
 }
 
 impl EconomySnapshot {
@@ -112,7 +161,7 @@ impl EconomySnapshot {
     /// Look up an account.
     #[must_use]
     pub fn account(&self, id: AccountId) -> Option<&Account> {
-        self.accounts.get(&id)
+        self.accounts.get(&id).map(read)
     }
     /// The idempotency record for a key, if any.
     #[must_use]
@@ -126,7 +175,7 @@ impl EconomySnapshot {
     }
     /// Every account (staff inspection / conservation checks).
     pub fn accounts(&self) -> impl Iterator<Item = &Account> {
-        self.accounts.values()
+        self.accounts.values().map(read)
     }
     /// The accounts a principal owns, in id order (E6a verify fold, D13).
     ///
@@ -137,6 +186,7 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.accounts.get(id)))
+            .map(read)
     }
     /// Live reservations for one product namespace, in hold-id order. Journal
     /// replay rebuilds this index through `put_hold`; it is never persisted.
@@ -154,11 +204,12 @@ impl EconomySnapshot {
     /// Look up an asset by the object it titles.
     #[must_use]
     pub fn asset(&self, object: ObjId) -> Option<&EconomicAsset> {
-        self.assets.get(&object)
+        self.assets.get(&object).map(read)
     }
-    /// Every asset, in object order.
+    /// Every asset, in object order. One that is written off is kept for good, so this grows with
+    /// the age of the world: a reader of one owner's takes [`Self::assets_of`].
     pub fn assets(&self) -> impl Iterator<Item = &EconomicAsset> {
-        self.assets.values()
+        self.assets.values().map(read)
     }
     /// Every asset strictly after `after`, in object order (O(log N) seek, P2-MOD-44).
     pub(crate) fn assets_after(
@@ -176,6 +227,21 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|o| self.assets.get(o)))
+            .map(read)
+    }
+    /// The assets that `party` holds title to or has assigned, in object order, without the
+    /// written-off ones. Those are kept for good.
+    pub fn assets_with(&self, party: &PrincipalId) -> impl Iterator<Item = &EconomicAsset> {
+        self.by_principal
+            .assets
+            .of(party, false)
+            .filter_map(|id| self.assets.get(&id))
+            .map(read)
+    }
+    /// Whether `object` is a governed core that was made under the Registry's rules.
+    #[must_use]
+    pub fn is_governed_core(&self, object: ObjId) -> bool {
+        self.managed_titles.core(object).is_some()
     }
     /// A bounded continuation of the existing current-title index. Seeking the
     /// cursor uses the ordered index; it never scans another owner's assets or
@@ -222,7 +288,8 @@ impl EconomySnapshot {
     /// owner filter, so an org whose vault sorted past the bound had no home at all
     /// and its deposit stayed in the counterparty's vault for ever.
     pub fn vaults_of(&self, owner: &PrincipalId) -> impl Iterator<Item = &Vault> {
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.vaults.get(id)))
@@ -251,7 +318,16 @@ impl EconomySnapshot {
     }
     /// Every approval request, in id order.
     pub fn approvals(&self) -> impl Iterator<Item = &ApprovalRequest> {
-        self.approvals.values()
+        self.approvals.values().map(read)
+    }
+    /// The pending approval requests. A consumed one is kept in [`Self::approvals`] for good, so
+    /// whoever asks what waits for a signature reads these.
+    pub fn pending_approvals(&self) -> impl Iterator<Item = &ApprovalRequest> {
+        self.approvals_by_hash
+            .values()
+            .filter_map(|id| self.approvals.get(id))
+            .map(read)
+            .filter(|r| r.status == ApprovalStatus::Pending)
     }
     /// The ONE live (pending) request bound to a plan hash, if any.
     #[must_use]
@@ -294,9 +370,27 @@ impl EconomySnapshot {
     /// How many `Held` holds an account currently carries (invariant 26's cap).
     #[must_use]
     pub fn active_holds_on(&self, account: AccountId) -> usize {
-        self.holds_of(account)
-            .filter(|h| h.status.is_held())
-            .count()
+        self.by_principal
+            .held
+            .get(&account)
+            .map_or(0, BTreeSet::len)
+    }
+    /// The holds on one account that still stand, in id order. An ended one stays in
+    /// [`Self::holds_of`] until the sweep collects it.
+    pub fn standing_holds_on(&self, account: AccountId) -> impl Iterator<Item = &Hold> {
+        let ids = self.by_principal.held.get(&account);
+        ids.into_iter()
+            .flatten()
+            .filter_map(|id| self.holds.get(id))
+            .map(read)
+    }
+    /// The holds that still stand which `party` placed or is to have, in id order.
+    pub fn standing_holds_for(&self, party: &PrincipalId) -> impl Iterator<Item = &Hold> {
+        self.by_principal
+            .holds
+            .of(party, false)
+            .filter_map(|id| self.holds.get(&id))
+            .map(read)
     }
     /// Look up a cadence clock.
     #[must_use]
@@ -310,27 +404,61 @@ impl EconomySnapshot {
     /// Look up an obligation.
     #[must_use]
     pub fn obligation(&self, id: ObligationId) -> Option<&Obligation> {
-        self.obligations.get(&id)
+        self.obligations.get(&id).map(read)
     }
     /// Every obligation, in id order.
     pub fn obligations(&self) -> impl Iterator<Item = &Obligation> {
-        self.obligations.values()
+        self.obligations.values().map(read)
+    }
+    /// The obligations `party` owes or is owed that are neither satisfied nor cancelled, in id
+    /// order.
+    pub fn open_obligations_of(&self, party: &PrincipalId) -> impl Iterator<Item = &Obligation> {
+        self.obligations_of(party, false)
+    }
+    /// The obligations of [`Self::open_obligations_of`], and with `finished` the satisfied and the
+    /// cancelled ones after them. Those are kept for good.
+    pub fn obligations_of(
+        &self,
+        party: &PrincipalId,
+        finished: bool,
+    ) -> impl Iterator<Item = &Obligation> {
+        self.by_principal
+            .obligations
+            .of(party, finished)
+            .filter_map(|id| self.obligations.get(&id))
+            .map(read)
     }
     /// Look up a contract.
     #[must_use]
     pub fn contract(&self, id: ContractId) -> Option<&EconomicContract> {
-        self.contracts.get(&id)
+        self.contracts.get(&id).map(read)
     }
-    /// Every contract, in id order.
+    /// Every contract, in id order. The settled ones are kept for good, so this grows with the age
+    /// of the world: a reader of what is under way takes [`Self::live_contracts`], and a reader of
+    /// one party's [`Self::contracts_of`].
     pub fn contracts(&self) -> impl Iterator<Item = &EconomicContract> {
-        self.contracts.values()
+        self.contracts.values().map(read)
     }
     /// Non-terminal contracts (plus any terminal contract still carrying a
     /// pending recovery transition), in contract-id order.
-    pub(crate) fn live_contracts(&self) -> impl Iterator<Item = &EconomicContract> {
+    pub fn live_contracts(&self) -> impl Iterator<Item = &EconomicContract> {
         self.live_contracts
             .iter()
             .filter_map(|id| self.contracts.get(id))
+            .map(read)
+    }
+    /// The non-terminal contracts `party` is a party to, in id order, and with `terminal` the
+    /// terminal ones after them.
+    pub fn contracts_of(
+        &self,
+        party: &PrincipalId,
+        terminal: bool,
+    ) -> impl Iterator<Item = &EconomicContract> {
+        self.by_principal
+            .contracts
+            .of(party, terminal)
+            .filter_map(|id| self.contracts.get(&id))
+            .map(read)
     }
     /// The immutable world object that originally drafted `id`, if recorded.
     #[must_use]
@@ -379,10 +507,16 @@ impl EconomySnapshot {
     /// never a walk.
     #[must_use]
     pub fn deposit_lock_of(&self, object: ObjId) -> Option<ContractId> {
+        self.deposits_asked_of(object).map(|(_, c)| c).next()
+    }
+    /// The vaults that a live contract asks for `object` in, each with the contract.
+    pub fn deposits_asked_of(
+        &self,
+        object: ObjId,
+    ) -> impl Iterator<Item = (VaultId, ContractId)> + '_ {
         self.contract_locks
             .range((object, VaultId(u64::MIN))..=(object, VaultId(u64::MAX)))
-            .map(|(_, c)| *c)
-            .next()
+            .map(|((_, vault), contract)| (*vault, *contract))
     }
 
     // ---- writes (test construction + `apply`) -----------------------------
@@ -427,9 +561,23 @@ impl EconomySnapshot {
     pub fn mark_reversed(&mut self, tx: TransactionId) {
         self.reversed.insert(tx);
     }
-    /// Insert/replace an asset, keeping the owner index coherent.
+    /// Note how `object` stands before a post changes it.
+    pub(crate) fn note_asset_change(&mut self, object: ObjId) {
+        let before = self.assets.get(&object).cloned();
+        self.by_principal.untold.0.push((object, before));
+    }
+    /// What [`Self::note_asset_change`] noted since the last time.
+    pub(crate) fn take_untold_assets(&mut self) -> Vec<(ObjId, Option<EconomicAsset>)> {
+        std::mem::take(&mut self.by_principal.untold.0)
+    }
+    /// Insert/replace an asset, keeping the indexes coherent.
     pub fn put_asset(&mut self, asset: EconomicAsset) {
         let object = asset.object;
+        let index = &mut self.by_principal.assets;
+        if let Some(prev) = self.assets.get(&object) {
+            index.remove(parties_to(prev), is_written_off(prev), object);
+        }
+        index.insert(parties_to(&asset), is_written_off(&asset), object);
         if let Some(prev) = self.assets.get(&object)
             && prev.title_owner != asset.title_owner
             && let Some(set) = self.assets_by_owner.get_mut(&prev.title_owner)
@@ -456,18 +604,19 @@ impl EconomySnapshot {
             // same way `accounts_by_owner` does — a re-owned vault leaves its old
             // owner's set, and an emptied set leaves the map.
             if prev.owner != vault.owner
-                && let Some(set) = self.vaults_by_owner.get_mut(&prev.owner)
+                && let Some(set) = self.by_principal.vaults.get_mut(&prev.owner)
             {
                 set.remove(&vault.id);
                 if set.is_empty() {
                     let owner = prev.owner.clone();
-                    self.vaults_by_owner.remove(&owner);
+                    self.by_principal.vaults.remove(&owner);
                 }
             }
         }
         self.vaults_by_backing
             .insert(vault.backing.clone(), vault.id);
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .entry(vault.owner.clone())
             .or_default()
             .insert(vault.id);
@@ -507,8 +656,33 @@ impl EconomySnapshot {
         }
         self.approvals.insert(id, request);
     }
-    /// Insert/replace a hold, keeping the per-account index coherent.
+    /// Take hold `id` out of the indexes of who has it, as it was written.
+    fn unindex_hold(&mut self, id: HoldId) {
+        let Some(old) = self.holds.get(&id) else {
+            return;
+        };
+        let sides = std::iter::once(&old.placed_by).chain(&old.beneficiary);
+        self.by_principal
+            .holds
+            .remove(sides, !old.status.is_held(), id);
+        if let Some(ids) = self.by_principal.held.get_mut(&old.account) {
+            ids.remove(&id);
+            if ids.is_empty() {
+                self.by_principal.held.remove(&old.account);
+            }
+        }
+    }
+    /// Insert/replace a hold, keeping the indexes coherent.
     pub fn put_hold(&mut self, hold: Hold) {
+        self.unindex_hold(hold.id);
+        let sides = std::iter::once(&hold.placed_by).chain(&hold.beneficiary);
+        self.by_principal
+            .holds
+            .insert(sides, !hold.status.is_held(), hold.id);
+        if hold.status.is_held() {
+            let held = self.by_principal.held.entry(hold.account);
+            held.or_default().insert(hold.id);
+        }
         self.unindex_reservation(hold.id);
         if hold.status == HoldStatus::Held
             && let HoldPurpose::Reservation { kind, .. } = &hold.purpose
@@ -551,6 +725,7 @@ impl EconomySnapshot {
     /// its `hold:{id}` doc go. The allocator floor is journal-derived precisely so a
     /// collected id can never be re-minted (D-E4-1).
     pub(crate) fn remove_hold(&mut self, id: HoldId) {
+        self.unindex_hold(id);
         self.unindex_reservation(id);
         if let Some(prev) = self.holds.remove(&id)
             && let Some(set) = self.holds_by_account.get_mut(&prev.account)
@@ -571,7 +746,17 @@ impl EconomySnapshot {
         self.live_contracts.remove(&id);
         self.contract_creators.remove(&id);
         self.filed_salvage_claims.remove(&id);
-        self.contracts.remove(&id);
+        if let Some(old) = self.contracts.remove(&id) {
+            self.unindex_parties(&old);
+        }
+    }
+    /// Take `contract` out of the party index, as it was written.
+    fn unindex_parties(&mut self, contract: &EconomicContract) {
+        self.by_principal.contracts.remove(
+            &contract.consent.parties,
+            contract.state.is_terminal(),
+            contract.id,
+        );
     }
     /// Drop a dead approval request (the sweep's GC — the same rule boot applies).
     pub(crate) fn remove_approval(&mut self, id: ApprovalRequestId) {
@@ -595,6 +780,22 @@ impl EconomySnapshot {
     }
     /// Insert/replace an obligation.
     pub fn put_obligation(&mut self, obligation: Obligation) {
+        let finished = |of: &Obligation| {
+            matches!(
+                of.status,
+                ObligationStatus::Satisfied | ObligationStatus::Cancelled
+            )
+        };
+        if let Some(old) = self.obligations.get(&obligation.id) {
+            let sides = [&old.debtor, &old.creditor];
+            self.by_principal
+                .obligations
+                .remove(sides, finished(old), old.id);
+        }
+        let sides = [&obligation.debtor, &obligation.creditor];
+        self.by_principal
+            .obligations
+            .insert(sides, finished(&obligation), obligation.id);
         if let Some(old) = self.obligations.get(&obligation.id)
             && let crate::ObligationCause::Ruleset { namespace } = &old.cause
             && let Some(ids) = self.service_obligations_by_owner.get_mut(namespace)
@@ -625,6 +826,9 @@ impl EconomySnapshot {
     /// frozen but whose deposits are not the economy's to strand forever) releases
     /// the lock, so a terminal contract can never trap someone's property.
     pub fn put_contract(&mut self, contract: EconomicContract) {
+        if let Some(old) = self.contracts.remove(&contract.id) {
+            self.unindex_parties(&old);
+        }
         self.contract_locks.retain(|_, c| *c != contract.id);
         if matches!(
             contract.state,
@@ -646,6 +850,11 @@ impl EconomySnapshot {
         } else {
             self.live_contracts.remove(&contract.id);
         }
+        self.by_principal.contracts.insert(
+            &contract.consent.parties,
+            contract.state.is_terminal(),
+            contract.id,
+        );
         self.contracts.insert(contract.id, contract);
     }
     /// Mutable access to an account (used by `apply` to fold a delta).
@@ -680,9 +889,59 @@ impl EconomySnapshot {
 }
 
 #[cfg(test)]
+mod hold_index_tests {
+    use super::*;
+    use crate::amount::Amount;
+
+    /// **Whoever has a hold finds it, and an ended one no longer**: by its account, and as the one who
+    /// placed it or is to have it. A hold that is replaced leaves no trace of what it was.
+    #[test]
+    fn a_standing_hold_is_found_by_its_account_and_by_both_sides() {
+        let [payer, payee, other] = [7, 9, 11].map(|id| PrincipalId::Object(ObjId(id)));
+        let hold = |id: u64, to: Option<&PrincipalId>, status: HoldStatus| Hold {
+            id: HoldId(id),
+            account: AccountId(1),
+            amount: Amount::from_minor(5),
+            beneficiary: to.cloned(),
+            purpose: HoldPurpose::Manual {
+                reason: SmolStr::new("rent"),
+            },
+            placed_by: payer.clone(),
+            holder: IdempotencyKey::new("test", id.to_string()),
+            expires: None,
+            status,
+            last_journal_seq: 0,
+            revision: 1,
+        };
+        let mut snapshot = EconomySnapshot::new();
+        snapshot.put_hold(hold(1, Some(&payee), HoldStatus::Held));
+        snapshot.put_hold(hold(2, None, HoldStatus::Held));
+        let found = |snapshot: &EconomySnapshot| {
+            let ids = |holds: Vec<&Hold>| holds.iter().map(|h| h.id.0).collect::<Vec<_>>();
+            let of = |party| ids(snapshot.standing_holds_for(party).collect());
+            (
+                ids(snapshot.standing_holds_on(AccountId(1)).collect()),
+                of(&payer),
+                of(&payee),
+                of(&other),
+            )
+        };
+        assert_eq!(found(&snapshot), (vec![1, 2], vec![1, 2], vec![1], vec![]));
+        assert_eq!(snapshot.active_holds_on(AccountId(1)), 2);
+        snapshot.put_hold(hold(1, Some(&other), HoldStatus::Held));
+        assert_eq!(found(&snapshot), (vec![1, 2], vec![1, 2], vec![], vec![1]));
+        snapshot.put_hold(hold(1, Some(&other), HoldStatus::Released));
+        assert_eq!(found(&snapshot), (vec![2], vec![2], vec![], vec![]));
+        assert_eq!(snapshot.active_holds_on(AccountId(1)), 1);
+        snapshot.remove_hold(HoldId(1));
+        snapshot.remove_hold(HoldId(2));
+        assert_eq!(snapshot, EconomySnapshot::new());
+    }
+}
+
+#[cfg(test)]
 mod owner_page_tests {
     use super::*;
-    use crate::record::AssetLifecycle;
 
     fn asset(object: u32, owner: ObjId) -> EconomicAsset {
         EconomicAsset {
@@ -701,6 +960,53 @@ mod owner_page_tests {
             frozen: false,
             frozen_reason: None,
         }
+    }
+
+    /// An asset is found by its owner and by whoever has it assigned, until it changes hands, is taken
+    /// back or is written off.
+    #[test]
+    fn an_asset_is_found_by_its_owner_and_by_whoever_has_it_assigned() {
+        let [owner, mate, heir] = [7, 9, 11].map(ObjId);
+        let lent = |to| crate::record::AssetAssignment {
+            assigned_to: PrincipalId::Object(to),
+            purpose: SmolStr::default(),
+            valid_until: None,
+        };
+        let mut snapshot = EconomySnapshot::new();
+        snapshot.put_asset(asset(20, owner));
+        let mut put = |change: &dyn Fn(&mut EconomicAsset)| {
+            let mut lamp = asset(10, owner);
+            change(&mut lamp);
+            snapshot.put_asset(lamp);
+            [owner, mate, heir].map(|who| {
+                let who = PrincipalId::Object(who);
+                let found = snapshot.assets_with(&who);
+                found.map(|asset| asset.object.0).collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(put(&|_| {}), [vec![10, 20], vec![], vec![]]);
+        assert_eq!(
+            put(&|lamp| lamp.assignment = Some(lent(mate))),
+            [vec![10, 20], vec![10], vec![]]
+        );
+        assert_eq!(
+            put(&|lamp| lamp.assignment = Some(lent(heir))),
+            [vec![10, 20], vec![], vec![10]]
+        );
+        assert_eq!(
+            put(&|lamp| lamp.title_owner = PrincipalId::Object(heir)),
+            [vec![20], vec![], vec![10]]
+        );
+        let gone = AssetLifecycle::WrittenOff;
+        assert_eq!(
+            put(&|lamp| {
+                lamp.assignment = Some(lent(mate));
+                lamp.lifecycle = gone;
+            }),
+            [vec![20], vec![], vec![]]
+        );
+        let owner = PrincipalId::Object(owner);
+        assert_eq!(snapshot.assets_of(&owner).count(), 2, "its record is kept");
     }
 
     #[test]

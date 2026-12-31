@@ -2,7 +2,7 @@
 //! `@`-building, and info commands — all registered through the one
 //! [`Registry`] and dispatched per treaty ruling 5.
 
-use mush_proto::{NarrativeKind, OutputEvent, RichText};
+use mush_proto::{NarrativeKind, OutputEvent, RichText, Span};
 
 use crate::cmd::{Registry, RegistryError};
 use crate::flags::{Flags, Powers};
@@ -48,6 +48,15 @@ pub(crate) fn attr_text(w: &World, id: ObjId, name: &str) -> Option<String> {
     w.attr(id, name)
         .and_then(|a| a.as_text())
         .map(str::to_string)
+}
+
+/// What the others in the room read after a name: the message somebody wrote on the thing or the exit,
+/// marked as theirs, or else the game's own.
+pub(crate) fn told_or(theirs: Option<String>, own: impl FnOnce() -> String) -> Span {
+    match theirs {
+        Some(words) => Span::player_text(format!(" {words}"), None),
+        None => Span::plain(own()),
+    }
 }
 
 /// An unattributed narrative line (movement echoes, take/drop spam, …).

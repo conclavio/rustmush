@@ -54,7 +54,7 @@ use crate::bake::{self, material_from_code};
 use crate::caps::CellSize;
 use crate::cockpit::{
     ANIMATION_DRAWS, ARENA_MAP_FEED, COCKPIT_FEED, CockpitPicture, INSET_UP, camera,
-    canopy_glass_from_with_zoom, contact_sprite_at_bearing_range, eye_at_cam_cm, hud,
+    canopy_glass_from_with_zoom, contact_sprite_at_bearing_range, eye_at_cam_cm, hud, inset_box,
     sensor_height_cm,
 };
 use crate::frame::{Frame, Rgb};
@@ -930,6 +930,7 @@ impl CockpitPicture {
         glass_on: bool,
         look_mdeg: i64,
     ) -> (Viewport25D, Vec<u8>) {
+        self.marks.clear();
         let vp = viewport_fp(area_cols, area_rows, cell, step_down);
         let mut ops = Vec::new();
 
@@ -1084,6 +1085,7 @@ impl CockpitPicture {
         let mut faint_brackets = Vec::new();
         let mut vis_targets = Vec::new();
         let mut plume_targets = Vec::new();
+        let mut drawn = Vec::new();
         let lock_id = cockpit.get("lock").and_then(Value::as_str);
         let lock_desig = cockpit.get("lock_designator").and_then(Value::as_str);
         let contacts = cockpit
@@ -1154,6 +1156,16 @@ impl CockpitPicture {
                     || vp_screenx - eff_width * 0.5 >= vp.width_px as f32
                 {
                     continue;
+                }
+                if let Some(name) = cdes {
+                    let on_screen = SpriteAt {
+                        screenx: vp_screenx,
+                        bottom: eff_bottom,
+                        width: eff_width,
+                        height: eff_height,
+                        ..at
+                    };
+                    drawn.push((name, on_screen));
                 }
                 let is_locked = (lock_id.is_some() && cid == lock_id)
                     || (lock_desig.is_some() && cdes == lock_desig);
@@ -1325,6 +1337,7 @@ impl CockpitPicture {
             }
         }
         self.kitty.active_unit_placements = next_placements;
+        self.marks.sprites(drawn);
 
         // 3. Layer 3: Retained Minimap Inset (`IMAGE_ID_FP_INSET = 142`, `z = -5`).
         let dummy_frame = Frame::new(vp.width_px, vp.height_px);
@@ -1351,6 +1364,8 @@ impl CockpitPicture {
             let local_rect = ((ix - px_x0 as i64).max(0), (iy - px_y0 as i64).max(0), side);
             self.inset
                 .draw_inset(&mut inset_frame, cockpit, map, look, local_rect, INSET_UP);
+            self.marks
+                .inset(&self.inset.marks, inset_box((ix, iy, side)));
             let inset_hash = inset_frame.hash();
             if !self.kitty.inset_uploaded || self.kitty.last_inset_hash != inset_hash {
                 let rgba = frame_to_rgba(&inset_frame, 255, 255);

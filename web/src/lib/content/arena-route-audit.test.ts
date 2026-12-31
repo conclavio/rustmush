@@ -6,9 +6,9 @@ import {
   analyzeArenaReadiness,
   auditArenaRoutes,
   benchmarkArenaSuite,
-  healArenaFull,
   healArenaGraphAndSpawns,
 } from "./arena-route-audit";
+import { addArenaHoldMode, addArenaKeySpot, arenaSpotNameProblem } from "./arena-studio";
 
 describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
   it("computes balanced Dijkstra road arrival timings on a connected symmetrical arena", () => {
@@ -60,7 +60,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(healArenaGraphAndSpawns(doc).fixedCount).toBe(0);
   });
 
-  it("flags dangling edges, disconnected components, and out-of-zone spawns, then heals them", () => {
+  it("flags dangling edges, disconnected components, and out-of-zone spawns, and heals only the spawn", () => {
     const broken: JsonValue = {
       manifest: { id: "tacsim.pack.broken_arena", version: 1 },
       entries: {
@@ -104,14 +104,13 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(codes.has("SPAWN_OUTSIDE_ENTRY_ZONE")).toBe(true);
 
     const { doc: healed, fixedCount } = healArenaGraphAndSpawns(broken);
-    expect(fixedCount).toBe(3);
+    expect(fixedCount).toBe(1);
 
+    // The lost end of the edge is for the author, and a graph in two parts loads.
     const after = auditArenaRoutes(healed);
-    expect(after?.errorCount).toBe(0);
     expect(after?.outOfZoneSpawnCount).toBe(0);
-    expect(after?.componentCount).toBe(1);
-    expect(after?.objectives[0]?.redReachable).toBe(true);
-    expect(after?.objectives[0]?.blueReachable).toBe(true);
+    expect(after?.danglingEdgeCount).toBe(1);
+    expect(after?.componentCount).toBe(2);
   });
 
   it("heals colliding out-of-zone spawns without cell stacking and normalizes headings, self-loops, and hold_ms", () => {
@@ -169,7 +168,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(after.invalidModeCount).toBe(0);
   });
 
-  it("flags DUPLICATE_WAYPOINT_EDGE and shrinks hold radius_cells to heal HOLD_OVERLAPS_ENTRY_ZONE idempotently", () => {
+  it("leaves a DUPLICATE_WAYPOINT_EDGE, which loads, and shrinks hold radius_cells to heal HOLD_OVERLAPS_ENTRY_ZONE idempotently", () => {
     const overlapping: JsonValue = {
       manifest: { id: "tacsim.pack.overlap", version: 1 },
       entries: {
@@ -212,14 +211,14 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(before.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(true);
 
     const { doc: healed, fixedCount } = healArenaGraphAndSpawns(overlapping);
-    expect(fixedCount).toBe(2); // 1 duplicate edge pruned + 1 overlapping hold radius shrunk to 2
+    expect(fixedCount).toBe(1); // the overlapping hold radius shrunk to 2
     const modes = (healed as { entries: Record<string, { def: { modes: Array<{ radius_cells: number }> } }> })
       .entries["tacsim.arena.overlap"]!.def.modes;
     expect(modes[0]!.radius_cells).toBe(2);
 
     const after = auditArenaRoutes(healed)!;
     expect(after.errorCount).toBe(0);
-    expect(after.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(false);
+    expect(after.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(true);
     expect(after.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
     expect(healArenaGraphAndSpawns(healed).fixedCount).toBe(0);
   });
@@ -253,7 +252,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(def.modes[0]!.hold_ms).toBe(10000);
   });
 
-  it("verifies all three shipped TacSim arena packs pass Grade A release readiness with zero auto-fixable defects", () => {
+  it("verifies all three shipped TacSim arena packs score at least 90% with zero auto-fixable defects", () => {
     const arenasRoot = path.resolve(process.cwd(), "../crates/tacsim/content/arenas");
     for (const file of ["proving_ground.json", "mars_canyon.json", "winter_valley.json"]) {
       const doc = JSON.parse(readFileSync(path.join(arenasRoot, file), "utf8")) as JsonValue;
@@ -261,13 +260,12 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
       expect(rep.isArenaPack, file).toBe(true);
       expect(rep.totalErrors, `${file} errors`).toBe(0);
       expect(rep.autoFixableCount, `${file} autoFixable`).toBe(0);
-      expect(rep.grade, `${file} grade`).toBe("A");
+      expect(rep.readinessScore, `${file} score`).toBeGreaterThanOrEqual(90);
       expect(rep.readyForRelease, `${file} ready`).toBe(true);
-      expect(healArenaFull(doc).changed, `${file} no-op heal`).toBe(false);
     }
   });
 
-  it("bootstraps an empty arena shell from zero anchors to 100% Grade A idempotently", () => {
+  it("scores an empty arena shell as faulty", () => {
     const emptyShell: JsonValue = {
       manifest: { id: "tacsim.pack.empty_arena", version: 1, kind: "campaign_seed" },
       entries: {
@@ -290,15 +288,6 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     const before = analyzeArenaReadiness(emptyShell);
     expect(before.totalErrors).toBe(5);
     expect(before.readyForRelease).toBe(false);
-
-    const healed = healArenaFull(emptyShell);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedAnchors).toBe(5);
-    expect(healed.balancedFairnessFixes).toBe(1); // seeded default 60s hold mode
-    expect(healed.afterReadiness.readinessScore).toBe(100);
-    expect(healed.afterReadiness.grade).toBe("A");
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healArenaFull(healed.doc).changed).toBe(false);
   });
 
   it("benchmarks the 3 real shipped TacSim arena packs and highlights scale, pacing, and hull-roster variety gaps", () => {
@@ -332,17 +321,46 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     ]);
     expect(bench.warningCount).toBe(3);
     expect(bench.playlistScore).toBe(82);
-    expect(bench.grade).toBe("B");
     expect(bench.markdownReport).toContain("## Arena Map Suite Diversity & Balance Benchmark");
     expect(bench.markdownReport).toContain("tacsim.arena.mars_canyon");
   });
 
-  it("reports EMPTY_ARENA_SUITE with Grade F (0%) when no valid arena packs are provided", () => {
+  it("reports EMPTY_ARENA_SUITE with a score of 0% when no valid arena packs are provided", () => {
     const empty = benchmarkArenaSuite([]);
     expect(empty.totalMaps).toBe(0);
     expect(empty.playlistScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_ARENA_SUITE");
+  });
+});
+
+describe("arena names and modes the server refuses (B-406, B-407)", () => {
+  const doc: JsonValue = {
+    manifest: { id: "tacsim.arena.names", version: 1 },
+    entries: {
+      "tacsim.arena.names": {
+        kind: "arena",
+        def: { cols: 64, rows: 64, key_spots: [{ name: "The Ford", x: 10, y: 10 }], modes: [], tanks: [] },
+      },
+    },
+  };
+
+  it("refuses a designator, a twin in any case, and takes a plain name", () => {
+    for (const bad of ["Ridge", "Bunker", "X1", "THE FORD", "Caf\u00e9"]) {
+      expect(arenaSpotNameProblem(bad, ["The Ford"]), bad).not.toBeNull();
+      expect(addArenaKeySpot(doc, bad, 1, 1), bad).toBe(doc);
+    }
+    expect(addArenaKeySpot(doc, "North Pass", 1, 1)).not.toBe(doc);
+  });
+
+  it("adds one hold at most, and reports a second one once", () => {
+    const one = addArenaHoldMode(doc);
+    expect(addArenaHoldMode(one)).toBe(one);
+    const two = JSON.parse(JSON.stringify(one)) as { entries: Record<string, { def: { modes: unknown[] } }> };
+    const modes = two.entries["tacsim.arena.names"]!.def.modes;
+    modes.push(modes[0]);
+    const codes = analyzeArenaReadiness(two as unknown as JsonValue).findings.filter((f) => f.code === "DUPLICATE_MODE_WORD");
+    expect(codes).toHaveLength(1);
+    expect(codes[0]!.severity).toBe("error");
   });
 });

@@ -94,5 +94,107 @@ namespace TacSim.Tests
             Assert.IsFalse(second.Synced);
             Assert.AreEqual(0, second.LinksRepaired);
         }
+
+        // B-385: the relay foundry's own product is no market good.
+        [Test]
+        public void AuditCrossPackRefs_TakesTheRelayPairForTheFoundrysOwnProduct()
+        {
+            List<string> Findings(string id, string input)
+            {
+                var goods = TacSimStationTestGround.Shipped("market/goods.json");
+                var doc = TacSimStationTestGround.Shipped("relays/manufacture-v1.json");
+                doc["manifest"]["id"] = JsonNode.FromString(id);
+                doc["entries"]["private_pair"]["def"]["inputs"][0]["commodity"] = JsonNode.FromString(input);
+                return TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "tacsim.market.goods", RepoPath = "market/goods.json", BaselinePrettyJson = goods.ToJson(), CurrentDoc = goods },
+                    new StagedContentFile { Id = id, RepoPath = "relays/manufacture-v1.json", CurrentDoc = doc },
+                }, null).Findings.ConvertAll(f => $"{f.Code} {f.TargetRef}");
+            }
+
+            CollectionAssert.IsEmpty(Findings("tacsim.relay.manufacture", "relay_blank"));
+            CollectionAssert.AreEqual(new[] { "INDUSTRY_UNKNOWN_GOOD relay_blanc" }, Findings("tacsim.relay.manufacture", "relay_blanc"));
+            CollectionAssert.AreEqual(new[] { "INDUSTRY_UNKNOWN_GOOD relay_pair" }, Findings("tacsim.industry.other", "relay_blank"));
+        }
+
+        // ---- B-160: the sync follows a known rename and never guesses ----
+
+        private const string Quests = "tacsim.quests.first_steps";
+
+        private static List<StagedContentFile> ShippedCeres(System.Action<JsonNode, JsonNode> change)
+        {
+            StagedContentFile Load(string id, string path)
+            {
+                var doc = TacSimStationTestGround.Shipped(path);
+                return new StagedContentFile { Id = id, RepoPath = path, BaselinePrettyJson = doc.ToJson(), CurrentDoc = doc };
+            }
+            var files = new List<StagedContentFile>
+            {
+                Load("neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json"),
+                Load("tacsim.cast.ceres_freeport", "cast/ceres_freeport.json"),
+                Load(Quests, "quests/first_steps.json"),
+            };
+            change(files[1].CurrentDoc["entries"], files[0].CurrentDoc["entries"]);
+            return files;
+        }
+
+        private static List<string> Givers(TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackSyncResult res)
+        {
+            var givers = new List<string>();
+            foreach (var entry in res.UpdatedDocs.Find(d => d.Id == Quests).NextDoc["entries"].AsObject().Values)
+                givers.Add(entry["def"].Str("npc", ""));
+            return givers;
+        }
+
+        [Test]
+        public void SyncCrossPackRefs_FollowsAGiverWhoseNameStayed()
+        {
+            var files = ShippedCeres((cast, _) =>
+            {
+                cast["npc.harbormaster"] = cast["npc.oduya"];
+                cast.RemoveKey("npc.oduya");
+            });
+            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(files);
+            Assert.IsTrue(res.Synced);
+            CollectionAssert.Contains(Givers(res), "npc.harbormaster");
+            Assert.IsNull(res.ReportAfter.Findings.Find(x => x.TargetRef == "npc.oduya"));
+        }
+
+        [Test]
+        public void SyncCrossPackRefs_KeepsARemovedGiverOpenAndTakesTheAuthorsChoice()
+        {
+            var files = ShippedCeres((cast, _) => cast.RemoveKey("npc.oduya"));
+            var open = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(files).Findings.FindAll(x => x.TargetRef == "npc.oduya");
+            Assert.AreEqual(1, open.Count);
+            Assert.IsFalse(open[0].AutoSyncable);
+            Assert.AreEqual("", open[0].SuggestedTarget);
+            Assert.IsTrue(open[0].CausedByStagedEdit);
+            CollectionAssert.Contains(open[0].Candidates, "npc.akintola");
+
+            var guess = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(files);
+            Assert.IsNull(guess.UpdatedDocs.Find(d => d.Id == Quests));
+            Assert.Greater(guess.ReportAfter.BrokenLinksCount, 0);
+
+            var choices = new Dictionary<string, string> { [open[0].Key] = "npc.nobody" };
+            Assert.AreEqual(0, TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(files, null, choices).QuestRefsSynced);
+            choices[open[0].Key] = "npc.akintola";
+            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(files, null, choices);
+            Assert.AreEqual(1, res.QuestRefsSynced);
+            CollectionAssert.DoesNotContain(Givers(res), "npc.oduya");
+        }
+
+        [Test]
+        public void SyncCrossPackRefs_LeavesAnNpcOfARemovedRoomForTheAuthor()
+        {
+            var files = ShippedCeres((cast, station) => station.RemoveKey(cast["npc.oduya"]["def"].Str("room", "")));
+            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(files);
+            Assert.AreEqual(0, res.NpcRoomsSynced);
+            var open = res.ReportAfter.Findings.Find(x => x.SourceEntryId == "npc.oduya");
+            Assert.IsFalse(open.AutoSyncable);
+            var chosen = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(
+                files, null, new Dictionary<string, string> { [open.Key] = open.Candidates[0] });
+            Assert.AreEqual(1, chosen.NpcRoomsSynced);
+            Assert.IsNull(chosen.ReportAfter.Findings.Find(x => x.SourceEntryId == "npc.oduya"));
+        }
     }
 }

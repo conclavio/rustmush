@@ -30,14 +30,16 @@ The server rechecks current authority when resolving and preparing the chosen
 offer. Old quotes, a different character's offer or changed terms may be refused.
 The old ambiguous `market-mind-house` name is no longer a selectable action.
 
-A house's own license to a mind it filed runs 365 game days, then 3 days of
+A house's own license to a mind it filed runs 365 game days, then 28 days of
 Grace; its catalog sells through both and stops when the Grace ends. A paid
-House license runs 90 game days and renews for another 90.
+House license runs 90 game days, with the same Grace, and renews for another 90.
+`help mind-licenses` says what the three Houses' minds do.
 
 Your House Pins appear in `+minds/holdings`. Renew one with `+minds/renew <license>` and
 its `/pay` and `/decline` steps, as for a personal license, and resell one with
-`+minds/resell <license>=<player> price=<credits>`. A buyer of a resold House Pin needs the
-same standing as a buyer of a new one. Buying a House Pin still uses the actions above.
+`+minds/resell <license>=<player> price=<credits>`. To buy or renew a Coprates Drill
+license, new or resold, you must be a member of the Republic at the time; the other two
+Houses ask for no membership. Buying a House Pin still uses the actions above.
 
 Where `+minds/renew` is not open, including any launch without the player market, a House
 Pin renews through the actions `house-renewal-draft`, `house-renewal-fund`,

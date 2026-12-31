@@ -35,7 +35,6 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int ReadinessScore;
-        public string Grade = "F";
         public bool ReadyForRelease;
         public string NextPriorityAction = string.Empty;
         public readonly List<StudioUnitReleaseGateFinding> Findings = new List<StudioUnitReleaseGateFinding>();
@@ -45,34 +44,24 @@ namespace TacSim.UI
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport Flight;
     }
 
-    public sealed class StudioUnitReleaseGateHealResult
-    {
-        public JsonNode Doc;
-        public bool Healed;
-        public int LoadoutFixes;
-        public int SurvivabilityFixes;
-        public int FlightFixes;
-        public int InteriorFixes;
-        public int TotalActions;
-        public int ScoreBefore;
-        public int ScoreAfter;
-        public string GradeBefore = "F";
-        public string GradeAfter = "F";
-        public StudioUnitReleaseGateReport ReportBefore;
-        public StudioUnitReleaseGateReport ReportAfter;
-        public string Summary = string.Empty;
-    }
-
     public static class TacSimUnitReleaseGateModel
     {
-        private static string GradeForScore(int score)
+        /// <summary>The pillar that already reports a unit validator's error. The gate reports the rest itself.</summary>
+        private static readonly Dictionary<string, string> PillarOfIssue = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
+            { "duplicate_component_id", "loadout" },
+            { "dangling_component_section", "loadout" },
+            { "missing_heat_sink", "loadout" },
+            { "broken_struck_through", "survivability" },
+            { "duplicate_facet_band", "survivability" },
+            { "bad_hit_weights", "survivability" },
+            { "dangling_weight_section", "survivability" },
+            { "invalid_logistics", "flight" },
+            { "invalid_interior_store", "interior" },
+            { "invalid_interior_space", "interior" },
+            { "invalid_interior_exit", "interior" },
+            { "dangling_interior_exit", "interior" },
+        };
 
         private static bool HasFinding(List<StudioUnitReleaseGateFinding> findings, string code)
         {
@@ -85,21 +74,23 @@ namespace TacSim.UI
 
         private static string ResolveNextPriorityAction(List<StudioUnitReleaseGateFinding> findings)
         {
-            if (findings.Count == 0) return "Unit design passes release gate — ready for PR";
+            if (findings.Count == 0) return "No fault found here. The server's Check decides whether the unit can go live";
             if (HasFinding(findings, "MISSING_UNIT_DEFINITION"))
                 return "Add a valid unit entry definition before publishing";
+            var schema = findings.Find(f => f.Code == "SCHEMA_ERROR");
+            if (schema != null) return schema.Message;
             if (HasFinding(findings, "LOADOUT_ERROR"))
-                return "Repair hardpoint component IDs, section refs, and thermal sink errors";
+                return "Repair hardpoint component IDs, section refs, power fields, and thermal sink errors";
             if (HasFinding(findings, "SURVIVABILITY_ERROR"))
                 return "Repair broken armor/consequence refs and silhouette band integrity";
             if (HasFinding(findings, "FLIGHT_LOGISTICS_ERROR"))
-                return "Repair ship dry mass, drive law, landing thrust, or payload rail errors";
+                return "Repair ship dry mass, berths, drive law, or payload rail errors";
             if (HasFinding(findings, "INTERIOR_ERROR"))
                 return "Repair ship interior compartment connectivity, berths sync, or payload ceiling";
             if (HasFinding(findings, "LOADOUT_WARNING"))
-                return "Tune thermal dissipation, primary sight, power plant, and manifest requires";
+                return "Check thermal dissipation, primary sight, power plant, and manifest requires";
             if (HasFinding(findings, "SURVIVABILITY_WARNING"))
-                return "Add missing silhouette bands, kill condition, and normalize hit weights";
+                return "Check the silhouette bands, kill condition, hit weights, and flank armor";
             if (HasFinding(findings, "FLIGHT_LOGISTICS_WARNING"))
                 return "Size ship fuel and provisions for target corridor mission envelope";
             return "Polish ship interior hatches, store rooms, and compartment aliases";
@@ -135,7 +126,6 @@ namespace TacSim.UI
                     WarningCount = 0,
                     AutoFixableCount = 0,
                     ReadinessScore = 0,
-                    Grade = "F",
                     ReadyForRelease = false,
                     Loadout = loadout,
                     Survivability = survivability,
@@ -178,7 +168,7 @@ namespace TacSim.UI
                     Pillar = "loadout",
                     Code = "LOADOUT_WARNING",
                     Count = loadout.Audit.WarningCount,
-                    AutoFixable = loadout.NeedsHealing,
+                    AutoFixable = false,
                     Message = $"{loadout.Audit.WarningCount} hardpoint/requires loadout warning(s).",
                 });
             }
@@ -213,7 +203,7 @@ namespace TacSim.UI
                     Pillar = "survivability",
                     Code = "SURVIVABILITY_WARNING",
                     Count = warnCount,
-                    AutoFixable = survHealWarnCount > 0,
+                    AutoFixable = false,
                     Message = $"{warnCount} survivability/silhouette warning(s) across {survivability.PresentStandardBandCount}/5 standard bands.",
                 });
             }
@@ -272,10 +262,28 @@ namespace TacSim.UI
                         Pillar = "flight",
                         Code = "FLIGHT_LOGISTICS_WARNING",
                         Count = flight.TotalWarnings,
-                        AutoFixable = flight.AutoFixableCount > 0,
+                        AutoFixable = false,
                         Message = $"{flight.TotalWarnings} flight endurance/envelope warning(s) for {flight.TargetId}.",
                     });
                 }
+            }
+
+            // 5. What the unit validator refuses and no pillar above reports
+            var schemaErrors = TacSimUnitDesignerModel.Validate(model).FindAll(issue =>
+                issue.IsError &&
+                !(PillarOfIssue.TryGetValue(issue.Code, out string pillar) &&
+                  findings.Exists(x => x.Severity == "error" && x.Pillar == pillar)));
+            if (schemaErrors.Count > 0)
+            {
+                findings.Insert(0, new StudioUnitReleaseGateFinding
+                {
+                    Severity = "error",
+                    Pillar = "schema",
+                    Code = "SCHEMA_ERROR",
+                    Count = schemaErrors.Count,
+                    AutoFixable = false,
+                    Message = $"{schemaErrors.Count} fault(s) that the server refuses. First: {schemaErrors[0].Message}",
+                });
             }
 
             int loadoutScore = loadout.LoadoutReadinessScore;
@@ -313,7 +321,6 @@ namespace TacSim.UI
             int readinessScore = (rawWeighted + 50) / 100;
             if (errorCount > 0 && readinessScore > 89)
                 readinessScore = 89;
-            string grade = GradeForScore(readinessScore);
             bool readyForRelease = errorCount == 0 && readinessScore >= 75;
 
             var rep = new StudioUnitReleaseGateReport
@@ -334,7 +341,6 @@ namespace TacSim.UI
                 WarningCount = warningCount,
                 AutoFixableCount = autoFixableCount,
                 ReadinessScore = readinessScore,
-                Grade = grade,
                 ReadyForRelease = readyForRelease,
                 NextPriorityAction = ResolveNextPriorityAction(findings),
                 Loadout = loadout,
@@ -344,117 +350,6 @@ namespace TacSim.UI
             };
             rep.Findings.AddRange(findings);
             return rep;
-        }
-
-        public static StudioUnitReleaseGateHealResult HealUnitFull(
-            JsonNode doc,
-            string missionTargetId = "inner_corridor")
-        {
-            var reportBefore = AnalyzeReleaseGate(doc, missionTargetId);
-            if (!reportBefore.HasUnit)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Doc = doc,
-                    Healed = false,
-                    ScoreBefore = reportBefore.ReadinessScore,
-                    ScoreAfter = reportBefore.ReadinessScore,
-                    GradeBefore = reportBefore.Grade,
-                    GradeAfter = reportBefore.Grade,
-                    ReportBefore = reportBefore,
-                    ReportAfter = reportBefore,
-                    Summary = "No valid combat unit or spacecraft definition found to heal.",
-                };
-            }
-
-            var curDoc = doc;
-            int loadoutFixes = 0;
-            int survivabilityFixes = 0;
-            int flightFixes = 0;
-            int interiorFixes = 0;
-
-            // Stage 1: Hardpoint & thermal loadout
-            var nextLoad = TacSimUnitHardpointAuditModel.HealLoadout(curDoc, out var loadRes);
-            if (loadRes != null && loadRes.Healed && loadRes.TotalFixes > 0)
-            {
-                curDoc = nextLoad;
-                loadoutFixes = loadRes.TotalFixes;
-            }
-
-            // Stage 2: Armor & vulnerability integrity
-            var nextSurv = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(curDoc, out var survRes);
-            if (survRes != null && survRes.Healed && survRes.TotalFixes > 0)
-            {
-                curDoc = nextSurv;
-                survivabilityFixes = survRes.TotalFixes;
-            }
-
-            // Stage 3: Ship flight logistics
-            var midFlight = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(curDoc, missionTargetId);
-            if (midFlight.HasLogistics && midFlight.AutoFixableCount > 0)
-            {
-                var flightRes = TacSimShipLogisticsRailAuditModel.HealFlightLogistics(curDoc, missionTargetId);
-                if (flightRes != null && flightRes.Changed && flightRes.TotalActions > 0)
-                {
-                    curDoc = flightRes.Doc;
-                    flightFixes = flightRes.TotalActions;
-                }
-            }
-
-            // Stage 4: Ship interior resilience & payload ceiling sync
-            var midInterior = TacSimShipInteriorAuditModel.AnalyzeResilience(curDoc);
-            if (midInterior.NeedsHealing)
-            {
-                var nextInt = TacSimShipInteriorAuditModel.HealInteriorFull(curDoc, out var intRes);
-                if (intRes != null && intRes.Healed && intRes.TotalFixes > 0)
-                {
-                    curDoc = nextInt;
-                    interiorFixes = intRes.TotalFixes;
-                }
-            }
-
-            int totalActions = loadoutFixes + survivabilityFixes + flightFixes + interiorFixes;
-            var reportAfter = totalActions > 0 ? AnalyzeReleaseGate(curDoc, missionTargetId) : reportBefore;
-
-            if (totalActions == 0)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Doc = doc,
-                    Healed = false,
-                    ScoreBefore = reportBefore.ReadinessScore,
-                    ScoreAfter = reportBefore.ReadinessScore,
-                    GradeBefore = reportBefore.Grade,
-                    GradeAfter = reportBefore.Grade,
-                    ReportBefore = reportBefore,
-                    ReportAfter = reportAfter,
-                    Summary = $"Unit \"{reportBefore.UnitLabel}\" already passes all automated release-gate checks (Grade {reportBefore.Grade} {reportBefore.ReadinessScore}%).",
-                };
-            }
-
-            var parts = new List<string>();
-            if (loadoutFixes > 0) parts.Add($"{loadoutFixes} loadout fix(es)");
-            if (survivabilityFixes > 0) parts.Add($"{survivabilityFixes} survivability fix(es)");
-            if (flightFixes > 0) parts.Add($"{flightFixes} flight logistics fix(es)");
-            if (interiorFixes > 0) parts.Add($"{interiorFixes} interior fix(es)");
-
-            return new StudioUnitReleaseGateHealResult
-            {
-                Doc = curDoc,
-                Healed = true,
-                LoadoutFixes = loadoutFixes,
-                SurvivabilityFixes = survivabilityFixes,
-                FlightFixes = flightFixes,
-                InteriorFixes = interiorFixes,
-                TotalActions = totalActions,
-                ScoreBefore = reportBefore.ReadinessScore,
-                ScoreAfter = reportAfter.ReadinessScore,
-                GradeBefore = reportBefore.Grade,
-                GradeAfter = reportAfter.Grade,
-                ReportBefore = reportBefore,
-                ReportAfter = reportAfter,
-                Summary = $"Healed unit \"{reportAfter.UnitLabel}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
-            };
         }
 
         // =========================================================================
@@ -494,7 +389,6 @@ namespace TacSim.UI
             public int InteriorScore;
             public int FlightScore;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -523,7 +417,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int FleetScore;
-            public string Grade = "F";
             public readonly List<StudioUnitFleetMatrixRow> Units = new List<StudioUnitFleetMatrixRow>();
             public readonly List<StudioUnitFleetMatrixFinding> Findings = new List<StudioUnitFleetMatrixFinding>();
             public string Summary = string.Empty;
@@ -647,7 +540,6 @@ namespace TacSim.UI
                         InteriorScore = gate.InteriorScore,
                         FlightScore = gate.FlightScore,
                         ReadinessScore = gate.ReadinessScore,
-                        Grade = gate.Grade,
                         ReadyForRelease = gate.ReadyForRelease,
                         ErrorCount = gate.ErrorCount,
                         WarningCount = gate.WarningCount,
@@ -737,7 +629,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "UNIT_PACK_NOT_READY",
                             TargetId = r.PackId,
-                            Message = $"Unit pack '{r.PackId}' ({r.UnitId}) is not release-ready (Grade {r.Grade} {r.ReadinessScore}%, {r.ErrorCount}e/{r.WarningCount}w).",
+                            Message = $"Unit pack '{r.PackId}' ({r.UnitId}) needs work (advice score {r.ReadinessScore}%, {r.ErrorCount}e/{r.WarningCount}w).",
                         });
                     }
                 }
@@ -845,7 +737,6 @@ namespace TacSim.UI
             int fleetScore = totalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, averageReadinessScore - errorCount * 15 - warningCount * 5));
-            string grade = GradeForScore(fleetScore);
 
             rep.TotalPacks = totalPacks;
             rep.ReadyPackCount = readyPackCount;
@@ -864,25 +755,24 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.FleetScore = fleetScore;
-            rep.Grade = grade;
-            rep.Summary = $"Unit Fleet Matrix Grade {grade} ({fleetScore}%) · {readyPackCount}/{totalPacks} ready ({shipCount} ship / {groundCount} ground) · Classes {rep.CoveredClasses.Count}/6 · Avg {averageReadinessScore}% · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Unit Fleet Matrix: advice score {fleetScore}% · {readyPackCount}/{totalPacks} clear ({shipCount} ship / {groundCount} ground) · Classes {rep.CoveredClasses.Count}/6 · Avg {averageReadinessScore}% · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Ship & Combat Unit Catalog Fleet Release Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({fleetScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Fleet:** {totalPacks} unit(s) ({readyPackCount}/{totalPacks} release-ready · {shipCount} ship / {groundCount} ground · {interiorCount} interior · {logisticsCount} logistics · target `{effectiveTarget}`)\n");
+            md.Append($"- **Advice score:** {fleetScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Fleet:** {totalPacks} unit(s) ({readyPackCount}/{totalPacks} clear · {shipCount} ship / {groundCount} ground · {interiorCount} interior · {logisticsCount} logistics · target `{effectiveTarget}`)\n");
             md.Append($"- **Class Coverage:** {rep.CoveredClasses.Count}/6 ({(rep.CoveredClasses.Count > 0 ? string.Join(", ", rep.CoveredClasses) : "none")}) · missing: {(rep.MissingClasses.Count > 0 ? string.Join(", ", rep.MissingClasses) : "none")}\n");
             md.Append($"- **Readiness & Pool:** avg {averageReadinessScore}% (range {minReadinessScore}%..{maxReadinessScore}%) · {totalArmorPool} armor · {totalInternalsPool} internals · {totalHardpoints} hardpoint(s) · {totalAutoFixableCount} auto-fixable");
 
             if (rep.Units.Count > 0)
             {
                 md.Append("\n\n### Unit Release Roster (Weakest First)\n\n");
-                md.Append("| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n");
+                md.Append("| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Advice score | Status |\n");
                 md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Units.Count; i++)
                 {
                     var r = rep.Units[i];
-                    md.Append($"\n| `{r.UnitId}` ({r.Label}) | {r.UnitClass} | {(r.IsShip ? "ship" : "ground")} | {r.TotalArmor} / {r.TotalInternals} | {r.HardpointCount} | {r.LoadoutScore}% | {r.SurvivabilityScore}% | {r.Grade} ({r.ReadinessScore}%) | {(r.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{r.UnitId}` ({r.Label}) | {r.UnitClass} | {(r.IsShip ? "ship" : "ground")} | {r.TotalArmor} / {r.TotalInternals} | {r.HardpointCount} | {r.LoadoutScore}% | {r.SurvivabilityScore}% | {r.ReadinessScore}% | {(r.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

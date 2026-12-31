@@ -1,5 +1,6 @@
-using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
 
@@ -8,198 +9,204 @@ namespace TacSim.Tests
     public sealed class TacSimWorldAffairsTests
     {
         [Test]
-        public void WorldAffairsParser_MergesFactionsStandingDossierClocksTerritoryOperationAndChronicle()
+        public void AStandingStandsOnTheMeterBetweenItsEnds()
         {
-            var state = new TacSimWorldAffairsState();
+            Assert.AreEqual(0.71f, TacSimSceneAndIntelModal.NormalizeStandingRatio(42), 0.005f);
+        }
+    }
 
-            Assert.IsTrue(state.IngestOutput(
-                "Factions:\n" +
-                "  Ceres Freeport  (4 known members) — you are Dock Factor\n" +
-                "  Martian Republic  (12 known members)"));
-            Assert.IsTrue(state.IngestOutput(
-                "Ceres Freeport: Trusted (+42).\n" +
-                "Martian Republic: Cold (-28)."));
+    /// <summary>
+    /// The Isidis operation in the World window (doc 53c unit CL.60), in a whole client that talks to the recorded server. The
+    /// twins are `isidisOperation.test.ts` and the terminal's `world_desk/isidis_tests.rs`.
+    /// </summary>
+    public sealed partial class TacSimPortFeedTests
+    {
+        private const string AsksForTheOperation = @"port.network {""sections"":[""isidis_operation""]}";
+        private JsonNode Isidis => _server.Frames["port.network"]["isidis_operation"];
+        private TacSimActRows OperationRows => World.OperationRowsForTests;
+        private JsonNode Job(int index) => Isidis["work"]["rows"][index];
 
-            Assert.AreEqual(2, state.Snapshot.Factions.Count);
-            Assert.AreEqual("Ceres Freeport", state.Snapshot.Factions[0].Name);
-            Assert.AreEqual(4, state.Snapshot.Factions[0].KnownMembers);
-            Assert.IsTrue(state.Snapshot.Factions[0].IsMember);
-            Assert.AreEqual("Dock Factor", state.Snapshot.Factions[0].MemberTitle);
-            Assert.IsTrue(state.Snapshot.Factions[0].HasStanding);
-            Assert.AreEqual("Trusted", state.Snapshot.Factions[0].StandingBand);
-            Assert.AreEqual(42, state.Snapshot.Factions[0].StandingScore);
-            Assert.AreEqual(0.71f, TacSimWorldAffairsState.NormalizeStandingRatio(42), 0.005f);
-
-            // Inspect faction dossier & receipts
-            state.BeginFactionInspect("Ceres Freeport");
-            Assert.IsTrue(state.IngestOutput(
-                "Ceres Freeport  (also known as The Freeport)\n" +
-                "  Independent belt anchorage.\n" +
-                "  Holds Isidis Concession (de facto)."));
-            Assert.IsTrue(state.IngestOutput(
-                "Ceres Freeport: Trusted (+42).\n" +
-                "  +15: Delivered emergency water [haul:42]\n" +
-                "  -5: Late berth settlement [fine:7] (voided)"));
-
-            Assert.AreEqual(3, state.Snapshot.SelectedFactionDossierLines.Count);
-            Assert.AreEqual(2, state.Snapshot.SelectedFactionReceipts.Count);
-            Assert.AreEqual(15, state.Snapshot.SelectedFactionReceipts[0].Delta);
-            Assert.AreEqual("haul:42", state.Snapshot.SelectedFactionReceipts[0].Cause);
-            Assert.IsTrue(state.Snapshot.SelectedFactionReceipts[1].Voided);
-
-            // Clocks
-            Assert.IsTrue(state.IngestOutput(
-                "Faction clocks you know of:\n" +
-                "  Concession Review [5/6] — Martian Republic\n" +
-                "  Hold the Concession [4/4] — Ceres Freeport"));
-            Assert.AreEqual(2, state.Snapshot.Clocks.Count);
-            Assert.AreEqual(5, state.Snapshot.Clocks[0].Filled);
-            Assert.AreEqual(6, state.Snapshot.Clocks[0].Segments);
-            Assert.IsTrue(state.Snapshot.Clocks[1].Completed);
-
-            // Territory
-            Assert.IsTrue(state.IngestOutput(
-                "Territory:\n" +
-                "  Isidis Concession — Ceres Freeport (de facto since 2142-05-01, contested by Martian Republic); Martian Republic (de jure since 2138-01-01)  [map: locality Isidis Basin]\n" +
-                "  Outer Belt — unclaimed"));
-            Assert.AreEqual(2, state.Snapshot.Territories.Count);
-            Assert.IsTrue(state.Snapshot.Territories[0].IsContested);
-            Assert.AreEqual(2, state.Snapshot.Territories[0].Holdings.Count);
-            Assert.AreEqual("Isidis Basin", state.Snapshot.Territories[0].MapFootprint.Replace("locality ", ""));
-            Assert.IsTrue(state.Snapshot.Territories[1].IsUnclaimed);
-
-            // Live Isidis operation
-            Assert.IsTrue(state.IngestOutput(
-                "The Isidis operation (operation 7): Marshal Vane, for the Republic, against Ceres Freeport, for the Freeport, defending.\n" +
-                "  The stake: If the Republic wins, it administers the Isidis Concession.\n" +
-                "  Declared 2142-06-01 IC. The window is open: it closes 2142-06-15 IC (in about 14 real hours).\n" +
-                "  How it is decided: the Freeport holds if Occator's tank farm at Isidis stands at 400 t of propellant when the window closes. It holds 260 t now.\n" +
-                "Clocks:\n" +
-                "  Concession Review (the Republic): 6 of 6, filled.\n" +
-                "  Hold the Concession (the Freeport): 3 of 6.\n" +
-                "Work for it:\n" +
-                "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81\n" +
-                "  Escort 82 for the Freeport: guard the hauler of haul 81; pays 450.00cr. Take it at Ceres Freeport: +escort/accept 82 with=<hull>\n" +
-                "Isidis now: the Freeport administers the Concession (since 2142-05-01 IC), and cargo sold at Isidis pays no import duty."));
-
-            Assert.IsTrue(state.Snapshot.Operation.IsActive);
-            Assert.AreEqual("7", state.Snapshot.Operation.OperationId);
-            Assert.AreEqual(260, state.Snapshot.Operation.TankFarmCurrentT);
-            Assert.AreEqual(400, state.Snapshot.Operation.TankFarmThresholdT);
-            Assert.AreEqual(2, state.Snapshot.Operation.Clocks.Count);
-            Assert.AreEqual(2, state.Snapshot.Operation.OpenWork.Count);
-            Assert.AreEqual("+haul/accept 81", TacSimWorldAffairsState.BuildOperationAcceptCommand(state.Snapshot.Operation.OpenWork[0], "#91"));
-            Assert.AreEqual("+escort/accept 82 with=#91", TacSimWorldAffairsState.BuildOperationAcceptCommand(state.Snapshot.Operation.OpenWork[1], "#91"));
-
-            // Chronicle & archive pagination
-            Assert.IsTrue(state.IngestOutput(
-                "Previously, in the chronicle:\n" +
-                "  Freeport convoy broke the Isidis embargo. [Nadia, Phoenix]\n" +
-                "  Minor customs dispute settled quietly. [Stickney]  (retconned)"));
-            Assert.AreEqual(-1, state.Snapshot.ChronicleArchivePage);
-            Assert.AreEqual(2, state.Snapshot.Chronicle.Count);
-            Assert.IsFalse(state.Snapshot.Chronicle[0].Retconned);
-            Assert.AreEqual(2, state.Snapshot.Chronicle[0].Entities.Count);
-            Assert.IsTrue(state.Snapshot.Chronicle[1].Retconned);
-
-            Assert.IsTrue(state.IngestOutput(
-                "Previously, in the chronicle (archive page 2):\n" +
-                "  First shuttle berthed at Aitken. [Aitken Highport]"));
-            Assert.AreEqual(2, state.Snapshot.ChronicleArchivePage);
-            Assert.AreEqual(1, state.Snapshot.Chronicle.Count);
+        private void OpenOperation()
+        {
+            OpenClient();
+            var held = Sample("port_network_isidis.json");
+            foreach (string key in new[] { "isidis_operation", "now_ic", "now_utc" }) _server.Frames["port.network"][key] = held[key];
         }
 
         [Test]
-        public void WorldAffairs_SanitizesFactionCommandsAndSilencesOnlyReadOnlyQueries()
+        public void TheOperationShowsItsTimesItsStakeAndThePast()
         {
-            Assert.AreEqual(string.Empty, TacSimWorldAffairsState.BuildFactionInspectCommand("Bad\n@shutdown"));
-            Assert.AreEqual(string.Empty, TacSimWorldAffairsState.BuildStandingInspectCommand("Bad;quit"));
-            Assert.AreEqual("+faction Ceres Freeport", TacSimWorldAffairsState.BuildFactionInspectCommand("Ceres Freeport"));
-
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+factions"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+faction Ceres Freeport"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+standing"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+clocks"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+territory"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+operation"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle/archive 1"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+faction/stance freeport=republic/hostile"));
+            OpenOperation();
+            Open(SceneIntelTab.TerritoryChronicle);
+            foreach (string line in new[]
+            {
+                "<b>Operation #11 [NOTICE]</b>",
+                "Declared 31s ago (IC). The window opens in 27d (IC), about 27 real hours, and closes in 55d (IC), about 55 real hours.",
+                "Republic Customs Office, for the Republic, against Occator Water & Propellant and Meridiani Security Group, for the Freeport, defending.",
+                "The stake: If the Republic wins, it administers the Isidis Concession",
+                "Isidis now: the Freeport administers the Concession, for 2d (IC). Cargo sold at Isidis pays no import duty.",
+                "has at least 2905 t of reaction mass when the window closes. The last reading is 2998 t, first read today (IC).",
+                "The Concession Review (the Republic): 6 of 6, filled.",
+                "Hold the Concession (the Freeport): 3 of 6.",
+                "Operation #7, declared 1d ago (IC): it ended with no change at Isidis.",
+                "Operation #3, declared 2d ago (IC): the Freeport held the Concession."
+            })
+                StringAssert.Contains(line, OperationRows.Shown);
+            StringAssert.DoesNotContain(TacSimFeedWords.Unknown, OperationRows.Shown);
+            var texts = _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Where(t => t.gameObject.activeInHierarchy).Select(t => t.text);
+            CollectionAssert.Contains(texts, "OCCATOR TANK FARM (REACTION MASS): 2998 / 2905 t");
+            CollectionAssert.IsEmpty(_sent);
         }
 
         [Test]
-        public void SceneAndIntelModal_FourTabWorldAffairsDesk_HydratesUiAndDispatchesSanitizedActions()
+        public void OnlyANoticeAndAnOpenWindowAreActive()
         {
-            var rootGo = new GameObject("WaveOWorldAffairsModalRoot");
-            try
+            OpenOperation();
+            Open(SceneIntelTab.TerritoryChronicle);
+            void Phase(string phase, string outcome)
             {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                Assert.IsNotNull(hud.SceneIntelModal);
-
-                var sent = new List<string>();
-                hud.SceneIntelModal.OnCommandRequested += c => sent.Add(c);
-                hud.SceneIntelModal.SetActiveHullId("#91");
-
-                // Opening Tab 2 dispatches silent +factions, +standing, +clocks
-                hud.SceneIntelModal.SetOpen(true);
-                hud.SceneIntelModal.SelectTab(SceneIntelTab.FactionsClocks);
-                CollectionAssert.Contains(sent, "+factions");
-                CollectionAssert.Contains(sent, "+standing");
-                CollectionAssert.Contains(sent, "+clocks");
-
-                // Ingesting server output hydrates pooled faction & clock rows
-                hud.SceneIntelModal.IngestServerOutput(
-                    "Factions:\n  Ceres Freeport  (4 known members) — you are Dock Factor\n" +
-                    "Ceres Freeport: Trusted (+42).\n" +
-                    "Faction clocks you know of:\n  Concession Review [5/6] — Martian Republic",
-                    string.Empty);
-                Assert.AreEqual(1, hud.SceneIntelModal.VisibleFactionRowCount);
-                Assert.AreEqual(1, hud.SceneIntelModal.VisibleClockRowCount);
-
-                // Clicking faction row dispatches +faction and +standing for that faction
-                sent.Clear();
-                Assert.IsTrue(hud.SceneIntelModal.ClickFactionRowForTests(0));
-                CollectionAssert.Contains(sent, "+faction Ceres Freeport");
-                CollectionAssert.Contains(sent, "+standing Ceres Freeport");
-
-                hud.SceneIntelModal.IngestServerOutput(
-                    "Ceres Freeport: Trusted (+42).\n  +15: Emergency haul [haul:42]",
-                    string.Empty);
-                StringAssert.Contains("Emergency haul", hud.SceneIntelModal.FactionDossierSnapshot);
-
-                // Opening Tab 3 dispatches +territory, +operation, +chronicle and renders 1-click work buttons
-                sent.Clear();
-                hud.SceneIntelModal.SelectTab(SceneIntelTab.TerritoryChronicle);
-                CollectionAssert.Contains(sent, "+territory");
-                CollectionAssert.Contains(sent, "+operation");
-                CollectionAssert.Contains(sent, "+chronicle");
-
-                hud.SceneIntelModal.IngestServerOutput(
-                    "Territory:\n  Isidis Concession — Ceres Freeport (de facto since 2142-05-01, contested by Martian Republic)\n" +
-                    "The Isidis operation (operation 7): Marshal Vane, for the Republic, against Ceres Freeport, for the Freeport, defending.\n" +
-                    "  How it is decided: the Freeport holds if Occator's tank farm at Isidis stands at 400 t of propellant when the window closes. It holds 260 t now.\n" +
-                    "Work for it:\n" +
-                    "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81\n" +
-                    "  Escort 82 for the Freeport: guard the hauler of haul 81; pays 450.00cr. Take it at Ceres Freeport: +escort/accept 82 with=<hull>\n" +
-                    "Previously, in the chronicle:\n  Freeport convoy broke the Isidis embargo. [Nadia]",
-                    string.Empty);
-
-                Assert.AreEqual(1, hud.SceneIntelModal.VisibleTerritoryRowCount);
-                Assert.AreEqual(2, hud.SceneIntelModal.VisibleOpWorkButtonCount);
-                StringAssert.Contains("LIVE OPERATION #7", hud.SceneIntelModal.OperationSummarySnapshot);
-                StringAssert.Contains("Freeport convoy broke the Isidis embargo.", hud.SceneIntelModal.ChronicleSnapshot);
-
-                sent.Clear();
-                Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(0));
-                Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(1));
-                CollectionAssert.Contains(sent, "+haul/accept 81");
-                CollectionAssert.Contains(sent, "+escort/accept 82 with=#91");
+                Set(Isidis["operation"], "phase", $@"""{phase}""");
+                Set(Isidis["operation"], "outcome", outcome);
+                Press("REFRESH");
+                Answered();
             }
-            finally
+            Phase("open", "null");
+            StringAssert.Contains("[OPEN]</b></color>\n<color=#FFEE88>Declared 31s ago (IC). The window is open. It closes in 55d (IC), about 55 real hours.", OperationRows.Shown);
+            StringAssert.Contains("Haul #7", OperationRows.Shown);
+            Phase("settling", "null");
+            StringAssert.Contains("The window is closed, and the result is not settled yet.", OperationRows.Shown);
+            StringAssert.DoesNotContain("Haul #7", OperationRows.Shown);
+            Phase("decided", @"""republic""");
+            StringAssert.Contains("[DECIDED]", OperationRows.Shown);
+            StringAssert.Contains("Decided: the Republic won, and assumed the Concession's administration.", OperationRows.Shown);
+            StringAssert.DoesNotContain("Haul #7", OperationRows.Shown);
+
+            // This sample has none.
+            _server.Frames["port.network"]["isidis_operation"] = Sample("port_network.json")["isidis_operation"];
+            Press("REFRESH");
+            Answered();
+            StringAssert.Contains("<b>No operation is declared at Isidis</b>\nWhen the Concession Review fills, the Republic declares one.", OperationRows.Shown);
+            StringAssert.DoesNotContain("No job is posted", OperationRows.Shown);
+            StringAssert.DoesNotContain("Past Operations", OperationRows.Shown);
+        }
+
+        [Test]
+        public void AJobSaysItsTermsAndWhereToTakeIt_AndGoesOutOnceOnTheSecondPress()
+        {
+            OpenOperation();
+            Open(SceneIntelTab.TerritoryChronicle);
+            StringAssert.Contains("Carry 30 t of reaction mass from Ceres Freeport to Isidis Concession, with a bond of 300.00cr, within 28d (IC) of taking it. Take it at Ceres Freeport.", OperationRows.Shown);
+            StringAssert.Contains("ACCEPT: The goods wait at Ceres Freeport, and your hull is not docked there.", OperationRows.Shown);
+            Assert.IsFalse(OperationRows.Buttons("ACCEPT").Single().interactable);
+            StringAssert.Contains("Guard whoever takes the haul on the passage from Ceres Freeport to Isidis Concession, with no bond", OperationRows.Shown);
+
+            Press("ACCEPT WITH SALT MOTH");
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Press again to send: takes escort #8 with Salt Moth for 400.00cr, with no bond, to be done within 28d (IC) of taking it. +escort/accept 8 with=#411 go", OperationRows.Shown);
+            Press("CONFIRM ACCEPT WITH SALT MOTH");
+            CollectionAssert.AreEqual(new[] { "+escort/accept 8 with=#411 go" }, _sent);
+            Assert.IsFalse(OperationRows.Buttons("SENT").Single().interactable);
+            Assert.IsFalse(OperationRows.Buttons("SELL ALL").Single().interactable);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { AsksForTheOperation }, _server.Asked);
+
+            _sent.Clear();
+            Press("SELL ALL");
+            // Other terms ask anew.
+            Set(Isidis["bid"], "unit_price_text", @"""41.00cr""");
+            Press("REFRESH");
+            Answered();
+            Press("SELL ALL");
+            CollectionAssert.IsEmpty(_sent);
+            string sell = $"+market/sell {Isidis["bid"].Str("listing_id")}=all";
+            StringAssert.Contains($"sells all the reaction mass that you hold there into the bid, 200 t at most, for 41.00cr a tonne. {sell}", OperationRows.Shown);
+            Press("CONFIRM SELL ALL");
+            CollectionAssert.AreEqual(new[] { sell }, _sent);
+        }
+
+        [Test]
+        public void WhatIsNotThereOfTheOperationIsUnknown_AndOpensNothing()
+        {
+            OpenOperation();
+            Set(Job(1), "can_take", "true");
+            Job(1).RemoveKey("pay_text");
+            Isidis["bid"].RemoveKey("can_sell");
+            Open(SceneIntelTab.TerritoryChronicle);
+            StringAssert.Contains("ACCEPT: The server did not say all of its terms.", OperationRows.Shown);
+            StringAssert.Contains("SELL ALL: The server did not say whether you can.", OperationRows.Shown);
+            foreach (var button in OperationRows.Buttons("ACCEPT").Concat(OperationRows.Buttons("SELL ALL"))) button.onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+
+            _server.Frames["port.network"]["isidis_operation"] = JsonNode.NewObject();
+            Press("REFRESH");
+            Answered();
+            foreach (string line in new[]
             {
-                Object.DestroyImmediate(rootGo);
+                "<b>Operation unknown</b>", "Isidis now: unknown", "The last reading is unknown t, first read on an unknown day.", "The clocks: unknown",
+                "What is in this list is unknown."
+            })
+                StringAssert.Contains(line, OperationRows.Shown);
+            StringAssert.DoesNotContain("No job is posted", OperationRows.Shown);
+            StringAssert.DoesNotContain(" 0 ", OperationRows.Shown);
+        }
+
+        [Test]
+        public void TheOperationIsAskedForOnceWhenItsWindowHasOpened_AndInAnotherPlace()
+        {
+            OpenOperation();
+            Isidis["operation"]["opens_ic"] = JsonNode.FromLong(_server.Frames["port.network"].Long("now_ic") + 240);
+            Open(SceneIntelTab.TerritoryChronicle);
+            void Runs(float seconds)
+            {
+                Time.unscaledTime += seconds;
+                World.Update();
+                _server.Pass(AnsweredMs);
             }
+            // Ten seconds, and the minute in which the server moves it on.
+            Runs(69f);
+            CollectionAssert.IsEmpty(_server.Asked);
+            _server.Frames["port.network"]["now_ic"] = Isidis["operation"]["opens_ic"];
+            for (int i = 0; i < 3; i++) Runs(2f);
+            CollectionAssert.AreEqual(new[] { AsksForTheOperation }, _server.Asked);
+
+            _server.Asked.Clear();
+            World.ApplyRoom("#8");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { AsksForTheOperation }, _server.Asked);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        // The pilot stays in the same room aboard. The number of the ship is not in the header of an answer of `port.network`.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TheOperationIsAskedForWhenThePlayersShipDocksOrLeaves(bool inHeader)
+        {
+            OpenOperation();
+            _server.NumbersInHeader = inHeader;
+            _server.Change("port.trade/ship");
+            Open(SceneIntelTab.TerritoryChronicle);
+            _server.Asked.Clear();
+            void Moves(bool canTake)
+            {
+                Set(Job(1), "can_take", canTake ? "true" : "false");
+                _server.Asked.Clear();
+                _server.Change("port.trade/ship");
+                _server.Pass(AnsweredMs);
+                CollectionAssert.Contains(_server.Asked, AsksForTheOperation);
+                Assert.AreEqual(canTake, OperationRows.Buttons("ACCEPT").Single().interactable);
+            }
+            Moves(true);
+            Moves(false);
+
+            _server.Asked.Clear();
+            _server.Change("port.finance/credit");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Asked);
+            Open(SceneIntelTab.FactionsClocks);
+            _server.Asked.Clear();
+            _server.Change("port.trade/ship");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.DoesNotContain(_server.Asked, AsksForTheOperation);
         }
     }
 }

@@ -5,8 +5,8 @@
 //!
 //! The module state slot ([`PartyStore`] — every party, the never-reused allocator,
 //! and one derived index), the persistence key, the staff predicate, and the
-//! registration that wires up the expiry tick ([`crate::tick`]) and the `+party`
-//! surface ([`crate::commands`]).
+//! registration that wires up the expiry tick ([`crate::tick`]), the `+party`
+//! surface ([`crate::commands`]) and the `party` feed ([`crate::panel`]).
 //!
 //! ## Contracts
 //!
@@ -220,7 +220,8 @@ pub(crate) fn push_op(out: &mut Outbox, op: ModuleWrite) {
 
 /// Install a party into RAM and queue its container doc. Both always happen together
 /// — there is no path that writes one without the other — and the `live` projection
-/// is maintained here and nowhere else.
+/// is maintained here and nowhere else. Whoever reads the party is told to ask again
+/// ([`crate::panel::mark_changed`]).
 ///
 /// Panic-free on purpose: this is called from the expiry tick, where a panic takes
 /// the world down, so a record that will not serialize is logged and skipped rather
@@ -231,14 +232,14 @@ pub(crate) fn put_party(ctx: &mut Ctx<'_>, p: Party) {
         p.validate().is_ok(),
         "party: a record was written that its own wire would refuse"
     );
-    let mut pruned = Vec::new();
+    let (mut pruned, mut old) = (Vec::new(), None);
     if let Some(store) = ctx.w.module_state_mut::<PartyStore>() {
         if p.is_terminal() {
             store.live.remove(&p.id);
         } else {
             store.live.insert(p.id);
         }
-        store.parties.insert(p.id, p.clone());
+        old = store.parties.insert(p.id, p.clone());
         if p.is_terminal() {
             pruned = store.prune_disbanded();
         }
@@ -258,6 +259,7 @@ pub(crate) fn put_party(ctx: &mut Ctx<'_>, p: Party) {
     for id in pruned {
         push_op(ctx.out, ModuleWrite::Del { key: party_key(id) });
     }
+    crate::panel::mark_changed(ctx.w, old.as_ref(), &p);
 }
 
 /// Queue the allocator meta doc.
@@ -352,7 +354,7 @@ impl GameModule for PartyModule {
             Arc::new(crate::tick::tick),
         )?;
         crate::commands::register(reg)?;
-        Ok(())
+        crate::panel::register(reg)
     }
 
     fn on_world_loaded(

@@ -87,6 +87,10 @@ use crate::hooks::{
     Admission, AuthResult, BlockReason, CharSummary, NewConn, PixelEvent, SshHooks,
 };
 use crate::kill::{KillSwitch, Killable};
+use crate::tui::OFFERS_FEED;
+use crate::tui::app::people::{PEOPLE_FEED, with_people};
+use crate::tui::port_feeds::{PANEL_CHANGED_FEED, PortRequest, is_port_ask};
+use crate::tui::render::TV_STATUS_FEED;
 use crate::tui::{MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, TuiManifest, TuiSession};
 use crate::welcome::{WelcomeCmd, parse_welcome};
 use crate::{caps, hostkey};
@@ -163,6 +167,23 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum time an opened secondary `sftp` channel may sit without requesting
 /// the `sftp` subsystem before the server closes it (HIGH-6).
 const SFTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Exact read-only side-channel `exec` command that exports the active SSH
+/// connection's live TUI / line-mode panel snapshot as UTF-8 JSON without
+/// touching the primary terminal VT stream (used by `w11term` + `tacsim-shot`).
+pub const TUI_SNAPSHOT_EXEC: &[u8] = b"tui snapshot";
+
+/// Hard upper bound on one `tui snapshot` JSON reply (512 KiB).
+const MAX_TUI_SNAPSHOT_BYTES: usize = 512 * 1024;
+
+/// Minimum spacing between `tui snapshot` replies on one SSH connection so a
+/// buggy or rapid client cannot spin serialization under the connection lock.
+const TUI_SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_millis(200);
+
+/// Per-connection upper bound on secondary auxiliary channel opens (inspect /
+/// SFTP) on direct SSH connections, matching `mush-sshdoorway`'s cap so a
+/// client cannot spam open/close loops indefinitely.
+const MAX_AUX_CHANNEL_OPENS: usize = 256;
 
 /// How often the TUI's WHO rail re-queries the world while `Mode::Tui` is
 /// active (design M15 D5: a read-only 3-5 s refresh that does *not* stamp
@@ -595,6 +616,9 @@ impl Ingress {
                 mode: Mode::Welcome,
                 tui: None,
                 manifest: TuiManifest::default(),
+                panel_changed: None,
+                panel_offers: None,
+                rig_statuses: Vec::new(),
                 repaint: Arc::new(Notify::new()),
                 output_fence: None,
                 history_rendered: Arc::new(Notify::new()),
@@ -614,7 +638,14 @@ impl Ingress {
             sftp_channel: None,
             sftp_in: None,
             sftp_handshake_watchdog: None,
+            sftp_watchdog_expired: None,
             sftp_started: false,
+            inspect_channel: None,
+            inspect_watchdog: None,
+            inspect_watchdog_expired: None,
+            inspect_writer: None,
+            aux_channel_opens: 0,
+            last_inspect_at: None,
             pty_seen: false,
             shell_started: false,
             connected: Arc::new(AtomicBool::new(false)),
@@ -778,6 +809,14 @@ struct Shared {
     /// TUI opened later knows the panel manifest and the character
     /// (interface plan I2).
     manifest: TuiManifest,
+    /// The last `panel.changed` frame. The server sends the first one of a
+    /// connection at once, and a TUI can open much later (doc 53 unit CL.20c).
+    panel_changed: Option<serde_json::Value>,
+    /// The last `panel.offers` frame, for the same reason (unit CL.10b). It can come before the
+    /// `SessionInfo`, which says who plays. A connection plays one character.
+    panel_offers: Option<serde_json::Value>,
+    /// The last `tv.status` frame of each rig, by its ship and slot. No room says what a rig does.
+    rig_statuses: Vec<serde_json::Value>,
     /// Signals the output pump to repaint the TUI without a world event
     /// (resize, input edit). Only pulsed while `Mode::Tui`, so line mode is
     /// never woken by it (invariant T1).
@@ -826,6 +865,60 @@ impl Default for HistoryCursor {
 }
 
 impl Shared {
+    /// Keep what a TUI that opens later must know.
+    fn remember(&mut self, ev: &OutputEvent) {
+        remember_the_room(&mut self.manifest, ev);
+        match ev {
+            OutputEvent::Panel { feed, data, .. } if feed == PANEL_CHANGED_FEED => {
+                self.panel_changed = Some(data.clone());
+            }
+            OutputEvent::Panel { feed, data, .. } if feed == OFFERS_FEED => {
+                self.panel_offers = Some(data.clone());
+            }
+            OutputEvent::Panel { feed, data, .. } if feed == TV_STATUS_FEED => {
+                let rig =
+                    |it: &serde_json::Value| (it["rig"]["hull"].clone(), it["rig"]["slot"].clone());
+                self.rig_statuses.retain(|it| rig(it) != rig(data));
+                self.rig_statuses.push(data.clone());
+            }
+            OutputEvent::Hello { .. } => self.panel_offers = None,
+            _ => {}
+        }
+    }
+
+    fn new_tui(&self) -> Box<TuiSession> {
+        let mut tui = Box::new(TuiSession::new(self.caps, self.manifest.clone()));
+        if let Some(frame) = &self.panel_changed {
+            tui.panel_changed(frame);
+        }
+        if let Some(frame) = &self.panel_offers {
+            tui.panel_offers(frame);
+        }
+        for frame in &self.rig_statuses {
+            tui.rig_status(frame);
+        }
+        tui
+    }
+
+    /// **The clock of the port feeds** (doc 53 unit CL.20c). A request goes
+    /// behind the lines that the player has sent, so that one made after an
+    /// act shows what the act did. One that finds the queue full is lost, and
+    /// the store sends it once more.
+    fn port_feeds_tick(&mut self, commands: &mpsc::WeakSender<GameAction>, now: Instant) {
+        let Some(tui) = self.tui.as_mut() else {
+            return;
+        };
+        let (requests, repaint) = tui.port_feeds_tick(now);
+        for request in requests {
+            if let Some(commands) = commands.upgrade() {
+                let _ = commands.try_send(GameAction::PortFeed(request));
+            }
+        }
+        if repaint {
+            self.repaint.notify_one();
+        }
+    }
+
     fn record_view(&self, hooks: &dyn SshHooks, conn: u64) {
         if let Some((account, _, pane)) = &self.playing {
             hooks.cockpit_view(
@@ -892,9 +985,26 @@ pub(crate) struct ConnHandler {
     /// Closes `sftp_channel` if the client opens it without starting `sftp`
     /// within [`SFTP_HANDSHAKE_TIMEOUT`] (HIGH-6).
     sftp_handshake_watchdog: Option<tokio::task::JoinHandle<()>>,
+    /// Set by `sftp_handshake_watchdog` right before closing `sftp_channel`
+    /// locally, because `russh` removes locally closed channels without
+    /// invoking `Handler::channel_close`.
+    sftp_watchdog_expired: Option<(ChannelId, Arc<AtomicBool>)>,
     /// The pack's `sftp` session has started (or been closed/consumed) on this
     /// connection (one a connection).
     sftp_started: bool,
+    /// Secondary session channel reserved for one-shot read-only side-channel
+    /// `exec "tui snapshot"` requests while the interactive game channel stays open.
+    inspect_channel: Option<ChannelId>,
+    /// Closes `inspect_channel` if no `exec` arrives within [`SFTP_HANDSHAKE_TIMEOUT`].
+    inspect_watchdog: Option<tokio::task::JoinHandle<()>>,
+    /// Set by `inspect_watchdog` right before closing `inspect_channel` locally.
+    inspect_watchdog_expired: Option<(ChannelId, Arc<AtomicBool>)>,
+    /// In-flight async snapshot writer task (at most one per connection).
+    inspect_writer: Option<tokio::task::JoinHandle<()>>,
+    /// Total secondary SFTP/inspect channel opens accepted on this connection.
+    aux_channel_opens: usize,
+    /// Timestamp of the last completed `tui snapshot` on this connection for rate limiting.
+    last_inspect_at: Option<Instant>,
     /// Set just before `connect_character` is attempted (cleared again on
     /// refusal); gates the `disconnected` hook (fired exactly once, from
     /// `Drop`). Armed *before* the await so a handler future dropped
@@ -961,6 +1071,12 @@ impl Drop for ConnHandler {
         }
         if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
             watchdog.abort();
+        }
+        if let Some(watchdog) = self.inspect_watchdog.take() {
+            watchdog.abort();
+        }
+        if let Some(writer) = self.inspect_writer.take() {
+            writer.abort();
         }
         self.sftp_in = None;
         if let Some(task) = self.command_task.take() {
@@ -1307,15 +1423,175 @@ impl ConnHandler {
         self.queue_action(GameAction::Line(line))
     }
 
+    /// Clears any auxiliary `sftp_channel` / `inspect_channel` slot whose
+    /// handshake watchdog already fired locally (since `russh` removes locally
+    /// closed channels without invoking `Handler::channel_close`) and drops
+    /// finished snapshot writer handles.
+    fn reap_expired_aux_channels(&mut self) {
+        let sftp_expired = self
+            .sftp_watchdog_expired
+            .as_ref()
+            .is_some_and(|(id, flag)| {
+                self.sftp_channel == Some(*id) && flag.load(Ordering::SeqCst)
+            })
+            || (!self.sftp_started
+                && self
+                    .sftp_handshake_watchdog
+                    .as_ref()
+                    .is_some_and(tokio::task::JoinHandle::is_finished));
+        if sftp_expired {
+            self.sftp_channel = None;
+            self.sftp_in = None;
+            self.sftp_handshake_watchdog = None;
+            self.sftp_watchdog_expired = None;
+        }
+        let inspect_expired = self
+            .inspect_watchdog_expired
+            .as_ref()
+            .is_some_and(|(id, flag)| {
+                self.inspect_channel == Some(*id) && flag.load(Ordering::SeqCst)
+            })
+            || self
+                .inspect_watchdog
+                .as_ref()
+                .is_some_and(tokio::task::JoinHandle::is_finished);
+        if inspect_expired {
+            self.inspect_channel = None;
+            self.inspect_watchdog = None;
+            self.inspect_watchdog_expired = None;
+        }
+        if self
+            .inspect_writer
+            .as_ref()
+            .is_some_and(tokio::task::JoinHandle::is_finished)
+        {
+            self.inspect_writer = None;
+        }
+    }
+
     fn close_sftp_channel(&mut self, session: &mut Session) {
         if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
             watchdog.abort();
         }
+        self.sftp_watchdog_expired = None;
         self.sftp_in = None;
         self.sftp_started = true;
         if let Some(ch) = self.sftp_channel.take() {
             let _ = session.close(ch);
         }
+    }
+
+    fn close_inspect_channel(&mut self, session: &mut Session) {
+        if let Some(watchdog) = self.inspect_watchdog.take() {
+            watchdog.abort();
+        }
+        self.inspect_watchdog_expired = None;
+        if let Some(ch) = self.inspect_channel.take() {
+            let _ = session.close(ch);
+        }
+    }
+
+    /// Claims a pending auxiliary channel (whether opened into `inspect_channel`,
+    /// an unstarted `sftp_channel`, or an unstarted `cockpit.channel`) for a
+    /// one-shot side-channel `exec` without burning `sftp_started` or `cockpit.used`.
+    fn take_pending_inspect_channel(&mut self, channel: ChannelId) -> bool {
+        self.reap_expired_aux_channels();
+        if self.inspect_channel == Some(channel) {
+            self.inspect_channel = None;
+            self.inspect_watchdog_expired = None;
+            if let Some(watchdog) = self.inspect_watchdog.take() {
+                watchdog.abort();
+            }
+            return true;
+        }
+        if self.sftp_channel == Some(channel) && !self.sftp_started {
+            self.sftp_channel = None;
+            self.sftp_watchdog_expired = None;
+            if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
+                watchdog.abort();
+            }
+            return true;
+        }
+        if self.cockpit.channel == Some(channel) && !self.cockpit.started {
+            self.cockpit.release_candidate();
+            return true;
+        }
+        false
+    }
+
+    fn serve_tui_snapshot(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        self.reap_expired_aux_channels();
+        let now = Instant::now();
+        if self.inspect_writer.is_some()
+            || self
+                .last_inspect_at
+                .is_some_and(|prev| now.duration_since(prev) < TUI_SNAPSHOT_MIN_INTERVAL)
+        {
+            session.channel_failure(channel)?;
+            let _ = session.close(channel);
+            return Ok(());
+        }
+        self.last_inspect_at = Some(now);
+
+        let snapshot = {
+            let sh = self.lock();
+            if let Some(tui) = sh.tui.as_deref() {
+                tui.export_studio_snapshot()
+            } else {
+                crate::tui::export_line_snapshot(
+                    &sh.manifest,
+                    sh.panel_offers.as_ref(),
+                    &sh.rig_statuses,
+                    sh.caps,
+                )
+            }
+        };
+
+        let mut bytes = serde_json::to_vec(&snapshot).unwrap_or_else(|_| b"{}".to_vec());
+        if bytes.len() + 1 > MAX_TUI_SNAPSHOT_BYTES {
+            let fallback = serde_json::json!({
+                "schemaVersion": 1,
+                "client": "terminal",
+                "truncated": true,
+                "hud": snapshot["hud"],
+                "panels": {
+                    "connection": snapshot["panels"]["connection"],
+                    "advertisedPanels": snapshot["panels"]["advertisedPanels"],
+                    "roomView": snapshot["panels"]["roomView"],
+                }
+            });
+            bytes = serde_json::to_vec(&fallback).unwrap_or_else(|_| b"{}".to_vec());
+            if bytes.len() + 1 > MAX_TUI_SNAPSHOT_BYTES {
+                bytes = br#"{"schemaVersion":1,"client":"terminal","truncated":true}"#.to_vec();
+            }
+        }
+        bytes.push(b'\n');
+
+        session.channel_success(channel)?;
+        // Stream asynchronously via `Handle` with `WRITE_TIMEOUT` so each 16 KiB
+        // chunk respects peer flow-control windows and `exit-status` / `eof` /
+        // `close` always arrive strictly after the payload.
+        let handle = session.handle();
+        self.inspect_writer = Some(tokio::spawn(async move {
+            for chunk in bytes.chunks(16 * 1024) {
+                if !matches!(
+                    tokio::time::timeout(WRITE_TIMEOUT, handle.data(channel, chunk.to_vec())).await,
+                    Ok(Ok(()))
+                ) {
+                    let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(channel)).await;
+                    return;
+                }
+            }
+            let _ =
+                tokio::time::timeout(WRITE_TIMEOUT, handle.exit_status_request(channel, 0)).await;
+            let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.eof(channel)).await;
+            let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(channel)).await;
+        }));
+        Ok(())
     }
 
     // ---- line dispatch --------------------------------------------------
@@ -2023,6 +2299,7 @@ impl Handler for ConnHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.channel.is_some() {
+            self.reap_expired_aux_channels();
             // The game channel may have one negotiated cockpit sideband and
             // one in-game asset SFTP channel. Drop each auxiliary Channel so
             // its unread queue cannot block russh before subsystem selection.
@@ -2037,6 +2314,10 @@ impl Handler for ConnHandler {
                 reply.accept().await;
                 return Ok(());
             }
+            if self.aux_channel_opens >= MAX_AUX_CHANNEL_OPENS {
+                drop(reply);
+                return Ok(());
+            }
             if self.connected.load(Ordering::SeqCst)
                 && self.sftp_channel.is_none()
                 && !self.sftp_started
@@ -2044,17 +2325,47 @@ impl Handler for ConnHandler {
             {
                 let sftp_id = channel.id();
                 drop(channel);
+                self.aux_channel_opens += 1;
                 self.sftp_channel = Some(sftp_id);
+                let expired = Arc::new(AtomicBool::new(false));
+                self.sftp_watchdog_expired = Some((sftp_id, Arc::clone(&expired)));
                 reply.accept().await;
                 let handle = session.handle();
                 let conn_id = self.conn_id;
                 self.sftp_handshake_watchdog = Some(tokio::spawn(async move {
                     tokio::time::sleep(SFTP_HANDSHAKE_TIMEOUT).await;
+                    expired.store(true, Ordering::SeqCst);
                     tracing::info!(
                         conn = conn_id,
                         "secondary sftp channel did not start subsystem in time; closing"
                     );
                     let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(sftp_id)).await;
+                }));
+            } else if self.connected.load(Ordering::SeqCst)
+                && self.shell_started
+                && self.pty_seen
+                && !self.exec_submitted
+                && !self.closing
+                && self.sftp_channel.is_none()
+                && self.inspect_channel.is_none()
+            {
+                let inspect_id = channel.id();
+                drop(channel);
+                self.aux_channel_opens += 1;
+                self.inspect_channel = Some(inspect_id);
+                let expired = Arc::new(AtomicBool::new(false));
+                self.inspect_watchdog_expired = Some((inspect_id, Arc::clone(&expired)));
+                reply.accept().await;
+                let handle = session.handle();
+                let conn_id = self.conn_id;
+                self.inspect_watchdog = Some(tokio::spawn(async move {
+                    tokio::time::sleep(SFTP_HANDSHAKE_TIMEOUT).await;
+                    expired.store(true, Ordering::SeqCst);
+                    tracing::debug!(
+                        conn = conn_id,
+                        "secondary inspect channel did not send exec in time; closing"
+                    );
+                    let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(inspect_id)).await;
                 }));
             } else {
                 drop(reply);
@@ -2213,6 +2524,8 @@ impl Handler for ConnHandler {
             session.channel_failure(channel)?;
             if self.sftp_channel == Some(channel) {
                 self.close_sftp_channel(session);
+            } else if self.inspect_channel == Some(channel) {
+                self.close_inspect_channel(session);
             }
             return Ok(());
         }
@@ -2249,9 +2562,24 @@ impl Handler for ConnHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.channel != Some(channel) {
+            if self.connected.load(Ordering::SeqCst)
+                && self.shell_started
+                && self.pty_seen
+                && !self.closing
+                && self.take_pending_inspect_channel(channel)
+            {
+                if data == TUI_SNAPSHOT_EXEC {
+                    return self.serve_tui_snapshot(channel, session);
+                }
+                session.channel_failure(channel)?;
+                let _ = session.close(channel);
+                return Ok(());
+            }
             session.channel_failure(channel)?;
             if self.sftp_channel == Some(channel) {
                 self.close_sftp_channel(session);
+            } else if self.inspect_channel == Some(channel) {
+                self.close_inspect_channel(session);
             }
             return Ok(());
         }
@@ -2343,6 +2671,7 @@ impl Handler for ConnHandler {
                 if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
                     watchdog.abort();
                 }
+                self.sftp_watchdog_expired = None;
                 self.sftp_started = true;
                 session.channel_success(channel)?;
                 let (inbound, stream) = crate::assets::SftpChannelStream::new(
@@ -2364,6 +2693,8 @@ impl Handler for ConnHandler {
                 session.channel_failure(channel)?;
                 if ours {
                     self.close_sftp_channel(session);
+                } else if self.inspect_channel == Some(channel) {
+                    self.close_inspect_channel(session);
                 }
             }
         }
@@ -2393,6 +2724,11 @@ impl Handler for ConnHandler {
             if !ok {
                 self.close_sftp_channel(session);
             }
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            // Inspect side-channel takes no stdin payload; close on unexpected data.
+            self.close_inspect_channel(session);
             return Ok(());
         }
         if self.channel != Some(channel) || self.closing {
@@ -2479,6 +2815,8 @@ impl Handler for ConnHandler {
         }
         if self.sftp_channel == Some(channel) {
             self.close_sftp_channel(session);
+        } else if self.inspect_channel == Some(channel) {
+            self.close_inspect_channel(session);
         }
         Ok(())
     }
@@ -2503,6 +2841,10 @@ impl Handler for ConnHandler {
                 watchdog.abort();
             }
             self.sftp_in = None;
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            self.close_inspect_channel(session);
             return Ok(());
         }
         if self.channel != Some(channel) {
@@ -2538,9 +2880,24 @@ impl Handler for ConnHandler {
             if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
                 watchdog.abort();
             }
+            self.sftp_watchdog_expired = None;
+            let was_active_sftp = self.sftp_in.is_some();
             self.sftp_in = None;
             self.sftp_channel = None;
-            self.sftp_started = true;
+            // Only mark SFTP consumed when SFTP actually started; closing an
+            // idle secondary channel (e.g. a cancelled side-channel inspect)
+            // must not burn the connection's one-time SFTP asset-pack slot.
+            if was_active_sftp {
+                self.sftp_started = true;
+            }
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            if let Some(watchdog) = self.inspect_watchdog.take() {
+                watchdog.abort();
+            }
+            self.inspect_watchdog_expired = None;
+            self.inspect_channel = None;
             return Ok(());
         }
         if self.channel == Some(channel) {
@@ -2566,6 +2923,7 @@ enum GameAction {
         name: String,
         args: serde_json::Value,
     },
+    PortFeed(PortRequest),
     Respond {
         id: u64,
         epoch: String,
@@ -2731,6 +3089,7 @@ impl Player {
             worker.hooks,
             worker.conn_id,
             repaint,
+            self.tx.downgrade(),
             self.connected,
             self.cut,
         );
@@ -2814,6 +3173,10 @@ impl GameCommands {
                     )
                     .await;
                 }
+                GameAction::PortFeed(PortRequest { id, feed, params }) => {
+                    let feed = feed.to_owned();
+                    self.hooks.query(self.conn_id, id, feed, params).await;
+                }
                 GameAction::Respond { id, epoch, choice } => {
                     self.hooks.respond(self.conn_id, id, epoch, choice).await;
                 }
@@ -2852,14 +3215,12 @@ impl GameCommands {
 
     fn prepare_tui(&self, resumed: bool) -> (Vec<u8>, Vec<(String, serde_json::Value)>) {
         let mut sh = self.lock();
-        if sh.manifest.panels.is_empty() {
-            let panels = self.hooks.manifest_panels();
-            if !panels.is_empty() {
-                sh.manifest.panels = panels;
-            }
+        // Read each time: a restarted world may publish other feeds, and no event says so here.
+        let panels = self.hooks.manifest_panels();
+        if !panels.is_empty() {
+            sh.manifest.panels = panels;
         }
-        let caps = sh.caps;
-        let mut tui = Box::new(TuiSession::new(caps, sh.manifest.clone()));
+        let mut tui = sh.new_tui();
         if let Some(cell) = sh.cell_size {
             tui.set_cell_size(cell);
         }
@@ -3262,6 +3623,8 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
             }
             sh.editor.redraw(bytes);
         }
+        // Doc 53 unit CL.20c: an answer to a TUI that is closed by now.
+        OutputEvent::Reply { id, .. } if is_port_ask(*id) => {}
         // Interface plan I12: a `narrative` Delta reply is a page of this
         // viewer's own resume ring, not a panel frame. `mush-ansi` drops
         // every `Panel` (one arm per `OutputEvent` variant is its contract),
@@ -3314,7 +3677,9 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
 
 /// **Remember the room a later `@tui` opens on** (16b cut B.3, `B-66`): a bare
 /// `Room` event, or a `Reply` whose inner event is one (16b cut B.4 makes the
-/// attach look a `Reply { Room }`), replaces [`TuiManifest::room`].
+/// attach look a `Reply { Room }`), replaces [`TuiManifest::room`], and the people
+/// of a [`PEOPLE_FEED`] frame replace those in it. A [`TV_STATUS_FEED`] frame says where one rig of
+/// a ship is now, and the server shows no room for that.
 ///
 /// The output pump calls this for EVERY event BEFORE its line/TUI branch. In
 /// TUI mode the pump hands events to `TuiApp::apply_event` and
@@ -3327,8 +3692,28 @@ fn remember_the_room(manifest: &mut TuiManifest, ev: &OutputEvent) {
         OutputEvent::Reply { event, .. } => event.as_ref(),
         other => other,
     };
-    if let OutputEvent::Room(view) = inner {
-        manifest.room = Some(view.clone());
+    match inner {
+        OutputEvent::Room(view) => manifest.room = Some(view.clone()),
+        OutputEvent::Panel { feed, data, .. } if feed == PEOPLE_FEED => {
+            let room = manifest.room.as_ref();
+            if let Some(view) = room.and_then(|room| with_people(room, data)) {
+                manifest.room = Some(view);
+            }
+        }
+        OutputEvent::Panel { feed, data, .. } if feed == TV_STATUS_FEED => {
+            let rig = &data["rig"];
+            let (hull, slot) = (&rig["hull"], &rig["slot"]);
+            let room = manifest.room.as_mut();
+            let ship = room.and_then(|room| room.ambient.get_mut("tacsim"));
+            // A player with two ships hears of the rigs of both, and each has a rig 1.
+            let hull = hull.as_u64().map(|hull| format!("#{hull}"));
+            let ship = ship.filter(|ship| hull.is_none_or(|hull| ship["hull_id"] == hull));
+            if let Some(rigs) = ship.and_then(|ship| ship.get_mut("rigs")?.as_array_mut()) {
+                rigs.retain(|it| it["slot"] != *slot);
+                rigs.push(serde_json::json!({ "slot": slot, "state": rig["state"] }));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -3500,6 +3885,7 @@ fn spawn_output_pump(
     hooks: Arc<dyn SshHooks>,
     conn_id: u64,
     repaint: Arc<Notify>,
+    commands: mpsc::WeakSender<GameAction>,
     connected: Arc<AtomicBool>,
     cut: Cut,
 ) {
@@ -3662,7 +4048,7 @@ fn spawn_output_pump(
                         // 16b cut B.3 (`B-66`): the room is remembered in
                         // EITHER mode, before the branch, so the next `@tui`
                         // opens on the room this connection was last shown.
-                        remember_the_room(&mut sh.manifest, &ev);
+                        sh.remember(&ev);
                         match sh.mode {
                             Mode::Tui if reply_wire_boundary(&ev) => {
                                 let mut bytes = Vec::new();
@@ -3694,7 +4080,7 @@ fn spawn_output_pump(
                                     if matches!(&*next, OutputEvent::Disconnect { .. }) {
                                         done = true;
                                     }
-                                    remember_the_room(&mut sh.manifest, &next);
+                                    sh.remember(&next);
                                     if let Some(t) = sh.tui.as_mut() {
                                         queries.extend(t.apply_event(&next));
                                     }
@@ -3713,7 +4099,7 @@ fn spawn_output_pump(
                                     if matches!(&next.event, OutputEvent::Disconnect { .. }) {
                                         done = true;
                                     }
-                                    remember_the_room(&mut sh.manifest, &next.event);
+                                    sh.remember(&next.event);
                                     if let Some(t) = sh.tui.as_mut() {
                                         queries.extend(
                                             t.apply_stamped_event(&next.event, Some(next.seq)),
@@ -3737,6 +4123,7 @@ fn spawn_output_pump(
                     // bytes, which are NOTHING unless the picture changed.
                     Wake::Frame => {
                         if matches!(sh.mode, Mode::Tui) {
+                            sh.port_feeds_tick(&commands, Instant::now());
                             match sh.tui.as_mut() {
                                 Some(t) if t.pixel_active() => {
                                     let render_started = std::time::Instant::now();
@@ -3984,6 +4371,8 @@ fn spawn_exec_pump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::port_feeds::{ANSWER, GATHER, Params, PortSections, SectionView};
+    use futures::FutureExt as _;
     use mush_proto::{ExitRef, RoomView};
 
     fn room(name: &str) -> RoomView {
@@ -4033,6 +4422,105 @@ mod tests {
             Some("Pod"),
             "only a room replaces the room"
         );
+
+        // Somebody comes in: a TUI that opens now has them.
+        let data = serde_json::json!({ "rooms": [{
+            "room_id": "#2",
+            "contents": [{ "id": "#5", "name": "Ann" }],
+            "occupants": { "players": ["#5"] },
+        }] });
+        let feed = PEOPLE_FEED.into();
+        let kind = mush_proto::PanelFrameKind::Keyframe;
+        remember_the_room(&mut manifest, &OutputEvent::Panel { feed, kind, data });
+        let shown = manifest.room.expect("a room");
+        assert_eq!(shown.contents[0].name, "Ann");
+        assert_eq!(shown.name, "Pod");
+    }
+
+    /// A rig goes out and no room is shown: a TUI that opens now has it out.
+    #[test]
+    fn the_last_room_shown_keeps_where_the_rigs_are() {
+        let mut manifest = TuiManifest::default();
+        let hears = |manifest: &mut TuiManifest, slot: u8, state: &str| {
+            let feed = TV_STATUS_FEED.into();
+            let kind = mush_proto::PanelFrameKind::Keyframe;
+            let data = serde_json::json!({ "rig": { "slot": slot, "state": state, "charge": 9 } });
+            remember_the_room(manifest, &OutputEvent::Panel { feed, kind, data });
+            let room = manifest.room.as_ref();
+            room.and_then(|room| room.ambient.get("tacsim")?.get("rigs").cloned())
+        };
+        assert_eq!(hears(&mut manifest, 1, "out"), None);
+        let mut bay = room("Bay");
+        // Another player's ship: the room says nothing of her rigs, and neither does this.
+        bay.ambient
+            .insert("tacsim".into(), serde_json::json!({ "room": "bay" }));
+        manifest.room = Some(bay.clone());
+        assert_eq!(hears(&mut manifest, 1, "out"), None);
+        let rigs =
+            serde_json::json!([{ "slot": 1, "state": "bay" }, { "slot": 2, "state": "bay" }]);
+        bay.ambient
+            .insert("tacsim".into(), serde_json::json!({ "rigs": rigs }));
+        manifest.room = Some(bay);
+        assert_eq!(
+            hears(&mut manifest, 1, "out"),
+            Some(serde_json::json!([{ "slot": 2, "state": "bay" }, { "slot": 1, "state": "out" }]))
+        );
+    }
+
+    /// A TUI that opens while a rig works has its bar, also when a room came after the frame that said so.
+    #[test]
+    fn a_tui_that_opens_late_shows_what_the_rigs_do() {
+        let ship = |hull: u64, rigs: serde_json::Value| {
+            let mut view = room("Bay");
+            let hull = format!("#{hull}");
+            let ship = serde_json::json!({ "mode": "interior", "hull_id": hull, "room": "bay", "rigs": rigs });
+            view.ambient.insert("tacsim".into(), ship);
+            OutputEvent::Room(view)
+        };
+        let rig = |hull: u64, doing: serde_json::Value| {
+            let state = if hull == 411 { "out" } else { "held" };
+            let rig =
+                serde_json::json!({ "hull": hull, "slot": 1, "state": state, "doing": doing });
+            OutputEvent::Panel {
+                feed: TV_STATUS_FEED.into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({ "rig": rig }),
+            }
+        };
+        let drives = || serde_json::json!({ "kind": "drive", "started_ic": 0, "due_ic": 600 });
+        let out = || serde_json::json!([{ "slot": 1, "state": "out" }]);
+        let bars = |sh: &Shared| {
+            let out = String::from_utf8(sh.new_tui().paint()).unwrap();
+            out.contains("Driving")
+        };
+        let mut sh = line_mode_shared();
+        (sh.caps.width, sh.caps.height) = (120, 40);
+        // At a login the frame comes before the first room.
+        sh.remember(&rig(411, drives()));
+        assert!(!bars(&sh), "nobody has said where the player is");
+        sh.remember(&ship(411, out()));
+        assert!(bars(&sh));
+        // They look, or go to another compartment, and a crew member is not told which rigs she has.
+        sh.remember(&ship(411, out()));
+        assert!(bars(&sh));
+        sh.remember(&ship(411, serde_json::Value::Null));
+        assert!(bars(&sh));
+        // Rig 1 of another ship is another rig.
+        sh.remember(&rig(500, serde_json::Value::Null));
+        assert!(bars(&sh));
+        sh.remember(&ship(500, out()));
+        assert!(!bars(&sh));
+        sh.remember(&ship(411, out()));
+        sh.remember(&rig(411, serde_json::Value::Null));
+        assert!(!bars(&sh));
+        sh.remember(&rig(500, drives()));
+        assert!(!bars(&sh));
+        let view = sh.manifest.room.as_ref().expect("a room");
+        assert_eq!(view.ambient["tacsim"]["rigs"], out());
+        // She went back to the lessor with the rig still out.
+        sh.remember(&rig(411, drives()));
+        sh.remember(&ship(411, serde_json::json!([])));
+        assert!(!bars(&sh));
     }
 
     /// 16b cut B.3 (`B-66`): a walk inside the TUI is a burst — the `Sys` line
@@ -4168,6 +4656,9 @@ mod tests {
             mode: Mode::InGame,
             tui: None,
             manifest: TuiManifest::default(),
+            panel_changed: None,
+            panel_offers: None,
+            rig_statuses: Vec::new(),
             repaint: Arc::new(Notify::new()),
             output_fence: None,
             history_rendered: Arc::new(Notify::new()),
@@ -4468,6 +4959,122 @@ mod tests {
         fn auth_failed(&self, _addr: IpAddr) {}
     }
 
+    /// Doc 53 unit CL.20c: a request made after the player's own act is
+    /// answered after it, and an answer that comes after `@notui` prints
+    /// nothing.
+    #[tokio::test]
+    async fn a_request_for_a_port_feed_goes_behind_the_lines_that_were_sent() {
+        let (tx, mut rx) = mpsc::channel::<GameAction>(8);
+        let mut sh = line_mode_shared();
+        let mut tui = sh.new_tui();
+        let shown = vec![PortSections::new("port.fleet", &["hulls"])];
+        tui.port_feeds().show("desk", shown);
+        sh.tui = Some(tui);
+        let start = Instant::now();
+        sh.port_feeds_tick(&tx.downgrade(), start);
+        tx.try_send(GameAction::Line("+ship/undock".to_owned()))
+            .unwrap();
+        sh.port_feeds_tick(&tx.downgrade(), start + GATHER);
+        assert!(matches!(rx.try_recv(), Ok(GameAction::Line(_))));
+        let Ok(GameAction::PortFeed(request)) = rx.try_recv() else {
+            panic!("no request");
+        };
+        assert_eq!(request.feed, "port.fleet");
+        assert_eq!(request.params, serde_json::json!({ "sections": ["hulls"] }));
+
+        // Nobody answers: it is sent once more, and then the screen is painted.
+        let repaint = Arc::clone(&sh.repaint);
+        for (tries, painted) in [(1, false), (2, true)] {
+            sh.port_feeds_tick(&tx.downgrade(), start + GATHER + tries * ANSWER);
+            assert_eq!(repaint.notified().now_or_never().is_some(), painted);
+        }
+
+        sh.tui = None;
+        let mut printed = |id| {
+            let line = OutputEvent::Sys(RichText::plain("You're doing that too fast."));
+            let event = Box::new(line);
+            let mut bytes = Vec::new();
+            let reply = OutputEvent::Reply { id, event };
+            render_line_event(&mut sh, &reply, &AnsiTheme::default(), &mut bytes);
+            !bytes.is_empty()
+        };
+        assert!(!printed(request.id));
+        assert!(printed(0));
+    }
+
+    /// The first `panel.changed` of a connection comes at once, and a TUI can
+    /// open an hour later. It must still see that a later frame is from another
+    /// start of the server.
+    #[test]
+    fn a_tui_that_opens_late_knows_when_the_server_began_to_count() {
+        let panel = |feed: &str, data| OutputEvent::Panel {
+            feed: feed.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        };
+        let changed = |started: i64| {
+            let data = serde_json::json!({
+                "schema": { "id": PANEL_CHANGED_FEED, "version": 1 },
+                "started_utc": started,
+                "revisions": {},
+            });
+            panel(PANEL_CHANGED_FEED, data)
+        };
+        let mut sh = line_mode_shared();
+        sh.remember(&changed(100));
+        sh.remember(&OutputEvent::Sys(RichText::plain("x")));
+        let mut tui = sh.new_tui();
+        let shown = vec![PortSections::new("port.fleet", &["hulls"])];
+        tui.port_feeds().show("desk", shown);
+        let start = Instant::now();
+        let _ = tui.port_feeds_tick(start);
+        let (requests, _) = tui.port_feeds_tick(start + GATHER);
+        let frame = serde_json::json!({
+            "schema": { "id": "port.fleet", "version": 1 },
+            "params": requests[0].params,
+            "hulls": [],
+        });
+        let event = Box::new(panel("port.fleet", frame));
+        let id = requests[0].id;
+        tui.apply_event(&OutputEvent::Reply { id, event });
+        let hulls = |tui: &mut TuiSession| {
+            let store = tui.port_feeds();
+            store.view("port.fleet", "hulls", &Params::new()).clone()
+        };
+        assert!(matches!(hulls(&mut tui), SectionView::Data(_)));
+        tui.apply_event(&changed(200));
+        assert_eq!(hulls(&mut tui), SectionView::Loading);
+    }
+
+    /// The same for `panel.offers`. It can come before the server says who plays, and one from before a
+    /// restart is not kept.
+    #[test]
+    fn a_tui_that_opens_late_shows_what_stands_on_offer() {
+        let data = include_str!("../../../web/src/lib/fixtures/port/panel_offers.json");
+        let mut sh = line_mode_shared();
+        let offers = OutputEvent::Panel {
+            feed: OFFERS_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::from_str(data).unwrap(),
+        };
+        sh.remember(&offers);
+        assert_eq!(sh.new_tui().offer_count(), 1);
+        sh.remember(&OutputEvent::SessionInfo {
+            character: mush_proto::ObjRef::new("#8", "Ben"),
+            account: "ann".to_owned(),
+            connections: 1,
+        });
+        assert_eq!(sh.new_tui().offer_count(), 1);
+        sh.remember(&OutputEvent::Hello {
+            proto: 1,
+            server: "test".into(),
+            features: Vec::new(),
+            panels: Vec::new(),
+            asset_pack: None,
+        });
+        assert_eq!(sh.new_tui().offer_count(), 0);
+    }
+
     #[tokio::test]
     async fn dispatch_tui_input_result_queues_commands_strictly_before_followup_queries() {
         let hooks = RecordingHooks::new();
@@ -4510,6 +5117,7 @@ mod tests {
                 GameAction::Respond { id, epoch, choice } => {
                     hooks.respond(1, id, epoch, choice).await;
                 }
+                GameAction::PortFeed(request) => panic!("{request:?}"),
             }
         }
         assert_eq!(
@@ -4655,5 +5263,254 @@ mod tests {
             MAX_TUI_BURST_SUBMIT_BYTES / crate::line::MAX_LINE_BYTES
         );
         assert!(total_bytes <= MAX_TUI_BURST_SUBMIT_BYTES);
+    }
+
+    struct SnapshotTestHooks {
+        tx: Mutex<Option<mpsc::Sender<Arc<OutputEvent>>>>,
+    }
+
+    impl SshHooks for SnapshotTestHooks {
+        fn auth_account<'a>(
+            &'a self,
+            account: &'a str,
+            password: &'a str,
+        ) -> futures::future::BoxFuture<'a, AuthResult> {
+            let ok = account == "alice" && password == "pw";
+            Box::pin(async move {
+                if ok {
+                    AuthResult::Ok {
+                        account: "alice".to_owned(),
+                        characters: vec![CharSummary {
+                            key: 1,
+                            name: "Kestrel".to_owned(),
+                        }],
+                    }
+                } else {
+                    AuthResult::BadCreds
+                }
+            })
+        }
+
+        fn create_account<'a>(
+            &'a self,
+            _account: &'a str,
+            _password: &'a str,
+            _addr: IpAddr,
+        ) -> futures::future::BoxFuture<'a, Result<(), crate::hooks::CreateErr>> {
+            Box::pin(async { Err(crate::hooks::CreateErr::Taken) })
+        }
+
+        fn connect_character<'a>(
+            &'a self,
+            conn: NewConn,
+            _account: &'a str,
+            _character: u64,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            let tx = conn.tx.clone();
+            *self.tx.lock().unwrap() = Some(conn.tx);
+            Box::pin(async move {
+                let _ = tx
+                    .send(Arc::new(OutputEvent::Hello {
+                        proto: 1,
+                        server: "test-mush".into(),
+                        features: vec![],
+                        panels: vec!["tacsim.quests".into(), "port.trade".into()],
+                        asset_pack: None,
+                    }))
+                    .await;
+                let _ = tx
+                    .send(Arc::new(OutputEvent::SessionInfo {
+                        character: mush_proto::ObjRef::new("#1", "Kestrel"),
+                        account: "alice".to_owned(),
+                        connections: 1,
+                    }))
+                    .await;
+                let _ = tx
+                    .send(Arc::new(OutputEvent::Room(room("Port Watch Arrivals"))))
+                    .await;
+                Ok(())
+            })
+        }
+
+        fn line(&self, _conn: u64, _line: String) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn disconnected(&self, _conn: u64) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn is_ip_blocked(&self, _addr: IpAddr) -> bool {
+            false
+        }
+
+        fn block_reason(&self, _addr: IpAddr) -> Option<crate::hooks::BlockReason> {
+            None
+        }
+
+        fn auth_failed(&self, _addr: IpAddr) {}
+    }
+
+    struct AcceptAnyServerKey;
+    impl russh::client::Handler for AcceptAnyServerKey {
+        type Error = russh::Error;
+        async fn check_server_key(
+            &mut self,
+            _server_public_key: &russh::keys::PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn tui_snapshot_side_channel_exec_exports_panels_without_disrupting_primary_tui() {
+        let dir = std::env::temp_dir().join(format!("mush_tui_snap_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let key_path = dir.join("host_ed25519");
+
+        let hooks = Arc::new(SnapshotTestHooks {
+            tx: Mutex::new(None),
+        });
+        let bound = SshServer::bind(
+            SshConfig {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                host_key_path: key_path,
+                banner: "Welcome\n".to_owned(),
+                auth_deadline: DEFAULT_AUTH_DEADLINE,
+            },
+            hooks.clone(),
+        )
+        .await
+        .unwrap();
+        let addr = bound.local_addr();
+        let server_task = tokio::spawn(async move {
+            let _ = bound.run().await;
+        });
+
+        let client_cfg = Arc::new(russh::client::Config::default());
+        let mut session = russh::client::connect(client_cfg, addr, AcceptAnyServerKey)
+            .await
+            .unwrap();
+        let authed = session.authenticate_password("alice", "pw").await.unwrap();
+        assert!(authed.success(), "password auth should succeed");
+
+        // 1. Open primary interactive shell channel and enter @tui
+        let primary = session.channel_open_session().await.unwrap();
+        primary
+            .request_pty(false, "xterm-256color", 160, 50, 0, 0, &[])
+            .await
+            .unwrap();
+        primary.request_shell(false).await.unwrap();
+
+        // Wait until character connects and initial events arrive, then switch into @tui
+        let wait_conn = tokio::time::Instant::now() + Duration::from_secs(5);
+        while hooks.tx.lock().unwrap().is_none() {
+            assert!(
+                tokio::time::Instant::now() < wait_conn,
+                "character never connected"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        primary.data(&b"@tui\r"[..]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(120)).await;
+
+        // Deliver live panel feeds while TUI mode is active (both specialized quests + PanelStore feed)
+        let live_tx = hooks.tx.lock().unwrap().clone().expect("live tx");
+        live_tx
+            .send(Arc::new(OutputEvent::Panel {
+                feed: "tacsim.quests".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema": 1,
+                    "room_name": "Port Watch Arrivals",
+                    "active": []
+                }),
+            }))
+            .await
+            .unwrap();
+        live_tx
+            .send(Arc::new(OutputEvent::Panel {
+                feed: "weather".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "sky": "Clear Vacuum",
+                    "sessionToken": "must-not-leak"
+                }),
+            }))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        // 2. Open secondary channel on the SAME SSH session and run `tui snapshot`
+        let mut side = session.channel_open_session().await.unwrap();
+        side.exec(true, TUI_SNAPSHOT_EXEC).await.unwrap();
+
+        let mut stdout = Vec::new();
+        let mut exit_code = None;
+        let mut saw_success = false;
+        while let Some(msg) = side.wait().await {
+            match msg {
+                russh::ChannelMsg::Success => saw_success = true,
+                russh::ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+                russh::ChannelMsg::ExitStatus { exit_status } => exit_code = Some(exit_status),
+                russh::ChannelMsg::Eof | russh::ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        assert!(saw_success, "tui snapshot exec should succeed");
+        assert_eq!(exit_code, Some(0), "tui snapshot exit status should be 0");
+
+        let snap: serde_json::Value = serde_json::from_slice(&stdout).expect("valid JSON snapshot");
+        assert_eq!(snap["schemaVersion"], 1);
+        assert_eq!(snap["client"], "terminal");
+        assert_eq!(snap["mode"], "tui");
+        assert_eq!(snap["hud"]["locationText"], "Port Watch Arrivals");
+        assert_eq!(
+            snap["panels"]["connection"]["activeCharacterName"],
+            "Kestrel"
+        );
+        assert_eq!(
+            snap["panels"]["advertisedPanels"],
+            serde_json::json!(["port.trade", "tacsim.quests"])
+        );
+        assert_eq!(
+            snap["panels"]["questsPanel"]["roomName"],
+            "Port Watch Arrivals"
+        );
+        assert_eq!(
+            snap["panels"]["panelFeeds"]["weather"]["sky"],
+            "Clear Vacuum"
+        );
+        assert!(
+            snap["panels"]["panelFeeds"]["weather"]
+                .get("sessionToken")
+                .is_none(),
+            "sensitive keys must be stripped from tui snapshot"
+        );
+
+        // 3. Arbitrary exec on a secondary channel must be refused without killing primary
+        tokio::time::sleep(TUI_SNAPSHOT_MIN_INTERVAL + Duration::from_millis(30)).await;
+        let mut bad = session.channel_open_session().await.unwrap();
+        bad.exec(true, b"sh").await.unwrap();
+        let mut bad_failed = false;
+        while let Some(msg) = bad.wait().await {
+            if matches!(msg, russh::ChannelMsg::Failure) {
+                bad_failed = true;
+                break;
+            }
+            if matches!(msg, russh::ChannelMsg::Close) {
+                break;
+            }
+        }
+        assert!(bad_failed, "arbitrary secondary exec must be refused");
+
+        // Primary channel must still be open and usable
+        primary.data(&b"look\r"[..]).await.unwrap();
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        server_task.abort();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

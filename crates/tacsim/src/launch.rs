@@ -1,7 +1,7 @@
 //! Explicit named launch composition. Config values never stand in for durable
 //! initialization, actual publisher authorization, certificates or paid rights.
 mod admission;
-mod content;
+pub(crate) mod content;
 mod deployment;
 // Doc 44 unit MW.23 (Q-44-40): `+enduser`, the route that issues the Class III end-user
 // entitlement on an Active launch.

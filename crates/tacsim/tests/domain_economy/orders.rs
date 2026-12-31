@@ -876,7 +876,9 @@ fn docked_at_stickney(rig: &mut Rig, cargo: &[(&str, u64)]) -> (ObjId, HullRow) 
 /// Kirkwood boundary to reach Stickney; the customs picket stops a hull there however late she
 /// crosses, and the picket is not this suite's subject.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut serde_json::Value)) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+            .expect("the lane is JSON");
     doc["entries"]["ceres_stickney"]["def"]["legs"][0]["interdiction"] = serde_json::json!(0);
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
@@ -894,7 +896,7 @@ fn vendor<'a>(doc: &'a mut serde_json::Value, entry: &str, org: &str) -> &'a mut
         .expect("the vendor")
 }
 
-fn disconnect(tw: &mut TestWorld, who: ObjId) {
+pub(crate) fn disconnect(tw: &mut TestWorld, who: ObjId) {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     let conns: Vec<u64> = (1..=64)
@@ -1131,6 +1133,29 @@ fn burn_keys(landed: &[AuthoritativeSubmit]) -> Vec<String> {
 // 1. The verbs (item 3)
 // ---------------------------------------------------------------------------
 
+/// The sailing plan of `who`'s first ship as `port.fleet` sends it to them.
+fn feed_plan(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, who, feed, asked);
+    frame["hulls"]["rows"][0]["orders_plan"].clone()
+}
+
+/// What `port.fleet` says that `who`'s plan does next: the state, the step, the moment and what it
+/// waits for. Its text is what `+ship/orders` prints after "Next due:".
+fn feed_next_due(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let next = feed_plan(rig, who)["next_due"].clone();
+    let line = format!("Next due: {}", next["text"].as_str().expect("a text"));
+    let out = run(&mut rig.tw, who, "+ship/orders");
+    assert!(out.lines().any(|l| l == line), "{line}: {out}");
+    serde_json::json!([
+        next["state"],
+        next["step_id"],
+        next["due_utc"],
+        next["waits_for"]
+    ])
+}
+
 /// **Every sub-verb edits the plan** (doc 18 §4.4 "Verbs"; the IC11 brief's item 3):
 /// the replies and the document's effect, `rev` bumped by each edit and never by
 /// `+ship/orders`, the render's lines, the refusals, the 16-order rule.
@@ -1226,6 +1251,11 @@ fn ic11_the_verbs_edit_the_plan() {
         "{out}"
     );
     assert_eq!(orders(&rig.tw, hull).rev, 4);
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["next_tick", 1, null, null])
+    );
+    assert_eq!(feed_plan(&mut rig, pilot)["max_step_count"], 16);
 
     // Refusals write nothing.
     for (line, want) in [
@@ -1250,11 +1280,17 @@ fn ic11_the_verbs_edit_the_plan() {
                 "{list}",
                 // Doc 20 cut SM.3a: goods v3's four ores; doc 36 cut GC.7: goods v4's four
                 // munitions; doc 48 unit PL.3: goods v9's three space munitions; doc 48 unit
-                // PL.2b: goods v10's relay blank closes the list.
+                // PL.2b: goods v10's relay blank closes the list; doc 53 unit CL.13b: goods v11's
+                // decoy canister; the lode test: goods v12's minerals and finds.
                 "metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, \
                  instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, \
                  strategic_ore, ammo_ap_30, ammo_ball_762, ammo_he_105, ammo_missile, torpedo, \
-                 spinal_round, pd_box, relay_blank",
+                 spinal_round, pd_box, decoy_canister, relay_blank, rust_cake_ore, star_iron_ore, penny_copper_ore, cobalt_bloom_ore, \
+                 sky_silver_ore, magnet_sand_ore, wire_gold_ore, iridium_shot_ore, \
+                 soda_streak_ore, smelling_salt_ore, bluewater_ice_ore, lithium_rime_ore, \
+                 ice_opal_ore, boot_clay_ore, lamp_shale_ore, amber_tar_ore, bone_phosphate_ore, \
+                 black_diamond_ore, survey_rover, sealed_crate, flight_recorder, \
+                 star_window",
             ),
         ),
         (
@@ -1293,6 +1329,10 @@ fn ic11_the_verbs_edit_the_plan() {
         out.contains("Next due: nothing while the plan is paused (order 2 is next)."),
         "{out}"
     );
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["paused", 2, null, null])
+    );
     let out = order(&mut rig, pilot, "resume");
     assert!(out.contains(&RESUMED.replace("{n}", "2")), "{out}");
     let out = order(&mut rig, pilot, "resume");
@@ -1303,6 +1343,10 @@ fn ic11_the_verbs_edit_the_plan() {
         "{out}"
     );
     assert!(out.contains("; in 2 h 0 min)"), "{out}");
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["scheduled", 2, at, null])
+    );
 
     // Sixteen orders: a 17th drops the skipped one; then sixteen open refuse.
     for _ in 0..13 {
@@ -1355,6 +1399,10 @@ fn ic11_the_verbs_edit_the_plan() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["held", first, null, null])
+    );
     let out = order(&mut rig, pilot, &format!("del {first}"));
     assert!(
         out.contains(&DELETED.replace("{n}", &first.to_string())),
@@ -1383,6 +1431,10 @@ fn ic11_the_verbs_edit_the_plan() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["done", null, null, null])
+    );
     // A skip of an order already passed over is refused, writing nothing.
     let rev = orders(&rig.tw, hull).rev;
     let out = order(&mut rig, pilot, &format!("skip {second}"));
@@ -1757,7 +1809,7 @@ fn ic11_the_queue_runs_the_day_unattended() {
     // The hold after the Stickney buys.
     assert_eq!(pool(&mut rig.tw, hold, "metals"), 0);
     assert_eq!(pool(&mut rig.tw, hold, "volatiles"), 0);
-    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 40);
+    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 34);
     assert_eq!(pool(&mut rig.tw, hold, "provisions"), 4);
     assert_eq!(pool(&mut rig.tw, hold, "industrial_parts"), 49);
     // 17 t since doc 19 cut A.2: the costlier bunkering leaves less for the alloys; 2 t since
@@ -1817,8 +1869,9 @@ fn ic11_the_queue_runs_the_day_unattended() {
     );
     // 49 t of fuel and 17 t of alloys since doc 19 cut A.2 (the return's fill is 50 t
     // under the flip law, one aboard; the slice's were 36 and 20); 2 t of alloys since doc 39
-    // cut IN.1 (lane v20's ladder); 39 t of fuel and 4 crew-days under Wave 168's 1g direct route.
-    let before_alloys = start - ceres + nets - 39 * fuel - 4 * food - 49 * parts;
+    // cut IN.1 (lane v20's ladder); 4 crew-days under Wave 168's 1g direct route, and 33 t of fuel since
+    // doc 54 unit DP.2: more would make her no sooner.
+    let before_alloys = start - ceres + nets - 33 * fuel - 4 * food - 49 * parts;
     assert_eq!(
         before_alloys / alloys,
         i64::try_from(alloys_loaded).expect("fits"),
@@ -1894,11 +1947,11 @@ fn ic11_the_queue_runs_the_day_unattended() {
     assert_eq!(
         log[3],
         BOUGHT_FILL_TANK
-            .replace("{qty}", "39")
+            .replace("{qty}", "33")
             .replace("{label}", "reaction mass")
             .replace("{price}", &cr(fuel))
-            .replace("{total}", &cr(39 * fuel))
-            .replace("{after}", "40")
+            .replace("{total}", &cr(33 * fuel))
+            .replace("{after}", "34")
             .replace("{limit}", "80")
             .replace("{cargo}", "73")
     );
@@ -2485,18 +2538,17 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
         .contract;
     let _ = run(&mut rig.tw, GOD, &format!("@contract/cancel #{}", lease.0));
     assert_eq!(tacsim::port::live_charter(rig.tw.world(), pilot), None);
-    let mut market_legs = 0;
     for _ in 0..20 {
-        let (_, queued) = fire(&mut rig);
-        market_legs += queued
-            .iter()
-            .filter(|s| s.action.key().owner.as_str() == "market")
-            .count();
+        let (_, mut queued) = fire(&mut rig);
+        // The market's own sweep asks for the goods, which are still the pilot's. It is lost too.
+        queued.retain(|s| s.action.key().owner.as_str() != "market");
         land_quietly(&mut rig, &queued);
     }
+    let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
     assert_eq!(
-        market_legs, 0,
-        "nothing re-staged while the charter is ended"
+        restaged,
+        Some(0),
+        "the plan re-stages nothing while the charter is ended"
     );
     let waits = HELD_LINE.replace("{n}", "1").replace(
         "{reason}",
@@ -2531,13 +2583,9 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
             break;
         }
         sweep(&mut rig.tw, 900);
-        let queued = drain(&mut rig.tw);
-        assert!(
-            queued
-                .iter()
-                .all(|s| s.action.key().owner.as_str() != "market"),
-            "nothing staged during the sweeps"
-        );
+        let _lost = drain(&mut rig.tw);
+        let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
+        assert!(restaged.is_none_or(|n| n == 0), "the plan stages nothing");
     }
     assert!(
         state_of(&rig.tw, contract).is_some_and(|s| s.is_terminal()),
@@ -2612,12 +2660,11 @@ fn ic11_a_false_second_miss_heals_itself() {
     assert_eq!(doc.order(1).map(|o| o.state), Some(OrderState::Inflight));
     assert_eq!(doc.inflight.as_ref().map(|i| i.restaged), Some(2));
     // L6's cadence, exactly: the stage, the re-stage at the first deadline and the one
-    // at the second — never a re-stage per fire.
-    assert_eq!(
-        legs.len(),
-        3,
-        "staged, then re-staged at each of the two deadlines"
-    );
+    // at the second — never a re-stage per fire. The market's own sweep asks besides, once a
+    // minute at the most.
+    let minutes = rig.tw.world().now().saturating_sub(staged_utc) / 60;
+    let most = 3 + usize::try_from(minutes).expect("a while") + 1;
+    assert!((4..=most).contains(&legs.len()), "{} of {most}", legs.len());
     assert!(
         doc.hold.as_ref().is_some_and(|h| h.since
             >= staged_utc
@@ -2979,7 +3026,7 @@ fn ic11_a_house_that_cannot_pay_is_skipped() {
 
 /// **A depart short of fuel holds and burns nothing** (§1 lens 3; doc 18 §4.4 "holds
 /// with nothing burned, re-checked silently each fire, logged once"): the waiting
-/// note with `TANK_SHORT`'s sentence, logged and told once across ten fires, no
+/// note with `TANK_SHORT`'s sentence alone, logged and told once across ten fires, no
 /// clearance, no submission, the tank unchanged — then the tank topped up by hand and
 /// she files and burns by herself.
 #[test]
@@ -2994,12 +3041,22 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let (empty_burn, empty_tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert_eq!(empty_tank, 0);
-    seed_pool(&mut rig, hold, "propellant", empty_burn - 1, LotId(970));
+    seed_pool(&mut rig, hold, "propellant", empty_burn - 5, LotId(970));
     seed_pool(&mut rig, hold, "provisions", 100, LotId(971));
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert!(tank < burn, "short: {tank} < {burn}");
     let _ = order(&mut rig, pilot, "depart stickney");
+    // B-575: the plan names the fuel that would do, for the passage and under the order.
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let named: Vec<&str> = plan
+        .lines()
+        .filter(|l| l.contains(&format!("Arrival: fuel={tank} fits what is aboard: ")))
+        .collect();
+    let [passage, under_the_order] = named[..] else {
+        panic!("two Arrival: lines: {plan}");
+    };
+    assert_eq!(under_the_order, format!("    {passage}"), "{plan}");
     disconnect(&mut rig.tw, pilot);
     let mut submissions = 0;
     for _ in 0..10 {
@@ -3022,7 +3079,11 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
         &TANK_SHORT
             .replace("{port}", "Stickney Yards")
             .replace("{burn}", &burn.to_string())
-            .replace("{tank}", &tank.to_string()),
+            .replace("{tank}", &tank.to_string())
+            .replace(
+                " Nothing",
+                &format!(" Buy {} t of reaction mass. Nothing", burn - tank),
+            ),
     );
     let log = log_texts(&rig.tw, hull);
     assert_eq!(log, vec![waits.clone()]);
@@ -3047,6 +3108,40 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
         orders(&rig.tw, hull).hold.is_none(),
         "the note cleared itself"
     );
+}
+
+/// **B-575: what `help ships` tells a captain whose departure waits on a short tank.** A slower one
+/// filed last does nothing while the first waits. In the first's place it sails, and with the first
+/// struck then, the sale behind it has not run at this port.
+#[test]
+fn b575_a_slower_departure_goes_in_the_place_of_the_one_that_waits() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    board(&mut rig, pilot, "Salt Moth");
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    seed_pool(&mut rig, hold, "propellant", burn - 5, LotId(970));
+    seed_pool(&mut rig, hold, "provisions", 100, LotId(971));
+    let _ = order(&mut rig, pilot, "depart stickney");
+    let _ = order(&mut rig, pilot, "sell metals all");
+    let _ = order(&mut rig, pilot, "depart stickney throttle=500");
+    let _ = drive(&mut rig, 6);
+    assert_eq!(orders(&rig.tw, hull).cursor, Some(1), "the first waits");
+    assert_eq!(order_state(&rig.tw, hull, 3), Some(OrderState::Pending));
+    let out = order(&mut rig, pilot, "move 3=1");
+    assert_eq!(orders(&rig.tw, hull).cursor, Some(3), "{out}");
+    let out = order(&mut rig, pilot, "del 1");
+    assert!(out.contains(&DELETED.replace("{n}", "1")), "{out}");
+    let landed = drive_until(&mut rig, 12, |rig| {
+        order_state(&rig.tw, hull, 3) == Some(OrderState::Done)
+    });
+    assert_eq!(
+        burn_keys(&landed),
+        vec![format!("tacsim.port.burn/{}/3/1", hull.0)]
+    );
+    assert_eq!(order_state(&rig.tw, hull, 2), Some(OrderState::Pending));
 }
 
 /// **A depart with no route holds until edited** (L10's `NO_ROUTE` as a stopped hold):
@@ -3095,6 +3190,9 @@ fn ic11_a_depart_with_no_route_holds_until_edited() {
 // ---------------------------------------------------------------------------
 // 5. The clamp, the reserve and fill (lenses 4–7)
 // ---------------------------------------------------------------------------
+
+#[path = "orders_coast.rs"]
+mod coast;
 
 /// The Dray's compartments, read from the hold's pools as the planning core reads
 /// them.
@@ -3180,7 +3278,6 @@ fn lane_planner(
 fn targets_for(
     readings: &[tacsim::port::gauges::Reading],
     cargo: &BTreeMap<CanonicalId, u64>,
-    extra: u64,
     planner: &dyn Fn(u64, u32, i64) -> Result<tacsim::port::PassagePlan, tacsim::port::PlanError>,
     depart_ic: i64,
 ) -> tacsim::port::FillTargets {
@@ -3195,7 +3292,7 @@ fn targets_for(
         &goods,
         readings,
         cargo,
-        extra,
+        0,
         aboard("propellant"),
         aboard("provisions"),
         1,
@@ -3267,9 +3364,9 @@ fn ic11_the_cargo_clamp_reserves_the_next_departures_fuel_and_stores() {
         },
     ];
     let refs: Vec<&tacsim::port::What> = span.iter().collect();
-    let (cargo, extra) = tacsim::port::project_cargo(&goods, &live, &refs).expect("projects");
+    let (cargo, _) = tacsim::port::project_cargo(&goods, &live, &refs).expect("projects");
     let planner = lane_planner(0, "stickney_port", "ceres");
-    let targets = targets_for(&live, &cargo, extra, &planner, ic_now(&rig.tw));
+    let targets = targets_for(&live, &cargo, &planner, ic_now(&rig.tw));
     let tank0 = pool(&mut rig.tw, hold, "propellant");
     let locker0 = pool(&mut rig.tw, hold, "provisions");
     let reserve = tacsim::port::reserve_for(
@@ -3462,7 +3559,7 @@ fn fill_and_clamp_plan_at_the_depart_instant() {
         max_major: None,
         on_short: tacsim::port::OnShort::Partial,
     };
-    let (projected, extra) =
+    let (projected, _) =
         tacsim::port::project_cargo(&goods, &live, &[&buy_metals]).expect("projects");
     let a0 = pilot_available(&rig.tw, pilot);
     let now = rig.tw.world().now();
@@ -3487,13 +3584,11 @@ fn fill_and_clamp_plan_at_the_depart_instant() {
     let mut chosen = None;
     for n in 1..=48_i64 {
         let due = now + n * 3_600;
-        let at_due = targets_for(&live, &projected, extra, &planner, ic_of(&rig, due));
+        let at_due = targets_for(&live, &projected, &planner, ic_of(&rig, due));
         let r_due = reserve_at(at_due.locker);
         let r_nows: Vec<i64> = cargo_window
             .iter()
-            .map(|t| {
-                reserve_at(targets_for(&live, &projected, extra, &planner, ic_of(&rig, *t)).locker)
-            })
+            .map(|t| reserve_at(targets_for(&live, &projected, &planner, ic_of(&rig, *t)).locker))
             .collect();
         if r_nows.contains(&r_due) {
             continue;
@@ -3513,9 +3608,9 @@ fn fill_and_clamp_plan_at_the_depart_instant() {
                 contents.insert(cid("metals"), q);
             }
         }
-        let fill_due = targets_for(&after, &loaded, 0, &planner, ic_of(&rig, due));
+        let fill_due = targets_for(&after, &loaded, &planner, ic_of(&rig, due));
         let fill_differs = fill_window.iter().all(|t| {
-            targets_for(&after, &loaded, 0, &planner, ic_of(&rig, *t)).locker != fill_due.locker
+            targets_for(&after, &loaded, &planner, ic_of(&rig, *t)).locker != fill_due.locker
         });
         if fill_differs {
             chosen = Some((n, funds, r_due, q, fill_due.locker));
@@ -3952,20 +4047,49 @@ fn ic11_the_plan_dry_runs_the_queue() {
         listing_of(&rig.tw, "stickney_port", "kasei", "structural_alloys"),
     );
     let a0 = pilot_available(&rig.tw, pilot);
-    let fill_t = 41 - tank;
+    let fill_t = 35 - tank;
     let fill_d = 4 - locker;
     let k = (a0
         - i64::try_from(fill_t).expect("t") * fuel
         - i64::try_from(fill_d).expect("d") * food
         - 38 * parts)
         / alloys;
+    // `port.fleet` sends the same dry run as values, to the pilot and for the trades alone.
+    let house = |org: &str| {
+        let def = port_def("stickney_port");
+        let org = def.orgs.iter().find(|row| row.id.as_str() == org);
+        org.expect("a house").name.clone()
+    };
+    let steps = feed_plan(&mut rig, pilot)["steps"]["rows"].clone();
+    let forecast = |units: u64, price: i64, org: &str, cut: Option<&str>| {
+        serde_json::json!({
+            "units": units,
+            "unit_price_minor": price,
+            "unit_price_text": cr(price),
+            "vendor_name": house(org),
+            "cut_by_text": cut,
+        })
+    };
+    let short = u64::try_from(k).expect("tonnes");
+    for (step, want) in [
+        forecast(fill_t, fuel, "kasei", None),
+        forecast(fill_d, food, "yard_commissary", None),
+        forecast(38, parts, "stickney_yards", None),
+        forecast(short, alloys, "kasei", Some("funds")),
+        serde_json::Value::Null,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(steps[step]["forecast"], want, "{}", steps[step]);
+    }
     let _ = rig.tw.take_module_ops();
     let out = run(&mut rig.tw, pilot, "+ship/plan");
     let lines: Vec<&str> = out.lines().collect();
     for want in [
         "The sailing plan from order 1, as it stands now:".to_owned(),
         format!(
-            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 41/80, for the 93 t your orders can load."
+            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 35/80, for the 93 t your orders can load."
         ),
         format!(
             "  Order 2, buy voyage provisions, fill: {fill_d} crew-days, locker 4/120, for the 93 t your orders can load."
@@ -4007,22 +4131,18 @@ fn ic11_the_plan_dry_runs_the_queue() {
     let k_t = u64::try_from(k).expect("tonnes");
     let payload = 38 * mass("industrial_parts")
         + k_t * mass("structural_alloys")
-        + 41 * mass("propellant")
+        + 35 * mass("propellant")
         + 4 * mass("provisions")
         + allowance;
+    // What the `fill` bought is the least that is as soon (doc 54 unit DP.2), so she coasts a little.
     let planner = lane_planner(0, "stickney_port", "ceres");
-    let plan = planner(payload, 1, ic_now(&rig.tw)).expect("the return plans");
-    assert!(
-        plan.burn_t <= 41 && u64::from(plan.crew_days) <= 4,
-        "{plan:?}"
-    );
+    let thrust = planner(payload, 1, ic_now(&rig.tw)).expect("the return plans");
+    assert!(thrust.burn_t > 35, "{thrust:?}");
     let tenths = (payload + 50) / 100;
     let depart = format!(
-        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn {} t, {} crew-days.",
+        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn 34 t, 4 crew-days.",
         tenths / 10,
         tenths % 10,
-        plan.burn_t,
-        plan.crew_days
     );
     assert!(
         lines.iter().any(|l| *l == depart),
@@ -4047,6 +4167,173 @@ fn ic11_the_plan_dry_runs_the_queue() {
     );
     assert!(drain(&mut rig.tw).is_empty(), "the dry run submits nothing");
     assert_eq!(orders(&rig.tw, hull).rev, 5);
+}
+
+/// **A forecast is what the next fire does** (CL.21), for each way in which an order trades nothing:
+/// `port.fleet` and `+ship/plan` give the reason that the plan's log gives then, and say whether the
+/// plan stops there. The step after it is counted with the hold and the money that she still has, and
+/// has no forecast behind a step that holds.
+#[test]
+fn a_forecast_of_nothing_is_what_the_next_fire_does() {
+    let mut rig = stocked();
+    let (pilot, row) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let hull = ObjId(row.hull);
+    let depart = "depart ceres at=+6h";
+    for (steps, holds) in [
+        // More than the hold takes.
+        (vec!["buy structural_alloys 90 short=skip"], false),
+        (vec!["buy structural_alloys 90 short=hold"], true),
+        // More than is aboard, a bid under the floor, and nothing aboard.
+        (vec!["sell metals 40 short=skip"], false),
+        (vec!["sell metals 40 short=hold"], true),
+        (vec!["sell metals 5 min=900"], false),
+        (vec!["sell volatiles all"], false),
+        (vec!["sell volatiles all short=hold"], true),
+        // Fuel that leaves her short, and a fill with nothing to size it for.
+        (vec!["buy propellant 5", depart], true),
+        (vec!["buy propellant fill"], true),
+    ] {
+        let _ = order(&mut rig, pilot, "clear");
+        let mut filed = steps.clone();
+        filed.insert(1, "buy industrial_parts 2");
+        for step in filed {
+            let out = order(&mut rig, pilot, step);
+            assert!(out.contains(" filed: "), "{step}: {out}");
+        }
+        let told = feed_plan(&mut rig, pilot)["steps"]["rows"].clone();
+        let id = u32::try_from(told[0]["id"].as_u64().expect("an id")).expect("an id");
+        let forecast = &told[0]["forecast"];
+        let text = forecast["cut_by_text"].as_str().expect("a reason");
+        assert_eq!(forecast["units"], 0, "{steps:?}: {forecast}");
+        if holds {
+            assert_eq!(told[1]["forecast"], serde_json::Value::Null, "{steps:?}");
+        } else {
+            let next = &told[1]["forecast"];
+            assert_eq!(next["units"], 2, "{steps:?}: {next}");
+            assert_eq!(next["cut_by_text"], serde_json::Value::Null, "{next}");
+        }
+        let plan = run(&mut rig.tw, pilot, "+ship/plan");
+        let line = plan
+            .lines()
+            .find(|l| l.starts_with(&format!("  Order {id}, ")));
+        let line = line.unwrap_or_else(|| panic!("the order's line: {plan}"));
+        assert!(line.ends_with(&format!(": {text}")), "{text}: {line}");
+        assert_eq!(
+            plan.contains(&format!("  Order {}, ", id + 1)),
+            !holds,
+            "{plan}"
+        );
+
+        let _ = drive_until(&mut rig, 20, |rig| {
+            order_state(&rig.tw, hull, id) != Some(OrderState::Pending)
+        });
+        let (state, line, would) = if holds {
+            (OrderState::Held, HELD_LINE, "it would hold: ")
+        } else {
+            (OrderState::Skipped, SKIP_LINE, "it would be passed over: ")
+        };
+        assert_eq!(order_state(&rig.tw, hull, id), Some(state), "{steps:?}");
+        let reason = text
+            .strip_prefix(would)
+            .unwrap_or_else(|| panic!("{would}{text}"));
+        let line = line
+            .replace("{n}", &id.to_string())
+            .replace("{reason}", reason);
+        let log = log_texts(&rig.tw, hull);
+        assert!(log.contains(&line), "{line}: {log:?}");
+    }
+}
+
+/// **Nothing is forecast behind a trade at the counter** (CL.21): what a sale pays is not the pilot's until
+/// it settles, so a fill that only the sale can pay for would seem to hold the plan. `port.fleet` says
+/// nothing of it, and `+ship/plan` that it is planned later.
+#[test]
+fn nothing_is_forecast_behind_a_trade_at_the_counter() {
+    let mut rig = stocked();
+    let (pilot, row) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let hull = ObjId(row.hull);
+    // The pilot keeps the price of one tonne of fuel.
+    let fuel = listing_of(&rig.tw, "stickney_port", "kasei", "propellant");
+    let left = price_of(&rig.tw, fuel);
+    let account = account_of(&rig.tw, &PrincipalId::Object(pilot));
+    let sink = port_map(&rig.tw, "stickney_port").treasury;
+    let line = format!(
+        "@econ/pay {}={} {}",
+        account.0,
+        sink.expect("a treasury"),
+        pilot_available(&rig.tw, pilot) - left
+    );
+    let _ = run(&mut rig.tw, GOD, &line);
+    assert_eq!(pilot_available(&rig.tw, pilot), left);
+    for step in ["sell metals all", "buy propellant fill", "depart ceres"] {
+        let out = order(&mut rig, pilot, step);
+        assert!(out.contains(" filed: "), "{step}: {out}");
+    }
+    let whole = |rig: &mut Rig| {
+        let fill = feed_plan(rig, pilot)["steps"]["rows"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|step| step["id"] == 2).cloned())
+            .expect("the fill");
+        let bought = fill["forecast"]["units"].as_u64();
+        bought.map(|units| units > 1 && fill["forecast"]["cut_by_text"].is_null())
+    };
+    assert_eq!(whole(&mut rig), Some(true), "the sale pays for the fill");
+
+    let (_, queued) = fire(&mut rig);
+    // The step in flight goes on, and the fill waits for this test.
+    let _ = order(&mut rig, pilot, "pause");
+    let hold = hold_vault(&rig.tw, &row);
+    for (landed, aboard) in [(&[][..], 20), (&queued[..], 0)] {
+        land_all(&mut rig, landed);
+        assert_eq!(pool(&mut rig.tw, hold, "metals"), aboard);
+        assert_eq!(order_state(&rig.tw, hull, 1), Some(OrderState::Inflight));
+        assert_eq!(pilot_available(&rig.tw, pilot), left, "not paid yet");
+        assert_eq!(whole(&mut rig), None);
+        let plan = run(&mut rig.tw, pilot, "+ship/plan");
+        let line = "  Order 1 is at the counter. What comes after it is planned when it is done.";
+        assert!(plan.lines().any(|l| l == line), "{plan}");
+        assert!(!plan.contains("  Order 2, "), "{plan}");
+    }
+    let _ = drive_until(&mut rig, 40, |rig| {
+        order_state(&rig.tw, hull, 1) == Some(OrderState::Done)
+    });
+    assert_eq!(
+        whole(&mut rig),
+        Some(true),
+        "the sale has paid for the fill"
+    );
+}
+
+/// **A reader who asks too often gets no forecast** (CL.21), the second from which they get one, and the
+/// rest of the plan all the same: it works out a passage for each buy. A plan with no trade ahead costs
+/// nothing and is not counted.
+#[test]
+fn a_reader_who_asks_too_often_gets_no_forecast() {
+    let mut rig = stocked();
+    let (pilot, _) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let _ = order(&mut rig, pilot, "stop");
+    for _ in 0..9 {
+        let plan = feed_plan(&mut rig, pilot);
+        assert_eq!(plan["forecasts_from_utc"], serde_json::Value::Null);
+    }
+    let _ = order(&mut rig, pilot, "clear");
+    let _ = order(&mut rig, pilot, "sell metals all");
+    let told = |rig: &mut Rig| {
+        let plan = feed_plan(rig, pilot);
+        assert_eq!(plan["next_due"]["state"], "next_tick", "{plan}");
+        let units = plan["steps"]["rows"][0]["forecast"]["units"].as_u64();
+        (units, plan["forecasts_from_utc"].as_i64())
+    };
+    for _ in 0..8 {
+        assert_eq!(told(&mut rig), (Some(20), None));
+    }
+    let now = rig.tw.world().now();
+    assert_eq!(told(&mut rig), (None, Some(now + 2)));
+    rig.tw.set_now(now + 1);
+    assert_eq!(told(&mut rig), (None, Some(now + 2)));
+    rig.tw.set_now(now + 2);
+    assert_eq!(told(&mut rig), (Some(20), None));
+    assert_eq!(told(&mut rig), (None, Some(now + 4)));
 }
 
 /// **The status line names the departure hour** (doc 18 §2 step 15): `look` aboard
@@ -4100,9 +4387,13 @@ fn ic11_the_status_line_names_the_departure_hour() {
     let live = readings(&mut rig, &row);
     let planner = lane_planner(0, "ceres_port", "stickney");
     let due_ic = rig.tw.world().world_timeline().current().ic_at(at);
-    let targets = targets_for(&live, &BTreeMap::new(), 0, &planner, due_ic);
+    let targets = targets_for(&live, &BTreeMap::new(), &planner, due_ic);
+    // Where fuel is still to be bought it is no more than makes her sooner (doc 54 unit DP.2).
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    assert!(burn < targets.tank, "{burn}: {plan}");
     let ask = |good: &str| lowest_ask(&rig, "ceres_port", &cid(good)).expect("an ask");
-    let reserve = i64::try_from(targets.tank - tank0).expect("t") * ask("propellant")
+    let reserve = i64::try_from(burn - tank0).expect("t") * ask("propellant")
         + i64::try_from(targets.locker - locker0).expect("d") * ask("provisions");
     assert!(reserve > 0, "an empty tank and locker need filling");
     let a0 = pilot_available(&rig.tw, pilot);
@@ -4527,6 +4818,10 @@ fn sm11_await_tv_files_renders_and_runs() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["waiting", 1, null, "parking"])
+    );
     let rev = orders(&rig.tw, hull).rev;
     for (line, want) in [
         ("await rig", tacsim::port::orders::ORDER_USAGE),
@@ -4565,4 +4860,524 @@ fn sm11_await_tv_files_renders_and_runs() {
         "no await's start stays on a done order"
     );
     no_refused_writes(&rig.tw);
+}
+
+// ---------------------------------------------------------------------------
+// A plan filed whole (doc 53 Q-53-8, doc 53c CL.7)
+// ---------------------------------------------------------------------------
+
+/// `+ship/order <line>` as `who`: the frame that answers a plan filed or checked whole, and the lines.
+/// The frame goes to the connection that sent the command, and to nobody else.
+fn draft(rig: &mut Rig, who: ObjId, line: &str) -> (serde_json::Value, String) {
+    let events = rig.tw.run(who, &format!("+ship/order {line}"));
+    let mut frames = events.iter().filter_map(|(to, event)| match event {
+        OutputEvent::Panel { feed, data, .. } if feed == tacsim::port::draft::PLAN_FEED => {
+            assert_eq!(*to, Audience::Conn(0), "{line}");
+            Some(data.clone())
+        }
+        _ => None,
+    });
+    let frame = frames.next().expect("an answer");
+    let rate = rig.tw.world().world_timeline().current().rate;
+    assert_eq!(frame["ic_rate"], rate, "{line}");
+    assert!(frames.next().is_none(), "one answer: {line}");
+    drop(frames);
+    let said = said(&rig.tw, &events, who);
+    (frame, said)
+}
+
+/// The numbers and the reasons of the orders that `frame` refuses.
+fn refusals(frame: &serde_json::Value) -> Vec<(u64, String)> {
+    let rows = frame["orders"].as_array().expect("the orders");
+    let refused: Vec<(u64, String)> = rows
+        .iter()
+        .filter_map(|row| {
+            let why = row["refused_text"].as_str()?;
+            Some((row["number"].as_u64().expect("a number"), why.to_owned()))
+        })
+        .collect();
+    assert_eq!(frame["refused_count"], refused.len(), "{frame}");
+    refused
+}
+
+/// Whether anything of tacsim's was written since the last question.
+fn wrote(rig: &mut Rig) -> bool {
+    let ops = rig.tw.take_module_ops();
+    ops.iter().any(|op| op.ns.as_str() == tacsim::NS)
+}
+
+/// **A player who checks plans too often gets no forecast** (R1-02-02): the check, `port.fleet` and
+/// `+ship/plan` have one limit, since each works out a passage for each buy. The rest of the answer is
+/// the same, and says from when there are forecasts again.
+#[test]
+fn a_plan_that_is_checked_too_often_has_no_forecast() {
+    let mut rig = stocked();
+    let (pilot, _) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let mut frames = Vec::new();
+    for _ in 0..9 {
+        frames.push(draft(&mut rig, pilot, "check sell metals all"));
+    }
+    let (mut last, said) = frames.pop().expect("nine");
+    let (first, said_first) = frames.pop().expect("eight");
+    assert_eq!(first["orders"][0]["forecast"]["units"], 20, "{first}");
+    assert_eq!(first["forecasts_from_utc"], serde_json::Value::Null);
+    assert_eq!(last["orders"][0]["forecast"], serde_json::Value::Null);
+    let again = rig.tw.world().now() + 2;
+    assert_eq!(last["forecasts_from_utc"], again);
+    last["orders"][0]["forecast"] = first["orders"][0]["forecast"].clone();
+    last["forecasts_from_utc"] = serde_json::Value::Null;
+    assert_eq!(last, first, "otherwise the same answer");
+    assert_eq!(said, said_first);
+
+    let _ = order(&mut rig, pilot, "sell metals all");
+    assert_eq!(feed_plan(&mut rig, pilot)["forecasts_from_utc"], again);
+    let told = "You are charting passages too quickly; try again in a moment.";
+    let planned = "  Order 1, sell ";
+    let plan = run(&mut rig.tw, pilot, "+ship/plan");
+    assert!(plan.contains(told) && !plan.contains(planned), "{plan}");
+    rig.tw.set_now(again);
+    let plan = run(&mut rig.tw, pilot, "+ship/plan");
+    assert!(plan.contains(planned) && !plan.contains(told), "{plan}");
+}
+
+/// A run of 16 orders whose last is refused leaves the sailing plan as it was, an older order on it
+/// too, and says which one is wrong and why. Without it the other fifteen are filed, by one write.
+#[test]
+fn one_bad_order_leaves_the_plan_as_it_was() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let mut run = vec!["sell metals 1"; 13];
+    run.extend(["depart stickney", "sell metals all"]);
+    let good = run.join("; ");
+
+    let _ = wrote(&mut rig);
+    let (frame, said) = draft(&mut rig, pilot, &format!("file {good}; buy moonbeams 4"));
+    let refused = refusals(&frame);
+    assert_eq!(refused.len(), 1, "{frame}");
+    assert_eq!(refused[0].0, 16);
+    assert!(
+        refused[0].1.starts_with("No good goes by that name"),
+        "{refused:?}"
+    );
+    assert_eq!(frame["filed"], false);
+    assert_eq!(frame["orders"].as_array().map(Vec::len), Some(16));
+    let first = said.lines().next().expect("a line");
+    assert_eq!(first, format!("Order 16 of these: {}", refused[0].1));
+    assert!(said.contains("None of them is filed."), "{said}");
+    assert!(!wrote(&mut rig), "a refused plan is not written");
+    let there = store(&rig.tw).orders_state(hull);
+    assert!(matches!(there, OrdersState::Absent));
+
+    // With an order on the plan already, two bad ones are told at once.
+    let _ = order(&mut rig, pilot, "stop");
+    let before = orders(&rig.tw, hull);
+    let _ = wrote(&mut rig);
+    let (frame, _) = draft(&mut rig, pilot, "file sell metals 0; stop; pause");
+    let numbers: Vec<u64> = refusals(&frame).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(numbers, [1, 3], "{frame}");
+    assert!(!wrote(&mut rig));
+    assert_eq!(orders(&rig.tw, hull), before);
+
+    let (frame, said) = draft(&mut rig, pilot, &format!("file {good}"));
+    assert_eq!(frame["filed"], true, "{frame}");
+    assert_eq!(frame["rev"], 2, "one revision for all of them");
+    let ids: Vec<u64> = frame["orders"]
+        .as_array()
+        .expect("the orders")
+        .iter()
+        .map(|row| row["id"].as_u64().expect("an id"))
+        .collect();
+    assert_eq!(ids, (2..=16).collect::<Vec<u64>>());
+    assert!(
+        said.contains("Filed together: orders 2 to 16. The sailing plan is at revision 2."),
+        "{said}"
+    );
+    let after = orders(&rig.tw, hull);
+    assert_eq!((after.orders.len(), after.rev), (16, 2));
+    let writes = rig.tw.take_module_ops();
+    let writes = writes.iter().filter(|op| op.ns.as_str() == tacsim::NS);
+    assert_eq!(writes.count(), 1, "one write");
+
+    // Sixteen stand on it, and a seventeenth order is no plan at all.
+    let (frame, said) = draft(&mut rig, pilot, "file stop");
+    let full = "The sailing plan has room for 0 more orders, and this is 1; strike some first.";
+    assert_eq!(frame["refused_text"], full);
+    assert!(said.contains(full), "{said}");
+    let (frame, _) = draft(&mut rig, pilot, &format!("file {good}; stop; stop"));
+    assert_eq!(
+        frame["refused_text"],
+        "A sailing plan holds 16 orders; this is 17."
+    );
+    let (frame, said) = draft(&mut rig, pilot, "file");
+    assert!(said.contains("Usage: +ship/order file"), "{said}");
+    assert_eq!(frame["filed"], false);
+    assert_eq!(orders(&rig.tw, hull), after);
+}
+
+/// **A plan whose first departure lacks fuel or stores says so** (tour of 2026-12-27), when it is checked
+/// and when it is filed, with the orders that would do. It is filed all the same. The line that it prints
+/// then sails. A ship that has enough hears nothing of it.
+#[test]
+fn a_plan_that_cannot_start_says_so_with_the_line_that_would() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    board(&mut rig, pilot, "Salt Moth");
+    const LACKS: &str = "As things stand she cannot leave for Stickney Yards: she lacks ";
+    const FILLS: &str = "buy propellant fill; buy provisions fill; ";
+    let (_, said) = draft(&mut rig, pilot, "check depart stickney; sell metals all");
+    assert!(said.contains("These can be filed together (2):"), "{said}");
+    assert!(said.contains(LACKS), "{said}");
+    let good = format!("{FILLS}depart stickney; sell metals all");
+    let line = format!("This buys it first: +ship/order file {good}");
+    assert!(said.contains(&line), "{said}");
+    // The fills go before the cargo, behind a sale that pays for them, and in the place of a buy that
+    // is too small.
+    let small =
+        "sell metals all; buy propellant 1; buy volatiles 4; depart stickney; sell volatiles all";
+    let (_, said) = draft(&mut rig, pilot, &format!("check {small}"));
+    let line = format!(
+        "+ship/order file sell metals all; {FILLS}buy volatiles 4; depart stickney; sell volatiles all"
+    );
+    assert!(said.contains(&line), "{said}");
+
+    let (frame, said) = draft(&mut rig, pilot, "file depart stickney; sell metals all");
+    assert_eq!(frame["filed"], true, "{frame}");
+    assert!(said.contains(LACKS), "{said}");
+    assert!(!said.contains("fires on the next tick"), "{said}");
+    let line = format!("To buy it first: +ship/order clear, then +ship/order file {good}");
+    assert!(said.contains(&line), "{said}");
+    // Behind other orders there is no such line: a clear would strike them too.
+    let _ = order(&mut rig, pilot, "clear");
+    let _ = order(&mut rig, pilot, "sell volatiles all");
+    let (_, said) = draft(&mut rig, pilot, "file depart stickney");
+    assert!(
+        said.contains(LACKS) && !said.contains("To buy it first"),
+        "{said}"
+    );
+
+    let _ = order(&mut rig, pilot, "clear");
+    let (_, said) = draft(&mut rig, pilot, &format!("file {good}"));
+    assert!(!said.contains("As things stand"), "{said}");
+    assert!(said.contains("fires on the next tick"), "{said}");
+    let filed = orders(&rig.tw, hull);
+    let depart = filed.orders[filed.orders.len() - 2].id;
+    disconnect(&mut rig.tw, pilot);
+    let _ = drive_until(&mut rig, 60, |rig| {
+        order_state(&rig.tw, hull, depart) == Some(OrderState::Done)
+    });
+    never_short(&rig, hull);
+
+    let (other, row) = chartered(&mut rig, "Other", 2, "Grey Tern");
+    provision(&mut rig, other, &row, "stickney", 930);
+    let (_, said) = draft(&mut rig, other, "check depart stickney");
+    assert!(!said.contains("As things stand"), "{said}");
+}
+
+/// **A plan that buys what `+ship/plan` calls short sails** (tour of 2026-12-27): the fuel in the order
+/// weighs once. A tonne less is short by a tonne.
+#[test]
+fn a_plan_that_buys_the_fuel_short_sails() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    for (lot, good, qty) in [
+        (901, "industrial_parts", 20),
+        (902, "propellant", 6),
+        (903, "provisions", 100),
+    ] {
+        seed_pool(&mut rig, hold, good, qty, LotId(lot));
+    }
+    board(&mut rig, pilot, "Salt Moth");
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let short: u64 = plan
+        .split_once("(tank 6 t; ")
+        .and_then(|(_, rest)| rest.split_once(" t short"))
+        .and_then(|(n, _)| n.parse().ok())
+        .expect(&plan);
+    let with = |bought: u64| format!("buy propellant {bought}; buy provisions 10; depart stickney");
+    let (_, said) = draft(&mut rig, pilot, &format!("check {}", with(short - 1)));
+    assert!(said.contains("she lacks 1 t of reaction mass."), "{said}");
+    let (_, said) = draft(&mut rig, pilot, &format!("file {}", with(short)));
+    assert!(!said.contains("As things stand"), "{said}");
+    disconnect(&mut rig.tw, pilot);
+    let _ = drive_until(&mut rig, 60, |rig| {
+        order_state(&rig.tw, hull, 3) == Some(OrderState::Done)
+    });
+    let texts = log_texts(&rig.tw, hull);
+    assert_eq!(
+        order_state(&rig.tw, hull, 3),
+        Some(OrderState::Done),
+        "{texts:?}"
+    );
+}
+
+/// A plan names the revision that it was made for, so a second press files nothing more.
+#[test]
+fn a_plan_is_not_filed_twice() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let plan = "rev=0 buy propellant 10 max=90; depart stickney at=+2h";
+    let (asked, _) = draft(&mut rig, pilot, &format!("check {plan}"));
+    assert_eq!(asked["rev"], 0, "what a client sends back: {asked}");
+    let (frame, _) = draft(&mut rig, pilot, &format!("file {plan}"));
+    assert_eq!(frame["filed"], true, "{frame}");
+    let filed = orders(&rig.tw, hull);
+    assert_eq!((filed.orders.len(), filed.rev), (2, 1));
+
+    let (frame, said) = draft(&mut rig, pilot, &format!("file {plan}"));
+    assert_eq!(frame["filed"], false, "{frame}");
+    assert_eq!(frame["rev"], 1);
+    let why = frame["refused_text"].as_str().expect("a reason");
+    assert!(
+        why.starts_with("The sailing plan is at revision 1, and"),
+        "{why}"
+    );
+    assert!(said.contains(why), "{said}");
+    assert_eq!(orders(&rig.tw, hull), filed);
+}
+
+/// A plan names the port that it was made for. Without that, one made at Ceres could be filed for a ship
+/// that has left for Stickney.
+#[test]
+fn a_plan_names_the_port_where_it_begins() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let (frame, said) = draft(&mut rig, pilot, "file from=stickney sell metals 1");
+    let why = "The first of these orders would run at Ceres Freeport, and they were made for Stickney Yards.";
+    assert_eq!(frame["refused_text"], why, "{said}");
+    assert!(matches!(
+        store(&rig.tw).orders_state(hull),
+        OrdersState::Absent
+    ));
+    // Behind a departure on the plan the first of them runs at the next port.
+    let _ = order(&mut rig, pilot, "depart stickney at=+2h");
+    let (frame, _) = draft(&mut rig, pilot, "check from=ceres sell metals 1");
+    assert!(frame["refused_text"].is_string(), "{frame}");
+    let (frame, _) = draft(&mut rig, pilot, "file from=stickney sell metals 1");
+    assert_eq!(frame["filed"], true, "{frame}");
+    assert_eq!(frame["from"]["venue"], "stickney");
+}
+
+/// A ship that is cleared to leave still lies at her berth, but the port runs no step of her plan until
+/// she has docked again. So an order that is filed then runs at the port where she is bound.
+#[test]
+fn an_order_filed_after_the_clearance_runs_at_the_next_port() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "metals", 20, LotId(901));
+    provision(&mut rig, pilot, &row, "stickney", 910);
+    board(&mut rig, pilot, "Salt Moth");
+    let _ = order(&mut rig, pilot, "sell metals 5");
+    let out = run(&mut rig.tw, pilot, "+ship/undock stickney");
+    assert!(out.contains("Clearance filed for Stickney Yards"), "{out}");
+
+    let plan = feed_plan(&mut rig, pilot);
+    let step = &plan["steps"]["rows"][0];
+    assert_eq!(step["port"], "stickney_port", "{step}");
+    assert_eq!(step["forecast"], serde_json::Value::Null, "{step}");
+    let out = run(&mut rig.tw, pilot, "+ship/orders");
+    assert!(out.contains("— next, at Stickney Yards"), "{out}");
+    let (frame, _) = draft(&mut rig, pilot, "file from=ceres sell metals 5");
+    assert_eq!(frame["filed"], false, "{frame}");
+    let (frame, _) = draft(&mut rig, pilot, "file from=stickney sell metals 5");
+    assert_eq!(frame["filed"], true, "{frame}");
+
+    // No order fires while she lies there cleared: the next of them waits for the other port.
+    let waits = |id: u32| serde_json::json!(["waiting", id, null, "docking"]);
+    assert_eq!(feed_next_due(&mut rig, pilot), waits(1));
+    let out = run(&mut rig.tw, pilot, "+ship/orders");
+    let due = "Next due: order 1 when the Salt Moth docks at Stickney Yards.";
+    assert!(out.contains(due), "{out}");
+    let _ = order(&mut rig, pilot, "clear");
+    for (id, line) in [(3, "sell metals 5"), (4, "file depart ceres")] {
+        let out = order(&mut rig, pilot, line);
+        assert!(!out.contains("fires on the next tick"), "{out}");
+        assert_eq!(feed_next_due(&mut rig, pilot), waits(id));
+        let _ = order(&mut rig, pilot, "clear");
+    }
+}
+
+/// A ship that is cleared for a place in open space may dock at any port after it. So nobody can say where
+/// her next order runs, and a plan that is filed as the feed page says names no port.
+#[test]
+fn an_order_filed_after_a_clearance_for_open_space_names_no_port() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 55, LotId(901));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(902));
+    board(&mut rig, pilot, "Salt Moth");
+    let undock = "+ship/undock pallas_inclined_belt throttle=500";
+    let out = run(&mut rig.tw, pilot, undock);
+    assert!(out.contains("Clearance filed for Pallas"), "{out}");
+
+    let (frame, _) = draft(&mut rig, pilot, "check sell metals 5");
+    assert_eq!(frame["from"]["venue"], serde_json::Value::Null, "{frame}");
+    let (frame, _) = draft(&mut rig, pilot, "file rev=0 sell metals 5");
+    assert_eq!(frame["filed"], true, "{frame}");
+    let step = feed_plan(&mut rig, pilot)["steps"]["rows"][0].clone();
+    assert_eq!(step["port_name"], serde_json::Value::Null, "{step}");
+    let next = serde_json::json!(["waiting", 1, null, "docking"]);
+    assert_eq!(feed_next_due(&mut rig, pilot), next);
+    let out = run(&mut rig.tw, pilot, "+ship/orders");
+    let due = "Next due: order 1 when the Salt Moth docks.";
+    assert!(out.lines().any(|line| line == due), "{out}");
+    let out = run(&mut rig.tw, pilot, "+ship/plan");
+    let planned = "Order 1 runs at the next port; it is planned there.";
+    assert!(out.contains(planned), "{out}");
+}
+
+/// Every departure of a plan is checked from the port where it will run: the route, and the place that
+/// it goes by.
+#[test]
+fn a_whole_plan_is_checked_for_its_routes() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    // Titan is reached from Luna, and not from Stickney.
+    let plan = "check depart stickney via=kirkwood; sell metals all; depart titan; depart stickney";
+    let (frame, _) = draft(&mut rig, pilot, plan);
+    let refused = refusals(&frame);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert_eq!(
+        refused[0],
+        (3, "No passage leaves Stickney Yards for that port; Stickney Yards clears for Ceres Freeport, Isidis Concession.".to_owned())
+    );
+    assert_eq!(refused[1].0, 4);
+    assert!(
+        refused[1]
+            .1
+            .starts_with("No passage leaves Ligeia Terminal"),
+        "{refused:?}"
+    );
+}
+
+/// The place that a departure goes by lies on a listed route to its port.
+#[test]
+fn a_whole_plan_is_checked_for_the_places_on_the_way() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let plan = "check depart stickney via=ligeia; depart isidis via=kirkwood";
+    let (frame, _) = draft(&mut rig, pilot, plan);
+    let refused: Vec<(u64, String)> = refusals(&frame);
+    assert_eq!(
+        refused,
+        [
+            (
+                1,
+                "no route there calls at Ligeia Terminal; one calls at Kirkwood Depot.".to_owned()
+            ),
+            (2, "no route there calls at Kirkwood Depot.".to_owned()),
+        ]
+    );
+}
+
+/// A `fill` needs a departure behind it, and a good that is bought needs a place aboard.
+#[test]
+fn a_whole_plan_is_checked_for_what_it_buys() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let plan = "check buy metal_ore 5; buy propellant fill; depart stickney; buy provisions fill";
+    let (frame, _) = draft(&mut rig, pilot, plan);
+    let refused = refusals(&frame);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert_eq!(refused[0].0, 1);
+    assert!(
+        refused[0].1.starts_with("the Salt Moth has no place for "),
+        "{refused:?}"
+    );
+    let none_follows = "fill sizes the stores for a departure, and none follows it.";
+    assert_eq!(refused[1], (4, none_follows.to_owned()));
+    // Behind a departure that cannot be read nothing is said of what hangs on it.
+    let plan = "check buy provisions fill; depart nowhere; depart titan";
+    let (frame, _) = draft(&mut rig, pilot, plan);
+    let numbers: Vec<u64> = refusals(&frame).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(numbers, [2], "{frame}");
+}
+
+/// Before a plan is filed the server says what its buys can spend, so that a client can ask once more
+/// (Q-53-7). A `fill` counts as a full tank. The check has the forecasts of `port.fleet`, and writes nothing.
+#[test]
+fn a_check_says_what_the_buys_can_spend() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let _ = wrote(&mut rig);
+    let limited = "buy propellant fill max=90; buy provisions 4 max=50; depart stickney at=+2h; sell metals all min=9";
+    let (frame, said) = draft(&mut rig, pilot, &format!("check {limited}"));
+    let most = (80 * 90 + 4 * 50) * 100;
+    assert_eq!(frame["most_minor"], most, "{frame}");
+    assert_eq!(frame["most_text"], cr(most));
+    assert_eq!(frame["act_kind"], "spending");
+    assert_eq!(frame["unlimited_buy_count"], 0);
+    assert_eq!(frame["orders"][1]["most_minor"], 20_000);
+    assert_eq!(frame["orders"][3]["most_minor"], serde_json::Value::Null);
+    let total = format!("The buys spend {} at most.", cr(most));
+    assert!(said.contains(&total), "{total}: {said}");
+    assert!(said.contains(NOTHING_WRITTEN), "{said}");
+    assert!(!wrote(&mut rig), "a check writes nothing");
+    assert!(matches!(
+        store(&rig.tw).orders_state(hull),
+        OrdersState::Absent
+    ));
+
+    // What it forecasts is what the plan's own feed has once the same is filed.
+    let forecasts: Vec<serde_json::Value> = (0..4)
+        .map(|n| frame["orders"][n]["forecast"].clone())
+        .collect();
+    assert!(forecasts[1]["units"].is_u64(), "{frame}");
+    let (filed, said) = draft(&mut rig, pilot, &format!("file {limited}"));
+    assert!(said.contains(&total), "{said}");
+    assert!(
+        said.contains(&ORDER_FIRES_NEXT.replace("{n}", "1")),
+        "{said}"
+    );
+    assert_eq!(filed["most_minor"], most);
+    let steps = feed_plan(&mut rig, pilot)["steps"]["rows"].clone();
+    for (n, forecast) in forecasts.iter().enumerate() {
+        assert_eq!(steps[n]["forecast"], *forecast, "{}", steps[n]);
+        assert_eq!(steps[n]["what"], frame["orders"][n]["what"]);
+    }
+
+    // A buy with no limit pays what is asked, and then the total is of the others alone.
+    let (frame, said) = draft(&mut rig, pilot, "check buy metals 2; buy metals 3 max=10");
+    assert_eq!(frame["unlimited_buy_count"], 1);
+    assert_eq!(frame["most_minor"], 3_000);
+    assert!(
+        said.contains("1 without one pay what the board asks."),
+        "{said}"
+    );
+    let (frame, _) = draft(&mut rig, pilot, "check buy metals 2");
+    assert_eq!(frame["most_minor"], serde_json::Value::Null);
+    let (frame, said) = draft(&mut rig, pilot, "check sell metals 2; stop");
+    assert_eq!(frame["act_kind"], "plain", "{frame}");
+    assert!(!said.contains("spend"), "{said}");
+}
+
+/// The owner's ruling of 2026-12-26: a client asks once more before a plan with a departure is filed,
+/// also when she does not leave at once.
+#[test]
+fn a_plan_with_a_departure_and_no_buy_ends_something() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let kind = |rig: &mut _, line: &str| draft(rig, pilot, line).0["act_kind"].clone();
+    for orders in [
+        "depart stickney",
+        "depart stickney at=+2h",
+        "sell metals 2; depart stickney",
+    ] {
+        assert_eq!(
+            kind(&mut rig, &format!("check {orders}")),
+            "ending",
+            "{orders}"
+        );
+    }
+    let both = "check buy metals 1 max=90; depart stickney";
+    assert_eq!(kind(&mut rig, both), "spending");
+    assert_eq!(kind(&mut rig, "file depart stickney at=+2h"), "ending");
 }

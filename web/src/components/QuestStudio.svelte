@@ -3,11 +3,14 @@
   // Quest cards, intra-pack & cross-pack prerequisite/choice DAG visualizer,
   // Giver NPC picker with MAX_QUESTS_PER_NPC = 8 & "quest" interface check,
   // 1-8 checkpoint builder with live room & atlas:detail:<kw> dropdowns,
-  // all 8 SourceObjective forms, and Quest LLM Assist.
+  // a form for each SourceObjective, and Quest LLM Assist.
+  import { onDestroy } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import HealButton from "./HealButton.svelte";
+  import HealPreview from "./HealPreview.svelte";
   import {
     applyAssistPatchToQuest,
     applyQuestModelToDoc,
@@ -19,9 +22,11 @@
     moveQuestCheckpoint,
     nextUniqueCheckpointId,
     OBJECTIVE_KINDS,
+    PREREQUISITE_KINDS,
     type ObjectiveKind,
     QUEST_BOUNDS,
     QUEST_TEMPLATES,
+    questTemplateProblem,
     type QuestCheckpointModel,
     type QuestEditorModel,
     type QuestTemplateId,
@@ -33,10 +38,10 @@
     auditQuestGiverWorkload,
     buildCheckpointFlow,
     buildQuestDagLayout,
-    rebalanceQuestGiverWorkload,
   } from "$lib/content/quest-npc-graph";
   import {
     analyzeQuestPacing,
+    defaultRoomOf,
     qualifyBareQuestPrerequisites,
     simulateQuestCampaign,
   } from "$lib/content/npc-dialogue-sim";
@@ -44,10 +49,9 @@
     analyzeQuestPackCampaignReadiness,
     auditCatalogQuestCoverage,
     healQuestPackIntegrity,
-    repairQuestBrokenRooms,
-    repairQuestIntegrity,
     type QuestCoveragePackInput,
   } from "$lib/content/quest-integrity-audit";
+  import { WORKS_RECIPES } from "$lib/tacsim/reference";
 
   let {
     packId,
@@ -91,6 +95,7 @@
     analyzeQuestPackCampaignReadiness(quests, catalog, packId),
   );
   const integrityAudit = $derived(campaignReadiness.audit);
+  let healProposal = $state.raw<{ before: JsonValue; after: JsonValue; summary: string } | null>(null);
   const giverWorkload = $derived(auditQuestGiverWorkload(quests, catalog));
   const suitePacks = $derived.by<QuestCoveragePackInput[]>(() => {
     const list: QuestCoveragePackInput[] = [];
@@ -130,15 +135,16 @@
   function commitQuest(updated: QuestEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyQuestModelToDoc(documentJson, updated));
+    onChange(applyQuestModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function addNewQuest(): void {
     const { entryId } = nextUniqueEntryId(documentJson, "quest", "new_quest");
+    const at = defaultRoomOf(documentJson, catalog.stations);
     const model: QuestEditorModel = {
       entryId,
-      npc: "npc.oduya",
-      npcPack: "neighborhood.ceres_freeport",
+      npc: activeQuest?.npc ?? "",
+      npcPack: activeQuest?.npcPack ?? "",
       prerequisiteKind: "open",
       prerequisiteQuest: "",
       choiceGroup: "",
@@ -153,11 +159,10 @@
         {
           id: "step_1",
           title: "Complete the first step",
-          roomPack: "neighborhood.ceres_freeport",
-          roomEntry: "room.c05_registry",
-          detail: "hull registry board",
-          instructions:
-            "Visit the Registry & Co-op Desk and use +quest/check to verify.",
+          roomPack: at.roomPack,
+          roomEntry: at.room,
+          detail: "",
+          instructions: "Complete this step and run +quest/check here.",
           objective: {
             kind: "coop_enrolment",
             origin: "stickney",
@@ -174,6 +179,8 @@
     commitQuest(model);
   }
 
+  const templateProblem = $derived(questTemplateProblem(selectedTemplateId, packId, catalog));
+
   function addQuestFromTemplate(chain: boolean): void {
     if (!documentJson) return;
     const res = createQuestFromTemplate(
@@ -183,6 +190,7 @@
       catalog,
       chain ? activeQuest : null,
     );
+    if (!res) return;
     selectedEntryId = res.entryId;
     onChange(res.doc);
     onStatus(
@@ -192,26 +200,22 @@
     );
   }
 
-  function handleAutoWireActiveQuest(): void {
-    if (!activeQuest) return;
-    const { quest: wired, changedCount } = autoWireQuestCheckpoints(activeQuest, catalog);
-    if (changedCount === 0) {
-      onStatus(`All checkpoints on ${activeQuest.entryId} are already wired to valid catalog entries.`);
-      return;
-    }
-    commitQuest(wired);
-    onStatus(`Auto-wired ${changedCount} checkpoint(s) on ${activeQuest.entryId} from live catalog.`);
+  /** The pack with the open quest's steps wired. With nothing to wire, the pack as it is. */
+  function autoWiredDoc(doc: JsonValue, quest: QuestEditorModel): JsonValue {
+    const { quest: wired, changedCount } = autoWireQuestCheckpoints(quest, catalog, packId);
+    return changedCount > 0 ? applyQuestModelToDoc(doc, wired, catalog.packs) : doc;
   }
 
   function addCheckpoint(quest: QuestEditorModel): void {
     if (quest.checkpoints.length >= QUEST_BOUNDS.maxCheckpoints) return;
     const stepId = nextUniqueCheckpointId(quest.checkpoints, "step");
     const idx = quest.checkpoints.length + 1;
+    const at = defaultRoomOf(documentJson, catalog.stations);
     const cp: QuestCheckpointModel = {
       id: stepId,
       title: `Step ${idx}`,
-      roomPack: "neighborhood.ceres_freeport",
-      roomEntry: "room.c05_registry",
+      roomPack: at.roomPack,
+      roomEntry: at.room,
       detail: "",
       instructions: "Complete this step and run +quest/check here.",
       objective: {
@@ -267,7 +271,7 @@
   function handleRemoveActiveQuest(): void {
     if (!documentJson || !activeQuest) return;
     if (latchedVersion !== null) {
-      onError(`Cannot remove quest ${activeQuest.entryId} from latched pack (D-34-9).`);
+      onError(`Cannot remove quest ${activeQuest.entryId} from latched pack.`);
       return;
     }
     const res = removeQuestFromDoc(documentJson, activeQuest.entryId);
@@ -277,9 +281,14 @@
     onStatus(`Removed quest ${activeQuest.entryId}.`);
   }
 
+  let closed = false;
+  onDestroy(() => (closed = true));
+
   async function runQuestAssist(scope: string): Promise<void> {
     if (!rpc || !activeQuest) return;
     assistingScope = scope;
+    const askedPackId = packId;
+    const askedEntryId = activeQuest.entryId;
     const res = await rpc.request({
       op: "assist",
       family: "quest",
@@ -293,13 +302,44 @@
       return;
     }
     if (res.status === "assisted") {
+      // The author may have opened another pack or quest since, and the draft is not about that one.
+      const target =
+        !closed && packId === askedPackId
+          ? quests.find((q) => q.entryId === askedEntryId)
+          : undefined;
+      if (!target || !documentJson) {
+        onError(`The ${scope} draft came after ${askedEntryId} was closed, so it was dropped. Ask again.`);
+        return;
+      }
       onStatus(
         `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
       );
-      commitQuest(applyAssistPatchToQuest(activeQuest, scope, res.patch));
+      // The author may be on another quest of this pack by now, and stays there.
+      onChange(
+        applyQuestModelToDoc(
+          documentJson,
+          applyAssistPatchToQuest(target, scope, res.patch),
+          catalog.packs,
+        ),
+      );
     }
   }
 </script>
+
+{#snippet marketPort(quest: QuestEditorModel, cp: QuestCheckpointModel, idx: number)}
+  <label class="field-label">
+    <span>Market Port</span>
+    <input
+      type="text"
+      value={cp.objective.market ?? "ceres"}
+      oninput={(e) =>
+        updateCheckpoint(quest, idx, {
+          ...cp,
+          objective: { ...cp.objective, market: (e.currentTarget as HTMLInputElement).value },
+        })}
+    />
+  </label>
+{/snippet}
 
 <div class="quest-studio">
   <!-- Quest LLM Co-Authoring Bar (D-34-8) -->
@@ -324,12 +364,22 @@
       bind:value={selectedTemplateId}
     >
       {#each QUEST_TEMPLATES as tpl (tpl.id)}
-        <option value={tpl.id}>{tpl.label}</option>
+        <option value={tpl.id} disabled={questTemplateProblem(tpl.id, packId, catalog) !== null}>
+          {tpl.label}{questTemplateProblem(tpl.id, packId, catalog) ? " — no traveler" : ""}
+        </option>
       {/each}
     </select>
-    <button type="button" onclick={() => addQuestFromTemplate(false)}>Add From Template</button>
+    <button
+      type="button"
+      disabled={templateProblem !== null}
+      title={templateProblem}
+      onclick={() => addQuestFromTemplate(false)}>Add From Template</button>
     {#if activeQuest}
-      <button type="button" onclick={() => addQuestFromTemplate(true)}>Chain From Template</button>
+      <button
+        type="button"
+        disabled={templateProblem !== null}
+        title={templateProblem}
+        onclick={() => addQuestFromTemplate(true)}>Chain From Template</button>
     {/if}
     <button type="button" onclick={addNewQuest}>+ New Quest</button>
   </div>
@@ -359,19 +409,17 @@
           Mix: Trade {campaignSim.activityMix.trade} · Explore {campaignSim.activityMix.exploration} · Ops {campaignSim.activityMix.combatOps} · Social {campaignSim.activityMix.social}
         </span>
         {#if campaignSim.unqualifiedPrereqIds.length > 0 && documentJson}
-          <button
-            type="button"
-            class="integrity-fix-btn"
-            onclick={() => {
-              const res = qualifyBareQuestPrerequisites(documentJson, packId);
-              if (res.qualifiedCount > 0) {
-                onChange(res.doc);
-                onStatus(`Qualified ${res.qualifiedCount} bare prerequisite(s) with '${packId}/' prefix.`);
-              }
+          <HealButton
+            doc={documentJson}
+            heal={() => qualifyBareQuestPrerequisites(documentJson!, packId).doc}
+            onAccept={(next) => {
+              const { qualifiedCount } = qualifyBareQuestPrerequisites(documentJson!, packId);
+              onChange(next);
+              onStatus(`Qualified ${qualifiedCount} bare prerequisite(s) with '${packId}/' prefix.`);
             }}
           >
             Qualify Bare Prereqs ({campaignSim.unqualifiedPrereqIds.length})
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}
@@ -504,31 +552,14 @@
       <div class="integrity-strip" aria-label="Quest pack integrity and choice branch audit">
         <div class="integrity-head">
           <strong>
-            Quest Pack Integrity: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
+            Quest pack advice score: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
           </strong>
           <span class="integrity-meta" data-testid="quest-campaign-readiness">
-            Campaign {campaignReadiness.campaignReadinessGrade} ({campaignReadiness.campaignReadinessScore}%) · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
+            Campaign advice score {campaignReadiness.campaignReadinessScore}% · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
           </span>
           <span class="integrity-meta" data-testid="quest-giver-workload-bar">
             {giverWorkload.summary}
           </span>
-          {#if documentJson && giverWorkload.rebalanceableCount > 0}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              data-testid="quest-rebalance-givers-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = rebalanceQuestGiverWorkload(documentJson, catalog);
-                if (res.changed) {
-                  onChange(res.doc);
-                  onStatus(`Rebalanced ${res.reassignedCount} quest(s) across cast givers (${res.afterReport.summary}).`);
-                }
-              }}
-            >
-              Rebalance Givers ({giverWorkload.rebalanceableCount})
-            </button>
-          {/if}
           {#if documentJson && campaignReadiness.needsHealing}
             <button
               type="button"
@@ -537,13 +568,12 @@
               onclick={() => {
                 if (!documentJson) return;
                 const res = healQuestPackIntegrity(documentJson, catalog, packId);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus(res.summary);
-                }
+                healProposal = res.healed
+                  ? { before: documentJson, after: res.doc, summary: res.summary }
+                  : null;
               }}
             >
-              Heal Entire Quest Pack
+              Show Quest Pack Heals
             </button>
           {/if}
           {#if integrityAudit.choiceGroups.length > 0}
@@ -551,39 +581,19 @@
               Choice Groups: {integrityAudit.choiceGroups.map((g) => `${g.group} (${g.paths.length})`).join(", ")}
             </span>
           {/if}
-          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId && f.code === "BROKEN_CHECKPOINT_ROOM")}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              onclick={() => {
-                if (!activeQuest) return;
-                const { updated, fixedCount } = repairQuestBrokenRooms(activeQuest, catalog);
-                if (fixedCount > 0) {
-                  commitQuest(updated);
-                  onStatus(`Rebound ${fixedCount} broken checkpoint room(s) on ${activeQuest.entryId}.`);
-                }
-              }}
-            >
-              Auto-Fix Broken Room
-            </button>
-          {/if}
-          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId)}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              onclick={() => {
-                if (!activeQuest) return;
-                const { updated, fixedCount } = repairQuestIntegrity(activeQuest, catalog);
-                if (fixedCount > 0) {
-                  commitQuest(updated);
-                  onStatus(`Healed ${fixedCount} integrity issue(s) on ${activeQuest.entryId}.`);
-                }
-              }}
-            >
-              Heal Quest Issues
-            </button>
-          {/if}
         </div>
+        {#if healProposal && healProposal.before === documentJson}
+          <HealPreview
+            files={[{ id: packId, before: healProposal.before, after: healProposal.after }]}
+            onAccept={() => {
+              if (!healProposal) return;
+              onChange(healProposal.after);
+              onStatus(healProposal.summary);
+              healProposal = null;
+            }}
+            onCancel={() => (healProposal = null)}
+          />
+        {/if}
         {#if integrityAudit.findings.length > 0}
           <div class="integrity-list">
             {#each integrityAudit.findings.slice(0, 8) as finding, fIdx (fIdx)}
@@ -663,9 +673,18 @@
           <div class="section-head">
             <h4>{activeQuest.title} (<code>{activeQuest.entryId}</code>)</h4>
             <div class="head-actions">
-              <button type="button" class="small-btn" onclick={handleAutoWireActiveQuest}>
-                Auto-Wire Rooms
-              </button>
+              {#if documentJson}
+                <HealButton
+                  doc={documentJson}
+                  heal={() => autoWiredDoc(documentJson!, activeQuest)}
+                  onAccept={(next) => {
+                    onChange(next);
+                    onStatus("Auto-wired the checkpoints from the live catalog.");
+                  }}
+                >
+                  Auto-Wire Rooms
+                </HealButton>
+              {/if}
               <button type="button" class="small-btn" onclick={handleDuplicateActiveQuest}>
                 Duplicate Quest
               </button>
@@ -674,7 +693,7 @@
                 class="small-btn"
                 disabled={latchedVersion !== null}
                 title={latchedVersion !== null
-                  ? "Quests on a latched live-world pack cannot be removed (D-34-9)"
+                  ? "Quests on a latched live-world pack cannot be removed"
                   : "Remove quest from pack"}
                 onclick={handleRemoveActiveQuest}
               >
@@ -684,7 +703,7 @@
           </div>
           {#if giverMeta && !giverMeta.interfaces.includes("quest")}
             <div class="guardrail-alert">
-              <strong>Interface Warning (D-34-9):</strong> Giver
+              <strong>Interface Warning:</strong> Giver
               <code>{giverMeta.name}</code> ({giverMeta.entry_id}) does not declare
               <code>"quest"</code> in <code>profile.interfaces</code>.
             </div>
@@ -700,7 +719,7 @@
         <div class="field-grid">
           <label class="field-label">
             <span>
-              Giver NPC {latchedVersion !== null ? "(Locked on latched pack — D-34-9)" : ""}
+              Giver NPC {latchedVersion !== null ? "(Locked on latched pack)" : ""}
             </span>
             <select
               value={activeQuest.npc}
@@ -720,6 +739,9 @@
                 });
               }}
             >
+              {#if !activeQuest.npc}
+                <option value="">Choose a giver</option>
+              {/if}
               {#each catalog.npcs as n (`${n.pack_id}:${n.entry_id}`)}
                 <option value={n.entry_id}>
                   {n.name} ({n.entry_id} · {n.quest_count}/{QUEST_BOUNDS.maxQuestsPerNpc} quests{n.interfaces.includes("quest") ? " · +quest" : ""})
@@ -763,21 +785,24 @@
               onchange={(e) =>
                 commitQuest({
                   ...activeQuest,
-                  prerequisiteKind: (e.currentTarget as HTMLSelectElement).value as
-                    | "open"
-                    | "completed"
-                    | "paid_passage",
+                  prerequisiteKind: (e.currentTarget as HTMLSelectElement).value,
                 })}
             >
-              <option value="open">open (always available)</option>
-              <option value="completed">completed quest prerequisite</option>
-              <option value="paid_passage">paid passage prerequisite</option>
+              {#each Object.entries(PREREQUISITE_KINDS) as [kind, label] (kind)}
+                <option value={kind}>{label}</option>
+              {/each}
+              {#if activeQuest.otherPrerequisite !== undefined}
+                {@const [kind] = Object.keys(activeQuest.otherPrerequisite as object)}
+                <option value={kind}>{kind?.replaceAll("_", " ")} (kept as the file has it)</option>
+              {/if}
             </select>
           </label>
 
-          {#if activeQuest.prerequisiteKind === "completed"}
+          {#if ["completed", "any_of", "not_completed"].includes(activeQuest.prerequisiteKind)}
             <label class="field-label">
-              <span>Required Quest Reference (`&lt;pack&gt;/quest.&lt;slug&gt;`)</span>
+              <span>
+                {activeQuest.prerequisiteKind === "any_of" ? "Quest References, with commas" : "Quest Reference"} (`&lt;pack&gt;/quest.&lt;slug&gt;`)
+              </span>
               <input
                 type="text"
                 placeholder="tacsim.quests.first_steps/quest.qureshi_first_readings"
@@ -867,7 +892,7 @@
           ></textarea>
         </div>
 
-        <!-- Ordered Checkpoints (1-8) & All 8 SourceObjective Forms -->
+        <!-- Ordered Checkpoints (1-8) & SourceObjective Forms -->
         <div class="checkpoints-box">
           <div class="section-head">
             <strong>
@@ -987,7 +1012,7 @@
                 </label>
 
                 <label class="field-label">
-                  <span>Objective Kind (12 SourceObjective variants)</span>
+                  <span>Objective Kind</span>
                   <select
                     value={cp.objective.kind}
                     onchange={(e) =>
@@ -1006,6 +1031,34 @@
                   </select>
                 </label>
 
+                {#if cp.objective.kind === "trade" || cp.objective.kind === "paid_passage"}
+                  {#each ["origin", "destination"] as const as end (end)}
+                    {@const word = String(cp.objective[end] ?? "")}
+                    <!-- The loader refuses a paid passage off the traveler's own route, so only that one is offered. -->
+                    {@const own =
+                      cp.objective.kind === "paid_passage"
+                        ? catalog.npcs.find((n) => n.entry_id === String(cp.objective.npc))?.[end]
+                        : undefined}
+                    <label class="field-label">
+                      <span>Route {end}</span>
+                      <select
+                        value={word}
+                        onchange={(e) =>
+                          updateCheckpoint(activeQuest, idx, {
+                            ...cp,
+                            objective: {
+                              ...cp.objective,
+                              [end]: (e.currentTarget as HTMLSelectElement).value,
+                            },
+                          })}
+                      >
+                        {#each new Set([word, ...(own ? [own] : catalog.ports.map((p) => p.venue))]) as venue (venue)}
+                          <option value={venue}>{venue}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/each}
+                {/if}
                 {#if cp.objective.kind === "observation"}
                   <label class="field-label">
                     <span>Room Detail (`atlas:detail:&lt;kw&gt;`)</span>
@@ -1063,22 +1116,38 @@
                     />
                   </label>
                   {#if cp.objective.kind === "market_purchase" || cp.objective.kind === "market_sale"}
-                    <label class="field-label">
-                      <span>Market Port</span>
-                      <input
-                        type="text"
-                        value={cp.objective.market ?? "ceres"}
-                        oninput={(e) =>
-                          updateCheckpoint(activeQuest, idx, {
-                            ...cp,
-                            objective: {
-                              ...cp.objective,
-                              market: (e.currentTarget as HTMLInputElement).value,
-                            },
-                          })}
-                      />
-                    </label>
+                    {@render marketPort(activeQuest, cp, idx)}
                   {/if}
+                {:else if cp.objective.kind === "works_order"}
+                  <label class="field-label">
+                    <span>Recipe of the Works</span>
+                    <select
+                      value={cp.objective.recipe ?? "metals"}
+                      onchange={(e) =>
+                        updateCheckpoint(activeQuest, idx, {
+                          ...cp,
+                          objective: { ...cp.objective, recipe: (e.currentTarget as HTMLSelectElement).value },
+                        })}
+                    >
+                      {#each WORKS_RECIPES as [id, recipe] (id)}
+                        <option value={id}>{id} ({recipe.label})</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label class="field-label">
+                    <span>Runs</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={cp.objective.runs ?? 1}
+                      oninput={(e) =>
+                        updateCheckpoint(activeQuest, idx, {
+                          ...cp,
+                          objective: { ...cp.objective, runs: Number((e.currentTarget as HTMLInputElement).value) || 1 },
+                        })}
+                    />
+                  </label>
+                  {@render marketPort(activeQuest, cp, idx)}
                 {:else if cp.objective.kind === "ship_refit"}
                   <label class="field-label">
                     <span>Refit Target Unit</span>
@@ -1133,6 +1202,8 @@
                                 ? meta.room_pack
                                 : meta.pack_id
                               : cp.objective.npcPack,
+                            origin: meta?.origin ?? cp.objective.origin,
+                            destination: meta?.destination ?? cp.objective.destination,
                           },
                         });
                       }}
@@ -1228,7 +1299,7 @@
   }
   .quest-workspace {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 10px;
     min-height: 420px;
   }
@@ -1288,6 +1359,9 @@
     gap: 3px;
     font-size: 11px;
     color: #8b949e;
+  }
+  .prose-section textarea {
+    width: 100%;
   }
   .field-label input,
   .field-label select,

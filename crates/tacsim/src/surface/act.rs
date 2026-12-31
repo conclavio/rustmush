@@ -398,7 +398,7 @@ pub struct RigAt {
 }
 
 /// **The actor's rigs** (the brief's 3.3): the actor's live lease records
-/// (`TacsimStore::tv_leases_of`, `live()`) whose hull is the actor's helm hull
+/// (`TacsimStore::tv_leases_live_of`) whose hull is the actor's helm hull
 /// (`crate::port::coop::helm_of`), by slot. **Doc 20 cut SM.12b**: a yard's dispatcher's rigs are
 /// its yard's, as house views (`crate::port::yard::house_rigs`), slot order — it operates them
 /// with no helm.
@@ -423,7 +423,7 @@ pub(crate) fn operator_rigs(w: &World, actor: ObjId) -> Vec<RigAt> {
     };
     let titled = crate::port::owned::title_views_for(w, actor);
     let mut rigs: Vec<RigAt> = store
-        .tv_leases_of(actor)
+        .tv_leases_live_of(actor)
         // Doc 39 cut IN.9 (§4.13): and the titled rigs riding the helm hull, as title views.
         .chain(titled.iter())
         .filter(|record| record.live() && record.hull == helm.hull)
@@ -451,7 +451,7 @@ pub(crate) fn leased_rigs(w: &World, actor: ObjId) -> Vec<RigAt> {
     };
     let titled = crate::port::owned::title_views_for(w, actor);
     let mut rigs: Vec<RigAt> = store
-        .tv_leases_of(actor)
+        .tv_leases_live_of(actor)
         .chain(titled.iter())
         .filter(|record| record.live())
         .map(|record| RigAt {
@@ -645,11 +645,11 @@ use self::commands::*;
 #[cfg(test)]
 pub(crate) use self::commands::{ActOrder, PlanOrder, tenure_verdict};
 pub(crate) use self::commands::{
-    ActOrders, Authored, PlanWords, TenureBar, aboard_site, act_cmd, authored_of, claim_live,
-    drill_of, drive_cmd, end_why, excursion_counts, file_compiled, leg_home, licence_end_line,
-    licence_verdict, load_words, mine_cmd, mine_plan, mine_stop_cmd, mine_tenure, parked_short,
-    pass_why, plan_ask, plan_clear_cmd, plan_cmd, plan_show_cmd, prune_mine_orders, rig_drill_id,
-    site_def_of, unload_cmd, wait_why, want_cold,
+    ActOrders, Authored, PlanWords, TenureBar, aboard_site, act_cmd, and_list, authored_of,
+    claim_live, drill_of, drive_cmd, end_why, excursion_counts, file_compiled, hopper_room,
+    leg_home, licence_end_line, licence_verdict, load_words, mine_cmd, mine_plan, mine_stop_cmd,
+    mine_tenure, parked_short, pass_why, plan_ask, plan_clear_cmd, plan_cmd, plan_show_cmd,
+    prune_mine_orders, rig_drill_id, runs_on, site_def_of, unload_cmd, wait_why, want_cold,
 };
 pub use self::commands::{
     mine_order_for_tests, plan_counts_for_tests, plan_order_for_tests, unload_order_for_tests,
@@ -663,9 +663,10 @@ pub(crate) use self::fixed::{
 #[allow(unused_imports)]
 use self::plans::*;
 pub(crate) use self::plans::{
-    ActPlan, LeaseBar, UnloadRoom, battery_of, doing_words, drilling_words, drive_plan, dump_plan,
-    launch_plan, lease_gate, percent, recover_plan, rig_battery_id, rig_rates, rig_scanner_id,
-    scan_plan, scanner_of, sound_plan, stand_of, unload_plan, unload_room, world_rigs,
+    ActPlan, LeaseBar, Stand, UnloadRoom, battery_of, doing_words, drilling_words, drive_plan,
+    dump_plan, launch_plan, lease_gate, percent, recover_plan, rig_battery_id, rig_rates,
+    rig_scanner_id, scan_plan, scanner_of, sound_plan, stand_of, unload_plan, unload_room,
+    world_rigs,
 };
 #[allow(unused_imports)]
 use self::providers::*;

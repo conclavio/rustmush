@@ -128,6 +128,8 @@
 //!   composed authority vouches for, with its fee as a Public contract into the Registry;
 //!   the one public word of a block's tenure (`claims::block_tenure_now`).
 
+/// The arrival or the fuel that a captain names (doc 54 unit DP.2).
+pub mod aim;
 pub mod apply;
 // Doc 50 unit LW.3: the port audit.
 pub mod audit;
@@ -159,6 +161,8 @@ pub mod consume;
 pub mod coop;
 pub mod credit;
 pub mod def;
+/// A sailing plan filed whole, and the frame that answers it (doc 53c §3.4).
+pub mod draft;
 /// Doc 23 cut S.2: the ship's seal epoch on the port voyage — the `tacsim.port` tick's epoch
 /// arm and the `tacsim_voyage_epoch` action (doc 23 §6, §7).
 pub mod epoch;
@@ -184,6 +188,8 @@ pub mod jobs;
 pub mod law;
 // Doc 50 unit LW.3: the receipt of a private sale, and the party who reports it.
 pub mod law_report;
+/// Doc 53c §3.2: the table of the rig leases, by the rig each is on.
+pub(crate) mod lease_table;
 pub mod licence;
 pub mod locker;
 pub mod map;
@@ -198,6 +204,8 @@ pub mod orders;
 pub mod owned;
 pub mod passage;
 pub mod passenger;
+/// What each place of the lane is, and why a pilot goes there.
+pub(crate) mod places;
 /// Doc 39 cut IN.5: a port's refinery and works rooms, opened as their operators' facilities.
 pub mod plant;
 /// Doc 39 cut IN.10: the pools — the houses' floors, their funded yard orders and the ferry.
@@ -210,12 +218,15 @@ pub mod recall;
 // Doc 50 unit LW.4: the standing loss, the trading restriction and `+record`.
 pub mod record;
 pub mod refit;
+/// Doc 53c §3.2: the table of the yard-built craft, by room.
+pub(crate) mod register;
 pub(crate) mod relationships;
 // Doc 50 unit LW.5 (Q-50-44): seized goods go to the enforcing authority, which offers them.
 pub mod seized;
 pub mod ship;
 /// Doc 44 unit MW.13 (Q-44-26): a player-held mind sealed aboard a ship.
 pub mod ship_mind;
+pub mod shops;
 /// Doc 20 cut SM.2: a mining site's pure reads, its lay-up and its stores line
 /// (doc 20 §3.1, §3.3, §3.4).
 pub mod site;
@@ -228,12 +239,16 @@ pub mod survey;
 mod traffic;
 pub mod tv;
 pub mod upkeep;
+/// Doc 53c §3.19: what keeps a vault from being closed, beside the goods in it.
+pub mod vault_use;
 pub mod vehicle;
 pub mod vendor;
 pub mod voyage;
 pub mod when;
 /// Doc 39 cut IN.3: the order contract: `+works` and `+yard` over `@wo`, the escrow, the arm.
 pub mod works;
+/// Doc 53c §3.2: the table of the order contracts, by whom each is for.
+pub(crate) mod works_table;
 /// Doc 36 cut GC.7: a port's workshop room, opened as a `bay_refit` facility, and its quote.
 pub mod workshop;
 /// Doc 20 cut SM.12b: a house's yard at a site — its lay-up, its dispatcher, its seeds and its
@@ -273,8 +288,8 @@ pub use executor::{
     join_bounds, project_cargo, reserve_for, room_for,
 };
 pub use families::{
-    LegPlan, Manifest, PassagePlan, PortFamilies, PortHandles, StockIssueId, StockReceipt, Ticket,
-    TicketId,
+    AskedPassage, LegPlan, Manifest, PassagePlan, PortFamilies, PortHandles, StockIssueId,
+    StockReceipt, Ticket, TicketId,
 };
 pub use licence::{
     LICENCE_PREFIX, LICENCE_SCHEMA, LICENCE_SETTLE_WINDOW_SECS, LICENCE_VERB, Licence,
@@ -304,11 +319,12 @@ pub use orders::{
 pub use passage::{
     CarriedRig, DAY_SECS, DEFAULT_THROTTLE_PERMILLE, DriveLaw, FlipProfile, G0_MPS2, HomeReserve,
     HullDrive, INTERCEPT_PASSES, KEEP_OUT_AU, LANDING_TWR_PERMILLE, MAX_THROTTLE_PERMILLE,
-    MIN_THROTTLE_PERMILLE, PlanError, ReturnReserve, RoutePolicy, SITE_MIN_BURN_T, ascent_mps,
-    burn_kg_for_dv, carried_kg, choose_route, crew_days, detour_km, flip_accel_mps2, flip_profile,
-    free_flight_velocity_dv_mps, home_reserve, intercept_passes, landing_twr_permille,
-    least_landing_throttle, leg_distance_km, leg_seconds, passage_burn, payload_kg, plan_passage,
-    plan_passage_from, remaining_dv_mps_for_propellant, return_reserve_from, route_landing_floor,
+    MIN_THROTTLE_PERMILLE, PlanError, ReturnReserve, RoutePolicy, SITE_MIN_BURN_T, Spend,
+    ascent_mps, burn_kg_for_dv, burn_seconds, carried_kg, choose_route, choose_route_aimed,
+    crew_days, detour_km, flip_accel_mps2, flip_profile, free_flight_velocity_dv_mps, home_reserve,
+    intercept_passes, landing_twr_permille, least_landing_throttle, leg_distance_km, leg_seconds,
+    passage_burn, payload_kg, phases, plan_passage, plan_passage_from,
+    remaining_dv_mps_for_propellant, return_reserve_from, route_landing_floor,
 };
 pub use price::{
     DAY_S, EMERGENCY_CHECK_SECS, EmergencyReading, MAX_SCAN_DAYS, MAX_SCAN_SAMPLES, Reach,

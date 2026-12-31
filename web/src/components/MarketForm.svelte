@@ -8,9 +8,11 @@
   import type { GameApp } from "$lib/game.svelte";
   import {
     ACCEPT_HINT,
+    ATTEST_NOTE,
+    FORK_NOTE,
     FORM_FOOT,
     NOTICE_FOOT,
-    RENEW_NOTE,
+    ORGANIZATION_NOTE,
     SENT_FOOT,
     WITHDRAW_FOOT,
   } from "$lib/market";
@@ -71,6 +73,11 @@
     if (pending) {
       return;
     }
+    if (form?.kind === "organization") {
+      refusal = app.market.chooseOrganization() ?? "";
+      if (refusal === "") app.enterMarket();
+      return;
+    }
     const built = app.market.build();
     if (built === null) {
       return;
@@ -116,7 +123,21 @@
             }}>{mark(form.step === step, step)}</button>
           {/each}
         </div>
-        <p class="line">{RENEW_NOTE}</p>
+        <p class="line">{form.note}</p>
+      {:else if form.kind === "attest"}
+        <p class="line">{ATTEST_NOTE}</p>
+      {:else if form.kind === "fork"}
+        <label>
+          <span class="label">Name</span>
+          <input type="text" autocomplete="off" maxlength="64" disabled={pending} bind:value={form.copy} />
+        </label>
+        <p class="line muted">{FORK_NOTE}</p>
+      {:else if form.kind === "organization"}
+        <label>
+          <span class="label">Number</span>
+          <input type="text" inputmode="numeric" autocomplete="off" maxlength="20" disabled={pending} bind:value={form.number} />
+        </label>
+        <p class="line muted">{ORGANIZATION_NOTE}</p>
       {:else if form.kind === "offer"}
         <label>
           <span class="label">Player</span>

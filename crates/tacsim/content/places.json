@@ -1,0 +1,72 @@
+{
+  "ceres_freeport": {
+    "kind": "Belt trading port, Ceres",
+    "about": "The Belt's great freight port, on the floor of Occator crater, whose bright spots are salt left behind by brine from below. Rich, busy and unarmed.",
+    "why": "Buy water ice and metal concentrate, sell what you mine, and pick up work from the Co-op."
+  },
+  "kirkwood_depot": {
+    "kind": "Belt transfer stop",
+    "about": "A lonely depot that follows Ceres around the Sun and shares its name with the Kirkwood gaps, the lanes of the Belt that Jupiter keeps swept almost empty. The Co-op runs it and Republic pickets watch the approaches.",
+    "why": "A stop on the way between Ceres and Mars."
+  },
+  "stickney_yards": {
+    "kind": "Shipyard on Phobos, Mars",
+    "about": "The Republic of Mars builds its ships here, in the rim of the largest crater on Phobos. Down is only a painted line: the moon holds almost nothing to the floor.",
+    "why": "Kasei Metals buys water ice and metal concentrate and sells structural alloy. The yard sells fittings."
+  },
+  "aitken_highport": {
+    "kind": "Orbital port over the Moon",
+    "about": "The Concord's port in low orbit over the Moon, named for the South Pole-Aitken basin below, the largest and oldest known there. A loaded Dray could never lift off from the ground, so nothing lands: the port is as close as you get.",
+    "why": "The Moon buys the Belt's ice and metal and sells alloy and instrument boards. There is no direct way back to Ceres: the way home is by Deimos and Stickney."
+  },
+  "voltaire_anchorage": {
+    "kind": "Bonded anchorage on Deimos, Mars",
+    "about": "A customs port in a crater of Mars's smaller moon. The arks that brought Mars its founders were broken up here, and the last hulk, the Long Mercy, still hangs over the crater.",
+    "why": "Importers buy alloy and instrument boards from the Moon. Phobos is a short hop away."
+  },
+  "ligeia_terminal": {
+    "kind": "Company port over Titan, Saturn",
+    "about": "A long spar in orbit over Titan's orange haze, named for the methane sea below. The Titan Concession Company owns the port, and the law, and it is far from anyone who could overrule it.",
+    "why": "The townships pay the best prices for alloy and instrument boards. Carbon billet goes the other way. It is a long voyage: check fuel and provisions twice."
+  },
+  "isidis_concession": {
+    "kind": "Treaty enclave on Mars",
+    "about": "A landing field on the plains of Isidis, granted to the Belt by an old treaty that the Republic has never accepted. Hired guards hold the gate.",
+    "why": "The tank farm buys reaction mass. The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
+  },
+  "freeport_commons": {
+    "kind": "Mining ground, Freeport",
+    "about": "The oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone with a license may dig, and everyone has: much of the ore is gone.",
+    "why": "Close, open to all and never claimed: good ground to learn on."
+  },
+  "kerwan_floor": {
+    "kind": "Mining ground, Ceres",
+    "about": "The floor of Kerwan, the largest crater on Ceres, almost 300 kilometers wide. A thin gray dust lies over ground so hard that it rings under the drill.",
+    "why": "Stony, open ground with room to stake a claim."
+  },
+  "ahuna_flank": {
+    "kind": "Mining ground, ice volcano",
+    "about": "The lower slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain of its kind on Ceres. It was built by salty slush in place of lava, and bright salt still streaks its sides.",
+    "why": "Open ground where what came up from deep below lies within reach of a drill."
+  },
+  "juling_shadow": {
+    "kind": "Mining ground, Ceres",
+    "about": "The foot of a crater wall far in the south, where the sun hangs low and bare ice survives in the shadow. In winter there is more of it.",
+    "why": "The coldest open ground on the Registry's books, where ice lies at the surface."
+  },
+  "occator_rim": {
+    "kind": "Mining ground, Ceres",
+    "about": "The northern rim of Occator crater, high above the Freeport. Occator Water & Propellant holds the middle; the ground around it is for whoever stakes it.",
+    "why": "Richer than the crater floor, and people know it: expect neighbors."
+  },
+  "urvara_reach": {
+    "kind": "Mining frontier, Ceres",
+    "about": "A great crater in the far south with a ridge at its heart: benches of dark rock that step down to a plain of ice. The survey here covers twice the width of any other.",
+    "why": "Far more ground than anywhere else, and room to be alone with it."
+  },
+  "rheasilvia_commons": {
+    "kind": "Mining ground, Vesta",
+    "about": "The floor of a crater almost as wide as Vesta itself. The mountain in its middle is one of the tallest known in the solar system. Nothing is built here but the pad.",
+    "why": "Metal ground that is never surveyed below fair, open to all. It is days away, and nothing is sold there: carry everything you need."
+  }
+}

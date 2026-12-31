@@ -40,10 +40,10 @@ use mush_testkit::text_of;
 use serde_json::{Value, json};
 
 use futures::{SinkExt, StreamExt};
+use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 use mushd::accounts::{Accounts, hash_password};
 use mushd::ipguard::IpGuard;
@@ -54,12 +54,10 @@ use mushd::staff::{StaffQueue, register_server_commands};
 use mushd::web_bridge::WebBridge;
 use mushd::world_task::{self, PersistHandles, ServerDeps};
 
-use support::{STEP_TIMEOUT, Term, play_client, scratch_dir, settled, strip_ansi};
+use support::{STEP_TIMEOUT, Term, Ws, play_client, scratch_dir, settled, strip_ansi};
 
 const GM_PASSWORD: &str = "gm-secret-1";
 const BANNER: &str = "Welcome to the web e2e MUSH!";
-
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 // ---------------------------------------------------------------------------
 // Rig: the full production wiring on ephemeral ports
@@ -359,9 +357,16 @@ async fn send_line(ws: &mut Ws, line: &str) {
     send_cmd(ws, &ClientCommand::Line(line.to_string())).await;
 }
 
-/// Expect the out-of-band `hello` (seq 0) as the first frame.
-async fn expect_hello(ws: &mut Ws) -> (Vec<String>, Vec<String>) {
-    let env = recv_env(ws).await;
+/// [`connect_ws`] for a token that is good: the socket the server let in, and
+/// the features and panels of its out-of-band `hello` (seq 0), the first frame.
+async fn attached_ws(
+    rig: &Rig,
+    token: &str,
+    char_key: u64,
+    extra: &str,
+) -> (Ws, (Vec<String>, Vec<String>)) {
+    let (ws, env) =
+        support::admitted_ws(async || connect_ws(rig, token, char_key, extra).await).await;
     assert_eq!(env.seq, 0, "hello is out-of-band");
     match env.event {
         OutputEvent::Hello {
@@ -371,7 +376,7 @@ async fn expect_hello(ws: &mut Ws) -> (Vec<String>, Vec<String>) {
             ..
         } => {
             assert_eq!(server, "rustmush e2e");
-            (features, panels)
+            (ws, (features, panels))
         }
         other => panic!("expected hello first, got {other:?}"),
     }
@@ -480,8 +485,7 @@ async fn ssh_and_web_user_in_the_same_room() {
 
     // Nick registers over REST and connects over WS.
     let (token, key) = register(&rig, "nick", "hunter42", "Nick").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    let (features, panels) = expect_hello(&mut ws).await;
+    let (mut ws, (features, panels)) = attached_ws(&rig, &token, key, "").await;
     for f in ["channels", "mail", "jobs"] {
         assert!(
             features.iter().any(|x| x == f),
@@ -679,8 +683,7 @@ async fn ws_resume_replays_exactly_the_gap() {
     let (_god_handle, mut god) = god_terminal(&rig).await;
 
     let (token, key) = register(&rig, "nick", "hunter42", "Nick").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, "").await;
     let last_seq = expect_env(&mut ws, "Limbo(#0)").await.seq;
     god.expect("Nick has connected.").await;
 
@@ -696,10 +699,7 @@ async fn ws_resume_replays_exactly_the_gap() {
 
     // Reconnect with ?resume=<last_seq>: hello, resumed{true}, then the gap
     // — exactly the two missed narratives, in order, gap-free.
-    let mut ws = connect_ws(&rig, &token, key, &format!("&resume={last_seq}"))
-        .await
-        .expect("ws resume");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, &format!("&resume={last_seq}")).await;
     let resumed = recv_env(&mut ws).await;
     assert_eq!(resumed.seq, 0);
     assert!(
@@ -749,8 +749,7 @@ async fn ws_resume_too_old_falls_back_to_rehydrate() {
     let (_god_handle, mut god) = god_terminal(&rig).await;
 
     let (token, key) = register(&rig, "nick", "hunter42", "Nick").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, "").await;
     let last_seq = expect_env(&mut ws, "Limbo(#0)").await.seq;
     ws.close(None).await.unwrap();
     drop(ws);
@@ -763,10 +762,7 @@ async fn ws_resume_too_old_falls_back_to_rehydrate() {
     // The gap outgrew the ring: the transport falls back to a fresh attach
     // and says resumed{replayed: false}; fresh snapshots (the room render)
     // follow instead of a replay.
-    let mut ws = connect_ws(&rig, &token, key, &format!("&resume={last_seq}"))
-        .await
-        .expect("ws resume");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, &format!("&resume={last_seq}")).await;
     let resumed = recv_env(&mut ws).await;
     assert!(
         matches!(resumed.event, OutputEvent::Resumed { replayed: false }),
@@ -796,8 +792,7 @@ async fn ws_resume_too_old_falls_back_to_rehydrate() {
 async fn logout_kills_the_live_ws() {
     let rig = boot("logout-kill", SessionConfig::default(), 0).await;
     let (token, key) = register(&rig, "nick", "hunter42", "Nick").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, "").await;
     expect_env(&mut ws, "Limbo(#0)").await;
 
     let out = reqwest::Client::new()
@@ -849,8 +844,7 @@ async fn newpassword_boots_the_accounts_web_connections() {
     .unwrap();
     let token2 = login["token"].as_str().unwrap().to_string();
 
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, "").await;
     expect_env(&mut ws, "Limbo(#0)").await;
     god.expect("Nick has connected.").await;
 
@@ -1148,8 +1142,7 @@ async fn sheet_query_routes_to_the_ruleset_over_web() {
     // the MODULE's name (`pilot`) and the feed is the SCHEMA's ruleset id
     // (`tacsim`) — the two deliberately differ.
     let (token, key) = register(&rig, "mina", "hunter42", "Mina").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("ws connect");
-    let (features, panels) = expect_hello(&mut ws).await;
+    let (mut ws, (features, panels)) = attached_ws(&rig, &token, key, "").await;
     assert!(
         features.iter().any(|f| f == "pilot"),
         "pilot feature: {features:?}"
@@ -1248,10 +1241,7 @@ async fn llm_dashboard_over_web_is_staff_gated_and_carries_no_prompt_text() {
     let god_token = body["token"].as_str().unwrap().to_string();
     let god_key = body["characters"][0]["key"].as_u64().unwrap();
 
-    let mut god_ws = connect_ws(&rig, &god_token, god_key, "")
-        .await
-        .expect("staff ws connect");
-    let (_features, panels) = expect_hello(&mut god_ws).await;
+    let (mut god_ws, (_features, panels)) = attached_ws(&rig, &god_token, god_key, "").await;
     assert!(
         panels.iter().any(|p| p == "llm.dashboard"),
         "the llm.dashboard panel feed must be advertised: {panels:?}"
@@ -1294,8 +1284,7 @@ async fn llm_dashboard_over_web_is_staff_gated_and_carries_no_prompt_text() {
     // A mortal subscribes to the same feed → a correlated Sys refusal (the
     // handler is the gate; the feed is advertised to every client).
     let (token, key) = register(&rig, "peon", "hunter42", "Peon").await;
-    let mut ws = connect_ws(&rig, &token, key, "").await.expect("mortal ws");
-    expect_hello(&mut ws).await;
+    let (mut ws, _) = attached_ws(&rig, &token, key, "").await;
     expect_env(&mut ws, "Connected as Peon").await;
     send_cmd(
         &mut ws,

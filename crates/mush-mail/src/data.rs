@@ -247,6 +247,14 @@ impl MailState {
         self.boxes.get(&owner).and_then(|b| b.entries.get(&msg))
     }
 
+    /// Letter `id` as `owner` may read it: only while their own box holds it, in
+    /// any folder, trash too. A letter of somebody else reads as one that nobody has.
+    #[must_use]
+    pub fn letter(&self, owner: ObjId, id: u64) -> Option<(&MailMsg, &MailboxEntry)> {
+        let entry = self.entry(owner, id)?;
+        Some((self.message(id)?, entry))
+    }
+
     /// Message ids filed in `owner`'s `folder`, ascending (the listing
     /// order `@mail` numbers against).
     #[must_use]

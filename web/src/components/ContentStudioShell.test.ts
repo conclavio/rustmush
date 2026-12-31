@@ -29,7 +29,10 @@ function createMockApp(
     invoke(payload: { service: string; request: ContentStudioRequest }) {
       const id = nextId++;
       requests.push(payload.request);
-      const response = responder(payload.request);
+      const response: ContentStudioResponse =
+        payload.request.op === "read" && payload.request.id.startsWith("repository/")
+          ? { status: "error", code: "not_found", message: "The repository holds no other text." }
+          : responder(payload.request);
       queueMicrotask(() => {
         for (const cb of listeners.get("invoke_result") ?? []) {
           cb({
@@ -47,7 +50,7 @@ function createMockApp(
     },
   };
   return {
-    app: { client, roomView: null } as unknown as GameApp,
+    app: { client, session: { character: null }, roomView: null } as unknown as GameApp,
     requests,
   };
 }
@@ -153,7 +156,7 @@ describe("ContentStudio shell routing, workspace sync, and shortcuts", () => {
             looks: [],
             models: [],
             interfaces: ["hire"],
-            command_refs: ["+crew"],
+            command_refs: ["+sortie"],
             space_clusters: [],
             outer_bodies: [],
             packs: [

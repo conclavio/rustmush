@@ -6,6 +6,7 @@ using TacSim.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using Ref = TacSim.World.TacSimReference;
 
 namespace TacSim.Space
 {
@@ -43,7 +44,9 @@ namespace TacSim.Space
         AccelBurn = 2,
         FlipTurnover = 3,
         BrakingBurn = 4,
-        FinalApproach = 5
+        FinalApproach = 5,
+        /// <summary>The drive is off.</summary>
+        Coast = 6
     }
 
     public readonly struct OrbitalRadarBlip
@@ -79,6 +82,8 @@ namespace TacSim.Space
         public readonly string TenureKind;
         public readonly string TenureHolder;
         public readonly bool Contestable;
+        /// <summary>The `reserves_t` of a rock: tonnes by good. Null for one that the player has not pinged.</summary>
+        public readonly JsonNode Reserves;
 
         public OrbitalRadarBlip(
             string id,
@@ -111,8 +116,10 @@ namespace TacSim.Space
             bool pinged = false,
             string tenureKind = "",
             string tenureHolder = "",
-            bool contestable = false)
+            bool contestable = false,
+            JsonNode reserves = null)
         {
+            Reserves = reserves != null && reserves.IsObject ? reserves : null;
             Id = id;
             Label = label;
             OffsetXKm = offsetXKm;
@@ -169,15 +176,8 @@ namespace TacSim.Space
         public bool IsHullWrecked => HasExplicitHullDisabled ? IsExplicitHullDisabled : (HasHullVitals && HullIntegrityPct <= 0);
         /// <summary>Review B-167: True only when `space.cockpit` carried an authoritative `fire` object.</summary>
         public bool HasAuthoritativeFireBlock { get; private set; }
-        public bool IsInActiveSpaceBubble()
-        {
-            if (HasAuthoritativeFireBlock) return true;
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                if (!_radarBlips[i].IsRock) return true;
-            }
-            return false;
-        }
+        public bool IsInActiveSpaceBubble() => FlightMode == "bubble";
+        public bool IsInFreeFlight => FlightMode == "free_flight";
         public bool TryGetRockRelSpeedMps(string rockId, out double relSpeedMps)
         {
             relSpeedMps = -1.0;
@@ -214,6 +214,8 @@ namespace TacSim.Space
         public bool IsActiveNavalBeamVfxVisible => _activeBeamRenderer != null && _activeBeamRenderer.enabled;
         public bool IsActiveNavalTorpedoVfxVisible => _activeTorpedoVisual != null && _activeTorpedoVisual.gameObject.activeSelf;
         public bool HasPendingDockingAbort => _pendingAbort;
+        /// <summary>The run is flown and its tape is with the server: there is nothing left to abort.</summary>
+        public bool IsDockingTapeWithServer => _tapeSubmittedAwaitingServer;
         public bool HasPendingDampenerToggle => _pendingDampenerToggle;
 
         public float ShipYawDeg { get; private set; }
@@ -236,7 +238,23 @@ namespace TacSim.Space
         public int DecoysRemaining { get; private set; }
         public int ActiveDecoyMs { get; private set; }
         private readonly List<string> _activeSubsystemCrits = new List<string>();
+        /// <summary>The faults that `+helm/repair` takes now.</summary>
         public IReadOnlyList<string> ActiveSubsystemCrits => _activeSubsystemCrits;
+        private readonly List<string> _damagedSubsystems = new List<string>();
+        /// <summary>B-220: every fault the ship carries, in a combat bubble or out.</summary>
+        public IReadOnlyList<string> DamagedSubsystems => _damagedSubsystems;
+        private readonly Dictionary<string, int> _subsystemPatchMs = new Dictionary<string, int>();
+        /// <summary>The time left on damage control's patch: 0 when it holds, -1 when there is none.</summary>
+        public int SubsystemPatchRemainingMs(string slug) =>
+            slug != null && _subsystemPatchMs.TryGetValue(slug, out int ms) ? ms : -1;
+        /// <summary>The faults without a patch. Whether damage control may work on them now is the row of `+helm/repair`.</summary>
+        public List<string> RepairableSubsystems() => _activeSubsystemCrits.FindAll(slug => SubsystemPatchRemainingMs(slug) <= 0);
+        /// <summary>B-116: whether the server says what the customs picket does.</summary>
+        public bool HasPicketState { get; private set; }
+        /// <summary>A picket holds the ship: she is told to heave to, and is neither cleared nor run.</summary>
+        public bool PicketHailed { get; private set; }
+        /// <summary>`submit` or `run` while customs has not recorded that order; else empty.</summary>
+        public string PicketPending { get; private set; } = string.Empty;
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
@@ -246,8 +264,66 @@ namespace TacSim.Space
         public IReadOnlyList<SpaceCanopyBodyInfo> CanopyBodies => _canopyBodies;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
-        public string ActiveTowTargetId { get; set; } = string.Empty;
-        public string ActiveBridgeSeat { get; set; } = string.Empty;
+        // The bridge, from the last `space.cockpit` frame and from nothing else.
+        private JsonNode _orderFrame;
+        public bool HasOrderFrame => _orderFrame != null;
+        /// <summary>The control of an order of the bridge: on, off with the server's reason, or not there (Q-53-1).</summary>
+        public PortGateButton OrderGate(string line) => TacSimSpaceOrders.Gate(_orderFrame, line);
+        /// <summary>One control that gives several orders: the first of them that is not there, else the first that is off, or on.</summary>
+        public PortGateButton OrderGate(IReadOnlyList<string> lines)
+        {
+            var gate = OrderGate(lines[0]);
+            for (int i = 1; i < lines.Count && gate.Offered; i++)
+            {
+                var next = OrderGate(lines[i]);
+                if (!next.Offered || gate.Interactable) gate = next;
+            }
+            return gate;
+        }
+        /// <summary>Whether the server takes this order now. When it does not, the player is told why.</summary>
+        public bool MayOrder(string line)
+        {
+            var gate = OrderGate(line);
+            if (!gate.Interactable) TellRefusal(gate.Reason);
+            return gate.Interactable;
+        }
+        public void TellRefusal(string reason)
+        {
+            if (!string.IsNullOrEmpty(reason)) OnOrderRefused?.Invoke(reason);
+        }
+        /// <summary>An order was not sent. The text is the server's reason.</summary>
+        public event Action<string> OnOrderRefused;
+        /// <summary>`docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`. Empty before a frame.</summary>
+        public string FlightMode { get; private set; } = string.Empty;
+        /// <summary>The derelict on the tow line, as `#42`.</summary>
+        public string ActiveTowTargetId { get; private set; } = string.Empty;
+        /// <summary>The same derelict's id among the contacts, which is another word. Empty when none of them is hers.</summary>
+        public string TowedContactId { get; private set; } = string.Empty;
+        /// <summary>The contact in the collar, by its id. `+helm/tow` takes no other (B-30).</summary>
+        public string ClampedContactId { get; private set; } = string.Empty;
+        public bool IsTowedContact(string contactId) => TowedContactId.Length > 0 && TowedContactId == contactId;
+        /// <summary>The control that puts this contact on the tow line. The row judges the one in the collar.</summary>
+        public PortGateButton TowGate(string contactId)
+        {
+            var gate = OrderGate("+helm/tow");
+            return gate.Interactable && ClampedContactId != contactId ? gate.Off("The clamp holds another contact.") : gate;
+        }
+        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
+        public string GuidanceMode { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
+        /// while she coasts.</summary>
+        public bool CanCutThrust => ThrottlePermille > 0f
+            || IsSteeredAgainstLock;
+        private bool IsSteeredAgainstLock => FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match");
+        /// <summary>Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers her for them.</summary>
+        public bool IsFlownByHand => (FlightMode == "bubble" || FlightMode == "free_flight")
+            && AutopilotDestination.Length == 0 && !IsSteeredAgainstLock;
+        /// <summary>The place the ship flies to by itself.</summary>
+        public string AutopilotDestination { get; private set; } = string.Empty;
+        /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
+        public string ActiveBridgeSeat { get; private set; } = string.Empty;
+        /// <summary>False for a captain who has the command only because nobody holds it: there is nothing to vacate.</summary>
+        public bool BridgeSeatAssigned { get; private set; }
         public string LockTetherState { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
         public int BestBallisticFlightMs
@@ -478,68 +554,32 @@ namespace TacSim.Space
             return false;
         }
 
-        public bool IsLockedContactKnownNonDerelict()
-        {
-            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
-                ? ActiveLock.ShipId
-                : LockedContactId;
-            if (string.IsNullOrEmpty(lockId))
-                return false;
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
-                    continue;
-                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
-                    return !b.IsDerelict;
-            }
-            return false;
-        }
-
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 
-        public bool TryCycleNextRadarContact(out string id, out bool isRock)
-        {
-            return TryCycleNextRadarContact(out id, out isRock, direction: 1);
-        }
-
         /// <summary>
         /// Wave 209: Cycles orbital radar contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`),
-        /// skipping torpedoes and wrapping seamlessly across the contact ring.
+        /// skipping torpedoes and wrapping seamlessly across the contact ring. A rock takes a burn and not a
+        /// lock, so the ring skips it too (B-314).
         /// </summary>
-        public bool TryCycleNextRadarContact(out string id, out bool isRock, int direction)
+        public bool TryCycleNextRadarContact(out string id, int direction = 1)
         {
             id = null;
-            isRock = false;
             int count = _radarBlips.Count;
             if (count == 0) return false;
             int dir = direction < 0 ? -1 : 1;
+            // The next one is the one after the lock.
+            int locked = string.IsNullOrEmpty(LockedContactId) ? -1
+                : _radarBlips.FindIndex(b => string.Equals(b.Id, LockedContactId, StringComparison.OrdinalIgnoreCase));
+            if (locked >= 0) _cycleBlipIndex = locked;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
-            bool skipDryRocks = HasDeltaV && DeltaVMps <= 0;
-            if (skipDryRocks)
-            {
-                bool hasShipOrDerelict = false;
-                for (int i = 0; i < count; i++)
-                {
-                    var cand = _radarBlips[i];
-                    if (!cand.IsTorpedo && !cand.IsRock && !string.IsNullOrEmpty(cand.Id))
-                    {
-                        hasShipOrDerelict = true;
-                        break;
-                    }
-                }
-                if (!hasShipOrDerelict) skipDryRocks = false;
-            }
             for (int step = 0; step < count; step++)
             {
                 _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
-                if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
-                if (skipDryRocks && b.IsRock) continue;
+                if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
                 id = b.Id;
-                isRock = b.IsRock;
                 return true;
             }
             return false;
@@ -560,9 +600,51 @@ namespace TacSim.Space
 
         private Transform _ceresBody;
         private Vector3 _originBodyBaseScale = Vector3.one * 150f;
+        private MeshRenderer[] _originBodyRenderers = Array.Empty<MeshRenderer>();
         private Transform _destinationBody;
-        private MeshRenderer _destinationBodyRenderer;
-        private string _lastDestBodyTintKey = string.Empty;
+        private MeshRenderer[] _destinationBodyRenderers = Array.Empty<MeshRenderer>();
+        /// <summary>The body whose surface each of the two balls has.</summary>
+        private string _originBodyShown = string.Empty;
+        private string _destinationBodyShown = string.Empty;
+
+        /// <summary>One end of a passage: its name, the body that it is at, and whether it is a station or a mining site.</summary>
+        private sealed class PassageEnd
+        {
+            public static readonly PassageEnd Nowhere = new PassageEnd(string.Empty);
+            private readonly string _said;
+            public readonly string Label;
+            public readonly string Body = string.Empty;
+            public readonly bool HasStation;
+            public readonly bool IsSite;
+
+            private PassageEnd(string said)
+            {
+                _said = said;
+                string venue = TacSimTradeAndShipState.VenueNamed(said, out Label);
+                // A name that the lane does not have has no body and no station.
+                if (venue.Length == 0)
+                {
+                    Label = said;
+                    return;
+                }
+                Body = Ref.Text("ports", venue, "body");
+                HasStation = Contains(Ref.MarketPortIds, venue);
+                IsSite = Contains(Ref.SiteIds, venue);
+            }
+
+            private static bool Contains(IReadOnlyList<string> ids, string id)
+            {
+                foreach (string one in ids)
+                    if (one == id) return true;
+                return false;
+            }
+
+            /// <summary>The end with this name. The lane is read again only for another name.</summary>
+            public PassageEnd Named(string said) => said == _said ? this : new PassageEnd(said);
+        }
+
+        private PassageEnd _origin = PassageEnd.Nowhere;
+        private PassageEnd _destination = PassageEnd.Nowhere;
         private GameObject _starfieldRoot;
         private GameObject _sunVisualRoot;
         private Transform _mainDrivePlume;
@@ -570,6 +652,13 @@ namespace TacSim.Space
         private Transform _contactsContainer;
         private Transform _departureStationAnchor;
         private Transform _departureStationRing;
+        /// <summary>What is left of the station once it is too small to see: a light with its name.</summary>
+        private Transform _originStationLight;
+        private TextMeshPro _originStationLightText;
+        private float _stationRecedeSec;
+        private const float StationRecedeDurationSec = 150f;
+        private const float StationSmallestScale = 0.03f;
+        private static readonly Vector3 DepartureEndOffset = new Vector3(-112f, -26f, -440f);
         private Transform _approachStationAnchor;
         private Transform _approachStationRing;
         private Transform _transitDestBeacon;
@@ -587,17 +676,22 @@ namespace TacSim.Space
         private float _transitProgress01;
         private const float DepartureClearDurationSec = 10.5f;
         public const float FinalApproachStartProgress01 = 0.90f;
+        /// <summary>From here the station ahead grows out of a point, until the final approach.</summary>
+        private const float StationInSightProgress01 = 0.75f;
 
         public bool IsDepartureSequenceActive { get; private set; }
         public bool IsInOrbitalCruiseMode { get; private set; }
         public bool IsDestinationApproachActive { get; private set; }
         public OrbitalBurnPhase CurrentOrbitalBurnPhase { get; private set; } = OrbitalBurnPhase.Idle;
+        /// <summary>The plan that she flies on her passage, or null.</summary>
+        private TacSimFlight _flight;
         public float CurrentOrbitalShipYawDeg { get; private set; }
         public float DeparturePhaseProgress01 { get; private set; }
         public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
         public bool ApproachStationVisible => _approachStationAnchor != null && _approachStationAnchor.gameObject.activeSelf;
-        public string DepartureOriginLabel { get; private set; } = string.Empty;
-        public string TransitDestinationLabel { get; private set; } = string.Empty;
+        public bool OriginStationLightVisible => _originStationLight != null && _originStationLight.gameObject.activeSelf;
+        public string DepartureOriginLabel => _origin.Label;
+        public string TransitDestinationLabel => _destination.Label;
         public float DepartureStationOffsetZ =>
             _departureStationAnchor != null ? (_departureStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
         public float DestinationStationOffsetZ =>
@@ -794,6 +888,8 @@ namespace TacSim.Space
         public int AuthoritativeMaxDrones { get; private set; }
         public int AuthoritativeFreeDroneSlots { get; private set; }
         public int AuthoritativeFrontierBloomHeat { get; private set; }
+        /// <summary>B-215: mining bloom from 0 to 1000, or -1 when the server does not send it. It is not hull heat.</summary>
+        public int MiningBloomPermille { get; private set; } = -1;
         public int AuthoritativeMiningHoldCapacityTonnes { get; private set; }
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
@@ -1007,14 +1103,18 @@ namespace TacSim.Space
             _transitDustStreaks.Clear();
             _ceresBody = null;
             _destinationBody = null;
-            _destinationBodyRenderer = null;
-            _lastDestBodyTintKey = string.Empty;
+            _originBodyRenderers = Array.Empty<MeshRenderer>();
+            _destinationBodyRenderers = Array.Empty<MeshRenderer>();
+            _originBodyShown = string.Empty;
+            _destinationBodyShown = string.Empty;
             _starfieldRoot = null;
             _sunVisualRoot = null;
             StarfieldStarCount = 0;
             ActiveTransitDustStreakCount = 0;
             _departureStationAnchor = null;
             _departureStationRing = null;
+            _originStationLight = null;
+            _originStationLightText = null;
             _approachStationAnchor = null;
             _approachStationRing = null;
             _transitDestBeacon = null;
@@ -1026,8 +1126,8 @@ namespace TacSim.Space
             _departureElapsedSec = 0f;
             _cruisePulseClock = 0f;
             _transitProgress01 = 0f;
-            DepartureOriginLabel = string.Empty;
-            TransitDestinationLabel = string.Empty;
+            _origin = PassageEnd.Nowhere;
+            _destination = PassageEnd.Nowhere;
             _fireMounts.Clear();
             ActiveLock = null;
             SelectedRockId = string.Empty;
@@ -1045,6 +1145,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
@@ -1091,15 +1192,13 @@ namespace TacSim.Space
                 StationWorldController.BuildSculptedDrayExterior(PlayerShipTransform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalHullMesh");
             }
 
-            var plumeGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            plumeGo.name = "FusionDrivePlume";
+            var plumeGo = new GameObject("FusionDrivePlume");
             plumeGo.transform.SetParent(PlayerShipTransform, false);
-            plumeGo.transform.localPosition = new Vector3(0f, 0f, -13.5f);
+            plumeGo.transform.localPosition = new Vector3(0f, 0f, -12.5f); // just inside the stern of the 26 m hull
             plumeGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             plumeGo.transform.localScale = new Vector3(1.6f, 3.6f, 1.6f);
-            var pCol = plumeGo.GetComponent<Collider>();
-            if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
-            plumeGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("DrivePlume", new Color(0.35f, 0.78f, 1.0f, 0.62f));
+            plumeGo.AddComponent<MeshFilter>().sharedMesh = GetDrivePlumeMesh();
+            plumeGo.AddComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetDrivePlume(new Color(0.35f, 0.78f, 1.0f, 0.62f));
             _mainDrivePlume = plumeGo.transform;
             _mainDrivePlume.gameObject.SetActive(false);
 
@@ -1114,10 +1213,6 @@ namespace TacSim.Space
             // 2. Distant Planet Backdrop, Starfield Dome & Visible Sun
             BuildOrbitalStarfieldAndSun();
 
-            Material ceresUrpMat = (Catalog != null && Catalog.ceresSurfaceTex != null)
-                ? UrpMaterialFactory.CreateTexturedLit("CeresRegolithTex", Catalog.ceresSurfaceTex, smoothness: 0.08f, metallic: 0.02f)
-                : UrpMaterialFactory.GetOpaque("CeresRegolith", new Color(0.42f, 0.40f, 0.38f), 0.12f, 0.05f);
-
             if (Catalog != null && Catalog.ceresPlanetPrefab != null)
             {
                 var p = PrefabFittingHelper.SpawnCentered(
@@ -1128,14 +1223,7 @@ namespace TacSim.Space
                     Quaternion.identity,
                     maxDimensionM: 150f,
                     keepColliders: false);
-                if (p != null)
-                {
-                    // Replace legacy Built-in planet shader with URP Lit textured Ceres regolith so it never renders flat gray
-                    var rends = p.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int ri = 0; ri < rends.Length; ri++)
-                        rends[ri].sharedMaterial = ceresUrpMat;
-                    _ceresBody = p.transform;
-                }
+                if (p != null) _ceresBody = p.transform;
             }
             else
             {
@@ -1146,9 +1234,11 @@ namespace TacSim.Space
                 ceres.transform.localScale = Vector3.one * 150f;
                 var cc = ceres.GetComponent<Collider>();
                 if (cc != null) { if (Application.isPlaying) Destroy(cc); else DestroyImmediate(cc); }
-                ceres.GetComponent<MeshRenderer>().sharedMaterial = ceresUrpMat;
                 _ceresBody = ceres.transform;
             }
+            if (_ceresBody != null) _originBodyRenderers = _ceresBody.GetComponentsInChildren<MeshRenderer>(true);
+            // The shader of the bought planet is not for this pipeline, so the ball has a material from the start.
+            ShowBody(_originBodyRenderers, ref _originBodyShown, "ceres");
             _originBodyBaseScale = _ceresBody != null ? _ceresBody.localScale : Vector3.one * 150f;
 
             var destGlobe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1158,9 +1248,8 @@ namespace TacSim.Space
             destGlobe.transform.localScale = Vector3.one * 32f;
             var dc = destGlobe.GetComponent<Collider>();
             if (dc != null) { if (Application.isPlaying) Destroy(dc); else DestroyImmediate(dc); }
-            _destinationBodyRenderer = destGlobe.GetComponent<MeshRenderer>();
-            if (_destinationBodyRenderer != null)
-                _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque("DestBodyDefault", new Color(0.62f, 0.44f, 0.34f), 0.10f, 0.04f);
+            _destinationBodyRenderers = destGlobe.GetComponents<MeshRenderer>();
+            ShowBody(_destinationBodyRenderers, ref _destinationBodyShown, "ceres");
             _destinationBody = destGlobe.transform;
             _destinationBody.gameObject.SetActive(false);
 
@@ -1336,8 +1425,9 @@ namespace TacSim.Space
             }
 
             stationGo.SetActive(false);
+            BuildOriginStationLight();
 
-            // Destination station complex visible ahead of the bow during final approach (>= 90% transit)
+            // The station at the destination, ahead of the bow near the end of the passage
             var approachGo = new GameObject("DestinationStationComplex");
             approachGo.transform.SetParent(transform, false);
             approachGo.transform.position = OrbitalStageOrigin + new Vector3(45f, 14f, 340f);
@@ -1391,16 +1481,84 @@ namespace TacSim.Space
             _transitDestBeacon = beaconGo.transform;
         }
 
+        private void BuildOriginStationLight()
+        {
+            var root = new GameObject("OriginStationLight");
+            root.transform.SetParent(transform, false);
+            _originStationLight = root.transform;
+
+            var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dot.name = "Light";
+            dot.transform.SetParent(root.transform, false);
+            dot.transform.localScale = Vector3.one * 0.9f;
+            var col = dot.GetComponent<Collider>();
+            if (col != null) { if (Application.isPlaying) Destroy(col); else DestroyImmediate(col); }
+            dot.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive(
+                "OriginStationLight", new Color(1.0f, 0.90f, 0.70f), new Color(1.0f, 0.86f, 0.58f) * 2.4f);
+
+            var bbGo = new GameObject("Billboard");
+            bbGo.transform.SetParent(root.transform, false);
+            bbGo.transform.localPosition = new Vector3(0f, 3.4f, 0f);
+            var bb = bbGo.AddComponent<WorldBillboard>();
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(bbGo.transform, false);
+            _originStationLightText = txtGo.AddComponent<TextMeshPro>();
+            _originStationLightText.richText = false;
+            _originStationLightText.fontSize = 24f;
+            _originStationLightText.color = new Color(0.80f, 0.90f, 1.0f);
+            _originStationLightText.alignment = TextAlignmentOptions.Center;
+            _originStationLightText.textWrappingMode = TextWrappingModes.NoWrap;
+            _originStationLightText.rectTransform.sizeDelta = new Vector2(80f, 5f);
+            bb.NameplateText = _originStationLightText;
+            root.SetActive(false);
+        }
+
+        /// <summary>
+        /// After the departure the station shrinks away toward the body that the ship left. Then its light stays beside that body
+        /// for as long as the body is in sight. A passage that was under way when the player came has only the light, and one
+        /// that began at a mining site has neither.
+        /// </summary>
+        private void SyncOriginStation(float dt)
+        {
+            if (IsDepartureSequenceActive || _departureStationAnchor == null || _originStationLight == null) return;
+            bool inSight = IsInOrbitalCruiseMode && _ceresBody != null && _ceresBody.gameObject.activeSelf;
+            // Beside the disc, on the side of the line of flight, and nearer than its middle.
+            Vector3 beside = inSight
+                ? OriginBodyStageOffset + new Vector3(1.3f, 0.4f, 0.2f) * (75f * _ceresBody.localScale.x / _originBodyBaseScale.x)
+                : Vector3.zero;
+
+            bool receding = _departureStationAnchor.gameObject.activeSelf;
+            if (receding)
+            {
+                _stationRecedeSec += dt;
+                float t = Mathf.Clamp01(_stationRecedeSec / StationRecedeDurationSec);
+                receding = inSight && t < 1f;
+                _departureStationAnchor.gameObject.SetActive(receding);
+                _departureStationAnchor.position = OrbitalStageOrigin + Vector3.Lerp(DepartureEndOffset, beside, t);
+                _departureStationAnchor.localScale = Vector3.one * Mathf.Pow(StationSmallestScale, t);
+            }
+
+            bool lit = inSight && !receding && _origin.HasStation;
+            _originStationLight.gameObject.SetActive(lit);
+            if (!lit) return;
+            _originStationLight.position = OrbitalStageOrigin + beside;
+            // The same size to the eye at each distance.
+            _originStationLight.localScale = Vector3.one * (beside.magnitude / 200f);
+            _originStationLightText.text = MushProtocolLiteEscape(DepartureOriginLabel.ToUpperInvariant());
+        }
+
         /// <summary>
         /// Wave 169: Classifies a brachistochrone flip-and-burn corridor transit into its flight phase,
         /// hull turnover yaw (0 deg prograde accel -> 180 deg retrograde braking burn), and drive plume scale.
         /// </summary>
+        /// <param name="flight">The plan that she flies. The fixed limits here are for a passage without one.</param>
         public static void ComputeFlipBurnTelemetry(
             bool isDeparting,
             float progress01,
             out OrbitalBurnPhase phase,
             out float yawDeg,
-            out float plumeScaleMul)
+            out float plumeScaleMul,
+            TacSimFlight flight = null)
         {
             float p = Mathf.Clamp01(float.IsNaN(progress01) ? 0f : progress01);
             if (isDeparting)
@@ -1410,24 +1568,31 @@ namespace TacSim.Space
                 plumeScaleMul = 1.28f;
                 return;
             }
-            if (p < 0.47f)
+            var (kind, turned, isLast) = flight?.Now(p)
+                ?? (p < 0.5f ? TacSimFlight.Part.Burn : TacSimFlight.Part.Brake, Mathf.Clamp01((p - 0.47f) / 0.06f), true);
+            float turnedDeg = Mathf.Round(turned * turned * (3f - 2f * turned) * 1800f) * 0.1f;
+            if (kind == TacSimFlight.Part.Coast)
+            {
+                phase = OrbitalBurnPhase.Coast;
+                yawDeg = turnedDeg;
+                plumeScaleMul = 0f;
+                return;
+            }
+            if (turned <= 0f)
             {
                 phase = OrbitalBurnPhase.AccelBurn;
                 yawDeg = 0f;
                 plumeScaleMul = 0.96f;
                 return;
             }
-            if (p < 0.53f)
+            if (turned < 1f)
             {
-                float t = (p - 0.47f) / 0.06f;
-                float smooth = t * t * (3f - 2f * t);
-                float distFromMid = Mathf.Abs(t - 0.5f) * 2f;
                 phase = OrbitalBurnPhase.FlipTurnover;
-                yawDeg = Mathf.Round(smooth * 1800f) * 0.1f;
-                plumeScaleMul = 0.20f + distFromMid * 0.65f;
+                yawDeg = turnedDeg;
+                plumeScaleMul = 0.20f + Mathf.Abs(turned - 0.5f) * 2f * 0.65f;
                 return;
             }
-            if (p < FinalApproachStartProgress01)
+            if (!isLast || p < FinalApproachStartProgress01)
             {
                 phase = OrbitalBurnPhase.BrakingBurn;
                 yawDeg = 180f;
@@ -1448,14 +1613,15 @@ namespace TacSim.Space
                 case OrbitalBurnPhase.FlipTurnover: return "FLIP TURNOVER";
                 case OrbitalBurnPhase.BrakingBurn: return "BRAKING BURN";
                 case OrbitalBurnPhase.FinalApproach: return "FINAL APPROACH";
+                case OrbitalBurnPhase.Coast: return "COAST";
                 default: return "ORBITAL CRUISE";
             }
         }
 
         public void BeginStationDepartureSequence(string originPort, string destinationPort)
         {
-            DepartureOriginLabel = string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim();
-            TransitDestinationLabel = string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim();
+            _origin = _origin.Named(string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim());
+            _destination = _destination.Named(string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim());
             IsDepartureSequenceActive = true;
             IsInOrbitalCruiseMode = true;
             IsDestinationApproachActive = false;
@@ -1473,16 +1639,43 @@ namespace TacSim.Space
             {
                 _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(-24f, -3f, -14f);
                 _departureStationAnchor.rotation = Quaternion.identity;
-                _departureStationAnchor.gameObject.SetActive(true);
+                _departureStationAnchor.localScale = Vector3.one;
+                _departureStationAnchor.gameObject.SetActive(_origin.HasStation);
             }
-            if (_transitDestBeacon != null)
-            {
-                if (_transitDestBeaconText != null)
-                    _transitDestBeaconText.text = MushProtocolLiteEscape($"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}");
-                _transitDestBeacon.gameObject.SetActive(true);
-            }
+            _stationRecedeSec = 0f;
+            if (_originStationLight != null) _originStationLight.gameObject.SetActive(false);
+            SyncTransitBeacon();
             SyncTransitCelestialBodies();
             UpdateDrivePlume();
+        }
+
+        /// <summary>The line ahead of the bow. It is there while the ship leaves, and on the final approach.</summary>
+        private void SyncTransitBeacon()
+        {
+            if (_transitDestBeacon == null) return;
+            bool shown = IsDepartureSequenceActive || IsDestinationApproachActive;
+            if (shown && _transitDestBeaconText != null)
+            {
+                string from = MushProtocolLiteEscape(DepartureOriginLabel.ToUpperInvariant());
+                string to = MushProtocolLiteEscape(TransitDestinationLabel.ToUpperInvariant());
+                int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
+                _transitDestBeaconText.text = IsDepartureSequenceActive
+                    ? $"{(_origin.IsSite ? "LIFTING FROM" : "CLEARING")} {from} -> {to}"
+                    : $"FINAL APPROACH -> {to} · PREPARING TO {(_destination.IsSite ? "LAND" : "DOCK")} ({pct}%)";
+            }
+            _transitDestBeacon.gameObject.SetActive(shown);
+        }
+
+        /// <summary>
+        /// Gives a ball the surface of a body. It keeps the one that it has when the body is not known, and also when the body
+        /// is the same: each call for a surface makes a new material.
+        /// </summary>
+        private void ShowBody(MeshRenderer[] ball, ref string shown, string body)
+        {
+            if (body.Length == 0 || body == shown) return;
+            shown = body;
+            Material surface = ShipInteriorController.VistaBodyMaterial(Catalog, body, out _);
+            foreach (var part in ball) part.sharedMaterial = surface;
         }
 
         private void BuildOrbitalStarfieldAndSun()
@@ -1497,7 +1690,7 @@ namespace TacSim.Space
             sunCore.name = "SolarCoreDisc";
             sunCore.transform.SetParent(sunGo.transform, false);
             sunCore.transform.localPosition = Vector3.zero;
-            sunCore.transform.localScale = Vector3.one * 54f;
+            sunCore.transform.localScale = Vector3.one * 30f;
             var sc = sunCore.GetComponent<Collider>();
             if (sc != null) { if (Application.isPlaying) Destroy(sc); else DestroyImmediate(sc); }
             sunCore.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive(
@@ -1505,16 +1698,16 @@ namespace TacSim.Space
                 new Color(1.0f, 0.96f, 0.86f),
                 new Color(1.0f, 0.94f, 0.78f) * 3.4f);
 
-            var sunHalo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            // The sun is so far off that the glow faces the camera well enough from its fixed place.
+            var sunHalo = GameObject.CreatePrimitive(PrimitiveType.Quad);
             sunHalo.name = "SolarCoronaHalo";
             sunHalo.transform.SetParent(sunGo.transform, false);
             sunHalo.transform.localPosition = Vector3.zero;
-            sunHalo.transform.localScale = Vector3.one * 116f;
+            sunHalo.transform.rotation = Quaternion.LookRotation(sunGo.transform.position - OrbitalStageOrigin, Vector3.up);
+            sunHalo.transform.localScale = Vector3.one * 230f;
             var hc = sunHalo.GetComponent<Collider>();
             if (hc != null) { if (Application.isPlaying) Destroy(hc); else DestroyImmediate(hc); }
-            sunHalo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                "OrbitalSunHalo",
-                new Color(1.0f, 0.84f, 0.50f, 0.22f));
+            sunHalo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetSunGlow(new Color(1.0f, 0.84f, 0.50f));
 
             // Procedural 3D starfield dome (3 batched emissive star buckets = 3 draw calls, crisp pinpoints in URP)
             var starRoot = new GameObject("OrbitalStarfieldDome");
@@ -1587,7 +1780,8 @@ namespace TacSim.Space
             var dustRoot = new GameObject("OrbitalTransitDustStreaks");
             dustRoot.transform.SetParent(transform, false);
             dustRoot.transform.position = OrbitalStageOrigin;
-            Material streakMat = UrpMaterialFactory.GetHologramUnlit("TransitDustStreakMat", new Color(0.72f, 0.90f, 1.0f, 0.28f));
+            // Faint by its color: the hologram material draws every color at full strength, whatever its alpha.
+            Material streakMat = UrpMaterialFactory.GetHologramUnlit("TransitDustStreakMat", new Color(0.20f, 0.25f, 0.28f));
 
             var rng = new System.Random(88421);
             const int streakCount = 36;
@@ -1606,7 +1800,7 @@ namespace TacSim.Space
                 float ang = (float)(rng.NextDouble() * Math.PI * 2.0);
                 float rad = 22f + (float)rng.NextDouble() * 88f;
                 float z = -180f + (float)rng.NextDouble() * 380f;
-                float len = 6.5f + (float)rng.NextDouble() * 8.5f;
+                float len = 1.5f + (float)rng.NextDouble() * 2.0f;
                 sGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * rad, Mathf.Sin(ang) * rad * 0.65f, z);
                 sGo.transform.localScale = new Vector3(0.11f, 0.11f, len);
                 sGo.SetActive(false);
@@ -1618,6 +1812,12 @@ namespace TacSim.Space
         private void SyncTransitCelestialBodies()
         {
             bool inTransit = IsInOrbitalCruiseMode || IsDepartureSequenceActive;
+            // Between two places on one body only the ball ahead is seen: two of them would be the same body twice. While she
+            // leaves, the camera looks back at this one, so it goes off after that. Only the drawing goes off, since the
+            // station that the ship left still goes by this ball.
+            bool oneBody = inTransit && _origin.Body.Length > 0 && _origin.Body == _destination.Body;
+            foreach (var part in _originBodyRenderers) part.enabled = !oneBody || IsDepartureSequenceActive;
+            ShowBody(_originBodyRenderers, ref _originBodyShown, inTransit ? _origin.Body : _destination.Body);
             if (!inTransit)
             {
                 if (_ceresBody != null)
@@ -1628,12 +1828,7 @@ namespace TacSim.Space
                 }
                 if (_destinationBody != null)
                     _destinationBody.gameObject.SetActive(false);
-                for (int i = 0; i < _transitDustStreaks.Count; i++)
-                {
-                    if (_transitDustStreaks[i] != null && _transitDustStreaks[i].gameObject.activeSelf)
-                        _transitDustStreaks[i].gameObject.SetActive(false);
-                }
-                ActiveTransitDustStreakCount = 0;
+                HideTransitDustStreaks();
                 return;
             }
 
@@ -1660,29 +1855,20 @@ namespace TacSim.Space
                 _destinationBody.position = OrbitalStageOrigin + new Vector3(
                     Mathf.Lerp(320f, 155f, p),
                     Mathf.Lerp(78f, -38f, p),
-                    Mathf.Lerp(1580f, 330f, p));
-                _destinationBody.localScale = Vector3.one * Mathf.Lerp(26f, 146f, approachEase);
-
-                string tintKey = (TransitDestinationLabel ?? string.Empty).Trim().ToLowerInvariant();
-                if (_destinationBodyRenderer != null && !string.Equals(_lastDestBodyTintKey, tintKey, StringComparison.Ordinal))
-                {
-                    _lastDestBodyTintKey = tintKey;
-                    Color bodyCol = new Color(0.56f, 0.50f, 0.44f);
-                    if (tintKey.Contains("stickney") || tintKey.Contains("mars") || tintKey.Contains("phobos") || tintKey.Contains("tharsis"))
-                        bodyCol = new Color(0.72f, 0.36f, 0.24f);
-                    else if (tintKey.Contains("europa") || tintKey.Contains("ganymede") || tintKey.Contains("callisto") || tintKey.Contains("enceladus"))
-                        bodyCol = new Color(0.64f, 0.76f, 0.86f);
-                    else if (tintKey.Contains("vesta") || tintKey.Contains("pallas") || tintKey.Contains("hygiea"))
-                        bodyCol = new Color(0.60f, 0.56f, 0.46f);
-                    else if (tintKey.Contains("luna") || tintKey.Contains("tycho") || tintKey.Contains("ceres"))
-                        bodyCol = new Color(0.50f, 0.50f, 0.52f);
-                    else if (tintKey.Contains("earth") || tintKey.Contains("l1") || tintKey.Contains("l4") || tintKey.Contains("l5"))
-                        bodyCol = new Color(0.30f, 0.54f, 0.78f);
-                    _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque($"DestBody_{tintKey}", bodyCol, 0.12f, 0.04f);
-                }
+                    Mathf.Lerp(oneBody ? 700f : 1580f, 330f, p));
+                _destinationBody.localScale = Vector3.one * Mathf.Lerp(oneBody ? 110f : 26f, 146f, approachEase);
+                ShowBody(_destinationBodyRenderers, ref _destinationBodyShown, _destination.Body);
             }
         }
 
+        private void HideTransitDustStreaks()
+        {
+            foreach (var streak in _transitDustStreaks)
+                if (streak != null) streak.gameObject.SetActive(false);
+            ActiveTransitDustStreakCount = 0;
+        }
+
+        /// <summary>The dust passes only while the ship leaves the station. In cruise it looked like a warp drive.</summary>
         private void StepTransitDustStreaks(float dt, float speedMul)
         {
             int active = 0;
@@ -1703,8 +1889,13 @@ namespace TacSim.Space
             ActiveTransitDustStreakCount = active;
         }
 
-        public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01)
+        /// <summary>
+        /// The view of a passage, or its end. At the end `destinationPort` is the port that the ship came to, and empty for a
+        /// ship that left the lane: she keeps the body that she had behind her.
+        /// </summary>
+        public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01, string originPort = null, TacSimFlight flight = null)
         {
+            _flight = flight;
             if (!underWay)
             {
                 IsDepartureSequenceActive = false;
@@ -1715,7 +1906,10 @@ namespace TacSim.Space
                 DeparturePhaseProgress01 = 0f;
                 _departureElapsedSec = 0f;
                 _transitProgress01 = 0f;
+                _origin = PassageEnd.Nowhere;
+                _destination = _destination.Named((destinationPort ?? string.Empty).Trim());
                 if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
+                if (_originStationLight != null) _originStationLight.gameObject.SetActive(false);
                 if (_approachStationAnchor != null) _approachStationAnchor.gameObject.SetActive(false);
                 if (_transitDestBeacon != null) _transitDestBeacon.gameObject.SetActive(false);
                 if (PlayerShipTransform != null)
@@ -1729,53 +1923,45 @@ namespace TacSim.Space
             }
 
             if (!string.IsNullOrWhiteSpace(destinationPort))
-                TransitDestinationLabel = destinationPort.Trim();
+                _destination = _destination.Named(destinationPort.Trim());
+            if (!string.IsNullOrWhiteSpace(originPort))
+                _origin = _origin.Named(originPort.Trim());
+            // The feed can name the port after the ship has left it.
+            if (IsDepartureSequenceActive && _departureStationAnchor != null)
+                _departureStationAnchor.gameObject.SetActive(_origin.HasStation);
             _transitProgress01 = Mathf.Clamp01(progress01);
             IsInOrbitalCruiseMode = true;
-            ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _);
+            ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _, _flight);
             CurrentOrbitalBurnPhase = phase;
             CurrentOrbitalShipYawDeg = yawDeg;
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
             IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
-            if (!IsDepartureSequenceActive && _departureStationAnchor != null)
-                _departureStationAnchor.gameObject.SetActive(false);
             SyncDestinationApproachStationPose();
-            if (_transitDestBeacon != null)
-            {
-                bool showBeacon = IsDepartureSequenceActive || IsDestinationApproachActive;
-                if (showBeacon)
-                {
-                    int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
-                    string label = IsDepartureSequenceActive
-                        ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
-                        : $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)";
-                    if (_transitDestBeaconText != null)
-                        _transitDestBeaconText.text = MushProtocolLiteEscape(label);
-                }
-                _transitDestBeacon.gameObject.SetActive(showBeacon);
-            }
+            SyncTransitBeacon();
             SyncTransitCelestialBodies();
+            SyncOriginStation(0f);
             UpdateDrivePlume();
         }
 
+        /// <summary>
+        /// The station of the destination grows out of a point far ahead, and glides to the bow on the final approach. A mining
+        /// site has none.
+        /// </summary>
         private void SyncDestinationApproachStationPose()
         {
             if (_approachStationAnchor == null) return;
-            if (!IsDestinationApproachActive)
-            {
-                if (_approachStationAnchor.gameObject.activeSelf)
-                    _approachStationAnchor.gameObject.SetActive(false);
-                return;
-            }
+            bool shown = _destination.HasStation && !IsDepartureSequenceActive && _transitProgress01 >= StationInSightProgress01;
+            _approachStationAnchor.gameObject.SetActive(shown);
+            if (!shown) return;
+            float grown = Mathf.InverseLerp(StationInSightProgress01, FinalApproachStartProgress01, _transitProgress01);
+            _approachStationAnchor.localScale = Vector3.one * Mathf.Pow(StationSmallestScale, 1f - grown);
             float t = Mathf.InverseLerp(FinalApproachStartProgress01, 1f, _transitProgress01);
             float ease = 1f - (1f - t) * (1f - t);
             _approachStationAnchor.position = OrbitalStageOrigin + new Vector3(
                 Mathf.Lerp(45f, 16f, ease),
                 Mathf.Lerp(14f, 2f, ease),
                 Mathf.Lerp(340f, 38f, ease));
-            if (!_approachStationAnchor.gameObject.activeSelf)
-                _approachStationAnchor.gameObject.SetActive(true);
         }
 
         public void StepDepartureAndCruise(float dt)
@@ -1793,9 +1979,9 @@ namespace TacSim.Space
                 if (_departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf)
                 {
                     _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(
-                        Mathf.Lerp(-24f, -112f, ease),
-                        Mathf.Lerp(-3f, -26f, ease),
-                        Mathf.Lerp(-14f, -440f, ease));
+                        Mathf.Lerp(-24f, DepartureEndOffset.x, ease),
+                        Mathf.Lerp(-3f, DepartureEndOffset.y, ease),
+                        Mathf.Lerp(-14f, DepartureEndOffset.z, ease));
                 }
                 if (_departureStationRing != null)
                 {
@@ -1831,24 +2017,19 @@ namespace TacSim.Space
                 if (DeparturePhaseProgress01 >= 1f)
                 {
                     IsDepartureSequenceActive = false;
-                    if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
+                    HideTransitDustStreaks();
                     if (PlayerShipTransform != null) PlayerShipTransform.position = OrbitalStageOrigin;
                     IsDestinationApproachActive = _transitProgress01 >= FinalApproachStartProgress01;
                     SyncDestinationApproachStationPose();
-                    if (_transitDestBeacon != null)
-                        _transitDestBeacon.gameObject.SetActive(IsDestinationApproachActive);
-                    if (_transitDestBeaconText != null && IsDestinationApproachActive)
-                    {
-                        _transitDestBeaconText.text = MushProtocolLiteEscape(
-                            $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK");
-                    }
+                    SyncTransitBeacon();
+                    SyncTransitCelestialBodies();
                     UpdateDrivePlume();
-                    OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
+                    if (_origin.HasStation) OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
                 }
             }
             else if (IsInOrbitalCruiseMode)
             {
-                ComputeFlipBurnTelemetry(false, _transitProgress01, out var phase, out float yawDeg, out float plumeScaleMul);
+                ComputeFlipBurnTelemetry(false, _transitProgress01, out var phase, out float yawDeg, out float plumeScaleMul, _flight);
                 CurrentOrbitalBurnPhase = phase;
                 CurrentOrbitalShipYawDeg = yawDeg;
                 IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
@@ -1856,17 +2037,14 @@ namespace TacSim.Space
                     PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
 
                 bool approaching = IsDestinationApproachActive;
-                if (approaching)
-                {
-                    SyncDestinationApproachStationPose();
-                    if (_approachStationRing != null)
-                        _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
-                }
+                SyncDestinationApproachStationPose();
+                if (_approachStationRing != null)
+                    _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
 
                 // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach; suppressed when wrecked or docking)
-                bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive;
+                bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive && phase != OrbitalBurnPhase.Coast;
                 float pulseAmp = phase == OrbitalBurnPhase.FlipTurnover ? 0.03f : 0.08f;
-                if (_mainDrivePlume != null && ThrottlePermille <= 5f)
+                if (_mainDrivePlume != null)
                 {
                     _mainDrivePlume.gameObject.SetActive(cruiseAllowPlume);
                     if (cruiseAllowPlume)
@@ -1875,7 +2053,7 @@ namespace TacSim.Space
                         _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
                     }
                 }
-                if (_particlePlumeInstance != null && ThrottlePermille <= 5f)
+                if (_particlePlumeInstance != null)
                 {
                     _particlePlumeInstance.gameObject.SetActive(cruiseAllowPlume);
                     if (cruiseAllowPlume)
@@ -1883,10 +2061,9 @@ namespace TacSim.Space
                 }
                 float rockSpeedMul = approaching ? 0.35f : 1.0f;
                 SyncTransitCelestialBodies();
-                float dustSpeedMul = phase == OrbitalBurnPhase.FlipTurnover
-                    ? 0.45f
-                    : (approaching ? 0.35f : 1.15f);
-                StepTransitDustStreaks(dt, dustSpeedMul);
+                SyncOriginStation(dt);
+                if (_departureStationRing != null)
+                    _departureStationRing.Rotate(Vector3.forward, dt * 11f, UnityEngine.Space.Self);
                 for (int i = 0; i < _sceneryRocks.Count; i++)
                 {
                     var rk = _sceneryRocks[i];
@@ -2448,11 +2625,9 @@ namespace TacSim.Space
             StopMiningLaser();
             ToggleDroneSortie(false);
             SetOrbitalTransitCruise(false, string.Empty, 0f);
-            DepartureOriginLabel = string.Empty;
-            TransitDestinationLabel = string.Empty;
-            _pendingDampenerToggle = false;
-            _pendingAbort = false;
-            _pendingBrakePulseFrames = 0;
+            _origin = PassageEnd.Nowhere;
+            _destination = PassageEnd.Nowhere;
+            ShowBody(_originBodyRenderers, ref _originBodyShown, "ceres");
             GuidanceAssistEnabled = false;
             KeyboardSuspended = false;
             ShipYawDeg = 0f;
@@ -2464,11 +2639,8 @@ namespace TacSim.Space
             ProgradeBearingDeg = 0f;
             ProgradePitchDeg = 0f;
             ThrottlePermille = 0f;
-            HasExplicitHullDisabled = false;
-            IsExplicitHullDisabled = false;
+            ClearHullState();
             HasAuthoritativeFireBlock = false;
-            HasHullVitals = false;
-            HullIntegrityPct = 100;
             HeatPermille = 0;
             HasDeltaV = false;
             DeltaVMps = 0;
@@ -2478,11 +2650,10 @@ namespace TacSim.Space
             DecoysRemaining = 0;
             ActiveDecoyMs = 0;
             _activeSubsystemCrits.Clear();
+            ClearBubbleAndPicketState();
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
-            ActiveTowTargetId = string.Empty;
-            ActiveBridgeSeat = string.Empty;
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;
@@ -2512,6 +2683,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
@@ -2765,7 +2937,7 @@ namespace TacSim.Space
                     string rkTenureKind = rk.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
                     string rkTenureHolder = rk.Str("tenure_holder", string.Empty).Trim();
                     bool rkContestable = rk.Bool("contestable", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
+                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable, reserves: rk["reserves_t"]));
                     seenTargets.Add(rId);
                     rocksSpawned++;
                 }
@@ -2821,7 +2993,7 @@ namespace TacSim.Space
                         string rkTenureKind = c.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
                         string rkTenureHolder = c.Str("tenure_holder", string.Empty).Trim();
                         bool rkContestable = c.Bool("contestable", false);
-                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
+                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable, reserves: c["reserves_t"]));
                         seenTargets.Add(rKey);
                         contactsSpawned++;
                         if (rkLocked)
@@ -3827,12 +3999,88 @@ namespace TacSim.Space
             activeDrones = cockpit.Int("active_drones", -1);
         }
 
+        /// <summary>The server tells only the people aboard how the hull is, so off the ship the last word on it lapses.</summary>
+        public void ClearHullState()
+        {
+            HasExplicitHullDisabled = false;
+            IsExplicitHullDisabled = false;
+            HasHullVitals = false;
+            HullIntegrityPct = 100;
+            ApplyBridgeState(null);
+        }
+
+        /// <summary>At a berth nothing flies her. `space.cockpit` says the same, but a frame can be lost with the connection.</summary>
+        public void EndFlight()
+        {
+            FlightMode = "docked";
+            GuidanceMode = string.Empty;
+            AutopilotDestination = string.Empty;
+            ClampedContactId = string.Empty;
+        }
+
+        /// <summary>Every frame is whole, so what it does not say has ended.</summary>
+        public void ApplyBridgeState(JsonNode cockpit)
+        {
+            _orderFrame = cockpit;
+            var bridge = cockpit?["bridge"];
+            bool seated = bridge != null && bridge.IsObject;
+            FlightMode = cockpit?.Str("mode", string.Empty) ?? string.Empty;
+            ActiveBridgeSeat = seated ? bridge.Str("seat", string.Empty)
+                : cockpit != null && cockpit.ContainsKey("bridge") ? "none"
+                : string.Empty;
+            BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
+            GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
+            AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
+            string HullWord(string key, string word)
+            {
+                var hull = cockpit?[key];
+                return hull != null && hull.IsObject ? hull.Str(word, string.Empty) : string.Empty;
+            }
+            ActiveTowTargetId = HullWord("tow", "hull_id");
+            TowedContactId = HullWord("tow", "contact_id");
+            ClampedContactId = HullWord("clamp", "contact_id");
+        }
+
+        private void ClearBubbleAndPicketState()
+        {
+            _damagedSubsystems.Clear();
+            _subsystemPatchMs.Clear();
+            HasPicketState = false;
+            PicketHailed = false;
+            PicketPending = string.Empty;
+        }
+
+        private static void ReadSubsystemSlugs(JsonNode slugs, List<string> into)
+        {
+            into.Clear();
+            for (int i = 0; slugs.IsArray && i < slugs.Count; i++)
+            {
+                string slug = (slugs[i].AsString() ?? string.Empty).Trim().ToLowerInvariant();
+                if (slug.Length > 0 && !into.Contains(slug)) into.Add(slug);
+            }
+        }
+
+        private void ApplyBubbleAndPicketState(JsonNode cockpit)
+        {
+            ClearBubbleAndPicketState();
+            // A server without the field says only what a repair takes.
+            ReadSubsystemSlugs(cockpit.ContainsKey("damaged_subsystems") ? cockpit["damaged_subsystems"] : cockpit["crits"], _damagedSubsystems);
+            var patches = cockpit["patches"];
+            for (int i = 0; patches.IsArray && i < patches.Count; i++)
+                _subsystemPatchMs[patches[i].Str("subsystem", string.Empty).Trim().ToLowerInvariant()] = Math.Max(0, patches[i].Int("remaining_ms", 0));
+            HasPicketState = cockpit["picket"].IsObject;
+            if (!HasPicketState) return;
+            PicketHailed = cockpit["picket"].Bool("hailed", false);
+            PicketPending = cockpit["picket"].Str("pending", string.Empty);
+        }
+
         public void ApplyCockpitFeed(JsonNode cockpit)
         {
             if (cockpit == null || !cockpit.IsObject) return;
             // Review B-195: Clear stale fire/lock/mining state when server sends `refused: true` or `active: false`.
             if (cockpit.Bool("refused", false) || (cockpit.ContainsKey("active") && !cockpit.Bool("active", true)))
             {
+                ClearHullState();
                 HasAuthoritativeFireBlock = false;
                 _fireMounts.Clear();
                 ActiveLock = null;
@@ -3846,6 +4094,8 @@ namespace TacSim.Space
                 AuthoritativeMaxDrones = 0;
                 AuthoritativeFreeDroneSlots = 0;
                 AuthoritativeFrontierBloomHeat = 0;
+                MiningBloomPermille = -1;
+                ClearBubbleAndPicketState();
                 AuthoritativeMiningHoldCapacityTonnes = 0;
                 AuthoritativeMatchedRockId = string.Empty;
                 AuthoritativeApproachingRockId = string.Empty;
@@ -3861,6 +4111,7 @@ namespace TacSim.Space
                 OnSpaceTelemetryChanged?.Invoke();
                 return;
             }
+            ApplyBridgeState(cockpit);
             ShipYawDeg = cockpit.Float("yaw_deg", ShipYawDeg);
             ShipPitchDeg = cockpit.Float("pitch_deg", ShipPitchDeg);
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);
@@ -3931,6 +4182,7 @@ namespace TacSim.Space
                 HasExplicitHullDisabled = false;
                 IsExplicitHullDisabled = false;
             }
+            ApplyBubbleAndPicketState(cockpit);
             bool hasVitals = cockpit.ContainsKey("hull_pct") ||
                              cockpit.ContainsKey("disabled") ||
                              cockpit.ContainsKey("hull_status") ||
@@ -3973,22 +4225,13 @@ namespace TacSim.Space
                 ActiveDecoyMs = cockpit.ContainsKey("active_decoy_ms") && !cockpit["active_decoy_ms"].IsNull
                     ? Math.Max(0, cockpit.Int("active_decoy_ms", 0))
                     : 0;
-                _activeSubsystemCrits.Clear();
-                var critsArr = cockpit["crits"].AsArray();
-                if (critsArr != null)
-                {
-                    for (int ci = 0; ci < critsArr.Count; ci++)
-                    {
-                        string slug = (critsArr[ci]?.AsString() ?? string.Empty).Trim().ToLowerInvariant();
-                        if (!string.IsNullOrEmpty(slug) && !_activeSubsystemCrits.Contains(slug))
-                            _activeSubsystemCrits.Add(slug);
-                    }
-                }
+                ReadSubsystemSlugs(cockpit["crits"], _activeSubsystemCrits);
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
                 if (pdcRaw == "AUTO")
                     PdcModeLabel = "AUTO";
                 else if (pdcRaw == "MAN" || pdcRaw == "MANUAL")
                     PdcModeLabel = "MAN";
+                // Not DamagedSubsystems: an old fault outside a fight is no new alarm.
                 bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _activeSubsystemCrits.Count > 0;
                 if (vitalsCrit && !_wasSpaceVitalsCritical)
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
@@ -4215,6 +4458,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = matchedRock;
             AuthoritativeApproachingRockId = approachingRock;
@@ -4242,6 +4486,7 @@ namespace TacSim.Space
                     AuthoritativeMaxDrones = Math.Max(0, miningObj.Int("max_drones", 0));
                     AuthoritativeFreeDroneSlots = Math.Max(0, miningObj.Int("free_drone_slots", 0));
                     AuthoritativeFrontierBloomHeat = Math.Max(0, miningObj.Int("frontier_bloom_heat", 0));
+                    MiningBloomPermille = Mathf.Clamp(miningObj.Int("bloom_permille", -1), -1, 1000);
                     AuthoritativeMiningHoldCapacityTonnes = Math.Max(0, miningObj.Int("hold_capacity_t", 0));
                     var laserObj = miningObj["laser"];
                     if (laserObj.IsObject)
@@ -4303,7 +4548,10 @@ namespace TacSim.Space
             }
 
             if (PlayerShipTransform != null)
-                PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
+                // A frame comes every few seconds of a passage. There the phase of the burn turns her, not her place in the sky.
+                PlayerShipTransform.rotation = IsInOrbitalCruiseMode || IsDepartureSequenceActive
+                    ? Quaternion.Euler(0f, CurrentOrbitalShipYawDeg, 0f)
+                    : ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
             SyncPdcDefenseRingVisual(0f);
             SyncLockedAspectIndicator();
@@ -4423,25 +4671,58 @@ namespace TacSim.Space
             UpdateDrivePlume();
         }
 
+        private static Mesh _drivePlumeMesh;
+
+        /// <summary>
+        /// The drive flame: an open cone, wide at the nozzles (y = 0, v = 0), with its tip at y = -2 (v = 1). It is as
+        /// long as the engine's own cylinder, and it grows away from the hull when the throttle scales it.
+        /// </summary>
+        private static Mesh GetDrivePlumeMesh()
+        {
+            if (_drivePlumeMesh != null) return _drivePlumeMesh;
+            const int Sides = 20;
+            const float NozzleRadius = 0.8f;
+            var verts = new List<Vector3>(Sides + 2);
+            var uvs = new List<Vector2>(Sides + 2);
+            var tris = new List<int>(Sides * 3);
+            verts.Add(new Vector3(0f, -2f, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            for (int i = 0; i <= Sides; i++)
+            {
+                float ang = i / (float)Sides * Mathf.PI * 2f;
+                verts.Add(new Vector3(Mathf.Cos(ang) * NozzleRadius, 0f, Mathf.Sin(ang) * NozzleRadius));
+                uvs.Add(new Vector2(i / (float)Sides, 0f));
+                if (i < Sides) tris.AddRange(new[] { i + 1, i + 2, 0 });
+            }
+            _drivePlumeMesh = new Mesh { name = "DrivePlumeCone" };
+            _drivePlumeMesh.SetVertices(verts);
+            _drivePlumeMesh.SetUVs(0, uvs);
+            _drivePlumeMesh.SetTriangles(tris, 0);
+            _drivePlumeMesh.RecalculateBounds();
+            return _drivePlumeMesh;
+        }
+
         private void UpdateDrivePlume()
         {
-            bool burning = !IsHullWrecked && !IsDockingActive && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
+            bool burning = !IsHullWrecked && !IsDockingActive && CurrentOrbitalBurnPhase != OrbitalBurnPhase.Coast && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
             float effectiveThrottle = ThrottlePermille > 5f
                 ? ThrottlePermille
                 : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));
             float t = Mathf.Clamp01(effectiveThrottle / 1000f);
+            // On a passage the cruise step gives the flame its size, by the phase of the burn.
+            bool sized = burning && (IsDepartureSequenceActive || !IsInOrbitalCruiseMode);
 
             if (_mainDrivePlume != null)
             {
                 _mainDrivePlume.gameObject.SetActive(burning);
-                if (burning)
+                if (sized)
                     _mainDrivePlume.localScale = new Vector3(1.4f + t * 1.1f, 1.8f + t * 5.2f, 1.4f + t * 1.1f);
             }
 
             if (_particlePlumeInstance != null)
             {
                 _particlePlumeInstance.gameObject.SetActive(burning);
-                if (burning)
+                if (sized)
                     _particlePlumeInstance.localScale = Vector3.one * (0.65f + t * 0.95f);
             }
             SyncOrbitalTacticalVisuals();
@@ -4453,7 +4734,7 @@ namespace TacSim.Space
             {
                 bool hadSession = ActiveDockingSession != null || _tapeSubmittedAwaitingServer;
                 ActiveDockingSession = null;
-                _tapeSubmittedAwaitingServer = false;
+                ClearDockingInput();
                 if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                 if (hadSession)
                 {
@@ -4473,7 +4754,7 @@ namespace TacSim.Space
 
             ActiveDockingSession = DockingClientSession.FromFeed(dockingFeed);
             _dockingAccumulatorS = 0f;
-            _tapeSubmittedAwaitingServer = false;
+            ClearDockingInput();
             GuidanceAssistEnabled = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(true);
             ExtinguishOwnWeaponAndMiningVfx();
@@ -4482,10 +4763,19 @@ namespace TacSim.Space
             UpdateDrivePlume();
         }
 
+        /// <summary>Drops what was pressed or sent for one docking run, so that it cannot reach the next (B-320).</summary>
+        private void ClearDockingInput()
+        {
+            _tapeSubmittedAwaitingServer = false;
+            _pendingAbort = false;
+            _pendingDampenerToggle = false;
+            _pendingBrakePulseFrames = 0;
+        }
+
         public void StopDockingSession()
         {
             ActiveDockingSession = null;
-            _tapeSubmittedAwaitingServer = false;
+            ClearDockingInput();
             LastDockingCorridorDangerAlert = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
             SyncPdcDefenseRingVisual(0f);
@@ -4518,9 +4808,11 @@ namespace TacSim.Space
             if (ActiveDockingSession == null)
                 return;
 
+            bool flies = !SamplePilotDockingInput().Equals(default(DockingControlInput));
+            if (flies && !_dockingKeyHeld) MayOrder(DockingOrder);
+            _dockingKeyHeld = flies;
             ProcessDockingHotkeys(
                 Input.GetKeyDown(KeyCode.X),
-                Input.GetKeyDown(KeyCode.G),
                 Input.GetKeyDown(KeyCode.Backspace));
 
             _dockingAccumulatorS += Mathf.Min(0.1f, Time.unscaledDeltaTime);
@@ -4685,7 +4977,7 @@ namespace TacSim.Space
             }
 
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive && !IsHullWrecked)
+            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive)
             {
                 Camera cam = Camera.main;
                 if (cam != null && Vector3.Distance(cam.transform.position, OrbitalStageOrigin) < 280f)
@@ -4708,12 +5000,12 @@ namespace TacSim.Space
 
         public bool TryHandleOrbital3DClick(string targetKey)
         {
-            if (IsDockingActive || IsHullWrecked || string.IsNullOrWhiteSpace(targetKey))
+            if (IsDockingActive || string.IsNullOrWhiteSpace(targetKey))
                 return false;
             if (!MushProtocol.TryValidateSafeCommandToken(targetKey, out string safeKey))
                 return false;
             bool isRock = _knownRockIds.Contains(targetKey);
-            if (isRock && HasDeltaV && DeltaVMps <= 0)
+            if (!MayOrder(isRock ? $"+helm/approach {safeKey}" : $"+tac/lock {safeKey}"))
                 return false;
             if (isRock) SelectedRockId = safeKey;
             else LockedContactId = safeKey;
@@ -4721,9 +5013,13 @@ namespace TacSim.Space
             return true;
         }
 
+        /// <summary>One row stands for the whole session: its pulses, its tape and its end.</summary>
+        private const string DockingOrder = "+helm/dock abort";
+        private bool _dockingKeyHeld;
+
         public bool TriggerDockingBrakePulse()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             _pendingBrakePulseFrames = 12;
             if (!Application.isPlaying)
             {
@@ -4735,7 +5031,7 @@ namespace TacSim.Space
 
         public bool TriggerDockingDampenerToggle()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             _pendingDampenerToggle = true;
             if (!Application.isPlaying)
             {
@@ -4747,31 +5043,28 @@ namespace TacSim.Space
 
         public bool TriggerDockingAssistToggle()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             GuidanceAssistEnabled = !GuidanceAssistEnabled;
             return true;
         }
 
         public bool TriggerDockingAbort()
         {
-            if (ActiveDockingSession == null) return false;
+            if (ActiveDockingSession == null || _tapeSubmittedAwaitingServer || !MayOrder(DockingOrder)) return false;
             _pendingAbort = true;
             return true;
         }
 
-        public bool ProcessDockingHotkeys(bool keyXDown, bool keyGDown, bool keyBackspaceDown)
+        public bool ProcessDockingHotkeys(bool keyXDown, bool keyBackspaceDown)
         {
-            if (KeyboardSuspended || ActiveDockingSession == null)
+            if (KeyboardSuspended || ActiveDockingSession == null || _tapeSubmittedAwaitingServer)
                 return false;
             bool handled = false;
-            if (keyXDown && !IsHullWrecked)
+            if ((keyXDown || keyBackspaceDown) && !MayOrder(DockingOrder))
+                return true;
+            if (keyXDown)
             {
                 _pendingDampenerToggle = true;
-                handled = true;
-            }
-            if (keyGDown && !IsHullWrecked)
-            {
-                GuidanceAssistEnabled = !GuidanceAssistEnabled;
                 handled = true;
             }
             if (keyBackspaceDown)
@@ -4784,34 +5077,37 @@ namespace TacSim.Space
 
         public DockingControlInput SamplePilotDockingInput()
         {
-            if (KeyboardSuspended)
-                return default;
+            return KeyboardSuspended ? default : SanitizePilotDockingInput(DockingInputOf(Input.GetKey));
+        }
 
+        /// <summary>What the held keys ask of the thrusters, as on the other two clients (`bridge_keys.json`).</summary>
+        public static DockingControlInput DockingInputOf(Func<KeyCode, bool> held)
+        {
             var inp = new DockingControlInput();
-            if (Input.GetKey(KeyCode.D)) inp.TransX = 1;
-            else if (Input.GetKey(KeyCode.A)) inp.TransX = -1;
+            if (held(KeyCode.D)) inp.TransX = 1;
+            else if (held(KeyCode.A)) inp.TransX = -1;
 
-            if (Input.GetKey(KeyCode.W)) inp.TransY = 1;
-            else if (Input.GetKey(KeyCode.S)) inp.TransY = -1;
+            if (held(KeyCode.W)) inp.TransY = 1;
+            else if (held(KeyCode.S)) inp.TransY = -1;
 
-            if (Input.GetKey(KeyCode.R) || Input.GetKey(KeyCode.Space)) inp.ClosurePulse = 1;
-            else if (Input.GetKey(KeyCode.F) || Input.GetKey(KeyCode.LeftControl)) inp.ClosurePulse = -1;
+            if (held(KeyCode.R)) inp.ClosurePulse = 1;
+            else if (held(KeyCode.F)) inp.ClosurePulse = -1;
 
-            if (Input.GetKey(KeyCode.UpArrow)) inp.PitchTrim = 1;
-            else if (Input.GetKey(KeyCode.DownArrow)) inp.PitchTrim = -1;
+            if (held(KeyCode.UpArrow)) inp.PitchTrim = 1;
+            else if (held(KeyCode.DownArrow)) inp.PitchTrim = -1;
 
-            if (Input.GetKey(KeyCode.RightArrow)) inp.YawTrim = 1;
-            else if (Input.GetKey(KeyCode.LeftArrow)) inp.YawTrim = -1;
+            if (held(KeyCode.RightArrow)) inp.YawTrim = 1;
+            else if (held(KeyCode.LeftArrow)) inp.YawTrim = -1;
 
-            if (Input.GetKey(KeyCode.E)) inp.RollTrim = 1;
-            else if (Input.GetKey(KeyCode.Q)) inp.RollTrim = -1;
+            if (held(KeyCode.E)) inp.RollTrim = 1;
+            else if (held(KeyCode.Q)) inp.RollTrim = -1;
 
-            return SanitizePilotDockingInput(inp);
+            return inp;
         }
 
         public DockingControlInput ResolveEffectiveDockingInput(DockingControlInput manualInput)
         {
-            if (IsHullWrecked)
+            if (!OrderGate(DockingOrder).Interactable)
             {
                 GuidanceAssistEnabled = false;
                 return default;
@@ -4825,7 +5121,7 @@ namespace TacSim.Space
 
         public DockingControlInput SanitizePilotDockingInput(DockingControlInput inp)
         {
-            if (IsHullWrecked)
+            if (!OrderGate(DockingOrder).Interactable)
                 return default;
             if (inp.ClosurePulse > 0 &&
                 ActiveDockingSession != null &&

@@ -62,15 +62,19 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             .collect(),
             help: "+market/history <catalog>:<code> [market=<venue>]\n\
                    \x20                                 the houses' ask and bid for a good at \
-                   this venue, an IC week a row, for the last 24 IC weeks.\n\
+                   this venue, an IC week a row, for the last 24 IC weeks. market= another port \
+                   shows its daily bulletin.\n\
                    +market/jobs [retrieval|passage|survey|crew|haul|escort] [market=<venue>]\n\
                    \x20                                 the jobs posted on this board: what \
                    each pays, any bond its taker escrows, when it is due, and the command \
                    that takes it.\n\
-                   +market/list [legal=<class>|tag=<tag>|market=<venue>] [after=<id>]\n\
+                   +market/list [legal=<class>|tag=<tag>|shop=<id>|market=<venue>] [after=<id>]\n\
                    \x20                                 what is for sale, newest first, one \
                    bounded page at a time. A filter you may not use simply shows nothing. \
-                   With no filter, where you stand in a port, you see that port's board.\n\
+                   With no filter, where you stand in a port, you see that port's board, \
+                   and last the shops there: shop= shows one of them. \
+                   market= another port shows its daily bulletin: the best prices, how much is \
+                   on offer at each, and how old they are.\n\
                    +market/show <listing>             one listing.\n\
                    +market/buy <good> <amount>        buy by name in one step: the cheapest \
                    seller here with that much quotes you the price and the total, and \
@@ -82,7 +86,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    last trade, \
                    a price band, bucketed depth and the window's volume. It names no account, no \
                    listing, no counterparty and no seller's quantity, and it is the same for \
-                   everyone who asks.\n\
+                   everyone who asks. Of another port it shows the daily bulletin.\n\
                    +market/quote <listing>[=<qty>] [remote]\n\
                    \x20                                 a price with a declared expiry. It \
                    reserves nothing: the goods are still anyone's until a deal is in force.\n\
@@ -113,11 +117,13 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    your title record survives the sale.\n\
                    +market/orders                     your own open quotes and deals.\n\
                    +market/vendors                    who is trading.\n\
-                   +market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>]\n\
+                   +market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>] \
+                   [as=<org>]\n\
                    \x20                                 list one exact lot you hold for sale, at \
                    a price per unit (split it to size first with @inv/split). The lot is held \
                    for the listing, and a buyer's purchase settles while you are away. With \
-                   to=, it is a private offer: only that player sees it or may buy it.\n\
+                   to=, it is a private offer: only that player sees it or may buy it. A lot in an \
+                   organization's vault is sold for the organization, with as=.\n\
                    +market/post #<hull> price=<n> [to=<player>] [market=<venue>] [days=<n>]\n\
                    \x20                                 list a hull whose title you hold, at one \
                    price. Her hold must be empty and her core ungoverned; the bay will not \
@@ -261,12 +267,99 @@ fn market_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 }
 
+/// An empty page whose live listings are all at other venues (Q-53-10).
+pub const ELSEWHERE: &str = "Nothing is for sale here. Read another port's daily bulletin with \
+     +market/list market=<venue>.";
+
+/// One page of the market as the actor may read it from where they stand: what `+market/list`
+/// and the economist's `market.list` both print.
+pub(crate) struct BoardPage {
+    /// What the page shows: another venue's remote view, then the listings.
+    pub(crate) lines: Vec<String>,
+    /// The listings on it.
+    pub(crate) shown: Vec<crate::record::Listing>,
+    /// Where the next page starts.
+    pub(crate) next: Option<ListingId>,
+}
+
+/// One page of the live listings the actor may read from where they stand (Q-53-10,
+/// [`api::visible_from`]): of a venue they read through its gate's remote view, only those they
+/// deal in.
+pub(crate) fn visible_here(
+    ctx: &Ctx<'_>,
+    filter: Option<&MarketFilter>,
+    rows: usize,
+    after: Option<ListingId>,
+) -> api::MarketPage {
+    let mut remote: std::collections::BTreeMap<MarketId, bool> = std::collections::BTreeMap::new();
+    api::visible_from(ctx.w, ctx.actor, filter, rows, after, &mut |venue| {
+        *remote
+            .entry(venue.clone())
+            .or_insert_with(|| remote_board(ctx, venue, None).is_some())
+    })
+}
+
+/// Read one [`BoardPage`] of at most `rows` listings.
+///
+/// Doc 18 §4.3 (cut IC7): with no filter, a composition's presence gate names the venue of the
+/// room the actor stands in, and the page is that venue's board, without the goods that it lists in
+/// their own shop only ([`MarketFilter::Board`]). No gate, or a room in no venue,
+/// is every board they may read.
+///
+/// Q-53-10: another venue's board is read through its gate's remote view, and of its live listings
+/// a player sees only those they deal in ([`api::deals_in`]).
+pub(crate) fn board_page(
+    ctx: &Ctx<'_>,
+    filter: Option<MarketFilter>,
+    rows: usize,
+    after: Option<ListingId>,
+) -> BoardPage {
+    let filter = filter.or_else(|| gate_venue(ctx).map(MarketFilter::Board));
+    let mut lines: Vec<String> = match &filter {
+        Some(MarketFilter::Market(venue) | MarketFilter::Board(venue)) if after.is_none() => {
+            remote_board(ctx, venue, None).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let page = visible_here(ctx, filter.as_ref(), rows, after);
+    let shown: Vec<crate::record::Listing> = ctx
+        .w
+        .module_state::<MarketStore>()
+        .map(|s| {
+            let listed = page.ids.iter().filter_map(|id| s.listing(*id));
+            listed.cloned().collect()
+        })
+        .unwrap_or_default();
+    lines.extend(shown.iter().map(|l| listing_line(ctx, l)));
+    if lines.is_empty() {
+        let nothing = if page.next.is_some() {
+            "Nothing on this page is for sale."
+        } else if page.withheld {
+            ELSEWHERE
+        } else {
+            "Nothing is for sale."
+        };
+        lines.push(nothing.to_string());
+    }
+    BoardPage {
+        lines,
+        shown,
+        next: page.next,
+    }
+}
+
+/// The filter that one word of `+market/list` names, for a reader who stands where the actor does.
+pub(crate) fn list_filter(ctx: &Ctx<'_>, word: &str) -> MarketFilter {
+    MarketFilter::parse(word, gate_venue(ctx).as_ref())
+}
+
 fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The whole argument, not `lhs()`: this verb's grammar is `key=value` words and
     // `ArgShape::EqPair` splits on the first `=`, so `legal=restricted` would arrive
     // as lhs "legal" and rhs "restricted" and match nothing.
     let arg = ctx.args.raw().trim().to_string();
     let mut filter: Option<MarketFilter> = None;
+    let mut narrowed = String::new();
     let mut after: Option<ListingId> = None;
     for word in arg.split_whitespace() {
         if let Some(rest) = word.strip_prefix("after=") {
@@ -274,28 +367,13 @@ fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         } else {
             // An unknown filter word parses to `MarketFilter::Nothing`, which matches
             // nothing — an EMPTY LIST, never a refusal (08a decision 13).
-            filter = Some(MarketFilter::parse(word));
+            filter = Some(list_filter(ctx, word));
+            narrowed = format!(" {word}");
         }
     }
-    // Doc 18 §4.3 (cut IC7): with no filter word, a composition's presence gate names
-    // the venue of the room the actor stands in, and the page is that venue's board.
-    // No gate, or a room in no venue, is the pre-IC7 page exactly.
-    if filter.is_none() {
-        filter = gate_venue(ctx).map(MarketFilter::Market);
-    }
-    let page = api::visible(ctx.w, ctx.actor, filter.as_ref(), MARKET_PAGE, after);
-    let mut out: Vec<String> = Vec::new();
-    let mut shown: Vec<crate::record::Listing> = Vec::new();
-    for id in &page.ids {
-        if let Some(l) = ctx
-            .w
-            .module_state::<MarketStore>()
-            .and_then(|s| s.listing(*id).cloned())
-        {
-            out.push(listing_line(ctx, &l));
-            shown.push(l);
-        }
-    }
+    let whole_board = filter.is_none();
+    let page = board_page(ctx, filter, MARKET_PAGE, after);
+    let mut out = page.lines;
     // **The cursor is unconditional on the walk, never on the match** (independent
     // verify fold, D3). `api::visible` is correctly bounded on records *visited* and
     // returns the last record visited, so the API pages in step for every viewer — but
@@ -304,14 +382,16 @@ fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // the cursor **discarded** and every older public listing unreachable from the
     // player surface. Five vendors at `MAX_LISTINGS_PER_VENDOR` build that wall, so
     // hidden state denied public state.
-    if out.is_empty() {
-        out.push("Nothing is for sale.".to_string());
-    }
     if let Some(next) = page.next {
-        out.push(format!("(more: +market/list after={next})"));
+        out.push(format!("(more: +market/list after={next}{narrowed})"));
     }
     // The 2026-11-24 playtest: the page ends saying how to buy, with its own numbers.
-    out.extend(crate::buy::list_footer(ctx, &shown));
+    out.extend(crate::buy::list_footer(ctx, &page.shown));
+    if whole_board && let Some(venue) = gate_venue(ctx) {
+        out.extend(
+            crate::module::venue_gate(ctx.w).and_then(|gate| gate.shops_line(ctx.w, &venue)),
+        );
+    }
     lines(ctx, out);
     Ok(())
 }
@@ -421,7 +501,7 @@ pub(crate) fn catalog_instrument(w: &mush_core::World) -> Option<mush_economy::I
 }
 
 /// Read-only summary of a market listing's effective post-spread execution
-/// price, currency instrument, seller/shop display name, and funding state.
+/// price, currency instrument, and seller/shop display name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListingSummary {
     /// Post-spread unit execution price (`trade::price_for`).
@@ -430,43 +510,20 @@ pub struct ListingSummary {
     pub instrument: Option<mush_economy::InstrumentId>,
     /// Vendor or personal seller display name (`seller::seller_name`).
     pub seller_name: String,
-    /// For standing bids (`l.source.is_wanted()`), whether the bid can currently
-    /// fund at least one unit (`true` for asks with `l.quantity > 0`).
-    pub funded: bool,
 }
 
-/// Summarize `l`'s effective post-spread price, instrument, seller name, and
-/// bid funding state using the exact rules of `+market/list`.
+/// Summarize `l`'s effective post-spread price, instrument, and seller name
+/// using the exact rules of `+market/list`.
 #[must_use]
 pub fn summarize_listing(w: &mush_core::World, l: &crate::record::Listing) -> ListingSummary {
     let store = w.module_state::<MarketStore>();
     let seller_name = crate::seller::seller_name(w, l);
     let price = crate::trade::price_for(l, store);
     let instrument = listing_instrument(w, l);
-    let funded = if l.source.is_wanted() {
-        let personal = l.is_personal() && crate::seller::bid_funds(w, l, 1);
-        let vendor_funded = store
-            .and_then(|s| s.vendor(l.vendor))
-            .and_then(|v| {
-                w.module_state::<mush_economy::EconomyStore>()?
-                    .snapshot()
-                    .account(v.account)
-                    .map(|a| {
-                        a.posted_balance
-                            .minor()
-                            .saturating_sub(a.held_amount.minor())
-                    })
-            })
-            .is_some_and(|available| available >= price.minor());
-        (personal || vendor_funded) && l.quantity > 0
-    } else {
-        l.quantity > 0
-    };
     ListingSummary {
         price,
         instrument,
         seller_name,
-        funded,
     }
 }
 
@@ -550,6 +607,13 @@ fn show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !may_view_listing(ctx.w, ctx.actor, &l) {
         return Err(refuse(ctx, NO_SUCH_LISTING));
     }
+    // Q-53-10: from elsewhere, the gate's remote view of that good, unless they deal in it.
+    if !api::deals_in(ctx.w, ctx.actor, &l)
+        && let Some(board) = remote_board(ctx, &l.market, Some(&l.catalog))
+    {
+        lines(ctx, board);
+        return Ok(());
+    }
     let line = listing_line(ctx, &l);
     let extra = match &l.source {
         Supply::Stock { .. } => "in stock".to_string(),
@@ -570,14 +634,13 @@ fn show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 /// `+market/depth <ruleset>:<code> [market=<venue>]` — **the gate's own render**.
 ///
-/// It takes the actor's name for nothing: the projection function has no viewer
-/// parameter, so for one venue this renders the same bytes for a staffer, a member and
-/// a stranger, and there is no branch anywhere in it that could differ by who asks.
-/// **Which** venue it renders, when no `market=` word names one (or the word does not
-/// parse, which has always counted as none), follows the asker's room first when a
-/// composition's presence gate names that room's venue (doc 18 §4.3, cut IC7): the
-/// bytes then vary by where the asker stands, never by who they are, and the default
-/// carries no viewer-specific data.
+/// The projection function has no viewer parameter, so the live book of a venue is the same
+/// for everyone who reads it. Who may read it live differs: at another port a player gets the
+/// daily bulletin's row (Q-53-10), and staff get the live book.
+///
+/// When no `market=` word names a venue (or the word does not parse, which has always counted
+/// as none), the asker's room decides, if a composition's presence gate names that room's venue
+/// (doc 18 §4.3, cut IC7).
 fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The whole argument (see `list`): `market=<venue>` carries its own `=`.
     let arg = ctx.args.raw().trim().to_string();
@@ -591,7 +654,7 @@ fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             market = MarketId::new(rest);
         }
     }
-    let hidden = api::hidden_seller_orgs(ctx);
+    let hidden = api::hidden_seller_orgs(ctx.w);
     // Doc 18 §4.3 (cut IC7): with no `market=` word, the venue of the room the actor
     // stands in comes first, when a composition's presence gate names one — the same
     // answer for everyone in that room, so the projection stays viewer-free.
@@ -610,6 +673,13 @@ fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some(market) = market else {
         return Err(refuse(ctx, NO_SUCH_ENTRY));
     };
+    let head = format!("{}:{} in {market}", catalog.ruleset, catalog.code);
+    // Q-53-10: from elsewhere, the gate's remote view of that good.
+    // The head line comes first in both, so a client drops the last venue's book.
+    if let Some(board) = remote_board(ctx, &market, Some(&catalog)) {
+        lines(ctx, [vec![head], board].concat());
+        return Ok(());
+    }
     let now = ctx.w.now();
     // **No deep copy of the whole economy on a player verb** (independent verify fold,
     // D5). This held the only whole-snapshot clone in the tree, and `EconomySnapshot` is
@@ -629,7 +699,7 @@ fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let instrument = market_instrument(ctx.w, &market);
     let render = |amount: Amount| money(ctx.w, instrument.as_ref(), amount);
     let mut out = vec![
-        format!("{}:{} in {market}", catalog.ruleset, catalog.code),
+        head,
         format!(
             "  last trade: {}   band: {}..{}   volume ({} d): {}",
             p.last_trade.map_or("—".to_string(), render),
@@ -706,6 +776,22 @@ pub(crate) fn gate_venue(ctx: &Ctx<'_>) -> Option<MarketId> {
     gate.venue_of_room(ctx.w, room)
 }
 
+/// What the actor reads of `venue` from where they stand ([`VenueGate::remote_board`]); `None`
+/// where they read the live board: at that venue, wherever the gate has no remote view, and
+/// everywhere for staff.
+///
+/// [`VenueGate::remote_board`]: crate::module::VenueGate::remote_board
+pub(crate) fn remote_board(
+    ctx: &Ctx<'_>,
+    venue: &MarketId,
+    good: Option<&CatalogRef>,
+) -> Option<Vec<String>> {
+    if gate_venue(ctx).as_ref() == Some(venue) || api::is_staff(ctx.w, ctx.actor) {
+        return None;
+    }
+    crate::module::venue_gate(ctx.w)?.remote_board(ctx.w, venue, good)
+}
+
 fn quote(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let lhs = ctx.args.lhs().trim().to_string();
     let rhs = ctx.args.rhs().unwrap_or_default().trim().to_string();
@@ -762,7 +848,9 @@ fn quote(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     line
                 },
             );
-            info(ctx, msg);
+            let actor = ctx.actor;
+            let take = format!("+market/accept #{id}");
+            ctx.out.offer_to_actor(actor, "market", &msg, &[take]);
             Ok(())
         }
         Err(e) => Err(crate::buy::refuse_with_way(ctx, &e, Some(listing))),
@@ -927,8 +1015,12 @@ fn accept_signatory(ctx: &Ctx<'_>, id: QuoteId) -> Option<(String, String)> {
     let quote = store.quote(id)?;
     let listing = store.listing(quote.listing)?;
     let shop = store.vendor(listing.vendor)?.name.to_string();
-    let signatory =
-        crate::module::venue_gate(ctx.w)?.signatory(ctx.w, &quote.market, &quote.seller)?;
+    let signatory = crate::module::venue_gate(ctx.w)?.signatory(
+        ctx.w,
+        &quote.market,
+        &quote.seller,
+        &listing.catalog,
+    )?;
     Some((signatory, shop))
 }
 
@@ -937,7 +1029,7 @@ fn accept_signatory(ctx: &Ctx<'_>, id: QuoteId) -> Option<(String, String)> {
 enum SellQty {
     /// Exactly this many.
     Exact(u64),
-    /// What the bid takes: `min(remaining, held, house units)` ([`crate::BidTake::take`]).
+    /// What the bid takes: `min(remaining, held, house units, room)` ([`crate::BidTake::take`]).
     All,
 }
 
@@ -1015,7 +1107,8 @@ fn lot_sell_args(ctx: &Ctx<'_>) -> Option<Result<LotSell, &'static str>> {
 /// seller holds at the source a sale would default to, and what `=all` would sell. A
 /// pure read through [`crate::trade::bid_take`], so it never says more than a sale would.
 fn sell_preview(ctx: &mut Ctx<'_>, listing: ListingId) -> Result<(), CmdError> {
-    let take = match crate::trade::bid_take(ctx, listing, None, crate::module::Presence::Here) {
+    let here = crate::module::Presence::Here;
+    let take = match crate::trade::bid_take(ctx, ctx.actor, listing, None, here) {
         Ok(take) => take,
         Err(e) => return Err(refuse_market(ctx, &e)),
     };
@@ -1046,7 +1139,9 @@ fn sell_preview(ctx: &mut Ctx<'_>, listing: ListingId) -> Result<(), CmdError> {
             .replace("{listing}", &id)
             .replace("{take}", &units.to_string())
             .replace("{gross}", &money(ctx.w, instrument.as_ref(), gross)),
-        _ => crate::trade::SELL_PREVIEW_NONE.replace("{listing}", &id),
+        _ => take
+            .handed_over_line()
+            .unwrap_or_else(|| crate::trade::SELL_PREVIEW_NONE.replace("{listing}", &id)),
     };
     info(ctx, line);
     Ok(())
@@ -1057,32 +1152,14 @@ fn sell(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     match lot_sell_args(ctx) {
         Some(Ok(LotSell::Preview(listing))) => return sell_preview(ctx, listing),
         Some(Ok(LotSell::Sell(listing, quantity, source))) => {
-            // Doc 20 cut SM.5: `all` sells what the bid takes now, read through the
-            // same steps as the preview; nothing to take is refused with the reason.
             let quantity = match quantity {
                 SellQty::Exact(quantity) => quantity,
                 SellQty::All => {
-                    let take = match crate::trade::bid_take(
-                        ctx,
-                        listing,
-                        source,
-                        crate::module::Presence::Here,
-                    ) {
-                        Ok(take) => take,
+                    let here = crate::module::Presence::Here;
+                    match crate::trade::all_it_takes(ctx, ctx.actor, listing, source, here) {
+                        Ok(units) => units,
                         Err(e) => return Err(refuse_market(ctx, &e)),
-                    };
-                    let units = take.take();
-                    if units == 0 {
-                        let why = if take.remaining == 0 {
-                            crate::trade::NOT_BUYING
-                        } else if take.house_units == 0 {
-                            crate::trade::UNFUNDED
-                        } else {
-                            crate::trade::SELL_NONE_HELD
-                        };
-                        return Err(refuse_market(ctx, &MarketError::bad(why)));
                     }
-                    units
                 }
             };
             let req = crate::trade::BidSaleRequest {
@@ -1097,9 +1174,13 @@ fn sell(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     // Doc 18 cut IC14 row 2 (lead ruling L2): the remedy, a second
                     // line on the typed verb only, so the policy's sale line and
                     // the executor's log lines do not change.
-                    info(
-                        ctx,
-                        crate::trade::SELL_REMEDY.replace("{quote}", &sale.quote.0.to_string()),
+                    let quote = sale.quote.0.to_string();
+                    let actor = ctx.actor;
+                    ctx.out.offer_to_actor(
+                        actor,
+                        "market",
+                        &crate::trade::SELL_REMEDY.replace("{quote}", &quote),
+                        &[format!("+market/accept {quote}")],
                     );
                     Ok(())
                 }

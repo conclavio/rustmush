@@ -548,7 +548,7 @@ namespace TacSim.UI
                 MidpointRounding.AwayFromZero);
 
             string gateLabel = scorecard.ReleaseGateStatus == "ship_ready"
-                ? "Ship Ready"
+                ? "No findings"
                 : (scorecard.ReleaseGateStatus == "blocked" ? "Blocked" : "Needs Triage");
             var sb = new StringBuilder();
             sb.AppendLine("## Content Studio Release Triage Scorecard");
@@ -570,15 +570,6 @@ namespace TacSim.UI
             }
             scorecard.MarkdownSummary = sb.ToString().TrimEnd();
             return scorecard;
-        }
-
-        private static string QualityGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static string DomainToPillar(string domain)
@@ -852,7 +843,6 @@ namespace TacSim.UI
                 rep.LiveReadinessScore = hasHardBlocker ? Math.Min(penalized, 74) : penalized;
             }
 
-            rep.LiveGrade = QualityGradeForScore(rep.LiveReadinessScore);
             rep.ReleaseVerdict = (rep.LiveHotspots.Count == 0 && workspaceRollup.TotalErrors == 0 && rep.CrossPackBrokenCount == 0)
                 ? "ship_ready"
                 : ((workspaceRollup.TotalErrors > 0 || rep.CrossPackBrokenCount > 0 || rep.RegressedPackCount > 0) && rep.AutoFixableTotal > 0 && scorecard.BlockerPackCount == 0
@@ -860,143 +850,24 @@ namespace TacSim.UI
                     : (rep.BlockerCount > 0 ? "blocked" : "needs_triage"));
             rep.OneClickFixAvailable = rep.AutoFixableTotal > 0;
             rep.OneClickFixSummary = rep.OneClickFixAvailable
-                ? $"Fix {rep.AutoFixableTotal} auto-healable issue(s) ({workspaceRollup.TotalAutoFixable} domain heal + {crossPackAudit.AutoSyncableCount} cross-pack sync)"
+                ? $"{rep.AutoFixableTotal} fix(es) to look at ({workspaceRollup.TotalAutoFixable} domain heal + {crossPackAudit.AutoSyncableCount} cross-pack sync)"
                 : "No automated workspace fixes pending.";
 
             string verdictLabel = rep.ReleaseVerdict == "ship_ready"
-                ? "Ship Ready"
+                ? "No findings"
                 : (rep.ReleaseVerdict == "auto_healable"
-                    ? "Auto-Healable"
-                    : (rep.ReleaseVerdict == "blocked" ? "Blocked" : "Needs Triage"));
+                    ? "Fixes to show"
+                    : (rep.ReleaseVerdict == "blocked" ? "Needs work" : "Needs triage"));
             var sb = new StringBuilder();
             sb.AppendLine("## Live Content Studio Command Center");
             sb.AppendLine();
-            sb.AppendLine($"- **Live Readiness:** Grade {rep.LiveGrade} ({rep.LiveReadinessScore}%) · **Verdict:** {verdictLabel}");
-            sb.AppendLine($"- **Workspace 31-Domain Gate:** Grade {workspaceRollup.OverallGrade} ({workspaceRollup.OverallScore}% across {rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
+            sb.AppendLine($"- **Advice score:** {rep.LiveReadinessScore}% · **Findings:** {verdictLabel}");
+            sb.AppendLine($"- **Workspace advice score:** {workspaceRollup.OverallScore}% ({rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
             sb.AppendLine($"- **Quality Delta:** {rep.ImprovedPackCount} improved · {rep.RegressedPackCount} regressed");
-            sb.AppendLine($"- **Cross-Pack Consistency:** Grade {crossPackAudit.Grade} ({crossPackAudit.ConsistencyScore}% · {rep.CrossPackBrokenCount} broken link(s))");
-            sb.Append($"- **1-Click Remediation:** {rep.OneClickFixSummary}");
+            sb.AppendLine($"- **Cross-Pack Consistency:** {crossPackAudit.ConsistencyScore}% ({rep.CrossPackBrokenCount} broken link(s))");
+            sb.Append($"- **Fixes:** {rep.OneClickFixSummary}");
             rep.MarkdownReport = sb.ToString();
             return rep;
-        }
-
-        public static StudioLiveOneClickFixResult ExecuteLiveOneClickFix(
-            ContentStudioCatalog catalog,
-            ContentWorkspaceChangeSet workspace)
-        {
-            var staged = workspace != null ? workspace.GetAllFiles() : new List<StagedContentFile>();
-            return ExecuteLiveOneClickFix(catalog, staged);
-        }
-
-        public static StudioLiveOneClickFixResult ExecuteLiveOneClickFix(
-            ContentStudioCatalog catalog,
-            IReadOnlyList<StagedContentFile> stagedFiles)
-        {
-            var list = stagedFiles ?? new List<StagedContentFile>();
-            var beforeReport = BuildLiveCommandCenter(catalog, list);
-            if (list.Count == 0 || !beforeReport.OneClickFixAvailable)
-            {
-                return new StudioLiveOneClickFixResult
-                {
-                    Applied = false,
-                    BeforeScore = beforeReport.LiveReadinessScore,
-                    AfterScore = beforeReport.LiveReadinessScore,
-                    BeforeGrade = beforeReport.LiveGrade,
-                    AfterGrade = beforeReport.LiveGrade,
-                    BeforeVerdict = beforeReport.ReleaseVerdict,
-                    AfterVerdict = beforeReport.ReleaseVerdict,
-                    BeforeReport = beforeReport,
-                    AfterReport = beforeReport,
-                    Summary = "No automated workspace fixes needed.",
-                };
-            }
-
-            var updatedMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(list, catalog);
-            for (int i = 0; i < healRes.HealedFiles.Count; i++)
-                updatedMap[healRes.HealedFiles[i].Id] = healRes.HealedFiles[i].NextDoc;
-
-            var afterHeal = new List<StagedContentFile>(list.Count);
-            for (int i = 0; i < list.Count; i++)
-            {
-                var f = list[i];
-                var nextDoc = updatedMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc;
-                var clone = new StagedContentFile
-                {
-                    Id = f.Id,
-                    RepoPath = f.RepoPath,
-                    BaselinePrettyJson = f.BaselinePrettyJson,
-                    CurrentDoc = nextDoc,
-                    IsChecked = f.IsChecked,
-                    Digest = f.Digest,
-                    IsCascade = f.IsCascade,
-                    LatchedVersion = f.LatchedVersion,
-                    PreserveHistorical = f.PreserveHistorical,
-                };
-                if (f.Refusals != null) clone.Refusals.AddRange(f.Refusals);
-                afterHeal.Add(clone);
-            }
-
-            var syncRes = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(afterHeal, catalog);
-            for (int i = 0; i < syncRes.UpdatedDocs.Count; i++)
-                updatedMap[syncRes.UpdatedDocs[i].Id] = syncRes.UpdatedDocs[i].NextDoc;
-
-            var afterSync = new List<StagedContentFile>(afterHeal.Count);
-            for (int i = 0; i < afterHeal.Count; i++)
-            {
-                var f = afterHeal[i];
-                var nextDoc = updatedMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc;
-                var clone = new StagedContentFile
-                {
-                    Id = f.Id,
-                    RepoPath = f.RepoPath,
-                    BaselinePrettyJson = f.BaselinePrettyJson,
-                    CurrentDoc = nextDoc,
-                    IsChecked = f.IsChecked,
-                    Digest = f.Digest,
-                    IsCascade = f.IsCascade,
-                    LatchedVersion = f.LatchedVersion,
-                    PreserveHistorical = f.PreserveHistorical,
-                };
-                if (f.Refusals != null) clone.Refusals.AddRange(f.Refusals);
-                afterSync.Add(clone);
-            }
-
-            var sortedIds = new List<string>(updatedMap.Keys);
-            sortedIds.Sort(StringComparer.Ordinal);
-            var updatedDocs = new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>(sortedIds.Count);
-            for (int i = 0; i < sortedIds.Count; i++)
-            {
-                updatedDocs.Add(new TacSimPrReadinessModel.StudioWorkspaceDocUpdate
-                {
-                    Id = sortedIds[i],
-                    NextDoc = updatedMap[sortedIds[i]],
-                });
-            }
-
-            bool applied = updatedDocs.Count > 0;
-            var afterReport = applied ? BuildLiveCommandCenter(catalog, afterSync) : beforeReport;
-            var res = new StudioLiveOneClickFixResult
-            {
-                Applied = applied,
-                HealedDomainFilesCount = healRes.HealedFilesCount,
-                HealedDomainActions = healRes.TotalActions,
-                SyncedCrossPackFilesCount = syncRes.SyncedFilesCount,
-                SyncedCrossPackLinks = syncRes.LinksRepaired,
-                BeforeScore = beforeReport.LiveReadinessScore,
-                AfterScore = afterReport.LiveReadinessScore,
-                BeforeGrade = beforeReport.LiveGrade,
-                AfterGrade = afterReport.LiveGrade,
-                BeforeVerdict = beforeReport.ReleaseVerdict,
-                AfterVerdict = afterReport.ReleaseVerdict,
-                BeforeReport = beforeReport,
-                AfterReport = afterReport,
-                Summary = applied
-                    ? $"Command Center fixed {updatedDocs.Count} file(s) ({healRes.TotalActions} domain heal + {syncRes.LinksRepaired} cross-pack sync): Grade {beforeReport.LiveGrade} {beforeReport.LiveReadinessScore}% -> Grade {afterReport.LiveGrade} {afterReport.LiveReadinessScore}%."
-                    : "No automated workspace fixes needed.",
-            };
-            res.UpdatedDocs.AddRange(updatedDocs);
-            return res;
         }
 
         private static int BacklogPriorityRank(string p)
@@ -1333,15 +1204,14 @@ namespace TacSim.UI
 
             plan.CoverageScore = ClampScore(
                 100 - plan.CriticalCount * 20 - plan.HighCount * 10 - plan.MediumCount * 5 - plan.LowCount * 2);
-            plan.CoverageGrade = QualityGradeForScore(plan.CoverageScore);
             plan.NextRecommendedActionId = items.Count > 0 ? items[0].Id : string.Empty;
             plan.Summary = items.Count == 0
-                ? "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered."
-                : $"Backlog Grade {plan.CoverageGrade} ({plan.CoverageScore}%) · {items.Count} action(s) ({plan.CriticalCount} critical, {plan.WizardLaunchCount} wizard, {plan.InspectPackCount} inspect) · ~{plan.EstimatedTotalMinutes} min";
+                ? "Backlog clear (advice score 100%) — all catalog pillars & workspace gates covered."
+                : $"Backlog: advice score {plan.CoverageScore}% · {items.Count} action(s) ({plan.CriticalCount} critical, {plan.WizardLaunchCount} wizard, {plan.InspectPackCount} inspect) · ~{plan.EstimatedTotalMinutes} min";
 
             var sb = new StringBuilder();
             sb.Append("## Studio Authoring Backlog Plan\n\n");
-            sb.Append($"- **Coverage:** Grade {plan.CoverageGrade} ({plan.CoverageScore}%)\n");
+            sb.Append($"- **Coverage advice score:** {plan.CoverageScore}%\n");
             sb.Append($"- **Actions:** {items.Count} total ({plan.CriticalCount} critical, {plan.HighCount} high, {plan.MediumCount} medium, {plan.LowCount} low)\n");
             sb.Append($"- **Routes:** {plan.AutoHealCount} auto-heal · {plan.InspectPackCount} inspect · {plan.WizardLaunchCount} wizard (~{plan.EstimatedTotalMinutes} min)");
             if (items.Count > 0)
@@ -1525,6 +1395,7 @@ namespace TacSim.UI
             for (int i = 0; i < DomainCoverageSpecs.Length; i++)
             {
                 var spec = DomainCoverageSpecs[i];
+                bool offered = !TacSimContentWizardModel.UnofferedWizards.ContainsKey(spec.domain);
                 int ex = existingCounts[spec.domain];
                 int st = stagedCounts[spec.domain];
                 int tot = ex + st;
@@ -1536,6 +1407,8 @@ namespace TacSim.UI
                         : 0;
                 string nextAction = status == "covered"
                     ? $"Covered ({tot}/{spec.targetMin})"
+                    : !offered
+                        ? $"Edit the shipped pack ({tot}/{spec.targetMin})"
                     : status == "thin"
                         ? $"Expand via {spec.domain} wizard ({tot}/{spec.targetMin})"
                         : $"Create via {spec.domain} wizard (0/{spec.targetMin})";
@@ -1544,12 +1417,12 @@ namespace TacSim.UI
                 else if (status == "thin")
                 {
                     thinCount++;
-                    if (string.IsNullOrEmpty(firstThin)) firstThin = spec.domain;
+                    if (offered && string.IsNullOrEmpty(firstThin)) firstThin = spec.domain;
                 }
                 else
                 {
                     missingCount++;
-                    if (string.IsNullOrEmpty(firstMissing)) firstMissing = spec.domain;
+                    if (offered && string.IsNullOrEmpty(firstMissing)) firstMissing = spec.domain;
                 }
                 scoreSum += dScore;
 
@@ -1571,16 +1444,15 @@ namespace TacSim.UI
             rep.ThinDomainCount = thinCount;
             rep.MissingDomainCount = missingCount;
             rep.CoverageScore = RoundIntAwayHealth((double)scoreSum / DomainCoverageSpecs.Length);
-            rep.CoverageGrade = QualityGradeForScore(rep.CoverageScore);
             rep.RecommendedNextWizardDomain = !string.IsNullOrEmpty(firstMissing) ? firstMissing : firstThin;
             string nextSuffix = !string.IsNullOrEmpty(rep.RecommendedNextWizardDomain)
                 ? $" · Next: {rep.RecommendedNextWizardDomain} wizard"
                 : " · All 12 covered";
-            rep.Summary = $"12-Domain Coverage Grade {rep.CoverageGrade} ({rep.CoverageScore}%) · {coveredCount}/{rep.TotalDomains} covered · {thinCount} thin · {missingCount} missing{nextSuffix}";
+            rep.Summary = $"12-Domain Coverage: advice score {rep.CoverageScore}% · {coveredCount}/{rep.TotalDomains} covered · {thinCount} thin · {missingCount} missing{nextSuffix}";
 
             var sb = new StringBuilder();
             sb.Append("## 12-Domain Content Studio Catalog Coverage Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.CoverageGrade} ({rep.CoverageScore}%) — {coveredCount}/{rep.TotalDomains} covered, {thinCount} thin, {missingCount} missing\n");
+            sb.Append($"- **Advice score:** {rep.CoverageScore}% — {coveredCount}/{rep.TotalDomains} covered, {thinCount} thin, {missingCount} missing\n");
             sb.Append($"- **Recommended Next Wizard:** {(!string.IsNullOrEmpty(rep.RecommendedNextWizardDomain) ? $"`{rep.RecommendedNextWizardDomain}`" : "None (all 12 domains covered)")}\n\n");
             sb.Append("| Domain | Wizard | Existing | Staged | Target | Status | Score |\n");
             sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
@@ -1632,31 +1504,10 @@ namespace TacSim.UI
         public int AutoFixableTotal;
         public int BlockerCount;
         public int LiveReadinessScore = 100;
-        public string LiveGrade = "A";
         public string ReleaseVerdict = "ship_ready";
         public bool OneClickFixAvailable;
         public string OneClickFixSummary = string.Empty;
         public string MarkdownReport = string.Empty;
-    }
-
-    public sealed class StudioLiveOneClickFixResult
-    {
-        public bool Applied;
-        public int HealedDomainFilesCount;
-        public int HealedDomainActions;
-        public int SyncedCrossPackFilesCount;
-        public int SyncedCrossPackLinks;
-        public readonly List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> UpdatedDocs =
-            new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
-        public int BeforeScore = 100;
-        public int AfterScore = 100;
-        public string BeforeGrade = "A";
-        public string AfterGrade = "A";
-        public string BeforeVerdict = "ship_ready";
-        public string AfterVerdict = "ship_ready";
-        public StudioLiveCommandCenterReport BeforeReport;
-        public StudioLiveCommandCenterReport AfterReport;
-        public string Summary = string.Empty;
     }
 
     public sealed class StudioPackTriageItem
@@ -1710,7 +1561,6 @@ namespace TacSim.UI
         public int AutoHealCount;
         public int EstimatedTotalMinutes;
         public int CoverageScore = 100;
-        public string CoverageGrade = "A";
         public string NextRecommendedActionId = string.Empty;
         public readonly List<StudioAuthoringBacklogItem> Items = new List<StudioAuthoringBacklogItem>();
         public string Summary = string.Empty;
@@ -1737,7 +1587,6 @@ namespace TacSim.UI
         public int ThinDomainCount;
         public int MissingDomainCount;
         public int CoverageScore;
-        public string CoverageGrade = "F";
         public string RecommendedNextWizardDomain = string.Empty;
         public readonly List<StudioCatalogDomainCoverageRow> Rows = new List<StudioCatalogDomainCoverageRow>();
         public string Summary = string.Empty;

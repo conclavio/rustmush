@@ -248,3 +248,11 @@ export function isInteractiveControl(target: unknown): boolean {
     "button, a[href], input, select, textarea, summary, [contenteditable], [role='button'], [role='tab'], [role='checkbox'], [role='switch'], [role='menuitem'], [role='slider'], [role='combobox'], [role='listbox']",
   );
 }
+
+/**
+ * Whether a window is open over the screen, whose own keys then rest. A native
+ * `<dialog>` has its role without the attribute, so it is named by itself.
+ */
+export function dialogIsOpen(): boolean {
+  return document.querySelector("[role='dialog'], dialog[open], .tac-backdrop") !== null;
+}

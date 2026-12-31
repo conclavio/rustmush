@@ -351,6 +351,13 @@ pub fn acts_for(w: &World, actor: ObjId, who: &PrincipalId) -> bool {
     (api::WorldAuth { w }).acts_for(&PrincipalId::Object(actor), who)
 }
 
+/// [`acts_for`] without what staff may do for being staff: whether `who`'s business is `actor`'s
+/// own, for a list of it. Staff act for every organization, and are officers of few.
+#[must_use]
+pub fn acts_for_by_right(w: &World, actor: ObjId, who: &PrincipalId) -> bool {
+    (api::WorldAuth { w }).acts_for_by_right(actor, who)
+}
+
 /// **Who is told what happened to `who`** (DL-04): the object itself for an
 /// `Object`; for an `Organization`, every member and every grantee of the org who
 /// holds `economy.account.post` on its root compartment **by grant** — staff are not

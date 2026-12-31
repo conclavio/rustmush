@@ -20,6 +20,7 @@ use ratatui::{
 use serde_json::Value;
 
 use super::keys::Key;
+use super::mind_registry::{RegistryForm, RegistryKind, registry_act};
 use crate::line::LineBuffer;
 
 const MAX_FORM_BYTES: usize = 4096;
@@ -78,12 +79,15 @@ enum Action {
     VersionRename,
     VersionForget,
     Prune,
+    Registry(RegistryKind),
 }
 struct Form {
     profile: Option<String>,
     action: Action,
     title: String,
     line: LineBuffer,
+    /// The request that a second Enter sends: the first one said what it does.
+    asks: Option<MindRequest>,
 }
 struct Loaded {
     name: String,
@@ -451,6 +455,11 @@ impl MindWorkshop {
                     "{code}: {message}. Ctrl-R refreshes before retry; your input is kept."
                 );
             }
+            // The Registry has taken the request. What became of it comes in the log.
+            MindResponse::Staged { line } => {
+                self.form = None;
+                self.message = line.clone();
+            }
             MindResponse::Cancelled { .. } => {
                 self.form = None;
                 self.message = "Job canceled.".into();
@@ -579,7 +588,41 @@ impl MindWorkshop {
             action,
             title: title.into(),
             line,
+            asks: None,
         });
+    }
+    /// The newest saved revision stands in the form of a rating and of a filing.
+    fn begin_registry(&mut self, kind: RegistryKind, title: &str) {
+        let saved = self.loaded.as_ref().and_then(|l| l.base.revision);
+        let saved = saved.map(|revision| revision.to_string());
+        let newest = match kind {
+            RegistryKind::Rate | RegistryKind::File => saved.unwrap_or_default(),
+            RegistryKind::Update | RegistryKind::Claim => String::new(),
+        };
+        self.begin(Action::Registry(kind), title, &newest);
+    }
+
+    /// Enter in a form of the Registry. An act that costs money says what it does, and a second Enter
+    /// sends it.
+    fn ask_registry(&mut self, kind: RegistryKind, text: &str) {
+        let name = self.loaded.as_ref().map(|l| l.name.clone());
+        let name = name.unwrap_or_default();
+        let (request, names) = match registry_act(kind, &RegistryForm::of_line(kind, &name, text)) {
+            Ok(act) => act,
+            Err(missing) => {
+                self.message = missing.into();
+                return;
+            }
+        };
+        let asked = self.form.as_mut().and_then(|form| form.asks.take());
+        if names.is_empty() || asked.as_ref() == Some(&request) {
+            self.send(request);
+            return;
+        }
+        self.message = format!("{names}. Press Enter again to send it.");
+        if let Some(form) = &mut self.form {
+            form.asks = Some(request);
+        }
     }
     fn editable(&mut self) -> bool {
         let yes = self
@@ -677,6 +720,22 @@ impl MindWorkshop {
                 Action::VersionForget,
                 "Forget named version (revision stays while referenced); Enter confirms",
                 "",
+            ),
+            Key::Char('R') => self.begin_registry(
+                RegistryKind::Rate,
+                "Rate a saved revision by its number, version or digest",
+            ),
+            Key::Char('F') => self.begin_registry(
+                RegistryKind::File,
+                "File a rated revision, as 4 or as 4=Charter name",
+            ),
+            Key::Char('U') => self.begin_registry(
+                RegistryKind::Update,
+                "File a newer revision of a filed mind: its filed number, then the revision, as 12 5",
+            ),
+            Key::Char('C') => self.begin_registry(
+                RegistryKind::Claim,
+                "Claim that hulls run your mind, as #77 #91: what you saw",
             ),
             Key::Char('g') => self.begin(
                 Action::Prune,
@@ -897,6 +956,10 @@ impl MindWorkshop {
             self.message = "Wait for the pending operation before sending.".into();
             return;
         }
+        if let Action::Registry(kind) = action {
+            self.ask_registry(kind, &text);
+            return;
+        }
         if let Action::Prune = action {
             if let Some(limit) = text
                 .trim()
@@ -1104,7 +1167,7 @@ impl MindWorkshop {
             .as_ref()
             .map(|l| {
                 format!(
-                    "{} | Class {} | {} | edit {} / revision {:?}\nProfiles: {} ({} of {}; Left/Right changes)",
+                    "{} | Class {} | {} | edit {} / {}\nProfiles: {} ({} of {}; Left/Right changes)",
                     clean(&l.name),
                     clean(&l.draft.declared_class),
                     l.revision
@@ -1114,7 +1177,9 @@ impl MindWorkshop {
                             clean(r)
                         )),
                     l.base.edit,
-                    l.base.revision,
+                    l.base
+                        .revision
+                        .map_or("no revision".into(), |r| format!("revision {r}")),
                     self.profile_name()
                         .as_deref()
                         .map(clean)
@@ -1159,7 +1224,7 @@ impl MindWorkshop {
                 .style(Style::default().fg(Color::Yellow)),
             status,
         );
-        frame.render_widget(Paragraph::new("Tab: page  Left/Right: profile  arrows/PgUp/PgDn: browse  Enter: edit/prefill  r: refresh\nc: check  s: save  o: revision  Card +/n/-: profiles  p/P/D: presets  t: trace once  f: follow"), foot);
+        frame.render_widget(Paragraph::new("Tab: page  Left/Right: profile  arrows/PgUp/PgDn: browse  Enter: edit/prefill  r: refresh\nc: check  s: save  o: revision  Card +/n/-: profiles  p/P/D: presets  t: trace once  f: follow  R/F/U/C: Registry"), foot);
         if let Some(form) = &self.form {
             let h = area.height.min(9);
             let form_area = Rect::new(area.x, area.y + area.height - h, area.width, h);
@@ -1718,14 +1783,14 @@ fn flight_rows(flight: Option<&Value>, utf8: bool) -> Vec<String> {
     if let Some(profiles) = mind["profiles"].as_array() {
         for (i, p) in profiles.iter().take(4).enumerate() {
             rows.push(format!(
-                "{}Profile {}: {}",
-                if mind["active"].as_u64() == Some(i as u64) {
-                    "> "
-                } else {
-                    "  "
-                },
+                "Profile {}: {}{}",
                 i + 1,
-                p.as_str().unwrap_or("?")
+                p.as_str().unwrap_or("?"),
+                if mind["active"].as_u64() == Some(i as u64) {
+                    " (active)"
+                } else {
+                    ""
+                }
             ));
         }
     }
@@ -1748,7 +1813,7 @@ fn flight_rows(flight: Option<&Value>, utf8: bool) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -1836,6 +1901,51 @@ mod tests {
                 }
             }
         );
+    }
+
+    /// Doc 53 unit CL.36: a rating goes out at once, and a filing, which costs a fee, on the second Enter.
+    #[test]
+    fn the_registry_rates_at_once_and_files_on_the_second_enter() {
+        let mut w = loaded();
+        let type_in = |w: &mut MindWorkshop, text: &str| {
+            w.key(Key::Ctrl('u'));
+            for c in text.chars() {
+                w.key(Key::Char(c));
+            }
+        };
+        let sent = |w: &mut MindWorkshop| {
+            let sent = w.take_invokes().into_iter().map(|(_, invoke)| invoke);
+            serde_json::to_value(sent.collect::<Vec<_>>()).unwrap()
+        };
+        let name = w.loaded.as_ref().unwrap().name.clone();
+        w.key(Key::Char('F'));
+        type_in(&mut w, "4=Belt Scout");
+        w.key(Key::Enter);
+        assert_eq!(sent(&mut w), serde_json::json!([]));
+        assert!(
+            w.message.contains("under the charter Belt Scout"),
+            "{}",
+            w.message
+        );
+        // Another revision is another act, and asks anew.
+        type_in(&mut w, "5=Belt Scout");
+        w.key(Key::Enter);
+        assert_eq!(sent(&mut w), serde_json::json!([]));
+        w.key(Key::Enter);
+        let filed = serde_json::json!({ "op": "file", "name": name, "revision": "5", "charter_name": "Belt Scout" });
+        assert_eq!(sent(&mut w)[0]["request"], filed);
+        let id = w.pending.as_ref().unwrap().id;
+        let line = "The filing is reserved.".to_owned();
+        w.accept(id, &InvokeResult::Mind(MindResponse::Staged { line }));
+        assert_eq!(
+            (w.message.as_str(), w.form.is_none()),
+            ("The filing is reserved.", true)
+        );
+
+        w.key(Key::Char('R'));
+        type_in(&mut w, "5");
+        w.key(Key::Enter);
+        assert_eq!(sent(&mut w)[0]["request"]["op"], "rate");
     }
 
     #[test]
@@ -2038,7 +2148,7 @@ mod tests {
         assert!(state.take_invokes().is_empty());
     }
 
-    fn trace_data(unit: u64, seq: u64) -> Value {
+    pub fn trace_data(unit: u64, seq: u64) -> Value {
         json!({"available":true,"unit":unit,"omitted_thinks":1,
             "source":"PRIVATE_SOURCE","memory":{"private":"PRIVATE_MEMORY"},
             "traces":[{"think_seq":seq,"t_ms":1000,"landed_ms":1020,"rom":false,

@@ -55,6 +55,8 @@ use crate::store::TacsimStore;
 /// The gate's refusal when the asker is not in the venue's port (`{port}`).
 pub const NOT_IN_PORT: &str =
     "That market is {port}'s, and you are not in {port}. Nothing was charged.";
+/// The asker is aboard a ship that is docked in the venue's port.
+pub const STILL_ABOARD: &str = "You are aboard. Step ashore first (+ship/leave).";
 /// The hull is under way (`{name}`, `{port}`).
 pub const HOLD_UNDER_WAY: &str =
     "The {name} is under way, so its hold cannot load in {port}. Nothing was charged.";
@@ -336,16 +338,16 @@ fn enclosing_room(w: &World, start: ObjId) -> Option<ObjId> {
     None
 }
 
-/// The port venue that owns `room`, covering public port rooms, staff spines, authored facility
+/// The port that owns `room`, covering public port rooms, staff spines, authored facility
 /// rooms (`refinery`, `works`, `yard`, `workshop`, `medical`), and neighborhood `RoomGeo`.
-fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
+pub(crate) fn port_of_room(w: &World, room: ObjId) -> Option<&PortDef> {
     let geo_pack = w
         .module_state::<mush_atlas::AtlasState>()
         .and_then(|atlas| atlas.records.roomgeo.get(&room))
         .map(|geo| geo.neighborhood.pack.as_str());
     for (entry, def, _) in ports(w) {
         if port_rooms(w, def).contains(&room) {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         if let Some(spine) = def
             .rooms
@@ -355,7 +357,7 @@ fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
             .and_then(|k| room_by_key(w, &k))
             && spine == room
         {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         for block in ["refinery", "works", "yard"] {
             if crate::port::plant::block_room(w, &entry, def, block)
@@ -363,23 +365,28 @@ fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
                 .flatten()
                 == Some(room)
             {
-                return Some(def.venue.as_str().to_owned());
+                return Some(def);
             }
         }
         if crate::port::workshop::room(w, &entry, def).ok().flatten() == Some(room)
             || crate::port::medical::room(w, &entry, def).ok().flatten() == Some(room)
         {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         if geo_pack == Some(def.area.as_str()) {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
     }
     None
 }
 
+/// The venue of the port that owns `room` ([`port_of_room`]).
+fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
+    port_of_room(w, room).map(|def| def.venue.as_str().to_owned())
+}
+
 /// The facility object backed by `vault` when `vault` is a facility's stores vault.
-fn facility_of_vault(w: &World, vault: mush_economy::VaultId) -> Option<ObjId> {
+pub(crate) fn facility_of_vault(w: &World, vault: mush_economy::VaultId) -> Option<ObjId> {
     let record = w.module_state::<EconomyStore>()?.snapshot().vault(vault)?;
     let CustodyRef::Container(obj) = record.backing else {
         return None;
@@ -538,6 +545,20 @@ impl VenueGate for PortVenueGate {
             .and_then(|(_, def, _)| MarketId::new(def.venue.as_str()))
     }
 
+    fn remote_board(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
+        let (def, _) = port_of_venue(w, venue)?;
+        Some(crate::port::bulletin::board_lines(
+            w,
+            def,
+            good.map(|good| good.code.as_str()),
+        ))
+    }
+
     fn endpoint_for(
         &self,
         w: &World,
@@ -585,10 +606,8 @@ impl VenueGate for PortVenueGate {
         match port {
             Some(def) => {
                 if presence == Presence::Here {
-                    let here = w
-                        .get(actor)
-                        .and_then(|o| o.location)
-                        .and_then(|room| self.venue_of_room(w, room));
+                    let room = w.get(actor).and_then(|o| o.location);
+                    let here = room.and_then(|room| self.venue_of_room(w, room));
                     // Doc 48 cut EX.3 (the lead's ruling): a scrap vault's owner sells from it at
                     // its venue wherever they stand, offline included.
                     let scrap_owner = endpoint.is_some_and(|endpoint| {
@@ -602,7 +621,14 @@ impl VenueGate for PortVenueGate {
                         && !agent_admitted(w, actor, def)
                         && !scrap_owner
                     {
-                        return Err(refusal(NOT_IN_PORT.replace("{port}", &port_name(def))));
+                        let aboard = room
+                            .and_then(|room| hull_of_room(w, room))
+                            .is_some_and(|(view, _)| docked_at(w, view.hull(), def));
+                        return Err(refusal(if aboard {
+                            STILL_ABOARD.to_owned()
+                        } else {
+                            NOT_IN_PORT.replace("{port}", &port_name(def))
+                        }));
                     }
                 }
             }
@@ -702,20 +728,49 @@ impl VenueGate for PortVenueGate {
         !(crate::port_tick::is_part(commodity) && grade == crate::hardware::bay::WORN_GRADE)
     }
 
-    /// Doc 18 cut IC14 row 52 (§4.3; Q-18-47): the signatory NPC the port map
-    /// records for the vendor whose org is `seller`, by name.
-    fn signatory(&self, w: &World, market: &MarketId, seller: &PrincipalId) -> Option<String> {
+    /// Doc 18 cut IC14 row 52 (§4.3; Q-18-47): who signs for the vendor whose org is `seller` in
+    /// a sale of `good` (`crate::port::shops::signatory_of`), by name.
+    fn signatory(
+        &self,
+        w: &World,
+        market: &MarketId,
+        seller: &PrincipalId,
+        good: &mush_economy::CatalogRef,
+    ) -> Option<String> {
         let PrincipalId::Organization(org) = seller else {
             return None;
         };
-        let (_, map) = port_of_venue(w, market)?;
+        let (def, map) = port_of_venue(w, market)?;
         let map = map?;
-        let row = map
+        let id = map
             .vendors
-            .iter()
-            .find(|(id, _)| map.orgs.get(*id).is_some_and(|o| OrgId(o.org) == *org))
-            .map(|(_, row)| row)?;
-        w.get(ObjId(row.signatory)).map(|o| o.name.clone())
+            .keys()
+            .find(|id| map.orgs.get(*id).is_some_and(|o| OrgId(o.org) == *org))?;
+        let signs = crate::port::shops::signatory_of(w, def, map, id, good.code.as_str())?;
+        w.get(signs).map(|o| o.name.clone())
+    }
+
+    fn shop_takes(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        shop: &str,
+        good: &mush_economy::CatalogRef,
+    ) -> bool {
+        port_of_venue(w, venue)
+            .and_then(|(def, _)| crate::port::shops::shop_of(def, good.code.as_str()))
+            .is_some_and(|dealer| dealer.id.as_str() == shop)
+    }
+
+    fn own_list(&self, w: &World, venue: &MarketId, good: &mush_economy::CatalogRef) -> bool {
+        port_of_venue(w, venue)
+            .and_then(|(def, _)| crate::port::shops::shop_of(def, good.code.as_str()))
+            .is_some_and(|dealer| dealer.own_list)
+    }
+
+    fn shops_line(&self, w: &World, venue: &MarketId) -> Option<String> {
+        let (def, map) = port_of_venue(w, venue)?;
+        crate::port::shops::shops_line(w, def, map)
     }
 }
 
@@ -799,7 +854,7 @@ pub struct HoldPlan {
 
 /// The compiled-in goods table and its digest, loaded once (a failure is cached as
 /// `None`, and every check then reads `Unreadable`).
-fn compiled_goods() -> Option<&'static (String, GoodsTable)> {
+pub(crate) fn compiled_goods() -> Option<&'static (String, GoodsTable)> {
     static GOODS: OnceLock<Option<(String, GoodsTable)>> = OnceLock::new();
     GOODS
         .get_or_init(|| {
@@ -886,8 +941,12 @@ impl CapacityProvider for PortCapacity {
 /// `@inv/move` with nowhere to stand: no venue here.
 pub const MOVE_NOT_AT_VENUE: &str =
     "You move goods between your stores only where you stand in a port.";
-/// `@inv/move` out of a chartered hold: `{name}`, the hull.
-pub const MOVE_CHARTER_CARGO: &str = "Cargo in {name}'s chartered hold is sold from there, so the Co-op's share is paid; it stays aboard.";
+/// `@inv/move` out of a chartered hold, and `stays_aboard` of `port.trade`.
+pub const MOVE_CHARTER_CARGO: &str = "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.";
+/// `@salvage/recover` with nowhere to stand: no venue here (Q-53-37).
+pub const RECOVER_NOT_AT_VENUE: &str = "The cargo of a lost ship comes in at a port. Go to the one where your hold or your locker is to take it.";
+/// `@salvage/recover` out of a chartered hold: `{name}`, the hull (Q-53-37).
+pub const RECOVER_CHARTER_CARGO: &str = "{name} flies under a charter of the Co-op, so her cargo stays with her: the Co-op has its share when it is sold from her hold.";
 /// `@inv/move` into a hold whose hull is for sale: `{name}`.
 pub const MOVE_HULL_ON_SALE: &str = "{name} is for sale, so nothing goes into her hold.";
 /// `@inv/move` or market delivery into a facility's stores while the facility is for sale:
@@ -930,39 +989,73 @@ impl mush_inventory::MovePolicy for PortMovePolicy {
         {
             return Err(MOVE_WORKS_ESCROW.to_owned());
         }
-        let gate = PortVenueGate;
-        let venue = w
-            .get(actor)
-            .and_then(|o| o.location)
-            .and_then(|room| gate.venue_of_room(w, room))
-            .ok_or_else(|| MOVE_NOT_AT_VENUE.to_owned())?;
+        let venue = venue_where(w, actor).ok_or_else(|| MOVE_NOT_AT_VENUE.to_owned())?;
         for endpoint in [from, to] {
-            gate.admit(w, actor, &venue, Some(endpoint), Presence::Here)
+            PortVenueGate
+                .admit(w, actor, &venue, Some(endpoint), Presence::Here)
                 .map_err(|refusal| refusal.line)?;
         }
         if crate::port::proceeds::is_chartered_hold(w, from) {
-            let name = governed_hold(w, from).map_or_else(String::new, |view| {
-                crate::port::coop::name_of(w, view.hull())
-            });
-            return Err(MOVE_CHARTER_CARGO.replace("{name}", &name));
+            return Err(MOVE_CHARTER_CARGO.to_owned());
         }
-        if let Some(view) = governed_hold(w, to)
-            && mush_market::asset_on_sale(w, view.hull())
-        {
-            return Err(
-                MOVE_HULL_ON_SALE.replace("{name}", &crate::port::coop::name_of(w, view.hull()))
-            );
-        }
-        if let Some(facility) = facility_of_vault(w, to.vault())
-            && mush_market::asset_on_sale(w, facility)
-        {
-            return Err(MOVE_FACILITY_ON_SALE.replace("{name}", &name_of(w, facility)));
-        }
-        if crate::port::bay_work::scrap::is_scrap_vault(w, to.vault()) {
-            return Err(MOVE_INTO_SCRAP.to_owned());
-        }
-        Ok(())
+        takes_goods(w, to)
     }
+
+    /// Doc 53c, Q-53-37: the cargo of a lost ship comes in wherever she drifts, but only into a vault
+    /// that a move could fill where the player stands, and never past the Co-op's share.
+    fn admit_recovery(
+        &self,
+        w: &World,
+        actor: ObjId,
+        from: EndpointRef,
+        to: EndpointRef,
+    ) -> Result<(), String> {
+        check_charter_cargo(w, from)?;
+        if crate::port::works::is_works_escrow(w, to.vault()) {
+            return Err(MOVE_WORKS_ESCROW.to_owned());
+        }
+        let venue = venue_where(w, actor).ok_or_else(|| RECOVER_NOT_AT_VENUE.to_owned())?;
+        PortVenueGate
+            .admit(w, actor, &venue, Some(to), Presence::Here)
+            .map_err(|refusal| refusal.line)?;
+        takes_goods(w, to)
+    }
+}
+
+/// The venue where `actor` stands.
+fn venue_where(w: &World, actor: ObjId) -> Option<MarketId> {
+    PortVenueGate.venue_of_room(w, w.get(actor)?.location?)
+}
+
+/// The name of the ship whose hold `from` is, when the Co-op has a share in what lies in it.
+fn chartered_ship_of(w: &World, from: EndpointRef) -> Option<String> {
+    let hold = governed_hold(w, from).filter(|_| crate::port::proceeds::is_chartered_hold(w, from));
+    hold.map(|view| name_of(w, view.hull()))
+}
+
+/// That the Co-op has no share in the cargo of a lost ship at `from` (Q-53-37).
+pub(crate) fn check_charter_cargo(w: &World, from: EndpointRef) -> Result<(), String> {
+    chartered_ship_of(w, from).map_or(Ok(()), |name| {
+        Err(RECOVER_CHARTER_CARGO.replace("{name}", &name))
+    })
+}
+
+/// That a player may put goods into `to`: nothing it belongs to is for sale, and it is no scrap vault.
+fn takes_goods(w: &World, to: EndpointRef) -> Result<(), String> {
+    if let Some(view) = governed_hold(w, to)
+        && mush_market::asset_on_sale(w, view.hull())
+    {
+        return Err(MOVE_HULL_ON_SALE.replace("{name}", &name_of(w, view.hull())));
+    }
+    if let Some(facility) = facility_of_vault(w, to.vault())
+        && mush_market::asset_on_sale(w, facility)
+    {
+        return Err(MOVE_FACILITY_ON_SALE.replace("{name}", &name_of(w, facility)));
+    }
+    if crate::port::bay_work::scrap::is_scrap_vault(w, to.vault()) {
+        return Err(MOVE_INTO_SCRAP.to_owned());
+    }
+    Ok(())
 }
 
 /// **The hold's room for a lot dissolving into its pool** (doc 36a P2-4): `@inv/dissolve`

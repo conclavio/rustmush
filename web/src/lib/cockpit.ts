@@ -471,6 +471,9 @@ export interface CockpitFrame {
   /** The arena millisecond the frame was built at (17b cut M1a.3), or `null`
    * from a server that does not send it. */
   t_ms: number | null;
+  /** What the match still has before its time limit, in milliseconds. Absent in an IC field,
+   * which has no limit. */
+  time_left_ms?: number | null;
   /** The hull's standing order (17b cut M1a.3), or `null` — every piloted
    * hull, and an older server. */
   order: CockpitOrder | null;
@@ -491,6 +494,9 @@ export interface CockpitFrame {
    * cut G.12a; decoded by G.12c): `true` free, `false` hold, `null` from a
    * server that does not send it — which reads as free, the default. */
   weapons_free: boolean | null;
+  /** The pilot's own shots, hits and kills, as the server counted and worded them (doc 53 unit
+   * CL.16): `5/9 shots hit (55%), 2 kills`. `null` until a round of theirs has come down. */
+  score: string | null;
   /** The `SPEED` ceilings, kph (doc 21 cut G.12a): the top speed forward and
    * the reverse ceiling as a positive number, so a client steps and clamps
    * without a round trip; `null` from a server that does not send them. */
@@ -1160,6 +1166,7 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     unit_type: optStr(data.unit_type, 64),
     // Doc 21 cut G.12a's keys, read by the picture's `f`, `w` and `s` (G.12c).
     weapons_free: typeof data.weapons_free === "boolean" ? data.weapons_free : null,
+    score: isObj(data.score) ? optStr(data.score.text, 80) : null,
     max_speed_kph: optInt(data.max_speed_kph),
     reverse_kph: optInt(data.reverse_kph),
     campaign: decodeCampaign(data.campaign),
@@ -1173,6 +1180,7 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     ship_sim: Object.hasOwn(data, "ship_sim") ? decodeShipSim(data.ship_sim) : undefined,
     objective: Object.hasOwn(data, "objective") ? decodeObjective(data.objective) : undefined,
     ...(Object.hasOwn(data, "motor") ? { motor: decodeMotor(data.motor) } : {}),
+    ...(Object.hasOwn(data, "time_left_ms") ? { time_left_ms: optInt(data.time_left_ms) } : {}),
     ...(Object.hasOwn(data, "posture") ? { posture: optStr(data.posture, 16) } : {}),
   };
 }
@@ -1201,7 +1209,7 @@ function decodeMotor(raw: unknown): CockpitMotor | null {
   };
 }
 
-function decodeObjective(raw: unknown): CockpitObjective | null {
+export function decodeObjective(raw: unknown): CockpitObjective | null {
   if (!isObj(raw)) return null;
   const cell = cellPair(raw.cell);
   if (cell === null) return null;

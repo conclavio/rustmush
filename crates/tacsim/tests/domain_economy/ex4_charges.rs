@@ -77,12 +77,12 @@ fn arrears(rig: &Rig, who: ObjId, hull: ObjId) -> i64 {
 }
 
 /// One IC day at 24:1: every tick fires once.
-fn day(rig: &mut Rig) {
+pub(crate) fn day(rig: &mut Rig) {
     sweep(&mut rig.tw, IC_DAY_REAL);
 }
 
 /// An owner of a bought-out Dray at Ceres, broke, at 24:1, her berth open.
-fn broke_owner(rig: &mut Rig) -> (ObjId, ObjId, tacsim::port::HullRow) {
+pub(crate) fn broke_owner(rig: &mut Rig) -> (ObjId, ObjId, tacsim::port::HullRow) {
     let (who, row) = owner_of_her(rig, "Owner", 1, "Salt Moth");
     let hull = ObjId(row.hull);
     set_rate(&mut rig.tw, 24);
@@ -150,6 +150,73 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
     );
     sweep(&mut rig.tw, 60);
     assert!(berth(&rig, who, hull).is_none(), "no berth while under way");
+    // B-506: under way her owner still reads them, as `+debts` lists them.
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let her = &frame["hulls"]["rows"][0];
+    assert_eq!(her["berth_state"], "under_way");
+    let owed = &her["berth_arrears"];
+    assert_eq!(owed["total_minor"], 84_000, "{owed}");
+    let debt = &owed["debts"][0];
+    assert_eq!(debt["port"], "ceres_port", "{owed}");
+    let listed = run(&mut rig.tw, who, "+debts");
+    let line = format!(
+        "#{}  {} to ",
+        debt["debt_id"],
+        debt["amount_text"].as_str().expect("the amount")
+    );
+    assert!(listed.contains(&line), "{listed}: {line}");
+    // She cannot pay it, and then she can.
+    let pay = format!("+debts/pay {}", debt["debt_id"]);
+    assert_eq!(debt["can_pay"], false, "{debt}");
+    let said = run(&mut rig.tw, who, &pay);
+    assert_eq!(debt["pay_blocked_text"], said.trim());
+    mint(&mut rig, who, 84_000);
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let owed = &frame["hulls"]["rows"][0]["berth_arrears"];
+    assert_eq!(owed["debts"][0]["can_pay"], true, "{owed}");
+    // Nor while her account is frozen, or the whole economy.
+    let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+    let account = account.expect("her account").id;
+    let refused = |rig: &mut Rig, line: &str| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            serde_json::json!({ "sections": ["hulls"] }),
+        );
+        let debt = &frame["hulls"]["rows"][0]["berth_arrears"]["debts"][0];
+        assert_eq!(debt["pay_blocked_text"], line, "{debt}");
+        let said = run(&mut rig.tw, who, &pay);
+        assert_eq!(said.trim(), line);
+    };
+    let freeze = |rig: &mut Rig, status| {
+        crate::driving_rig::staff_hand(rig, |ctx| {
+            mush_economy::set_account_status(ctx, account, status)
+        });
+    };
+    freeze(&mut rig, mush_economy::AccountStatus::Frozen);
+    refused(&mut rig, tacsim::surface::retrieval::DEBT_ACCOUNT_OFF);
+    freeze(&mut rig, mush_economy::AccountStatus::Active);
+    for frozen in [true, false] {
+        crate::driving_rig::staff_hand(&mut rig, |ctx| {
+            mush_economy::set_economy_frozen(ctx, frozen)
+        });
+        if frozen {
+            refused(&mut rig, tacsim::surface::retrieval::DEBTS_FROZEN);
+        }
+    }
+    let said = run(&mut rig.tw, who, &pay);
+    assert!(said.contains("paid: "), "{said}");
 }
 
 /// **The fees land where they should, once, and the lien collects at her next sale at the port.**

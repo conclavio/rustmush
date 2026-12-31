@@ -9,11 +9,16 @@
   // too (16b cut B.1, Q5): they sit under every screen but the channel
   // screen, so a prefill never has to leave the screen it was typed on.
   import type { GameApp } from "$lib/game.svelte";
+  import { KEY_HELP, shownKeys } from "$lib/keyHelp";
   import { exitCommand, isInteractiveControl, isTextField, navIntent } from "$lib/keys";
   import { hasActionableTurnInHere, hasStep6RigRecovery } from "$lib/stores/quests.svelte";
   import { storageGet, storageSet } from "$lib/storage";
   import { systemPrefersLight, toggledTheme } from "$lib/theme";
   import { localCapable, pixelModule } from "$lib/pixel/local";
+  import { PORT_TRADE_FEED } from "$lib/tacsim/trade";
+  import { isOnPassage, secondsToArrival } from "$lib/tacsim/voyageStrip";
+
+  import { untrack } from "svelte";
 
   import ActionsPanel from "./ActionsPanel.svelte";
   import ChannelTabs from "./ChannelTabs.svelte";
@@ -29,8 +34,10 @@
   import NotificationTray from "./NotificationTray.svelte";
   import QuestDialogModal from "./QuestDialogModal.svelte";
   import RequestModal from "./RequestModal.svelte";
+  import RigProgress from "./RigProgress.svelte";
+  import SecondPressAsk from "./SecondPressAsk.svelte";
   import LlmPanel from "./LlmPanel.svelte";
-  import MindWorkshop from "./MindWorkshop.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
   import MindReadout from "./MindReadout.svelte";
   import MailPanel from "./MailPanel.svelte";
   import RollsPanel from "./RollsPanel.svelte";
@@ -41,6 +48,23 @@
   import WorldgenPanel from "./WorldgenPanel.svelte";
 
   let { app }: { app: GameApp } = $props();
+
+  // Every screen goes by where the ship is that the player is aboard, so she is asked for on each hint (CL.32).
+  $effect(() =>
+    app.tacsim.isAboardShip && app.session.hasPanel(PORT_TRADE_FEED)
+      ? app.portFeeds.show(PORT_TRADE_FEED, ["ship"])
+      : undefined,
+  );
+  // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
+  const voyage = $derived(isOnPassage(app.tacsim.trade) ? app.tacsim.trade.voyage : null);
+  $effect(() => {
+    const left = voyage && untrack(() => secondsToArrival(voyage, Date.now()));
+    if (!voyage?.etaRealSeconds || left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min((left + 1) * 1_000, 2 ** 31 - 1);
+    const timer = setTimeout(() => app.portFeeds.refresh(PORT_TRADE_FEED, ["ship"]), wait);
+    return () => clearTimeout(timer);
+  });
 
   // Doc 31 cut UD.3b (D-31-16): the page's picture module asks the server for
   // published designs' looks through the app, which hands the answers back.
@@ -82,10 +106,15 @@
     storageSet("rustmush.rail.who", whoOpen ? "1" : "0");
   }
 
-  /** Click-to-run: submit like typed input (with echo). */
+  /** Click-to-run: like typed input, with its echo, but an act that spends or ends something asks first. */
   function runCmd(cmd: string): void {
-    app.submit(cmd);
+    app.press(cmd);
   }
+  // What waits for another character is dropped.
+  $effect(() => {
+    void app.session.character?.id;
+    return () => app.twice.disarm();
+  });
 
   /** Click-to-walk an exit chip through safe `goto <exit>` framing. */
   function walkExit(name: string): void {
@@ -184,7 +213,13 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
-<MindWorkshop minds={app.minds} prefill={line => app.focusComposer(line)} />
+<LazyPanel
+  name="the mind workshop"
+  load={() => import("./MindWorkshop.svelte")}
+  props={{ minds: app.minds, prefill: (line: string) => app.focusComposer(line) }}
+  open={app.minds.open}
+  onClose={() => (app.minds.open = false)}
+/>
 <MindReadout {app} />
 
 <div class="game">
@@ -224,11 +259,7 @@
         app.tacsim?.ambient?.ownStowage ??
         app.tacsim?.ambient?.stowage ??
         (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null)}
-      {@const turnInHere = hasActionableTurnInHere(
-        app.quests.active,
-        app.quests.roomMarkers,
-        liveQuestStowage,
-      )}
+      {@const turnInHere = hasActionableTurnInHere(app.quests.active, app.quests.roomMarkers)}
       {@const recoverRigHere =
         !turnInHere && hasStep6RigRecovery(app.quests.active, liveQuestStowage)}
       {@const offerHere = !turnInHere && !recoverRigHere && app.quests.hasAvailableHere}
@@ -241,7 +272,7 @@
         title={turnInHere
           ? "Quest ready to turn in here (/quests)"
           : recoverRigHere
-            ? "Recover rig first (+tv/1 recover go) before turning in (/quests)"
+            ? `Recover rig first (${app.quests.recoverRigCommand}) before turning in (/quests)`
             : offerHere
               ? "Quest offer available here (/quests)"
               : "Open quest log (/quests)"}
@@ -319,6 +350,8 @@
         {/if}
       </div>
 
+      <RigProgress {app} />
+
       <!-- The shell's command box (16b cut B.1, Q5): under every screen, so
            the draft, the sticky mode and the history survive a screen switch
            and a prefill leaves the pilot where they are. NOT on the channel
@@ -363,6 +396,7 @@
 
   <QuestDialogModal {app} onCmd={runCmd} />
   <RequestModal {app} />
+  <SecondPressAsk {app} />
 
   {#if app.screens.helpOpen}
     <div class="backdrop" role="presentation" onclick={() => (app.screens.helpOpen = false)}>
@@ -380,12 +414,6 @@
       >
         <h2>{active.label} screen</h2>
         <dl>
-          <dt>0–9</dt><dd>switch screens (Alt+digit from the box); 0 is the cockpit</dd>
-          <dt>Enter</dt><dd>open the box; sends and stays; empty Enter closes it</dd>
-          <dt>" : ; \ + /</dt><dd>open the box with that character typed</dd>
-          <dt>^K</dt><dd>the command palette, from anywhere</dd>
-          <dt>Esc</dt><dd>leave the box, keeping the draft</dd>
-          <dt>Alt+key</dt><dd>the key's nav action from inside the box</dd>
           {#each activeKeys as b (b.key)}
             <dt>{b.key}</dt><dd>{b.label}</dd>
           {/each}
@@ -393,7 +421,18 @@
             <dt>exits</dt>
             <dd>{[...app.screens.exits].map(([k, n]) => `${k} ${n}`).join(", ")}</dd>
           {/if}
+          {#each screens.filter((s) => s.hotkey) as s (s.id)}
+            <dt>Alt+{s.hotkey}</dt><dd>the {s.label} screen</dd>
+          {/each}
         </dl>
+        {#each Object.values(KEY_HELP) as group (group.title)}
+          <h3>{group.title}</h3>
+          <dl>
+            {#each group.rows as keys (keys)}
+              <dt>{shownKeys(keys)}</dt><dd>{keys.does}</dd>
+            {/each}
+          </dl>
+        {/each}
         <div class="row">
           <button type="button" class="ghost" onclick={() => (app.screens.helpOpen = false)}>Close</button>
         </div>
@@ -432,6 +471,8 @@
   }
 
   header {
+    /* The notices hang from its lower edge, wherever the bell stands in it. */
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.55rem;
@@ -723,6 +764,11 @@
     width: min(32rem, calc(100vw - 2rem));
     max-height: 80vh;
     overflow-y: auto;
+  }
+
+  .modal.help h3 {
+    margin: 0;
+    font-size: 0.9rem;
   }
 
   .modal h2 {

@@ -23,6 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PictureView from "./PictureView.svelte";
 import { onlyReaches } from "./reach";
+import { noOrders, withOrders } from "$lib/fixtures/bridgeOrders";
+import { spaceOrderGate } from "$lib/tacsim/spaceOrders";
 import { decodeCockpitFrame, type CockpitFrame } from "$lib/cockpit";
 import type { GameApp } from "$lib/game.svelte";
 import { ORDER_GAP_MS } from "$lib/helm";
@@ -93,7 +95,8 @@ const HEADING = 45;
 
 function mount(
   cockpit: CockpitFrame | null = null,
-  extraProps: { targetTerrainCover?: string | null } = {},
+  extraProps: { targetTerrainCover?: string | null; mayFire?: () => boolean } = {},
+  picture = new PictureStore(),
 ): {
   picture: PictureStore;
   helm: ReturnType<typeof vi.fn>;
@@ -101,7 +104,6 @@ function mount(
   frame: HTMLElement;
   unmount: () => void;
 } {
-  const picture = new PictureStore();
   const helm = vi.fn();
   const prefill = vi.fn();
   // Doc 21 cut G.3c: the picture reads its own store and orders through
@@ -110,9 +112,12 @@ function mount(
   // too, read-only: SF.18's space views draw the sky chart's frame behind
   // the ship, reached through a cast (`(app as { chart?… }).chart`) that the
   // source probe this replaces could not see (doc 43 cut TS.19).
-  const { app } = onlyReaches({ picture, helm } as unknown as GameApp, [
+  // An order of the bridge asks `mayOrder` first, which says why when it is off (CL.8e).
+  const mayOrder = (line: string) => !spaceOrderGate(picture.spaceCockpitData, line).disabled;
+  const { app } = onlyReaches({ picture, helm, mayOrder } as unknown as GameApp, [
     "picture",
     "helm",
+    "mayOrder",
     "chart",
   ]);
   const { unmount } = render(PictureView, {
@@ -427,7 +432,7 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     const bare = mount(fixtureFrame({ rules: [], weapons_free: false }));
     await tick();
     await press(bare.frame, "F", { shiftKey: true });
-    expect(bare.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE ALL WHEN odds >= 60"]]);
+    expect(bare.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]]);
     // Disarmed again before a frame gave it a slot: the one disarm that reaches it.
     await press(bare.frame, "F", { shiftKey: true });
     expect(bare.helm.mock.calls.at(-1)).toEqual(["FIRE ALL OFF"]);
@@ -570,6 +575,26 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     });
     await fireEvent.click(c, { clientX: 320, clientY: 240 });
     expect(helm.mock.calls).toEqual([["LOCK BA"]]);
+  });
+
+  it("B-115: a click on a neutral in the picture locks it, and a click on a friendly does not", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 640, 480),
+    );
+    for (const [relation, sent] of [
+      ["neutral", [["LOCK BA"]]],
+      ["friend", []],
+    ] as const) {
+      const raw = fixtureFrame();
+      raw.contacts = raw.contacts.map((c) =>
+        c.designator === "BA" ? { ...c, friendly: relation === "friend", relation, reads_dead: false } : c,
+      );
+      const m = mount(raw);
+      await tick();
+      await fireEvent.click(document.querySelector("canvas")!, { clientX: 320, clientY: 240 });
+      expect(m.helm.mock.calls, relation).toEqual(sent);
+      m.unmount();
+    }
   });
 
   it("t walks the fixture's contacts hostiles first, then unidentified, then the rest, wrapping", async () => {
@@ -931,17 +956,35 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(picture.spaceMode).toBe("holotank");
     expect(setKind).toHaveBeenLastCalledWith(KIND_HOLOTANK);
 
-    // Cycle space views with `v`: holotank -> space_cockpit -> docking.
+    // Cycle space views with `v`: holotank -> space_cockpit, and back while nothing docks (B-346).
     await fireEvent.keyDown(frame, { key: "v" });
     await tick();
     await frameTime();
     expect(picture.spaceMode).toBe("space_cockpit");
     expect(setKind).toHaveBeenLastCalledWith(KIND_SPACE_COCKPIT);
-
+    const dockCamera = screen.getByRole("button", { name: "6-DOF Dock" }) as HTMLButtonElement;
+    expect(dockCamera.disabled).toBe(true);
+    expect(dockCamera.title).toBe("No docking under way");
     await fireEvent.keyDown(frame, { key: "v" });
+    expect(picture.spaceMode).toBe("holotank");
+
+    // A docking frame turns the picture to its camera, and `v` then comes round to it again.
+    picture.observeSpaceCockpit(withOrders({ seated: true, hull_pct: 90 }));
+    picture.spaceCockpitData ??= withOrders({ seated: true });
+    picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.sf18.1",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 1800, vz_mmps: 100 },
+    });
+    await tick();
+    expect(dockCamera.disabled).toBe(false);
+    for (const camera of ["holotank", "space_cockpit", "docking"]) {
+      await fireEvent.keyDown(frame, { key: "v" });
+      expect(picture.spaceMode).toBe(camera);
+    }
     await tick();
     await frameTime();
-    expect(picture.spaceMode).toBe("docking");
     expect(setKind).toHaveBeenLastCalledWith(KIND_DOCKING);
 
     // Non-colliding 6-DOF docking keyboard orders and toolbar buttons (`D-35-16`).
@@ -969,11 +1012,14 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Holo-Tank" }));
     expect(picture.spaceMode).toBe("holotank");
 
-    // Wave AF + Review B-04: Space combat PDC hotkeys (`p` -> manual, `P` -> auto) and 6-DOF Docking 5-Gate telemetry HUD
+    // `z` goes round the zooms. No order of the bridge goes out from the picture: the scene deck has those keys.
     helm.mockClear();
-    await fireEvent.keyDown(frame, { key: "p" });
-    await fireEvent.keyDown(frame, { key: "P" });
-    expect(helm.mock.calls).toEqual([["+tac/pdc manual"], ["+tac/pdc auto"]]);
+    for (const key of ["z", "x", "c", "p", "P", "r", "F1"]) await fireEvent.keyDown(frame, { key });
+    expect(picture.spaceZoomPermille).toBe(1_500);
+    expect(helm).not.toHaveBeenCalled();
+
+    // Wave AF: 6-DOF Docking 5-Gate telemetry HUD
+    picture.spaceCockpitData ??= withOrders({ seated: true });
 
     picture.observeSpaceDocking({
       active: true,
@@ -1005,6 +1051,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(brakeToolbarBtn.classList.contains("danger")).toBe(true);
     // Wave FI: over-speed disables Closure + (R), and 5/5 all-green surfaces Capture Ready
     expect(fwdClosureBtn.disabled).toBe(true);
+
+    picture.spaceCockpitData ??= withOrders({ seated: true });
 
     picture.observeSpaceDocking({
       active: true,
@@ -1091,6 +1139,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     const dock = mount(fixtureFrame());
     await settle();
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.fz.1",
@@ -1115,7 +1164,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     dock.unmount();
   });
 
-  it("Wave GK: guards Space z/x/c hotkeys against blocked/dry mounts, blocks F1-F6 when wrecked, and exposes Space viewport aria-labels", async () => {
+  it("Wave GK: blocks F1-F6 when wrecked, and exposes Space viewport aria-labels", async () => {
     // 1. Wrecked hull blocks F1-F6 detachment order prefills
     const wrk = mount(fixtureFrame({ wreck: true }));
     await tick();
@@ -1124,54 +1173,17 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(wrk.prefill).not.toHaveBeenCalled();
     wrk.unmount();
 
-    // 2. Space holotank/cockpit modes expose Space viewport aria-label and guard z/x/c against blocked lasers & dry railgun/torps
+    // 2. Space holotank/cockpit modes expose Space viewport aria-label
     const sp = mount(fixtureFrame());
     await settle();
     sp.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
     });
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      fire: {
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
-          { id: "rail_1", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
-        ],
-      },
-    });
+    sp.picture.observeSpaceCockpit(withOrders({ seated: true }));
     sp.picture.spaceMode = "holotank";
     await tick();
     expect(sp.frame.getAttribute("aria-label")).toContain("3D space holo-tank view");
-
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-
-    // Scan (r) and PDC (p) still fire cleanly when weapons are blocked/dry
-    await fireEvent.keyDown(sp.frame, { key: "r" });
-    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
-
-    // Restoring offensive laser + loaded spinal & torpedo magazines re-enables z/x/c
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      fire: {
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
-        ],
-      },
-    });
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
 
     sp.picture.spaceMode = "space_cockpit";
     await tick();
@@ -1186,6 +1198,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave GL: Backspace aborts active 6-DOF docking cleanly", async () => {
     const dock = mount(fixtureFrame());
     await settle();
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.gl.1",
@@ -1219,53 +1232,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mountedReady.unmount();
   });
 
-  it("Wave GT: Space z/x/c hotkeys block past_reach, too_hot, and down mounts cleanly", async () => {
-    const sp = mount(fixtureFrame());
-    await settle();
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      heat_permille: 400,
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "raider_gt",
-        mounts: [
-          { id: "laser_1", family: "laser", state: "past_reach", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "down", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    sp.picture.spaceMode = "holotank";
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      heat_permille: 200,
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "raider_gt",
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    await tick();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
-    sp.unmount();
-  });
-
   it("Wave HA: PictureView weapon quick-fire slots and g / Shift+1 hotkeys block when locked target is wrecked", async () => {
     const raw = fixtureFrame();
     raw.lock_designator = "BA";
@@ -1288,6 +1254,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave HF: 6-DOF Docking HUD escalates Over-speed pill with Collar Scrape within 1200mm", async () => {
     const mounted = mount(fixtureFrame());
     await settle();
+    mounted.picture.spaceCockpitData ??= withOrders({ seated: true });
     mounted.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hf.1",
@@ -1308,6 +1275,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(hudFar.textContent).toContain("Over-speed! Brake (F)");
     expect(hudFar.textContent).not.toContain("Collar Scrape");
     expect(hudFar.querySelector("[data-scrape-danger='true']")).toBeNull();
+
+    mounted.picture.spaceCockpitData ??= withOrders({ seated: true });
 
     mounted.picture.observeSpaceDocking({
       active: true,
@@ -1354,88 +1323,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(mounted.helm).not.toHaveBeenCalled();
 
     mounted.unmount();
-  });
-
-  it("Wave HS: Space z/x/c weapon hotkeys block on friendly or derelict locks while preserving scan and PDC", async () => {
-    const sp = mount(fixtureFrame());
-    await settle();
-    sp.picture.observeSpaceHolotank({
-      range_km: 100,
-      lock: "ally_hs",
-      contacts: [
-        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-        { id: "ally_hs", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 10, y_km: 0, z_km: 0 },
-        { id: "hulk_hs", label: "Drifter", kind: "derelict", relation: "hostile", x_km: 14, y_km: 0, z_km: 0 },
-        { id: "raider_hs", label: "Corsair", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
-      ],
-    });
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "ally_hs",
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    sp.picture.spaceMode = "holotank";
-    await tick();
-
-    // 1. Locked friendly blocks z/x/c while allowing r (scan) and p (PDC)
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-    await fireEvent.keyDown(sp.frame, { key: "r" });
-    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
-
-    // 2. Locked derelict also blocks z/x/c
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "hulk_hs",
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-
-    // 3. Switching lock to hostile restores z/x/c firing cleanly
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "raider_hs",
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
-    sp.unmount();
   });
 
   it("Wave HW: Ground PictureView disables quick-fire slots and blocks g / Shift+1 hotkeys on locked friendly (relation:'own')", async () => {
@@ -1527,9 +1414,10 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mountedWreck.unmount();
   });
 
-  it("Wave HY: 6-DOF docking HUD displays target collar label, remaining tape timer, and live dampener tooltip", async () => {
+  it("Wave HY: 6-DOF docking HUD displays target collar label, the server's countdown (B-118), and live dampener tooltip", async () => {
     const sp = mount(fixtureFrame());
     await settle();
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.web",
@@ -1539,19 +1427,56 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       dz_mm: 900,
       vz_mmps: 450,
       dampeners_on: false,
-      max_frames: 1800,
-      frames_stepped: 1320,
+      max_frames: 3600,
+      seconds_left: 42,
     });
     await tick();
 
     expect(screen.getByLabelText("docking target collar").textContent).toBe("Ceres Bay 4");
-    const remainEl = screen.getByLabelText("docking tape remaining");
-    expect(remainEl.textContent).toBe("8.0s left");
+    // The page was opened partway through the approach.
+    const remainEl = screen.getByLabelText("docking time remaining");
+    expect(remainEl.textContent).toBe("42s left");
+    expect(remainEl.classList.contains("danger")).toBe(false);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(remainEl.textContent).toBe("30s left");
+    // Each frame brings the server's own figure.
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
+    sp.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hy.web",
+      target_label: "Ceres Bay 4",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 700,
+      vz_mmps: 450,
+      dampeners_on: false,
+      max_frames: 3600,
+      seconds_left: 28,
+    });
+    await vi.advanceTimersByTimeAsync(18_000);
+    expect(remainEl.textContent).toBe("10s left");
     expect(remainEl.classList.contains("danger")).toBe(true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(remainEl.textContent).toBe("0s left");
     const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
     expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
     expect(dampBtn.title).toContain("Dampeners free");
     sp.unmount();
+  });
+
+  it("B-118: the docking countdown goes on while the view is closed", async () => {
+    const first = mount(fixtureFrame());
+    await settle();
+    first.picture.spaceCockpitData ??= withOrders({ seated: true });
+    first.picture.observeSpaceDocking({ active: true, session_id: "dock.b118", dz_mm: 900, seconds_left: 60 });
+    await tick();
+    expect(screen.getByLabelText("docking time remaining").textContent).toBe("60s left");
+    first.unmount();
+    await vi.advanceTimersByTimeAsync(25_000);
+    const again = mount(fixtureFrame(), {}, first.picture);
+    await settle();
+    expect(screen.getByLabelText("docking time remaining").textContent).toBe("35s left");
+    again.unmount();
   });
 
   it("Wave IC: PictureView enforces Compact odds floor and blocks weapon slots & motion hotkeys when power is offline or starting", async () => {
@@ -1569,7 +1494,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     const wfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
     await fireEvent.click(wfBtn);
-    expect(mFloor.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+    expect(mFloor.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70 AND target = best_hostile");
     mFloor.unmount();
 
     const coldRaw = fixtureFrame({
@@ -1651,54 +1576,41 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mBoot.unmount();
   });
 
-  it("Wave IW: PictureView space hotkeys honor cockpitContacts derelict/friendly fallback without holotank and block keys when .tac-backdrop is open", async () => {
+  it("Wave IW: PictureView takes no key of a space camera when .tac-backdrop is open", async () => {
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.spaceHolotankData = null;
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      contacts: [
-        { id: "hulk_iw", label: "Drifter", kind: "ship", relation: "hostile", disabled: true, locked: true },
-      ],
-      fire: {
-        lock_id: "hulk_iw",
-        lock: { id: "hulk_iw", label: "Drifter", range_m: 9000, facet: "front" },
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
-          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    sp.picture.spaceMode = "space_cockpit";
+    sp.picture.observeSpaceHolotank({ range_km: 100, contacts: [] });
     await tick();
-
-    // Without holotank data, cockpitContacts disabled derelict still blocks offensive z/x/c while allowing r scan
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-
-    await fireEvent.keyDown(sp.frame, { key: "r" });
-    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
+    const z = (): void => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", cancelable: true }));
 
     // Open .tac-backdrop overlay blocks window keydown dispatch cleanly
     const backdrop = document.createElement("div");
     backdrop.className = "tac-backdrop";
     document.body.appendChild(backdrop);
     try {
-      sp.helm.mockClear();
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", cancelable: true }));
-      expect(sp.helm).not.toHaveBeenCalled();
+      z();
+      expect(sp.picture.spaceZoomPermille).toBe(1_000);
     } finally {
       backdrop.remove();
     }
 
+    // So does a native dialog, such as the sealed mind card
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.appendChild(native);
+    try {
+      z();
+      expect(sp.picture.spaceZoomPermille).toBe(1_000);
+    } finally {
+      native.remove();
+    }
+    z();
+    expect(sp.picture.spaceZoomPermille).toBe(1_500);
+
     sp.unmount();
   });
 
-  it("Wave JA: Ground PictureView blocks fire slots, g/Shift+1 hotkeys, and tints canopy LCK neutral on locked neutral contact", async () => {
+  it("Wave JA + B-115: Ground PictureView asks its screen before a shot at a locked neutral, and tints canopy LCK neutral", async () => {
     const raw = fixtureFrame();
     raw.lock_designator = "N1";
     raw.contacts = [
@@ -1712,14 +1624,15 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       },
       ...raw.contacts,
     ];
-    const mounted = mount(raw);
+    const mayFire = vi.fn(() => false);
+    const mounted = mount(raw, { mayFire });
     await tick();
 
-    // Quick-fire slots must disable with neutral lock tooltip
+    // Quick-fire slots stay up, and their tooltip names the relation
     const wpnBtns = [...document.querySelectorAll("button.wpn-slot-btn")] as HTMLButtonElement[];
     expect(wpnBtns.length).toBeGreaterThan(0);
     for (const btn of wpnBtns) {
-      expect(btn.disabled).toBe(true);
+      expect(btn.disabled).toBe(false);
       expect(btn.title).toContain("Neutral target locked");
     }
 
@@ -1728,16 +1641,50 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(lckLed?.getAttribute("data-lock-state")).toBe("neutral");
     expect(lckLed?.getAttribute("fill")).toBe("#94b8d0");
 
-    // Volley (`g`) and quick-fire (`Shift+1` / `!`) hotkeys must be blocked, while scan (`n`) remains allowed
+    // The slot, volley (`g`) and quick-fire (`Shift+1` / `!`) each ask, and go on its word
     mounted.helm.mockClear();
-    await fireEvent.keyDown(mounted.frame, { key: "g" });
-    await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    const shoot = async (): Promise<void> => {
+      await fireEvent.click(wpnBtns[0]!);
+      await fireEvent.keyDown(mounted.frame, { key: "g" });
+      await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    };
+    await shoot();
+    expect(mayFire).toHaveBeenCalledTimes(3);
     expect(mounted.helm).not.toHaveBeenCalled();
+    mayFire.mockReturnValue(true);
+    await shoot();
+    expect(mounted.helm.mock.calls).toEqual([["FIRE cannon"], ["FIRE ALL"], ["FIRE cannon"]]);
 
     await fireEvent.keyDown(mounted.frame, { key: "n" });
     expect(mounted.helm).toHaveBeenCalledWith("SCAN N1");
 
     mounted.unmount();
+
+    // With no screen to answer for it, the picture fires on nothing but a live hostile
+    const alone = mount(raw);
+    await tick();
+    await fireEvent.keyDown(alone.frame, { key: "g" });
+    expect(alone.helm).not.toHaveBeenCalled();
+    alone.unmount();
+  });
+
+  it("B-450: with no rule armed the picture's odds and mount list send nothing", async () => {
+    const m = mount(fixtureFrame({ power: "online", rules: [], weapons_free: false }));
+    await tick();
+    const slider = screen.getByLabelText("picture auto-fire odds");
+    await fireEvent.input(slider, { target: { value: "75" } });
+    await fireEvent.change(slider, { target: { value: "75" } });
+    await fireEvent.change(screen.getByLabelText("picture auto-fire weapon"), { target: { value: "cannon" } });
+    expect(m.helm).not.toHaveBeenCalled();
+    await fireEvent.click(document.querySelector("button.wf-btn")!);
+    expect(m.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 75 AND target = best_hostile"]]);
+    // Armed: a drag sends the rule once, at its end.
+    m.helm.mockClear();
+    await fireEvent.input(slider, { target: { value: "80" } });
+    await fireEvent.input(slider, { target: { value: "90" } });
+    await fireEvent.change(slider, { target: { value: "90" } });
+    expect(m.helm.mock.calls).toEqual([["FIRE cannon WHEN odds >= 90 AND target = best_hostile"]]);
+    m.unmount();
   });
 
   it("Wave JJ: hides ground glass overlay in space view, reflects WPN LED offline/dry/hold/ready, clears wrecked weapon armed state, and blocks asteroid rock space fire", async () => {
@@ -1786,58 +1733,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(wreckWfBtn.classList.contains("armed")).toBe(false);
     wreck.unmount();
 
-    // 5. Space cockpit fallback asteroid rock contact blocks offensive z/x/c while allowing r scan
-    const sp = mount(fixtureFrame());
-    await settle();
-    sp.picture.spaceHolotankData = null;
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      contacts: [{ id: "rock_jj", label: "Ore Rock A", kind: "rock", relation: "neutral" }],
-      fire: {
-        lock_id: "rock_jj",
-        mounts: [
-          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_1", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
-          { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    sp.picture.spaceMode = "space_cockpit";
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    await fireEvent.keyDown(sp.frame, { key: "x" });
-    await fireEvent.keyDown(sp.frame, { key: "c" });
-    expect(sp.helm).not.toHaveBeenCalled();
-    await fireEvent.keyDown(sp.frame, { key: "r" });
-    expect(sp.helm).toHaveBeenCalledWith("+tac/scan");
-    sp.unmount();
-  });
-
-  it("Wave JP: wrecked ship hull (hull_pct: 0) blocks PictureView space order hotkeys z/x/c/r/p", async () => {
-    const sp = mount(fixtureFrame());
-    await settle();
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 0,
-      fire: {
-        lock_id: "raider_jp",
-        mounts: [
-          { id: "laser_jp", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_jp", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
-          { id: "tube_jp", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    sp.picture.spaceMode = "space_cockpit";
-    await tick();
-
-    sp.helm.mockClear();
-    for (const key of ["z", "x", "c", "r", "p", "P"]) {
-      await fireEvent.keyDown(sp.frame, { key });
-    }
-    expect(sp.helm).not.toHaveBeenCalled();
-    sp.unmount();
   });
 
   it("Wave JU: wrecked ground hull clears canopy LCK LED, zeroes visor armor quads/hull, and shows Optics Offline", async () => {
@@ -1875,14 +1770,15 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mounted.unmount();
   });
 
-  it("Wave JV: wrecked ship hull disables 6-DOF docking RCS buttons and hotkeys while keeping Abort Dock usable", async () => {
+  it("Wave JV: wrecked ship hull draws every docking control off, with the server's reason, and its keys send nothing", async () => {
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       fire: { lock_id: "bay_jv", mounts: [] },
-    });
+    }, "Her drive is down."));
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.jv.web",
@@ -1916,10 +1812,9 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       "Dampeners (X)",
     ]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
-      expect(btn.disabled, `${label} must disable when ship hull is wrecked`).toBe(true);
+      expect(btn.disabled, label).toBe(true);
+      expect(btn.title, label).toBe("Her drive is down.");
     }
-    const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
-    expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
 
     sp.helm.mockClear();
     for (const key of ["w", "a", "s", "d", "q", "e", "r", "f", "x", "ArrowUp", "ArrowLeft"]) {
@@ -1928,9 +1823,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).not.toHaveBeenCalled();
 
     const abortBtn = screen.getByRole("button", { name: "abort 6-DOF docking" }) as HTMLButtonElement;
-    expect(abortBtn.disabled).toBe(false);
-    await fireEvent.click(abortBtn);
-    expect(sp.helm).toHaveBeenCalledWith("+helm/dock abort");
+    expect([abortBtn.disabled, abortBtn.title]).toEqual([true, "Her drive is down."]);
     sp.unmount();
   });
 
@@ -1963,7 +1856,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     // 1. Ground mode renders weapons-free & quick-fire controls; entering space docking hides them
     expect(screen.getByLabelText("picture weapons free controls")).toBeTruthy();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       fire: {
@@ -1974,7 +1867,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.ki.web",
@@ -1992,24 +1886,13 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(screen.queryByLabelText("picture weapons free controls")).toBeNull();
     expect(screen.queryByLabelText("weapon quick-fire slots")).toBeNull();
 
-    // 2. Peeking at Space Canopy/Holo-Tank while 6-DOF docking is active still blocks offensive weapon keys (z/x/c) while keeping Scan (r) usable
-    sp.picture.spaceMode = "space_cockpit";
-    await tick();
-    sp.helm.mockClear();
-    for (const k of ["z", "x", "c"]) {
-      await fireEvent.keyDown(sp.frame, { key: k });
-    }
-    expect(sp.helm).not.toHaveBeenCalled();
-    await fireEvent.keyDown(sp.frame, { key: "r" });
-    expect(sp.helm).toHaveBeenCalledWith("+tac/scan");
-
-    // 3. Wrecked ship hull in 6-DOF docking clears ok/danger classes on gate pills and replaces alignment coach hint
+    // 2. Wrecked ship hull in 6-DOF docking clears ok/danger classes on gate pills and replaces alignment coach hint
     sp.picture.spaceMode = "docking";
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       fire: { lock_id: "raider_ki", mounts: [] },
-    });
+    }));
     await tick();
     const gatePills = Array.from(document.querySelectorAll(".dock-gate-pill"));
     expect(gatePills.length).toBe(5);
@@ -2111,34 +1994,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.click(canvas, { clientX: 650, clientY: 25 });
     expect(imm.helm).not.toHaveBeenCalled();
     imm.unmount();
-
-    // 4. Space weapons: closed/inactive docking payload no longer blocks z/x/c in space_cockpit, while docking spaceMode blocks even without payload
-    const sp = mount(fixtureFrame());
-    await settle();
-    sp.picture.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      fire: {
-        lock: { id: "raider_1", label: "Raider", range_m: 14000, facet: "front" },
-        mounts: [
-          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
-        ],
-      },
-    });
-    sp.picture.spaceDockingData = { active: false, closed: true };
-    sp.picture.spaceMode = "space_cockpit";
-    await tick();
-    sp.helm.mockClear();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    expect(sp.helm).toHaveBeenCalledWith("+tac/beam");
-
-    sp.helm.mockClear();
-    sp.picture.spaceDockingData = null;
-    sp.picture.spaceMode = "docking";
-    await tick();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    expect(sp.helm).not.toHaveBeenCalledWith("+tac/beam");
-    sp.unmount();
   });
 
   it("Wave LL: PictureView disables auto-fire arming and F hotkey on cold/starting reactor (keeping disarm live) and shows Damp: Offline on wrecked 6-DOF dock", async () => {
@@ -2185,7 +2040,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     // 3. Wrecked ship 6-DOF docking HUD displays Damp: Offline instead of Coupled
     const dock = mount(fixtureFrame());
     await settle();
-    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceCockpit(withOrders({ seated: true, hull_pct: 0 }));
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.ll.web",
@@ -2200,11 +2056,12 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     dock.unmount();
   });
 
-  it("Wave LP: PictureView keeps Backspace dock abort live when wrecked and guards f (fire gate) & m (EMCON) hotkeys when cold/unarmed/dry", async () => {
-    // 1. Wrecked 6-DOF docking blocks RCS thruster keys (w/x) while keeping Backspace abort (+helm/dock abort) live
+  it("Wave LP: PictureView guards the docking keys by their row, and f (fire gate) & m (EMCON) hotkeys when cold/unarmed/dry", async () => {
+    // 1. With the session's row off the thruster keys send nothing
     const dock = mount(fixtureFrame());
     await settle();
-    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceCockpit(noOrders({ seated: true, hull_pct: 0 }, "Her drive is down."));
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.lp.web",
@@ -2219,8 +2076,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.keyDown(dock.frame, { key: "x" });
     expect(dock.helm).not.toHaveBeenCalled();
 
-    await fireEvent.keyDown(dock.frame, { key: "Backspace" });
-    expect(dock.helm).toHaveBeenCalledWith("+helm/dock abort");
     dock.unmount();
 
     // 2. Cold reactor blocks both f (fire gate) and m (EMCON) hotkeys

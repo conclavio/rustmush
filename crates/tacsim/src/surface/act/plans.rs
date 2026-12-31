@@ -948,14 +948,7 @@ pub(crate) fn world_rigs(w: &World) -> Vec<ObjId> {
                     .map(|rig| ObjId(rig.tv))
             }));
             // Doc 39 cut IN.9: then the commissioned rigs.
-            rigs.extend(
-                store
-                    .yard
-                    .owned
-                    .values()
-                    .filter_map(crate::port::owned::Held::present)
-                    .filter_map(|row| row.rig().map(|rig| ObjId(rig.tv))),
-            );
+            rigs.extend(store.yard.owned.rigs());
             rigs.sort_unstable();
             rigs.dedup();
             rigs

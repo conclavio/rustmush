@@ -1,11 +1,14 @@
 // Ship Gravity-Well Landing Clearance, Corridor Brachistochrone Range & Payload Rail Auditor
 // (doc 18 §4.2, doc 19 cut A.2, `crates/tacsim/src/definitions/logistics.rs`).
 import type { JsonValue } from "../proto";
+import { CERES_PHOBOS_AU, MAX_BERTHS, setUnitBerths } from "./unit-ship-editor";
 
 export const MAX_OCCUPANT_ALLOWANCE_KG = 1_000;
 export const AU_METERS = 149_597_870_700;
 export const STANDARD_G_MPS2 = 9.80665;
-export const PROVISIONS_KG_PER_CREW_DAY = 2;
+/** One crew-day of `tacsim.provisions`, as crates/tacsim/content/market/goods.json measures it. */
+export const PROVISIONS_KG_PER_CREW_DAY = 4;
+export const PROVISIONS_L_PER_CREW_DAY = 10;
 
 export interface GravityWellBody {
   id: string;
@@ -32,7 +35,7 @@ export const CORRIDOR_BENCHMARK_LEGS: ReadonlyArray<CorridorLegSpec> = [
   { id: "ceres_kirkwood", label: "Ceres -> Kirkwood", distanceAu: 0.08 },
   { id: "ceres_vesta", label: "Ceres -> Vesta", distanceAu: 0.40 },
   { id: "phobos_luna", label: "Phobos -> Luna", distanceAu: 0.52 },
-  { id: "ceres_phobos", label: "Ceres -> Phobos", distanceAu: 1.30 },
+  { id: "ceres_phobos", label: "Ceres -> Phobos", distanceAu: CERES_PHOBOS_AU },
 ];
 
 export type ShipLogisticsFindingCode =
@@ -187,11 +190,11 @@ export function auditShipLogisticsRail(doc: JsonValue | null): ShipLogisticsRail
 
   const findings: ShipLogisticsFinding[] = [];
 
-  if (!Number.isFinite(berths) || berths < 1) {
+  if (!Number.isFinite(berths) || berths < 1 || berths > MAX_BERTHS) {
     findings.push({
       severity: "error",
       code: "INVALID_BERTH_COUNT",
-      message: `logistics.berths (${berths}) must be >= 1.`,
+      message: `logistics.berths (${berths}) must be in 1..${MAX_BERTHS}.`,
     });
   }
   if (
@@ -329,13 +332,13 @@ export function repairShipLogisticsRail(
   const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const def = findUnitDef(cloned as JsonValue);
   const log = asRecord(def?.logistics);
-  if (!log) return { doc, fixedCount: 0 };
+  if (!def || !log) return { doc, fixedCount: 0 };
 
   let fixedCount = 0;
 
   const berths = Number(log.berths ?? 0);
-  if (!Number.isFinite(berths) || berths < 1) {
-    log.berths = 1;
+  if (!Number.isFinite(berths) || berths < 1 || berths > MAX_BERTHS) {
+    setUnitBerths(def, Number.isFinite(berths) ? berths : 1);
     fixedCount++;
   }
   const occ = Number(log.occupant_allowance_kg ?? 100);
@@ -385,7 +388,6 @@ export function repairShipLogisticsRail(
 }
 
 export type ShipMissionProfileId = "belt_local" | "inner_corridor" | "deep_roundtrip";
-export type ShipEnduranceGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface ShipMissionProfileSpec {
   id: ShipMissionProfileId;
@@ -469,7 +471,6 @@ export interface ShipMissionEnvelopeReport {
   provisionsDeficitKg: number;
   meetsTargetMission: boolean;
   enduranceScore: number;
-  enduranceGrade: ShipEnduranceGrade;
   loadCurve: ShipLoadRangePoint[];
   legCapabilities: ShipCorridorLegCapability[];
 }
@@ -539,7 +540,6 @@ export function analyzeShipMissionEnvelope(
     provisionsDeficitKg: 0,
     meetsTargetMission: false,
     enduranceScore: 0,
-    enduranceGrade: "F",
     loadCurve: [],
     legCapabilities: [],
   };
@@ -688,16 +688,6 @@ export function analyzeShipMissionEnvelope(
     penalty += (CORRIDOR_BENCHMARK_LEGS.length - oneWayClearedCount) * 8;
   }
   const enduranceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const enduranceGrade: ShipEnduranceGrade =
-    enduranceScore >= 90
-      ? "A"
-      : enduranceScore >= 75
-        ? "B"
-        : enduranceScore >= 60
-          ? "C"
-          : enduranceScore >= 40
-            ? "D"
-            : "F";
 
   return {
     hasMissionProfile: true,
@@ -722,7 +712,6 @@ export function analyzeShipMissionEnvelope(
     provisionsDeficitKg,
     meetsTargetMission,
     enduranceScore,
-    enduranceGrade,
     loadCurve,
     legCapabilities,
   };
@@ -772,7 +761,7 @@ export function autoSizeShipForMission(
     if (!propKey) {
       propKey = "propellant";
       stowage[propKey] = {
-        accepts: "stow.propellant",
+        accepts: ["stow.propellant"],
         limits: { "si.mass_kg": 0, "si.volume_l": 0 },
       };
     }
@@ -797,7 +786,7 @@ export function autoSizeShipForMission(
     if (!provKey) {
       provKey = "provisions";
       stowage[provKey] = {
-        accepts: "stow.provisions",
+        accepts: ["stow.provisions"],
         limits: { "si.mass_kg": 0, "si.volume_l": 0 },
       };
     }
@@ -808,7 +797,9 @@ export function autoSizeShipForMission(
     const nextMassKg = curMassKg + before.provisionsDeficitKg;
     limits["si.mass_kg"] = nextMassKg;
     const curVolL = Math.max(0, Number(limits["si.volume_l"] ?? 0));
-    const minVolL = roundAwayFromZeroShip(nextMassKg * 2.5);
+    const minVolL = roundAwayFromZeroShip(
+      (nextMassKg * PROVISIONS_L_PER_CREW_DAY) / PROVISIONS_KG_PER_CREW_DAY,
+    );
     if (curVolL < minVolL) {
       limits["si.volume_l"] = minVolL;
     }
@@ -849,7 +840,7 @@ export function autoSizeShipForMission(
 }
 
 // =========================================================================
-// Unified Ship Flight & Logistics Readiness Scorecard & 5-Stage Healer (PR 204)
+// Unified Ship Flight & Logistics Readiness Scorecard & Healer (PR 204)
 // =========================================================================
 
 export interface ShipFlightReadinessReport {
@@ -865,7 +856,6 @@ export interface ShipFlightReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: ShipEnduranceGrade;
   readyForFlight: boolean;
   nextPriorityAction: string;
 }
@@ -875,29 +865,16 @@ export interface ShipFlightHealResult {
   changed: boolean;
   targetId: ShipMissionProfileId;
   repairedDryMass: number;
-  synthesizedDriveLaw: number;
   repairedRailFields: number;
-  boostedLandingThrusters: number;
-  missionResized: boolean;
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: ShipEnduranceGrade;
-  gradeAfter: ShipEnduranceGrade;
   summary: string;
-}
-
-function flightGradeFromScore(score: number): ShipEnduranceGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
  * Evaluates unified ship flight readiness combining payload rail bounds,
- * dry mass validity, flip drive presence, Ceres gravity landing clearance (> 29 mg),
+ * dry mass validity, the drive's law, Ceres gravity landing clearance (> 29 mg),
  * crossing provisions floor, and target mission delta-V endurance.
  */
 export function analyzeShipFlightReadiness(
@@ -914,14 +891,17 @@ export function analyzeShipFlightReadiness(
   const provisionsUnderCrossing = rail.findings.some(
     (f) => f.code === "PROVISIONS_UNDER_CROSSING",
   );
-  const missingDriveLaw = hasLogistics && !rail.hasFlipDrive;
+  // A hull with stowage and no drive is a ground vehicle (`LogisticsDef::drive` in
+  // crates/tacsim/src/definitions/logistics.rs). Only a drive without a law is a fault.
+  const drive = asRecord(asRecord(findUnitDef(doc)?.logistics)?.drive);
+  const law = asRecord(drive?.law);
+  const missingDriveLaw = drive !== null && !asRecord(law?.flip) && !asRecord(law?.coast);
 
-  const totalErrors = rail.errorCount + (dryMassInvalid ? 1 : 0);
+  // Every error but a missing law has a figure that the heal can put back in bounds.
+  const autoFixableCount = rail.errorCount + (dryMassInvalid ? 1 : 0);
+  const totalErrors = autoFixableCount + (missingDriveLaw ? 1 : 0);
   const totalWarnings =
-    rail.warningCount +
-    (missingDriveLaw ? 1 : 0) +
-    (envelope.hasMissionProfile && !envelope.meetsTargetMission ? 1 : 0);
-  const autoFixableCount = hasLogistics ? totalErrors + totalWarnings : 0;
+    rail.warningCount + (envelope.hasMissionProfile && !envelope.meetsTargetMission ? 1 : 0);
 
   let readinessScore = 0;
   if (hasLogistics) {
@@ -939,7 +919,6 @@ export function analyzeShipFlightReadiness(
       );
     }
   }
-  const grade = flightGradeFromScore(readinessScore);
   const readyForFlight =
     hasLogistics &&
     rail.hasFlipDrive &&
@@ -950,11 +929,11 @@ export function analyzeShipFlightReadiness(
 
   let nextPriorityAction: string;
   if (!hasLogistics) {
-    nextPriorityAction = "Add a logistics block to configure ship mass, stowage, and flip drive.";
+    nextPriorityAction = "This unit has no logistics block.";
   } else if (dryMassInvalid) {
     nextPriorityAction = "Set positive dry_mass_t on ship logistics.";
   } else if (missingDriveLaw) {
-    nextPriorityAction = "Install a flip drive law (accel_mg, exhaust_kms, landing_accel_mg).";
+    nextPriorityAction = "Give the drive a law: flip or coast.";
   } else if (rail.errorCount > 0) {
     nextPriorityAction = `Repair ${rail.errorCount} logistics rail / drive bound error(s).`;
   } else if (cannotLandOnCeres) {
@@ -964,6 +943,10 @@ export function analyzeShipFlightReadiness(
     nextPriorityAction = `Expand tankage (+${envelope.propellantDeficitT}t) and provisions (+${envelope.provisionsDeficitKg} kg) for ${envelope.targetLabel}.`;
   } else if (provisionsUnderCrossing) {
     nextPriorityAction = "Top up provisions locker to cover the Ceres-Phobos crossing duration.";
+  } else if (!envelope.hasMissionProfile) {
+    nextPriorityAction = drive
+      ? "The logistics figures are in bounds. No crossing is planned for a coast drive."
+      : "The logistics figures are in bounds. This hull has no drive, so there is no crossing to plan.";
   } else {
     nextPriorityAction = `Ship clears payload rail, Ceres landing gravity, and ${envelope.targetLabel} endurance with reserve.`;
   }
@@ -981,19 +964,15 @@ export function analyzeShipFlightReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForFlight,
     nextPriorityAction,
   };
 }
 
 /**
- * 1-click idempotent 5-stage Corridor Flight & Logistics Healer:
- * 1. Repairs non-positive dry_mass_t (defaults to 240t Dray baseline).
- * 2. Synthesizes canonical flip drive law if drive.law.flip is missing.
- * 3. Runs `repairShipLogisticsRail` (berths, occupant allowance, rail ceiling, drive bounds).
- * 4. Boosts `landing_accel_mg` to 50 mg if Ceres landing clearance (<= 29 mg) fails.
- * 5. Runs `autoSizeShipForMission` + covers Ceres-Phobos crossing provisions + syncs rail ceiling.
+ * Put back in bounds the logistics figures that the loader refuses (Q-53-21): dry mass, berths, occupant
+ * allowance, payload ceiling and flip drive figures. It adds no drive and changes no legal figure. Sizing
+ * a hull for a mission is `autoSizeShipForMission`, which the author asks for by name.
  */
 export function healShipFlightLogistics(
   doc: JsonValue,
@@ -1007,25 +986,17 @@ export function healShipFlightLogistics(
       changed: false,
       targetId: profile.id,
       repairedDryMass: 0,
-      synthesizedDriveLaw: 0,
       repairedRailFields: 0,
-      boostedLandingThrusters: 0,
-      missionResized: false,
       totalActions: 0,
       scoreBefore: before.readinessScore,
       scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
       summary: "No ship logistics block available to heal.",
     };
   }
 
   let workingDoc = JSON.parse(JSON.stringify(doc)) as JsonValue;
   let repairedDryMass = 0;
-  let synthesizedDriveLaw = 0;
   let repairedRailFields = 0;
-  let boostedLandingThrusters = 0;
-  let missionResized = false;
 
   // Stage 1: Repair non-positive dry_mass_t
   {
@@ -1040,31 +1011,7 @@ export function healShipFlightLogistics(
     }
   }
 
-  // Stage 2: Synthesize canonical flip drive law if missing
-  {
-    const def = findUnitDef(workingDoc);
-    const log = asRecord(def?.logistics);
-    if (log) {
-      const flip = asRecord(asRecord(asRecord(log.drive)?.law)?.flip);
-      if (!flip) {
-        const drive = (asRecord(log.drive) ?? {}) as Record<string, unknown>;
-        if (typeof drive.class !== "string" || drive.class.trim().length === 0) {
-          drive.class = "coast_hauler";
-        }
-        const law = (asRecord(drive.law) ?? {}) as Record<string, unknown>;
-        law.flip = {
-          accel_mg: 1000,
-          exhaust_kms: 26833,
-          landing_accel_mg: 50,
-        };
-        drive.law = law;
-        log.drive = drive;
-        synthesizedDriveLaw = 1;
-      }
-    }
-  }
-
-  // Stage 3: Run repairShipLogisticsRail
+  // Stage 2: Run repairShipLogisticsRail
   {
     const res = repairShipLogisticsRail(workingDoc);
     if (res.fixedCount > 0) {
@@ -1073,105 +1020,23 @@ export function healShipFlightLogistics(
     }
   }
 
-  // Stage 4: Boost landing_accel_mg above Ceres gravity (> 29 mg -> 50 mg)
-  {
-    const railMid = auditShipLogisticsRail(workingDoc);
-    if (railMid.hasFlipDrive && railMid.effectiveLandingMg <= 29) {
-      const def = findUnitDef(workingDoc);
-      const flip = asRecord(asRecord(asRecord(asRecord(def?.logistics)?.drive)?.law)?.flip);
-      if (flip) {
-        flip.landing_accel_mg = 50;
-        boostedLandingThrusters = 1;
-      }
-    }
-  }
-
-  // Stage 5: Auto-size tankage & provisions for target mission + ensure Ceres-Phobos crossing provisions + sync ceiling
-  {
-    const sized = autoSizeShipForMission(workingDoc, profile.id);
-    if (sized.resized) {
-      workingDoc = sized.doc;
-      missionResized = true;
-    }
-    const postRail = auditShipLogisticsRail(workingDoc);
-    const ceresPhobos = postRail.crossings.find((c) => c.legId === "ceres_phobos");
-    if (
-      ceresPhobos &&
-      postRail.findings.some((f) => f.code === "PROVISIONS_UNDER_CROSSING")
-    ) {
-      const def = findUnitDef(workingDoc);
-      const log = asRecord(def?.logistics);
-      if (log) {
-        const stowage = (asRecord(log.stowage) ?? {}) as Record<string, Record<string, unknown>>;
-        log.stowage = stowage;
-        let provKey = Object.keys(stowage).find(
-          (k) => k === "provisions" || bayAcceptsAny(asRecord(stowage[k]), ["stow.provisions"]),
-        );
-        if (!provKey) {
-          provKey = "provisions";
-          stowage[provKey] = {
-            accepts: "stow.provisions",
-            limits: { "si.mass_kg": 0, "si.volume_l": 0 },
-          };
-        }
-        const bay = stowage[provKey]!;
-        const limits = (asRecord(bay.limits) ?? {}) as Record<string, unknown>;
-        bay.limits = limits;
-        const berths = Math.max(1, roundAwayFromZeroShip(Number(log.berths ?? 1)));
-        const reqCrossingKg = Math.max(
-          100,
-          Math.ceil((ceresPhobos.durationDays * berths * PROVISIONS_KG_PER_CREW_DAY) / 100) * 100,
-        );
-        const curMassKg = Math.max(0, Number(limits["si.mass_kg"] ?? 0));
-        if (curMassKg < reqCrossingKg) {
-          limits["si.mass_kg"] = reqCrossingKg;
-          const minVolL = roundAwayFromZeroShip(reqCrossingKg * 2.5);
-          if (Number(limits["si.volume_l"] ?? 0) < minVolL) {
-            limits["si.volume_l"] = minVolL;
-          }
-          let stowageTotalKg = 0;
-          for (const rawBay of Object.values(stowage)) {
-            const lim = asRecord(asRecord(rawBay)?.limits);
-            stowageTotalKg += Math.max(0, Number(lim?.["si.mass_kg"] ?? 0));
-          }
-          const occKg = Math.max(1, roundAwayFromZeroShip(Number(log.occupant_allowance_kg ?? 100)));
-          const floorKg = stowageTotalKg + berths * occKg;
-          if (Number(log.payload_ceiling_kg ?? 0) < floorKg) {
-            log.payload_ceiling_kg = Math.ceil(floorKg / 1000) * 1000;
-          }
-          missionResized = true;
-        }
-      }
-    }
-  }
-
-  const totalActions =
-    repairedDryMass +
-    synthesizedDriveLaw +
-    repairedRailFields +
-    boostedLandingThrusters +
-    (missionResized ? 1 : 0);
+  const totalActions = repairedDryMass + repairedRailFields;
   const changed = totalActions > 0;
   const outDoc = changed ? workingDoc : doc;
   const after = analyzeShipFlightReadiness(outDoc, profile.id);
   const summary = changed
-    ? `Healed ship flight logistics for ${profile.id} (${totalActions} action(s): ${repairedDryMass} dry-mass, ${synthesizedDriveLaw} drive-law, ${repairedRailFields} rail field(s), ${boostedLandingThrusters} Ceres thruster boost, ${missionResized ? 1 : 0} mission resize; ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Ship flight logistics already clear for ${profile.id} (${after.readinessScore}% Grade ${after.grade}).`;
+    ? `Healed ship flight logistics for ${profile.id} (${totalActions} action(s): ${repairedDryMass} dry-mass, ${repairedRailFields} rail field(s); advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
+    : "No logistics figure here is out of bounds.";
 
   return {
     doc: outDoc,
     changed,
     targetId: profile.id,
     repairedDryMass,
-    synthesizedDriveLaw,
     repairedRailFields,
-    boostedLandingThrusters,
-    missionResized,
     totalActions,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
     summary,
   };
 }
@@ -1406,7 +1271,6 @@ export interface MultiLegShipMissionReport {
   warningCount: number;
   feasible: boolean;
   missionScore: number;
-  grade: ShipEnduranceGrade;
   legs: ShipConvoyLegOutcome[];
   findings: ShipConvoyFinding[];
   summary: string;
@@ -1451,7 +1315,7 @@ export function planMultiLegShipMission(
       legId: "",
       message: "Ship requires a valid logistics block and flip drive to simulate multi-leg voyages.",
     };
-    const summary = `${route.label} (${cargoLoadPct}% cargo): Grade F (0%) · BLOCKED · no flip drive`;
+    const summary = `${route.label} (${cargoLoadPct}% cargo): advice score 0% · BLOCKED · no flip drive`;
     return {
       hasMissionPlan: false,
       routeId: route.id,
@@ -1481,7 +1345,6 @@ export function planMultiLegShipMission(
       warningCount: 0,
       feasible: false,
       missionScore: 0,
-      grade: "F",
       legs: [],
       findings: [finding],
       summary,
@@ -1676,23 +1539,13 @@ export function planMultiLegShipMission(
   const warningCount = findings.filter((f) => f.severity !== "error").length;
   const feasible = errorCount === 0;
   const missionScore = Math.max(0, Math.min(100, 100 - errorCount * 22 - warningCount * 7));
-  const grade: ShipEnduranceGrade =
-    missionScore >= 90
-      ? "A"
-      : missionScore >= 80
-        ? "B"
-        : missionScore >= 70
-          ? "C"
-          : missionScore >= 60
-            ? "D"
-            : "F";
 
-  const summary = `${route.label} (${cargoLoadPct}% cargo): Grade ${grade} (${missionScore}%) · ${feasible ? "FEASIBLE" : "BLOCKED"} · ${totalDistanceAu} AU / ${totalMissionDays}d · ${totalBurnTonnes}t burn (${refuelStopCount} refuel) · ${clearedLandingCount}/${legs.length} landings · ${errorCount}e/${warningCount}w`;
+  const summary = `${route.label} (${cargoLoadPct}% cargo): advice score ${missionScore}% · ${feasible ? "FEASIBLE" : "BLOCKED"} · ${totalDistanceAu} AU / ${totalMissionDays}d · ${totalBurnTonnes}t burn (${refuelStopCount} refuel) · ${clearedLandingCount}/${legs.length} landings · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     `## Multi-Leg Convoy Mission Plan — ${route.label}`,
     "",
-    `- **Verdict:** Grade ${grade} (${missionScore}%) — ${feasible ? "FEASIBLE" : "BLOCKED"} (${errorCount} error(s), ${warningCount} warning(s))`,
+    `- **Verdict:** ${feasible ? "FEASIBLE" : "BLOCKED"} (advice score ${missionScore}%, ${errorCount} error(s), ${warningCount} warning(s))`,
     `- **Loadout:** ${loadedCargoTonnes}t cargo (${cargoLoadPct}%) · ${propellantTankTonnes}t tank · ${provisionsKg} kg provisions (${provisionsSurplusKg >= 0 ? "+" : ""}${provisionsSurplusKg} kg vs ${provisionsRequiredKg} kg needed)`,
     `- **Totals:** ${totalDistanceAu} AU · ${totalMissionDays}d (${totalFlightDays}d flight + ${totalLayoverDays}d layover) · ${totalDeltaVKms} km/s dV · ${totalBurnTonnes}t burn · ${totalRefuelTonnes}t refueled across ${refuelStopCount} stop(s)`,
     "",
@@ -1745,7 +1598,6 @@ export function planMultiLegShipMission(
     warningCount,
     feasible,
     missionScore,
-    grade,
     legs,
     findings,
     summary,

@@ -303,7 +303,8 @@ namespace TacSim.UI
             string mountRef,
             int magazine,
             string[] modes = null,
-            string startMode = null)
+            string startMode = null,
+            GunCatalog guns = null)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
             if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
@@ -315,42 +316,75 @@ namespace TacSim.UI
             {
                 if (mounts[i].IsObject) existingIds.Add(mounts[i].Str("id", string.Empty));
             }
-            string resolvedId = string.IsNullOrWhiteSpace(mountId) ? "mount_1" : mountId.Trim();
-            if (existingIds.Contains(resolvedId))
-            {
-                resolvedId = NextUniqueMountId(existingIds, resolvedId);
-            }
-
-            bool isLaser = (modes != null && modes.Length > 0) ||
-                (!string.IsNullOrEmpty(mountRef) && mountRef.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0);
-
             var m = JsonNode.NewObject();
-            m["id"] = JsonNode.FromString(resolvedId);
+            m["id"] = JsonNode.FromString(string.IsNullOrWhiteSpace(mountId) ? "mount_1" : mountId);
             m["mount"] = JsonNode.FromString(mountRef);
-            if (isLaser)
+            if (magazine > 0) m["magazine"] = JsonNode.FromLong(magazine);
+            if (modes != null)
             {
-                string[] resolvedModes = (modes != null && modes.Length > 0)
-                    ? modes
-                    : new[] { "offence", "defence" };
-                var modesArr = JsonNode.NewArray();
-                for (int i = 0; i < resolvedModes.Length; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(resolvedModes[i]))
-                        modesArr.Add(JsonNode.FromString(resolvedModes[i].Trim()));
-                }
-                m["modes"] = modesArr;
-                string resolvedStart = !string.IsNullOrWhiteSpace(startMode)
-                    ? startMode.Trim()
-                    : resolvedModes[0];
-                m["mode"] = JsonNode.FromString(resolvedStart);
+                m["modes"] = JsonNode.NewArray();
+                foreach (string name in modes) m["modes"].Add(JsonNode.FromString(name));
             }
-            else if (magazine > 0)
-            {
-                m["magazine"] = JsonNode.FromLong(magazine);
-            }
-            mounts.Add(m);
+            if (startMode != null) m["mode"] = JsonNode.FromString(startMode);
+            mounts.Add(SanitizeSpaceFitMount(m, new HashSet<string>(existingIds, StringComparer.Ordinal), guns));
             entry["def"]["mounts"] = mounts;
             return clone;
+        }
+
+        /// <summary>
+        /// The most a slot of this family stows: SpaceMountFamily::magazine_cap in
+        /// crates/tacsim/src/definitions/space_mount.rs. A laser keeps no magazine.
+        /// </summary>
+        public static long SpaceMountMagazineCap(string family)
+        {
+            return family == "laser" ? 0L : family == "point_defence" ? 1_000_000L : 60_000L;
+        }
+
+        /// <summary>
+        /// Bring one slot within SpaceFitDef::check_against (crates/tacsim/src/definitions/space_mount.rs):
+        /// 1:1 twin of web sanitizeSpaceFitMount. The magazine and the modes of a slot whose row no known pack
+        /// declares stay as they are.
+        /// </summary>
+        public static JsonNode SanitizeSpaceFitMount(JsonNode mount, ISet<string> otherIds, GunCatalog guns = null)
+        {
+            var res = mount.Clone();
+            string id = res.Str("id", string.Empty).Trim();
+            if (id.Length == 0 || otherIds.Contains(id))
+                id = NextUniqueMountId(otherIds, id.Length == 0 ? "mount" : id);
+            res["id"] = JsonNode.FromString(id);
+            string mountRef = res["mount"].Kind == JsonKind.String
+                ? res["mount"].AsString().Trim()
+                : "tacsim.space_mount.rotary_pd";
+            res["mount"] = JsonNode.FromString(mountRef);
+
+            var row = TacSimGunCatalogModel.MountRow(mountRef, guns);
+            if (row == null) return res;
+            if (row.Family == "laser")
+            {
+                res.RemoveKey("magazine");
+                var names = new List<string>();
+                for (int i = 0; res["modes"].IsArray && i < res["modes"].Count; i++)
+                {
+                    string name = res["modes"][i].AsString();
+                    if (row.LaserModes.Contains(name) && !names.Contains(name)) names.Add(name);
+                }
+                if (names.Count == 0) names.AddRange(row.LaserModes);
+                var modes = JsonNode.NewArray();
+                foreach (string name in names) modes.Add(JsonNode.FromString(name));
+                res["modes"] = modes;
+                if (names.Count > 0 && !names.Contains(res.Str("mode", string.Empty))) res["mode"] = JsonNode.FromString(names[0]);
+                return res;
+            }
+
+            res.RemoveKey("modes");
+            res.RemoveKey("mode");
+            double magazine = res["magazine"].IsNumber
+                ? res["magazine"].AsDouble()
+                : row.Family == "point_defence" ? 2000.0 : row.Family == "tubes" ? 12.0 : 40.0;
+            res["magazine"] = JsonNode.FromLong((long)Math.Max(0.0, Math.Min(
+                SpaceMountMagazineCap(row.Family),
+                Math.Round(magazine, MidpointRounding.AwayFromZero))));
+            return res;
         }
 
         public static JsonNode AdjustSpaceFitDecoys(JsonNode doc, string entryId, int delta)

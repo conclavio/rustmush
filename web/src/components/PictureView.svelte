@@ -55,7 +55,7 @@
   // already holds — the gateway is never asked and draws nothing.
   import type { CockpitFrame } from "$lib/cockpit";
   import type { GameApp } from "$lib/game.svelte";
-  import { isTextField } from "$lib/keys";
+  import { dialogIsOpen, isTextField } from "$lib/keys";
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
@@ -67,14 +67,18 @@
     ZOOM_MIN_PERMILLE,
     arcMdeg,
     canvasClickHeadingDeg,
+    fireRuleLine,
     gateLine,
     gateWord,
+    loadPictureHd,
     nextLock,
     nextPictureKind,
     nextSpaceCamera,
     pickCanvasContact,
     pictureKey,
     predictedOffsetCm,
+    savePictureHd,
+    nextHolotankZoom,
     spacePictureKey,
     speedOutstanding,
     stepZoomPermille,
@@ -100,13 +104,10 @@
   import {
     decodeSpaceFireFeed,
     evaluateDockingTelemetry,
-    extractOrbitalHolotankSummary,
     isSpaceDockingActive,
     isSpaceHullDisabled,
-    summarizeBeamReadiness,
-    summarizeSpinalInventory,
-    summarizeTorpedoInventory,
   } from "$lib/tacsim/space-fire";
+  import { spaceOrderGate } from "$lib/tacsim/spaceOrders";
   import {
     computeCompactOddsFloorPct,
     evaluateGroundVisorArmorQuads,
@@ -133,7 +134,7 @@
     terrainCover = null,
     targetTerrainCover = null,
     forceBalance = null,
-    deckManagesKeys = false,
+    mayFire = () => !lockedContactNonFireable,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -148,7 +149,7 @@
     autoShow?: boolean;
     /** Optional caller-supplied status text shown while awaiting the first rendered frame. */
     waitingNote?: string;
-    /** Optional live match combat tally (`1K · 1/2H`) passed from CockpitScreen. */
+    /** The server's words for the pilot's score, passed from CockpitScreen. */
     combatTally?: string | null;
     /** Optional own terrain cover label (`Woods`, `Rubble`, etc.) passed from CockpitScreen. */
     terrainCover?: string | null;
@@ -156,8 +157,10 @@
     targetTerrainCover?: string | null;
     /** Optional live team force balance ratio (`1v2`, `2v1`) passed from CockpitScreen. */
     forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
-    /** Review B-02: When hosted inside TacsimSceneDeck, the deck owns space order keys (`X`, `F1-F3`, `P`, `R`, etc.). */
-    deckManagesKeys?: boolean;
+    /** The screen's word on a shot at what is locked, asked at each press. It answers a refused
+     * press itself, and lets the second press on a neutral go (B-115). A picture with no screen
+     * to answer for it fires on nothing but a live hostile. */
+    mayFire?: () => boolean;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -177,22 +180,39 @@
     }
   });
 
+  /** The seconds the server still gives this docking approach, counted on from when its last frame came
+   * (B-118). The view may have been closed and opened since. */
+  let dockSecondsLeft = $state<number | null>(null);
+  $effect(() => {
+    const left = (app.picture.spaceDockingData as { seconds_left?: unknown } | null)?.seconds_left;
+    if (typeof left !== "number") {
+      dockSecondsLeft = null;
+      return;
+    }
+    const read = app.picture.spaceDockingReadAtMs;
+    const count = (): void => {
+      dockSecondsLeft = Math.max(0, left - Math.floor((Date.now() - read) / 1_000));
+    };
+    count();
+    const timer = setInterval(count, 1_000);
+    return () => clearInterval(timer);
+  });
+
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
-  const PICTURE_HD_KEY = "rustmush.pictureHd";
   const COCKPIT_GLASS_KEY = "rustmush.cockpit_glass";
   const DEFAULT_PICTURE_W = 780;
   const MIN_PICTURE_W = 280;
   const MAX_PICTURE_W = 1280;
 
   /** 1280x720 unless this browser was told otherwise. */
-  let hdMode = $state(storageGet(PICTURE_HD_KEY) !== "off");
+  let hdMode = $state(loadPictureHd(true));
   /** The frame the renderer draws, pixels: what a click is measured in. */
   const pixW = $derived(hdMode ? FRAME_W_HD : FRAME_W);
   const pixH = $derived(hdMode ? FRAME_H_HD : FRAME_H);
 
   function toggleHd(): void {
     hdMode = !hdMode;
-    storageSet(PICTURE_HD_KEY, hdMode ? "on" : "off");
+    savePictureHd(hdMode);
     local?.forget();
   }
 
@@ -209,12 +229,26 @@
     if (!audioMuted) tacsimAudio.playUiChime();
   }
 
+  const DOCK_PULSES = [
+    ["+helm/dock DOCK TRANS UP", "Trans Up (W)"],
+    ["+helm/dock DOCK TRANS DOWN", "Trans Down (S)"],
+    ["+helm/dock DOCK TRANS LEFT", "Trans Left (A)"],
+    ["+helm/dock DOCK TRANS RIGHT", "Trans Right (D)"],
+    ["+helm/dock DOCK PITCH UP", "Pitch Up (↑)"],
+    ["+helm/dock DOCK PITCH DOWN", "Pitch Down (↓)"],
+    ["+helm/dock DOCK YAW LEFT", "Yaw Left (←)"],
+    ["+helm/dock DOCK YAW RIGHT", "Yaw Right (→)"],
+    ["+helm/dock DOCK ROLL CCW", "Roll CCW (Q)"],
+    ["+helm/dock DOCK ROLL CW", "Roll CW (E)"],
+  ] as const;
+  /** One row stands for the whole open session: its pulses, its tape and its end. */
+  const dockGate = $derived(spaceOrderGate(app.picture.spaceCockpitData, "+helm/dock abort"));
+
   function runDockOrder(cmd: string, repeat = false): void {
+    // A held key says once why its order is off.
+    if (repeat ? dockGate.disabled : !app.mayOrder(cmd)) return;
     if (cmd === "+helm/dock abort") {
       if (!repeat) app.helm(cmd);
-      return;
-    }
-    if (spaceHullWrecked) {
       return;
     }
     if (dockingHud?.closureDanger === true && cmd === "+helm/dock DOCK CLOSURE FORWARD") {
@@ -442,43 +476,6 @@
       : null,
   );
   const spaceHullWrecked = $derived(isSpaceHullDisabled(spaceFireSnap));
-  const lockedSpaceContactIsNonThreat = $derived.by(() => {
-    if (spaceMode === null) return false;
-    const rawHolo =
-      typeof app.picture.spaceHolotankData === "object" &&
-      app.picture.spaceHolotankData !== null &&
-      !Array.isArray(app.picture.spaceHolotankData)
-        ? (app.picture.spaceHolotankData as Record<string, unknown>)
-        : null;
-    const fallbackLock =
-      typeof rawHolo?.["lock"] === "string"
-        ? rawHolo["lock"]
-        : typeof rawHolo?.["locked_id"] === "string"
-          ? rawHolo["locked_id"]
-          : "";
-    const lockId = (spaceFireSnap?.lock?.id ?? spaceFireSnap?.lockId ?? fallbackLock)
-      .trim()
-      .toLowerCase();
-    if (!lockId) return false;
-    if (app.picture.spaceHolotankData) {
-      const holoSummary = extractOrbitalHolotankSummary(app.picture.spaceHolotankData);
-      const matched = holoSummary.contacts.find((c) => c.id.trim().toLowerCase() === lockId);
-      if (matched) {
-        // Review B-07: Server permits fire strictly on `hostile` contacts; block derelict, rock, friendly, and neutral.
-        return matched.isDerelict === true || matched.isRock || matched.isFriendly || !matched.isHostile;
-      }
-    }
-    const cockpitMatch = spaceFireSnap?.cockpitContacts?.find(
-      (c) => c.id.trim().toLowerCase() === lockId,
-    );
-    if (!cockpitMatch) return false;
-    const rel = cockpitMatch.relation.trim().toLowerCase();
-    return (
-      cockpitMatch.kind === "derelict" ||
-      cockpitMatch.kind === "rock" ||
-      (rel !== "hostile" && rel !== "enemy")
-    );
-  });
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
   /** The zoom of the camera that is up, permille: the store's, so each
    * ground camera keeps its own (the TUI's `zoom_by_camera`) and the screen
@@ -961,31 +958,33 @@
     });
   });
 
-  function sendFireRule(): void {
-    if (frame?.wreck) return;
-    fireRuleArmed = true;
-    const clampedOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(fireRuleOdds)));
-    fireRuleOdds = clampedOdds;
-    if ((gateAssumed ?? frame?.weapons_free) === false) {
-      app.helm("FIRE FREE");
-      gateAssumed = true;
+  function setFireRuleOdds(pct: number): void {
+    if (Number.isFinite(pct)) {
+      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     }
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
   }
 
+  function sendFireRule(): void {
+    setFireRuleOdds(fireRuleOdds);
+    app.helm(fireRuleLine(fireRuleWeapon, fireRuleOdds));
+  }
+
+  // B-450: these choose the rule's values and never give the order to open fire. An armed rule is
+  // sent again with its new value, once a drag ends; an unarmed one waits for the toggle.
   function onFireWeaponChange(ev: Event): void {
     if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
-    sendFireRule();
+    if (fireRuleArmed) sendFireRule();
+  }
+
+  function onFireOddsInput(ev: Event): void {
+    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
+    setFireRuleOdds(Number((ev.currentTarget as HTMLInputElement).value));
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
-    const raw = Number((ev.currentTarget as HTMLInputElement).value);
-    if (Number.isFinite(raw)) {
-      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
-    }
-    sendFireRule();
+    onFireOddsInput(ev);
+    if (fireRuleArmed && !frame?.wreck) sendFireRule();
   }
 
   /** The header's button and `F`: arm the rule, or remove the slots the frame
@@ -1000,6 +999,11 @@
       if (slots.length === 0) app.helm(`FIRE ${fireRuleWeapon} OFF`);
       for (const slot of slots) app.helm(`MIND RULE ${slot} OFF`);
     } else {
+      fireRuleArmed = true;
+      if ((gateAssumed ?? frame?.weapons_free) === false) {
+        app.helm("FIRE FREE");
+        gateAssumed = true;
+      }
       sendFireRule();
     }
   }
@@ -1082,18 +1086,11 @@
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || ev.isComposing) return;
-    if (
-      typeof document !== "undefined" &&
-      document.querySelector('[role="dialog"], .tac-backdrop') !== null
-    ) {
-      return;
-    }
+    if (dialogIsOpen()) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null || isTextField(ev.target)) return;
-      // Review B-02: When hosted inside TacsimSceneDeck, let the deck own spaceOrder hotkeys so X never launches a torpedo.
-      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       onKeyDown(ev);
       return;
     }
@@ -1115,13 +1112,12 @@
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null) return;
-      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       if (!active) return;
       ev.preventDefault();
       switch (skey.kind) {
         case "spaceView":
           if (!ev.repeat) {
-            app.picture.spaceMode = nextSpaceCamera(app.picture.spaceMode);
+            app.picture.spaceMode = nextSpaceCamera(app.picture.spaceMode, spaceDockingActive);
             local?.forget();
           }
           break;
@@ -1132,31 +1128,6 @@
         case "dockOrder":
           runDockOrder(skey.cmd, ev.repeat);
           break;
-        case "spaceOrder":
-          if (!ev.repeat) {
-            if (spaceHullWrecked) {
-              break;
-            }
-            const isOffensiveWeapon =
-              skey.cmd === "+tac/beam" || skey.cmd === "+tac/railgun" || skey.cmd === "+tac/torp";
-            if (isOffensiveWeapon && (lockedSpaceContactIsNonThreat || spaceDockingActive)) {
-              break;
-            }
-            if (spaceFireSnap !== null) {
-              if (skey.cmd === "+tac/beam" && summarizeBeamReadiness(spaceFireSnap.mounts).isBlocked) {
-                break;
-              }
-              if (skey.cmd === "+tac/railgun" && summarizeSpinalInventory(spaceFireSnap.mounts).isBlocked) {
-                break;
-              }
-              if (skey.cmd === "+tac/torp" && summarizeTorpedoInventory(spaceFireSnap.mounts).isBlocked) {
-                break;
-              }
-            }
-            tacsimAudio.playForCommand(skey.cmd);
-            app.helm(skey.cmd);
-          }
-          break;
         case "look":
           if (!ev.repeat) lookTurn = lookTurn === skey.dir ? 0 : skey.dir;
           break;
@@ -1164,6 +1135,12 @@
           lookTurn = 0;
           lookTo(0);
           local?.forget();
+          break;
+        case "zoomCycle":
+          if (!ev.repeat) {
+            app.picture.spaceZoomPermille = nextHolotankZoom(app.picture.spaceZoomPermille);
+            local?.forget();
+          }
           break;
         case "zoom":
           zoomStep(skey.dir);
@@ -1260,21 +1237,21 @@
           !ev.repeat &&
           !frame?.wreck &&
           !powerNotOnline &&
-          !lockedContactNonFireable &&
           !(
             frame &&
             (frame.weapons.length === 0 ||
               frame.weapons.every((w) => !w.ready || (w.rounds_max > 0 && w.rounds <= 0)))
-          )
+          ) &&
+          mayFire()
         ) {
           tacsimAudio.playRailgunCrack();
           app.helm("FIRE ALL");
         }
         break;
       case "fireSlot":
-        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull && !lockedContactNonFireable) {
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull) {
           const w = frame?.weapons[key.slot];
-          if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
+          if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0) && mayFire()) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
             app.helm(`FIRE ${w.id}`);
           }
@@ -1346,7 +1323,7 @@
     );
     if (desig !== null) {
       const clicked = frame.contacts.find((c) => c.designator === desig);
-      if (clicked?.reads_dead || isFriendlyGroundContact(clicked) || isNeutralGroundContact(clicked)) {
+      if (clicked?.reads_dead || isFriendlyGroundContact(clicked)) {
         return;
       }
       app.picture.lockAsked = { designator: desig, at: Date.now() };
@@ -1434,7 +1411,7 @@
                     ? "No weapons mounted"
                     : allWeaponsDry
                       ? "All weapons out of ammo"
-                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                      : fireRuleLine(fireRuleWeapon, effectiveFireRuleOdds)}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
@@ -1459,7 +1436,7 @@
               max="100"
               step="5"
               value={effectiveFireRuleOdds}
-              oninput={onFireOddsChange}
+              oninput={onFireOddsInput}
               onchange={onFireOddsChange}
             />
             <span class="readout wf-odds">&gt;={effectiveFireRuleOdds}%</span>
@@ -1476,7 +1453,7 @@
                 class="toggle zoom-btn wpn-slot-btn"
                 class:armed={w.ready && !frame.wreck && !isDry && !powerNotOnline && !lockedContactNonFireable}
                 class:danger={!frame.wreck && isDry}
-                disabled={frame.wreck || powerNotOnline || isDry || lockedContactNonFireable}
+                disabled={frame.wreck || powerNotOnline || isDry || lockedContactWrecked || lockedContactFriendly}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
                 title={frame.wreck
@@ -1492,12 +1469,12 @@
                         : lockedContactFriendly
                           ? "Friendly target locked — fire blocked"
                           : lockedContactNeutral
-                            ? "Neutral target locked — fire blocked"
+                            ? "Neutral target locked: press twice to fire"
                             : isCycling
                               ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
                               : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
-                  if (frame?.wreck || powerNotOnline || isDry || lockedContactNonFireable) return;
+                  if (frame?.wreck || powerNotOnline || isDry || !mayFire()) return;
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
                 }}>{idx + 1}:{w.id}{isDry ? " Dry" : isCycling ? ` ${cdSec}s` : ""}</button
@@ -1619,7 +1596,8 @@
             class="toggle cam-btn"
             class:active={spaceMode === "docking"}
             aria-pressed={spaceMode === "docking"}
-            title="6-DOF Docking Camera (v)"
+            disabled={!spaceDockingActive}
+            title={spaceDockingActive ? "6-DOF Docking Camera (v)" : "No docking under way"}
             onclick={() => {
               app.picture.spaceMode = "docking";
               local?.forget();
@@ -1628,7 +1606,7 @@
         </span>
       {/if}
       <span class="dim legend"
-        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z x c fire · p pdc · r scan · + − zoom · v view{:else if spaceMode === "space_cockpit"}q e / , . look · z x c fire · p pdc · r scan · + − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
+        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z / = − zoom · v view{:else if spaceMode === "space_cockpit"}, . look · = − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
         b glass · z startup · m emcon · l auto-target · F auto-fire · y N answer · F1–F6 order{/if}</span
       >
       <button
@@ -1682,11 +1660,9 @@
             >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span
           >
         {/if}
-        {#if dockingHud.remainingSec !== null}
-          <span
-            class="dock-metric"
-            class:danger={dockingHud.remainingSec <= 10}
-            aria-label="docking tape remaining">{dockingHud.remainingSec.toFixed(1)}s left</span
+        {#if dockSecondsLeft !== null}
+          <span class="dock-metric" class:danger={dockSecondsLeft <= 10} aria-label="docking time remaining"
+            >{dockSecondsLeft}s left</span
           >
         {/if}
         <span
@@ -1709,117 +1685,42 @@
       </div>
     {/if}
     <div class="dock-toolbar" role="group" aria-label="6-DOF docking controls">
+      {#each DOCK_PULSES as [line, label] (line)}
+        <button
+          type="button"
+          class="toggle zoom-btn"
+          disabled={dockGate.disabled}
+          title={dockGate.reason ?? undefined}
+          onclick={() => runDockOrder(line)}>{label}</button
+        >
+      {/each}
       <button
         type="button"
         class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK TRANS UP")}
-        >Trans Up (W)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK TRANS DOWN")}
-        >Trans Down (S)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK TRANS LEFT")}
-        >Trans Left (A)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK TRANS RIGHT")}
-        >Trans Right (D)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK PITCH UP")}
-        >Pitch Up (↑)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK PITCH DOWN")}
-        >Pitch Down (↓)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK YAW LEFT")}
-        >Yaw Left (←)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK YAW RIGHT")}
-        >Yaw Right (→)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK ROLL CCW")}
-        >Roll CCW (Q)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
-        onclick={() => runDockOrder("+helm/dock DOCK ROLL CW")}
-        >Roll CW (E)</button
-      >
-      <button
-        type="button"
-        class="toggle zoom-btn"
-        disabled={spaceHullWrecked || dockingHud?.closureDanger === true}
-        title={spaceHullWrecked
-          ? "Hull wrecked — RCS offline"
-          : dockingHud?.closureDanger === true
-            ? "Over-speed: brake with Closure − (F)"
-            : "Increase forward closure"}
+        disabled={dockGate.disabled || dockingHud?.closureDanger === true}
+        title={dockGate.reason ??
+          (dockingHud?.closureDanger === true ? "Over-speed: brake with Closure − (F)" : "Increase forward closure")}
         onclick={() => runDockOrder("+helm/dock DOCK CLOSURE FORWARD")}>Closure + (R)</button
       >
       <button
         type="button"
         class="toggle zoom-btn"
-        class:danger={!spaceHullWrecked && dockingHud?.closureDanger === true}
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        class:danger={dockingHud?.closureDanger === true}
+        disabled={dockGate.disabled}
+        title={dockGate.reason ?? undefined}
         onclick={() => runDockOrder("+helm/dock DOCK CLOSURE REVERSE")}
         >Closure − (F)</button
       >
       <button
         type="button"
         class="toggle zoom-btn"
-        class:active={!spaceHullWrecked && dockingHud?.dampenersOn === true}
-        aria-pressed={!spaceHullWrecked && dockingHud?.dampenersOn === true}
-        disabled={spaceHullWrecked}
-        title={spaceHullWrecked
-          ? "Hull wrecked — RCS offline"
-          : dockingHud?.dampenersOn === false
+        class:active={dockingHud?.dampenersOn === true}
+        aria-pressed={dockingHud?.dampenersOn === true}
+        disabled={dockGate.disabled}
+        title={dockGate.reason ??
+          (dockingHud?.dampenersOn === false
             ? "Dampeners free — click to couple RCS (X)"
-            : "Dampeners coupled — click to release RCS (X)"}
+            : "Dampeners coupled — click to release RCS (X)")}
         onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
         >Dampeners (X)</button
       >
@@ -1827,8 +1728,9 @@
         type="button"
         class="toggle zoom-btn dock-abort-btn"
         aria-label="abort 6-DOF docking"
-        title="+helm/dock abort"
-        onclick={() => app.helm("+helm/dock abort")}>Abort Dock</button
+        disabled={dockGate.disabled}
+        title={dockGate.reason ?? "+helm/dock abort"}
+        onclick={() => runDockOrder("+helm/dock abort")}>Abort Dock</button
       >
     </div>
   {/if}
@@ -1842,9 +1744,9 @@
       aria-label={spaceMode === "docking"
         ? "6-DOF docking view; WASD translates, arrows pitch and yaw, R and F adjust closure, X toggles dampeners, v switches view"
         : spaceMode === "holotank"
-          ? "3D space holo-tank view; a and d orbit, z x c fire weapons, p toggles PDC, r scans, v switches view"
+          ? "3D space holo-tank view; a and d orbit, z changes the zoom, v switches view"
           : spaceMode === "space_cockpit"
-            ? "space bridge canopy view; q and e look, z x c fire weapons, p toggles PDC, r scans, v switches view"
+            ? "space bridge canopy view; comma and period look, v switches view"
             : viewKind === "overhead"
               ? "overhead view; the cockpit's flight keys work here, v switches to 2.5D tactical"
               : viewKind === "iso25d"
@@ -2717,11 +2619,15 @@
     left: 0.45rem;
     top: 0.45rem;
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: calc(100% - 0.9rem);
     align-items: center;
-    gap: 0.45rem;
+    gap: 0 0.45rem;
     padding: 0.16rem 0.5rem;
     border-radius: 4px;
-    background: rgba(6, 13, 24, 0.78);
+    white-space: nowrap;
+    /* The compass that the picture draws is under it, and at the top of the screen too. */
+    background: rgb(6, 13, 24);
     border: 1px solid rgba(100, 148, 210, 0.42);
     font-family: var(--font-mono);
     font-size: 0.68rem;

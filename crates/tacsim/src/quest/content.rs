@@ -86,6 +86,11 @@ enum SourceObjective {
         commodity: String,
         quantity: u64,
     },
+    WorksOrder {
+        market: String,
+        recipe: String,
+        runs: u64,
+    },
     ShipRefit {
         unit: String,
     },
@@ -110,6 +115,8 @@ enum SourceObjective {
     Survey {
         mode: String,
     },
+    ProspectingLicense {},
+    RigAboard {},
 }
 
 fn external_object(
@@ -368,6 +375,15 @@ fn checkpoint(w: &World, pack: &Pack, source: SourceCheckpoint) -> Result<Checkp
             commodity,
             quantity,
         },
+        SourceObjective::WorksOrder {
+            market,
+            recipe,
+            runs,
+        } => Objective::WorksOrder {
+            market,
+            recipe,
+            runs,
+        },
         SourceObjective::ShipRefit { unit } => Objective::ShipRefit { unit },
         SourceObjective::SurfaceMine {
             commodity,
@@ -403,6 +419,8 @@ fn checkpoint(w: &World, pack: &Pack, source: SourceCheckpoint) -> Result<Checkp
             }
         }
         SourceObjective::Survey { mode } => Objective::Survey { mode },
+        SourceObjective::ProspectingLicense {} => Objective::ProspectingLicense,
+        SourceObjective::RigAboard {} => Objective::RigAboard,
     };
     if matches!(objective, Objective::Observation) && detail.is_none() {
         return Err("quest checkpoint must name an existing public room detail".into());
@@ -648,21 +666,35 @@ impl EntryApplier for QuestApplier {
         existing: Option<ObjId>,
         _placed: &BTreeMap<CanonicalId, ObjId>,
     ) -> Result<(), String> {
-        if existing.is_some_and(|npc| ctx.w.get(npc).is_some()) {
-            return Err(format!(
-                "{id}: a live quest role cannot be removed through a content pack"
-            ));
-        }
-        Ok(())
+        let Some(npc) = existing else {
+            return Ok(());
+        };
+        role_catalog(ctx.w, npc)
+            .map(drop)
+            .map_err(|error| format!("{id}: {error}"))
     }
+    /// The giver offers the quest no more. An accepted copy keeps its own terms, so it can still be
+    /// finished or abandoned.
     fn retire(
         &self,
-        _ctx: &mut Ctx<'_>,
-        _pack: &CanonicalId,
-        _id: &CanonicalId,
-        _existing: Option<ObjId>,
+        ctx: &mut Ctx<'_>,
+        pack: &CanonicalId,
+        id: &CanonicalId,
+        existing: Option<ObjId>,
     ) -> Result<(), String> {
-        Ok(())
+        let Some(npc) = existing.filter(|npc| ctx.w.attr(*npc, ATTR).is_some()) else {
+            return Ok(());
+        };
+        let mut catalog = role_catalog(ctx.w, npc)?;
+        let key = format!("{pack}/{id}");
+        catalog.retain(|definition| definition.key != key);
+        if catalog.is_empty() {
+            ctx.w.remove_attr(npc, ATTR)
+        } else {
+            ctx.w.set_attr(npc, ATTR, catalog_attr(catalog)?)
+        }
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -680,6 +712,14 @@ mod tests {
         CanonicalId::new(text).unwrap()
     }
 
+    /// The version that the pack of [`ROOM_PACK`] ships at, which the shipped quests pin.
+    fn ceres_version() -> u32 {
+        mush_content::parse_pack(crate::definitions::content::CERES_JSON)
+            .unwrap()
+            .manifest()
+            .version()
+    }
+
     fn fixture(w: &mut World) -> (Pack, ObjId, ObjId) {
         let room = w.create(ObjKind::Room, "Exchange Hall", GOD, None).unwrap();
         w.set_attr(
@@ -693,7 +733,7 @@ mod tests {
         content.latches.set(
             Applied::new(
                 id(ROOM_PACK),
-                4,
+                ceres_version(),
                 DefinitionDigest::from_bytes([3; 32]),
                 ClockStamp {
                     clock: ClockRef::WorldIc { generation: 1 },
@@ -883,8 +923,8 @@ mod tests {
             let content = w.module_state::<ContentState>().unwrap();
             let mut latch = serde_json::to_value(content.latches.all().next().unwrap()).unwrap();
             match change {
-                Change::Old => latch["version"] = 3.into(),
-                Change::New => latch["version"] = 5.into(),
+                Change::Old => latch["version"] = (ceres_version() - 1).into(),
+                Change::New => latch["version"] = (ceres_version() + 1).into(),
                 Change::Retired => latch["retired"] = true.into(),
                 Change::Anomaly => latch["anomaly"] = "incomplete".into(),
                 Change::WrongKind => latch["entries"][ROOM]["kind"] = "npc".into(),
@@ -1028,11 +1068,6 @@ mod tests {
             stored.introduction,
             "Revised invitation for future acceptances."
         );
-        assert!(
-            applier
-                .retire_check(&ctx, pack.manifest().id(), &role, Some(npc), &placed)
-                .is_err()
-        );
         let stranger = ctx
             .w
             .create(ObjKind::Npc, "Someone else", GOD, Some(room))
@@ -1070,6 +1105,25 @@ mod tests {
                 .find(|definition| definition.key == other_role.key),
             Some(&other_role)
         );
+
+        // A pack that has the quest no more takes that one off its giver, and not another pack's.
+        applier
+            .retire_check(&ctx, pack.manifest().id(), &role, Some(npc), &placed)
+            .unwrap();
+        applier
+            .retire(&mut ctx, pack.manifest().id(), &role, Some(npc))
+            .unwrap();
+        assert_eq!(role_catalog(ctx.w, npc).unwrap(), [other_role]);
+        applier
+            .retire(
+                &mut ctx,
+                &id("another_pack"),
+                &id("quest.another"),
+                Some(npc),
+            )
+            .unwrap();
+        assert!(ctx.w.attr(npc, ATTR).is_none());
+        assert_eq!(ctx.w.get(npc).unwrap().location, Some(elsewhere));
     }
 
     #[test]
@@ -1188,7 +1242,8 @@ mod tests {
             let mut source: serde_json::Value =
                 serde_json::from_str(crate::port::passenger::content::JSON).unwrap();
             source["manifest"]["id"] = "test.external_quests".into();
-            source["manifest"]["requires"] = serde_json::json!([{ "id": ROOM_PACK, "version": 4 }]);
+            source["manifest"]["requires"] =
+                serde_json::json!([{ "id": ROOM_PACK, "version": ceres_version() }]);
             let mut first_entry = source["entries"][ROLE].clone();
             first_entry["def"]["npc_pack"] = ROOM_PACK.into();
             first_entry["def"]["npc"] = "npc.first".into();
@@ -1278,7 +1333,8 @@ mod tests {
         let mut source: serde_json::Value =
             serde_json::from_str(crate::port::passenger::content::JSON).unwrap();
         source["manifest"]["id"] = "test.more_quests".into();
-        source["manifest"]["requires"] = serde_json::json!([{ "id": ROOM_PACK, "version": 4 }]);
+        source["manifest"]["requires"] =
+            serde_json::json!([{ "id": ROOM_PACK, "version": ceres_version() }]);
         let mut entry = source["entries"][ROLE].clone();
         entry["def"]["npc_pack"] = ROOM_PACK.into();
         source["entries"] = serde_json::json!({ "quest.a_first": entry, "quest.b_second": entry });

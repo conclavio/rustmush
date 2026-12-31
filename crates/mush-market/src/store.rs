@@ -206,7 +206,7 @@ pub struct MarketStore {
     /// visited. RAM only and never persisted (IC5's rotation idiom): a reboot starts the
     /// rotation again from the lowest id, which costs one lap and loses nothing.
     pub(crate) draw_cursor: Option<QuoteId>,
-    /// Doc 18 cut IC14 row 9 (lead ruling L4): the sales into bids whose settlement the
+    /// Doc 18 cut IC14 row 9 (lead ruling L4): the lot sales whose settlement the
     /// economy healed and never announced, stamped by this boot's
     /// `reconcile_contracts` and not yet told to the proceeds policy. RAM only and
     /// never persisted; drained at the top of the first sweep after boot (the game's
@@ -660,6 +660,16 @@ impl MarketStore {
     pub fn quote_of_contract(&self, contract: ContractId) -> Option<QuoteId> {
         self.by_quote_contract.get(&contract).copied()
     }
+    /// All recorded 24-week price history series for `venue`, in deterministic catalog order.
+    pub fn history_for_venue<'a>(
+        &'a self,
+        venue: &'a MarketId,
+    ) -> impl Iterator<Item = &'a crate::history::PriceSeries> + 'a {
+        self.history
+            .iter()
+            .filter(move |((market, _), _)| market == venue)
+            .map(|(_, series)| series)
+    }
     /// The **settled** quotes of one `(catalog, market)` pair — the trade tape.
     pub fn trades_for<'a>(
         &'a self,
@@ -962,7 +972,56 @@ pub(crate) fn put_listing(ctx: &mut Ctx<'_>, mut l: Listing) {
             .is_some_and(|store| store.derived_draw(&l));
         l.draw = Some(derived);
     }
-    put_listing_record(ctx, l);
+    put_listing_record(ctx, l.clone());
+    listing_changed(ctx, &l);
+}
+
+/// Tell the composition's [`MarketWatch`](crate::MarketWatch) that a listing was written or
+/// deleted: whose it is, when a person or an organization posted it as their own, everybody with an
+/// open quote on it, which goes stale with it, and of a bid whoever could sell into it.
+fn listing_changed(ctx: &mut Ctx<'_>, l: &Listing) {
+    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+        return;
+    };
+    let Some(watch) = store.tables.watch.clone() else {
+        return;
+    };
+    let quoted = store.quotes_of_listing(l.id);
+    let quoted: Vec<PrincipalId> = quoted
+        .filter(|q| q.contract.is_none())
+        .map(|q| q.buyer.clone())
+        .collect();
+    if l.is_personal() {
+        watch.listings_changed(ctx.w, &l.seller);
+    }
+    if l.source.is_wanted() {
+        watch.bid_changed(ctx.w, l);
+    }
+    for buyer in &quoted {
+        watch.orders_changed(ctx.w, buyer);
+    }
+}
+
+/// The same for a quote: its buyer has another order, or one that is another than it was. A deal
+/// that is not in force yet is told to its buyer when they strike it themselves: one that somebody
+/// strikes with a bid of theirs can still be refused, and they must not learn that it was tried.
+fn order_changed(ctx: &mut Ctx<'_>, q: &Quote) {
+    let is_tried = q.contract.is_some() && !q.activated && q.settled.is_none();
+    if is_tried && q.buyer != PrincipalId::Object(ctx.actor) {
+        return;
+    }
+    let store = ctx.w.module_state::<MarketStore>();
+    if let Some(watch) = store.and_then(|store| store.tables.watch.clone()) {
+        watch.orders_changed(ctx.w, &q.buyer);
+        // Whoever has something listed is not told that somebody asks its price or tries to buy it.
+        let is_into_bid = q
+            .lot
+            .as_ref()
+            .is_some_and(|l| l.kind == crate::record::PaidKind::Deliver);
+        if is_into_bid && q.activated {
+            watch.sales_changed(ctx.w, &q.seller);
+        }
+    }
 }
 
 put_record!(
@@ -995,6 +1054,7 @@ pub(crate) fn put_quote(ctx: &mut Ctx<'_>, q: Quote) {
         store.quotes.insert(q.id, q.clone());
         store.reindex();
     }
+    order_changed(ctx, &q);
     let Ok(value) = serde_json::to_value(&q) else {
         tracing::error!(quote = q.id.0, "market: a quote did not serialize");
         return;
@@ -1053,9 +1113,13 @@ pub(crate) fn put_entry(ctx: &mut Ctx<'_>, e: CatalogEntry) {
 /// is the trade E6a's `del_run` and E6b's `del_quote` already make, and it is what
 /// keeps a list/withdraw loop from minting permanent documents.
 pub(crate) fn del_listing(ctx: &mut Ctx<'_>, id: ListingId) {
+    let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.listings.remove(&id);
+        gone = store.listings.remove(&id);
         store.reindex();
+    }
+    if let Some(gone) = gone {
+        listing_changed(ctx, &gone);
     }
     push_op(
         ctx.out,
@@ -1106,9 +1170,13 @@ pub(crate) fn del_withdrawn_hold(ctx: &mut Ctx<'_>, id: ListingId) {
 
 /// Forget a quote — a lapsed offer, or a trade tape row the window rolled past.
 pub(crate) fn del_quote(ctx: &mut Ctx<'_>, id: QuoteId) {
+    let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.quotes.remove(&id);
+        gone = store.quotes.remove(&id);
         store.reindex();
+    }
+    if let Some(gone) = gone {
+        order_changed(ctx, &gone);
     }
     push_op(ctx.out, ModuleWrite::Del { key: quote_key(id) });
 }

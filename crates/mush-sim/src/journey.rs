@@ -80,6 +80,8 @@ pub const MAX_JOURNEYS_WORKED_PER_FIRE: usize = 16;
 /// The cap on a journey's recorded anomaly diagnosis (a bound, like every other
 /// stored string in the crate).
 pub const MAX_JOURNEY_ANOMALY_BYTES: usize = 240;
+/// What stands in an anomaly between why the journey stopped and what to do about it.
+const RECOMMENDED: &str = ". Recommended: ";
 /// How many carrier journeys one world may hold at once — the census §7 never
 /// declared (E7 cut 6 fold, B8), in the `MAX_STATION_FALLBACKS` shape: the
 /// `cjourney:` key space and the tick's per-fire walk are both bounded by it,
@@ -497,6 +499,16 @@ impl CarrierJourney {
         self.anomaly.as_deref()
     }
 
+    /// Why the journey stopped, for whoever reads of the ship: the start of its [`Self::anomaly`]. The
+    /// commands of staff that follow it there are left out, and so is an error in brackets, which names
+    /// objects and commands of its own.
+    #[must_use]
+    pub fn stopped_reason(&self) -> Option<&str> {
+        let anomaly = self.anomaly()?;
+        let (why, _) = anomaly.split_once(RECOMMENDED).unwrap_or((anomaly, ""));
+        Some(why.split_once(" (").map_or(why, |(why, _)| why))
+    }
+
     /// The root placement revision this record's arrival was applied at.
     ///
     /// **The repair claim's scope** (E7 cut 6 fold, D3). `step` re-applies an
@@ -639,8 +651,9 @@ impl<'de> Deserialize<'de> for CarrierJourney {
 pub trait CarrierHooks: Send + Sync {
     /// Called by `@journey/depart` AFTER the route is resolved (`build_route`),
     /// for every actor (staff included). `Some(why)` refuses the departure with
-    /// `why`. Never consulted by [`crate::depart`]: it guards only the manual arm,
-    /// and a game layer's own planned path calls `depart` directly.
+    /// `why`, and the dry run of `@journey/plan` ends with it. Never consulted by
+    /// [`crate::depart`]: it guards only the manual arm, and a game layer's own
+    /// planned path calls `depart` directly.
     fn refuse_manual_departure(
         &self,
         w: &World,
@@ -679,6 +692,24 @@ pub trait CarrierHooks: Send + Sync {
         None
     }
 
+    /// The helm of `host` changed: a station has another holder, or none; or the passage that
+    /// steers her was diverted or has stopped; or staff placed her somewhere else. Called after
+    /// the change, and never at boot (R9). A boundary and an arrival have their own calls above.
+    fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+        let _ = (ctx, host);
+    }
+
+    /// The passage of `host` is about to stop or to go on again outside a boundary and an arrival:
+    /// the clock stops it, staff divert it, or staff place her or take her away. Asked before the
+    /// change, because where she lay and who read of her cannot be told after it. What it gives back
+    /// runs after the change, or never when the change is refused. Never at boot (R9).
+    /// [`crate::fail_carrier_journey`] and [`crate::resume_carrier_journey`] leave it to their
+    /// caller, who has more to write.
+    fn passage_changes(&self, w: &World, host: ObjId) -> AfterChange {
+        let _ = (w, host);
+        Box::new(|_| {})
+    }
+
     /// Asked by player-facing `egress` / `disembark` before leaving an interior
     /// `space`: `Some(why)` refuses the egress with `why`. World-only, like the rest.
     fn refuse_egress(&self, w: &World, actor: ObjId, space: ObjId) -> Option<String> {
@@ -691,6 +722,30 @@ pub trait CarrierHooks: Send + Sync {
 /// ([`CarrierHooks::restrains_operator`]); `None` when unwired.
 pub(crate) fn operator_restraint(w: &World, actor: ObjId) -> Option<String> {
     carrier_hooks(w).and_then(|hooks| hooks.restrains_operator(w, actor))
+}
+
+/// Tell the installed carrier hooks that the helm of `host` changed
+/// ([`CarrierHooks::helm_changed`]). Every writer of a seat calls this.
+pub(crate) fn helm_changed(ctx: &mut Ctx<'_>, host: ObjId) {
+    if let Some(hooks) = carrier_hooks(ctx.w) {
+        hooks.helm_changed(ctx, host);
+    }
+}
+
+/// What runs once a change is made ([`CarrierHooks::passage_changes`]).
+pub type AfterChange = Box<dyn FnOnce(&mut Ctx<'_>)>;
+
+/// Ask the installed carrier hooks before the passage of `host` stops or goes on
+/// ([`CarrierHooks::passage_changes`]). What it gives back tells them after the change, and that
+/// what steers her changed with it.
+pub(crate) fn passage_changes(w: &World, host: ObjId) -> AfterChange {
+    let after = carrier_hooks(w).map(|hooks| hooks.passage_changes(w, host));
+    Box::new(move |ctx| {
+        helm_changed(ctx, host);
+        if let Some(after) = after {
+            after(ctx);
+        }
+    })
 }
 
 /// A newtype over `Option<Arc<dyn CarrierHooks>>` carrying the
@@ -762,6 +817,11 @@ pub struct JourneyBook {
     /// the authoritative value stays untouched in the store.
     pub held: BTreeMap<SmolStr, String>,
 }
+
+/// **What a carrier does on her way now**, in a sentence, such as whether her drive burns. The module that
+/// plans her passages puts it in its state slot; `+travel/status` ends with it.
+#[derive(Clone, Copy, Debug)]
+pub struct CarrierPhase(pub fn(&World, ObjId) -> Option<String>);
 
 impl JourneyBook {
     /// The journey a carrier root is on, if any.
@@ -1354,10 +1414,11 @@ fn step(ctx: &mut Ctx<'_>, root: ObjId, now: &ClockStamp, source: Source) -> Ste
     }
 
     let Some(due) = journey.due_cursor(now.at) else {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             "a leg boundary overflowed i64; the journey is stopped, not silently stalled",
+            source,
         );
     };
     if due <= journey.cursor {
@@ -1366,10 +1427,11 @@ fn step(ctx: &mut Ctx<'_>, root: ObjId, now: &ClockStamp, source: Source) -> Ste
     // ONE boundary (R13): the catch-up after a downtime observes every leg it
     // crossed, one slice each, instead of collapsing them into a single jump.
     let Some(target) = journey.cursor.checked_add(1) else {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             "the leg cursor overflowed; the journey is stopped, not silently stalled",
+            source,
         );
     };
     let total = u32::try_from(journey.route.legs().len()).unwrap_or(u32::MAX);
@@ -1742,7 +1804,7 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     // so it goes first, and the two staff commands stay for the **hull**, which is
     // still theirs to place.
     stopped.anomaly = Some(bounded_anomaly(format!(
-        "{why}. Recommended: its custodian recovers the cargo with @salvage/status then \
+        "{why}{RECOMMENDED}its custodian recovers the cargo with @salvage/status then \
          @salvage/recover; staff place the hull with @journey/divert #{} =<route id> <place>… \
          (or @spatial/place/domain #{} =<domain>).",
         root.0, root.0
@@ -1784,6 +1846,16 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     }
     refresh_carrier_links(ctx, root);
     Step::Worked
+}
+
+/// [`fail`] as the clock finds it, so nobody else tells her crew.
+fn fail_and_tell(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str, source: Source) -> Step {
+    let changed = (source == Source::Tick).then(|| passage_changes(ctx.w, journey.root));
+    let step = fail(ctx, journey, why);
+    if let Some(changed) = changed {
+        changed(ctx);
+    }
+    step
 }
 
 /// Fail an active (`Cruising` or `Promoted`) carrier journey for `root` (e.g. when
@@ -1849,10 +1921,11 @@ fn apply_arrival(
         && let Err(error) =
             crate::transition::move_carrier_subtree(ctx, root, Some(destination.clone()))
     {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             &format!("the carrier could not be placed at its destination ({error})"),
+            source,
         );
     }
     let arrival_at = journey.arrival_at().unwrap_or(now.at);
@@ -2132,6 +2205,36 @@ mod tests {
             None,
         )
         .expect("a coherent journey")
+    }
+
+    #[test]
+    fn a_stopped_journey_says_why_without_the_commands_of_staff() {
+        let stopped = |anomaly: Option<String>| CarrierJourney {
+            anomaly,
+            ..journey(1, JourneyState::Failed)
+        };
+        let advice = "its custodian recovers the cargo; staff place the hull with @journey/divert";
+        for (why, reason) in [
+            ("the hull is adrift", "the hull is adrift"),
+            (
+                "the carrier could not be placed (#7 is en route; @route/abort it)",
+                "the carrier could not be placed",
+            ),
+        ] {
+            let journey = stopped(Some(format!("{why}{RECOMMENDED}{advice}")));
+            assert_eq!(journey.stopped_reason(), Some(reason));
+        }
+        // An error can fill the note, so that its end is cut off.
+        let long = format!(
+            "the carrier could not be placed (@route/abort {}",
+            "x".repeat(300)
+        );
+        let journey = stopped(Some(bounded_anomaly(long)));
+        assert_eq!(
+            journey.stopped_reason(),
+            Some("the carrier could not be placed")
+        );
+        assert_eq!(stopped(None).stopped_reason(), None);
     }
 
     /// The leg cursor IS the idempotency key: boundaries are absolute WorldIc

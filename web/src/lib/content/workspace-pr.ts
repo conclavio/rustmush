@@ -1,8 +1,9 @@
-// Multi-file Content Studio Workspace Change Set, Unified Line Diff engine,
-// same-origin `/api/content-studio/*` PR client, and offline PR bundle export
-// (Content Studio PR 4).
+// Multi-file Content Studio Workspace Change Set, Unified Line Diff engine, and
+// the set that goes to `content-pr`, which opens the pull request (doc 53, Q-53-23).
 import type { JsonValue } from "../proto";
-import { historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
+import { setPinVersion } from "./pack-dependency-dag";
+import { DESIGN_PACK_PREFIX, historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
   id: string;
@@ -92,27 +93,6 @@ export interface UnifiedDiffSummary {
   lines: DiffLine[];
 }
 
-export interface RepoStatusResponse {
-  enabled: boolean;
-  base_branch: string;
-  head_sha: string | null;
-  push_enabled: boolean;
-  gh_available: boolean;
-  allowlist: string[];
-  open_studio_branches: string[];
-  max_file_bytes?: number;
-  max_pr_files?: number;
-}
-
-export interface SubmitContentPrRequest {
-  branch_slug: string;
-  title: string;
-  body: string;
-  base_branch?: string;
-  dry_run: boolean;
-  files: Array<{ path: string; content: string }>;
-}
-
 export interface SubmitContentPrResponse {
   ok: boolean;
   dry_run: boolean;
@@ -125,7 +105,21 @@ export interface SubmitContentPrResponse {
   diff_truncated: boolean;
   pushed: boolean;
   pr_url: string | null;
+  /** Why the pushed branch has no pull request yet. */
+  pr_error?: string | null;
+  /** What is left to do by hand; empty once the pull request is open. */
   next_command: string;
+  /** Where a file differs from what was sent, or is written whole, and why `base_sha` may be old. */
+  notes?: string[];
+}
+
+/** Say what a real submission did, and what it did not get done. */
+export function describePrResult(res: SubmitContentPrResponse): string {
+  if (res.pr_url) return `Opened PR on ${res.branch}: ${res.pr_url}`;
+  const files = `${res.files_changed.length} file(s)`;
+  return res.pushed
+    ? `Pushed ${files} to branch ${res.branch}, but no pull request was opened: ${res.pr_error ?? "the program gave no reason"}`
+    : `Committed ${files} to branch ${res.branch} (${res.commit_sha?.slice(0, 8)}).`;
 }
 
 export type PreflightFileStatus =
@@ -142,16 +136,13 @@ export interface PreflightPrFile {
   content: string;
 }
 
-export interface PreflightContentPrRequest {
-  base_branch?: string;
-  files: PreflightPrFile[];
-}
-
 export interface PreflightFileReport {
   path: string;
   status: PreflightFileStatus;
   upstream_exists: boolean;
   detail: string;
+  /** What the base branch holds of a drifted file. */
+  base_content?: string;
 }
 
 export interface StudioBranchSummary {
@@ -165,6 +156,8 @@ export interface PreflightContentPrResponse {
   ok: boolean;
   base_branch: string;
   base_sha: string;
+  /** Why `base_sha` may be old: the base branch could not be fetched. */
+  base_stale?: string | null;
   has_conflicts: boolean;
   has_errors: boolean;
   files: PreflightFileReport[];
@@ -186,31 +179,34 @@ export function formatCanonicalJson(doc: JsonValue): string {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
-function sortJsonKeysDeep(val: JsonValue): JsonValue {
-  if (Array.isArray(val)) {
-    return val.map((item) => sortJsonKeysDeep(item));
-  }
+/**
+ * Compact JSON with sorted keys, written by hand because a JavaScript object always lists keys that
+ * look like numbers first, whatever order they were set in.
+ */
+function stableStringify(val: JsonValue): string {
+  if (Array.isArray(val)) return `[${val.map(stableStringify).join(",")}]`;
   if (val && typeof val === "object") {
-    const out: Record<string, JsonValue> = {};
-    for (const k of Object.keys(val).sort()) {
-      out[k] = sortJsonKeysDeep((val as Record<string, JsonValue>)[k]!);
-    }
-    return out;
+    const obj = val as Record<string, JsonValue>;
+    return `{${Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k]!)}`)
+      .join(",")}}`;
   }
-  return val;
+  return JSON.stringify(val);
 }
 
 /**
  * Serialize a staged baseline document into the exact byte form hashed for
- * `/api/content-studio/preflight` `baseline_sha256` verification:
- * compact key-sorted JSON (matching Rust `serde_json::to_string`) for `.json`
- * files and raw LF-normalized text for `.rhai` scripts.
+ * `baseline_sha256`:
+ * compact key-sorted JSON (which `client_canonical_json` of `mush-content-pr` writes too) for
+ * `.json` files and raw LF-normalized text for `.rhai` scripts.
  */
 export function formatBaselineForHash(repoPath: string, doc: JsonValue): string {
   if (repoPath.trim().toLowerCase().endsWith(".rhai")) {
     return formatStagedFileContent(repoPath, doc);
   }
-  return JSON.stringify(sortJsonKeysDeep(doc));
+  return stableStringify(doc);
 }
 
 export async function computeSha256Hex(text: string): Promise<string | null> {
@@ -249,7 +245,28 @@ export function formatStagedFileContent(repoPath: string, doc: JsonValue): strin
   return formatCanonicalJson(doc);
 }
 
-/** Build the exact repo file payloads (including optional historical snapshots) for `/api/content-studio/pr` or offline export. */
+/**
+ * The version that names a kept `-vN` copy of `baselineDoc`, or null when no copy is to be kept. It is
+ * the copy's own version: the running world may have latched a later one that was never merged.
+ */
+export function historicalVersionOf(
+  baselineDoc: JsonValue | null,
+  latchedVersion: number | null,
+): number | null {
+  if (!baselineDoc || latchedVersion === null) return null;
+  const own = manifestOf(baselineDoc)?.version;
+  return typeof own === "number" ? own : latchedVersion;
+}
+
+/** The kept `-vN` copy that goes out beside `f`, or null when the author did not ask for one. */
+export function historicalPrFile(f: StagedWorkspaceFile): { path: string; content: string } | null {
+  const version = f.preserveHistorical ? historicalVersionOf(f.baselineDoc, f.latchedVersion) : null;
+  if (version === null || !f.baselineDoc) return null;
+  const snapPath = historicalSnapshotPath(f.repoPath, version);
+  return { path: fullRepoPath(snapPath), content: formatStagedFileContent(snapPath, f.baselineDoc) };
+}
+
+/** Build the exact files of a set, the kept old versions among them. */
 export function buildStagedPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
 ): Array<{ path: string; content: string }> {
@@ -259,18 +276,13 @@ export function buildStagedPrFiles(
       path: fullRepoPath(f.repoPath),
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
 
-/** Build the `/api/content-studio/preflight` payload list, including any preserved historical `-vN` snapshots. */
+/** What {@link buildPreflightPrFilesAsync} gives, for a caller that cannot wait. */
 export function buildPreflightPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
 ): PreflightPrFile[] {
@@ -278,25 +290,19 @@ export function buildPreflightPrFiles(
   for (const f of files) {
     out.push({
       path: fullRepoPath(f.repoPath),
-      baseline_content: f.baselineDoc
-        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
+      baseline_sha256: f.baselineDoc
+        ? sha256HexUtf8(formatBaselineForHash(f.repoPath, f.baselineDoc))
         : undefined,
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
 
 /**
- * Build a compact `/api/content-studio/preflight` payload list using `baseline_sha256`
- * instead of duplicating full baseline file contents over the 4 MiB wire budget (B-113).
+ * Build the files of a set. Each has the hash of its baseline, and not the whole text (B-113).
  * Falls back to `baseline_content` if SubtleCrypto is unavailable.
  */
 export async function buildPreflightPrFilesAsync(
@@ -318,13 +324,8 @@ export async function buildPreflightPrFilesAsync(
       }
     }
     out.push(entry);
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
@@ -332,6 +333,10 @@ export async function buildPreflightPrFilesAsync(
 /**
  * Compute a concise unified line diff between two texts using bounded LCS
  * with automatic fallback for very large files.
+ */
+/**
+ * The diff of two texts, as a patch that git accepts. The texts of a pack are in the studio's layout, so
+ * the patch fits a file of that layout. `content-pr` is what edits a file that has a layout of its own.
  */
 export function computeUnifiedDiff(
   beforeText: string,
@@ -430,13 +435,16 @@ export function computeUnifiedDiff(
     rawOps.push({ kind: "context", text: ` ${a[a.length - suffix + i]}` });
   }
 
+  // A hunk starts at its first line of context and counts the context in both lengths. An empty side
+  // starts at line 0 (B-396).
+  const count = (other: DiffLine["kind"]): number => rawOps.filter((op) => op.kind !== other).length;
+  const span = (length: number): string =>
+    `${length === 0 ? 0 : Math.max(0, prefix - contextLines) + 1},${length}`;
+  const full = fullRepoPath(path);
   const lines: DiffLine[] = [
-    { kind: "meta", text: `--- a/${fullRepoPath(path)}` },
-    { kind: "meta", text: `+++ b/${fullRepoPath(path)}` },
-    {
-      kind: "meta",
-      text: `@@ -${prefix + 1},${midA.length} +${prefix + 1},${midB.length} @@`,
-    },
+    { kind: "meta", text: a.length === 0 ? "--- /dev/null" : `--- a/${full}` },
+    { kind: "meta", text: `+++ b/${full}` },
+    { kind: "meta", text: `@@ -${span(count("add"))} +${span(count("del"))} @@` },
     ...rawOps,
   ];
   return { path, added, removed, lines };
@@ -445,6 +453,47 @@ export function computeUnifiedDiff(
 /** Multi-file staged workspace shared across all Content Studio tabs. */
 export class ContentWorkspace {
   #files = new Map<string, StagedWorkspaceFile>();
+  /** Counts the edits of each pack, and outlives its staged entry so that no count repeats. */
+  #revisions = new Map<string, number>();
+
+  /** Raw JSON that does not parse yet, by pack. It is in no staged document, but it is the author's. */
+  #rawDrafts = new Map<string, string>();
+
+  /** The edit count of a pack. A request notes it, and `markChecked` compares it with the reply. */
+  revisionOf(id: string): number {
+    return this.#revisions.get(id) ?? 0;
+  }
+
+  #touch(id: string): void {
+    this.#revisions.set(id, this.revisionOf(id) + 1);
+  }
+
+  rawDraftOf(id: string): string | undefined {
+    return this.#rawDrafts.get(id);
+  }
+
+  /**
+   * Keep raw JSON that does not parse yet, or drop it with `null`. It counts as an edit and takes the
+   * signature away, so that nothing signs or sends the pack as if the text were in it.
+   */
+  setRawDraft(id: string, text: string | null): void {
+    if (text === null) {
+      this.#rawDrafts.delete(id);
+      return;
+    }
+    this.#rawDrafts.set(id, text);
+    this.#touch(id);
+    const entry = this.#files.get(id);
+    if (entry) {
+      entry.checked = false;
+      entry.digest = null;
+    }
+  }
+
+  /** Whether there is nothing in here that a reload would lose. */
+  get isEmpty(): boolean {
+    return this.#files.size === 0 && this.#rawDrafts.size === 0;
+  }
 
   stageEdit(
     id: string,
@@ -454,6 +503,7 @@ export class ContentWorkspace {
     latchedVersion: number | null = null,
   ): void {
     const existing = this.#files.get(id);
+    this.#touch(id);
     this.#files.set(id, {
       id,
       repoPath,
@@ -468,6 +518,11 @@ export class ContentWorkspace {
     });
   }
 
+  /**
+   * Take the server's answer to a check or a publish. `sentRevision` is `revisionOf(id)` from when
+   * the request left: if the author has edited the pack since, the answer is about older text, so it
+   * is dropped and the pack stays unsigned. Returns whether the answer was taken.
+   */
   markChecked(
     id: string,
     repoPath: string,
@@ -475,59 +530,147 @@ export class ContentWorkspace {
     digest: string | null,
     refusals: string[],
     cascadePacks: JsonValue[],
-  ): void {
+    sentRevision?: number,
+  ): boolean {
+    if (sentRevision !== undefined && sentRevision !== this.revisionOf(id)) return false;
     const existing = this.#files.get(id);
     if (existing) {
       if (signedDoc !== null) {
-        existing.currentDoc = JSON.parse(JSON.stringify(signedDoc)) as JsonValue;
+        existing.currentDoc = cloneJson(signedDoc);
       }
       existing.checked = refusals.length === 0;
       existing.digest = digest;
       existing.refusals = [...refusals];
+      if (serverPathApplies(existing, repoPath)) existing.repoPath = repoPath;
     }
-    for (const rawDep of cascadePacks) {
-      if (!rawDep || typeof rawDep !== "object" || Array.isArray(rawDep)) continue;
-      const dep = rawDep as Record<string, unknown>;
-      const depId = typeof dep.id === "string" ? dep.id : "";
-      const depPath = typeof dep.repo_path === "string" ? dep.repo_path : "";
-      const depDigest = typeof dep.digest === "string" ? dep.digest : null;
-      const depPack = dep.pack as JsonValue | undefined;
-      const depBaseline =
-        dep.baseline && typeof dep.baseline === "object"
-          ? (JSON.parse(JSON.stringify(dep.baseline)) as JsonValue)
-          : null;
-      if (!depId || !depPath || !depPack) continue;
-      const prev = this.#files.get(depId);
-      if (prev && !prev.cascade) {
-        // B-69: preserve author's staged edits on dependent pack; only merge the bumped
-        // requires pin and version floor from the cascade entry, then mark unsigned so it
-        // is re-signed with the author's edits intact.
-        const merged = mergeCascadeRequiresIntoDraft(prev.currentDoc, depPack, id);
-        this.#files.set(depId, {
-          ...prev,
-          repoPath: prev.repoPath || depPath,
-          baselineDoc: prev.baselineDoc ?? depBaseline,
-          currentDoc: merged,
-          checked: false,
-          digest: null,
-          refusals: [],
-          cascade: false,
-        });
-      } else {
-        this.#files.set(depId, {
-          id: depId,
-          repoPath: depPath,
-          baselineDoc: prev?.baselineDoc ?? depBaseline,
-          currentDoc: JSON.parse(JSON.stringify(depPack)) as JsonValue,
+    const cascade = parseCascadeEntries(cascadePacks);
+    // Every pack whose version this answer raises: the checked one and each pack in its cascade.
+    const raisedIds = new Set([id, ...cascade.map((dep) => dep.id)]);
+    for (const dep of cascade) {
+      const prev = this.#files.get(dep.id);
+      if (!prev) {
+        this.#files.set(dep.id, {
+          id: dep.id,
+          repoPath: dep.repoPath,
+          baselineDoc: dep.baseline,
+          currentDoc: cloneJson(dep.pack),
           checked: true,
-          digest: depDigest,
+          digest: dep.digest,
           refusals: [],
           cascade: true,
-          latchedVersion: prev?.latchedVersion ?? null,
-          preserveHistorical: prev?.preserveHistorical ?? false,
+          latchedVersion: null,
+          preserveHistorical: false,
         });
+        continue;
+      }
+      // B-69: the server builds a cascade from the shipped text, which knows neither the author's
+      // edits nor the pins that an earlier cascade raised, so only the new pins are taken over.
+      this.#files.set(dep.id, {
+        ...prev,
+        repoPath: prev.repoPath || dep.repoPath,
+        baselineDoc: prev.baselineDoc ?? dep.baseline,
+      });
+      this.#rewriteDependent(dep.id, mergeCascadeRequiresIntoDraft(prev.currentDoc, dep.pack, raisedIds));
+    }
+    if (refusals.length === 0) this.#settlePins();
+    // A dependent that ends just as the server built it keeps the server's signature.
+    for (const dep of cascade) {
+      const entry = this.#files.get(dep.id);
+      if (entry && !entry.checked && sameApartFromDigest(entry.currentDoc, dep.pack)) {
+        entry.currentDoc = cloneJson(dep.pack);
+        entry.checked = true;
+        entry.digest = dep.digest;
       }
     }
+    return true;
+  }
+
+  /** Replace a dependent's text and drop its signature, unless nothing but the digest differs. */
+  #rewriteDependent(id: string, nextDoc: JsonValue): boolean {
+    const entry = this.#files.get(id);
+    if (!entry || sameApartFromDigest(entry.currentDoc, nextDoc)) return false;
+    this.#touch(id);
+    this.#files.set(id, { ...entry, currentDoc: nextDoc, checked: false, digest: null, refusals: [] });
+    return true;
+  }
+
+  /**
+   * Hold every staged pack's pins to the staged versions of the packs it requires. A pack that
+   * changes for this gets a version above its baseline's, which its own dependents must then pin,
+   * so this runs until nothing changes. Each pack is raised at most once, so it ends.
+   */
+  #settlePins(): void {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const versions = new Map<string, number>();
+      for (const f of this.#files.values()) {
+        const manifest = manifestOf(f.currentDoc);
+        if (typeof manifest?.version === "number") versions.set(manifestId(manifest, f.id), manifest.version);
+      }
+      for (const f of [...this.#files.values()]) {
+        const nextDoc = cloneJson(f.currentDoc);
+        const manifest = manifestOf(nextDoc);
+        if (!manifest || !Array.isArray(manifest.requires)) continue;
+        const ownId = manifestId(manifest, f.id);
+        let drifted = false;
+        for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
+          const staged = typeof req?.id === "string" && req.id !== ownId ? versions.get(req.id) : undefined;
+          if (req && staged !== undefined && req.version !== staged) {
+            setPinVersion(req, staged);
+            drifted = true;
+          }
+        }
+        if (!drifted) continue;
+        const taken = takenVersion(f);
+        if (taken > 0 && typeof manifest.version === "number" && manifest.version <= taken) {
+          manifest.version = taken + 1;
+        }
+        manifest.digest = "0".repeat(64);
+        if (this.#rewriteDependent(f.id, nextDoc)) changed = true;
+      }
+    }
+  }
+
+  /**
+   * Compare the staged file at `path` with `baseText` from now on, which is what the base branch
+   * holds, or null when it has no such file. The author's text stays as it is. A pull request that
+   * was merged, or another author's, has moved the base branch on from the text the edit started
+   * from, and the server can read out only the text that it was built with. Returns the pack's id, or
+   * null when no staged file has that path.
+   */
+  rebase(path: string, baseText: string | null): string | null {
+    const entry = this.list().find((f) => fullRepoPath(f.repoPath) === fullRepoPath(path));
+    if (!entry) return null;
+    if (baseText === null) entry.baselineDoc = null;
+    else if (path.toLowerCase().endsWith(".rhai")) {
+      entry.baselineDoc = { kind: "mind_script", repo_path: entry.repoPath, source: baseText };
+    } else {
+      try {
+        entry.baselineDoc = JSON.parse(baseText) as JsonValue;
+      } catch {
+        return null;
+      }
+    }
+    return entry.id;
+  }
+
+  /**
+   * Take the server's answer to a publish, under the same rule as {@link markChecked}. It gives no
+   * signature: a publish names no cascade, so a pack that was not checked must still be. It takes one
+   * away when the server raised the version, because the packs that pin this one must then follow.
+   */
+  markPublished(id: string, publishedDoc: JsonValue, sentRevision: number): boolean {
+    if (sentRevision !== this.revisionOf(id)) return false;
+    const entry = this.#files.get(id);
+    if (entry) {
+      if (!sameApartFromDigest(entry.currentDoc, publishedDoc)) {
+        entry.checked = false;
+        entry.digest = null;
+      }
+      entry.currentDoc = cloneJson(publishedDoc);
+    }
+    return true;
   }
 
   setPreserveHistorical(id: string, preserve: boolean): void {
@@ -537,12 +680,48 @@ export class ContentWorkspace {
 
   revert(id: string): StagedWorkspaceFile | null {
     const entry = this.#files.get(id) ?? null;
-    this.#files.delete(id);
+    const hadDraft = this.#rawDrafts.delete(id);
+    if (this.#files.delete(id) || hadDraft) this.#touch(id);
+    if (entry) this.#releasePins(entry);
     return entry;
   }
 
+  /**
+   * A check raises the pins of the packs that require the checked one. When that one leaves, they go
+   * back to the repository's version of it, and a pack in which nothing else changed leaves too.
+   */
+  #releasePins(gone: StagedWorkspaceFile): void {
+    const version = manifestOf(gone.baselineDoc)?.version;
+    const goneManifest = manifestOf(gone.currentDoc);
+    if (typeof version !== "number" || !goneManifest) return;
+    const goneId = manifestId(goneManifest, gone.id);
+    for (const { id } of this.list()) {
+      const f = this.#files.get(id);
+      if (!f) continue;
+      const nextDoc = cloneJson(f.currentDoc);
+      const manifest = manifestOf(nextDoc);
+      if (!manifest || !Array.isArray(manifest.requires)) continue;
+      let released = false;
+      for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
+        if (req?.id !== goneId || req.version === version) continue;
+        setPinVersion(req, version);
+        released = true;
+      }
+      if (!released) continue;
+      manifest.digest = "0".repeat(64);
+      this.#rewriteDependent(id, nextDoc);
+      const baselineVersion = manifestOf(f.baselineDoc)?.version;
+      if (typeof baselineVersion !== "number" || this.#rawDrafts.has(id)) continue;
+      const atBaselineVersion = cloneJson(nextDoc);
+      manifestOf(atBaselineVersion)!.version = baselineVersion;
+      if (sameApartFromDigest(atBaselineVersion, f.baselineDoc!)) this.revert(id);
+    }
+  }
+
   clear(): void {
+    for (const id of [...this.#files.keys(), ...this.#rawDrafts.keys()]) this.#touch(id);
     this.#files.clear();
+    this.#rawDrafts.clear();
   }
 
   get(id: string): StagedWorkspaceFile | undefined {
@@ -557,7 +736,7 @@ export class ContentWorkspace {
     return this.#files.size;
   }
 
-  /** Build the exact repo file payloads for `/api/content-studio/pr` or offline export. */
+  /** Build the exact files of a set. */
   buildPrFiles(): Array<{ path: string; content: string }> {
     return buildStagedPrFiles(this.list());
   }
@@ -587,13 +766,18 @@ export class ContentWorkspace {
         kind: "rustmush_content_workspace_snapshot",
         saved_at: new Date().toISOString(),
         files: this.list(),
+        ...(this.#rawDrafts.size > 0 ? { raw_drafts: Object.fromEntries(this.#rawDrafts) } : {}),
       },
       null,
       2,
     )}\n`;
   }
 
-  /** Restore a staged multi-file workspace from a portable JSON snapshot. */
+  /**
+   * Restore a staged multi-file workspace from a portable JSON snapshot. It takes any number of
+   * files, as `exportSnapshotJson` writes them: only a pull request has a limit, and the payload
+   * gate holds that one.
+   */
   importSnapshotJson(rawJson: string): { ok: true; count: number } | { ok: false; error: string } {
     try {
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -604,9 +788,6 @@ export class ContentWorkspace {
         !Array.isArray(parsed.files)
       ) {
         return { ok: false, error: "Invalid workspace snapshot format (expected schema 1 files array)." };
-      }
-      if (parsed.files.length > 32) {
-        return { ok: false, error: "Workspace snapshot exceeds maximum 32 staged files." };
       }
       const next = new Map<string, StagedWorkspaceFile>();
       for (const raw of parsed.files) {
@@ -650,8 +831,17 @@ export class ContentWorkspace {
           preserveHistorical: Boolean(f.preserveHistorical),
         });
       }
-      this.#files.clear();
-      for (const [k, v] of next.entries()) this.#files.set(k, v);
+      this.clear();
+      for (const [k, v] of next.entries()) {
+        this.#touch(k);
+        this.#files.set(k, v);
+      }
+      const drafts = parsed.raw_drafts;
+      if (drafts && typeof drafts === "object" && !Array.isArray(drafts)) {
+        for (const [id, text] of Object.entries(drafts)) {
+          if (typeof text === "string") this.setRawDraft(id, text);
+        }
+      }
       return { ok: true, count: this.#files.size };
     } catch (err) {
       return {
@@ -660,12 +850,172 @@ export class ContentWorkspace {
       };
     }
   }
+
+  /**
+   * Take in what another window saved over this one's autosave. `lastJson` is the text that this window
+   * last wrote or read, so it shows who changed what: a pack that only the other window changed is
+   * taken over, and one that only this window changed stays. A pack that both changed stays as it is
+   * here, and the other text goes into `aside`. The staged text and the half-typed raw text of a pack
+   * count as one: either would undo the other once it is applied. Returns null when `theirsJson`
+   * cannot be read.
+   */
+  mergeSaved(
+    lastJson: string | null,
+    theirsJson: string,
+  ): { taken: string[]; aside: ContentWorkspace } | null {
+    const last = new ContentWorkspace();
+    const theirs = new ContentWorkspace();
+    if (lastJson !== null) last.importSnapshotJson(lastJson);
+    if (!theirs.importSnapshotJson(theirsJson).ok) return null;
+    const aside = new ContentWorkspace();
+    const taken = new Set<string>();
+    const fileText = (file: StagedWorkspaceFile): string => stableStringify(file as unknown as JsonValue);
+    const packText = (ws: ContentWorkspace, id: string): string => {
+      const file = ws.#files.get(id);
+      return JSON.stringify([file ? fileText(file) : null, ws.#rawDrafts.get(id) ?? null]);
+    };
+    const changedHere = new Set(
+      [...this.#files.keys(), ...this.#rawDrafts.keys(), ...last.#files.keys(), ...last.#rawDrafts.keys()].filter(
+        (id) => packText(this, id) !== packText(last, id),
+      ),
+    );
+    const mergeMap = <T>(pick: (ws: ContentWorkspace) => Map<string, T>, textOf: (v: T) => string): void => {
+      const text = (ws: ContentWorkspace, id: string): string | null => {
+        const value = pick(ws).get(id);
+        return value === undefined ? null : textOf(value);
+      };
+      for (const id of new Set([...pick(this).keys(), ...pick(theirs).keys(), ...pick(last).keys()])) {
+        const [mine, other, before] = [text(this, id), text(theirs, id), text(last, id)];
+        if (other === before || other === mine) continue;
+        const value = pick(theirs).get(id);
+        if (changedHere.has(id)) {
+          if (value !== undefined) pick(aside).set(id, value);
+          continue;
+        }
+        if (value === undefined) pick(this).delete(id);
+        else pick(this).set(id, value);
+        this.#touch(id);
+        taken.add(id);
+      }
+    };
+    mergeMap((ws) => ws.#files, fileText);
+    mergeMap((ws) => ws.#rawDrafts, (draft) => draft);
+    return { taken: [...taken], aside };
+  }
+}
+
+function cloneJson<T extends JsonValue>(doc: T): T {
+  return JSON.parse(JSON.stringify(doc)) as T;
+}
+
+function manifestOf(doc: JsonValue | null): Record<string, unknown> | null {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const manifest = (doc as Record<string, unknown>).manifest;
+  return manifest && typeof manifest === "object" && !Array.isArray(manifest)
+    ? (manifest as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * The part of a staged document that holds the version which `content-pr` pins: the manifest of a pack, or
+ * the top of the goods table and of a mining tool. Null for a document that it does not pin.
+ */
+export function versionHolder(repoPath: string, doc: JsonValue | null): Record<string, unknown> | null {
+  if (/^crates\/tacsim\/content\/(market\/goods|tools\/[^/]+)\.json$/.test(fullRepoPath(repoPath))) {
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, unknown>) : null;
+  }
+  return manifestOf(doc);
+}
+
+/** The version of a document that `content-pr` pins, or null. */
+export function versionIn(repoPath: string, doc: JsonValue | null): number | null {
+  const version = versionHolder(repoPath, doc)?.version;
+  return typeof version === "number" && Number.isInteger(version) && version >= 1 ? version : null;
+}
+
+/**
+ * The highest version of `f` that another text may be out under: that of its baseline, and that of the
+ * running world. A changed text needs a higher one. 0 for a new document.
+ */
+export function takenVersion(f: StagedWorkspaceFile): number {
+  return Math.max(versionIn(f.repoPath, f.baselineDoc) ?? 0, f.latchedVersion ?? 0);
+}
+
+function manifestId(manifest: Record<string, unknown>, fallback: string): string {
+  return typeof manifest.id === "string" && manifest.id ? manifest.id : fallback;
+}
+
+/**
+ * The text of a pack without what a check writes into it: the digest, the version and the versions it
+ * pins. Two texts that differ only there hold the same work of the author.
+ */
+export function textApartFromSigning(doc: JsonValue): string {
+  const copy = cloneJson(doc);
+  const manifest = manifestOf(copy);
+  if (manifest) {
+    delete manifest.digest;
+    delete manifest.version;
+    for (const req of Array.isArray(manifest.requires) ? manifest.requires : []) {
+      if (req && typeof req === "object") delete (req as Record<string, unknown>).version;
+    }
+  }
+  return stableStringify(copy);
+}
+
+function sameApartFromDigest(a: JsonValue, b: JsonValue): boolean {
+  const plain = (doc: JsonValue): string => {
+    const copy = cloneJson(doc);
+    const manifest = manifestOf(copy);
+    if (manifest) delete manifest.digest;
+    return stableStringify(copy);
+  };
+  return plain(a) === plain(b);
+}
+
+/**
+ * Whether the server's path for a checked pack replaces the staged one. For a document it has read
+ * out, the server knows the file. For a new pack it only guesses from the id, so the guess may
+ * correct a file name but not move the pack to another folder.
+ */
+function serverPathApplies(file: StagedWorkspaceFile, serverPath: string): boolean {
+  // The guess leaves out the `design` of a design's file, and could be the file of a shipped unit.
+  if (!serverPath.trim() || file.id.startsWith(DESIGN_PACK_PREFIX)) return false;
+  const folder = (p: string): string => fullRepoPath(p).replace(/[^/]*$/, "");
+  return file.baselineDoc !== null || folder(file.repoPath) === folder(serverPath);
+}
+
+interface CascadeEntry {
+  id: string;
+  repoPath: string;
+  digest: string | null;
+  pack: JsonValue;
+  baseline: JsonValue | null;
+}
+
+function parseCascadeEntries(cascadePacks: JsonValue[]): CascadeEntry[] {
+  const out: CascadeEntry[] = [];
+  for (const raw of cascadePacks) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const dep = raw as Record<string, unknown>;
+    if (typeof dep.id !== "string" || !dep.id || typeof dep.repo_path !== "string" || !dep.repo_path || !dep.pack) {
+      continue;
+    }
+    out.push({
+      id: dep.id,
+      repoPath: dep.repo_path,
+      digest: typeof dep.digest === "string" ? dep.digest : null,
+      pack: dep.pack as JsonValue,
+      baseline:
+        dep.baseline && typeof dep.baseline === "object" ? cloneJson(dep.baseline as JsonValue) : null,
+    });
+  }
+  return out;
 }
 
 function mergeCascadeRequiresIntoDraft(
   existingDoc: JsonValue,
   cascadeDoc: JsonValue,
-  checkedPackId: string,
+  raisedIds: ReadonlySet<string>,
 ): JsonValue {
   const merged = JSON.parse(JSON.stringify(existingDoc)) as JsonValue;
   if (
@@ -700,28 +1050,26 @@ function mergeCascadeRequiresIntoDraft(
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
     const ro = r as Record<string, unknown>;
     if (typeof ro.id === "string" && typeof ro.version === "number" && Number.isFinite(ro.version)) {
-      if (!checkedPackId || ro.id === checkedPackId) {
+      if (raisedIds.has(ro.id)) {
         pinUpdates.set(ro.id, ro.version);
       }
     }
   }
   if (pinUpdates.size > 0) {
     const existingReqs = Array.isArray(mm.requires) ? [...mm.requires] : [];
-    const seen = new Set<string>();
+    // The server knows the shipped pins only. One that is not in the draft was taken out by the author,
+    // and a check of the draft adds back those that its entries need.
+    let pinned = false;
     const nextReqs = existingReqs.map((r) => {
       if (!r || typeof r !== "object" || Array.isArray(r)) return r;
       const ro = { ...(r as Record<string, unknown>) };
       if (typeof ro.id === "string" && pinUpdates.has(ro.id)) {
-        ro.version = pinUpdates.get(ro.id)!;
-        seen.add(ro.id);
+        setPinVersion(ro, pinUpdates.get(ro.id)!);
+        pinned = true;
       }
       return ro;
     });
-    for (const [reqId, reqVer] of pinUpdates.entries()) {
-      if (!seen.has(reqId)) {
-        nextReqs.push({ id: reqId, version: reqVer });
-      }
-    }
+    if (!pinned) return merged;
     mm.requires = nextReqs;
   }
   if (typeof cm.version === "number" && Number.isFinite(cm.version)) {
@@ -734,13 +1082,27 @@ function mergeCascadeRequiresIntoDraft(
   return merged;
 }
 
-function shellSingleQuote(raw: string): string {
-  return `'${raw.replace(/'/g, "'\\''")}'`;
+/**
+ * The program that takes a set to the repository. A step, the set and a checkout come after it.
+ * Unity's `TacSimContentPrCoordinator.ContentPrProgram` is the same text.
+ */
+export const CONTENT_PR_PROGRAM = "cargo run -q -p mush-content-pr --";
+
+/** The data file that pins the content. `content-pr` changes it with the files of a set. */
+export const SHIPPED_PINS_PATH = "crates/tacsim/content/shipped.json";
+
+/** Who wrote a change, as a commit and a pull request say it. */
+export function writtenBy(author: string): string {
+  return `Written in the Content Studio by: ${author.replace(/\s+/g, " ").trim() || "nobody named"}`;
 }
 
+/** Where the answer of {@link CONTENT_PR_PROGRAM} goes, for {@link readContentPrAnswer}. */
+export const CONTENT_PR_ANSWER = "content-studio-answer.json";
+
+/** The set that `content-pr` takes, and the command that opens its pull request. */
 export function buildOfflinePrBundle(
-  files: Array<{ path: string; content: string }>,
-  opts: { branchSlug: string; title: string; body: string; baseBranch: string },
+  files: readonly PreflightPrFile[],
+  opts: { author: string; branchSlug: string; title: string; body: string; baseBranch: string },
 ): { bundleJson: string; applyScript: string } {
   const slug =
     opts.branchSlug
@@ -751,25 +1113,18 @@ export function buildOfflinePrBundle(
   const branch = `content-studio/${slug}`;
   const bundle = {
     schema: 1,
+    /** Who wrote it. The commit and the pull request name them. */
+    author: opts.author,
     branch,
     base_branch: opts.baseBranch || "main",
     title: opts.title || "feat(content): Content Studio update",
     body: opts.body || "Authored in RustMUSH Content Studio.",
     files,
   };
-  const safeBase = shellSingleQuote(bundle.base_branch);
-  const safeBranch = shellSingleQuote(branch);
-  const safeTitle = shellSingleQuote(bundle.title.replace(/\r\n|\r|\n/g, " "));
-  const safeBody = shellSingleQuote(bundle.body);
-  const safePaths = files.map((f) => shellSingleQuote(f.path)).join(" ");
   const applyScript = [
-    `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
-    `git checkout -b ${safeBranch} ${safeBase}`,
-    `node -e "const fs=require('fs'),p=require('path'),b=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8'));for(const f of b.files){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,f.content);}"`,
-    `git add -- ${safePaths}`,
-    `git commit -m ${safeTitle}`,
-    `git push -u origin ${safeBranch}`,
-    `gh pr create --base ${safeBase} --head ${safeBranch} --title ${safeTitle} --body ${safeBody}`,
+    "# Run this at the root of a checkout that has the downloaded set, in Git Bash or another POSIX shell.",
+    "# With `preflight` in place of `push` it only compares. Then load the answer in the studio.",
+    `${CONTENT_PR_PROGRAM} push content-studio-pr-bundle.json . > ${CONTENT_PR_ANSWER}`,
   ].join("\n");
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
@@ -783,7 +1138,7 @@ export interface NewPackRegistrationEntry {
   snippet: string;
 }
 
-/** Collect Rust source registration snippets for brand-new content packs (`baselineDoc === null`). */
+/** Say what the repository needs for each brand-new content pack (`baselineDoc === null`). */
 export function buildNewPackRegistrationSummary(
   files: readonly StagedWorkspaceFile[],
 ): NewPackRegistrationEntry[] {
@@ -816,86 +1171,40 @@ export function buildCombinedUnifiedDiff(files: readonly StagedWorkspaceFile[]):
   return sections.length > 0 ? `${sections.join("\n\n")}\n` : "";
 }
 
-export async function fetchContentRepoStatus(
-  bearerToken: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: RepoStatusResponse } | { ok: false; error: string }> {
-  try {
-    const headers: Record<string, string> = {};
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/repo-status", { headers });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
-      };
-    }
-    return { ok: true, data: body as unknown as RepoStatusResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/repo-status",
-    };
-  }
+/** What `content-pr` answered about a set. */
+export type ContentPrAnswer =
+  | { kind: "preflight"; data: PreflightContentPrResponse }
+  | { kind: "pr"; data: SubmitContentPrResponse }
+  | { kind: "refused"; error: string; files: PreflightFileReport[] };
+
+/** What an answer says of the files that it is about. `files_sha256` of `mush-content-pr` is the same. */
+export function contentPrFilesSha256(files: ReadonlyArray<{ path: string; content: string }>): string {
+  return sha256HexUtf8(files.map((f) => `${f.path}\n${sha256HexUtf8(f.content)}\n`).join(""));
 }
 
-export async function submitContentPr(
-  bearerToken: string,
-  payload: SubmitContentPrRequest,
-  fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: SubmitContentPrResponse } | { ok: false; error: string }> {
+/** Read an answer of `content-pr` about `files`. An answer about other files is refused: it would call a later edit clean. */
+export function readContentPrAnswer(
+  text: string,
+  files: ReadonlyArray<{ path: string; content: string }>,
+): ContentPrAnswer | { kind: "unreadable"; error: string } {
+  let body: Record<string, unknown> | null = null;
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/pr", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-    });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
-      };
-    }
-    return { ok: true, data: body as unknown as SubmitContentPrResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/pr",
-    };
+    body = JSON.parse(text) as Record<string, unknown> | null;
+  } catch {
+    // Said below.
   }
-}
-
-export async function runContentPrPreflight(
-  bearerToken: string,
-  payload: PreflightContentPrRequest,
-  fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }> {
-  try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/preflight", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-    });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Preflight failed (${res.status})`,
-      };
-    }
-    return { ok: true, data: body as unknown as PreflightContentPrResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/preflight",
-    };
+  if (!body || typeof body !== "object" || typeof body.files_sha256 !== "string") {
+    return { kind: "unreadable", error: `This is not an answer of content-pr. It writes one to ${CONTENT_PR_ANSWER}.` };
   }
+  if (body.files_sha256 !== contentPrFilesSha256(files)) {
+    return { kind: "unreadable", error: "This answer is about other files than the workspace has now. Download the set again, and run the program again." };
+  }
+  if (typeof body.error === "string") {
+    return { kind: "refused", error: body.error, files: Array.isArray(body.files) ? (body.files as PreflightFileReport[]) : [] };
+  }
+  return "studio_branches" in body
+    ? { kind: "preflight", data: body as unknown as PreflightContentPrResponse }
+    : { kind: "pr", data: body as unknown as SubmitContentPrResponse };
 }
 
 export type PrPayloadFindingCode =
@@ -940,7 +1249,6 @@ export interface PrPayloadVerificationReport {
   warnCount: number;
   autoFixableCount: number;
   score: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyToSubmit: boolean;
   bundleFingerprintHex: string;
   findings: PrPayloadFinding[];
@@ -994,14 +1302,6 @@ function cmpOrdinalPr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function gradeFromPrScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
-}
-
 function hasUnsafePathTraversal(rawPath: string): boolean {
   if (!rawPath || !rawPath.trim()) return true;
   if (rawPath.includes("\0")) return true;
@@ -1037,10 +1337,9 @@ function buildPrPayloadReportFromFindings(
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const score = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 6));
-  const grade = gradeFromPrScore(score);
   const readyToSubmit = errorCount === 0 && files.length > 0;
   const fileCount = files.length;
-  const summary = `PR Payload ${grade} (${score}%) · ${fileCount} ${fileCount === 1 ? "file" : "files"} · ${totalBytes} B · ${errorCount}e/${warnCount}w · fp ${bundleFingerprintHex}`;
+  const summary = `PR Payload: advice score ${score}% · ${fileCount} ${fileCount === 1 ? "file" : "files"} · ${totalBytes} B · ${errorCount}e/${warnCount}w · fp ${bundleFingerprintHex}`;
 
   return {
     fileCount,
@@ -1050,7 +1349,6 @@ function buildPrPayloadReportFromFindings(
     warnCount,
     autoFixableCount,
     score,
-    grade,
     readyToSubmit,
     bundleFingerprintHex,
     findings,

@@ -28,7 +28,8 @@ Objects:
                     semicolon-alias names: @name north=north;n
   @desc <object>=<text>
                     The description shown when someone looks at it.
-                    @desc here=... describes the room.
+                    @desc here=... describes the room, and @desc me=...
+                    describes you: see "help appearance".
   @set <object>=[!]<flag>
                     Set or clear a flag (DARK, STICKY, ENTER_OK, ...).
   examine <object>  Full technical view of anything you control.

@@ -346,6 +346,8 @@ days.`, or `Throttle: no throttle from 250 permille fits this load even with the
 full.` — `N` found by bisection over `250..=1000` on burn against the tank, the locker then checked at
 `N`. TANK_SHORT, STORES_SHORT and the queue's hold line are unchanged, and the line never begins
 `Burn ` or `Stores `, so every line-reading pin stands; the shipped lane needs it too (§4.3).
+Since 2026-12-23 (review 53a, B-575) the line is also printed when full ones would do and what is aboard does
+not: it is then about the tank and the locker as they stand, and a refused `+ship/undock` ends with it.
 **Ceres ↔ Titan is not listed**: its laden one-soul ceiling is about 430 in the design's sweep (the
 engine's 429 ‰), under
 any word worth advertising, and its scan would cost Ceres's chart 1,994 days.

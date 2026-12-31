@@ -10,6 +10,7 @@
     countCatalogHitsByKind,
     findEntityReferences,
     previewWorkspaceFindReplace,
+    refactorBlockedReasons,
     type GlobalSearchHit,
     searchCatalog,
     type SearchEntityKind,
@@ -28,7 +29,7 @@
     onApplyRefactor?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onClose: () => void;
   } = $props();
 
@@ -68,13 +69,12 @@
   );
 
   function applyRefactorNow(): void {
-    if (!refactorPreview || refactorPreview.totalReplacements === 0 || refactorPreview.codeBoundBlocked) {
+    if (!refactorPreview || refactorPreview.totalReplacements === 0 || refactorPreview.safetyVerdict === "blocked") {
       return;
     }
-    if (onApplyRefactor) {
-      onApplyRefactor(refactorPreview.updatedDocs, refactorPreview.summary);
-    }
-    refactorNotice = refactorPreview.summary;
+    const { updatedDocs, summary } = refactorPreview;
+    if (onApplyRefactor?.(updatedDocs, summary) === false) return;
+    refactorNotice = summary;
   }
   const clampedActiveIndex = $derived(
     hits.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, hits.length - 1)),
@@ -192,7 +192,7 @@
             type="button"
             class="mini-btn primary"
             data-testid="apply-refactor-btn"
-            disabled={refactorPreview.totalReplacements === 0 || refactorPreview.codeBoundBlocked}
+            disabled={refactorPreview.totalReplacements === 0 || refactorPreview.safetyVerdict === "blocked"}
             onclick={applyRefactorNow}
           >
             Apply Refactor ({refactorPreview.totalReplacements})
@@ -206,9 +206,9 @@
         <div class="orphan-summary" data-testid="refactor-safety-banner">
           <strong>{refactorPreview.summary}</strong>
         </div>
-        {#if refactorPreview.codeBoundBlocked}
-          <div class="hit-sub">
-            Blocked: matches code-bound Rust IDs ({refactorPreview.codeBoundMatches.join(", ")}).
+        {#if refactorPreview.safetyVerdict === "blocked"}
+          <div class="hit-sub" data-testid="refactor-blocked-reason">
+            Blocked: {refactorBlockedReasons(refactorPreview).join("; ")}.
           </div>
         {/if}
         {#if refactorPreview.affectedFiles.length > 0}

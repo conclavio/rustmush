@@ -199,5 +199,25 @@ fn every_unit_type_has_a_look_and_every_look_fits_its_units() {
         let borrowed: Vec<(&str, &UnitShape)> = shapes.iter().map(|(u, s)| (*u, s)).collect();
         let found = check_look(look, &borrowed);
         assert_eq!(found.refusals, Vec::<String>::new(), "look {}", look.label);
+
+        // Several looks can draw one model, so its sheet may show a muzzle that this look has no gun
+        // for. A muzzle that no unit on the model has a gun for is a wrong name.
+        for muzzle in look
+            .sheet()
+            .into_iter()
+            .flat_map(|sheet| sheet.facings.values())
+            .flat_map(|facing| facing.muzzles.keys())
+        {
+            assert!(
+                look::shipped()
+                    .iter()
+                    .filter(|other| other.model == look.model)
+                    .flat_map(|other| &other.units)
+                    .filter_map(|unit| units.get(unit))
+                    .any(|unit| unit.weapons.contains(muzzle)),
+                "{:?}: muzzle {muzzle} names a gun of no unit on this model",
+                look.model
+            );
+        }
     }
 }

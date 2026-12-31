@@ -801,7 +801,12 @@ pub(crate) fn status_view<I: Issuer>(
         Some(RenewalStateV1::Granted { .. }) => RenewalState::Granted,
         Some(_) => RenewalState::Closed,
     };
-    let offer = row.map(|row| RenewalOfferTerms {
+    RenewalStatusView::new(state, term_end_ic, row.map(offer_terms::<I>))
+}
+
+/// The frozen terms of `row`'s offer.
+pub(crate) fn offer_terms<I: Issuer>(row: &I::Renewal) -> RenewalOfferTerms {
+    RenewalOfferTerms {
         price_minor: row.offer().terms().price().minor(),
         instrument: row.offer().terms().instrument().to_string(),
         expires_ic: row.offer().terms().expires_at().at,
@@ -810,8 +815,7 @@ pub(crate) fn status_view<I: Issuer>(
         registry_permille: I::registry(row.offer().terms()).permille,
         venue_permille: I::venue(row.offer().terms()).map_or(0, |c| c.permille),
         parent_permille: I::parent_permille(row.offer().terms()),
-    });
-    RenewalStatusView::new(state, term_end_ic, offer)
+    }
 }
 
 /// The player branch, by the switches `sw` selects (the command's own, or

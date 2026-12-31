@@ -1,8 +1,8 @@
-// Cross-Workspace Multi-Pack Content Quality Rollup & 1-Click Batch Studio Healer
-// (Content Studio PR 218/220/221 — 30-Domain Full Content Studio Coverage).
-// Classifies staged workspace documents across all 30 Content Studio domains, dispatches
-// each pack to its unified readiness scorecard and 1-click idempotent healer, and
-// produces a release-ready multi-pack scorecard + PR markdown summary.
+// The advice score of every staged pack, Heal All, and the pull request's release pipeline.
+//
+// These scores are advice (Q-53-20): the server's check decides what a pack is worth. Heal All
+// changes only what the loader refuses, or a pin that is out of date, and its caller shows every
+// change before it applies one (Q-53-21).
 import type { JsonValue } from "../proto";
 import type {
   CatalogData,
@@ -10,6 +10,7 @@ import type {
   PackSummary,
   UnitCatalogEntry,
 } from "./store";
+import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
 import type { PreflightContentPrResponse, StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzePrReleaseImpact,
@@ -23,14 +24,12 @@ import {
 import {
   analyzeStationReleaseGate,
   auditCatalogStationPortfolioMatrix,
-  healStationReleaseGateFull,
   isCastPackDoc,
   isStationPackDoc,
 } from "./station-release-gate";
 import {
   analyzeUnitReleaseGate,
   auditCatalogUnitFleetMatrix,
-  healUnitReleaseGateFull,
   isUnitPackDoc,
 } from "./unit-release-gate";
 import { extractQuestModels } from "./quest-editor";
@@ -42,52 +41,46 @@ import {
 } from "./quest-integrity-audit";
 import {
   analyzeLookVisualReadiness,
-  healLookVisualQuality,
 } from "./look-silhouette-audit";
 import {
   analyzeSpaceFitPackReadiness,
   auditCatalogSpaceOrdnanceSuite,
-  healSpaceFitPack,
   isSpaceFitPackDoc,
   isSpaceMountPackDoc,
 } from "./space-fit-audit";
 import {
   analyzeGovernedHardwarePackReadiness,
   auditCatalogRelayHardwareEcosystem,
-  healGovernedHardwarePack,
   isRelayHardwareEcosystemPackDoc,
 } from "./hardware-relay-studio";
 import {
   analyzeMiningToolReadiness,
   analyzeResourceTableReadiness,
   auditCatalogFieldOpsSuite,
-  healMiningTool,
-  healResourceTable,
   isFieldOpsSuitePackDoc,
 } from "./resource-tool-audit";
 import {
   analyzeEncounterSuiteReadiness,
+  analyzePicketCast,
   auditEncounterCatalogMatrix,
   detectEncounterSuiteKind,
+  doctrineSourcesOf,
   healEncounterSuite,
+  type DoctrineSources,
 } from "./encounter-studio";
 import {
   analyzeMindSuiteReadiness,
   auditMindDoctrineFleetMatrix,
-  healMindSuite,
   type MindDoctrineBundleInput,
 } from "./mind-envelope-studio";
 import {
   analyzeCorridorServiceReadiness,
-  healCorridorNetworkServices,
 } from "./corridor-network-audit";
 import {
   analyzeGoodsCatalogReadiness,
-  healGoodsCatalogFull,
 } from "./goods-catalog-audit";
 import {
   analyzeIndustryPackReadiness,
-  healIndustryPackFull,
 } from "./industry-facility-audit";
 import {
   analyzeHullLayupReadiness,
@@ -96,7 +89,6 @@ import {
 import {
   analyzeCharterPackReadiness,
   auditCatalogCharterPortfolio,
-  healCharterPackFull,
   isCharterPortfolioPackDoc,
 } from "./charter-contract-audit";
 import {
@@ -106,7 +98,6 @@ import {
 import {
   analyzeArenaReadiness,
   benchmarkArenaSuite,
-  healArenaFull,
 } from "./arena-route-audit";
 import {
   analyzeOuterBodiesReadiness,
@@ -115,12 +106,10 @@ import {
 import {
   analyzeGroundWeaponPackReadiness,
   auditCatalogWeaponArsenal,
-  healGroundWeaponPack,
   isGroundWeaponPackDoc,
 } from "./ground-weapon-audit";
 import {
   analyzeSpaceMountPackReadiness,
-  healSpaceMountPack,
 } from "./space-mount-ballistics";
 import {
   analyzeSensorEwPackReadiness,
@@ -142,26 +131,20 @@ import {
 import {
   analyzeCabTemplatesReadiness,
   analyzeWorkshopTariffReadiness,
-  healCabTemplatesFull,
-  healWorkshopTariffCompliance,
 } from "./workshop-cab-audit";
 import {
   analyzeCastPackReleaseGate,
-  healCastPackFull,
 } from "./cast-pack-audit";
 import {
   analyzeRegionBiomeReadiness,
   auditCatalogRegionAtlas,
-  healRegionBiomePack,
   isRegionBiomePackDoc,
 } from "./region-biome-audit";
 import {
   analyzeRelayCoverageReadiness,
   extractRelayNetworkEntry,
-  healRelayNetworkPack,
 } from "./relay-coverage-audit";
-
-export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
+import { studioGunCatalog, type GunCatalog } from "./shipped-guns";
 
 export type WorkspaceQualityDomain =
   | "station"
@@ -201,6 +184,8 @@ export interface WorkspaceQualityFileInput {
   id: string;
   repoPath: string;
   currentDoc: JsonValue;
+  /** What the base branch holds. It says which goods, rooms and units the staged file drops. */
+  baselineDoc?: JsonValue | null;
 }
 
 export interface WorkspaceFileQualityRow {
@@ -209,7 +194,6 @@ export interface WorkspaceFileQualityRow {
   domain: WorkspaceQualityDomain;
   supported: boolean;
   readinessScore: number;
-  grade: WorkspaceQualityGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -230,7 +214,6 @@ export interface WorkspaceQualityRollupReport {
   lowestScore: number;
   averageScore: number;
   overallScore: number;
-  overallGrade: WorkspaceQualityGrade;
   readyForRelease: boolean;
   worstFileId: string;
   rows: WorkspaceFileQualityRow[];
@@ -244,8 +227,6 @@ export interface WorkspaceBatchHealFileSummary {
   actionsCount: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   nextDoc: JsonValue;
 }
 
@@ -255,8 +236,6 @@ export interface WorkspaceBatchHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   healedFiles: WorkspaceBatchHealFileSummary[];
   reportBefore: WorkspaceQualityRollupReport;
   reportAfter: WorkspaceQualityRollupReport;
@@ -273,21 +252,6 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 function roundAwayFromZero(v: number): number {
   return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
-}
-
-function gradeForScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
-function normalizeGrade(raw: string, fallbackScore: number): WorkspaceQualityGrade {
-  if (raw === "A" || raw === "B" || raw === "C" || raw === "D" || raw === "F") {
-    return raw;
-  }
-  return gradeForScore(fallbackScore);
 }
 
 /**
@@ -451,9 +415,65 @@ export function detectWorkspacePackDomain(
   return "unsupported";
 }
 
+/**
+ * The server's catalog with the staged packs laid over it, so that a reference to something new in
+ * the same workspace is a good one. A list that the server has not sent stays empty: a pack that
+ * names an entry of it is then not judged.
+ */
+function stagedCatalog(
+  files: ReadonlyArray<WorkspaceQualityFileInput>,
+  catalog: CatalogData | null,
+): CatalogData | null {
+  if (!catalog) return null;
+  const { catalog: laid } = buildEffectiveWorkspaceCatalog(
+    files.map((f) => ({ ...f, baselineDoc: f.baselineDoc ?? null })),
+    catalog,
+  );
+  return {
+    ...laid,
+    stations: catalog.stations.length > 0 ? laid.stations : [],
+    npcs: catalog.npcs.length > 0 ? laid.npcs : [],
+    goods: catalog.goods.length > 0 ? laid.goods : [],
+    units: catalog.units.length > 0 ? laid.units : [],
+    ports: catalog.ports.length > 0 ? laid.ports : [],
+  };
+}
+
+/**
+ * The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
+ * that is out of date. `ballistics_power` holds the resolution tables, rounds, cores and plants.
+ * The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one.
+ * That of units moves a part whose section it does not know. So these kinds stay out.
+ */
+const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
+  "quest",
+  "ballistics_power",
+  "raiders_table",
+  "proving_scenarios",
+  "picket_cast",
+  "relay_service",
+  "proving_conduct",
+  "hull_layup",
+  "outer_bodies",
+  "sensor_ew",
+]);
+
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
+  guns: GunCatalog,
+  doctrineSources: DoctrineSources,
+): WorkspaceFileQualityRow {
+  const row = auditSingleWorkspaceFile(file, catalog, guns, doctrineSources);
+  if (!HEAL_ALL_DOMAINS.has(row.domain)) row.autoFixableCount = 0;
+  return row;
+}
+
+function auditSingleWorkspaceFile(
+  file: WorkspaceQualityFileInput,
+  catalog: CatalogData | null,
+  guns: GunCatalog,
+  doctrineSources: DoctrineSources,
 ): WorkspaceFileQualityRow {
   const domain = detectWorkspacePackDomain(file.currentDoc, file.repoPath);
   const goods = catalog?.goods ?? [];
@@ -469,7 +489,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -485,7 +504,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -503,14 +521,14 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.campaignReadinessScore,
-        grade: normalizeGrade(r.campaignReadinessGrade, r.campaignReadinessScore),
         readyForRelease: r.audit.errorCount === 0 && r.campaignReadinessScore >= 75,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warningCount,
         autoFixableCount: autoFix,
         nextAction: r.needsHealing
-          ? "Repair quest prerequisite graph, broken refs, and prose bounds"
-          : "Quest campaign integrity passed",
+          ? "Heal the quest fields that the server refuses"
+          : (r.audit.findings.find((f) => f.severity === "error") ?? r.audit.findings[0])?.message ??
+            "Nothing to change",
       };
     }
     case "look": {
@@ -521,7 +539,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warnCount,
@@ -530,14 +547,13 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "space_fit": {
-      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units);
+      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units, guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -553,7 +569,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -572,7 +587,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -588,7 +602,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -599,14 +612,17 @@ function evaluateSingleWorkspaceFile(
     case "raiders_table":
     case "proving_scenarios":
     case "picket_cast": {
-      const r = analyzeEncounterSuiteReadiness(file.currentDoc, domain, catalog);
+      const r = analyzeEncounterSuiteReadiness(file.currentDoc, domain, catalog, doctrineSources);
+      const cast = domain === "picket_cast" ? analyzePicketCast(file.currentDoc, doctrineSources) : null;
+      const pinUnchecked =
+        cast !== null &&
+        [...cast.actors.map((a) => a.digestState), cast.droneDigestState].includes("unchecked");
       return {
         id: file.id,
         repoPath: file.repoPath,
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -614,7 +630,9 @@ function evaluateSingleWorkspaceFile(
         nextAction:
           r.findings.length > 0
             ? r.findings[0]!.message
-            : "Encounter suite readiness passed",
+            : pinUnchecked
+              ? "Doctrine digest not checked: its script is not staged"
+              : "Encounter suite readiness passed",
       };
     }
     case "mind_envelope":
@@ -626,7 +644,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -645,7 +662,6 @@ function evaluateSingleWorkspaceFile(
         r.hubsMissingProvisions.length +
         r.thinCapitalHubs.length +
         r.asymmetricPairCount;
-      const autoFix = r.needsHealing ? Math.max(1, warnCount) : 0;
       const ready = r.networkErrorCount === 0 && r.readinessScore >= 75;
       return {
         id: file.id,
@@ -653,14 +669,13 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: ready,
         errorCount: r.networkErrorCount,
         warningCount: warnCount,
-        autoFixableCount: autoFix,
-        nextAction: r.needsHealing
-          ? "Heal corridor return legs, supplies, and hub capital"
-          : "Corridor service readiness passed",
+        autoFixableCount: 0,
+        nextAction:
+          r.firstNetworkError ||
+          (warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change"),
       };
     }
     case "goods": {
@@ -671,7 +686,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -690,11 +704,10 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
-        autoFixableCount: r.autoFixableCount,
+        autoFixableCount: 0,
         nextAction: r.nextPriorityAction,
       };
     }
@@ -706,7 +719,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.audit.errorCount,
         warningCount:
@@ -725,7 +737,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -741,7 +752,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -757,7 +767,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -773,7 +782,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -792,7 +800,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrorCount,
         warningCount: r.totalWarningCount,
@@ -804,14 +811,13 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "ground_weapon": {
-      const r = analyzeGroundWeaponPackReadiness(file.currentDoc);
+      const r = analyzeGroundWeaponPackReadiness(file.currentDoc, [], guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.weaponErrorCount,
         warningCount:
@@ -831,7 +837,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -847,7 +852,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -863,7 +867,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -882,7 +885,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount:
           r.audit.errorCount + (r.versionValid ? 0 : 1) + r.missingFieldKeys.length,
@@ -899,7 +901,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount:
           r.audit.errorCount +
@@ -921,7 +922,6 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -937,11 +937,10 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
-        autoFixableCount: r.autoFixableCount,
+        autoFixableCount: 0,
         nextAction: r.nextPriorityAction,
       };
     }
@@ -954,7 +953,6 @@ function evaluateSingleWorkspaceFile(
           domain,
           supported: true,
           readinessScore: 100,
-          grade: "A",
           readyForRelease: true,
           errorCount: 0,
           warningCount: 0,
@@ -972,13 +970,12 @@ function evaluateSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: r.audit.errorCount === 0 && r.readinessScore >= 75,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warningCount,
         autoFixableCount: autoFix,
         nextAction: r.needsHealing
-          ? "Repair relay host anchors, orphan refs, duplicates, and station coverage"
+          ? "Look at the relay host anchors, orphan refs, duplicates, and station coverage"
           : "Relay network station coverage passed",
       };
     }
@@ -989,7 +986,6 @@ function evaluateSingleWorkspaceFile(
         domain: "unsupported",
         supported: false,
         readinessScore: 100,
-        grade: "A",
         readyForRelease: true,
         errorCount: 0,
         warningCount: 0,
@@ -1003,145 +999,59 @@ function healSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   domain: WorkspaceQualityDomain,
   catalog: CatalogData | null,
+  doctrineSources: DoctrineSources,
 ): { doc: JsonValue; healed: boolean; actionsCount: number } {
-  const goods = catalog?.goods ?? [];
-  const units = catalog?.units ?? [];
-  const ports = catalog?.ports ?? [];
-
   switch (domain) {
-    case "station": {
-      const r = healStationReleaseGateFull(file.currentDoc, catalog);
-      return { doc: r.doc, healed: r.healed, actionsCount: r.totalActions };
-    }
-    case "unit": {
-      const r = healUnitReleaseGateFull(file.currentDoc);
-      return { doc: r.doc, healed: r.healed, actionsCount: r.totalActions };
-    }
     case "quest": {
       const r = healQuestPackIntegrity(file.currentDoc, catalog, file.id);
       return { doc: r.doc, healed: r.healed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
-    case "look": {
-      const r = healLookVisualQuality(file.currentDoc, catalog?.models ?? []);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "space_fit": {
-      const r = healSpaceFitPack(file.currentDoc, units);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "governed_hardware": {
-      const r = healGovernedHardwarePack(file.currentDoc, goods);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "resource_table": {
-      const r = healResourceTable(file.currentDoc, goods);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "mining_tool": {
-      const r = healMiningTool(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
     case "raiders_table":
     case "proving_scenarios":
     case "picket_cast": {
-      const r = healEncounterSuite(file.currentDoc, domain, catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+      const r = healEncounterSuite(file.currentDoc, domain, catalog, doctrineSources);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
-    case "mind_envelope":
-    case "mind_manifest": {
-      const r = healMindSuite(file.currentDoc, domain);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "corridor": {
-      const r = healCorridorNetworkServices(file.currentDoc);
-      const actions =
-        r.returnRoutesAdded +
-        r.essentialSuppliesAdded +
-        r.hubsRecapitalized +
-        r.asymmetricFixed;
-      return { doc: r.doc, healed: r.healed && actions > 0, actionsCount: actions };
-    }
-    case "goods": {
-      const r = healGoodsCatalogFull(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "industry": {
-      const r = healIndustryPackFull(file.currentDoc, goods);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "hull_layup": {
-      const r = healHullLayupFleetPack(file.currentDoc, units, goods);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "charter": {
-      const r = healCharterPackFull(file.currentDoc, ports);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "relay_service": {
-      const r = healRelayConductSuite(file.currentDoc, "relay_service", catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
+    case "relay_service":
     case "proving_conduct": {
-      const r = healRelayConductSuite(file.currentDoc, "proving_conduct", catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+      const r = healRelayConductSuite(file.currentDoc, domain, catalog);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
-    case "arena": {
-      const r = healArenaFull(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    case "sensor_ew": {
+      const r = healSensorEwPack(file.currentDoc);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
     case "outer_bodies": {
       const r = healOuterBodiesPack(file.currentDoc);
       return { doc: r.doc, healed: r.totalChanges > 0, actionsCount: r.totalChanges };
     }
-    case "ground_weapon": {
-      const r = healGroundWeaponPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "space_mount": {
-      const r = healSpaceMountPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "sensor_ew": {
-      const r = healSensorEwPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    case "hull_layup": {
+      const r = healHullLayupFleetPack(file.currentDoc, catalog?.units ?? [], catalog?.goods ?? []);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalFixes };
     }
     case "ballistics_power": {
       const r = healBallisticsPowerPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "workshop_tariff": {
-      const r = healWorkshopTariffCompliance(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "cab_templates": {
-      const r = healCabTemplatesFull(file.currentDoc, units);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "cast": {
-      const r = healCastPackFull(file.currentDoc, catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "region": {
-      const r = healRegionBiomePack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "relay_network": {
-      const r = healRelayNetworkPack(file.currentDoc, catalog?.stations ?? []);
-      return {
-        doc: r.doc,
-        healed: r.result.healed && r.result.totalFixes > 0,
-        actionsCount: r.result.totalFixes,
-      };
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
     default:
       return { doc: file.currentDoc, healed: false, actionsCount: 0 };
   }
 }
 
+function adviceTable(rows: readonly WorkspaceFileQualityRow[]): string[] {
+  return [
+    "| Pack | Domain | Advice score | Issues |",
+    "| --- | --- | --- | --- |",
+    ...rows.map((r) =>
+      r.supported
+        ? `| \`${r.id}\` | ${r.domain} | ${r.readinessScore}% | ${r.errorCount}e/${r.warningCount}w |`
+        : `| \`${r.id}\` | ${r.domain} | Not audited | 0e/0w |`,
+    ),
+  ];
+}
+
 function buildRollupMarkdown(
-  overallGrade: WorkspaceQualityGrade,
   overallScore: number,
-  readyForRelease: boolean,
   auditedFiles: number,
   passingFiles: number,
   blockedFiles: number,
@@ -1151,37 +1061,32 @@ function buildRollupMarkdown(
 ): string {
   const lines: string[] = [
     `## Workspace Content Quality Rollup`,
-    `- **Overall Grade**: ${overallGrade} (${overallScore}% — ${readyForRelease ? "Ready for PR" : "Blocked"})`,
-    `- **Audited Packs**: ${auditedFiles} (${passingFiles} passing, ${blockedFiles} blocked · ${totalErrors} err, ${totalWarnings} warn)`,
+    `- **Advice score**: ${overallScore}%. The server's check decides.`,
+    `- **Audited Packs**: ${auditedFiles} (${passingFiles} passing, ${blockedFiles} to look at · ${totalErrors} err, ${totalWarnings} warn)`,
   ];
   if (rows.length > 0) {
-    lines.push("", "| Pack | Domain | Grade | Score | Status | Issues |");
-    lines.push("| --- | --- | --- | --- | --- | --- |");
-    for (const r of rows) {
-      const status = !r.supported
-        ? "Generic"
-        : r.readyForRelease
-          ? "Ready"
-          : "Blocked";
-      lines.push(
-        `| \`${r.id}\` | ${r.domain} | ${r.grade} | ${r.readinessScore}% | ${status} | ${r.errorCount}e/${r.warningCount}w |`,
-      );
-    }
+    lines.push("", ...adviceTable(rows));
   }
   return lines.join("\n");
 }
 
 /**
- * Evaluate every staged workspace file across all 16 Content Studio quality
- * domains and aggregate a single release-gate scorecard.
+ * Evaluate every staged workspace file across all 30 Content Studio quality
+ * domains and aggregate a single release-gate scorecard. `besideFiles` are the staged
+ * packs beside `stagedFiles`: a reference may lead to them, but they get no score.
  */
 export function analyzeWorkspaceQualityRollup(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
+  besideFiles: ReadonlyArray<WorkspaceQualityFileInput> = [],
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const known = [...besideFiles, ...sortedInputs];
+  const effective = stagedCatalog(known, catalog);
+  const guns = studioGunCatalog(catalog, known.map((f) => f.currentDoc));
+  const doctrineSources = doctrineSourcesOf(known.map((f) => f.currentDoc));
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
-    evaluateSingleWorkspaceFile(f, catalog),
+    evaluateSingleWorkspaceFile(f, effective, guns, doctrineSources),
   );
 
   let auditedFiles = 0;
@@ -1230,14 +1135,11 @@ export function analyzeWorkspaceQualityRollup(
   if ((blockedFiles > 0 || totalErrors > 0) && overallScore > 89) {
     overallScore = 89;
   }
-  const overallGrade = gradeForScore(overallScore);
   const readyForRelease = blockedFiles === 0 && totalErrors === 0;
   const worstFileId = auditedFiles > 0 ? (rows[0]?.id ?? "") : "";
 
   const markdownSummary = buildRollupMarkdown(
-    overallGrade,
     overallScore,
-    readyForRelease,
     auditedFiles,
     passingFiles,
     blockedFiles,
@@ -1259,7 +1161,6 @@ export function analyzeWorkspaceQualityRollup(
     lowestScore: effectiveLowest,
     averageScore,
     overallScore,
-    overallGrade,
     readyForRelease,
     worstFileId,
     rows,
@@ -1268,37 +1169,43 @@ export function analyzeWorkspaceQualityRollup(
 }
 
 /**
- * 1-click deterministic, idempotent multi-pack workspace healer: dispatches
- * every healable staged document to its domain's full healer and returns the
- * batch document updates plus before/after rollup scorecards.
+ * What Heal All would change: each file's domain healer runs once, against the server's catalog and
+ * the staged packs, `besideFiles` among them, which are read and not healed. Nothing is applied here.
+ * The caller shows the changes and asks.
  */
 export function healWorkspaceStagedPacks(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
+  besideFiles: ReadonlyArray<WorkspaceQualityFileInput> = [],
 ): WorkspaceBatchHealResult {
-  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog, besideFiles);
   const beforeRowById = new Map(reportBefore.rows.map((r) => [r.id, r]));
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const known = [...besideFiles, ...sortedInputs];
+  const effective = stagedCatalog(known, catalog);
+  const guns = studioGunCatalog(catalog, known.map((f) => f.currentDoc));
+  const doctrineSources = doctrineSourcesOf(known.map((f) => f.currentDoc));
   const nextInputs: WorkspaceQualityFileInput[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
 
   for (const f of sortedInputs) {
     const beforeRow = beforeRowById.get(f.id);
-    if (!beforeRow || !beforeRow.supported || (beforeRow.autoFixableCount === 0 && beforeRow.readyForRelease)) {
+    if (
+      !beforeRow ||
+      !beforeRow.supported ||
+      !HEAL_ALL_DOMAINS.has(beforeRow.domain) ||
+      (beforeRow.autoFixableCount === 0 && beforeRow.readyForRelease)
+    ) {
       nextInputs.push(f);
       continue;
     }
 
-    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog);
+    const res = healSingleWorkspaceFile(f, beforeRow.domain, effective, doctrineSources);
     if (res.healed && res.actionsCount > 0) {
-      const nextFile: WorkspaceQualityFileInput = {
-        id: f.id,
-        repoPath: f.repoPath,
-        currentDoc: res.doc,
-      };
-      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog);
+      const nextFile: WorkspaceQualityFileInput = { ...f, currentDoc: res.doc };
+      const afterRow = evaluateSingleWorkspaceFile(nextFile, effective, guns, doctrineSources);
       healedFiles.push({
         id: f.id,
         repoPath: f.repoPath,
@@ -1306,8 +1213,6 @@ export function healWorkspaceStagedPacks(
         actionsCount: res.actionsCount,
         scoreBefore: beforeRow.readinessScore,
         scoreAfter: afterRow.readinessScore,
-        gradeBefore: beforeRow.grade,
-        gradeAfter: afterRow.grade,
         nextDoc: res.doc,
       });
       totalActions += res.actionsCount;
@@ -1319,7 +1224,7 @@ export function healWorkspaceStagedPacks(
 
   const reportAfter =
     healedFiles.length > 0
-      ? analyzeWorkspaceQualityRollup(nextInputs, catalog)
+      ? analyzeWorkspaceQualityRollup(nextInputs, catalog, besideFiles)
       : reportBefore;
 
   if (healedFiles.length === 0) {
@@ -1329,12 +1234,10 @@ export function healWorkspaceStagedPacks(
       totalActions: 0,
       scoreBefore: reportBefore.overallScore,
       scoreAfter: reportBefore.overallScore,
-      gradeBefore: reportBefore.overallGrade,
-      gradeAfter: reportBefore.overallGrade,
       healedFiles: [],
       reportBefore,
       reportAfter,
-      summary: `All ${reportBefore.auditedFiles} audited workspace pack(s) already pass automated checks (Grade ${reportBefore.overallGrade} ${reportBefore.overallScore}%).`,
+      summary: `Heal All found nothing to change in ${reportBefore.auditedFiles} audited pack(s).`,
     };
   }
 
@@ -1344,12 +1247,10 @@ export function healWorkspaceStagedPacks(
     totalActions,
     scoreBefore: reportBefore.overallScore,
     scoreAfter: reportAfter.overallScore,
-    gradeBefore: reportBefore.overallGrade,
-    gradeAfter: reportAfter.overallGrade,
     healedFiles,
     reportBefore,
     reportAfter,
-    summary: `Healed ${healedFiles.length} workspace pack(s) (${totalActions} total action(s)) — Workspace Grade ${reportBefore.overallGrade} (${reportBefore.overallScore}%) -> Grade ${reportAfter.overallGrade} (${reportAfter.overallScore}%).`,
+    summary: `Heal All: ${totalActions} change(s) in ${healedFiles.length} pack(s) (advice score ${reportBefore.overallScore}% -> ${reportAfter.overallScore}%).`,
   };
 }
 
@@ -1374,8 +1275,6 @@ export interface WorkspaceFileQualityDeltaRow {
   baselineScore: number;
   currentScore: number;
   scoreDelta: number;
-  baselineGrade: WorkspaceQualityGrade;
-  currentGrade: WorkspaceQualityGrade;
   baselineErrors: number;
   currentErrors: number;
   errorDelta: number;
@@ -1405,25 +1304,19 @@ export interface WorkspaceQualityDeltaReport {
 
 export interface WorkspaceReleasePipelineResult {
   changed: boolean;
-  qualityActionsCount: number;
-  prepActionsCount: number;
   totalActions: number;
   files: StagedWorkspaceFile[];
   updatedDocs: Array<{ id: string; nextDoc: JsonValue }>;
-  healedFileIds: string[];
   prunedIds: string[];
   snapshotsEnabledIds: string[];
   bumpedVersionCount: number;
   pinsSyncedCount: number;
   qualityScoreBefore: number;
   qualityScoreAfter: number;
-  qualityGradeBefore: WorkspaceQualityGrade;
-  qualityGradeAfter: WorkspaceQualityGrade;
   prepScoreBefore: number;
   prepScoreAfter: number;
   regressionsBefore: number;
   regressionsAfter: number;
-  readyForPr: boolean;
   suggestedTitle: string;
   suggestedBranchSlug: string;
   qualityMarkdown: string;
@@ -1483,11 +1376,11 @@ function buildQualityDeltaMarkdownTable(rows: readonly WorkspaceFileQualityDelta
       lines.push(`| \`${r.id}\` | ${r.domain} | Generic | 0 | 0e/0w | Generic |`);
     } else if (!r.hasBaseline) {
       lines.push(
-        `| \`${r.id}\` | ${r.domain} | New -> ${r.currentGrade} (${r.currentScore}%) | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | New |`,
+        `| \`${r.id}\` | ${r.domain} | New -> ${r.currentScore}% | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | New |`,
       );
     } else {
       lines.push(
-        `| \`${r.id}\` | ${r.domain} | ${r.baselineGrade} (${r.baselineScore}%) -> ${r.currentGrade} (${r.currentScore}%) | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | ${trendLabel(r.trend)} |`,
+        `| \`${r.id}\` | ${r.domain} | ${r.baselineScore}% -> ${r.currentScore}% | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | ${trendLabel(r.trend)} |`,
       );
     }
   }
@@ -1503,7 +1396,16 @@ export function analyzeWorkspaceQualityDelta(
   catalog: CatalogData | null = null,
 ): WorkspaceQualityDeltaReport {
   const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const effective = stagedCatalog(sorted, catalog);
+  const baselineCatalog = stagedCatalog(
+    sorted.flatMap((f) => (f.baselineDoc === null ? [] : [{ ...f, currentDoc: f.baselineDoc }])),
+    catalog,
+  );
+  const guns = studioGunCatalog(catalog, sorted.map((f) => f.currentDoc));
+  const baselineGuns = studioGunCatalog(catalog, sorted.map((f) => f.baselineDoc));
   const rows: WorkspaceFileQualityDeltaRow[] = [];
+  const currentSources = doctrineSourcesOf(sorted.map((f) => f.currentDoc));
+  const baselineSources = doctrineSourcesOf(sorted.map((f) => f.baselineDoc));
 
   let comparedFiles = 0;
   let newFiles = 0;
@@ -1518,7 +1420,9 @@ export function analyzeWorkspaceQualityDelta(
   for (const f of sorted) {
     const cur = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
-      catalog,
+      effective,
+      guns,
+      currentSources,
     );
     if (!cur.supported) {
       rows.push({
@@ -1530,8 +1434,6 @@ export function analyzeWorkspaceQualityDelta(
         baselineScore: 100,
         currentScore: 100,
         scoreDelta: 0,
-        baselineGrade: "A",
-        currentGrade: "A",
         baselineErrors: 0,
         currentErrors: 0,
         errorDelta: 0,
@@ -1556,8 +1458,6 @@ export function analyzeWorkspaceQualityDelta(
         baselineScore: 0,
         currentScore: cur.readinessScore,
         scoreDelta: cur.readinessScore,
-        baselineGrade: "F",
-        currentGrade: cur.grade,
         baselineErrors: 0,
         currentErrors: cur.errorCount,
         errorDelta: cur.errorCount,
@@ -1574,7 +1474,9 @@ export function analyzeWorkspaceQualityDelta(
     comparedFiles += 1;
     const base = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
-      catalog,
+      baselineCatalog,
+      baselineGuns,
+      baselineSources,
     );
     const scoreDelta = cur.readinessScore - base.readinessScore;
     const errorDelta = cur.errorCount - base.errorCount;
@@ -1617,8 +1519,6 @@ export function analyzeWorkspaceQualityDelta(
       baselineScore: base.readinessScore,
       currentScore: cur.readinessScore,
       scoreDelta,
-      baselineGrade: base.grade,
-      currentGrade: cur.grade,
       baselineErrors: base.errorCount,
       currentErrors: cur.errorCount,
       errorDelta,
@@ -1657,7 +1557,7 @@ export function analyzeWorkspaceQualityDelta(
 }
 
 /**
- * Format the reviewer-ready 30-domain Quality Gate & Baseline-vs-Staged Delta section
+ * Format the advice scores and the baseline-vs-staged delta as the section
  * embedded inside GitHub Pull Request descriptions composed from Content Studio.
  */
 export function buildPrQualitySectionMarkdown(
@@ -1665,38 +1565,29 @@ export function buildPrQualitySectionMarkdown(
   delta: WorkspaceQualityDeltaReport | null = null,
 ): string {
   const lines: string[] = [
-    "### Content Studio Quality Gate (30 Domains)",
+    "### Content Studio advice (30 domains)",
     "",
-    `- **Overall Grade:** ${rollup.overallGrade} (${rollup.overallScore}% — ${rollup.readyForRelease ? "Ready for PR" : "Blocked"})`,
-    `- **Audited Packs:** ${rollup.auditedFiles} (${rollup.passingFiles} passing, ${rollup.blockedFiles} blocked · ${rollup.totalErrors} err, ${rollup.totalWarnings} warn)`,
+    `- **Advice score:** ${rollup.overallScore}%. The server's check decides.`,
+    `- **Audited Packs:** ${rollup.auditedFiles} (${rollup.passingFiles} passing, ${rollup.blockedFiles} to look at · ${rollup.totalErrors} err, ${rollup.totalWarnings} warn)`,
   ];
   if (delta && (delta.comparedFiles > 0 || delta.newFiles > 0)) {
     lines.push(
-      `- **Quality Delta vs. Baseline:** ${delta.improvedCount} improved, ${delta.regressedCount} regressed, ${delta.newFiles} new (net score ${formatSignedInt(delta.netScoreDelta)}, net errors ${formatSignedInt(delta.netErrorDelta)})`,
+      `- **Change since the baseline:** ${delta.improvedCount} improved, ${delta.regressedCount} regressed, ${delta.newFiles} new (net score ${formatSignedInt(delta.netScoreDelta)}, net errors ${formatSignedInt(delta.netErrorDelta)})`,
     );
   }
   if (delta && delta.markdownTable) {
     lines.push("", delta.markdownTable);
   } else if (rollup.rows.length > 0) {
-    lines.push("", "| Pack | Domain | Grade | Score | Status | Issues |");
-    lines.push("| --- | --- | --- | --- | --- | --- |");
-    for (const r of rollup.rows) {
-      const status = !r.supported ? "Generic" : r.readyForRelease ? "Ready" : "Blocked";
-      lines.push(
-        `| \`${r.id}\` | ${r.domain} | ${r.grade} | ${r.readinessScore}% | ${status} | ${r.errorCount}e/${r.warningCount}w |`,
-      );
-    }
+    lines.push("", ...adviceTable(rollup.rows));
   }
   return lines.join("\n");
 }
 
 /**
- * Unified 1-click idempotent Workspace PR Release Pipeline:
- * 1) Heals content quality across all 30 Content Studio domains
- * 2) Prunes unchanged noise files, auto-bumps edited latched packs (+1), enables `-vN` snapshots,
- *    and cascades `manifest.requires` version pins
- * 3) Computes final quality rollup, baseline-vs-staged quality delta, PR release impact,
- *    suggested title/branch metadata, and a reviewer-ready PR body with embedded quality scorecard
+ * Prepare the workspace for a pull request: prune unchanged files, bump edited latched packs,
+ * enable `-vN` snapshots and cascade the `manifest.requires` pins. Then compose the title, the
+ * branch and the body, with the advice scores in it. It heals nothing (Q-53-21): Heal All shows its
+ * changes and asks.
  */
 export function runWorkspaceReleasePipeline(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
@@ -1709,29 +1600,11 @@ export function runWorkspaceReleasePipeline(
   const deltaBefore = analyzeWorkspaceQualityDelta(stagedFiles, catalog);
   const prepBefore = analyzeWorkspaceReleasePrep(stagedFiles, catalogPacks);
 
-  // Stage 1: 30-domain content quality heal
-  const healResult = healWorkspaceStagedPacks(stagedFiles, catalog);
-  const healedDocById = new Map<string, JsonValue>(
-    healResult.healedFiles.map((f) => [f.id, f.nextDoc]),
-  );
-  const healedFileIds = healResult.healedFiles.map((f) => f.id).sort(cmpOrdinal);
-
-  const afterHealFiles: StagedWorkspaceFile[] = stagedFiles.map((f) => {
-    const healedDoc = healedDocById.get(f.id);
-    if (!healedDoc) return { ...f };
-    return {
-      ...f,
-      currentDoc: healedDoc,
-      checked: false,
-      digest: null,
-    };
-  });
-
-  // Stage 2: Source-tree PR release prep (prune unchanged, bump latched, enable snapshots, cascade requires)
-  const prepResult = prepareWorkspaceForPr(afterHealFiles, catalogPacks);
+  // Source-tree PR release prep (prune unchanged, bump latched, enable snapshots, cascade requires)
+  const prepResult = prepareWorkspaceForPr(stagedFiles, catalogPacks);
   const finalFiles = prepResult.files;
 
-  const mutatedIds = new Set<string>(healedFileIds);
+  const mutatedIds = new Set<string>();
   for (const u of prepResult.updatedDocs) {
     mutatedIds.add(u.id);
   }
@@ -1744,7 +1617,7 @@ export function runWorkspaceReleasePipeline(
     }
   }
 
-  // Stage 3: Final verification & structured PR composition
+  // Final verification & structured PR composition
   const rollupAfter = analyzeWorkspaceQualityRollup(finalFiles, catalog);
   const deltaAfter = analyzeWorkspaceQualityDelta(finalFiles, catalog);
   const prepAfter = analyzeWorkspaceReleasePrep(finalFiles, catalogPacks);
@@ -1758,41 +1631,27 @@ export function runWorkspaceReleasePipeline(
     qualityMarkdown,
   );
 
-  const qualityActionsCount = healResult.totalActions;
-  const prepActionsCount = prepResult.totalActions;
-  const totalActions = qualityActionsCount + prepActionsCount;
+  const totalActions = prepResult.totalActions;
   const changed = totalActions > 0;
-  const readyForPr =
-    finalFiles.length > 0 &&
-    rollupAfter.readyForRelease &&
-    !prepAfter.needsAutoPrep &&
-    !deltaAfter.hasRegressions;
-
   const summary = changed
-    ? `Release pipeline completed (${totalActions} action(s): ${qualityActionsCount} quality, ${prepActionsCount} PR prep) — Quality ${rollupBefore.overallGrade} (${rollupBefore.overallScore}%) -> ${rollupAfter.overallGrade} (${rollupAfter.overallScore}%), Prep ${prepBefore.prepScore}% -> ${prepAfter.prepScore}%.`
-    : `Workspace is already healed and PR-prepared (Quality ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Prep ${prepAfter.prepScore}%).`;
+    ? `Release pipeline completed (${totalActions} PR prep action(s)) — Prep ${prepBefore.prepScore}% -> ${prepAfter.prepScore}%, advice score ${rollupAfter.overallScore}%.`
+    : `Workspace is already PR-prepared (Prep ${prepAfter.prepScore}%, advice score ${rollupAfter.overallScore}%).`;
 
   return {
     changed,
-    qualityActionsCount,
-    prepActionsCount,
     totalActions,
     files: finalFiles,
     updatedDocs,
-    healedFileIds,
     prunedIds: [...prepResult.prunedIds],
     snapshotsEnabledIds: [...prepResult.snapshotsEnabledIds],
     bumpedVersionCount: prepResult.bumpedVersions.length,
     pinsSyncedCount: prepResult.pinsSyncedCount,
     qualityScoreBefore: rollupBefore.overallScore,
     qualityScoreAfter: rollupAfter.overallScore,
-    qualityGradeBefore: rollupBefore.overallGrade,
-    qualityGradeAfter: rollupAfter.overallGrade,
     prepScoreBefore: prepBefore.prepScore,
     prepScoreAfter: prepAfter.prepScore,
     regressionsBefore: deltaBefore.regressedCount,
     regressionsAfter: deltaAfter.regressedCount,
-    readyForPr,
     suggestedTitle: suggested.title,
     suggestedBranchSlug: suggested.branchSlug,
     qualityMarkdown,
@@ -1847,7 +1706,6 @@ export interface ExecutiveDomainScoreRow {
   label: string;
   packCount: number;
   score: number;
-  grade: WorkspaceQualityGrade;
   errorCount: number;
   warningCount: number;
   status: ExecutiveDomainStatus;
@@ -1885,7 +1743,6 @@ export interface WorkspaceCatalogExecutiveMatrixReport {
   averageDomainScore: number;
   lowestDomainScore: number;
   executiveScore: number;
-  grade: WorkspaceQualityGrade;
   verdict: ExecutiveReleaseVerdict;
   domains: ExecutiveDomainScoreRow[];
   topBlockers: ExecutiveBlockerRow[];
@@ -1930,6 +1787,7 @@ function normalizeMindBundleStemForMatrix(raw: string): string {
   return base.trim() || "doctrine";
 }
 
+/** Whether a pack's healer may mend this finding. Whether it has a change for the pack is another matter. */
 function isExecutiveFindingAutoHealable(code: string): boolean {
   const c = (code ?? "").trim();
   if (!c) return false;
@@ -1951,7 +1809,7 @@ function buildRecommendedRemediationStep(
   message: string,
 ): string {
   if (autoHealable) {
-    return `Run 1-click Workspace Heal on '${targetId}' (${domainLabel}) to auto-repair ${code}.`;
+    return `Heal All has changes to show for '${targetId}' (${domainLabel}, ${code}).`;
   }
   if (code.startsWith("DUPLICATE_")) {
     return `Deduplicate conflicting ID '${targetId}' across staged ${domainLabel} packs (${code}).`;
@@ -1983,15 +1841,15 @@ function executiveStatusRank(status: ExecutiveDomainStatus): number {
 }
 
 function executiveStatusLabel(status: ExecutiveDomainStatus): string {
-  if (status === "blocked") return "Blocked";
+  if (status === "blocked") return "Needs work";
   if (status === "warn") return "Warn";
-  return "Ready";
+  return "Clear";
 }
 
 function executiveVerdictLabel(verdict: ExecutiveReleaseVerdict): string {
-  if (verdict === "RELEASE_READY") return "Release Ready";
-  if (verdict === "CONDITIONAL") return "Conditional";
-  if (verdict === "BLOCKED") return "Blocked";
+  if (verdict === "RELEASE_READY") return "No findings";
+  if (verdict === "CONDITIONAL") return "Warnings";
+  if (verdict === "BLOCKED") return "Needs work";
   return "No Matrix Domains";
 }
 
@@ -2059,6 +1917,9 @@ function evaluateExecutiveMatrixInternal(
   const validFiles = stagedFiles.filter((f) => Boolean(f) && f.currentDoc !== undefined && f.currentDoc !== null);
   const packInputs = validFiles.map((f) => ({ packId: f.id, doc: f.currentDoc }));
 
+  const effectiveCatalog = stagedCatalog(validFiles, catalog);
+  const guns = studioGunCatalog(catalog, validFiles.map((f) => f.currentDoc));
+  const doctrineSources = doctrineSourcesOf(validFiles.map((f) => f.currentDoc));
   const effectiveGoods = collectEffectiveGoodsForMatrix(validFiles, catalog);
   const effectiveUnitsById = new Map<string, UnitCatalogEntry>();
   if (catalog?.units) {
@@ -2076,7 +1937,6 @@ function evaluateExecutiveMatrixInternal(
     label: string,
     packCount: number,
     score: number,
-    rawGrade: string,
     errorCount: number,
     warningCount: number,
     summary: string,
@@ -2088,14 +1948,12 @@ function evaluateExecutiveMatrixInternal(
     }>,
   ): void => {
     const clampedScore = Math.max(0, Math.min(100, score));
-    const grade = normalizeGrade(rawGrade, clampedScore);
     const status = executiveStatusFor(clampedScore, errorCount, warningCount);
     domains.push({
       domainId,
       label,
       packCount,
       score: clampedScore,
-      grade,
       errorCount,
       warningCount,
       status,
@@ -2118,13 +1976,12 @@ function evaluateExecutiveMatrixInternal(
 
   // 1. Ground Weapons Arsenal
   if (validFiles.some((f) => isGroundWeaponPackDoc(f.currentDoc))) {
-    const rep = auditCatalogWeaponArsenal(packInputs);
+    const rep = auditCatalogWeaponArsenal(packInputs, [], guns);
     pushDomain(
       "ground_weapons",
       "Ground Weapons Arsenal",
       rep.totalPacks,
       rep.arsenalScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2140,7 +1997,6 @@ function evaluateExecutiveMatrixInternal(
       "Sensor & EW Suite",
       rep.totalPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2156,7 +2012,6 @@ function evaluateExecutiveMatrixInternal(
       "Unit Fleet Matrix",
       rep.totalPacks,
       rep.fleetScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2183,13 +2038,12 @@ function evaluateExecutiveMatrixInternal(
 
   // 4. Space Ordnance & Fits
   if (validFiles.some((f) => isSpaceFitPackDoc(f.currentDoc) || isSpaceMountPackDoc(f.currentDoc))) {
-    const rep = auditCatalogSpaceOrdnanceSuite(packInputs);
+    const rep = auditCatalogSpaceOrdnanceSuite(packInputs, guns);
     pushDomain(
       "space_ordnance",
       "Space Ordnance & Fits",
       rep.totalPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2205,7 +2059,6 @@ function evaluateExecutiveMatrixInternal(
       "Economy & Supply Network",
       rep.totalPacks,
       rep.networkScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2215,13 +2068,12 @@ function evaluateExecutiveMatrixInternal(
 
   // 6. Stations & Cast Portfolio
   if (validFiles.some((f) => isStationPackDoc(f.currentDoc) || isCastPackDoc(f.currentDoc))) {
-    const rep = auditCatalogStationPortfolioMatrix(packInputs, catalog);
+    const rep = auditCatalogStationPortfolioMatrix(packInputs, effectiveCatalog);
     pushDomain(
       "stations_casts",
       "Stations & Cast Portfolio",
       rep.totalPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2237,7 +2089,6 @@ function evaluateExecutiveMatrixInternal(
       "Ground Support & Power Suite",
       rep.totalSupportPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2253,7 +2104,6 @@ function evaluateExecutiveMatrixInternal(
       "Relay & Hardware Ecosystem",
       rep.totalEcosystemPacks,
       rep.ecosystemScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2269,7 +2119,6 @@ function evaluateExecutiveMatrixInternal(
       "Charter & Corridor Portfolio",
       rep.totalCharterPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2288,7 +2137,6 @@ function evaluateExecutiveMatrixInternal(
       "Surface Mining & Field-Ops Suite",
       rep.totalFieldOpsPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2305,13 +2153,12 @@ function evaluateExecutiveMatrixInternal(
     }
   }
   if (questPacks.length > 0) {
-    const rep = auditCatalogQuestCoverage(questPacks, catalog);
+    const rep = auditCatalogQuestCoverage(questPacks, effectiveCatalog);
     pushDomain(
       "quest_campaign",
       "Quest Campaign & Port Coverage",
       rep.packCount,
       rep.score,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2327,7 +2174,6 @@ function evaluateExecutiveMatrixInternal(
       "Region & Biome Atlas",
       rep.totalPacks,
       rep.atlasScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2362,7 +2208,6 @@ function evaluateExecutiveMatrixInternal(
       "Mind Doctrines & ABI Fleet",
       rep.totalDoctrines,
       rep.fleetScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2377,13 +2222,12 @@ function evaluateExecutiveMatrixInternal(
 
   // 14. Encounters & Proving Suite
   if (validFiles.some((f) => detectEncounterSuiteKind(f.currentDoc) !== "unknown")) {
-    const rep = auditEncounterCatalogMatrix(packInputs, catalog);
+    const rep = auditEncounterCatalogMatrix(packInputs, effectiveCatalog, doctrineSources);
     pushDomain(
       "encounters_proving",
       "Encounters & Proving Suite",
       rep.totalPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2399,7 +2243,6 @@ function evaluateExecutiveMatrixInternal(
       "Tactical Arena Playlist",
       rep.totalMaps,
       rep.playlistScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2446,7 +2289,11 @@ function evaluateExecutiveMatrixInternal(
     const domStatus = domainStatusById.get(b.domainId) ?? "warn";
     const priority: ExecutiveRemediationPriority =
       b.severity === "error" ? "critical" : domStatus === "blocked" ? "high" : "medium";
-    const autoHealable = isExecutiveFindingAutoHealable(b.code);
+    const target = validFiles.find((f) => f.id === b.targetId);
+    const autoHealable =
+      isExecutiveFindingAutoHealable(b.code) &&
+      target !== undefined &&
+      evaluateSingleWorkspaceFile(target, effectiveCatalog, guns, doctrineSources).autoFixableCount > 0;
     if (autoHealable) autoHealableActionCount += 1;
     else manualActionCount += 1;
     remediationPlan.push({
@@ -2493,7 +2340,6 @@ function evaluateExecutiveMatrixInternal(
     const capped = totalErrors > 0 || blockedDomainCount > 0 ? Math.min(raw, 89) : raw;
     executiveScore = Math.max(0, Math.min(100, capped));
   }
-  const grade = gradeForScore(executiveScore);
   const verdict: ExecutiveReleaseVerdict =
     evaluatedDomainCount === 0
       ? "NO_MATRIX_DOMAINS"
@@ -2507,13 +2353,13 @@ function evaluateExecutiveMatrixInternal(
   const summary =
     evaluatedDomainCount === 0
       ? `Executive Catalog Matrix: 0/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domain matrices matched across ${validFiles.length} staged pack(s).`
-      : `Executive Catalog Matrix: Grade ${grade} (${executiveScore}% · ${vLabel}) — ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domains (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked · ${totalErrors}e/${totalWarnings}w).`;
+      : `Executive Catalog Matrix: advice score ${executiveScore}% (${vLabel}) — ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domains (${passingDomainCount} clear, ${warningDomainCount} warn, ${blockedDomainCount} need work · ${totalErrors}e/${totalWarnings}w).`;
 
   const mdLines: string[] = [
     "## Content Studio Executive Catalog Matrix Dossier",
     "",
-    `- **Verdict:** ${vLabel} (Grade ${grade} · ${executiveScore}%)`,
-    `- **Domains Evaluated:** ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked) across ${validFiles.length} staged pack(s)`,
+    `- **Advice:** ${vLabel} (advice score ${executiveScore}%). The server's check decides.`,
+    `- **Domains Evaluated:** ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} (${passingDomainCount} clear, ${warningDomainCount} warn, ${blockedDomainCount} need work) across ${validFiles.length} staged pack(s)`,
     `- **Cross-Pack Findings:** ${totalErrors} error(s), ${totalWarnings} warning(s)`,
     `- **Score Profile:** average ${averageDomainScore}%, lowest ${lowestDomainScore}%`,
   ];
@@ -2523,13 +2369,13 @@ function evaluateExecutiveMatrixInternal(
       "",
       "### Domain Matrix Scorecard",
       "",
-      "| Domain | Packs | Score | Grade | Status | Issues | Summary |",
-      "| --- | --- | --- | --- | --- | --- | --- |",
+      "| Domain | Packs | Advice score | Status | Issues | Summary |",
+      "| --- | --- | --- | --- | --- | --- |",
     );
     for (const d of domains) {
       const safeSummary = d.summary.replace(/\|/g, "\\|");
       mdLines.push(
-        `| ${d.label} | ${d.packCount} | ${d.score}% | ${d.grade} | ${executiveStatusLabel(d.status)} | ${d.errorCount}e/${d.warningCount}w | ${safeSummary} |`,
+        `| ${d.label} | ${d.packCount} | ${d.score}% | ${executiveStatusLabel(d.status)} | ${d.errorCount}e/${d.warningCount}w | ${safeSummary} |`,
       );
     }
   }
@@ -2546,12 +2392,12 @@ function evaluateExecutiveMatrixInternal(
   if (remediationPlan.length > 0) {
     mdLines.push(
       "",
-      `### Prioritized Remediation Plan (${remediationPlan.length} action(s): ${autoHealableActionCount} auto-healable, ${manualActionCount} manual)`,
+      `### Prioritized Remediation Plan (${remediationPlan.length} action(s): ${autoHealableActionCount} for Heal All, ${manualActionCount} manual)`,
       "",
     );
     for (const a of remediationPlan) {
       mdLines.push(
-        `- **[${a.priority} · ${a.autoHealable ? "auto-heal" : "manual"}] \`${a.domainId}\` (\`${a.targetId}\`):** ${a.recommendedStep}`,
+        `- **[${a.priority} · ${a.autoHealable ? "Heal All" : "manual"}] \`${a.domainId}\` (\`${a.targetId}\`):** ${a.recommendedStep}`,
       );
     }
   }
@@ -2568,7 +2414,6 @@ function evaluateExecutiveMatrixInternal(
     averageDomainScore,
     lowestDomainScore,
     executiveScore,
-    grade,
     verdict,
     domains,
     topBlockers,
@@ -2621,8 +2466,6 @@ export interface ExecutiveMatrixDomainDeltaRow {
   baselineScore: number;
   currentScore: number;
   scoreDelta: number;
-  baselineGrade: WorkspaceQualityGrade;
-  currentGrade: WorkspaceQualityGrade;
   baselineErrors: number;
   currentErrors: number;
   errorDelta: number;
@@ -2771,8 +2614,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: 0,
         currentScore: cRow.score,
         scoreDelta: 0,
-        baselineGrade: "F",
-        currentGrade: cRow.grade,
         baselineErrors: 0,
         currentErrors: cRow.errorCount,
         errorDelta: cRow.errorCount,
@@ -2797,8 +2638,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: bRow.score,
         currentScore: 0,
         scoreDelta: -bRow.score,
-        baselineGrade: bRow.grade,
-        currentGrade: "F",
         baselineErrors: bRow.errorCount,
         currentErrors: 0,
         errorDelta: -bRow.errorCount,
@@ -2852,8 +2691,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: bRow.score,
         currentScore: cRow.score,
         scoreDelta,
-        baselineGrade: bRow.grade,
-        currentGrade: cRow.grade,
         baselineErrors: bRow.errorCount,
         currentErrors: cRow.errorCount,
         errorDelta,
@@ -2904,13 +2741,13 @@ export function auditWorkspaceExecutiveMatrixDelta(
   const summary =
     gateVerdict === "NO_COMPARISON"
       ? "Cross-Domain Matrix Gate: No matrix domains to compare across baseline and staged workspace."
-      : `Cross-Domain Matrix Gate [${gLabel}]: ${baseRep.grade} (${baseRep.executiveScore}%) -> ${curRep.grade} (${curRep.executiveScore}%, ${formatSignedInt(executiveScoreDelta)}) · ${regressedDomainCount} regressed, ${improvedDomainCount} improved, ${newDomainCount} new · net ${formatSignedInt(netErrorDelta)}e/${formatSignedInt(netWarningDelta)}w.`;
+      : `Cross-Domain Matrix Gate [${gLabel}]: advice score ${baseRep.executiveScore}% -> ${curRep.executiveScore}% (${formatSignedInt(executiveScoreDelta)}) · ${regressedDomainCount} regressed, ${improvedDomainCount} improved, ${newDomainCount} new · net ${formatSignedInt(netErrorDelta)}e/${formatSignedInt(netWarningDelta)}w.`;
 
   const mdLines: string[] = [
     "## Cross-Domain Executive Matrix Regression Gate",
     "",
     `- **Gate Verdict:** ${gLabel}`,
-    `- **Executive Score:** Grade ${baseRep.grade} (${baseRep.executiveScore}%) -> Grade ${curRep.grade} (${curRep.executiveScore}%, ${formatSignedInt(executiveScoreDelta)}) across ${currentEvaluatedDomains}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domain(s)`,
+    `- **Advice score:** ${baseRep.executiveScore}% -> ${curRep.executiveScore}% (${formatSignedInt(executiveScoreDelta)}) across ${currentEvaluatedDomains}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domain(s)`,
     `- **Domain Trends:** ${regressedDomainCount} regressed, ${improvedDomainCount} improved, ${unchangedDomainCount} unchanged, ${newDomainCount} new, ${removedDomainCount} removed`,
     `- **Net Cross-Pack Delta:** ${formatSignedInt(netErrorDelta)} error(s), ${formatSignedInt(netWarningDelta)} warning(s) · ${newlyIntroducedCodeCount} newly introduced code(s), ${resolvedCodeCount} resolved`,
   ];
@@ -2923,10 +2760,10 @@ export function auditWorkspaceExecutiveMatrixDelta(
     );
     for (const r of rows) {
       const transition = !r.hadBaseline
-        ? `New -> ${r.currentGrade} (${r.currentScore}%)`
+        ? `New -> ${r.currentScore}%`
         : r.currentStatus === "none"
-          ? `${r.baselineGrade} (${r.baselineScore}%) -> Removed`
-          : `${r.baselineGrade} (${r.baselineScore}%) -> ${r.currentGrade} (${r.currentScore}%)`;
+          ? `${r.baselineScore}% -> Removed`
+          : `${r.baselineScore}% -> ${r.currentScore}%`;
       const shifts: string[] = [];
       for (const c of r.newlyIntroducedCodes) shifts.push(`+${c}`);
       for (const c of r.resolvedCodes) shifts.push(`-${c}`);

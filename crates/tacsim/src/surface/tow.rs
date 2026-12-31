@@ -92,7 +92,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::port::families::PortHandles;
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::store::TacsimStore;
 use crate::surface::act::{self, Where};
 use crate::surface::excursion::{Charge, RigKey, RigRecord, cells_apart, site_cell};
@@ -801,10 +801,10 @@ pub(crate) fn coupled(w: &World, tug: ObjId) -> Option<&RecoveryOperation> {
 // ---- world reads --------------------------------------------------------------------------
 
 /// The site's record.
-pub(crate) fn record_of(ctx: &Ctx<'_>, site: &CanonicalId) -> Option<SiteRecord> {
-    let handles = ctx.w.module_state::<PortHandles>()?;
+pub(crate) fn record_of(ctx: &impl Reads, site: &CanonicalId) -> Option<SiteRecord> {
+    let handles = ctx.world().module_state::<PortHandles>()?;
     let key = SiteKey(site.clone());
-    ctx.action_state(&handles.families.sites, &key)
+    ctx.record(&handles.families.sites, &key)
         .ok()
         .flatten()
         .cloned()
@@ -3789,31 +3789,37 @@ fn vent_wrecked_carriers(ctx: &mut Ctx<'_>) {
 // ---- submission ---------------------------------------------------------------------------
 
 /// Write `order` for `tug` as `actor`'s, and submit it as `actor`.
+///
+/// # Errors
+///
+/// The sentence that refuses, with nothing written: `TV_UNWIRED` on a server without the tow
+/// action, and the engine's own back-pressure sentence while `actor`'s last submission is still
+/// landing. The second passes in a moment, so it must never read as the first.
 pub(crate) fn submit(
     ctx: &mut Ctx<'_>,
     actor: ObjId,
     tug: ObjId,
     order: TowOrder,
     tag: u32,
-) -> bool {
+) -> Result<(), &'static str> {
     let Some((action, nonces)) = ctx
         .w
         .module_state::<TowHandles>()
         .and_then(|handles| Some((handles.action.clone()?, handles.nonces.clone())))
     else {
-        return false;
+        return Err(crate::port::tv::TV_UNWIRED);
     };
     let op = order.word();
     let now = ctx.w.world_ic_now().at;
     let Ok(key) =
         IdempotencyKeyText::parse_canonical(format!("tacsim.tow/{}/{op}/{tag}/{now}", tug.0))
     else {
-        return false;
+        return Err(crate::port::tv::TV_UNWIRED);
     };
     // P2-TSW-15: never overwrite a pending TowOrders row while `actor` already has an
     // authoritative submission in flight (clobbering an in-flight Tended/Claim/Tow order).
     if ctx.authoritative_pending(actor) {
-        return false;
+        return Err(mush_core::engine::EARLIER_ACTION_COMMITTING);
     }
     let committed_nonce = nonces
         .as_ref()
@@ -3838,7 +3844,7 @@ pub(crate) fn submit(
         key,
     );
     ctx.actor = saved;
-    true
+    Ok(())
 }
 
 // ---- the commands -------------------------------------------------------------------------
@@ -3855,12 +3861,12 @@ fn ground_of(w: &World, rig: &act::RigAt) -> Result<(CanonicalId, TugFacts), Cmd
 }
 
 /// The site's record, or a fresh one (the salvage's reader).
-pub(crate) fn record_or_new(ctx: &Ctx<'_>, site: &CanonicalId) -> SiteRecord {
+pub(crate) fn record_or_new(ctx: &impl Reads, site: &CanonicalId) -> SiteRecord {
     record_or_busy(ctx, site)
 }
 
 /// A record that will not read refuses as busy.
-fn record_or_busy(ctx: &Ctx<'_>, site: &CanonicalId) -> SiteRecord {
+fn record_or_busy(ctx: &impl Reads, site: &CanonicalId) -> SiteRecord {
     record_of(ctx, site).unwrap_or_else(|| SiteRecord::new(site.clone()))
 }
 
@@ -3965,7 +3971,7 @@ pub(crate) fn tow_cmd(
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
@@ -3973,9 +3979,8 @@ pub(crate) fn tow_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     let filed = if escort { ESCORT_FILED } else { TOW_FILED };
     ctx.out.sys_to_actor(
         actor,
@@ -4028,15 +4033,14 @@ pub(crate) fn release_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Resu
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
         TowOrder::Release { site, field: false },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(actor, "tacsim.tow", line);
     Ok(())
 }
@@ -4136,7 +4140,7 @@ pub(crate) fn load_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Result<
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
@@ -4144,9 +4148,8 @@ pub(crate) fn load_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Result<
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     let filed = if escort {
         ESCORT_LOAD_FILED
     } else {
@@ -4778,7 +4781,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
                 )
             }
         };
-        if submit(ctx, act.operator, act.tug, order, tag)
+        if submit(ctx, act.operator, act.tug, order, tag).is_ok()
             && let Some(watch) = ctx.w.module_state_mut::<TowWatch>()
         {
             watch.0.insert(act.tug, (act.operator, act));

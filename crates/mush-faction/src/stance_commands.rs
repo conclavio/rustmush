@@ -53,7 +53,9 @@ fn resolve_side(w: &World, viewer: ObjId, staff: bool, name: &str) -> Option<Sta
 
 /// Whether `viewer` may know `side` exists (requiring `MembershipStatus::Active`
 /// for hidden orgs so suspended/former members cannot see them, P2-MOD-40).
-fn side_listed(w: &World, viewer: ObjId, staff: bool, side: StanceSide) -> bool {
+/// Public so a panel feed asks this rule and keeps no second copy (B-550).
+#[must_use]
+pub fn side_listed(w: &World, viewer: ObjId, staff: bool, side: StanceSide) -> bool {
     match side {
         StanceSide::Faction(id) => factions(w).is_some_and(|st| {
             st.factions
@@ -116,8 +118,9 @@ fn actor_visible_for_stance(
     }
 }
 
-/// A side's display name.
-fn side_name(w: &World, side: StanceSide) -> String {
+/// A side's display name. It checks nothing: ask [`side_listed`] first.
+#[must_use]
+pub fn side_name(w: &World, side: StanceSide) -> String {
     match side {
         StanceSide::Faction(id) => factions(w)
             .and_then(|st| st.factions.get(&id))

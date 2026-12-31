@@ -1,6 +1,12 @@
 // Direct-Fire Resolution Curve Plotter, Ammunition Breach Matrix, Compute Core
 // Class Capabilities, and Power Plant Mass/Lifecycle Studio (Content Studio PR 25).
 import type { JsonValue } from "../proto";
+import {
+  SHIPPED_GUNS,
+  layGunCatalog,
+  mayMissReferences,
+  type GunCatalog,
+} from "./shipped-guns";
 
 export interface ResolutionCurveKnot {
   x: number;
@@ -17,6 +23,7 @@ export interface ResolutionAnalysis {
     targetLateralSpeed: number;
     gunnery: number;
     sensorCondition: number;
+    beamAttenuation: number;
   };
   warnings: string[];
 }
@@ -161,6 +168,27 @@ export const HULL_MASS_BENCHMARKS: ReadonlyArray<{
 /** Doc 49 unit CC.3 kernel beam armor spend fraction (200 permille = 1/5th). */
 export const BEAM_ARMOR_PERMILLE = 200;
 
+/** The heaviest error weight the loader takes: `MAX_ERROR_WEIGHT` in
+ * `crates/tacsim/src/definitions/resolution.rs`. */
+export const MAX_ERROR_WEIGHT = 10_000;
+
+/** `error_terms` keys with the figure each editor shows when a table does not name one. */
+const ERROR_TERM_DEFAULTS: Readonly<Record<string, number>> = {
+  shooter_speed: 1000,
+  target_lateral_speed: 800,
+  gunnery: 1000,
+  sensor_condition: 500,
+};
+
+/** Lay `patch` over a table's own `error_terms`, so that a weight the patch does not name (such
+ * as `beam_attenuation`) stays as the author wrote it. */
+export function mergeErrorTerms(
+  current: unknown,
+  patch: Readonly<Record<string, number>>,
+): Record<string, unknown> {
+  return { ...ERROR_TERM_DEFAULTS, ...(isRecord(current) ? current : {}), ...patch };
+}
+
 function roundAwayFromZero(val: number): number {
   return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
 }
@@ -187,6 +215,7 @@ export function analyzeResolution(def: Record<string, unknown>): ResolutionAnaly
     targetLateralSpeed: Number(et.target_lateral_speed ?? 800),
     gunnery: Number(et.gunnery ?? 1000),
     sensorCondition: Number(et.sensor_condition ?? 500),
+    beamAttenuation: Number(et.beam_attenuation ?? 1000),
   };
 
   const warnings: string[] = [];
@@ -196,7 +225,7 @@ export function analyzeResolution(def: Record<string, unknown>): ResolutionAnaly
   if (!Number.isFinite(rawPMax) || rawPMax < 0 || rawPMax > 1000) {
     warnings.push(`p_max (${rawPMax}) must be within 0..1000.`);
   }
-  if (pMin >= pMax) warnings.push(`p_min (${pMin}) must be strictly less than p_max (${pMax}).`);
+  if (pMin > pMax) warnings.push(`p_min (${pMin}) must not be above p_max (${pMax}).`);
   if (knots.length < 2) warnings.push("hit_curve needs at least two (x, permille) knots.");
   for (let i = 0; i < knots.length; i++) {
     if (knots[i]!.x < 0 || knots[i]!.pPermille < 0 || knots[i]!.pPermille > 1000) {
@@ -215,8 +244,8 @@ export function analyzeResolution(def: Record<string, unknown>): ResolutionAnaly
     }
   }
   for (const [k, v] of Object.entries(errorTerms)) {
-    if (!Number.isFinite(v) || v < 0 || v > 5000) {
-      warnings.push(`error_terms.${k} (${v}) must be within 0..5000.`);
+    if (!Number.isFinite(v) || v < 0 || v > MAX_ERROR_WEIGHT) {
+      warnings.push(`error_terms.${k} (${v}) must be within 0..${MAX_ERROR_WEIGHT}.`);
     }
   }
   return { label, pMin, pMax, knots, errorTerms, warnings };
@@ -469,36 +498,41 @@ export interface ReferenceEngagementRow {
   hitChancePct: number;
 }
 
+/** The widths are the front silhouettes of the unit packs `line_tank`, `scout_mk1`, `biped_mk1` and
+ * `drone_mk1`; `dispersionMrad` is the gun's own band. */
 export const REFERENCE_ENGAGEMENTS: ReadonlyArray<{
   label: string;
   targetWidthCm: number;
   rangeM: number;
-  errorConeMrad: number;
+  dispersionMrad: number;
 }> = [
-  { label: "Line Tank Front @ 500m", targetWidthCm: 350, rangeM: 500, errorConeMrad: 3.0 },
-  { label: "Line Tank Front @ 1.0km", targetWidthCm: 350, rangeM: 1000, errorConeMrad: 3.0 },
-  { label: "Line Tank Front @ 2.0km", targetWidthCm: 350, rangeM: 2000, errorConeMrad: 6.0 },
-  { label: "Scout Buggy @ 1.0km", targetWidthCm: 220, rangeM: 1000, errorConeMrad: 3.0 },
-  { label: "Heavy Walker @ 1.5km", targetWidthCm: 420, rangeM: 1500, errorConeMrad: 4.0 },
-  { label: "Recon Drone @ 500m", targetWidthCm: 100, rangeM: 500, errorConeMrad: 3.0 },
+  { label: "Line Tank Front @ 500m", targetWidthCm: 350, rangeM: 500, dispersionMrad: 3.0 },
+  { label: "Line Tank Front @ 1.0km", targetWidthCm: 350, rangeM: 1000, dispersionMrad: 3.0 },
+  { label: "Line Tank Front @ 2.0km", targetWidthCm: 350, rangeM: 2000, dispersionMrad: 6.0 },
+  { label: "Scout Buggy @ 1.0km", targetWidthCm: 260, rangeM: 1000, dispersionMrad: 3.0 },
+  { label: "Heavy Walker @ 1.5km", targetWidthCm: 520, rangeM: 1500, dispersionMrad: 4.0 },
+  { label: "Recon Drone @ 500m", targetWidthCm: 150, rangeM: 500, dispersionMrad: 3.0 },
 ];
 
-/** Evaluate hit probability across the 6 canonical Doc 16 direct-fire reference engagements. */
+/** Evaluate hit probability across the 6 canonical Doc 16 direct-fire reference engagements, for a
+ * sound shooter and target at rest: the game adds the table's gunnery term to every cone then
+ * (`cone_urad`, crates/tacsim/src/arena/resolution.rs). */
 export function evaluateReferenceEngagements(
   analysis: ResolutionAnalysis,
 ): ReferenceEngagementRow[] {
   return REFERENCE_ENGAGEMENTS.map((ref) => {
+    const errorConeMrad = ref.dispersionMrad + analysis.errorTerms.gunnery / 1000;
     const res = evaluateResolutionShot(
       analysis,
       ref.targetWidthCm,
       ref.rangeM,
-      ref.errorConeMrad,
+      errorConeMrad,
     );
     return {
       label: ref.label,
       targetWidthCm: ref.targetWidthCm,
       rangeM: ref.rangeM,
-      errorConeMrad: ref.errorConeMrad,
+      errorConeMrad,
       angularSizeMrad: res.angularSizeMrad,
       xRatio: res.xRatio,
       hitChancePct: res.hitChancePct,
@@ -506,7 +540,24 @@ export function evaluateReferenceEngagements(
   });
 }
 
-/** 1-click normalizer repairing inverted p_min/p_max, unsorted/non-monotonic hit_curve knots, and negative error_terms. */
+/** Put each number of a hit curve in range. `null` when the curve is still too short or out of order:
+ * nothing says which of its points is wrong, so that mend is the author's. */
+function mendHitCurve(raw: unknown): Array<[number, number]> | null {
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  const points: Array<[number, number]> = [];
+  for (const pt of raw) {
+    if (!Array.isArray(pt) || pt.length !== 2) return null;
+    const x = Math.max(0, Math.round(Number(pt[0]) || 0));
+    const p = Math.max(0, Math.min(1000, Math.round(Number(pt[1]) || 0)));
+    const prev = points[points.length - 1];
+    if (prev && (x <= prev[0] || p < prev[1])) return null;
+    points.push([x, p]);
+  }
+  return points;
+}
+
+/** Bring a resolution table within `ResolutionDef::check`: p_min/p_max, the numbers of hit_curve and
+ * error_terms. A curve that is too short or out of order stays as written. */
 export function normalizeResolutionCurve(
   def: Record<string, unknown>,
 ): { patch: Record<string, unknown>; fixedCount: number } {
@@ -516,83 +567,48 @@ export function normalizeResolutionCurve(
   let pMax = Math.round(Number(def.p_max ?? 950));
   const origPMin = pMin;
   const origPMax = pMax;
-  if (!Number.isFinite(pMin) || pMin < 0 || pMin > 990) pMin = Math.max(0, Math.min(990, pMin || 10));
-  if (!Number.isFinite(pMax) || pMax <= pMin || pMax > 1000) {
-    pMax = Math.min(1000, Math.max(pMin + 10, pMax || 950));
-    if (pMax <= pMin) {
-      pMin = Math.max(0, pMax - 10);
-    }
-  }
+  const inRange = (v: number): boolean => v >= 0 && v <= 1000;
+  if (!inRange(pMin)) pMin = inRange(pMax) ? Math.min(10, pMax) : 10;
+  if (!inRange(pMax) || pMax < pMin) pMax = Math.min(1000, Math.max(pMin + 10, pMax || 950));
   if (pMin !== origPMin) fixedCount++;
   if (pMax !== origPMax) fixedCount++;
 
-  const rawCurve = Array.isArray(def.hit_curve) ? def.hit_curve : [];
-  const parsed: Array<[number, number]> = rawCurve
-    .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
-    .map(([x, p]) => [Math.max(0, Math.round(Number(x) || 0)), Math.max(0, Math.min(1000, Math.round(Number(p) || 0)))]);
-
-  let normalized: Array<[number, number]>;
-  if (parsed.length < 2) {
-    normalized = [
-      [0, 0],
-      [1000, 350],
-      [16000, 980],
-    ];
-    fixedCount++;
-  } else {
-    const sorted = [...parsed].sort((a, b) => a[0] - b[0]);
-    normalized = [];
-    for (let i = 0; i < sorted.length; i++) {
-      let [x, p] = sorted[i]!;
-      if (i > 0) {
-        const prev = normalized[i - 1]!;
-        if (x <= prev[0]) x = prev[0] + 1;
-        if (p < prev[1]) p = prev[1];
-      }
-      normalized.push([x, p]);
-    }
-    const changed =
-      normalized.length !== rawCurve.length ||
-      normalized.some(([x, p], idx) => {
-        const orig = rawCurve[idx];
-        return !Array.isArray(orig) || Number(orig[0]) !== x || Number(orig[1]) !== p;
-      });
-    if (changed) fixedCount++;
-  }
+  const curve = mendHitCurve(def.hit_curve);
+  if (curve && JSON.stringify(curve) !== JSON.stringify(def.hit_curve)) fixedCount++;
 
   const rawEt = isRecord(def.error_terms) ? def.error_terms : {};
-  const etDefaults: Record<string, number> = {
-    shooter_speed: 1000,
-    target_lateral_speed: 800,
-    gunnery: 1000,
-    sensor_condition: 500,
-  };
-  const nextEt: Record<string, number> = {};
-  for (const [k, fallback] of Object.entries(etDefaults)) {
+  const fixedEt: Record<string, number> = {};
+  for (const k of [...Object.keys(ERROR_TERM_DEFAULTS), "beam_attenuation"]) {
+    const fallback = ERROR_TERM_DEFAULTS[k];
+    if (rawEt[k] === undefined && fallback === undefined) continue;
     const rawVal = Number(rawEt[k] ?? fallback);
-    const clamped = Number.isFinite(rawVal) ? Math.max(0, Math.min(5000, Math.round(rawVal))) : fallback;
-    if (rawEt[k] !== clamped) fixedCount++;
-    nextEt[k] = clamped;
+    const clamped = Number.isFinite(rawVal)
+      ? Math.max(0, Math.min(MAX_ERROR_WEIGHT, Math.round(rawVal)))
+      : (fallback ?? 1000);
+    if (rawEt[k] === clamped) continue;
+    fixedEt[k] = clamped;
+    fixedCount++;
   }
 
   return {
     patch: {
       p_min: pMin,
       p_max: pMax,
-      hit_curve: normalized,
-      error_terms: nextEt,
+      ...(curve ? { hit_curve: curve } : {}),
+      error_terms: mergeErrorTerms(rawEt, fixedEt),
     },
     fixedCount,
   };
 }
 
-/** 1-click normalizer repairing invalid power plant mass_kg and missing lifecycle states (`off`, `starting`, `online`). */
+/** Bring a power plant within `PlantDef::check` in `crates/tacsim/src/definitions/plant.rs`: a mass
+ * of 1 to 1,000,000 kg, and at least one state, none named twice. */
 export function normalizePowerPlant(
   def: Record<string, unknown>,
 ): { patch: Record<string, unknown>; fixedCount: number } {
   let fixedCount = 0;
   const origMass = Number(def.mass_kg ?? 0);
-  const massKg = Number.isFinite(origMass) && origMass >= 50 ? Math.round(origMass) : 300;
+  const massKg = Number.isFinite(origMass) && origMass >= 1 ? Math.min(1_000_000, Math.round(origMass)) : 300;
   if (massKg !== origMass) fixedCount++;
 
   const rawStates = Array.isArray(def.states)
@@ -600,11 +616,9 @@ export function normalizePowerPlant(
     : [];
   const nextStates = Array.from(new Set(rawStates));
   if (nextStates.length !== rawStates.length) fixedCount++;
-  for (const req of ["off", "starting", "online"]) {
-    if (!nextStates.includes(req)) {
-      nextStates.push(req);
-      fixedCount++;
-    }
+  if (nextStates.length === 0) {
+    nextStates.push("off", "starting", "online");
+    fixedCount++;
   }
 
   return {
@@ -807,6 +821,7 @@ export const RESOLUTION_CURVE_PRESETS: ReadonlyArray<ResolutionCurvePresetMeta> 
 
 export function buildResolutionPresetPatch(
   presetId: ResolutionCurvePresetId | string,
+  currentErrorTerms?: unknown,
 ): Record<string, unknown> {
   const p =
     RESOLUTION_CURVE_PRESETS.find((x) => x.id === presetId) ??
@@ -816,13 +831,13 @@ export function buildResolutionPresetPatch(
     p_min: p.pMin,
     p_max: p.pMax,
     hit_curve: p.hitCurve.map(([x, pm]) => [x, pm]),
-    error_terms: { ...p.errorTerms },
+    error_terms: mergeErrorTerms(currentErrorTerms, p.errorTerms),
   };
 }
 
 // =========================================================================
 // Unified Ballistics, Ammunition, Compute Core & Power Plant Pack Readiness
-// Scorecard & 1-Click 4-Domain Pack Healer (PR 208 / Engine #90)
+// Scorecard & Pack Healer (PR 208 / Engine #90)
 // =========================================================================
 
 export const KNOWN_PENETRATION_CLASSES = [
@@ -846,8 +861,6 @@ export const CANONICAL_PLANT_TIERS = [
   "Capital Ship",
 ] as const;
 
-export type BallisticsPowerReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface BallisticsPowerReadinessFinding {
   code: string;
   severity: "error" | "warning";
@@ -855,6 +868,24 @@ export interface BallisticsPowerReadinessFinding {
   entryId: string;
   message: string;
 }
+
+/** Findings on what the loader refuses, which are the only ones a healer may mend (Q-53-21). */
+const HEALABLE_FINDINGS: ReadonlySet<string> = new Set([
+  "RESOLUTION_MISSING_LABEL",
+  "RESOLUTION_BOUNDS_INVALID",
+  "RESOLUTION_CURVE_OUT_OF_RANGE",
+  "RESOLUTION_ERROR_TERM_INVALID",
+  "AMMO_MISSING_LABEL",
+  "AMMO_MISSING_PENETRATION_CLASS",
+  "AMMO_NON_POSITIVE_DAMAGE",
+  "AMMO_NON_POSITIVE_LOAD",
+  "CORE_MISSING_LABEL",
+  "CORE_INVALID_GOVERNED_FLAG",
+  "PLANT_MISSING_LABEL",
+  "PLANT_NON_POSITIVE_MASS",
+  "PLANT_NO_STATES",
+  "PLANT_DUPLICATE_STATES",
+]);
 
 export interface BallisticsPowerPackReadinessReport {
   isBallisticsPowerPack: boolean;
@@ -873,7 +904,6 @@ export interface BallisticsPowerPackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: BallisticsPowerReadinessGrade;
   readyForRelease: boolean;
   findings: BallisticsPowerReadinessFinding[];
 }
@@ -884,9 +914,7 @@ export interface BallisticsPowerPackHealResult {
   repairedResolutions: number;
   repairedAmmunition: number;
   repairedCores: number;
-  synthesizedCores: number;
   repairedPlants: number;
-  synthesizedPlants: number;
   totalActions: number;
   beforeReadiness: BallisticsPowerPackReadinessReport;
   afterReadiness: BallisticsPowerPackReadinessReport;
@@ -896,19 +924,14 @@ function compareOrdinalBp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function bpReadinessGrade(score: number): BallisticsPowerReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
 function resolutionHasErrorTermIssue(def: Record<string, unknown>): boolean {
   if (!isRecord(def.error_terms)) return true;
   const et = def.error_terms;
-  for (const k of ["shooter_speed", "target_lateral_speed", "gunnery", "sensor_condition"]) {
-    if (typeof et[k] !== "number" || !Number.isFinite(et[k]) || et[k] < 0 || et[k] > 5000) {
+  const keys = Object.keys(ERROR_TERM_DEFAULTS);
+  if (et.beam_attenuation !== undefined) keys.push("beam_attenuation");
+  for (const k of keys) {
+    const val = et[k];
+    if (typeof val !== "number" || !(val >= 0 && val <= MAX_ERROR_WEIGHT)) {
       return true;
     }
   }
@@ -931,7 +954,8 @@ function resolutionHasCurveIssue(analysis: ResolutionAnalysis): boolean {
 /**
  * Audit a rules-definition pack containing any combination of `resolution`,
  * `ammunition`, `core`, and `plant` entries for schema validity, Doc 16/17/39/49
- * invariants, and full core-class & power-plant mass-tier coverage.
+ * invariants. The core classes and plant tiers it holds are shown and not scored, because one
+ * pack cannot see what other packs hold: `auditCatalogBallisticsPowerSuite` judges coverage.
  */
 export function analyzeBallisticsPowerPackReadiness(
   doc: JsonValue,
@@ -981,7 +1005,7 @@ export function analyzeBallisticsPowerPackReadiness(
         !Number.isFinite(rawPMax) ||
         rawPMax < 0 ||
         rawPMax > 1000 ||
-        res.pMin >= res.pMax
+        res.pMin > res.pMax
       ) {
         findings.push({
           code: "RESOLUTION_BOUNDS_INVALID",
@@ -993,12 +1017,15 @@ export function analyzeBallisticsPowerPackReadiness(
         penalty += 15;
       }
       if (resolutionHasCurveIssue(res)) {
+        const mends = mendHitCurve(def.hit_curve) !== null;
         findings.push({
-          code: "RESOLUTION_CURVE_INVALID",
+          code: mends ? "RESOLUTION_CURVE_OUT_OF_RANGE" : "RESOLUTION_CURVE_INVALID",
           severity: "error",
           kind,
           entryId: id,
-          message: `Resolution "${id}" hit_curve must have >= 2 strictly increasing monotonic knots.`,
+          message: mends
+            ? `Resolution "${id}" hit_curve has a number out of range (x >= 0, chance 0..1000).`
+            : `Resolution "${id}" hit_curve must have >= 2 strictly increasing monotonic knots.`,
         });
         penalty += 16;
       }
@@ -1008,7 +1035,7 @@ export function analyzeBallisticsPowerPackReadiness(
           severity: "error",
           kind,
           entryId: id,
-          message: `Resolution "${id}" error_terms must define all 4 weights in 0..5000.`,
+          message: `Resolution "${id}" error_terms must define its weights in 0..${MAX_ERROR_WEIGHT}.`,
         });
         penalty += 12;
       }
@@ -1025,15 +1052,25 @@ export function analyzeBallisticsPowerPackReadiness(
         penalty += 5;
       }
       const pen = typeof def.penetration_class === "string" ? def.penetration_class.trim() : "";
-      if (!knownPen.has(pen)) {
+      if (!pen) {
         findings.push({
-          code: "AMMO_UNKNOWN_PENETRATION_CLASS",
+          code: "AMMO_MISSING_PENETRATION_CLASS",
           severity: "error",
           kind,
           entryId: id,
-          message: `Ammunition "${id}" uses unknown penetration_class "${pen || "(missing)"}".`,
+          message: `Ammunition "${id}" has no penetration_class.`,
         });
         penalty += 14;
+      } else if (!knownPen.has(pen)) {
+        // The loader carries any class: `AmmunitionDef` in `definitions/ammunition.rs`.
+        findings.push({
+          code: "AMMO_UNKNOWN_PENETRATION_CLASS",
+          severity: "warning",
+          kind,
+          entryId: id,
+          message: `Ammunition "${id}" uses a penetration_class no shipped round has: "${pen}".`,
+        });
+        penalty += 5;
       }
       const rawDmg = Number(def.damage ?? 0);
       if (!Number.isFinite(rawDmg) || rawDmg <= 0) {
@@ -1048,7 +1085,7 @@ export function analyzeBallisticsPowerPackReadiness(
       } else if (pen === "beam" && Math.floor((Math.floor(rawDmg) * BEAM_ARMOR_PERMILLE) / 1000) <= 0) {
         findings.push({
           code: "AMMO_BEAM_ZERO_ARMOR_DAMAGE",
-          severity: "error",
+          severity: "warning",
           kind,
           entryId: id,
           message: `Beam ammunition "${id}" damage (${rawDmg}) deals 0 armor damage under the 1/5th rule (needs >= 5).`,
@@ -1091,16 +1128,18 @@ export function analyzeBallisticsPowerPackReadiness(
       } else {
         coreClassSeen.add(rawCls);
       }
-      if (typeof def.governed !== "boolean") {
+      // An absent flag means governed: `CoreDef` in `definitions/core.rs`.
+      const governed = def.governed ?? true;
+      if (typeof governed !== "boolean") {
         findings.push({
-          code: "CORE_MISSING_GOVERNED_FLAG",
-          severity: "warning",
+          code: "CORE_INVALID_GOVERNED_FLAG",
+          severity: "error",
           kind,
           entryId: id,
-          message: `Compute core "${id}" must explicitly set boolean governed flag.`,
+          message: `Compute core "${id}" governed flag must be true or false.`,
         });
-        penalty += 6;
-      } else if (def.governed) {
+        penalty += 14;
+      } else if (governed) {
         hasGovernedCore = true;
       } else {
         hasUngovernedCore = true;
@@ -1133,23 +1172,34 @@ export function analyzeBallisticsPowerPackReadiness(
       if (new Set(pl.states).size !== pl.states.length) {
         findings.push({
           code: "PLANT_DUPLICATE_STATES",
-          severity: "warning",
+          severity: "error",
           kind,
           entryId: id,
           message: `Power plant "${id}" states list contains duplicate entries.`,
         });
         penalty += 6;
       }
+      if (pl.states.length === 0) {
+        findings.push({
+          code: "PLANT_NO_STATES",
+          severity: "error",
+          kind,
+          entryId: id,
+          message: `Power plant "${id}" names no states.`,
+        });
+        penalty += 12;
+        continue;
+      }
       for (const req of ["off", "starting", "online"]) {
         if (!pl.states.includes(req)) {
           findings.push({
             code: "PLANT_MISSING_LIFECYCLE_STATE",
-            severity: "error",
+            severity: "warning",
             kind,
             entryId: id,
             message: `Power plant "${id}" is missing lifecycle state "${req}".`,
           });
-          penalty += 12;
+          penalty += 5;
         }
       }
     }
@@ -1172,54 +1222,12 @@ export function analyzeBallisticsPowerPackReadiness(
       message: "Pack has no resolution, ammunition, compute core, or power plant entries.",
     });
     penalty += 50;
-  } else {
-    for (const cls of missingCoreClasses) {
-      findings.push({
-        code: "MISSING_CORE_CLASS_TIER",
-        severity: "warning",
-        kind: "core",
-        entryId: "(pack)",
-        message: `Compute core pack is missing Class ${cls} coverage.`,
-      });
-      penalty += 8;
-    }
-    if (coreCount > 0 && !hasGovernedCore) {
-      findings.push({
-        code: "MISSING_GOVERNED_CORE",
-        severity: "warning",
-        kind: "core",
-        entryId: "(pack)",
-        message: "Compute core pack has no governed (Registry-compliant) core entry.",
-      });
-      penalty += 8;
-    }
-    if (coreCount > 0 && !hasUngovernedCore) {
-      findings.push({
-        code: "MISSING_UNGOVERNED_CORE",
-        severity: "warning",
-        kind: "core",
-        entryId: "(pack)",
-        message: "Compute core pack has no ungoverned refit core variant.",
-      });
-      penalty += 8;
-    }
-    for (const tier of missingPlantTiers) {
-      findings.push({
-        code: "MISSING_PLANT_MASS_TIER",
-        severity: "warning",
-        kind: "plant",
-        entryId: "(pack)",
-        message: `Power plant pack is missing a "${tier}" mass-tier entry.`,
-      });
-      penalty += 5;
-    }
   }
 
   const totalErrors = findings.filter((f) => f.severity === "error").length;
   const totalWarnings = findings.filter((f) => f.severity === "warning").length;
-  const autoFixableCount = totalErrors + totalWarnings;
+  const autoFixableCount = findings.filter((f) => HEALABLE_FINDINGS.has(f.code)).length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = bpReadinessGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1239,18 +1247,15 @@ export function analyzeBallisticsPowerPackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
 }
 
 /**
- * 1-Click 4-Domain Ballistics, Ammunition, Compute Core & Power Plant Pack Healer:
- * 1) Repairs resolution curves, bounds, error terms, and blank labels (or seeds stock resolution if empty)
- * 2) Repairs ammunition penetration_class, zero/under-threshold beam damage, zero load, and blank labels
- * 3) Repairs compute core classes, governed flags, labels, and synthesizes missing I/II/III + governed/ungoverned coverage
- * 4) Repairs power plant mass, duplicate/missing lifecycle states, labels, and synthesizes missing Doc 39 mass tiers
+ * Mend what the loader refuses in a pack of resolution, ammunition, core and plant entries, and
+ * nothing else (Q-53-21). A core class that is not I, II or III stays as written. It adds no entry: a stock id belongs to the shipped pack that declares
+ * it, and the server refuses one id in two packs.
  */
 export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHealResult {
   const beforeReadiness = analyzeBallisticsPowerPackReadiness(doc);
@@ -1261,53 +1266,22 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
       repairedResolutions: 0,
       repairedAmmunition: 0,
       repairedCores: 0,
-      synthesizedCores: 0,
       repairedPlants: 0,
-      synthesizedPlants: 0,
       totalActions: 0,
       beforeReadiness,
       afterReadiness: beforeReadiness,
     };
   }
 
-  const workingDoc: Record<string, unknown> = isRecord(doc)
-    ? (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>)
-    : {
-        manifest: { id: "tacsim.pack.resolution", version: 1, kind: "rules_definition" },
-        entries: {},
-      };
-  if (!isRecord(workingDoc.entries)) workingDoc.entries = {};
+  const workingDoc = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = workingDoc.entries as Record<string, Record<string, unknown>>;
 
   let repairedResolutions = 0;
   let repairedAmmunition = 0;
   let repairedCores = 0;
-  let synthesizedCores = 0;
   let repairedPlants = 0;
-  let synthesizedPlants = 0;
-
-  const knownPen = new Set<string>(KNOWN_PENETRATION_CLASSES);
-  const knownCore = new Set<string>(CANONICAL_CORE_CLASSES);
-
-  const allocateUniqueEntryId = (stem: string): string => {
-    if (!Object.prototype.hasOwnProperty.call(entries, stem)) return stem;
-    let suffix = 2;
-    while (Object.prototype.hasOwnProperty.call(entries, `${stem}_${suffix}`)) suffix++;
-    return `${stem}_${suffix}`;
-  };
-
-  if (beforeReadiness.totalEntries === 0) {
-    const resId = allocateUniqueEntryId("tacsim.resolution.stock");
-    entries[resId] = {
-      kind: "resolution",
-      def: buildResolutionPresetPatch("stock_direct_fire"),
-    };
-    repairedResolutions++;
-  }
 
   const entryIds = Object.keys(entries).sort(compareOrdinalBp);
-  let coreCount = 0;
-  let plantCount = 0;
 
   for (const id of entryIds) {
     const raw = entries[id];
@@ -1326,10 +1300,7 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
       if (needsNorm) {
         const norm = normalizeResolutionCurve(def);
         if (norm.fixedCount > 0) {
-          def.p_min = norm.patch.p_min;
-          def.p_max = norm.patch.p_max;
-          def.hit_curve = norm.patch.hit_curve;
-          def.error_terms = norm.patch.error_terms;
+          Object.assign(def, norm.patch);
           repairedResolutions += norm.fixedCount;
         }
       }
@@ -1339,7 +1310,7 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
         repairedAmmunition++;
       }
       let pen = typeof def.penetration_class === "string" ? def.penetration_class.trim() : "";
-      if (!knownPen.has(pen)) {
+      if (!pen) {
         def.penetration_class = "he";
         pen = "he";
         repairedAmmunition++;
@@ -1348,9 +1319,6 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
       if (!Number.isFinite(rawDmg) || rawDmg <= 0) {
         def.damage = pen === "beam" ? 25 : 20;
         repairedAmmunition++;
-      } else if (pen === "beam" && Math.floor((Math.floor(rawDmg) * BEAM_ARMOR_PERMILLE) / 1000) <= 0) {
-        def.damage = 25;
-        repairedAmmunition++;
       }
       const rawLoad = Number(def.count_per_load ?? 0);
       if (!Number.isFinite(rawLoad) || rawLoad <= 0) {
@@ -1358,14 +1326,8 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
         repairedAmmunition++;
       }
     } else if (kind === "core") {
-      coreCount++;
-      let cls = typeof def.class === "string" ? def.class.trim() : "";
-      if (!knownCore.has(cls)) {
-        def.class = "I";
-        cls = "I";
-        repairedCores++;
-      }
-      if (typeof def.governed !== "boolean") {
+      const cls = typeof def.class === "string" ? def.class.trim() : "";
+      if (def.governed !== undefined && typeof def.governed !== "boolean") {
         def.governed = true;
         repairedCores++;
       }
@@ -1374,7 +1336,6 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
         repairedCores++;
       }
     } else if (kind === "plant") {
-      plantCount++;
       if (typeof def.label !== "string" || !def.label.trim()) {
         def.label = "power plant";
         repairedPlants++;
@@ -1391,75 +1352,10 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
     }
   }
 
-  // Synthesize missing core class tiers & governed/ungoverned variants when pack holds cores
-  if (coreCount > 0) {
-    const midCore = analyzeBallisticsPowerPackReadiness(workingDoc as JsonValue);
-    const corePresetsByClass: Record<string, { stem: string; preset: ComputeCorePresetId }> = {
-      I: { stem: "tacsim.core.doctrine", preset: "doctrine" },
-      II: { stem: "tacsim.core.line", preset: "line" },
-      III: { stem: "tacsim.core.command", preset: "command" },
-    };
-    for (const missingCls of midCore.missingCoreClasses) {
-      const cfg = corePresetsByClass[missingCls];
-      if (!cfg) continue;
-      const newId = allocateUniqueEntryId(cfg.stem);
-      entries[newId] = {
-        kind: "core",
-        def: buildComputeCorePresetPatch(cfg.preset),
-      };
-      synthesizedCores++;
-    }
-    const postClassCore = analyzeBallisticsPowerPackReadiness(workingDoc as JsonValue);
-    if (!postClassCore.hasGovernedCore) {
-      const newId = allocateUniqueEntryId("tacsim.core.doctrine");
-      entries[newId] = {
-        kind: "core",
-        def: buildComputeCorePresetPatch("doctrine"),
-      };
-      synthesizedCores++;
-    }
-    if (!postClassCore.hasUngovernedCore) {
-      const newId = allocateUniqueEntryId("tacsim.core.command_ungoverned");
-      entries[newId] = {
-        kind: "core",
-        def: buildComputeCorePresetPatch("command_ungoverned"),
-      };
-      synthesizedCores++;
-    }
-  }
-
-  // Synthesize missing Doc 39 power plant mass tiers when pack holds plants
-  if (plantCount > 0) {
-    const midPlant = analyzeBallisticsPowerPackReadiness(workingDoc as JsonValue);
-    const plantPresetByTier: Record<string, PowerPlantPresetId> = {
-      "Light / Drone": "light_mk1",
-      "Armored Vehicle": "vehicle_mk1",
-      "Biped / Walker": "walker_mk1",
-      "Station / Aux": "station_mk1",
-      "Orbital Hauler": "hauler_mk1",
-      "Capital Ship": "capital_mk1",
-    };
-    for (const missingTier of midPlant.missingPlantTiers) {
-      const presetId = plantPresetByTier[missingTier];
-      if (!presetId) continue;
-      const newId = allocateUniqueEntryId(`tacsim.plant.${presetId}`);
-      entries[newId] = {
-        kind: "plant",
-        def: buildPowerPlantPresetPatch(presetId),
-      };
-      synthesizedPlants++;
-    }
-  }
-
   const nextDoc = workingDoc as JsonValue;
   const afterReadiness = analyzeBallisticsPowerPackReadiness(nextDoc);
   const totalActions =
-    repairedResolutions +
-    repairedAmmunition +
-    repairedCores +
-    synthesizedCores +
-    repairedPlants +
-    synthesizedPlants;
+    repairedResolutions + repairedAmmunition + repairedCores + repairedPlants;
 
   return {
     doc: nextDoc,
@@ -1467,9 +1363,7 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
     repairedResolutions,
     repairedAmmunition,
     repairedCores,
-    synthesizedCores,
     repairedPlants,
-    synthesizedPlants,
     totalActions,
     beforeReadiness,
     afterReadiness,
@@ -1480,8 +1374,6 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
 // Multi-Pack Ground Ballistics, Ammunition, Compute Core & Power Plant
 // Support Suite Matrix (PR 274 / Engine #156)
 // =========================================================================
-
-export type BallisticsPowerGrade = "A" | "B" | "C" | "D" | "F";
 
 export type BallisticsPowerSuiteFindingCode =
   | "EMPTY_SUPPORT_SUITE"
@@ -1515,7 +1407,6 @@ export interface SupportPackSummaryRow {
   plantCount: number;
   entryCount: number;
   readinessScore: number;
-  grade: BallisticsPowerGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1545,7 +1436,6 @@ export interface CatalogBallisticsPowerSuiteReport {
   errorCount: number;
   warningCount: number;
   suiteScore: number;
-  grade: BallisticsPowerGrade;
   packs: SupportPackSummaryRow[];
   findings: BallisticsPowerSuiteFinding[];
   summary: string;
@@ -1568,14 +1458,6 @@ const CANONICAL_PLANT_TIER_LABELS: readonly string[] = [
   "Orbital Hauler",
   "Capital Ship",
 ];
-
-function supportSuiteGradeForScore(score: number): BallisticsPowerGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
 
 /** Returns true if `doc` contains at least one `resolution`, `ammunition`, `core`, or `plant` entry. */
 export function isBallisticsPowerPackDoc(doc: JsonValue | null | undefined): boolean {
@@ -1604,14 +1486,15 @@ function hasWeaponEntriesBp(doc: JsonValue | null | undefined): boolean {
  * Cross-audits multi-pack ground combat support catalogs (`ammunition/*.json`,
  * `cores/cores.json`, `plants/plants.json`, `resolution` packs, plus optional
  * `weapons/*.json` packs for cross-pack ammunition & delivery verification).
+ * A gun's ammunition is looked up in the supplied packs, then in `guns`.
  */
 export function auditCatalogBallisticsPowerSuite(
   inputs: readonly BallisticsPowerCatalogPackInput[],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): CatalogBallisticsPowerSuiteReport {
   const packRows: SupportPackSummaryRow[] = [];
   const entryIdOwners = new Map<string, string[]>();
-  const ammoById = new Map<string, { penetrationClass: string; damage: number }>();
-  const ammoConsumerCount = new Map<string, number>();
+  const suppliedAmmoIds = new Set<string>();
   const penSeen = new Set<string>();
   const coreSeen = new Set<string>();
   const plantTierSeen = new Set<string>();
@@ -1667,11 +1550,8 @@ export function auditCatalogBallisticsPowerSuite(
       } else if (k === "ammunition") {
         ammunitionCount += 1;
         const pen = typeof def.penetration_class === "string" ? def.penetration_class.trim() : "";
-        const dmg = typeof def.damage === "number" && Number.isFinite(def.damage) ? def.damage : 0;
         if (pen) penSeen.add(pen);
-        if (!ammoById.has(eid)) {
-          ammoById.set(eid, { penetrationClass: pen, damage: dmg });
-        }
+        suppliedAmmoIds.add(eid);
       } else if (k === "core") {
         coreCount += 1;
         const cls = typeof def.class === "string" ? def.class.trim() : "";
@@ -1693,7 +1573,6 @@ export function auditCatalogBallisticsPowerSuite(
       plantCount: ready.plantCount,
       entryCount: ready.totalEntries,
       readinessScore: ready.readinessScore,
-      grade: ready.grade,
       readyForRelease: ready.readyForRelease,
       errorCount: ready.totalErrors,
       warningCount: ready.totalWarnings,
@@ -1710,12 +1589,14 @@ export function auditCatalogBallisticsPowerSuite(
   );
 
   // Cross-pack weapon -> ammunition linkage
+  const suiteGuns = layGunCatalog(inputs.map((input) => input?.doc), guns);
   let totalWeaponsChecked = 0;
   let linkedWeaponAmmoCount = 0;
   let unresolvedWeaponAmmoCount = 0;
   const weaponCrossFindings: BallisticsPowerSuiteFinding[] = [];
 
   for (const wp of weaponPacks) {
+    const mayMiss = mayMissReferences(wp.doc, suiteGuns);
     const entriesObj = ((wp.doc as Record<string, unknown>).entries ?? {}) as Record<string, unknown>;
     const wIds = Object.keys(entriesObj)
       .filter((k) => {
@@ -1729,11 +1610,12 @@ export function auditCatalogBallisticsPowerSuite(
       totalWeaponsChecked += 1;
       const delivery = typeof def.delivery === "string" && def.delivery.trim() ? def.delivery.trim() : "direct";
       const ammoRef = typeof def.ammunition === "string" ? def.ammunition.trim() : "";
-      if (ammunitionCount === 0) continue;
       if (!ammoRef || ammoRef === "none") continue;
 
-      const ammoInfo = ammoById.get(ammoRef);
-      if (!ammoInfo) {
+      const ammoDef = suiteGuns.ammunition.get(ammoRef)?.def;
+      if (!ammoDef) {
+        // A pack that nobody here has read may hold it, so it is not checked.
+        if (mayMiss) continue;
         unresolvedWeaponAmmoCount += 1;
         weaponCrossFindings.push({
           severity: "error",
@@ -1743,15 +1625,15 @@ export function auditCatalogBallisticsPowerSuite(
         });
       } else {
         linkedWeaponAmmoCount += 1;
-        ammoConsumerCount.set(ammoRef, (ammoConsumerCount.get(ammoRef) ?? 0) + 1);
+        const penetrationClass = String(ammoDef.penetration_class ?? "").trim();
         const weaponIsBeam = delivery === "beam";
-        const ammoIsBeam = ammoInfo.penetrationClass === "beam";
+        const ammoIsBeam = penetrationClass === "beam";
         if (weaponIsBeam !== ammoIsBeam) {
           weaponCrossFindings.push({
             severity: "error",
             code: "WEAPON_AMMO_DELIVERY_MISMATCH",
             targetId: wid,
-            message: `Weapon '${wid}' (${delivery} delivery) is paired with incompatible '${ammoInfo.penetrationClass}' ammunition '${ammoRef}'.`,
+            message: `Weapon '${wid}' (${delivery} delivery) is paired with incompatible '${penetrationClass}' ammunition '${ammoRef}'.`,
           });
         }
       }
@@ -1767,12 +1649,12 @@ export function auditCatalogBallisticsPowerSuite(
 
   const unusedAmmoIds: string[] = [];
   if (ammunitionCount > 0 && totalWeaponsChecked > 0) {
-    const sortedAmmoIds = Array.from(ammoById.keys()).sort(compareOrdinalBp);
-    for (const aid of sortedAmmoIds) {
-      if ((ammoConsumerCount.get(aid) ?? 0) === 0) {
-        unusedAmmoIds.push(aid);
-      }
-    }
+    const usedAmmoIds = new Set(
+      [...suiteGuns.guns.values()].map((gun) => String(gun.def.ammunition ?? "").trim()),
+    );
+    unusedAmmoIds.push(
+      ...Array.from(suppliedAmmoIds).sort(compareOrdinalBp).filter((aid) => !usedAmmoIds.has(aid)),
+    );
   }
 
   const totalSupportPacks = packRows.length;
@@ -1795,7 +1677,7 @@ export function auditCatalogBallisticsPowerSuite(
           severity: "error",
           code: "SUPPORT_PACK_NOT_READY",
           targetId: pr.packId,
-          message: `Support pack '${pr.packId}' is not release-ready (Grade ${pr.grade} ${pr.readinessScore}%, ${pr.errorCount}e/${pr.warningCount}w).`,
+          message: `Support pack '${pr.packId}' needs work (advice score ${pr.readinessScore}%, ${pr.errorCount}e/${pr.warningCount}w).`,
         });
       }
     }
@@ -1876,7 +1758,7 @@ export function auditCatalogBallisticsPowerSuite(
         severity: "warning",
         code: "UNUSED_AMMUNITION_ENTRY",
         targetId: uaid,
-        message: `Ammunition '${uaid}' is not referenced by any weapon pack in the suite.`,
+        message: `Ammunition '${uaid}' is not named by any known weapon.`,
       });
     }
   }
@@ -1887,15 +1769,14 @@ export function auditCatalogBallisticsPowerSuite(
     totalSupportPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
-  const grade = supportSuiteGradeForScore(suiteScore);
 
-  const summary = `Ground Support Matrix Grade ${grade} (${suiteScore}%) · ${readyPackCount}/${totalSupportPacks} packs · ${ammunitionCount} ammo (${coveredPenetrationClasses.length}/5 pen) · ${coreCount} core (${coveredCoreClasses.length}/3 cls) · ${plantCount} plant (${coveredPlantTiers.length}/6 tier) · ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapons linked · ${errorCount}e/${warningCount}w`;
+  const summary = `Ground Support Matrix: advice score ${suiteScore}% · ${readyPackCount}/${totalSupportPacks} packs · ${ammunitionCount} ammo (${coveredPenetrationClasses.length}/5 pen) · ${coreCount} core (${coveredCoreClasses.length}/3 cls) · ${plantCount} plant (${coveredPlantTiers.length}/6 tier) · ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapons linked · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix",
     "",
-    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Packs:** ${totalSupportPacks} support pack(s) (${readyPackCount}/${totalSupportPacks} release-ready) · ${totalSupportEntries} total entries (${resolutionCount} resolution / ${ammunitionCount} ammo / ${coreCount} core / ${plantCount} plant)`,
+    `- **Advice score:** ${suiteScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalSupportPacks} support pack(s) (${readyPackCount}/${totalSupportPacks} clear) · ${totalSupportEntries} total entries (${resolutionCount} resolution / ${ammunitionCount} ammo / ${coreCount} core / ${plantCount} plant)`,
     `- **Coverage:** Penetration ${coveredPenetrationClasses.length}/5 (${coveredPenetrationClasses.length > 0 ? coveredPenetrationClasses.join(", ") : "none"}) · Cores ${coveredCoreClasses.length}/3 (governed=${hasGovernedCore ? "yes" : "no"}, ungoverned=${hasUngovernedCore ? "yes" : "no"}) · Plants ${coveredPlantTiers.length}/6`,
     `- **Weapon Cross-Links:** ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapon(s) matched (${unresolvedWeaponAmmoCount} unresolved, ${unusedAmmoIds.length} unused ammo)`,
   ];
@@ -1905,12 +1786,12 @@ export function auditCatalogBallisticsPowerSuite(
       "",
       "### Support Packs (Weakest First)",
       "",
-      "| Pack | Res | Ammo | Core | Plant | Readiness | Status |",
+      "| Pack | Res | Ammo | Core | Plant | Advice score | Status |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const pr of packRows) {
       mdLines.push(
-        `| \`${pr.packId}\` | ${pr.resolutionCount} | ${pr.ammunitionCount} | ${pr.coreCount} | ${pr.plantCount} | ${pr.grade} (${pr.readinessScore}%) | ${pr.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${pr.packId}\` | ${pr.resolutionCount} | ${pr.ammunitionCount} | ${pr.coreCount} | ${pr.plantCount} | ${pr.readinessScore}% | ${pr.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }
@@ -1946,7 +1827,6 @@ export function auditCatalogBallisticsPowerSuite(
     errorCount,
     warningCount,
     suiteScore,
-    grade,
     packs: packRows,
     findings,
     summary,

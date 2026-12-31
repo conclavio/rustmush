@@ -29,7 +29,7 @@ namespace TacSim.Tests
                                 ""damp_roll_mdeg_s_per_frame"": 120
                             },
                             ""mounts"": [
-                                { ""id"": ""laser_1"", ""mount"": ""tacsim.space_mount.turret_laser"", ""mode"": ""offence"" },
+                                { ""id"": ""laser_1"", ""mount"": ""tacsim.space_mount.turret_laser"", ""modes"": [""offence"", ""defence""], ""mode"": ""offence"" },
                                 { ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 },
                                 { ""id"": ""pdc_2"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 }
                             ]
@@ -42,6 +42,12 @@ namespace TacSim.Tests
             Assert.AreEqual("hauler", rep.ScreenRating);
             Assert.AreEqual(1.0, rep.ScreenCapacity, 0.01);
             Assert.IsFalse(rep.RcsBalanced);
+            // B-390: two rotaries of 2,000 rounds, each a burst of 50 every 0.5 s from its own magazine.
+            Assert.AreEqual(20, rep.PdcBurstEnduranceS);
+            var corvette = TacSimSpaceFitAuditModel.Analyze(
+                TacSimStationTestGround.Shipped("space/fits.json")["entries"]["tacsim.space_fit.corvette"]["def"]);
+            Assert.AreEqual(30, corvette.PdcBurstEnduranceS);
+            Assert.AreEqual(144, corvette.SpinalEnduranceS);
 
             var balanced = TacSimSpaceFitAuditModel.BalanceRcsDamping(doc, "tacsim.space_fit.dray");
             var flipped = TacSimSpaceFitAuditModel.FlipDualModeLaserPosture(balanced, "tacsim.space_fit.dray", "defence");
@@ -54,7 +60,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpaceFitAuditFlagsBrokenModesEmptyMagazinesNonPositiveRcsAndHealsInOneClick()
+        public void SpaceFitAuditFlagsBrokenModesEmptyMagazinesAndNonPositiveRcs()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -92,12 +98,6 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_RCS_RATE"));
             Assert.AreEqual(1, before.TorpedoTubes);
             Assert.AreEqual(1, before.SpinalGuns);
-
-            var healed = TacSimSpaceFitAuditModel.RepairSpaceFit(doc, "tacsim.space_fit.corvette", out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 7);
-            var after = TacSimSpaceFitAuditModel.Analyze(healed["entries"]["tacsim.space_fit.corvette"]["def"]);
-            Assert.AreEqual(0, after.Findings.Count);
-            Assert.AreEqual(100, after.ReadinessScore);
         }
 
         [Test]
@@ -135,7 +135,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpaceFitPackReadinessAndSixStageHealerWireThroughComponentStudioView()
+        public void SpaceFitPackReadinessShowsInComponentStudioView()
         {
             var emptyPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -149,16 +149,7 @@ namespace TacSim.Tests
             var emptyRep = TacSimSpaceFitAuditModel.AnalyzePackReadiness(emptyPack, catalog.Units);
             Assert.AreEqual(0, emptyRep.FitCount);
             Assert.AreEqual(0, emptyRep.ReadinessScore);
-            Assert.AreEqual("F", emptyRep.Grade);
             Assert.AreEqual(2, emptyRep.UncoveredShipUnitIds.Count);
-
-            var synthHeal = TacSimSpaceFitAuditModel.HealPack(emptyPack, catalog.Units);
-            Assert.IsTrue(synthHeal.Changed);
-            Assert.AreEqual(2, synthHeal.SynthesizedFits);
-            Assert.AreEqual(1, synthHeal.PinnedManifestRequires);
-            Assert.AreEqual(100, synthHeal.ScoreAfter);
-            Assert.AreEqual("A", synthHeal.GradeAfter);
-            Assert.IsFalse(TacSimSpaceFitAuditModel.HealPack(synthHeal.Doc, catalog.Units).Changed);
 
             var brokenPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -178,30 +169,17 @@ namespace TacSim.Tests
             }");
 
             var parent = new GameObject("SpaceFitViewTest");
-            JsonNode committed = null;
-            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            var view = new TacSimComponentStudioView(parent.transform, null, (_, __) => { });
             view.Refresh(brokenPack, "tacsim.space_fit.dray", catalog);
 
             Assert.IsNotNull(view.LastSpaceFitPackReadiness);
-            Assert.AreEqual(61, view.LastSpaceFitPackReadiness.ReadinessScore);
-            Assert.AreEqual("D", view.LastSpaceFitPackReadiness.Grade);
+            Assert.AreEqual(67, view.LastSpaceFitPackReadiness.ReadinessScore);
             Assert.Greater(view.LastSpaceFitPackReadiness.AutoFixableCount, 0);
-            StringAssert.Contains("Fleet Readiness: Grade D", view.TelemetryText);
+            StringAssert.Contains($"Fleet advice score {view.LastSpaceFitPackReadiness.ReadinessScore}%", view.TelemetryText);
 
-            var viewHeal = view.TriggerHealSpaceFitPack();
-            Assert.IsNotNull(viewHeal);
-            Assert.IsTrue(viewHeal.Changed);
-            Assert.IsNotNull(committed);
-            Assert.AreEqual(100, viewHeal.ScoreAfter);
-            Assert.AreEqual("A", viewHeal.GradeAfter);
-
-            view.Refresh(committed, "tacsim.space_fit.dray", catalog);
-            Assert.AreEqual(100, view.LastSpaceFitPackReadiness.ReadinessScore);
-            Assert.IsTrue(view.LastSpaceFitPackReadiness.ReadyForRelease);
-            Assert.AreEqual(0, view.LastSpaceFitPackReadiness.AutoFixableCount);
             Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
-            Assert.AreEqual(2, view.LastCatalogSpaceOrdnanceSuite.TotalFits);
-            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+            Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalFits);
+            StringAssert.Contains("Space Ordnance Matrix: advice score", view.TelemetryText);
 
             var mountDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
@@ -218,12 +196,11 @@ namespace TacSim.Tests
             view.Refresh(mountDoc, "tacsim.space_mount.rotary_pd", catalog);
             Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
             Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalMounts);
-            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+            StringAssert.Contains("Space Ordnance Matrix: advice score", view.TelemetryText);
 
             var emptyOrd = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(
                 new System.Collections.Generic.List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>());
             Assert.AreEqual(0, emptyOrd.SuiteScore);
-            Assert.AreEqual("F", emptyOrd.Grade);
             Assert.AreEqual(1, emptyOrd.Findings.Count);
             Assert.AreEqual("EMPTY_SPACE_ORDNANCE_SUITE", emptyOrd.Findings[0].Code);
         }

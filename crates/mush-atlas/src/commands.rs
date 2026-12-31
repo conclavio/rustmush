@@ -179,7 +179,9 @@ fn cmd_atlas(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 })
         };
         match nb {
-            Some(nb) => view::neighborhood(state, ctx.w, actor, nb, staff),
+            Some(nb) => view::neighborhood(state, ctx.w, actor, nb, staff, &|who| {
+                ctx.can_perceive(actor, who)
+            }),
             None if query.is_empty() => return Err(CmdError::msg(nowhere(here))),
             None => {
                 return Err(CmdError::msg(format!(
@@ -473,6 +475,12 @@ fn pack_plan(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
     } else if blocking > 0 {
         lines.push(" Fix the blocking findings and plan again.".to_string());
     } else {
+        if let Some(latched) = plan.latched.filter(|_| plan.keeps_every_entry()) {
+            lines.push(format!(
+                " No entry changes. Apply only moves this world from version {latched} to {}.",
+                plan.version
+            ));
+        }
         lines.push(format!(
             " fingerprint {fingerprint} — @atlas/pack apply {fingerprint}"
         ));

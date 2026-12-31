@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ import { onlyReaches } from "./reach";
 import ReplayScreen from "./ReplayScreen.svelte";
 import { COCKPIT_VIEW_CELLS } from "$lib/cockpit";
 import type { GameApp } from "$lib/game.svelte";
+import { loadPictureHd } from "$lib/picture";
 import { composeReplayWindow, frameAt, WAITING_FOR_THE_REPLAY } from "$lib/replay";
 import { ReplayStore } from "$lib/stores/replay.svelte";
 
@@ -155,6 +156,15 @@ describe("ReplayScreen mounted", () => {
     expect(viewBtns.map((b) => b.textContent)).toEqual(["overview", "tactical", "cockpit"]);
     expect(viewBtns[0]?.classList.contains("active")).toBe(true);
 
+    // A native dialog, such as a question from the server, keeps the key.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "v" });
+    await tick();
+    expect(viewBtns[0]?.classList.contains("active")).toBe(true);
+    native.remove();
+
     await fireEvent.keyDown(window, { key: "v" });
     await tick();
     expect(viewBtns[1]?.classList.contains("active")).toBe(true);
@@ -187,7 +197,7 @@ describe("ReplayScreen mounted", () => {
     expect(screen.getByRole("button", { name: "1280p" })).toBeTruthy();
     expect(canvas.width).toBe(1280);
     expect(canvas.height).toBe(720);
-    expect(localStorage.getItem("rustmush.pictureHd")).toBe("1");
+    expect(localStorage.getItem("rustmush.pictureHd")).toBe("on");
 
     // Zoom controls in tactical view + Wave FP min/max boundary disable guards
     const replayZoomOut = screen.getByRole("button", { name: "zoom out" }) as HTMLButtonElement;
@@ -230,6 +240,36 @@ describe("ReplayScreen mounted", () => {
     localStorage.removeItem("rustmush.pictureHd");
   });
 
+  it("shares the HD choice with the cockpit's picture, and reads its own older words (B-463)", async () => {
+    const hdButton = (): HTMLElement => screen.getByRole("button", { name: /^(640p|1280p)$/ });
+    // The button is on the tactical view.
+    const openedTactical = async (): Promise<void> => {
+      cleanup();
+      await opened();
+      await fireEvent.click(document.querySelectorAll("button.view-btn")[1]!);
+    };
+    for (const [saved, label] of [
+      ["on", "1280p"], // the cockpit's words
+      ["off", "640p"],
+      ["1", "1280p"], // what the replay wrote before
+      ["0", "640p"],
+    ] as const) {
+      localStorage.setItem("rustmush.pictureHd", saved);
+      expect(loadPictureHd(true), saved).toBe(label === "1280p");
+      await openedTactical();
+      expect(hdButton().textContent, saved).toBe(label);
+    }
+
+    // HD off in the replay: the cockpit, whose own default is HD, opens without it.
+    localStorage.setItem("rustmush.pictureHd", "on");
+    await openedTactical();
+    await fireEvent.click(hdButton());
+    expect(hdButton().textContent).toBe("640p");
+    expect(loadPictureHd(true)).toBe(false);
+    localStorage.removeItem("rustmush.pictureHd");
+    expect(loadPictureHd(true)).toBe(true);
+  });
+
   it("Wave AB: supports playback speed presets, team filtering, timeline event pins, and combat scorecard", async () => {
     vi.useFakeTimers();
     try {
@@ -250,7 +290,11 @@ describe("ReplayScreen mounted", () => {
       const sc = screen.getByLabelText("replay combat scorecard");
       expect(sc.textContent).toContain("Red");
       expect(sc.textContent).toContain("Blue");
-      expect(sc.textContent).toContain("Top Gun:");
+      expect(sc.textContent).toContain("Top Gun: RA, 1/1 shots hit (100%), 0 kills");
+      expect(screen.getByLabelText("match score").textContent).toBe(
+        "Red: 1/1 shots hit (100%), 0 kills · Blue: 0/1 shots hit (0%), 0 kills",
+      );
+      expect(screen.getByLabelText("units").textContent).toContain("0/1 shots hit (0%), 0 kills");
 
       // Clickable timeline pin jumps directly to that combat moment
       const pinBtn = screen.getByRole("button", { name: "Jump to RA hit BA" });
@@ -298,6 +342,17 @@ describe("ReplayScreen mounted", () => {
       const keysStrip = screen.getByLabelText("replay keyboard shortcuts");
       expect(keysStrip.textContent).toContain("Play/Pause");
 
+      // B-319: a refused copy shows the report, and the button does not say that it was copied.
+      // jsdom draws no `<dialog>`.
+      HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.open = true;
+      };
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      await fireEvent.click(screen.getByLabelText("copy replay after action report"));
+      expect(((await screen.findByLabelText("text to copy")) as HTMLTextAreaElement).value).toContain("Match 7: ");
+      expect(screen.getByLabelText("copy replay after action report").textContent).toBe("Copy AAR");
+      document.querySelector("dialog[aria-label='Copy by hand']")!.dispatchEvent(new Event("close"));
+
       // Wave CF: 1-click Copy AAR button formats and copies battle after-action report
       let copiedText = "";
       Object.defineProperty(navigator, "clipboard", {
@@ -308,16 +363,23 @@ describe("ReplayScreen mounted", () => {
         },
         configurable: true,
       });
+      // B-119: copied from the first keyframe, it still gives the whole match's score
+      const copyBtn = screen.getByLabelText("copy replay after action report");
+      replay.seek(0);
+      await tick();
+      await fireEvent.click(copyBtn);
+      const fromTheStart = copiedText;
+      expect(fromTheStart).toContain("left: 1/1 shots hit (100%), 0 kills. Blue");
       replay.seek(9000);
       await tick();
-      const copyBtn = screen.getByLabelText("copy replay after action report");
       await fireEvent.click(copyBtn);
       await tick();
-      expect(copiedText).toContain("Match #");
+      expect(copiedText).toBe(fromTheStart);
+      expect(copiedText).toContain("Match 7: aborted. Red, 2 of 2 left: ");
       expect(copiedText).toContain("Red");
       expect(copiedText).toContain("Blue");
       expect(copiedText).toContain("Top Gun:");
-      expect(copyBtn.textContent).toBe("Copied AAR");
+      await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied AAR"));
       expect(copyBtn.classList.contains("active")).toBe(true);
       expect(copyBtn.getAttribute("aria-pressed")).toBe("true");
 
@@ -446,6 +508,37 @@ describe("ReplayScreen mounted live", () => {
     // Still nothing from the decoys beside it.
     expect(body).not.toContain("Decoy");
     expect(body).not.toContain("#909");
+  });
+
+  it("draws the zone of a running hold match, and none in a match without one (B-468)", async () => {
+    const plain = HTMLCanvasElement.prototype.getContext;
+    const squares: number[][] = [];
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+      const ctx = plain.call(this, "2d") as unknown as Record<string, unknown>;
+      ctx["strokeRect"] = (...at: number[]) => ctx["strokeStyle"] === "#f2c94c" && squares.push(at);
+      return ctx;
+    } as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const { replay } = mount();
+    replay.applyMap(read("cockpit", "arena_map.json"));
+    const picture = (seq: number, objective: unknown): void => {
+      replay.applyObserver(
+        { match: 7, now_ms: seq * 1_000, cell_cm: 1_000, width: 96, height: 64, objective, units: [["RA", "R", 6, 4, 90, 301, "pm"]] },
+        seq,
+        0,
+      );
+    };
+    picture(1, null);
+    replay.applyMap(read("cockpit", "arena_map.json"));
+    await tick();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(squares).toEqual([]);
+    picture(2, { cell: [10, 8], letter: "B", radius_cells: 2 });
+    await tick();
+    const canvas = document.querySelector("canvas")!;
+    const win = composeReplayWindow(replay.map!, replay.doc!, frameAt(replay.doc!, 2_000), 0, COCKPIT_VIEW_CELLS, COCKPIT_VIEW_CELLS);
+    const px = canvas.width / win.w;
+    expect([win.x0, win.y0]).toEqual([0, 0]);
+    expect(squares.at(-1)).toEqual([8 * px, (win.h - 11) * px, 5 * px, 5 * px]);
   });
 
   it("Wave GA: exposes aria-pressed states across replay camera, HD, play/pause, team/shot filter, and unit focus controls", async () => {
@@ -889,6 +982,7 @@ describe("ReplayScreen mounted live", () => {
         [4000, 1, 2, "hit"],
       ],
       destroyed: [[4000, 2]],
+      best_unit: 1,
     });
     replay.seek(10_000);
     replay.focus = 0;
@@ -966,6 +1060,7 @@ describe("ReplayScreen mounted live", () => {
       keyframes: [[0, [[10, 10, 90], [10, 14, 90], [20, 10, 270]]]],
       shots: [[0, 1, 2, "hit"]],
       destroyed: [[0, 2]],
+      best_unit: 1,
     });
     m.replay.focus = 0;
     await tick();

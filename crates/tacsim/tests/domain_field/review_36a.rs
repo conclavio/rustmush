@@ -381,6 +381,10 @@ fn p0_2_the_salvor_cannot_dispute_and_agree_their_claim_away() {
         agree.contains("is a salvage claim"),
         "the agreement is refused: {agree}"
     );
+    // Nor with the party named, whose `=` is not the end of the number.
+    let line = format!("@contract/accept #{c} as=#{}", o.0);
+    let accept = run(&mut stage.rig.tw, o, &line);
+    assert!(accept.contains("is a salvage claim"), "{accept}");
     let cancel = run(&mut stage.rig.tw, o, &format!("@contract/cancel #{c}"));
     assert!(
         cancel.contains("is a salvage claim"),
@@ -508,8 +512,7 @@ fn p0_3_a_leased_rig_written_off_in_custody_goes_home_and_is_never_awarded() {
         "not in the stranger's bay"
     );
     let ended = store(&rig.tw)
-        .tv_leases_on(escort)
-        .max_by_key(|record| record.lease)
+        .tv_lease_last_on(escort)
         .cloned()
         .expect("the lease record");
     assert_eq!(ended.status, tacsim::port::tv::TvLeaseStatus::Returned);
@@ -863,7 +866,7 @@ fn p2_2_a_crate_the_hopper_cannot_take_is_refused_and_the_landholder_is_named() 
     // The heavy crate is refused at the command: nothing is queued, nothing moves.
     let (out, queued) = command(&mut stage.rig, o, &format!("+tv/1 pickup {heavy} go"));
     assert!(
-        out.contains("hopper has no room for a crate of 13 metal_ore")
+        out.contains("hopper has no room for a crate with 13 of metal ore, run-of-mine")
             && out.contains("12000 kg free")
             && out.contains("13000 kg"),
         "{out}"
@@ -874,7 +877,9 @@ fn p2_2_a_crate_the_hopper_cannot_take_is_refused_and_the_landholder_is_named() 
     // The light crate is queued (and said so), lands, and is logged against L's ground.
     let (out, queued) = command(&mut stage.rig, o, &format!("+tv/1 pickup {light} go"));
     assert!(
-        out.contains("will take a crate of 2 metal_ore aboard into its hopper: queued"),
+        out.contains(
+            "will take a crate with 2 of metal ore, run-of-mine aboard into its hopper: queued"
+        ),
         "{out}"
     );
     assert!(!out.contains("takes "), "no claim of a done deed: {out}");
@@ -1016,6 +1021,11 @@ fn p2_tsw_1_stale_unattached_contract_replaced_and_claim_mail_deferred() {
     assert!(
         !blocked.contains("You file a salvage claim"),
         "pending authoritative submission must block claim_cmd upfront: {blocked}"
+    );
+    // In the engine's own words, which say to try again (`docs/flaky-tests.md` row 38).
+    assert!(
+        blocked.contains(mush_core::engine::EARLIER_ACTION_COMMITTING),
+        "{blocked}"
     );
     // Drain the inspect submission without landing it so `o` is idle again.
     let drained = crate::driving_rig::drain(&mut stage.rig.tw);

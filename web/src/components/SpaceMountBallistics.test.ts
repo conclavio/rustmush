@@ -40,27 +40,28 @@ describe("CatalogStudio Space Mount Ballistics & Engagement Envelope (PR 52)", (
     expect(box.textContent).toContain("15 dmg");
     expect(box.textContent).toContain("DEFENSE_EXCEEDS_MAX_RANGE");
     expect(box.textContent).toContain("LASER_CYCLE_UNDER_FLOOR");
-    expect(getByTestId("space-mount-pack-readiness-bar").textContent).toMatch(
-      /Ordnance Readiness Grade/i,
-    );
+    expect(getByTestId("space-mount-pack-readiness-bar").textContent).toMatch(/Ordnance advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Normalize Mount Bounds/i }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
       Record<string, Record<string, Record<string, Record<string, Record<string, unknown>>>>>
     >;
     const laser = updated.entries?.["tacsim.space_mount.turret_laser"]?.def?.family?.laser;
-    expect(laser?.defence_range_m).toBe(100000);
+    expect(laser?.defence_range_m).toBe(120000);
     expect((laser?.modes as Record<string, Record<string, number>>)?.offence?.cycle_ms).toBe(5000);
 
     await fireEvent.click(getByTestId("space-mount-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
     const healedDoc = onChange.mock.calls[1]![0] as JsonValue;
     const after = analyzeSpaceMountPackReadiness(healedDoc);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
-    expect(after.familyCoveragePct).toBe(100);
+    expect(after.totalErrors).toBe(0);
+    // The healer adds no stock mount for a family the pack does not hold.
+    expect(after.mountCount).toBe(1);
   });
 });

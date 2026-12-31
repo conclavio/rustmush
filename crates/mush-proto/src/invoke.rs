@@ -48,15 +48,21 @@ impl InvokeRequest {
     /// A request-family-correct transport refusal, without declaring an action absent.
     #[must_use]
     pub fn unavailable(&self) -> InvokeResult {
+        self.refused("unavailable", "This service is unavailable.")
+    }
+    /// A refusal in the request's own family: a client waits for an answer of the service that it
+    /// asked, and drops another. A legal action has no text of its own and reads as unavailable.
+    #[must_use]
+    pub fn refused(&self, code: &str, message: &str) -> InvokeResult {
         match self {
-            Self::Mind(_) => InvokeResult::error("unavailable", "This service is unavailable."),
+            Self::Mind(_) => InvokeResult::error(code, message),
             Self::UnitDesign(_) => InvokeResult::UnitDesign(UnitDesignResponse::Error {
-                code: "unavailable".into(),
-                message: "This service is unavailable.".into(),
+                code: code.into(),
+                message: message.into(),
             }),
             Self::ContentStudio(_) => InvokeResult::ContentStudio(ContentStudioResponse::Error {
-                code: "unavailable".into(),
-                message: "This service is unavailable.".into(),
+                code: code.into(),
+                message: message.into(),
             }),
             Self::LegalAction(_) => {
                 InvokeResult::LegalAction(crate::LegalActionResponse::Unavailable {
@@ -69,19 +75,11 @@ impl InvokeRequest {
     #[must_use]
     pub fn invalid(&self) -> InvokeResult {
         match self {
-            Self::Mind(_) => {
-                InvokeResult::error("invalid", "Invalid or oversized structured request.")
-            }
-            Self::UnitDesign(_) => InvokeResult::UnitDesign(UnitDesignResponse::Error {
-                code: "invalid".into(),
-                message: "Invalid or oversized structured request.".into(),
-            }),
-            Self::ContentStudio(_) => InvokeResult::ContentStudio(ContentStudioResponse::Error {
-                code: "invalid".into(),
-                message: "Invalid or oversized structured request.".into(),
-            }),
             Self::LegalAction(_) => {
                 InvokeResult::LegalAction(crate::LegalActionResponse::Invalid {})
+            }
+            Self::Mind(_) | Self::UnitDesign(_) | Self::ContentStudio(_) => {
+                self.refused("invalid", "Invalid or oversized structured request.")
             }
         }
     }
@@ -125,6 +123,21 @@ impl InvokeRequest {
         // the code is already a `ListingCode`.
         if let MindRequest::Market { action } = request {
             action.validate()?;
+        }
+        // Doc 53 unit CL.23: what the server puts into one reference is one name and one revision.
+        if let MindRequest::Rate { name, revision }
+        | MindRequest::File { name, revision, .. }
+        | MindRequest::Update { name, revision, .. } = request
+            && [name, revision]
+                .into_iter()
+                .any(|part| part.is_empty() || part.contains(['@', '=']))
+        {
+            return Err("invalid mind reference");
+        }
+        if let MindRequest::Claim { hulls, .. } = request
+            && (hulls.is_empty() || hulls.len() > MAX_MIND_CLAIM_HULLS)
+        {
+            return Err("invalid claim");
         }
         if let MindRequest::Replace { draft, .. } = request {
             if draft.source.len() > MAX_MIND_SOURCE_BYTES || draft.source.contains('\0') {
@@ -388,9 +401,43 @@ pub enum MindRequest {
         /// The one action, as the line command's arguments name it.
         action: MarketAction,
     },
+    /// `@mind/rate <name>@<rev>`: start the Registry's rating of a saved revision (doc 53 unit
+    /// CL.23). This and the three below are answered as a market action is.
+    Rate {
+        /// Library name.
+        name: String,
+        /// Local revision, version or sha, without a name or owner.
+        revision: String,
+    },
+    /// `@mind/file <name>@<rev>[=<charter name>]`: reserve a filing, or file the rated revision.
+    File {
+        /// Library name.
+        name: String,
+        /// Local revision, version or sha.
+        revision: String,
+        /// The charter's name. Absent is the library name.
+        charter_name: Option<String>,
+    },
+    /// `@mind/update <filed> <name>@<rev>`: file a newer rated revision of a filed mind.
+    Update {
+        /// The filed number.
+        filed: u64,
+        /// Library name.
+        name: String,
+        /// Local revision, version or sha.
+        revision: String,
+    },
+    /// `@mind/claim #<hull> [#<hull>...] <text>`: testimony to the Registry about hulls that the
+    /// actor's own sensors saw.
+    Claim {
+        /// The hulls' object numbers.
+        hulls: Vec<u64>,
+        /// The actor's words.
+        text: String,
+    },
 }
 
-/// 17g cut C3: the thirteen player commands of 17g cut C2, typed. Each field
+/// 17g cut C3: the player commands of 17g cut C2, typed. Each field
 /// is the argument noun the line command takes (17g §1 ruling 4): a listing
 /// code, a filed or licence number, a player name, a price in the line's
 /// `price=` spelling, a form, a royalty and the author's transfer mark.
@@ -402,36 +449,71 @@ pub enum MarketAction {
     Quote {
         /// The listing's code, as `+minds` prints it.
         code: ListingCode,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/buy/pay <code>`: pay the actor's newest live quote on this listing into escrow.
     Pay {
         /// The listing's code.
         code: ListingCode,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/buy/complete <code>`: take the licence from the actor's funded purchase.
     Complete {
         /// The listing's code.
         code: ListingCode,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/buy/refund <code>`: ask for the actor's funded purchase back.
     Refund {
         /// The listing's code.
         code: ListingCode,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/renew <licence>`: hand the renewal's status, or a request for an offer, to the service.
     Renew {
         /// The licence number, as `+minds/holdings` prints it.
         licence: u64,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/renew/pay <licence>`: hand the payment of the drafted offer at its frozen price to the service.
     RenewPay {
         /// The licence number.
         licence: u64,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/renew/decline <licence>`: hand the decline of the drafted offer to the service.
     RenewDecline {
         /// The licence number.
         licence: u64,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
     /// `+minds/resell <licence>=<player> price=<credits>`: offer a held licence to a player.
     Resell {
@@ -481,6 +563,24 @@ pub enum MarketAction {
     Withdraw {
         /// The filed number.
         filed: u64,
+    },
+    /// `@mind/attest <filed>`: renew the owner's license of a filed mind (doc 53 unit CL.23).
+    Attest {
+        /// The filed number.
+        filed: u64,
+        /// The organization that the actor does it for, by number: the line's `org=`. Absent is
+        /// the actor alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
+    },
+    /// `@mind/fork <licence>=<name>`: the paid fork of a mind that the actor holds an Open license
+    /// for (doc 53 unit CL.23).
+    Fork {
+        /// The license number, as `+minds/holdings` prints it.
+        licence: u64,
+        /// The new library name.
+        name: String,
     },
 }
 
@@ -553,6 +653,8 @@ impl std::fmt::Display for ListingCode {
 #[error("a listing code is 8 characters, each a digit or a letter a to f")]
 pub struct ListingCodeError;
 
+/// The most hulls one typed claim names (`mush_roll`'s `MAX_CLAIM_HULLS`).
+pub const MAX_MIND_CLAIM_HULLS: usize = 8;
 /// The longest `player` a typed trade names (characters).
 pub const MAX_MARKET_PLAYER_CHARS: usize = 32;
 /// The longest `price` a typed trade or accept names (bytes).
@@ -976,6 +1078,14 @@ pub const MAX_CONTENT_STUDIO_BYTES: usize = 240 * 1024;
 /// Maximum bytes in an LLM co-authoring brief or direction.
 pub const MAX_CONTENT_STUDIO_BRIEF_BYTES: usize = 4 * 1024;
 
+/// In front of the id of a [`ContentStudioRequest::Read`]: read what the
+/// repository holds of a document whose live text differs from it. The answer
+/// is `not_found` when the two do not differ. This is part of the id, not a
+/// field or a variant, because both ends refuse what they do not know there:
+/// an old gateway closes the player's socket on an unknown request, and drops
+/// its whole link to the server on an unknown field.
+pub const REPOSITORY_ID_PREFIX: &str = "repository/";
+
 /// **The staff content studio's requests** (doc 34 cut CS.0a, D-34-7:
 /// catalog indexing, server-authoritative pack/table check and canonical
 /// digest signing, live dev-world apply, and `BUILDER_LLM`-gated structured
@@ -993,6 +1103,8 @@ pub enum ContentStudioRequest {
     Read {
         /// Pack id (e.g. `tacsim.crew.ceres`) or standalone table key
         /// (`market/goods.json`, `resources.json`, `tools/drill_core_mk1.json`).
+        /// With [`REPOSITORY_ID_PREFIX`] in front it reads the repository's
+        /// text instead, when a live publish makes that differ.
         id: String,
     },
     /// Validate a content pack (or standalone table), infer/reconcile its
@@ -1008,10 +1120,9 @@ pub enum ContentStudioRequest {
         #[serde(default)]
         live_check: bool,
     },
-    /// Publish a validated pack to the running dev instance (D-34-2):
-    /// `campaign_seed` packs apply live via `mush_content::module::apply_pack`
-    /// and shelf into `AtlasState`; `rules_definition` packs write a studio
-    /// registry row loaded at next boot.
+    /// Publish a validated document to the running dev instance (D-34-2, Q-53-22):
+    /// a world pack applies live via `mush_content::module::apply_pack`, and a
+    /// `rules_definition` pack is kept for the next build.
     Publish {
         /// Pack id.
         id: String,
@@ -1154,7 +1265,8 @@ pub enum ContentStudioResponse {
         version: u32,
         /// Refusals when not published (empty on success).
         refusals: Vec<String>,
-        /// Summary line (`Applied ...: N created, M updated` or `Fieldable after restart`).
+        /// Summary line. It starts with the outcome (Q-53-22): `Applied to the world`,
+        /// `Live until restart`, `Stored for the next build` or `Refused`.
         summary: String,
         /// Signed pack JSON that was published.
         pack: Option<serde_json::Value>,
@@ -1358,14 +1470,20 @@ mod tests {
                 price: price.into(),
             })
         };
-        let wire = serde_json::to_string(&market(MarketAction::Pay { code: code()? }))?;
+        let wire = serde_json::to_string(&market(MarketAction::Pay {
+            code: code()?,
+            organization: None,
+        }))?;
         check_eq!(
             wire,
             r#"{"service":"mind","request":{"op":"market","action":{"act":"pay","code":"0a1b2c3d"}}}"#
         );
         check_eq!(
             serde_json::from_str::<InvokeRequest>(&wire)?,
-            market(MarketAction::Pay { code: code()? })
+            market(MarketAction::Pay {
+                code: code()?,
+                organization: None
+            })
         );
         for (player, ok) in [
             ("", false),
@@ -1489,6 +1607,56 @@ mod tests {
             })?,
             r#"{"status":"shown","lines":["a"]}"#
         );
+        Ok(())
+    }
+
+    /// Doc 53 unit CL.23: the requests that the line alone had. An older client's wire is the same,
+    /// an organization is a number, and what the server puts into one reference names one saved
+    /// revision.
+    #[test]
+    fn author_requests_and_organizations_are_closed_and_bounded()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for wire in [
+            r#"{"op":"market","action":{"act":"quote","code":"0a1b2c3d","organization":9}}"#,
+            r#"{"op":"market","action":{"act":"renew_pay","licence":7,"organization":9}}"#,
+            r#"{"op":"market","action":{"act":"attest","filed":3}}"#,
+            r#"{"op":"market","action":{"act":"attest","filed":3,"organization":9}}"#,
+            r#"{"op":"market","action":{"act":"fork","licence":7,"name":"copy"}}"#,
+            r#"{"op":"rate","name":"mine","revision":"2"}"#,
+            r#"{"op":"file","name":"mine","revision":"2","charter_name":null}"#,
+            r#"{"op":"update","filed":3,"name":"mine","revision":"first"}"#,
+            r#"{"op":"claim","hulls":[77,91],"text":"They fly like mine."}"#,
+        ] {
+            let request: MindRequest = serde_json::from_str(wire)?;
+            check_eq!(serde_json::to_string(&request)?, wire);
+            InvokeRequest::Mind(request).validate()?;
+        }
+        for closed in [
+            r#"{"op":"market","action":{"act":"quote","code":"0a1b2c3d","organization":"Guild"}}"#,
+            r#"{"op":"market","action":{"act":"fork","licence":7,"name":"copy","organization":9}}"#,
+            r#"{"op":"market","action":{"act":"resell","licence":7,"player":"Cy","price":"1","organization":9}}"#,
+            r#"{"op":"rate","name":"mine","revision":"2","actor":7}"#,
+        ] {
+            check!(
+                serde_json::from_str::<MindRequest>(closed).is_err(),
+                "{closed}"
+            );
+        }
+        let hulls = |n: u64| serde_json::json!({"op": "claim", "hulls": (1..=n).collect::<Vec<_>>(), "text": "x"});
+        for unbounded in [
+            serde_json::json!({"op": "rate", "name": "mine", "revision": ""}),
+            serde_json::json!({"op": "rate", "name": "mine@1", "revision": "2"}),
+            serde_json::json!({"op": "file", "name": "mine", "revision": "2=Line"}),
+            serde_json::json!({"op": "update", "filed": 3, "name": "", "revision": "2"}),
+            hulls(0),
+            hulls(9),
+        ] {
+            let request: MindRequest = serde_json::from_value(unbounded.clone())?;
+            check!(
+                InvokeRequest::Mind(request).validate().is_err(),
+                "{unbounded}"
+            );
+        }
         Ok(())
     }
 

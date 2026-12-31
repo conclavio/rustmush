@@ -3011,6 +3011,10 @@ fn p2_mod_75_asset_release_indexes_only_visible_encumbrances_hiding_covert_stole
         !show_assignee.to_lowercase().contains("stolen"),
         "covert stolen report must not appear in @asset/show: {show_assignee}"
     );
+    assert!(
+        !show_assignee.contains("1. "),
+        "what is owed on it is for its owner: {show_assignee}"
+    );
 
     // 2. `@asset/release <hull>=2` by assignee must return `"No such encumbrance."`
     //    (cannot probe raw index 1 to discover the hidden covert stolen report at raw index 0!).
@@ -3022,6 +3026,9 @@ fn p2_mod_75_asset_release_indexes_only_visible_encumbrances_hiding_covert_stole
         show_owner.contains("encumbrances: 2") && show_owner.to_lowercase().contains("stolen"),
         "owner should still see both encumbrances including covert stolen report: {show_owner}"
     );
+    for claim in ["1. disputed by Owner", "2. lien 500 cr to Assignee"] {
+        assert!(show_owner.contains(claim), "{claim}: {show_owner}");
+    }
 
     // 3. Assignee releases their visible lien using visible index `1` -> removes raw index 1
     //    (the lien) while leaving the covert stolen report at raw index 0 completely intact!

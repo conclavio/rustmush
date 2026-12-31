@@ -140,7 +140,7 @@ describe("semantic-diff", () => {
     expect(md).toContain("#### Reviewer Checklist");
     expect(md).toContain("- [ ]");
 
-    // Clean small tuning patch is fast-merge safe Grade A 100%
+    // Clean small tuning patch is fast-merge safe 100%
     const cleanFiles: StagedWorkspaceFile[] = [
       {
         id: "tacsim.pack.safe",
@@ -158,7 +158,6 @@ describe("semantic-diff", () => {
     const clean = classifyWorkspaceBreakingChanges(cleanFiles);
     expect(clean.semverBump).toBe("patch");
     expect(clean.riskTier).toBe("low");
-    expect(clean.grade).toBe("A");
     expect(clean.safetyScore).toBe(100);
     expect(clean.safeForFastMerge).toBe(true);
   });

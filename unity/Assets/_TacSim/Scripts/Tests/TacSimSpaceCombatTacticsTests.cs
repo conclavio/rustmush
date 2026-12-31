@@ -53,40 +53,10 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TryParseSpaceCombatEvent_ClassifiesVolleysPdcRefusalsAndLocks()
-        {
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Laser battery fired on `pirate_1` (2 combat event(s)).", out var beam));
-            Assert.AreEqual("beam", beam.Kind);
-            Assert.AreEqual("pirate_1", beam.TargetId);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Launched torpedo salvo (x4) at `pirate_1`.", out var torp));
-            Assert.AreEqual("torpedo", torp.Kind);
-            Assert.AreEqual("pirate_1", torp.TargetId);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Railgun salvo fired at `pirate_1`.", out var rail));
-            Assert.AreEqual("railgun", rail.Kind);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "PDC auto-intercept enabled.", out var pdc));
-            Assert.AreEqual("pdc", pdc.Kind);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "No torpedo left her tubes: cycling.", out var warn));
-            Assert.AreEqual("warning", warn.Kind);
-
-            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Docking pad 4 open.", out _));
-        }
-
-        [Test]
         public void BuildManeuverAndSalvageCommands_ClampRollBurnAndFormatTow()
         {
             Assert.AreEqual("+helm/roll -90", TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90));
             Assert.AreEqual("+helm/roll 180", TacSimSpaceCombatTactics.BuildRollManeuverCommand(240));
-            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
-            Assert.AreEqual("+helm/burn -100,0,100 1", TacSimSpaceCombatTactics.BuildCombatBurnCommand(-150, 0, 150, 0));
             Assert.AreEqual("+helm/tow derelict_7", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", false));
             Assert.AreEqual("+helm/tow release", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", true));
             Assert.AreEqual("+helm/heading 345,-10", TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(-15, -10));
@@ -104,15 +74,14 @@ namespace TacSim.Tests
             Assert.AreEqual("OVER-SPEED CLOSURE — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 2000));
             Assert.AreEqual("COLLAR SCRAPE RISK — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 900));
 
-            Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4, false));
-            Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2, false));
-            Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1, false));
-            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
-            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "AUTO"));
-            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "MAN"));
-            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
-            Assert.AreEqual("+helm/thrust 500,0,1000,0", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: false));
-            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: true));
+            Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4));
+            Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2));
+            Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, "AUTO"));
+            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, "MAN"));
+            Assert.AreEqual("+helm/thrust 500,starboard", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: false));
+            Assert.AreEqual("+helm/burn 5,starboard 10", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: true));
             Assert.AreEqual("combat", TacSimSpaceCombatTactics.NextSpaceEmconPosture("STD"));
 
             Assert.AreEqual("+helm/autopilot stickney", TacSimSpaceCombatTactics.BuildAutopilotCommand("Stickney"));
@@ -152,14 +121,11 @@ namespace TacSim.Tests
             Assert.AreEqual("INCOMING TORPEDOES (2) · TTI 7s", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 7));
             Assert.AreEqual("INCOMING TORPEDOES (1)", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(1, -1));
 
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", out var pktHail));
-            Assert.AreEqual("picket", pktHail.Kind);
-            Assert.IsTrue(pktHail.PicketActive);
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", out var pktClr));
-            Assert.IsFalse(pktClr.PicketActive);
-
             Assert.AreEqual("HDG 045° · PIT +12° · ROL -90° · 240 m/s",
                 TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 240f));
+            // On a passage she is far faster, and the number stays short.
+            Assert.AreEqual("9999 m/s", TacSimSpaceCombatTactics.FormatShipSpeed(9999f));
+            StringAssert.EndsWith(" · 62.4 km/s", TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 62412f));
 
             Assert.AreEqual(250, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, -0.25, 0, 0));
             Assert.AreEqual(-120, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, 0.12, 0, 0));

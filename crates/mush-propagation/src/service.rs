@@ -633,6 +633,65 @@ pub(crate) fn pair(ctx: &Ctx<'_>, s: &str) -> Result<CanonicalId, CmdError> {
     }
     Ok(id)
 }
+/// How a link serves one actor: their service on it, and the class of their new
+/// traffic, which is `None` while that service is suspended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Standing {
+    pub status: ServiceState,
+    pub class: Option<Class>,
+}
+/// **How `pair` serves `actor` now**, as the `+relay` board prints it and the
+/// `port.network` feed sends it.
+pub fn standing(state: &State, world: &World, actor: ObjId, pair: &CanonicalId) -> Standing {
+    let representation = crate::access::selected(world, actor).ok().flatten();
+    let status = status_as(state, world, pair, (actor, actor), representation);
+    let granted = state.class(pair, actor);
+    let base = integration(world)
+        .and_then(|api| api.operator(world, pair))
+        .and_then(|operator| crate::billing::class_as(world, operator, actor, representation))
+        .map_or(granted, |paid| paid.min(granted));
+    let class = match status {
+        ServiceState::Served => Some(base),
+        ServiceState::Throttled => Some(base.demoted()),
+        ServiceState::Suspended => None,
+    };
+    Standing { status, class }
+}
+/// Why `operator` throttles or suspends `principals`, one line for each cause.
+fn reasons_of(
+    state: &State,
+    world: &World,
+    operator: u64,
+    principals: &[Principal],
+) -> Vec<String> {
+    let mut lines = crate::billing::status_lines(world, operator, principals);
+    lines.extend(integration(world).and_then(|api| api.sanction(world, operator, principals)));
+    lines.extend(
+        state
+            .restrictions
+            .iter()
+            .filter(|r| r.operator == operator && principals.contains(&r.principal))
+            .map(|r| {
+                let since = mush_core::CivilDate::from_ic_seconds(r.at);
+                let reason = r.reason.trim_end_matches('.');
+                format!("{:?} since {since}: {reason}.", r.state)
+            }),
+    );
+    lines
+}
+/// **Why the operator of `pair` throttles or suspends `actor`**, as `+relay/status`
+/// prints it to them: one line for each cause, and none where that command refuses
+/// them.
+pub fn reasons(state: &State, world: &World, actor: ObjId, pair: &CanonicalId) -> Vec<String> {
+    let operator = integration(world).and_then(|api| api.operator(world, pair));
+    let principals = crate::access::selected(world, actor)
+        .ok()
+        .and_then(|chosen| crate::access::principals(world, actor, chosen));
+    match (operator, principals) {
+        (Some(operator), Some(principals)) => reasons_of(state, world, operator, &principals),
+        _ => Vec::new(),
+    }
+}
 pub fn board(world: &World, actor: ObjId) -> Vec<String> {
     let Some(state) = world
         .module_state::<PropagationStore>()
@@ -665,38 +724,13 @@ pub fn board(world: &World, actor: ObjId) -> Vec<String> {
         if !crate::access::discoverable(world, actor, id) {
             continue;
         }
-        let status = status_as(
-            state,
-            world,
-            id,
-            (actor, actor),
-            crate::access::selected(world, actor).ok().flatten(),
-        );
-        let base = integration(world)
-            .and_then(|api| api.operator(world, id))
-            .and_then(|operator| {
-                crate::billing::class_as(
-                    world,
-                    operator,
-                    actor,
-                    crate::access::selected(world, actor).ok().flatten(),
-                )
-            })
-            .map_or_else(
-                || state.class(id, actor),
-                |class| class.min(state.class(id, actor)),
-            );
-        let class = match status {
-            ServiceState::Served => base.label(),
-            ServiceState::Throttled => base.demoted().label(),
-            ServiceState::Suspended => "unavailable",
-        };
+        let Standing { status, class } = standing(state, world, actor, id);
         let (revision, settings) =
             crate::schedule::current(Some(state), id, p.capacity_units_per_ic_second);
         lines.push(format!(
             "{:?}; your class {}; service {status:?}; {}",
             p.state(),
-            class,
+            class.map_or("unavailable", Class::label),
             crate::schedule::line(id, revision, &settings)
         ));
     }
@@ -807,21 +841,8 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 }
             ),
         );
-        for line in crate::billing::status_lines(ctx.w, operator, &principals) {
+        for line in reasons_of(&state, ctx.w, operator, &principals) {
             say(ctx, line);
-        }
-        if let Some(reason) = api.sanction(ctx.w, operator, &principals) {
-            say(ctx, reason);
-        }
-        for r in state
-            .restrictions
-            .iter()
-            .filter(|r| r.operator == operator && principals.contains(&r.principal))
-        {
-            say(
-                ctx,
-                format!("{} {:?}: {} (IC {}).", r.source, r.state, r.reason, r.at),
-            );
         }
         return Ok(());
     }
@@ -1069,8 +1090,6 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
-    drop(reg.panel_feed("relay.board")?);
-    reg.query_handler("relay.board", Arc::new(BoardQuery))?;
     // The mixed verb includes real reservation/settlement commands.
     reg.classify_commands(mush_core::CommandCompatibility::EconomyCarveOut);
     reg.command(
@@ -1091,23 +1110,6 @@ pub fn units(envelope: &Envelope) -> u32 {
         Some(d) if d.bytes > crate::dispatch::SHORT_MESSAGE_BYTES => u32::MAX,
         Some(d) => d.bytes.div_ceil(128),
         None => (envelope.payload().len() as u32).div_ceil(128),
-    }
-}
-
-/// Query hydration uses the exact same player-safe board as line clients.
-pub struct BoardQuery;
-impl mush_core::QueryHandler for BoardQuery {
-    fn query(
-        &self,
-        world: &World,
-        actor: ObjId,
-        _params: &serde_json::Value,
-    ) -> Result<mush_proto::OutputEvent, mush_proto::RichText> {
-        Ok(mush_proto::OutputEvent::Panel {
-            feed: "relay.board".into(),
-            kind: mush_proto::PanelFrameKind::Keyframe,
-            data: serde_json::json!({"lines":board(world,actor)}),
-        })
     }
 }
 

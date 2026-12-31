@@ -1157,7 +1157,7 @@ fn ordinal_of(tw: &mut TestWorld, tv: ObjId) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// Drop every connection of `who` and end their session (`orders.rs`'s helper).
-fn disconnect(tw: &mut TestWorld, who: ObjId) {
+pub(crate) fn disconnect(tw: &mut TestWorld, who: ObjId) {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     let conns: Vec<u64> = (1..=64)
@@ -1689,6 +1689,95 @@ fn sm11_a_plan_works_its_list_to_the_end() {
         u64::from(plan.tally.tonnes),
         "every tonne mined is in the hold"
     );
+    no_refused_writes(&rig.tw);
+}
+
+/// **A plan works itself out while staff skip the clock ahead**, at one step of the skip a second, and
+/// brings home what it mined.
+#[test]
+fn a_plan_ends_inside_a_skip() {
+    let mut rig = stocked();
+    let (pilot, row, tv, a, b) = read_two(&mut rig);
+    set_rate(&mut rig.tw, 24);
+    let line = format!("+tv/1 plan {},{}", a.addr, b.addr);
+    let _ = file_plan(&mut rig, pilot, tv, &line);
+    let said = run(&mut rig.tw, GOD, "@tacsim/time skip=13 ic days go");
+    assert!(said.contains("clock ahead by 13.0 IC days"), "{said}");
+    let mut worked = 0;
+    while busy(&mut rig.tw, tv) {
+        assert!(rig.tw.world().world_timeline().skip().is_some());
+        let now = rig.tw.world().now() + 1;
+        rig.tw.set_now(now);
+        let _ = rig.tw.fire_due(now * 1_000);
+        let queued = drain(&mut rig.tw);
+        land_all(&mut rig, &queued);
+        worked += 1;
+    }
+    let plan = plan_of(&mut rig.tw, tv).expect("the plan");
+    assert!(matches!(plan.state, FillState::Ended { .. }), "{plan:?}");
+    assert!(plan.tally.tonnes > 0, "{worked} seconds: {plan:?}");
+    let hold = hold_vault(&rig.tw, &row);
+    let ore = pool(&mut rig.tw, hold, "metal_ore");
+    assert_eq!(ore, u64::from(plan.tally.tonnes));
+}
+
+/// **Each step of a plan is told when it begins**: after every fire, what the last `tv.status` said
+/// that the rig does is what its record holds, from the first mine to the unload and the end.
+#[test]
+fn each_step_of_a_plan_is_told() {
+    let mut rig = stocked();
+    let (pilot, _, tv, a, b) = read_two(&mut rig);
+    let line = format!("+tv/1 plan {},{}", a.addr, b.addr);
+    let _ = file_plan(&mut rig, pilot, tv, &line);
+    let mut shown = Value::Null;
+    let mut kinds: Vec<String> = Vec::new();
+    let mut steps = 0;
+    while busy(&mut rig.tw, tv) || !shown.is_null() {
+        steps += 1;
+        assert!(steps < 400, "the plan ends: {kinds:?}");
+        let at = next_instant(&mut rig, &[tv]);
+        // The act is due, its end is told, and what the plan starts next is told.
+        for target in [Some(at), None, None] {
+            let record = record_of(&mut rig.tw, tv).expect("the record");
+            let (events, queued) = match target {
+                Some(at) => advance_to(&mut rig, at),
+                None => fire(&mut rig),
+            };
+            for (to, event) in &events {
+                let OutputEvent::Panel { feed, data, .. } = event else {
+                    continue;
+                };
+                if feed.as_str() != tacsim::port::site_map::TV_STATUS_FEED
+                    || *to != Audience::Actor(pilot)
+                {
+                    continue;
+                }
+                let doing = data["rig"]["doing"].clone();
+                if doing != shown {
+                    kinds.push(doing["kind"].as_str().unwrap_or("-").to_owned());
+                }
+                shown = doing;
+            }
+            let holds = match (&record.act, &record.run) {
+                (Some(act), _) => Some((act.kind, act.started_ic, act.due_ic)),
+                (None, Some(run)) => {
+                    Some((ActKind::Mine, run.due_ic - i64::from(run.secs), run.due_ic))
+                }
+                (None, None) => None,
+            };
+            let told = holds.map_or(Value::Null, |(kind, from, due)| {
+                json!({ "kind": kind.word(), "started_ic": from, "due_ic": due })
+            });
+            for key in ["kind", "started_ic", "due_ic"] {
+                assert_eq!(shown[key], told[key], "{key} after {kinds:?}");
+            }
+            land_all(&mut rig, &queued);
+        }
+    }
+    for kind in ["mine", "drive", "recover", "unload"] {
+        assert!(kinds.iter().any(|told| told == kind), "{kind}: {kinds:?}");
+    }
+    assert_eq!(kinds.last().map(String::as_str), Some("-"), "{kinds:?}");
     no_refused_writes(&rig.tw);
 }
 

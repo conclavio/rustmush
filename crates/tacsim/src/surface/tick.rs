@@ -46,9 +46,9 @@
 //! **only once the projection write that advances `told` succeeded**, so the at-least-once tell
 //! never repeats a heard line.
 //!
-//! **Doc 20 cut SM.4b** adds **the started leg** — a third candidate reason: a drive (or a far
-//! recover) in flight, not yet due, whose leg the projection does not show yet is projected at
-//! once, so clients interpolate the rig between its waypoints; **the drive's due step** — the rig
+//! **Doc 20 cut SM.4b** adds **the started act** — a third candidate reason: an act in flight, not
+//! yet due, that the projection does not show yet is projected at once, so clients show what the
+//! rig does and interpolate a drive between its waypoints; **the drive's due step** — the rig
 //! placed at its leg's end (from the bay straight there, the ramp half inside the act), a far
 //! recover's rig placed back in the bay from its leg's start, its end or beside the ramp; **the
 //! arrival** — `ARRIVED`, with the operator's own reading of the end pocket; and the projection
@@ -848,11 +848,11 @@ fn backing_off(state: &SurfaceTickState, key: ActKey) -> bool {
 /// `(instant, tv)`. Returns the candidates and how many backed-off acts were left out.
 ///
 /// **Doc 20 cut SM.4b** adds a third reason, **started** (the brief's decision P8): an act in
-/// flight, not yet due, whose params carry a leg and whose projection's act (`shown`, the
-/// projection's act ordinal, read like `told`) is not that act — ordered by `(started_ic, tv)`
-/// among the others, so a drive's leg reaches `tacsim:tv:<tv>` on the first fire after its start.
+/// flight, not yet due, whose projection's act (`shown`, the projection's act ordinal, read like
+/// `told`) is not that act — ordered by `(started_ic, tv)` among the others, so an act, and a
+/// drive's leg with it, reaches `tacsim:tv:<tv>` on the first fire after its start.
 /// **Doc 20 cut SM.7** (the SM.7 lead's pre-commit round, item 4) makes a run started the same way:
-/// its cycle not yet due and the projection's run (`shown_run`, its ordinal and cycle) not this
+/// its cycle not yet due and the projection's run (`shown_run`: its ordinal, its cycle and its stop) not this
 /// run's — ordered by the cycle's own start (`due_ic − secs`), so the run reaches the projection
 /// on the first fire after the start lands, never only at its first cycle's due.
 ///
@@ -866,7 +866,7 @@ fn backing_off(state: &SurfaceTickState, key: ActKey) -> bool {
 /// live for the rig's lessee, with no act, run or queued unload, outside its back-off and its
 /// cached wait of the same `seq` (`Busy` is never cached), ordered by `(last.at_ic or the filing,
 /// tv)`; **plan untold** — [`plan_untold`]; **idle** — an open excursion, nothing in flight, no
-/// live plan for the lessee, `idle_since + IDLE_PARK_IC_SECS ≤ now`, outside its back-off and the
+/// live plan for the lessee, [`RigRecord::idle_due`]` ≤ now`, outside its back-off and the
 /// stranded retry, ordered by its idle instant.
 #[allow(clippy::too_many_lines)] // one reason after another, then the order and the cap
 pub(crate) fn candidates(
@@ -874,7 +874,7 @@ pub(crate) fn candidates(
     now: i64,
     told: impl Fn(ObjId) -> (u32, u8),
     shown: impl Fn(ObjId) -> Option<u32>,
-    shown_run: impl Fn(ObjId) -> Option<(u32, u8)>,
+    shown_run: impl Fn(ObjId) -> Option<(u32, u8, bool)>,
     state: &SurfaceTickState,
     plans: &PlanReads<'_>,
 ) -> (Vec<Candidate>, u32) {
@@ -886,15 +886,15 @@ pub(crate) fn candidates(
             let act_started = record
                 .act
                 .as_ref()
-                .filter(|act| act.due_ic > now && act.params.leg().is_some())
+                .filter(|act| act.due_ic > now)
                 .filter(|act| shown(record.tv) != Some(act.ordinal))
                 .map(|act| act.started_ic);
             let run_started = record
                 .run
                 .as_ref()
                 .filter(|run| run.due_ic > now)
-                .filter(|run| shown_run(record.tv) != Some((run.ordinal, run.k)))
-                .map(|run| run.due_ic.saturating_sub(i64::from(run.secs)));
+                .filter(|run| shown_run(record.tv) != Some((run.ordinal, run.k, run.stop)))
+                .map(crate::surface::excursion::Run::cycle_started_ic);
             let started_at = match (act_started, run_started) {
                 (Some(act), Some(run)) => Some(act.min(run)),
                 (act, run) => act.or(run),
@@ -979,10 +979,9 @@ pub(crate) fn candidates(
                         plan.notes.last().map_or(plan.filed_ic, |note| note.at_ic)
                     })
                 });
-            let idle_since = record.idle_since();
-            let idle_at = idle_since
+            let idle_at = record
+                .idle_due()
                 .filter(|_| quiet && live.is_none() && record.excursion.is_some())
-                .and_then(|since| since.checked_add(crate::surface::plan::IDLE_PARK_IC_SECS))
                 .filter(|due| *due <= now)
                 .filter(|_| {
                     state
@@ -1135,7 +1134,7 @@ fn walk(ctx: &mut Ctx<'_>, state: &mut SurfaceTickState) -> SurfaceFireStats {
             stats.told = stats.told.saturating_add(1);
             stats.worked = stats.worked.saturating_add(1);
         }
-        // Doc 20 cut SM.4b (decision P8): a started drive's leg, projected at once — and, doc 20
+        // Doc 20 cut SM.4b (decision P8): a started act, projected at once — and, doc 20
         // cut SM.7 (the lead's pre-commit round, item 4), a started run with it (`project_start`
         // writes the run beside the act; a run with no act in flight through `project_run`).
         if candidate.started && !candidate.due {
@@ -1501,14 +1500,16 @@ fn shown_of(w: &World, tv: ObjId) -> Option<u32> {
     }
 }
 
-/// The projection's run, as its ordinal and cycle (doc 20 cut SM.7; the lead's pre-commit round,
+/// The projection's run, as its ordinal, its cycle and whether it stops (doc 20 cut SM.7; the lead's pre-commit round,
 /// item 4), `None` when it shows no run or is absent or unreadable.
-fn shown_run_of(w: &World, tv: ObjId) -> Option<(u32, u8)> {
+fn shown_run_of(w: &World, tv: ObjId) -> Option<(u32, u8, bool)> {
     match w
         .module_state::<TacsimStore>()
         .and_then(|store| store.tv_rec(tv))
     {
-        Some(TvRecState::Present(rec)) => rec.run.as_ref().map(|run| (run.ordinal, run.k)),
+        Some(TvRecState::Present(rec)) => {
+            rec.run.as_ref().map(|run| (run.ordinal, run.k, run.stop))
+        }
         Some(TvRecState::Unreadable) | None => None,
     }
 }
@@ -1530,8 +1531,9 @@ fn leg_view(record: &RigRecord) -> Option<FrozenLeg> {
     })
 }
 
-/// **A started drive's projection** (doc 20 cut SM.4b; decision P8): the act view, its leg for
-/// interpolation, and the state and pose as the placement reads now. Nothing else moves.
+/// **A started act's projection** (doc 20 cut SM.4b; decision P8): the act view, the leg of a drive
+/// for interpolation, and the state and pose as the placement reads now. Nothing else moves. Each
+/// act has one, so its operator is told when it begins and not only when it ends.
 fn project_start(ctx: &mut Ctx<'_>, record: &RigRecord) {
     let Some(act) = &record.act else {
         return;
@@ -1627,6 +1629,9 @@ fn carried_for(mut rec: TvRec, operator: ObjId, excursion: Option<ExcursionId>) 
         rec.leg = None;
         rec.run = None;
         rec.plan = None;
+        if was != operator {
+            rec.core_notes = None;
+        }
     }
     rec
 }
@@ -1656,12 +1661,15 @@ pub(super) fn write_projection(ctx: &mut Ctx<'_>, rec: &TvRec) -> bool {
     // oldest log lines go, never the leg.
     let mut rec = rec.clone();
     rec.fit();
-    let same = ctx
+    let was = match ctx
         .w
         .module_state::<TacsimStore>()
         .and_then(|store| store.tv_rec(rec.tv))
-        .is_some_and(|state| *state == TvRecState::Present(rec.clone()));
-    if same {
+    {
+        Some(TvRecState::Present(was)) => Some(was.clone()),
+        Some(TvRecState::Unreadable) | None => None,
+    };
+    if was.as_ref() == Some(&rec) {
         return true;
     }
     if let Err(error) = rec.check() {
@@ -1673,6 +1681,9 @@ pub(super) fn write_projection(ctx: &mut Ctx<'_>, rec: &TvRec) -> bool {
     // Nothing is pushed for an equal record (the early return above) or a refused one.
     let wrote = put_tv_rec(ctx, &rec);
     if wrote {
+        if let Some(was) = was {
+            crate::port::site_map::push_ended(ctx, was, &rec);
+        }
         crate::port::site_map::push_status(ctx, &rec);
     }
     wrote
@@ -2589,6 +2600,20 @@ fn plan_note_line(
     }
 }
 
+/// **A rig's first projection, from its plan alone**: the rig as the plan's author would see it
+/// before any act of theirs is projected. `None` for a rig with no plan. The `port.operations`
+/// feed reads it too, for a lessee whose rig's stored record is still the last lessee's.
+pub(crate) fn projection_of_plan(w: &World, record: &RigRecord) -> Option<TvRec> {
+    let plan = record.plan.as_ref()?;
+    let mut rec = TvRec::new(record.tv, plan.slot);
+    rec.operator = Some(plan.author);
+    rec.hull = Some(plan.hull);
+    rec.state = state_for(w, record, Some(plan.hull), None);
+    rec.pose = pose_of(w, record.tv);
+    rec.plan = plan_view_of(w, record);
+    Some(rec)
+}
+
 /// **A plan's tell** (doc 20 cut SM.11; the brief's 3.8): the projection's plan view and its told
 /// pair moved to the record's, then each note the projection had not told — in order — said to a
 /// connected author, or queued under the notice budget for an offline one, **only once the
@@ -2608,12 +2633,9 @@ fn tell_plan(ctx: &mut Ctx<'_>, record: &RigRecord) {
         let Some(plan) = record.plan.as_ref() else {
             return;
         };
-        let mut rec = TvRec::new(record.tv, plan.slot);
-        rec.operator = Some(plan.author);
-        rec.hull = Some(plan.hull);
-        rec.state = state_for(w, record, Some(plan.hull), None);
-        rec.pose = pose_of(w, record.tv);
-        rec.plan = plan_view_of(w, record);
+        let Some(mut rec) = projection_of_plan(w, record) else {
+            return;
+        };
         rec.plan_told = Some(PlanTold {
             no: plan.no,
             seq: plan.seq,
@@ -2720,14 +2742,27 @@ fn tell(
         .or(rec.hull)
         // Doc 20 cut SM.12b: the one lessee reader (`yard::rig_lease`).
         .or_else(|| crate::port::yard::rig_lease(w, record.tv).map(|lease| lease.hull));
+    // A core of the lode test has lines of its own. A find waits for a pilot who is offline.
+    let core = crate::surface::lode::words::told(w, &*ctx, record, last, &mut rec.core_notes);
     let line = match (&last.result, &last.span, last.arrived, &last.mined) {
+        _ if core.is_some() => core
+            .as_ref()
+            .map(crate::surface::lode::words::Told::text)
+            .unwrap_or_default(),
         // Doc 20 cut SM.7 (§1 beat 8's line; the brief's 3.8): a mining cycle's line.
         (_, _, _, Some(mined)) => mine_line(ctx, handles, record.tv, last, mined),
         (ActResult::Done, Some(span), _, None) => reading_block(ctx, handles, record, last, span),
         // Doc 20 cut SM.4b (§3.7 of the brief): a drive's arrival, with the operator's own
         // reading of the pocket it ends in.
         (ActResult::Done, None, Some(cell), None) if last.kind == ActKind::Drive => {
-            arrival_line(ctx, handles, last, cell)
+            let mut line = arrival_line(ctx, handles, last, cell);
+            // Back at a hole of the lode test, its question. The log keeps the first line alone.
+            let ask = crate::surface::lode::words::ask(w, &*ctx, last.operator, record.tv, record);
+            if let Some(ask) = ask.and_then(|ask| ask.open_line()) {
+                line.push('\n');
+                line.push_str(&ask);
+            }
+            line
         }
         _ => completion_line(ctx, record, last, hull),
     };
@@ -2736,7 +2771,10 @@ fn tell(
     let wants = (last.kind == ActKind::Drive && last.result == ActResult::Done)
         .then(|| hull.and_then(|hull| crate::surface::hull_home(w, hull)))
         .flatten();
-    let log_line = line.lines().next().unwrap_or_default().to_owned();
+    let log_line = match &core {
+        Some(core) => core.log.clone(),
+        None => line.lines().next().unwrap_or_default().to_owned(),
+    };
     rec.slot = last.slot;
     rec.operator = Some(last.operator);
     rec.hull = hull;
@@ -2763,7 +2801,16 @@ fn tell(
     rec.state = state_for(w, record, hull, Some(stored_state));
     let written = write_projection(ctx, &rec);
     // Doc 20 cut SM.11 (lead ruling 7): the notice budget — offline, only a trip-level line.
-    crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last));
+    match core.filter(|core| core.found) {
+        Some(core) if !crate::port_tick::on_watch(ctx.w, last.operator) => {
+            // Line by line: a queued notice is one short line. The login asks the question.
+            for line in &core.lines {
+                let level = crate::port_tick::NoticeLevel::Trip;
+                crate::port_tick::notify_budget(ctx, last.operator, line, level);
+            }
+        }
+        _ => crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last)),
+    }
     if let Some((site, ramp)) = wants {
         crate::surface::want_home(ctx.w, &site, ramp);
     }
@@ -2776,6 +2823,15 @@ fn tell(
     let scheme = crate::surface::chart::site_scheme(ctx.w, &last.site);
     if written && let Some(fact) = mined_fact(record.tv, last, scheme) {
         push_mined(ctx, &last.site, fact);
+    }
+    // Doc 53 Q-53-11: what an unload put in the hold is its operator's own ore, at no cost.
+    if written
+        && last.kind == ActKind::Unload
+        && let Some(hold) = hull
+            .and_then(|hull| crate::port::ship::hull_view(ctx.w, hull))
+            .and_then(|view| crate::port::ship::hold_vault(ctx.w, &view))
+    {
+        crate::port::bulletin::record_mined(ctx, last.operator, hold, &last.moved);
     }
     // The SM.7 lead's pre-commit round, item 3: a run the registry's dark read ended is paged
     // once — with the told cycle, only once the projection's write landed (as the ring's fact),
@@ -2946,7 +3002,14 @@ fn mine_line(
             .cloned()
             .filter(|row| row.key() == key);
         let reading = if crate::surface::chart::row_reads_pocket(row.as_ref(), pocket) {
-            crate::surface::chart::pocket_reading(w, &last.site, row.as_ref(), pocket)
+            let scheme = crate::surface::chart::site_scheme(w, &last.site);
+            let drawn = |pocket, family| {
+                crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+            };
+            crate::surface::chart::site_context(w, &last.site).map_or_else(
+                |_| tv::NO_READING.to_owned(),
+                |site| crate::surface::chart::pocket_text(&site, row.as_ref(), pocket, &drawn),
+            )
         } else {
             addr.clone()
         };
@@ -3156,7 +3219,10 @@ fn reading_block(
                 .and_then(|(px, py)| scheme.pocket_address(px, py))
                 .unwrap_or_default();
             let quietly = if *quiet { " quietly" } else { "" };
-            let lines = crate::surface::chart::sound_lines(&site, &row, &pockets);
+            let drawn = |pocket, family| {
+                crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+            };
+            let lines = crate::surface::chart::sound_lines(&site, &row, &pockets, &drawn);
             let head = if lines.is_empty() {
                 tv::SOUNDED_BARREN
             } else {
@@ -3308,7 +3374,10 @@ fn arrival_line(ctx: &Ctx<'_>, handles: &PortHandles, last: &Outcome, cell: [i64
         (Some(pocket), Some(row)) if row.pocket_sounded(pocket) => {
             match crate::surface::chart::site_context(ctx.w, &last.site) {
                 Ok(site) => {
-                    let text = crate::surface::chart::pocket_text(&site, Some(row), pocket);
+                    let drawn = |pocket, family| {
+                        crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+                    };
+                    let text = crate::surface::chart::pocket_text(&site, Some(row), pocket, &drawn);
                     text.strip_prefix(&format!("{addr} "))
                         .map(|words| format!(" ({words})"))
                         .unwrap_or_default()
@@ -3880,12 +3949,12 @@ mod tests {
         assert!(picked[0].untold && !picked[0].due, "told, not submitted");
     }
 
-    /// **A started drive is a candidate once** (doc 20 cut SM.4b; decision P8): an act in
-    /// flight, not yet due, whose params carry a leg is a candidate while the projection's act
-    /// is not that ordinal, and never once it is; an act without a leg is not; a due drive is a
-    /// due candidate, not a started one; ordered by `(started_ic, tv)` among the others.
+    /// **A started act is a candidate once** (doc 20 cut SM.4b; decision P8): an act in flight, not
+    /// yet due, with a leg or without one, is a candidate while the projection's act is not that
+    /// ordinal, and never once it is; a due drive is a due candidate, not a started one; ordered by
+    /// `(started_ic, tv)` among the others.
     #[test]
-    fn sm4b_a_started_drive_is_a_candidate_once() {
+    fn sm4b_a_started_act_is_a_candidate_once() {
         use crate::surface::excursion::{Act, ActParams, Charge, LegWaypoint};
         let now = 10_000;
         let site = mush_core::CanonicalId::new("ahuna_port").expect("an id");
@@ -3973,8 +4042,13 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            vec![(21, true, false), (20, true, false), (23, false, true)],
-            "two started drives by their start, the due drive at its due instant, no leg no visit"
+            vec![
+                (21, true, false),
+                (20, true, false),
+                (22, true, false),
+                (23, false, true)
+            ],
+            "the started acts by their start, the scan too, and the due drive at its due instant"
         );
         // Once the projection shows the act, a started drive is no longer a candidate.
         let (picked, _) = candidates(
@@ -4034,6 +4108,7 @@ mod tests {
             last: None,
             run: Some(Run {
                 side: 256,
+                core_from_t: None,
                 ordinal: 3,
                 operator: ObjId(7),
                 hull: ObjId(8),
@@ -4078,6 +4153,29 @@ mod tests {
         }
     }
 
+    /// What a rig does is told to the person who set it going and to nobody else, and it holds only
+    /// what they know: none of the pocket's truth.
+    #[test]
+    fn what_a_rig_does_is_its_operators_alone() {
+        use crate::port::site_map::doing_now;
+        let nobody = serde_json::Value::Null;
+        let scanning = drilling(1, 11_000, 2, Some(10_600));
+        let running = drilling(1, 11_000, 2, None);
+        for record in [&scanning, &running] {
+            assert_eq!(doing_now(Some(record), ObjId(9)), nobody);
+        }
+        assert_eq!(doing_now(None, ObjId(7)), nobody);
+        assert_eq!(
+            doing_now(Some(&scanning), ObjId(7)),
+            json!({ "kind": "scan", "started_ic": 10_000, "due_ic": 10_600 })
+        );
+        assert_eq!(
+            doing_now(Some(&running), ObjId(7)),
+            json!({ "kind": "mine", "started_ic": 9_200, "due_ic": 11_000,
+                "k": 2, "cycles": 4, "ore": "metal ore" })
+        );
+    }
+
     /// **A run and an act take turns** (doc 20 cut SM.7; the brief's 3.8): the earlier due item
     /// first — the act when it falls due before the cycle, the cycle otherwise — a tie to the run
     /// (its cycle began first); each key's back-off independent (the act resting leaves the cycle
@@ -4088,7 +4186,10 @@ mod tests {
         let state = SurfaceTickState::default();
         // The projection already shows each record's run (the started reason is the next test's).
         let pick = |record: RigRecord, state: &SurfaceTickState| {
-            let shown = record.run.as_ref().map(|run| (run.ordinal, run.k));
+            let shown = record
+                .run
+                .as_ref()
+                .map(|run| (run.ordinal, run.k, run.stop));
             let (picked, _) = candidates(
                 vec![record],
                 now,
@@ -4147,14 +4248,14 @@ mod tests {
 
     /// **A started run is a candidate once** (doc 20 cut SM.7; the SM.7 lead's pre-commit round,
     /// item 4): a run whose cycle is not yet due is a started candidate (not a due one) while the
-    /// projection shows no run, or another run's or another cycle's — ordered by its cycle's start
-    /// (`due_ic − secs`) — and never once it shows this run's ordinal and cycle; a due cycle is a
+    /// projection shows no run, another run's, another cycle's, or not the stop that was asked —
+    /// ordered by its cycle's start (`due_ic − secs`) — and never once it shows this one; a due cycle is a
     /// due candidate, not a started one.
     #[test]
     fn sm7_a_started_run_is_a_candidate_once() {
         let now = 10_000;
         let state = SurfaceTickState::default();
-        let pick = |record: RigRecord, shown: Option<(u32, u8)>| {
+        let pick = |record: RigRecord, shown: Option<(u32, u8, bool)>| {
             let (picked, _) = candidates(
                 vec![record],
                 now,
@@ -4172,19 +4273,27 @@ mod tests {
             "the start landed; the projection shows no run yet"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((3, 1))),
+            pick(drilling(1, 11_000, 2, None), Some((3, 1, false))),
             Some((true, false, (11_000 - 1_800, 1))),
             "the projection shows the cycle before"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((2, 2))),
+            pick(drilling(1, 11_000, 2, None), Some((2, 2, false))),
             Some((true, false, (11_000 - 1_800, 1))),
             "another run's"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((3, 2))),
+            pick(drilling(1, 11_000, 2, None), Some((3, 2, false))),
             None,
             "shown: never again"
+        );
+        let mut stopping = drilling(1, 11_000, 2, None);
+        if let Some(run) = stopping.run.as_mut() {
+            run.stop = true;
+        }
+        assert!(
+            pick(stopping, Some((3, 2, false))).is_some_and(|(started, ..)| started),
+            "a stop that the projection does not show yet"
         );
         assert_eq!(
             pick(drilling(1, 9_000, 2, None), None).map(|(started, due, _)| (started, due)),
@@ -4223,6 +4332,7 @@ mod tests {
                 tonnes: 2,
                 blind: false,
                 end: None,
+                core_from_t: None,
             }),
             by: None,
         });
@@ -4349,7 +4459,10 @@ mod tests {
         let mut busy = queued(1, 9_000);
         busy.act = drilling(1, 9_000, 2, Some(12_000)).act;
         busy.ordinal = 4;
-        assert!(pick(vec![busy], &state).0.is_empty(), "an act beside it");
+        assert!(
+            pick(vec![busy], &state).0.iter().all(|c| !c.1),
+            "never queued beside an act"
+        );
         let mut drilling_too = drilling(1, 12_000, 2, None);
         drilling_too.queued = queued(1, 9_000).queued;
         if let Some(q) = drilling_too.queued.as_mut() {
@@ -4777,11 +4890,15 @@ mod tests {
         }
         let ordinals = |rec: &TvRec| (rec.applied, rec.told, rec.told_cycle, rec.slot, rec.tv);
         // Another operator: nothing of A's log, leg or run; the ordinals carry over.
+        // What a pilot heard of the lode test stays theirs on their next trip, and is nobody else's.
+        stored.core_notes = Some(Box::default());
         let for_b = carried_for(stored.clone(), b, first);
+        assert_eq!(for_b.core_notes, None);
         assert!(for_b.log.is_empty() && for_b.leg.is_none() && for_b.run.is_none());
         assert_eq!(ordinals(&for_b), ordinals(&stored));
         // A again on a new excursion: a clean log too.
         let next = carried_for(stored.clone(), a, second);
+        assert_eq!(next.core_notes, stored.core_notes);
         assert!(next.log.is_empty());
         assert_eq!(ordinals(&next), ordinals(&stored));
         // A on the same excursion: the three lines stand.

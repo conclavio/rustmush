@@ -597,14 +597,14 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
     }
 
     /// Route a client's answer to a server-initiated request (interface plan
-    /// I10, D-I-21). Charges the strict query flood bucket (never
+    /// I10, D-I-21). Charges the input flood bucket strictly (never
     /// `flood_exempt`, HIGH-2), bounds `epoch` and sanitizes/bounds choice
     /// text (HIGH-1, SAN-M6), sends via the bounded sheddable `to_server_input`
     /// lane, never idle-stamps, and drops invalid/throttled/unattached answers
     /// silently (the server applies the deadline default).
     pub async fn respond(&self, conn: u64, id: u64, epoch: String, choice: RespondChoice) {
         let conn_id = ConnId(conn);
-        if self.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
+        if self.sessions.check_act_flood(conn_id) == FloodVerdict::Throttled {
             return;
         }
         if epoch.len() > MAX_RESPOND_EPOCH_BYTES || epoch.chars().any(char::is_control) {
@@ -990,8 +990,8 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
     /// the caller's own resume ring — the ring is a per-viewer, already
     /// perceive/@ignore-gated backlog, so the reply carries only lines this
     /// viewer already saw. Read-only and conn-scoped (never re-enters the
-    /// ring). The flood bucket is charged strictly (ignoring flood-exempt),
-    /// since a locally-answered query has no world-side backpressure.
+    /// ring). The caller has charged the query flood bucket, which ignores
+    /// flood-exempt: a locally-answered query has no world-side backpressure.
     pub(crate) fn narrative_backlog_reply(
         &self,
         conn: ConnId,
@@ -1180,13 +1180,17 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         }
     }
 
-    /// The server answered the readiness probe with "not bound": the boundary
-    /// is live, so this is a refusal, not a gap or a shutdown (which [`gone`]
-    /// still names when the boundary went away under the probe).
+    /// Why the readiness probe did not answer "bound". The boundary is live, so
+    /// this is not a gap or a shutdown (which [`gone`] still names when the
+    /// boundary went away under the probe). A server that put the question off
+    /// behind a commit for too long answers `Busy`: it refused nothing, and the
+    /// same login works a moment later, so the player is told that and is not
+    /// sent to staff.
     ///
     /// [`gone`]: GameBridge::gone
-    fn not_admitted(&self) -> ConnectErr {
+    fn not_admitted(&self, answer: Option<&ServiceResp>) -> ConnectErr {
         match self.gone() {
+            ConnectErr::WorldGone if matches!(answer, Some(ServiceResp::Busy)) => ConnectErr::Busy,
             ConnectErr::WorldGone => ConnectErr::NotAdmitted,
             other => other,
         }
@@ -1304,18 +1308,17 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         // the preceding lifecycle message was admitted (hard boot/recovery
         // modes may refuse connection hooks) or that its actor existed. Require
         // the exact engine-side association before publishing SessionInfo.
-        if !matches!(
-            self.link
-                .request(ServiceReq::ConnectionReady {
-                    conn: conn_id.0,
-                    actor,
-                })
-                .await,
-            Some(ServiceResp::ConnectionReady(true))
-        ) {
+        let ready = self
+            .link
+            .request(ServiceReq::ConnectionReady {
+                conn: conn_id.0,
+                actor,
+            })
+            .await;
+        if !matches!(ready, Some(ServiceResp::ConnectionReady(true))) {
             self.compensate_announced_attach(conn_id, actor, from_linkdead)
                 .await;
-            return Err(rollback_error(self.not_admitted()));
+            return Err(rollback_error(self.not_admitted(ready.as_ref())));
         }
 
         send_event_to_conn(
@@ -1408,17 +1411,16 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         // ordered path behind it, and its exact answer is still required: a
         // world mode that takes no connection takes no bare one, and a
         // connection id another gateway holds is refused by the server.
-        if !matches!(
-            self.link
-                .request(ServiceReq::ConnectionReady {
-                    conn: conn.0,
-                    actor,
-                })
-                .await,
-            Some(ServiceResp::ConnectionReady(true))
-        ) {
+        let ready = self
+            .link
+            .request(ServiceReq::ConnectionReady {
+                conn: conn.0,
+                actor,
+            })
+            .await;
+        if !matches!(ready, Some(ServiceResp::ConnectionReady(true))) {
             self.leave_bare(conn, actor).await;
-            return Err(self.not_admitted());
+            return Err(self.not_admitted(ready.as_ref()));
         }
         tracing::info!(conn = conn.0, %actor, "bare connection bound");
         Ok(())
@@ -1590,7 +1592,7 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
             // Gateway-intercepted legal-action commands (`+act`, `+actions`,
             // `action/status`) never inherit `flood_exempt` (HIGH-2).
             let verdict = if is_legal_action {
-                self.sessions.check_query_flood(conn)
+                self.sessions.check_act_flood(conn)
             } else {
                 self.sessions.check_input(conn)
             };
@@ -1602,8 +1604,7 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
                 );
                 return LineOutcome::Continue;
             }
-        } else if is_legal_action
-            && self.sessions.check_query_flood(conn) == FloodVerdict::Throttled
+        } else if is_legal_action && self.sessions.check_act_flood(conn) == FloodVerdict::Throttled
         {
             send_event_to_conn(
                 &self.sessions,
@@ -1681,10 +1682,13 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
     /// mirroring the web bridge's `request` seam. Unlike [`line`](Self::line)
     /// this does **not** stamp idle (`record_input`): a background panel /
     /// widget refresh is not the player typing, so a WHO-rail poll must never
-    /// reset the actor's idle time. It still shares the per-connection input
-    /// flood bucket ([`check_input`](SessionManager::check_input)) so a widget
-    /// cannot spam the world task past the throttle. A throttled or unattached
-    /// query is dropped silently (the widget simply keeps its last data).
+    /// reset the actor's idle time. For the same reason it draws on a flood
+    /// bucket of its own
+    /// ([`check_query_flood`](SessionManager::check_query_flood)): a widget
+    /// cannot spam the world task past the throttle, and does not use up what
+    /// the player may type. A throttled or unattached query is dropped silently
+    /// (the widget simply keeps its last data), but a throttled one with a
+    /// number of its own is refused: somebody waits for the answer to it.
     ///
     /// The engine answers with an [`OutputEvent::Reply`] addressed to `conn`
     /// only, wrapping the query handler's event; permissions are evaluated as
@@ -1708,7 +1712,7 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
                     id,
                     mush_proto::LegalActionResponse::Invalid {},
                 );
-            } else if self.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
+            } else if self.sessions.check_act_flood(conn_id) == FloodVerdict::Throttled {
                 self.legal_action_reply(
                     conn_id,
                     actor,
@@ -1721,21 +1725,23 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
             return;
         }
         if request.validate().is_err()
-            || self.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled
+            || self.sessions.check_act_flood(conn_id) == FloodVerdict::Throttled
         {
             send_event_to_conn(
                 &self.sessions,
                 conn_id,
                 OutputEvent::InvokeResult {
                     id,
-                    result: mush_proto::InvokeResult::error(
-                        "invalid",
-                        "Invalid, oversized or rate-limited request.",
-                    ),
+                    result: request
+                        .refused("invalid", "Invalid, oversized or rate-limited request."),
                 },
             );
             return;
         }
+        let unsent = request.refused(
+            "unavailable",
+            "The server is busy or restarting; request was not sent.",
+        );
         if self
             .link
             .to_server_input(ToServer::Inbound(WireInbound::Invoke {
@@ -1750,13 +1756,7 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
             send_event_to_conn(
                 &self.sessions,
                 conn_id,
-                OutputEvent::InvokeResult {
-                    id,
-                    result: mush_proto::InvokeResult::error(
-                        "unavailable",
-                        "The server is busy or restarting; request was not sent.",
-                    ),
-                },
+                OutputEvent::InvokeResult { id, result: unsent },
             );
         }
     }
@@ -1764,9 +1764,15 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
     pub async fn query(&self, conn: u64, id: u64, name: SmolStr, args: serde_json::Value) {
         let conn_id = ConnId(conn);
         // Every query — local (`narrative.backlog`) or world-routed — charges
-        // the strict query flood bucket so `flood_exempt` (mail compose,
+        // the query flood bucket, so that `flood_exempt` (mail compose,
         // chargen) can never be abused to flood queries (HIGH-2).
         if self.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
+            // A page of history has a number too, and its reader waits for the page alone.
+            if id != 0 && name != "narrative.backlog" {
+                let line = RichText::tag("error", "You're doing that too fast.");
+                let event = Box::new(OutputEvent::Sys(line));
+                send_event_to_conn(&self.sessions, conn_id, OutputEvent::Reply { id, event });
+            }
             return;
         }
         if name == "narrative.backlog" {
@@ -2198,7 +2204,7 @@ mod projection_tests {
             Arc::clone(&guard),
         );
 
-        let (tx, _rx) = tokio::sync::mpsc::channel(32);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
         let caps = ClientCaps {
             kind: ClientKind::Web,
             color: ColorDepth::TrueColor,
@@ -2237,7 +2243,7 @@ mod projection_tests {
             })) if t == "hi[31mthere" || t == "hithere"
         ));
 
-        // 2. Oversized epoch is dropped silently (still consumes 1 flood token).
+        // 2. Oversized epoch is dropped silently (still consumes 1 input token).
         bridge
             .respond(
                 1,
@@ -2248,38 +2254,76 @@ mod projection_tests {
             .await;
         assert_eq!(link.input_msgs.lock().unwrap().len(), 1);
 
-        // 3. One query consumes the 3rd (last) token of the burst.
-        bridge
-            .query(1, 12, SmolStr::new_static("who"), serde_json::json!({}))
-            .await;
-        assert_eq!(link.raw_msgs.lock().unwrap().len(), 1);
-
-        // 4. Bucket is now exhausted — even though actor is flood-exempt,
-        //    further queries, responds, and +act/+actions MUST be throttled!
-        bridge
-            .query(1, 13, SmolStr::new_static("who"), serde_json::json!({}))
-            .await;
-        assert_eq!(
-            link.raw_msgs.lock().unwrap().len(),
-            1,
-            "flood-exempt must not bypass query flood control"
-        );
-        bridge
-            .respond(1, 14, "e-1".to_string(), RespondChoice::Cancel)
-            .await;
+        // 3. One more respond consumes the 3rd (last) token of the burst. Even
+        //    though actor is flood-exempt, further acts MUST be throttled:
+        //    responds, +act/+actions and structured requests.
+        for id in 12..14 {
+            bridge
+                .respond(1, id, "e-1".to_string(), RespondChoice::Cancel)
+                .await;
+        }
         assert_eq!(
             link.input_msgs.lock().unwrap().len(),
-            1,
+            2,
             "flood-exempt must not bypass respond flood control"
         );
-        let reqs_before = link.service_reqs.lock().unwrap().len();
         let _ = bridge.line(conn, "+actions").await;
         let _ = bridge.line(conn, "+act brace").await;
-        assert_eq!(
-            link.service_reqs.lock().unwrap().len(),
-            reqs_before,
+        let _ = bridge.line_prechecked(conn, "+actions").await;
+        let reference =
+            ActionStatusId::new("k5:toy:brace:0000000000000007:01010101010101010101010101010101")
+                .unwrap();
+        let status = mush_proto::LegalActionRequest::Status { reference };
+        bridge
+            .invoke(1, 14, mush_proto::InvokeRequest::LegalAction(status))
+            .await;
+        assert!(
+            link.service_reqs.lock().unwrap().is_empty(),
             "flood-exempt must not bypass +actions/+act flood control"
         );
+        let request = mush_proto::InvokeRequest::Mind(mush_proto::MindRequest::Remove {
+            name: "watch".to_owned(),
+        });
+        request.validate().unwrap();
+        bridge.invoke(1, 15, request).await;
+        assert_eq!(
+            link.input_msgs.lock().unwrap().len(),
+            2,
+            "flood-exempt must not bypass invoke flood control"
+        );
+
+        // 4. The acts left the queries' own bucket full. It is no more exempt than
+        //    theirs, so the fourth query is throttled.
+        for id in 16..20 {
+            bridge
+                .query(1, id, SmolStr::new_static("who"), serde_json::json!({}))
+                .await;
+        }
+        assert_eq!(
+            link.raw_msgs.lock().unwrap().len(),
+            3,
+            "flood-exempt must not bypass query flood control"
+        );
+        // It has a number, so somebody waits for it and is told. A query without one, and a page
+        // of history, are dropped without a word.
+        for (id, name) in [(0, "who"), (20, "narrative.backlog")] {
+            bridge
+                .query(1, id, SmolStr::new(name), serde_json::json!({}))
+                .await;
+        }
+        let mut replies = Vec::new();
+        while let Ok(envelope) = rx.try_recv() {
+            if let OutputEvent::Reply { id, event } = &envelope.event {
+                replies.push((*id, event.clone()));
+            }
+        }
+        let [(19, refusal)] = replies.as_slice() else {
+            panic!("{replies:?}");
+        };
+        let OutputEvent::Sys(line) = &**refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!(line.to_plain_text(), "You're doing that too fast.");
 
         // 5. Per-/64 registration throttle in GameBridge::create_account.
         for i in 1..=mush_config::ipguard::MAX_REGISTERS_PER_WINDOW {

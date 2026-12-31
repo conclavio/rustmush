@@ -139,29 +139,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComputeTeamReplaySummary_ComputesPerTeamForceTotalsAndAccuracyAtCursor()
-        {
-            var doc = new ArenaReplayDocument { MatchId = 7, EndMs = 10000 };
-            doc.Roster.Add(new ArenaReplayRosterEntry { Callsign = "RA", Team = "red" });
-            doc.Roster.Add(new ArenaReplayRosterEntry { Callsign = "RB", Team = "red" });
-            doc.Roster.Add(new ArenaReplayRosterEntry { Callsign = "BA", Team = "blue" });
-            doc.Shots.Add(new ArenaReplayShot { TimeMs = 2000, ShooterIndex = 0, TargetIndex = 2, Outcome = "hit" });
-            doc.Shots.Add(new ArenaReplayShot { TimeMs = 4000, ShooterIndex = 1, TargetIndex = 2, Outcome = "miss" });
-            doc.Shots.Add(new ArenaReplayShot { TimeMs = 5000, ShooterIndex = 2, TargetIndex = 0, Outcome = "hit" });
-            doc.Shots.Add(new ArenaReplayShot { TimeMs = 9000, ShooterIndex = 2, TargetIndex = 1, Outcome = "miss" });
-
-            var mid = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, 6000f);
-            Assert.AreEqual(2, mid.RedTotal);
-            Assert.AreEqual(1, mid.BlueTotal);
-            Assert.AreEqual(2, mid.RedShots);
-            Assert.AreEqual(1, mid.RedHits);
-            Assert.AreEqual(50, mid.RedAccuracyPct);
-            Assert.AreEqual(1, mid.BlueShots);
-            Assert.AreEqual(1, mid.BlueHits);
-            Assert.AreEqual(100, mid.BlueAccuracyPct);
-        }
-
-        [Test]
         public void EvaluateGroundCombatAlerts_DetectsCriticalStatesAndSuppressesWhenWrecked()
         {
             var s = new ArenaCockpitState

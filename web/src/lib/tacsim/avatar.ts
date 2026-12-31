@@ -93,30 +93,25 @@ export const EYE_HEX_PALETTE: ReadonlyArray<string> = [
   "22d3ee",
 ];
 
+// No swatch and no outfit is named for a fleet, a side or a rank: a look tells none of them (Q-53-18).
 export const OUTFIT_NAMES: ReadonlyArray<string> = [
   "Standard",
   "Stealth Dark",
-  "Fleet Blue",
+  "Deep Blue",
   "Crimson",
   "Emerald",
   "Custom Trim",
 ];
 
-export const OUTFIT_BASE_HEX: ReadonlyArray<string> = [
-  "365a82",
-  "242a34",
-  "264c8f",
-  "8f2a36",
-  "2d6448",
-  "365a82",
-];
+/** The suit color of every outfit but the last, which takes the player's own. */
+export const OUTFIT_BASE_HEX: ReadonlyArray<string> = ["365a82", "242a34", "264c8f", "8f2a36", "2d6448"];
 
 export const PRIMARY_SWATCHES: ReadonlyArray<AvatarColorSwatch> = [
-  { name: "Fleet Slate", hex: "365a82" },
+  { name: "Slate Blue", hex: "365a82" },
   { name: "Carbon Black", hex: "222832" },
   { name: "Orbital White", hex: "cfd8e3" },
-  { name: "Mars Crimson", hex: "9c2b34" },
-  { name: "Belt Olive", hex: "3e5e46" },
+  { name: "Deep Crimson", hex: "9c2b34" },
+  { name: "Moss Green", hex: "3e5e46" },
   { name: "Cobalt Core", hex: "26498c" },
   { name: "Amethyst", hex: "5d3880" },
   { name: "Rust Amber", hex: "9b5b2a" },
@@ -168,6 +163,11 @@ export function maxBangsForArchetype(arch: AvatarArchetype): number {
     default:
       return 1;
   }
+}
+
+/** Whether the tips of the hair can have a color of their own. Two of the bodies have hair of one color. */
+export function avatarHasTips(arch: AvatarArchetype): boolean {
+  return arch !== "astra" && arch !== "celeste";
 }
 
 export function defaultGearForArchetype(arch: AvatarArchetype): number {
@@ -272,6 +272,40 @@ export function gearToggleLabel(arch: AvatarArchetype, bit: AvatarGearBit): stri
   }
 }
 
+/** The gear that this body can wear. The server saves no other bit. */
+function gearMask(arch: AvatarArchetype): number {
+  return Object.values(AVATAR_GEAR).reduce((mask, bit) => (gearToggleLabel(arch, bit) ? mask | bit : mask), 0);
+}
+
+/** What covers the head: a helmet hides all of it, a mask the face, and a hood the hair. */
+export function avatarHeadCover(p: AvatarProfile): "none" | "helmet" | "mask" | "hood" {
+  if ((p.gear & AVATAR_GEAR.Headgear) === 0) return "none";
+  if (p.archetype === "astra") return "hood";
+  return p.archetype === "cyber_m" || p.archetype === "cyber_f" ? "mask" : "helmet";
+}
+
+/** The small pieces that show, by the names that the game's line has for them. A helmet and a hood cover those of the head. */
+export function avatarAccessories(p: AvatarProfile): ReadonlyArray<"belts" | "bracers" | "earrings" | "head ornament"> {
+  if ((p.gear & AVATAR_GEAR.Accessories) === 0) return [];
+  if (p.archetype === "cyber_m") return ["belts", "bracers"];
+  if (p.archetype === "cyber_f") return ["belts", "earrings"];
+  if (avatarHeadCover(p) !== "none") return [];
+  if (p.archetype === "astra") return ["head ornament"];
+  return p.archetype === "trooper_f" ? ["earrings"] : [];
+}
+
+/** What hangs behind the head. */
+export function avatarHairShape(p: AvatarProfile): "short" | "back" | "long" | "ponytail" {
+  if (p.archetype === "trooper_m") return p.hair === 4 || p.hair === 7 ? "back" : "short";
+  if (p.archetype === "astra") return (["short", "back", "long", "ponytail"] as const)[p.hair] ?? "short";
+  return p.hair > 0 ? "back" : "short";
+}
+
+/** Two of the packs have bangs for their third hairstyle alone. */
+export function avatarBangsShow(p: AvatarProfile): boolean {
+  return p.bangs > 0 && (p.hair === 2 || !["trooper_f", "cyber_f"].includes(p.archetype));
+}
+
 export function createDefaultAvatar(archetype: AvatarArchetype = "trooper_f"): AvatarProfile {
   return {
     archetype,
@@ -305,7 +339,7 @@ export function clampAvatarProfile(p: AvatarProfile): AvatarProfile {
     hairTip: Math.max(0, Math.min(12, Math.trunc(p.hairTip))),
     eyes: Math.max(0, Math.min(11, Math.trunc(p.eyes))),
     outfit: Math.max(0, Math.min(5, Math.trunc(p.outfit))),
-    gear: Math.trunc(p.gear) & 63,
+    gear: Math.trunc(p.gear) & gearMask(arch),
     primaryHex: sanitizeHex6(p.primaryHex, "365a82"),
     accentHex: sanitizeHex6(p.accentHex, "33ddff"),
   };
@@ -357,13 +391,14 @@ export function encodeAvatarSpec(profile: AvatarProfile): string {
   return `v1:a=${p.archetype};f=${p.face};h=${p.hair};b=${p.bangs};hc=${p.hairColor};ht=${p.hairTip};e=${p.eyes};o=${p.outfit};g=${p.gear};p=${p.primaryHex};x=${p.accentHex}`;
 }
 
+/** Reads a look by the server's own rules: what it refuses is null here. */
 export function parseAvatarSpec(raw: string | null | undefined): AvatarProfile | null {
   if (!raw || typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 160) return null;
 
   let body = trimmed;
-  if (body.toLowerCase().startsWith("v1:")) {
+  if (body.startsWith("v1:")) {
     body = body.slice(3);
   } else if (body.includes(":")) {
     return null;
@@ -457,6 +492,9 @@ export function parseAvatarSpec(raw: string | null | undefined): AvatarProfile |
   }
 
   const base = createDefaultAvatar(arch ?? "trooper_f");
+  if ((face ?? 0) > maxFaceForArchetype(base.archetype)) return null;
+  if ((hair ?? 0) > maxHairForArchetype(base.archetype)) return null;
+  if ((bangs ?? 0) > maxBangsForArchetype(base.archetype)) return null;
   return clampAvatarProfile({
     archetype: base.archetype,
     face: face ?? base.face,
@@ -473,12 +511,13 @@ export function parseAvatarSpec(raw: string | null | undefined): AvatarProfile |
 }
 
 export function resolveAvatarSuitHex(profile: AvatarProfile): number {
-  const hex =
-    profile.outfit === 5
-      ? sanitizeHex6(profile.primaryHex, "365a82")
-      : (OUTFIT_BASE_HEX[Math.max(0, Math.min(OUTFIT_BASE_HEX.length - 1, profile.outfit))] ??
-          "365a82");
+  const hex = OUTFIT_BASE_HEX[profile.outfit] ?? sanitizeHex6(profile.primaryHex, "365a82");
   return Number.parseInt(hex, 16);
+}
+
+/** The plates of the suit: pale steel, or the player's own second color with the last outfit. */
+export function resolveAvatarTrimHex(profile: AvatarProfile): number {
+  return OUTFIT_BASE_HEX[profile.outfit] ? 0xb6cadc : resolveAvatarAccentHex(profile);
 }
 
 export function resolveAvatarAccentHex(profile: AvatarProfile): number {
@@ -491,14 +530,15 @@ export function resolveAvatarHairHex(profile: AvatarProfile): number {
 }
 
 export function resolveAvatarHairTipHex(profile: AvatarProfile): number {
-  if (profile.hairTip <= 0) return resolveAvatarHairHex(profile);
+  if (profile.hairTip <= 0 || !avatarHasTips(profile.archetype)) return resolveAvatarHairHex(profile);
   const sw = HAIR_SWATCHES[Math.max(0, Math.min(HAIR_SWATCHES.length - 1, profile.hairTip - 1))];
   return Number.parseInt(sw?.hex ?? "38261e", 16);
 }
 
 export function resolveAvatarSkinHex(profile: AvatarProfile): number {
   const tones = [0xe2baa0, 0xc99676, 0x8d5b3e];
-  const idx = profile.face % tones.length;
+  // Astra's second face has circuits on it, and not another tone.
+  const idx = profile.archetype === "astra" ? 0 : profile.face % tones.length;
   return tones[idx] ?? 0xe2baa0;
 }
 

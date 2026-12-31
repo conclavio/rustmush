@@ -504,6 +504,20 @@ impl Read for &Ctx<'_> {
             .map_err(|e| e.to_string())
     }
 }
+/// The same through what a command and a panel feed both are.
+pub(super) struct Through<'r, R>(pub(super) &'r R);
+impl<R: crate::port_tick::Reads> Read for Through<'_, R> {
+    fn get<K, V>(&mut self, h: &StateFamilyHandle<K, V>, k: &K) -> Result<Option<V>, String>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.0
+            .record(h, k)
+            .map(|v| v.cloned())
+            .map_err(|e| e.to_string())
+    }
+}
 impl Read for &RevisionValidatorContext<'_> {
     fn get<K, V>(&mut self, h: &StateFamilyHandle<K, V>, k: &K) -> Result<Option<V>, String>
     where
@@ -780,10 +794,10 @@ pub(crate) fn require_available(
 }
 /// [`require_available`] for a command's read (DT-4: `+tv/lease return` and the
 /// bay repossession): an unreadable row counts as unavailable.
-pub(crate) fn ctx_available(ctx: &Ctx<'_>, unit: ObjId) -> bool {
-    ctx.w
+pub(crate) fn ctx_available(ctx: &impl crate::port_tick::Reads, unit: ObjId) -> bool {
+    ctx.world()
         .module_state::<SortieHandles>()
-        .is_none_or(|h| available(&mut &*ctx, h, unit).unwrap_or(false))
+        .is_none_or(|h| available(&mut Through(ctx), h, unit).unwrap_or(false))
 }
 pub(crate) fn offer_available(engine: &Engine, unit: ObjId) -> bool {
     engine

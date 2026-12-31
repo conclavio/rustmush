@@ -3,7 +3,7 @@ use crate::data::{self, ChanMsg, ChannelId, ComsysState, Membership};
 use mush_core::{
     Audience, ClockStamp, Ctx, Deferred, Flags, ModError, ObjId, Outbox, World, is_ignoring,
 };
-use mush_proto::{ObjRef, OutputEvent, RichText};
+use mush_proto::{ObjRef, OutputEvent, RichText, Span};
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 use std::{
@@ -405,6 +405,7 @@ pub(crate) fn settle(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::Sc
                 && !is_ignoring(ctx.w, to, message.msg.actor);
             let live = ctx.w.has_live_conns(to);
             let recipient_name = mush_core::output::obj_ref(ctx.w, to).name;
+            let said = mush_core::spoken(ctx.w, message.msg.actor, &message.msg.text);
             let Some(st) = ctx.w.module_state_mut::<ComsysState>() else {
                 return;
             };
@@ -433,6 +434,7 @@ pub(crate) fn settle(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::Sc
                     }
                     data::persist_membership(ctx.out, m);
                     let msg = &message.msg;
+                    let speaker = ObjRef::new(msg.actor.to_string(), &msg.actor_name);
                     if live {
                         ctx.out.push(
                             Audience::Actor(to),
@@ -440,13 +442,10 @@ pub(crate) fn settle(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::Sc
                                 channel: c.name.clone(),
                                 epoch: Some(epoch),
                                 seq,
-                                actor: ObjRef {
-                                    id: msg.actor.to_string(),
-                                    name: msg.actor_name.clone(),
-                                },
+                                actor: speaker.clone(),
                                 title: msg.title.clone(),
                                 kind: msg.kind,
-                                text: RichText::plain(&msg.text),
+                                text: said.clone(),
                                 ts: msg.ts,
                             },
                         );
@@ -459,7 +458,8 @@ pub(crate) fn settle(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::Sc
                                 to,
                                 now_ms,
                                 "mention",
-                                format!("{} on {}: {}", msg.actor_name, m.alias, msg.text),
+                                RichText::plain(format!("{} on {}: ", msg.actor_name, m.alias))
+                                    .span(Span::player_text(&msg.text, Some(speaker))),
                                 Some(("Reply", &format!("{} ", m.alias))),
                             );
                         }

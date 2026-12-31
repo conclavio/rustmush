@@ -1559,6 +1559,8 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
         cell("torpedo", 0),
         cell("spinal_round", 0),
         cell("pd_box", 0),
+        // Doc 53 unit CL.13b: the decoy canister.
+        cell("decoy_canister", 0),
         format!(
             "    TOTAL: {} t · {} m³",
             tacsim::port::capacity::format_tonnes(mass),
@@ -2916,8 +2918,9 @@ fn stickney_buys(
         .filter(|order| (4..=7).contains(&order.id))
         .map(|order| &order.what)
         .collect();
-    let (projected, extra) =
+    let (projected, bought) =
         tacsim::port::project_cargo(&goods, &readings, &between).expect("the projection");
+    assert_eq!(bought, (0, 0), "the fills are sized, not projected");
     let lane = load_pack(LANE_JSON).expect("the lane verifies");
     let sky = tacsim::Sky::from_pack(
         &lane,
@@ -2946,31 +2949,62 @@ fn stickney_buys(
     let dry_kg = u64::from(logistics.dry_mass_t) * 1_000;
     let routes = port_def("stickney_port").routes[&cid("ceres")].clone();
     let depart_ic = ic_now(tw);
-    let fill = tacsim::port::fill_targets(
-        &goods,
-        &readings,
-        &projected,
-        extra,
-        tank_docked,
-        locker_docked,
-        1,
-        logistics.occupant_allowance_kg,
-        |payload| {
-            tacsim::port::choose_route(
-                &sky,
-                &lane,
-                &routes,
-                &drive,
-                dry_kg,
-                payload,
-                1,
-                depart_ic,
-                tacsim::port::RoutePolicy::default(),
-                None,
-            )
-        },
-    )
-    .expect("the fill's fixed point");
+    let size = |most_t: Option<u64>| {
+        tacsim::port::fill_targets(
+            &goods,
+            &readings,
+            &projected,
+            0,
+            tank_docked,
+            locker_docked,
+            1,
+            logistics.occupant_allowance_kg,
+            |payload| {
+                let Some(fuel_t) = most_t else {
+                    return tacsim::port::choose_route(
+                        &sky,
+                        &lane,
+                        &routes,
+                        &drive,
+                        dry_kg,
+                        payload,
+                        1,
+                        depart_ic,
+                        tacsim::port::RoutePolicy::default(),
+                        None,
+                    );
+                };
+                tacsim::port::choose_route_aimed(
+                    &sky,
+                    &sky.revision().expect("the sky's revision"),
+                    &lane,
+                    &routes,
+                    &drive,
+                    dry_kg,
+                    payload,
+                    1,
+                    depart_ic,
+                    None,
+                    tacsim::port::AskedPassage {
+                        arrive_ic: None,
+                        fuel_t: Some(fuel_t),
+                    },
+                    None,
+                )
+            },
+        )
+    };
+    // Doc 54 unit DP.2: the least fuel that is there as soon as any, to a minute at the live rate.
+    let thrust = size(None).expect("the fill's fixed point");
+    let flights: Vec<_> = (1..=thrust.tank)
+        .filter_map(|fuel_t| size(Some(fuel_t)).ok())
+        .collect();
+    let best = flights.iter().map(|fill| fill.plan.total_s).min();
+    let enough = best.expect("a flight") + 24 * 60;
+    let fill = flights
+        .into_iter()
+        .find(|fill| fill.plan.total_s <= enough)
+        .expect("the soonest flight");
     let fuel = fill.tank - tank_docked;
     let food = fill.locker - locker_docked;
     let fill_tank = BOUGHT_FILL_TANK
@@ -3034,7 +3068,16 @@ fn stickney_buys(
 
     // The alloys: clamped by funds alone.
     let left = after_fill - parts_price * 49;
-    let funds_units = u64::try_from(left / alloy_price).expect("non-negative");
+    let affords = u64::try_from(left / alloy_price).expect("non-negative");
+    // The sky moves by days between two steps at this rate, so the port can have kept back the money
+    // for one more tonne of fuel.
+    let kept = u64::try_from((left - fuel_price) / alloy_price).expect("non-negative");
+    let funds_units = market(tw)
+        .quotes_of_buyer(&PrincipalId::Object(wren))
+        .find(|quote| quote.listing == alloy_listing)
+        .expect("the alloys' quote")
+        .quantity;
+    assert!((kept..=affords).contains(&funds_units), "{funds_units}");
     let fitted: BTreeMap<CanonicalId, u64> = [(cid("industrial_parts"), parts)].into();
     let (alloy_room, _) =
         tacsim::port::capacity::max_more(&goods, &cargo, &fitted, &cid("structural_alloys"))
@@ -3951,8 +3994,7 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
     .await;
     walk_path(&mut rig, vex, &[("c", C, "room.c03_arrivals")]).await;
 
-    // 7. The tank one tonne short of the planner's burn (lane v3: the vertex with 39 t
-    // aboard burns 40 — the 105‰ law counts the fuel's own mass), and not aboard.
+    // 7. The tank short of the planner's burn, and not aboard.
     walk_path(
         &mut rig,
         vex,
@@ -3963,15 +4005,14 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
         ],
     )
     .await;
-    // One tonne short: 40 t aboard against Wave 168's 1g direct-route 41 t burn at that load
-    // (doc 19 cut A.2's Kirkwood case was 51 t against 52; the coast law's was 39 t against 40).
-    let _ = buy(&mut rig, vex, fuel, 40).await;
+    // Some tonnes short of the soonest flight.
+    let _ = buy(&mut rig, vex, fuel, 30).await;
     let plan = run(&mut rig, vex, "+ship/plan stickney").await;
     let (days, _) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
     let _ = buy(&mut rig, vex, food, days).await;
     let plan = run(&mut rig, vex, "+ship/plan stickney").await;
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
-    assert_eq!((burn, tank), (41, 40), "one tonne short: {plan}");
+    assert!(burn > tank && tank == 30, "short: {plan}");
     let _ = sweep(&mut rig, 61).await;
     let _ = sweep(&mut rig, 61).await;
     walk_path(
@@ -4006,7 +4047,11 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
         &tacsim::port::voyage::TANK_SHORT
             .replace("{port}", "Stickney Yards")
             .replace("{burn}", &burn.to_string())
-            .replace("{tank}", &tank.to_string()),
+            .replace("{tank}", &tank.to_string())
+            .replace(
+                " Nothing",
+                &format!(" Buy {} t of reaction mass. Nothing", burn - tank),
+            ),
         &snap,
     )
     .await;
@@ -4094,7 +4139,7 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
     );
     assert!(journey(&rig.tw, hull).is_none());
 
-    // The missing tonne, then 15 (IC9 T6): a held launch, a non-staff clear refused, a
+    // The missing tonnes, then 15 (IC9 T6): a held launch, a non-staff clear refused, a
     // staff clear standing it down, the pilot's `+ship/leave` landing in the gallery.
     let out = run(&mut rig, vex, "+ship/leave").await;
     assert_eq!(
@@ -4114,7 +4159,7 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
         ],
     )
     .await;
-    // The tonne short, and the stores its mass now asks for (crew-days step with the
+    // The tonnes short, and the stores their mass now asks for (crew-days step with the
     // payload).
     bunker(&mut rig, vex, "stickney", fuel, food).await;
     let _ = sweep(&mut rig, 61).await;
@@ -5259,6 +5304,15 @@ async fn r9a_paid_manufacture_survives_restart_and_installs_once() {
     );
     assert_eq!(pool(&mut rig.tw, f.vault, "relay_blank"), 7);
     assert_eq!(pool(&mut rig.tw, f.vault, "instrument_boards"), 0);
+    // A second claim is refused before anything is proposed or submitted.
+    let again = run(
+        &mut rig,
+        who,
+        &format!("+relaypair/claim {order}={}", lot.0),
+    )
+    .await;
+    assert!(again.contains("claimed already"), "{again}");
+    assert!(drain_players(&mut rig).await.is_empty());
     restart(&mut rig, |tw| {
         tw.engine()
             .action_state()

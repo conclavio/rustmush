@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { passageOf } from "../fixtures/passages";
+import { passageOfView } from "../tacsim/passage";
 import {
   QUESTS_FEED,
   QuestsStore,
   buildGuidedTourRoadmap,
   evaluateQuestStowageReadiness,
   evaluateRefitHoldReadiness,
-  evaluateSailingPreflightReadiness,
+  departureCheck,
   extractActiveTradeNeeds,
   extractQuestSuggestedAction,
   extractSurfaceMiningPrepActions,
@@ -25,27 +27,25 @@ import {
 } from "./quests.svelte";
 
 describe("QuestsStore", () => {
-  it("parses room ambient quest markers with priority symbols", () => {
+  it("parses the marks over people with their symbols", () => {
     const markers = parseQuestMarkers([
       {
         npc_id: "#42",
         npc_name: "Maren Halvorsen",
         marker: "available",
-        symbol: "!",
         quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-        quest_title: "First Papers at the Registry",
+        title: "First Papers at the Registry",
         category: "guided",
-        quest_count: 1,
+        count: 1,
       },
       {
         npc_id: "#18",
         npc_name: "Ilse Oduya-Brandt",
         marker: "turn_in",
-        symbol: "?",
         quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-        quest_title: "First Papers at the Registry",
+        title: "First Papers at the Registry",
         category: "guided",
-        quest_count: 1,
+        count: 1,
       },
     ]);
     expect(markers).toHaveLength(2);
@@ -57,29 +57,28 @@ describe("QuestsStore", () => {
   it("applies tacsim.quests keyframe, auto-tracks active quests, and drives dialog/log state", () => {
     expect(QUESTS_FEED).toBe("tacsim.quests");
     const store = new QuestsStore();
-    store.applyFrame({
-      schema: 1,
-      room_id: "#12",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    store.applyMarks({ room_id: "#12", marks: [
         {
           npc_id: "#42",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    store.applyFrame({
+      schema: 1,
+      room_id: "#12",
+      room_name: "Port Watch Arrivals",
       active: [
         {
           key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
           title: "Stock the Locker and Tanks",
           category: "guided",
           introduction: "Buy provisions and fuel.",
-          reward_summary: "Guided Tour Step 2/7",
+          reward_summary: "Guided Tour Step 6/8",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_id: "#18",
@@ -117,7 +116,7 @@ describe("QuestsStore", () => {
           title: "First Papers at the Registry",
           category: "guided",
           introduction: "Enroll in the Co-op.",
-          reward_summary: "Guided Tour Step 1/7",
+          reward_summary: "Guided Tour Step 1/8",
           giver_id: "#42",
           giver_name: "Maren Halvorsen",
           turn_in_id: "#18",
@@ -166,12 +165,11 @@ describe("QuestsStore", () => {
   it("extracts active trade needs, corridor destination ports, and surface mining checklists", () => {
     const store = new QuestsStore();
 
-    // 1. Step 2: Buy 10 provisions -> Buy 5 propellant
+    // 1. Step 5: Buy 10 provisions -> Buy 5 propellant
     store.applyFrame({
       schema: 1,
       room_id: "#18",
       room_name: "Co-op Chandlery",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -221,12 +219,11 @@ describe("QuestsStore", () => {
     ).toBe(false);
     expect(store.surfaceMiningStatus).toBeNull();
 
-    // 2. Step 3: Buy 5t metals and deliver to Stickney Yards -> both buy & sell metals + Stickney destination
+    // 2. Step 6: Buy 5t metals and deliver to Stickney Yards -> both buy & sell metals + Stickney destination
     store.applyFrame({
       schema: 1,
       room_id: "#17",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -255,12 +252,11 @@ describe("QuestsStore", () => {
       portLabel: "Stickney Yards",
     });
 
-    // 3. Step 6: Scan / Sound / Mine carbon_ore -> surface mining checklist (and NO trade banner)
+    // 3. Step 3: Scan / Sound / Mine carbon_ore -> surface mining checklist (and NO trade banner)
     store.applyFrame({
       schema: 1,
       room_id: "#30",
       room_name: "Freeport Commons",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -305,7 +301,10 @@ describe("QuestsStore", () => {
       soundDone: false,
       hasMineStep: true,
       mineDone: false,
+      recoverRig: false,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Sound a detected mineral pocket on the surface",
+      onPad: false,
     });
   });
 
@@ -317,7 +316,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Arrivals",
-        room_markers: [],
         available: [],
         active: [],
         completed: [],
@@ -330,7 +328,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Arrivals",
-        room_markers: [],
         available: [],
         active: [{ key: "q.enroll", title: "First Papers", ready_to_finish: false }],
         completed: [],
@@ -343,7 +340,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [{ key: "q.enroll", title: "First Papers", ready_to_finish: true }],
         completed: [],
@@ -356,7 +352,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [],
         completed: [{ key: "q.enroll", title: "First Papers" }],
@@ -370,7 +365,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [],
         completed: [{ key: "q.enroll", title: "First Papers" }],
@@ -378,19 +372,15 @@ describe("QuestsStore", () => {
     ).toEqual([]);
   });
 
-  it("computes 7-step guided tour progress and extracts verified suggested commands", () => {
+  it("computes 8-step guided tour progress and extracts verified suggested commands", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       room_id: "#12",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       available: [],
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "Step 1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "Step 2" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "Step 3" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_04_return_haul", title: "Step 4" },
+        { key: GUIDED_TOUR_KEYS[0], title: "Step 1" },
       ],
       active: [
         {
@@ -412,9 +402,9 @@ describe("QuestsStore", () => {
     });
 
     expect(store.guidedTourProgress).toEqual({
-      completed: 4,
-      total: 7,
-      currentStep: 5,
+      completed: 1,
+      total: 8,
+      currentStep: 2,
       currentTitle: "Refit the Dray for Surface Mining",
       allDone: false,
     });
@@ -428,7 +418,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#12",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -540,7 +529,6 @@ describe("QuestsStore", () => {
       }),
     ).toEqual({
       cargoEmpty: false,
-      provisionsEmpty: false,
       cargoKg: 2000,
       provisionsCrewDays: 5,
       propellantTonnes: 12,
@@ -557,7 +545,6 @@ describe("QuestsStore", () => {
       }),
     ).toEqual({
       cargoEmpty: true,
-      provisionsEmpty: true,
       cargoKg: 0,
       provisionsCrewDays: 0,
       propellantTonnes: 15,
@@ -574,7 +561,10 @@ describe("QuestsStore", () => {
       soundDone: false,
       hasMineStep: true,
       mineDone: false,
+      recoverRig: false,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Scan site",
+      onPad: false,
     });
     expect(beforeScan.map((a) => a.command)).toEqual(["+license", "+tv/lease", "+chart/ground"]);
 
@@ -589,7 +579,10 @@ describe("QuestsStore", () => {
         soundDone: false,
         hasMineStep: true,
         mineDone: false,
+        recoverRig: false,
+        recoverCommand: "+tv/1 recover go",
         nextStepText: "Sound pocket",
+        onPad: false,
       },
       2,
     );
@@ -605,7 +598,10 @@ describe("QuestsStore", () => {
       soundDone: true,
       hasMineStep: true,
       mineDone: true,
+      recoverRig: true,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Recover rig",
+      onPad: false,
     });
     expect(afterMine.map((a) => a.command)).toEqual(["+tv/1 recover go"]);
   });
@@ -655,12 +651,17 @@ describe("QuestsStore", () => {
       wantsBuy: true,
       wantsSell: true,
     };
-    const missing = evaluateSailingPreflightReadiness(dest, need, {
+    const unknown = passageOfView({ state: "loading" });
+    const missing = departureCheck(dest, need, {
       propellantKg: 10_000,
       provisionsCrewDays: 0,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 3 }],
-    });
+    }, unknown);
     expect(missing).toEqual({
+      noRig: "",
+      tag: "[CARGO MISSING]",
+      supplies: "Fuel 10 t · Provisions 0 d",
+      passage: unknown,
       propellantTonnes: 10,
       propellantOk: true,
       provisionsDays: 0,
@@ -671,25 +672,30 @@ describe("QuestsStore", () => {
       cargoQty: 3,
       cargoTarget: 5,
       cargoOk: false,
-      ready: false,
+      stocked: false,
     });
 
-    const ready = evaluateSailingPreflightReadiness(dest, need, {
+    const ready = departureCheck(dest, need, {
       propellantKg: 15_000,
       provisionsCrewDays: 12,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
-    });
-    expect(ready?.ready).toBe(true);
+    }, unknown);
+    expect(ready?.stocked).toBe(true);
     expect(ready?.cargoOk).toBe(true);
 
     // Non-cargo destination (e.g. return haul without trade cargo need) checks propellant & stores only
-    const noCargo = evaluateSailingPreflightReadiness(dest, null, {
+    const noCargo = departureCheck(dest, null, {
       propellantKg: 8_000,
       provisionsCrewDays: 6,
       cargoLines: [],
-    });
+    }, unknown);
     expect(noCargo?.cargoRequired).toBe(false);
-    expect(noCargo?.ready).toBe(true);
+    expect(noCargo?.stocked).toBe(true);
+
+    // What the server says of the passage goes before what the client could count (53a B-574).
+    const hold = { propellantKg: 42_000, provisionsCrewDays: 10, cargoLines: [] };
+    const short = departureCheck(dest, null, hold, passageOf("stickney", { burn_t: 59, crew_days: 10 }, 42, 10));
+    expect(short).toMatchObject({ tag: "[FUEL SHORT]", supplies: "Fuel 42/59 t (17 t short) · Provisions 10/10 d", stocked: false });
   });
 
   it("detects when a cross-port buy+deliver quest requires local Exchange procurement before boarding", () => {
@@ -756,7 +762,7 @@ describe("QuestsStore", () => {
     // Unloaded stowage -> false (preserves default cross-port berth routing)
     expect(needsOriginPortProcurement(store.active, store.trackedKey, null)).toBe(false);
 
-    // Sell-only quest (Step 7 carbon_ore) does NOT redirect to origin Exchange
+    // Sell-only quest (Step 4 carbon_ore) does NOT redirect to origin Exchange
     store.applyFrame({
       schema: 1,
       active: [
@@ -786,8 +792,9 @@ describe("QuestsStore", () => {
     ).toBe(false);
   });
 
-  it("routes Step 6 surface expeditions to Berth Gallery ashore, Bridge while docked at station, Bay on settled pad, Bridge post-mine, and Airlock back at Ceres", () => {
+  it("routes Step 3 surface expeditions to Berth Gallery ashore, Bridge while docked at station, Bay on settled pad, Bridge post-mine, and Airlock back at Ceres", () => {
     const store = new QuestsStore();
+    store.observeRigStatus({ rig: { slot: 1, state: "out" } });
     store.applyFrame({
       schema: 1,
       active: [
@@ -873,13 +880,12 @@ describe("QuestsStore", () => {
     expect(store.activeDestinationPort).toBeNull();
   });
 
-  it("builds a 7-step Guided Corridor Tour roadmap with completed, active, available, and upcoming states", () => {
+  it("builds a 8-step Guided Corridor Tour roadmap with completed, active, available, and upcoming states", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "Step 1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "Step 2" },
+        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [
         {
@@ -898,31 +904,30 @@ describe("QuestsStore", () => {
       ],
     });
     const roadmap = buildGuidedTourRoadmap(store.active, store.available, store.completed);
-    expect(roadmap).toHaveLength(7);
+    expect(roadmap).toHaveLength(8);
+    expect(roadmap[2]).toMatchObject({ step: 3, shortLabel: "Pre-flight", status: "completed" });
     expect(roadmap[0]).toMatchObject({ step: 1, shortLabel: "Co-op Charter", status: "completed", readyToTurnIn: false });
-    expect(roadmap[1]).toMatchObject({ step: 2, shortLabel: "Locker & Tanks", status: "completed" });
-    expect(roadmap[2]).toMatchObject({ step: 3, shortLabel: "Metals Haul", status: "active", readyToTurnIn: true });
-    expect(roadmap[3]).toMatchObject({ step: 4, shortLabel: "Return Load", status: "available" });
-    expect(roadmap[4]).toMatchObject({ step: 5, shortLabel: "Dray-P Refit", status: "upcoming" });
-    expect(roadmap[5]).toMatchObject({ step: 6, shortLabel: "Surface Mining", status: "upcoming" });
-    expect(roadmap[6]).toMatchObject({ step: 7, shortLabel: "Sell Mined Ore", status: "upcoming" });
+    expect(roadmap[1]).toMatchObject({ step: 2, shortLabel: "Dray-P Refit", status: "completed" });
+    expect(roadmap[3]).toMatchObject({ step: 4, shortLabel: "Surface Mining", status: "completed" });
+    expect(roadmap[4]).toMatchObject({ step: 5, shortLabel: "Sell Mined Ore", status: "completed" });
+    expect(roadmap[5]).toMatchObject({ step: 6, shortLabel: "Locker & Tanks", status: "completed" });
+    expect(roadmap[6]).toMatchObject({ step: 7, shortLabel: "Metals Haul", status: "active", readyToTurnIn: true });
+    expect(roadmap[7]).toMatchObject({ step: 8, shortLabel: "Return Load", status: "available" });
     expect(store.guidedTourRoadmap).toEqual(roadmap);
     // Active/available present -> nextGuidedOffer is null
     expect(store.nextGuidedOffer).toBeNull();
 
-    // Between steps (Steps 1–3 complete, no active or room offers) -> points straight to Step 4 Jonas at Stickney Receiving
+    // Between steps (Steps 1–6 complete, no active or room offers) -> points straight to Step 7 Jonas at Stickney Receiving
     store.applyFrame({
       schema: 1,
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "Step 1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "Step 2" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "Step 3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
     });
     expect(store.nextGuidedOffer).toMatchObject({
-      step: 4,
+      step: 8,
       shortLabel: "Return Load",
       giverLabel: "Jonas Achterberg-Nkemelu",
       giverRoomEntry: "room.p07_receiving",
@@ -934,7 +939,7 @@ describe("QuestsStore", () => {
     expect(store.nextGuidedOffer).toBeNull();
   });
 
-  it("resolves multi-item Step 2 trade needs by venue book & live stowage and narrows loaded delivery runs to SELL", () => {
+  it("resolves multi-item Step 5 trade needs by venue book & live stowage and narrows loaded delivery runs to SELL", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
@@ -982,7 +987,7 @@ describe("QuestsStore", () => {
     });
     expect(afterProvisions?.commoditySlug).toBe("propellant");
 
-    // Dual buy+sell Step 3 narrowed to SELL-only once 5t metals are in hold
+    // Dual buy+sell Step 6 narrowed to SELL-only once 5t metals are in hold
     const step3Needs = [
       {
         questTitle: "Metals Down the Corridor",
@@ -1012,13 +1017,13 @@ describe("QuestsStore", () => {
 
   it("prioritizes room markers and computes live turn-in / available urgency badges", () => {
     const store = new QuestsStore();
+    store.applyMarks({ marks: [
+        { npc_id: "#1", npc_name: "In Progress", marker: "in_progress", quest_key: "q1", title: "WIP" },
+        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", title: "Offer" },
+        { npc_id: "#3", npc_name: "Turn-In NPC", marker: "turn_in", quest_key: "q3", title: "Done" },
+      ] });
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#1", npc_name: "In Progress", marker: "in_progress", quest_key: "q1", quest_title: "WIP" },
-        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", quest_title: "Offer" },
-        { npc_id: "#3", npc_name: "Turn-In NPC", marker: "turn_in", quest_key: "q3", quest_title: "Done" },
-      ],
       active: [{ key: "q1", title: "WIP", can_finish_now: false, checkpoints: [] }],
       available: [{ key: "q2", title: "Offer", checkpoints: [] }],
       completed: [],
@@ -1034,11 +1039,11 @@ describe("QuestsStore", () => {
     expect(store.hasAvailableHere).toBe(true);
 
     // Without turn_in marker or canFinishNow -> only available urgency
+    store.applyMarks({ marks: [
+        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", title: "Offer" },
+      ] });
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", quest_title: "Offer" },
-      ],
       active: [],
       available: [{ key: "q2", title: "Offer", checkpoints: [] }],
       completed: [],
@@ -1069,7 +1074,7 @@ describe("QuestsStore", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           category: "guided",
           next_room_entry: "room.c07_exchange",
@@ -1097,8 +1102,8 @@ describe("QuestsStore", () => {
       completed: [],
     });
 
-    // Auto-track prefers Guided Step 6 even though side job is at index 0
-    expect(store.trackedKey).toBe(GUIDED_TOUR_KEYS[5]);
+    // Auto-track prefers Guided Step 3 even though side job is at index 0
+    expect(store.trackedKey).toBe(GUIDED_TOUR_KEYS[3]);
     expect(store.surfaceMiningStatus?.targetOreSlug).toBe("carbon_ore");
     expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey)).toBe(true);
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, null, true)).toBe("bay");
@@ -1111,29 +1116,29 @@ describe("QuestsStore", () => {
     expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey)).toBe(false);
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false)).toBe("bridge");
 
-    // Cycle wraps back cleanly to Guided Step 6
-    expect(store.cycleTracked()).toBe(GUIDED_TOUR_KEYS[5]);
-    expect(store.trackedQuest?.key).toBe(GUIDED_TOUR_KEYS[5]);
+    // Cycle wraps back cleanly to Guided Step 3
+    expect(store.cycleTracked()).toBe(GUIDED_TOUR_KEYS[3]);
+    expect(store.trackedQuest?.key).toBe(GUIDED_TOUR_KEYS[3]);
   });
 
-  it("walks all 7 guided onboarding steps end-to-end from Maren Arrivals offer through Corridor Captain mastery", () => {
+  it("walks all 8 guided onboarding steps end-to-end from Maren Arrivals offer through Corridor Captain mastery", () => {
     const store = new QuestsStore();
     const done: Array<{ key: string; title: string }> = [];
 
     // Step 1: Maren [!] at Port Watch Arrivals -> Enroll in Co-op -> Ilse [?]
-    store.applyFrame({
-      schema: 1,
-      room_id: "#10",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    store.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#101",
           npc_name: "Maren Halvorsen",
           marker: "available",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
         },
-      ],
+      ] });
+    store.applyFrame({
+      schema: 1,
+      room_id: "#10",
+      room_name: "Port Watch Arrivals",
       active: [],
       available: [
         {
@@ -1186,12 +1191,12 @@ describe("QuestsStore", () => {
     expect(m1Done.some((m) => m.kind === "completed" && m.key === GUIDED_TOUR_KEYS[0])).toBe(true);
     expect(store.nextGuidedOffer?.step).toBe(2);
 
-    // Step 2: Buy 10 provisions & 5t propellant
+    // Step 5: Buy 10 provisions & 5t propellant
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           category: "guided",
           checkpoints: [
@@ -1212,14 +1217,14 @@ describe("QuestsStore", () => {
     expect(step2Half?.tag).toBe("[HOLD]");
     expect(step2Half?.text).toContain("PROPELLANT: 1/5 t");
     expect(step2Half?.text).toContain("PROVISIONS 10/10d OK");
-    done.push({ key: GUIDED_TOUR_KEYS[1]!, title: "Stock the Locker and Tanks" });
+    done.push({ key: GUIDED_TOUR_KEYS[5]!, title: "Stock the Locker and Tanks" });
 
-    // Step 3: Buy 5t metals at Ceres & deliver to Stickney Yards
+    // Step 6: Buy 5t metals at Ceres & deliver to Stickney Yards
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           category: "guided",
           next_room_entry: "room.p07_receiving",
@@ -1247,14 +1252,14 @@ describe("QuestsStore", () => {
     ).toBe(true);
     expect(store.activeDestinationPort?.portId).toBe("stickney");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false)).toBe("airlock");
-    done.push({ key: GUIDED_TOUR_KEYS[2]!, title: "Metals Down the Corridor" });
+    done.push({ key: GUIDED_TOUR_KEYS[6]!, title: "Metals Down the Corridor" });
 
-    // Step 4: Return 2t industrial_parts to Ceres Chandlery
+    // Step 7: Return 2t industrial_parts to Ceres Chandlery
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[3],
+          key: GUIDED_TOUR_KEYS[7],
           title: "A Return Load for Ceres",
           category: "guided",
           next_room_entry: "room.c08_chandlery",
@@ -1281,14 +1286,14 @@ describe("QuestsStore", () => {
     });
     expect(step4Loaded?.wantsBuy).toBe(false);
     expect(step4Loaded?.wantsSell).toBe(true);
-    done.push({ key: GUIDED_TOUR_KEYS[3]!, title: "A Return Load for Ceres" });
+    done.push({ key: GUIDED_TOUR_KEYS[7]!, title: "A Return Load for Ceres" });
 
-    // Step 5: Empty hold & refit Dray to Dray-P prospector
+    // Step 2: Empty hold & refit Dray to Dray-P prospector
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           category: "guided",
           next_room_entry: "room.c05_registry",
@@ -1316,14 +1321,14 @@ describe("QuestsStore", () => {
         cargoLines: [],
       })?.tag,
     ).toBe("[READY]");
-    done.push({ key: GUIDED_TOUR_KEYS[4]!, title: "Refit the Dray for Surface Mining" });
+    done.push({ key: GUIDED_TOUR_KEYS[1]!, title: "Refit the Dray for Surface Mining" });
 
-    // Step 6: Land at Ceres site, scan/sound/mine carbon_ore, recover & return to Ceres
+    // Step 3: Land at Ceres site, scan/sound/mine carbon_ore, recover & return to Ceres
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           category: "guided",
           next_room_entry: "room.c07_exchange",
@@ -1340,14 +1345,14 @@ describe("QuestsStore", () => {
     expect(store.surfaceMiningStatus?.recommendedFamily).toBe("carbon");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false)).toBe("bridge");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, null, true)).toBe("bay");
-    done.push({ key: GUIDED_TOUR_KEYS[5]!, title: "Scan, Sound, and Mine a Landing Site" });
+    done.push({ key: GUIDED_TOUR_KEYS[3]!, title: "Scan, Sound, and Mine a Landing Site" });
 
-    // Step 7: Sell mined carbon_ore at Stickney Service Counter -> 7/7 Corridor Captain mastery
+    // Step 4: Sell mined carbon_ore at Stickney Service Counter -> 8/8 Corridor Captain mastery
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Deliver Your Mined Ore to Market",
           category: "guided",
           next_room_entry: "room.p11_service",
@@ -1371,21 +1376,21 @@ describe("QuestsStore", () => {
     expect(store.activeTradeNeeds[0]?.wantsBuy).toBe(false);
     expect(store.activeTradeNeeds[0]?.wantsSell).toBe(true);
 
-    done.push({ key: GUIDED_TOUR_KEYS[6]!, title: "Deliver Your Mined Ore to Market" });
+    done.push({ key: GUIDED_TOUR_KEYS[4]!, title: "Deliver Your Mined Ore to Market" });
     store.applyFrame({ schema: 1, active: [], available: [], completed: [...done] });
-    expect(store.guidedTourProgress).toMatchObject({ completed: 7, total: 7, allDone: true });
+    expect(store.guidedTourProgress).toMatchObject({ completed: 8, total: 8, allDone: true });
     expect(store.nextGuidedOffer).toBeNull();
   });
 
-  it("emits checkpoint, abandon (restartable), and 7/7 Corridor Captain milestones post-hydration", () => {
+  it("emits checkpoint, abandon (restartable), and 8/8 Corridor Captain milestones post-hydration", () => {
     const store = new QuestsStore();
-    // Initial hydration (Step 2 active, both checkpoints incomplete) -> 0 milestones
+    // Initial hydration (Step 5 active, both checkpoints incomplete) -> 0 milestones
     expect(
       store.applyFrame({
         schema: 1,
         active: [
           {
-            key: GUIDED_TOUR_KEYS[1],
+            key: GUIDED_TOUR_KEYS[5],
             title: "Stock the Locker and Tanks",
             allow_restart: true,
             checkpoints: [
@@ -1403,7 +1408,7 @@ describe("QuestsStore", () => {
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           allow_restart: true,
           checkpoints: [
@@ -1417,14 +1422,14 @@ describe("QuestsStore", () => {
     expect(cpMilestones).toEqual([
       {
         kind: "checkpoint",
-        key: GUIDED_TOUR_KEYS[1],
+        key: GUIDED_TOUR_KEYS[5],
         title: "Stock the Locker and Tanks",
         detail: "Buy 10 provisions",
-        step: 2,
+        step: 6,
       },
     ]);
 
-    // 2. Abandoning Step 2 (removed from active without appearing in completed) -> emits "abandoned" with restartable + exact guided giver/room
+    // 2. Abandoning Step 5 (removed from active without appearing in completed) -> emits "abandoned" with restartable + exact guided giver/room
     const abandonMilestones = store.applyFrame({
       schema: 1,
       active: [],
@@ -1433,20 +1438,20 @@ describe("QuestsStore", () => {
     expect(abandonMilestones).toEqual([
       {
         kind: "abandoned",
-        key: GUIDED_TOUR_KEYS[1],
+        key: GUIDED_TOUR_KEYS[5],
         title: "Stock the Locker and Tanks",
-        step: 2,
+        step: 6,
         restartable: true,
         restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
     ]);
 
-    // 2b. Completing Step 5 emits nextStepHint pointing to Rosalind in Exchange Hall (Step 6/7)
+    // 2b. Completing Step 2 emits nextStepHint pointing to Rosalind in Exchange Hall (Step 4/8)
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_name: "Exchange Hall",
@@ -1454,13 +1459,13 @@ describe("QuestsStore", () => {
           checkpoints: [],
         },
       ],
-      completed: GUIDED_TOUR_KEYS.slice(0, 4).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 1).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
     });
     const readyMilestones = store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_name: "Exchange Hall",
@@ -1468,14 +1473,14 @@ describe("QuestsStore", () => {
           checkpoints: [],
         },
       ],
-      completed: GUIDED_TOUR_KEYS.slice(0, 4).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 1).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
     });
     expect(readyMilestones).toEqual([
       {
         kind: "ready",
-        key: GUIDED_TOUR_KEYS[4],
+        key: GUIDED_TOUR_KEYS[1],
         title: "Refit the Dray for Surface Mining",
-        step: 5,
+        step: 2,
         turnInHint: "Rosalind Qureshi-Mbeki (Exchange Hall)",
       },
     ]);
@@ -1484,23 +1489,23 @@ describe("QuestsStore", () => {
       active: [],
       available: [
         {
-          key: GUIDED_TOUR_KEYS[5],
-          title: "Scan, Sound, and Mine a Landing Site",
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Fit Out for the Surface",
           giver_name: "Rosalind Qureshi-Mbeki",
         },
       ],
-      completed: GUIDED_TOUR_KEYS.slice(0, 5).map((k, i) => ({
+      completed: GUIDED_TOUR_KEYS.slice(0, 2).map((k, i) => ({
         key: k,
-        title: i === 4 ? "Refit the Dray for Surface Mining" : `Step ${i + 1}`,
+        title: i === 1 ? "Refit the Dray for Surface Mining" : `Step ${i + 1}`,
       })),
     });
     expect(step5Done).toEqual([
       {
         kind: "completed",
-        key: GUIDED_TOUR_KEYS[4],
+        key: GUIDED_TOUR_KEYS[1],
         title: "Refit the Dray for Surface Mining",
-        step: 5,
-        nextStepHint: "Next (6/7): Speak with Rosalind Qureshi-Mbeki here",
+        step: 2,
+        nextStepHint: "Next (3/8): Speak with Rosalind Qureshi-Mbeki here",
       },
     ]);
 
@@ -1509,39 +1514,39 @@ describe("QuestsStore", () => {
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
-          title: "Deliver Your Mined Ore to Market",
+          key: GUIDED_TOUR_KEYS[7],
+          title: "A Return Load for Ceres",
           checkpoints: [],
         },
       ],
-      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
     });
     const finalMilestones = store.applyFrame({
       schema: 1,
       active: [],
       completed: GUIDED_TOUR_KEYS.map((k, i) => ({
         key: k,
-        title: i === 6 ? "Deliver Your Mined Ore to Market" : `Step ${i + 1}`,
+        title: i === 7 ? "A Return Load for Ceres" : `Step ${i + 1}`,
       })),
     });
     expect(finalMilestones).toEqual([
       {
         kind: "completed",
-        key: GUIDED_TOUR_KEYS[6],
-        title: "Deliver Your Mined Ore to Market",
-        step: 7,
+        key: GUIDED_TOUR_KEYS[7],
+        title: "A Return Load for Ceres",
+        step: 8,
         tourAllDone: true,
       },
     ]);
   });
 
-  it("routes Step 7 & Step 4 origin-port restock to canonical provisions/propellant desks until stocked, never at destination", () => {
+  it("routes Step 4 & Step 7 origin-port restock to canonical provisions/propellant desks until stocked, never at destination", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -1608,14 +1613,14 @@ describe("QuestsStore", () => {
 
     // Already docked at destination Stickney -> NEVER interrupts selling even if stores hit 0d on arrival
     expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
-    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "stickney")).toBe("room.p11_service");
 
-    // Step 4 at Stickney with 2t industrial_parts stowed & 0d provisions -> routes to Yard Commissary (room.p09_commissary)
+    // Step 7 at Stickney with 2t industrial_parts stowed & 0d provisions -> routes to Yard Commissary (room.p09_commissary)
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[3],
+          key: GUIDED_TOUR_KEYS[7],
           title: "A Return Load for Ceres",
           next_room_entry: "room.c08_chandlery",
           checkpoints: [
@@ -1666,13 +1671,13 @@ describe("QuestsStore", () => {
     ).toBe("bridge");
   });
 
-  it("guides Step 6 pre-expedition restock at Ceres after Step 5 refit (wayfinding, boarding, airlock & suggested CTA)", () => {
+  it("guides Step 3 pre-expedition restock at Ceres after Step 2 refit (wayfinding, boarding, airlock & suggested CTA)", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -1700,7 +1705,7 @@ describe("QuestsStore", () => {
     const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
     const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
 
-    // 1. Just refitted in Step 5 (0d stores at Ceres) -> routes to Co-op Chandlery, defers boarding, airlock if aboard
+    // 1. Just refitted in Step 2 (0d stores at Ceres) -> routes to Co-op Chandlery, defers boarding, airlock if aboard
     expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, dryStores, "ceres")).toMatchObject({
       commoditySlug: "provisions",
       roomEntry: "room.c08_chandlery",
@@ -1753,19 +1758,19 @@ describe("QuestsStore", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
-      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `Step ${i + 1}` })),
       active: [],
       available: [],
     });
     const next = store.nextGuidedOffer;
-    expect(next?.step).toBe(4);
+    expect(next?.step).toBe(8);
     expect(next?.giverRoomEntry).toBe("room.p07_receiving");
 
     const dryStores = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] };
     const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
     const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
 
-    // 1. At Ceres needing to sail to Stickney for Step 4 with 0d stores -> Co-op Chandlery & airlock
+    // 1. At Ceres needing to sail to Stickney for Step 7 with 0d stores -> Co-op Chandlery & airlock
     expect(resolveOriginPortRestockNeed([], null, dryStores, "ceres", next)).toMatchObject({
       commoditySlug: "provisions",
       roomEntry: "room.c08_chandlery",
@@ -1788,13 +1793,13 @@ describe("QuestsStore", () => {
     expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, stocked)).toBe("bridge");
   });
 
-  it("guards Step 7 sell-only carbon_ore delivery when 0t ore is stowed instead of suggesting premature Stickney departure", () => {
+  it("guards Step 4 sell-only carbon_ore delivery when 0t ore is stowed instead of suggesting premature Stickney departure", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -1842,7 +1847,7 @@ describe("QuestsStore", () => {
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           checkpoints: [
@@ -1879,13 +1884,13 @@ describe("QuestsStore", () => {
     });
     expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)).toBeNull();
 
-    // Step 4 return haul (industrial_parts Stickney -> Ceres):
+    // Step 7 return haul (industrial_parts Stickney -> Ceres):
     // Still at Stickney with 2t industrial_parts + fuel/stores -> Plan Ceres Freeport + preflight to Ceres
     store.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[3],
+          key: GUIDED_TOUR_KEYS[7],
           title: "A Return Load for Ceres",
           next_room_entry: "room.c08_chandlery",
           checkpoints: [
@@ -1922,15 +1927,50 @@ describe("QuestsStore", () => {
     expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)).toBeNull();
   });
 
-  it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
+  it("sends a captain home to record a passage that is done and paid (B-568)", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#10", npc_name: "Tomas Lindholm", marker: "crew_hire", symbol: "#", quest_title: "Available for crew (mining)" },
-        { npc_id: "#11", npc_name: "Nadia Okafor-Sato", marker: "passenger", symbol: "$", quest_title: "Seeking paid passage to Stickney Yards" },
-        { npc_id: "#12", npc_name: "Ilse Oduya-Brandt", marker: "available", symbol: "!", quest_key: "q.test", quest_title: "Test Quest" },
+      active: [
+        {
+          key: "tacsim.quests.safe_passage/quest.ma_safe_passage",
+          title: "See her safely there",
+          next_step: "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+          next_room_entry: "room.c10_slack_line",
+          next_room_name: "The Slack Line",
+          checkpoints: [
+            {
+              id: "paid_arrival",
+              title: "Bring Nadia to Stickney and settle the fare",
+              instructions: "Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.",
+              room_entry: "room.c10_slack_line",
+              checked: false,
+              live_ready: true,
+            },
+          ],
+        },
       ],
+      available: [],
+      completed: [],
+    });
+    expect(store.activeDestinationPort?.portId).toBe("ceres");
+    expect(extractQuestSuggestedAction(store.trackedQuest, null, "stickney")).toEqual({
+      label: "Plan Ceres Freeport",
+      command: "+ship/plan ceres",
+    });
+    expect(resolveQuestShipTargetCompartment(store.active, null, "stickney")).toBe("bridge");
+    expect(resolveQuestShipTargetCompartment(store.active, null, "ceres")).toBe("airlock");
+  });
+
+  it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
+    const store = new QuestsStore();
+    store.applyMarks({ marks: [
+        { npc_id: "#10", npc_name: "Tomas Lindholm", marker: "crew_hire", title: "Available for crew (mining)" },
+        { npc_id: "#11", npc_name: "Nadia Okafor-Sato", marker: "passenger", title: "Seeking paid passage to Stickney Yards" },
+        { npc_id: "#12", npc_name: "Ilse Oduya-Brandt", marker: "available", quest_key: "q.test", title: "Test Quest" },
+      ] });
+    store.applyFrame({
+      schema: 1,
       active: [],
       available: [],
       completed: [],

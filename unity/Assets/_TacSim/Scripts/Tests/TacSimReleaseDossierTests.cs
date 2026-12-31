@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimReleaseDossierTests
     {
         [Test]
-        public void ReleaseDossier_EmitsManifestMarkdownAndOfflineScriptWithChecksums()
+        public void ReleaseDossier_EmitsManifestAndMarkdownWithChecksums()
         {
             Assert.AreEqual("811c9dc5", TacSimReleaseDossierModel.ComputeFnv1a32Hex(""));
             Assert.AreEqual("135d3bcb", TacSimReleaseDossierModel.ComputeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok"));
@@ -58,12 +58,11 @@ namespace TacSim.Tests
             var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
                 staged, null, null, null, null, "feat(atlas): update Vesta High Ridge", "vesta-high-ridge");
             Assert.AreEqual(TacSimReleaseDossierModel.ReleaseDossierSchema, dossier.Schema);
-            Assert.AreEqual("A", dossier.ReleaseGrade);
+            Assert.GreaterOrEqual(dossier.ReleaseScore, 90);
             Assert.AreEqual(2, dossier.PayloadFilesCount);
             Assert.AreEqual(1, dossier.HistoricalSnapshotsCount);
             Assert.AreEqual(0, dossier.BlockerReasons.Count);
             Assert.That(dossier.ReleaseNotesMarkdown, Does.Contain("Payload Checksums (FNV-1a 32-bit)"));
-            Assert.That(dossier.OfflineApplyScript, Does.Contain("apply-content-dossier.mjs"));
         }
 
         [Test]
@@ -141,7 +140,8 @@ namespace TacSim.Tests
                         Digest = new string('c', 64),
                     },
                 },
-                null);
+                null,
+                preflight: new ContentPrPreflightResponse { Ok = true, BaseBranch = "main", BaseSha = "abc" });
 
             var parsed = TacSimReleaseDossierModel.ParseReleaseDossierManifest(broken.AuditManifestJson);
             Assert.IsNotNull(parsed);
@@ -153,9 +153,48 @@ namespace TacSim.Tests
             Assert.AreEqual(1, diff.ModifiedFilesCount);
             StringAssert.Contains("### Release Dossier Revision Diff (Improved)", diff.MarkdownChangelog);
 
-            var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(clean, clean);
+            // The copied manifest does not call content ready (Q-53-20). A baseline saved before that is still read.
+            Assert.AreEqual("ready", clean.OverallVerdict);
+            Assert.AreEqual("clear", JsonNode.Parse(clean.AuditManifestJson).Str("verdict", string.Empty));
+            StringAssert.DoesNotContain("\"ready\"", clean.AuditManifestJson);
+            foreach (string text in new[] { clean.AuditManifestJson, clean.AuditManifestJson.Replace("\"clear\"", "\"ready\"") })
+            {
+                Assert.AreEqual("unchanged", TacSimReleaseDossierModel.CompareReleaseDossiers(
+                    TacSimReleaseDossierModel.ParseReleaseDossierManifest(text), TacSimReleaseDossierModel.ToSnapshot(clean)).VerdictTransition);
+            }
+
+            var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(TacSimReleaseDossierModel.ToSnapshot(clean), TacSimReleaseDossierModel.ToSnapshot(clean));
             Assert.IsFalse(neutral.HasChanges);
             Assert.AreEqual("neutral", neutral.RevisionVerdict);
+        }
+
+        [TestCase("industry/recipes-v2.json", false, "")]
+        [TestCase("passengers/stickney.json", true, "crates/tacsim/content/passengers/stickney_v1.json")]
+        public void B397_TheKeptCopiesAreTheOldSnapshotsWhateverTheFilesAreCalled(string repoPath, bool keep, string expected)
+        {
+            JsonNode Doc(int version) => JsonNode.Parse($@"{{""manifest"":{{""id"":""p"",""version"":{version}}},""entries"":{{}}}}");
+            var staged = new StagedContentFile
+            {
+                Id = "p",
+                RepoPath = repoPath,
+                BaselinePrettyJson = Doc(1).ToPrettyJson(),
+                CurrentDoc = Doc(2),
+                IsChecked = true,
+                LatchedVersion = 1,
+                PreserveHistorical = keep,
+            };
+            var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(new List<StagedContentFile> { staged }, null);
+            Assert.AreEqual(expected, string.Join(",", dossier.Files.FindAll(f => f.IsHistoricalSnapshot).ConvertAll(f => f.Path)));
+            Assert.AreEqual(keep ? 1 : 0, dossier.HistoricalSnapshotsCount);
+        }
+
+        [Test]
+        public void B418_SmallDecimalsHaveTheChecksumThatTheWebGivesThem()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""p"",""version"":1},""entries"":{""n"":[0.000062695,10.0,-1.5e-7,2e22]}}");
+            var staged = new StagedContentFile { Id = "p", RepoPath = "lane/p.json", CurrentDoc = doc };
+            var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(new List<StagedContentFile> { staged }, null);
+            Assert.AreEqual("d4148ca5", dossier.Files[0].Fnv1a32);
         }
     }
 }

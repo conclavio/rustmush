@@ -169,6 +169,7 @@ fn same_core(a: &ActiveInterdictionBubble, b: &ActiveInterdictionBubble) -> bool
         interdictor_seal,
         interdictor_contacts,
         stood_down,
+        combat,
         thinks_owed,
     } = a;
     let BubbleInputTape {
@@ -198,6 +199,7 @@ fn same_core(a: &ActiveInterdictionBubble, b: &ActiveInterdictionBubble) -> bool
         && *interdictor_seal == b.interdictor_seal
         && *interdictor_contacts == b.interdictor_contacts
         && *stood_down == b.stood_down
+        && *combat == b.combat
         && *picket == b.picket
         && *bubble == b.bubble
 }
@@ -230,6 +232,7 @@ fn copy_core(dst: &mut ActiveInterdictionBubble, src: &ActiveInterdictionBubble)
         interdictor_seal,
         interdictor_contacts,
         stood_down,
+        combat,
         thinks_owed,
     } = src;
     let BubbleInputTape {
@@ -259,6 +262,7 @@ fn copy_core(dst: &mut ActiveInterdictionBubble, src: &ActiveInterdictionBubble)
     dst.interdictor_seal.clone_from(interdictor_seal);
     dst.interdictor_contacts.clone_from(interdictor_contacts);
     dst.stood_down.clone_from(stood_down);
+    dst.combat.clone_from(combat);
     dst.thinks_owed = *thinks_owed;
 }
 

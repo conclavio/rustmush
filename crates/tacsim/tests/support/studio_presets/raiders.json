@@ -1,0 +1,336 @@
+{
+  "tool": "raiders",
+  "cases": [
+    {
+      "name": "healed",
+      "files": [
+        {
+          "id": "field/raiders.json",
+          "repo_path": "field/raiders.json",
+          "adds": [
+            {
+              "at": "/raiders/1/organization",
+              "value": "Skulk Syndicate 2"
+            },
+            {
+              "at": "/raiders/1/director/cooldown_ic_s",
+              "value": 0
+            },
+            {
+              "at": "/raiders/1/director/threat",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "copied_and_stamped",
+      "files": [
+        {
+          "id": "field/raiders.json",
+          "repo_path": "field/raiders.json",
+          "adds": [
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.urvara_reavers_copy",
+                "label": "Reach raiders (Copy)",
+                "leader": "Oda Marrin",
+                "organization": "Reach Reavers 2",
+                "resolve_permille": 750,
+                "site": "urvara_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Reach Barge",
+                  "cell": [
+                    40,
+                    20
+                  ],
+                  "heading_mdeg": 270000,
+                  "ramp": [
+                    43,
+                    20
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Reach One",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Reach Two",
+                    "heading_mdeg": 270000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 3,
+                  "ore_kg": 1000,
+                  "cooldown_ic_s": 43200,
+                  "threat": 2
+                }
+              }
+            },
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.scout_probe",
+                "label": "Scout Probe",
+                "leader": "Dario Kest",
+                "organization": "Belt Outriders",
+                "resolve_permille": 450,
+                "site": "ahuna_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Outrider Skiff",
+                  "cell": [
+                    26,
+                    -4
+                  ],
+                  "heading_mdeg": 90000,
+                  "ramp": [
+                    29,
+                    -4
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Outrider One",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Outrider Two",
+                    "heading_mdeg": 90000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 2,
+                  "ore_kg": 600,
+                  "cooldown_ic_s": 28800,
+                  "threat": 2
+                }
+              }
+            },
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.armored_picket",
+                "label": "Armored Picket",
+                "leader": "Sora Lind",
+                "organization": "Iron Picket Guild",
+                "resolve_permille": 650,
+                "site": "ahuna_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Picket Barge",
+                  "cell": [
+                    34,
+                    8
+                  ],
+                  "heading_mdeg": 270000,
+                  "ramp": [
+                    37,
+                    8
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Picket One",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Picket Two",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Picket Three",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.heavy_mk1",
+                    "name": "Picket Hammer",
+                    "heading_mdeg": 270000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 3,
+                  "ore_kg": 1200,
+                  "cooldown_ic_s": 43200,
+                  "threat": 4
+                }
+              }
+            },
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.convoy_ambush",
+                "label": "Convoy Ambush",
+                "leader": "Maren Voss",
+                "organization": "Kirkwood Corsairs",
+                "resolve_permille": 700,
+                "site": "ahuna_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Corsair Lander",
+                  "cell": [
+                    -28,
+                    12
+                  ],
+                  "heading_mdeg": 90000,
+                  "ramp": [
+                    -25,
+                    12
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Ambush One",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Ambush Two",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Ambush Three",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Ambush Four",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.heavy_mk1",
+                    "name": "Ambush Anvil",
+                    "heading_mdeg": 90000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 4,
+                  "ore_kg": 1800,
+                  "cooldown_ic_s": 36000,
+                  "threat": 5
+                }
+              }
+            },
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.heavy_siege_line",
+                "label": "Heavy Siege Line",
+                "leader": "Vex Korin",
+                "organization": "Red Bastion Reavers",
+                "resolve_permille": 900,
+                "site": "ahuna_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Bastion Heavy Barge",
+                  "cell": [
+                    42,
+                    -14
+                  ],
+                  "heading_mdeg": 270000,
+                  "ramp": [
+                    39,
+                    -14
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.heavy_mk1",
+                    "name": "Bastion One",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.heavy_mk1",
+                    "name": "Bastion Two",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.heavy_mk1",
+                    "name": "Bastion Three",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Escort One",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Escort Two",
+                    "heading_mdeg": 270000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Escort Three",
+                    "heading_mdeg": 270000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 5,
+                  "ore_kg": 2500,
+                  "cooldown_ic_s": 57600,
+                  "threat": 6
+                }
+              }
+            },
+            {
+              "at": "/raiders/-",
+              "value": {
+                "id": "tacsim.raider.scout_probe_2",
+                "label": "Scout Probe",
+                "leader": "Dario Kest",
+                "organization": "Belt Outriders 2",
+                "resolve_permille": 450,
+                "site": "ahuna_port",
+                "carrier": {
+                  "unit": "tacsim.unit.dray",
+                  "name": "Outrider Skiff",
+                  "cell": [
+                    26,
+                    -4
+                  ],
+                  "heading_mdeg": 90000,
+                  "ramp": [
+                    29,
+                    -4
+                  ]
+                },
+                "units": [
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Outrider One",
+                    "heading_mdeg": 90000
+                  },
+                  {
+                    "unit": "tacsim.unit.line_tank",
+                    "name": "Outrider Two",
+                    "heading_mdeg": 90000
+                  }
+                ],
+                "director": {
+                  "presence_flights": 2,
+                  "ore_kg": 600,
+                  "cooldown_ic_s": 28800,
+                  "threat": 2
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

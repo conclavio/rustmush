@@ -47,8 +47,6 @@ import {
   formatWeaponArmedSpec,
   formatWeaponCycleCountdown,
   isGroundPowerNotOnline,
-  mergeSimHistoryReplays,
-  parseSimHistoryMatchLines,
   pickBestHostileContact,
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
@@ -149,6 +147,7 @@ function makeFrame(overrides: Partial<CockpitFrame> = {}): CockpitFrame {
     mind: null,
     unit_type: "tacsim.unit.line_tank",
     weapons_free: true,
+    score: null,
     max_speed_kph: 54,
     reverse_kph: 20,
     campaign: null,
@@ -258,6 +257,26 @@ describe("groundCombatTactics", () => {
     expect(events[1]?.summary).toBe("Struck (hull)");
   });
 
+  it("a hit on a dead section is in the event list and flashes the visor (B-317)", () => {
+    const spent: CockpitNotice = {
+      kind: "struck_spent",
+      designator: null,
+      was: null,
+      section: "left_track",
+      cause: null,
+      refusal: null,
+      order: null,
+      weapon: null,
+      detail: null,
+      friendly: false,
+      spent: true,
+    };
+    expect(summarizeCombatEvents([spent])).toEqual([
+      { tone: "incoming", tag: "Incoming", summary: "Hit on a dead section (left_track)" },
+    ]);
+    expect(extractGroundVisorCombatFeedback([spent]).incomingFlash).toBe("struck");
+  });
+
   it("computes speed presets, formats squad orders, and samples RLE arena terrain cover", () => {
     const presets = computeSpeedPresets(60, 20);
     expect(presets.map((p) => p.kph)).toEqual([-20, 30, 45, 60]);
@@ -323,8 +342,8 @@ describe("groundCombatTactics", () => {
     expect(buildSimAiClassCommand("III")).toBe("sim ai class III");
     expect(buildSimAiClassCommand("bogus")).toBe("sim ai class I");
 
-    expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim ai 3", "sim mode hold"]);
-    expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim ai 1", "sim mode skirmish"]);
+    expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim mode hold", "sim ai 3"]);
+    expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim mode skirmish", "sim ai 1"]);
     expect(buildSimMindProfileCommand("sniper", false)).toBe("sim mind Standard profile Sniper");
     expect(buildSimMindProfileCommand("hunter", true)).toBe("sim ai mind Standard profile Hunter");
     expect(buildSimMindProfileCommand("none", true)).toBe("sim ai mind none");
@@ -428,6 +447,14 @@ describe("groundCombatTactics", () => {
     );
     expect(objOn?.onObjective).toBe(true);
     expect(objOn?.summary).toBe("Obj A: On Point");
+    // B-122: the server counts the square's corners, and nothing past its sides
+    const at = (x: number, y: number): boolean | undefined =>
+      evaluateObjectiveTelemetry(
+        makeFrame({ cell: [x, y], objective: { cell: [30, 30], letter: "K", radius_cells: 5 } }),
+        1000,
+      )?.onObjective;
+    expect(at(25, 25)).toBe(true);
+    expect(at(24, 30)).toBe(false);
 
     const tally = summarizeSensorForces([
       { ...base, designator: "R2", friendly: true, relation: "friend", reads_dead: false },
@@ -690,7 +717,7 @@ describe("groundCombatTactics", () => {
       designator: "X3",
       rangeM: 220,
       unclassified: true,
-      label: "Scan Unid: X3 (220m)",
+      label: "Unid X3 (220m): close to identify",
     });
     const unscannedHostile = evaluateUnscannedContactAdvisory([
       { ...base, designator: "B1", range_m: 150, relation: "hostile", class: "line_tank", condition: null },
@@ -700,7 +727,7 @@ describe("groundCombatTactics", () => {
       designator: "B1",
       rangeM: 150,
       unclassified: false,
-      label: "Scan: B1 (150m)",
+      label: "No reading on B1 (150m): close for a look",
     });
 
     // Wave BP: Crippled target finish-off opportunity (skips currently locked contact)
@@ -1088,9 +1115,7 @@ describe("groundCombatTactics", () => {
       id: "stale_lock",
       severity: "warn",
       label: "Stale Target Plot",
-      detail: "B1 (12s old)",
-      actionLabel: "Rescan Target",
-      actionCommands: ["SCAN B1"],
+      detail: "B1 (12s old): close the range for a fresh look",
     });
 
     // Wave CK: Post-combat ground wreck debrief plain-text copy summary
@@ -1098,23 +1123,19 @@ describe("groundCombatTactics", () => {
       formatGroundWreckDebriefSummary({
         matchId: 77,
         mode: "skirmish",
-        kills: 2,
-        hits: 6,
-        misses: 4,
+        score: "6/10 shots hit (60%), 2 kills",
         elapsedSec: 75,
         heat: { heat: 82, max: 100 },
       }),
-    ).toBe("Match 77 Debrief (skirmish) · Kills 2 · Hits 6/10 (60%) · Time 01:15 · Heat 82/100");
+    ).toBe("Match 77 Debrief (skirmish) · 6/10 shots hit (60%), 2 kills · Time 01:15 · Heat 82/100");
     expect(
       formatGroundWreckDebriefSummary({
         matchId: null,
-        kills: 0,
-        hits: 0,
-        misses: 0,
+        score: null,
         elapsedSec: null,
         heat: null,
       }),
-    ).toBe("Arena Debrief · Kills 0 · Hits 0/0");
+    ).toBe("Arena Debrief");
 
     // Wave CM: Ground vehicle throttle gauge percentage & gear state
     expect(evaluateGroundThrottleGauge(50, 54, 20, false)).toEqual({ pct: 93, gear: "flank", label: "Flank 93%" });
@@ -1703,32 +1724,9 @@ describe("groundCombatTactics", () => {
     expect(evaluateGroundCombatAlerts(wreckFrame).find((a) => a.id === "power_off")).toBeDefined();
   });
 
-  it("Wave HZ: computeSimAiFillOptions, parseSimHistoryMatchLines, and mergeSimHistoryReplays", () => {
+  it("Wave HZ: computeSimAiFillOptions", () => {
     expect(computeSimAiFillOptions(3)).toEqual([1, 2, 3]);
     expect(computeSimAiFillOptions(6)).toEqual([1, 2, 4, 6]);
-
-    const parsed = parseSimHistoryMatchLines(
-      "The center's last 3 matches, newest first:\n" +
-        "  #42  red wins  3m12s  4 v 4\n" +
-        "  #41  blue wins [hold]  5m02s  6 v 6\n" +
-        "  #99999999999999999999  invalid overflow\n" +
-        "  #10  not a match line\n",
-    );
-    expect(parsed).toEqual([
-      { matchId: 42, badge: "RED" },
-      { matchId: 41, badge: "HOLD" },
-    ]);
-
-    const merged = mergeSimHistoryReplays(
-      parsed,
-      [
-        { matchId: 45, badge: "BLUE" },
-        { matchId: 40, badge: "MATCH" },
-        { matchId: 39, badge: "RED" },
-      ],
-      4,
-    );
-    expect(merged.map((m) => m.matchId)).toEqual([45, 42, 41, 40]);
   });
 
   it("Wave IA: ground advisories skip relation:'friendly' allies across threat, rear, unscanned, and crippled checks", () => {

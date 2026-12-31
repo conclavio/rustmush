@@ -35,8 +35,8 @@ namespace TacSim.Tests
                         ""cargo_kg"": 30000,
                         ""cargo_limit_kg"": 100000,
                         ""items"": [
-                            {{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000 }},
-                            {{ ""good"": ""volatiles"", ""label"": ""Water Ice"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
+                            {{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000 }},
+                            {{ ""good"": ""volatiles"", ""label"": ""Water Ice"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
                         ]
                     }}
                 }},
@@ -52,22 +52,22 @@ namespace TacSim.Tests
                     ""arrears_minor"": {arrearsMinor},
                     ""arrears_text"": ""{arrearsMinor / 100.0:0.00}cr"",
                     ""items"": [
-                        {{ ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
+                        {{ ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
                     ]
                 }},
                 ""market_bulletins"": {{
                     ""published_ic_day"": 40,
                     ""by_good"": {{
                         ""metals"": [
-                            {{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""bid_qty"": 40, ""is_current_port"": false }}
+                            {{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40, ""is_current_port"": false }}
                         ],
                         ""volatiles"": [
-                            {{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""bid_qty"": 40, ""is_current_port"": false }}
+                            {{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_qty"": 40, ""is_current_port"": false }}
                         ]
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -79,7 +79,7 @@ namespace TacSim.Tests
 
             var oreRow = liq.Rows.Find(r => r.GoodId == "metal_ore");
             Assert.IsNotNull(oreRow);
-            Assert.AreEqual("refine_first", oreRow.BestAction);
+            Assert.AreEqual("sell_local", oreRow.BestAction);
             Assert.AreEqual(2, oreRow.RefineBatches);
             Assert.AreEqual(224000L, oreRow.RefinedValueMinor);
             Assert.AreEqual("+market/sell 1101=20", oreRow.SellLocalCommand);
@@ -91,7 +91,7 @@ namespace TacSim.Tests
             Assert.AreEqual("haul_remote", metRow.BestAction);
             Assert.AreEqual(80000L, metRow.HaulUpliftMinor);
             Assert.AreEqual("+ship/plan stickney", metRow.PlotHaulCommand);
-            Assert.AreEqual("+market/sell 1102=10", metRow.SellLocalCommand);
+            Assert.AreEqual(string.Empty, metRow.SellLocalCommand); // a sale takes from the hold, and all 10t are in the locker
 
             var volRow = liq.Rows.Find(r => r.GoodId == "volatiles");
             Assert.IsNotNull(volRow);
@@ -105,7 +105,6 @@ namespace TacSim.Tests
             Assert.AreEqual("Mass", lk.BindingConstraint);
             Assert.AreEqual(1000L, lk.DailyRentMinor);
             Assert.AreEqual(80, lk.BreakEvenHoldDays);
-            Assert.AreEqual("+locker", lk.CheckLockerCommand);
             Assert.IsEmpty(lk.OpenLockerCommand);
 
             var arrearsTrade = BuildTradeFixture(2500L);
@@ -125,6 +124,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -150,7 +150,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+locker", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("locker_debts", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
             }
             finally
             {

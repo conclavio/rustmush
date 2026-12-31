@@ -4192,3 +4192,32 @@ fn ship_sim_virtual_unit_speed_uses_virtual_ceilings_and_frame_fallback() {
         );
     assert_eq!(speed_ceilings(tw.world(), pilot, unrecorded), (1_500, 750));
 }
+
+/// **A frame states the time left on the arena's clock and not on its own**: a read verb sends the
+/// held frame again, and a tank that stands still keeps one frame for minutes.
+#[test]
+fn a_frame_that_is_sent_again_states_the_time_that_is_left_now() {
+    let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(crate::TacsimRuleset::new())]);
+    let pilot = tw.spawn_player("Pilot");
+    let match_id = crate::arena_task::MatchId(7);
+    let mut frame = ap3_scene();
+    frame.t_ms = 40_000;
+    let left = |tw: &mush_testkit::TestWorld| {
+        let payload = status_frame(match_id, &ap3_scene());
+        crate::detachment::commands::enrich(tw.world(), pilot, payload)["time_left_ms"].clone()
+    };
+    assert_eq!(left(&tw), serde_json::Value::Null, "nobody flies");
+
+    let registry = tw
+        .world_mut()
+        .module_state_mut::<crate::arena_bridge::ArenaRegistry>()
+        .expect("ArenaRegistry registered");
+    registry.track(match_id);
+    registry.record_test_frame(pilot, match_id, frame);
+    assert_eq!(left(&tw), serde_json::json!(860_000));
+    tw.world_mut()
+        .module_state_mut::<crate::arena_bridge::ArenaRegistry>()
+        .expect("ArenaRegistry registered")
+        .set_clock_for_tests(match_id, 100_000);
+    assert_eq!(left(&tw), serde_json::json!(800_000));
+}

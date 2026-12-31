@@ -221,6 +221,14 @@ export class MindsStore {
       if (library.status === "library") this.names = library.names.slice(0, 20);
     });
   }
+  /** One request to the Registry. Its answer says that the request was handed on, and the outcome is a line of the game. */
+  registry(request: MindRequest): Promise<void> {
+    return this.#run(async () => {
+      const response = await this.#request(request);
+      if (response.status !== "staged") throw new Error("The Registry did not take the request.");
+      this.notice = response.line;
+    });
+  }
   prune(): Promise<void> {
     return this.#run(async () => {
       const response = await this.#request({ op: "prune", limit: 128 });

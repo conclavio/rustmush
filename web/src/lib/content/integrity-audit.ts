@@ -268,11 +268,11 @@ export function formatAuditMarkdownReport(
   const statusLabel = !report.catalogLoaded
     ? "Not Loaded"
     : report.releaseReady
-      ? "Release Ready"
+      ? "No error found here"
       : "Action Needed";
   const lines: string[] = [
     `## Content Studio Integrity Audit`,
-    `- **Readiness:** ${report.readinessScore}% (${statusLabel})`,
+    `- **Advice score:** ${report.readinessScore}% (${statusLabel})`,
     `- **Coverage:** ${report.checkedPacks} packs · ${report.errorCount} error(s) · ${report.warningCount} warning(s) · ${report.driftCount} live drift`,
   ];
   if (pillars && pillars.length > 0) {
@@ -309,7 +309,8 @@ export type DriftSyncKind =
   | "live_ahead_of_source"
   | "source_ahead_of_live"
   | "retired_archive"
-  | "synced_staged";
+  | "synced_staged"
+  | "live_table_differs";
 
 export interface LiveDriftSyncItem {
   packId: string;
@@ -336,7 +337,6 @@ export interface LiveWorldDriftSyncPlan {
   sourceAheadCount: number;
   syncedStagedCount: number;
   syncScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyForPr: boolean;
   items: LiveDriftSyncItem[];
   summary: string;
@@ -369,14 +369,6 @@ function readManifestVersion(doc: JsonValue | null): number {
   if (!man || typeof man !== "object" || Array.isArray(man)) return 0;
   const v = Number((man as Record<string, unknown>).version ?? 0);
   return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
-}
-
-function driftGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -424,13 +416,26 @@ export function planLiveWorldDriftSync(
         retiredArchiveCount++;
         actionHint = `Retired live pack '${d.pack_id}' is archived and untouched in Workspace.`;
       }
+    } else if (d.status === "table_override") {
+      // A table has no manifest and so no version, which leaves nothing to collide or to bump.
+      driftKind = "live_table_differs";
+      severity = "info";
+      actionHint = staged
+        ? `The live table '${d.pack_id}' differs from source; the staged copy brings the source up to date.`
+        : `The live table '${d.pack_id}' differs from source; stage it to bring the source up to date.`;
     } else {
       const liveV = d.live_version ?? 0;
       const ceiling = Math.max(d.shipped_version, liveV);
       recommendedVersion = ceiling + 1;
 
       if (staged) {
-        if ((stagedVersion ?? 0) <= ceiling) {
+        if (liveV > d.shipped_version && stagedVersion === liveV) {
+          // A publish raised it to this version. Check raises it again if the text changes.
+          driftKind = "synced_staged";
+          severity = "info";
+          syncedStagedCount++;
+          actionHint = `Staged '${d.pack_id}' is at v${liveV}, the version that the running world is trying out.`;
+        } else if ((stagedVersion ?? 0) <= ceiling) {
           driftKind = "staged_version_collision";
           severity = "blocker";
           autoFixable = true;
@@ -485,9 +490,8 @@ export function planLiveWorldDriftSync(
 
   const penalty = Math.min(100, blockerCount * 28 + warningCount * 10 + retiredArchiveCount * 2);
   const syncScore = Math.max(0, 100 - penalty);
-  const grade = driftGradeFromScore(syncScore);
   const readyForPr = blockerCount === 0;
-  const summary = `Drift Sync Grade ${grade} (${syncScore}%): ${items.length} drifted (${blockerCount} blockers, ${warningCount} warnings, ${autoFixableCount} auto-fixable)`;
+  const summary = `Drift Sync: advice score ${syncScore}% · ${items.length} drifted (${blockerCount} blockers, ${warningCount} warnings, ${autoFixableCount} auto-fixable)`;
 
   return {
     totalDriftCount: items.length,
@@ -501,7 +505,6 @@ export function planLiveWorldDriftSync(
     sourceAheadCount,
     syncedStagedCount,
     syncScore,
-    grade,
     readyForPr,
     items,
     summary,
@@ -537,12 +540,9 @@ export function reconcileStagedDriftVersions(
     const staged = stagedById.get(item.packId);
     if (!staged) continue;
     const cloned = JSON.parse(JSON.stringify(staged.currentDoc)) as Record<string, unknown>;
-    const man =
-      cloned && typeof cloned === "object" && !Array.isArray(cloned) && cloned.manifest && typeof cloned.manifest === "object" && !Array.isArray(cloned.manifest)
-        ? (cloned.manifest as Record<string, unknown>)
-        : {};
+    const man = cloned?.manifest as Record<string, unknown> | undefined;
+    if (!man || typeof man !== "object" || Array.isArray(man)) continue;
     man.version = item.recommendedVersion;
-    cloned.manifest = man;
 
     const upd: DriftVersionUpdate = {
       id: staged.id,

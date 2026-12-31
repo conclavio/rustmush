@@ -929,6 +929,7 @@ fn mind_market_reads_are_closed_and_bounded() {
         id: 9,
         q: Query::MindMarket(MindMarketRequest::Listings {
             after: Some(ListingCode::try_from("0a1b2c3d").expect("a code")),
+            organization: None,
         }),
     };
     roundtrip(&listings);
@@ -939,18 +940,30 @@ fn mind_market_reads_are_closed_and_bounded() {
     let holdings = Query::MindMarket(MindMarketRequest::Holdings {
         section: MindHoldingsSection::Paid,
         after: Some(12),
+        organization: None,
     });
     roundtrip(&holdings);
     assert_eq!(
         serde_json::to_value(&holdings).expect("wire"),
         json!({"t":"mind_market","d":{"kind":"holdings","section":"paid","after":12}})
     );
+    let of_an_organization = json!({
+        "t": "mind_market",
+        "d": {"kind": "holdings", "section": "owner", "after": null, "organization": 9},
+    });
+    let decoded: Query = serde_json::from_value(of_an_organization.clone()).expect("a request");
+    assert_eq!(
+        serde_json::to_value(&decoded).expect("wire"),
+        of_an_organization
+    );
     roundtrip(&Query::MindMarket(MindMarketRequest::Listings {
         after: None,
+        organization: Some(9),
     }));
     roundtrip(&Query::MindMarket(MindMarketRequest::Holdings {
         section: MindHoldingsSection::Owner,
         after: None,
+        organization: None,
     }));
     for refused in [
         json!({"t":"mind_market","d":{"kind":"listings","after":null,"actor":7}}),

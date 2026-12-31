@@ -37,8 +37,17 @@
   );
   const masked = $derived(app.session.masked);
 
-  /** Focus the box, optionally replacing its text (a prefill or a draft). */
-  export function focus(prefill?: string): void {
+  /** Focus the box, optionally replacing its text (a prefill or a draft). With `keep`, the
+   * line that was in the box goes to the history, so ↑ brings it back. */
+  export function focus(prefill?: string, keep = false): void {
+    if (keep) {
+      for (const text of [history.draft, value]) {
+        const typed = composeLine(mode, text, aliases);
+        if (typed !== prefill) {
+          history.push(typed);
+        }
+      }
+    }
     if (prefill !== undefined) {
       value = prefill;
     }

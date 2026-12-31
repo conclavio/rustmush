@@ -24,6 +24,8 @@
 //!    on a pulled keyframe ([`REPLAY_MAX_BYTES`], `MAP_MAX_BYTES`, 16c `T-57`)
 //!    by a running byte budget that is the binding cap behind the two shape caps
 //!    ([`REPLAY_MAX_KEYFRAMES`], [`REPLAY_MAX_SHOTS`]).
+//!    **The score is on it too** (doc 53 unit CL.16): shots, hits and kills of each unit, off
+//!    the whole tape and not off the rows kept. The clients print [`Replay::told`]'s words.
 //! 3. **`SIM REPLAY <match> [<m:ss> | next | prev] [<callsign>]`** ([`request`])
 //!    prints one keyframe's window in line mode under the one map-window rule
 //!    (`VIEW`'s 39 by 20, two printed columns a cell) and steps through them
@@ -49,7 +51,7 @@
 //! `BTreeMap`. The request, the queries' answers and `ground_for` are the
 //! world-side half and the only part that touches a [`World`] or a [`Ctx`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mush_core::{Audience, CmdError, Ctx, ObjId, World};
@@ -58,6 +60,7 @@ use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 
 use crate::arena::ledger::{EventKind, LedgerEvent};
+use crate::arena::score::Score;
 use crate::arena::state::{ArenaDefinition, ArenaTerrain, Designator, KeySpot, MatchMode, PartyId};
 use crate::arena_bridge::NOTICE_CATEGORY;
 use crate::arena_task::MatchId;
@@ -67,7 +70,10 @@ use crate::match_::cockpit::{
     range_m_rounded, spot_markers, terrain_rows,
 };
 use crate::match_::lobby;
-use crate::match_::record::{HISTORY_DEPTH, MatchOutcome, duration_words, outcome_words};
+use crate::match_::record::{
+    HISTORY_DEPTH, HistoryRow, MatchOutcome, duration_words, outcome_words,
+};
+use crate::match_::report::score_words;
 
 // ---------------------------------------------------------------------------
 // The constants
@@ -75,6 +81,11 @@ use crate::match_::record::{HISTORY_DEPTH, MatchOutcome, duration_words, outcome
 
 /// The record word a replay document carries.
 pub const REPLAY_RECORD: &str = "tacsim.replay";
+
+/// The shape of a stored replay. 2 since doc 53 unit CL.16, which put the score on it; a
+/// document of version 1 has none, and [`Replay::from_document`] counts what it can from its
+/// rows.
+pub const REPLAY_RECORD_VERSION: u32 = 2;
 
 /// **The most keyframes one replay keeps** (16b cut I.1): 736, which at the
 /// shipped `ledger.summary_ms` of 5,000 is 61 minutes 20 seconds of arena time
@@ -105,8 +116,8 @@ pub const REPLAY_MAX_BYTES: usize = MAP_MAX_BYTES;
 
 /// **What the byte budget keeps for everything but keyframes and shots** (16b
 /// cut I.1): the match's facts, the roster (at most [`REPLAY_MAX_UNITS`]
-/// callsigns) and the wrecks (at most one a unit), which together are well
-/// under a kilobyte at twenty-four units.
+/// callsigns), the wrecks (at most one a unit) and the score, in figures and in
+/// words, which together are under three kilobytes at twenty-four units.
 pub const REPLAY_HEAD_BYTES: usize = 4 * 1024;
 
 /// **The line window a replay keyframe is drawn in**, cells (16b cut I.1): the
@@ -368,6 +379,12 @@ pub struct Replay {
     pub shots: Vec<ReplayShot>,
     /// The wrecks, in tape order; at most one a unit.
     pub destroyed: Vec<ReplayWreck>,
+    /// **The score of each unit, in roster order** (doc 53 unit CL.16; `crate::arena::score`):
+    /// the whole match's, off every line of the tape, so a replay whose shots or keyframes were
+    /// cut still says what the match came to. A round on one's own side is a shot and no hit,
+    /// and never a kill.
+    #[serde(default)]
+    pub score: Vec<Score>,
     /// Whether anything was left out: a roster past [`REPLAY_MAX_UNITS`], a
     /// keyframe or shot past a cap or the byte budget, or a lost chunk.
     /// Exactly `!cut.is_empty()` on every replay the fold writes.
@@ -397,6 +414,14 @@ pub struct ReplayFold {
     encoded_bytes: usize,
     /// The end line's arena millisecond, once one has been folded.
     ended_ms: Option<i64>,
+    /// **The rounds in the air** (doc 53 unit CL.16), by `shot_seq`: the shooter's roster index,
+    /// and whether the target is on the other side. Unlike `pending` it holds the rounds of a
+    /// sealed picture too, because the score goes on.
+    #[serde(default)]
+    in_air: BTreeMap<u64, (u16, bool)>,
+    /// The units whose wreck the score has taken, once each.
+    #[serde(default)]
+    wrecked: BTreeSet<u16>,
     /// The replay as it grows.
     replay: Replay,
 }
@@ -467,6 +492,8 @@ impl ReplayFold {
             pending: BTreeMap::new(),
             encoded_bytes: 0,
             ended_ms: None,
+            in_air: BTreeMap::new(),
+            wrecked: BTreeSet::new(),
             replay: Replay {
                 match_id,
                 arena: arena.clone(),
@@ -481,6 +508,7 @@ impl ReplayFold {
                 reason: SmolStr::default(),
                 // 16b cut O.1: `crate::match_::finish` writes the record's.
                 mode: MatchMode::Skirmish,
+                score: vec![Score::default(); names.len()],
                 roster: names,
                 keyframes: Vec::new(),
                 shots: Vec::new(),
@@ -516,17 +544,19 @@ impl ReplayFold {
                 shot_seq,
                 ..
             } => {
-                // A sealed picture takes no shot past its last keyframe, and
-                // sealed shots take none at all (see [`ReplayCut`]).
-                if self.sealed(ReplayCut::Keyframes) || self.sealed(ReplayCut::Shots) {
-                    return;
-                }
                 let (Some(shooter), Some(target)) = (
                     self.index.get(unit).copied(),
                     self.index.get(target).copied(),
                 ) else {
                     return;
                 };
+                self.in_air
+                    .insert(*shot_seq, (shooter, self.replay.opposed(shooter, target)));
+                // A sealed picture takes no shot past its last keyframe, and
+                // sealed shots take none at all (see [`ReplayCut`]).
+                if self.sealed(ReplayCut::Keyframes) || self.sealed(ReplayCut::Shots) {
+                    return;
+                }
                 let shot = ReplayShot {
                     t_ms: event.t_ms,
                     shooter,
@@ -548,6 +578,14 @@ impl ReplayFold {
             EventKind::Hit { shot_seq, .. } => self.resolve(*shot_seq, ShotOutcome::Hit),
             EventKind::Miss { shot_seq, .. } => self.resolve(*shot_seq, ShotOutcome::Miss),
             EventKind::UnitDestroyed { unit, by } => {
+                if let Some(at) = self.index.get(unit).copied()
+                    && self.wrecked.insert(at)
+                    && let Some(killer) = by.and_then(|who| self.index.get(&who).copied())
+                    && self.replay.opposed(killer, at)
+                    && let Some(score) = self.replay.score.get_mut(usize::from(killer))
+                {
+                    score.kill();
+                }
                 if !self.sealed(ReplayCut::Keyframes)
                     && let Some(at) = self.index.get(unit).copied()
                     && !self.replay.destroyed.iter().any(|w| w.unit == at)
@@ -610,6 +648,10 @@ impl ReplayFold {
     #[must_use]
     pub fn finish(self, outcome: MatchOutcome, reason: &str) -> Replay {
         let mut replay = self.replay;
+        // A fold resumed from a live record of before CL.16 has counted nothing.
+        if replay.score.len() != replay.roster.len() {
+            replay.score = replay.score_of_rows();
+        }
         replay.outcome = outcome;
         replay.reason = SmolStr::new(reason);
         replay.end_ms = self
@@ -665,9 +707,14 @@ impl ReplayFold {
         self.replay.keyframes.push(keyframe);
     }
 
-    /// A pending shot's outcome, once. No pending shot, or a second outcome:
-    /// ignored.
+    /// A round came down: its shooter's score and a pending shot's outcome,
+    /// each once. A round that nothing holds, or a second outcome: ignored.
     fn resolve(&mut self, shot_seq: u64, outcome: ShotOutcome) {
+        if let Some((shooter, opposed)) = self.in_air.remove(&shot_seq)
+            && let Some(score) = self.replay.score.get_mut(usize::from(shooter))
+        {
+            score.shot(opposed && outcome == ShotOutcome::Hit);
+        }
         if let Some(at) = self.pending.remove(&shot_seq)
             && let Some(shot) = self.replay.shots.get_mut(at)
         {
@@ -726,15 +773,17 @@ impl Replay {
     /// I.1):
     ///
     /// ```text
-    /// { "record": "tacsim.replay", "record_version": 1, "match": 12,
+    /// { "record": "tacsim.replay", "record_version": 2, "match": 12,
     ///   "arena": "tacsim.arena.proving_ground", "arena_digest": "…",
     ///   "cell_cm": 1000, "width": 256, "height": 256, "summary_ms": 5000,
     ///   "end_ms": 272000, "outcome": "red", "reason": "elimination", "mode": "skirmish",
     ///   "roster": [{ "callsign": "RA", "team": "red" }, …],
     ///   "keyframes": [[0, [[6, 97, 90], [249, 97, 270]]], [5000, [[8, 97, 90], null]]],
     ///   "shots": [[35250, 0, 1, "hit"], …], "destroyed": [[41000, 1, 0]],
-    ///   "truncated": false, "cut": [] }
+    ///   "score": [[9, 5, 1], …], "truncated": false, "cut": [] }
     /// ```
+    ///
+    /// `score` is `[shots, hits, kills]` of each unit in roster order (doc 53 unit CL.16).
     ///
     /// Each `destroyed` row carries `[t_ms, victim_idx, killer_idx_or_null]`
     /// (review B-192); readers also accept legacy 2-element `[t_ms, victim_idx]`
@@ -744,8 +793,7 @@ impl Replay {
     /// order (`roster`, `keyframes`, `shots`, `page`).
     ///
     /// **16b cut O.1** added `"mode"` (plan item 39): a key added, not a
-    /// version, so `record_version` stays 1 and a reader of an older document
-    /// reads a skirmish.
+    /// version, so a reader of an older document reads a skirmish.
     #[must_use]
     pub fn to_document(&self) -> serde_json::Value {
         let roster: Vec<serde_json::Value> = self
@@ -762,7 +810,7 @@ impl Replay {
             .collect();
         serde_json::json!({
             "record": REPLAY_RECORD,
-            "record_version": 1,
+            "record_version": REPLAY_RECORD_VERSION,
             "match": self.match_id.0,
             "arena": self.arena.as_str(),
             "arena_digest": self.arena_digest,
@@ -778,6 +826,7 @@ impl Replay {
             "keyframes": keyframes,
             "shots": shots,
             "destroyed": destroyed,
+            "score": self.score.iter().map(|s| [s.shots, s.hits, s.kills]).collect::<Vec<_>>(),
             "truncated": self.truncated,
             "cut": self.cut.iter().map(ReplayCut::as_str).collect::<Vec<_>>(),
         })
@@ -793,7 +842,8 @@ impl Replay {
     /// the roster's length; a malformed keyframe, shot or wreck — or one naming
     /// an index past the roster — is skipped; an unknown `cut` word is
     /// skipped, and a `truncated` document naming no cause reads as cut at its
-    /// last keyframe.
+    /// last keyframe. A document without a whole `score`, which is every one of version 1, is
+    /// counted from the rows it kept (doc 53 unit CL.16).
     #[must_use]
     pub fn from_document(value: &serde_json::Value) -> Option<Replay> {
         use serde_json::Value;
@@ -863,16 +913,6 @@ impl Replay {
                 (on_roster(shot.shooter) && on_roster(shot.target)).then_some(shot)
             })
             .collect();
-        let destroyed: Vec<ReplayWreck> = array("destroyed")
-            .iter()
-            .filter_map(|row| {
-                let row = row.as_array()?;
-                let at = small(row.get(1))?;
-                let t_ms = row.first()?.as_i64()?;
-                let by = small(row.get(2)).filter(|killer| on_roster(*killer));
-                on_roster(at).then_some(ReplayWreck { t_ms, unit: at, by })
-            })
-            .collect();
         // The causes, each once and in order; a `truncated` document that
         // names none is read as sealed at its last keyframe — the reading that
         // claims the least.
@@ -890,7 +930,45 @@ impl Replay {
         if truncated && cut.is_empty() {
             cut.push(ReplayCut::Keyframes);
         }
-        Some(Replay {
+        let team = |at: u16| roster.get(usize::from(at)).map(|unit| &unit.team);
+        // A row of two figures is older than review B-192, and names no killer. It goes to the
+        // last round of the other side that hit the unit, unless shots were cut and that round
+        // may be missing.
+        let last_hitter = |unit: u16, t_ms: i64| {
+            shots
+                .iter()
+                .filter(|_| !cut.contains(&ReplayCut::Shots))
+                .filter(|shot| {
+                    shot.t_ms <= t_ms
+                        && shot.target == unit
+                        && shot.outcome == ShotOutcome::Hit
+                        && team(shot.shooter) != team(unit)
+                })
+                .max_by_key(|shot| shot.t_ms)
+                .map(|shot| shot.shooter)
+        };
+        let destroyed: Vec<ReplayWreck> = array("destroyed")
+            .iter()
+            .filter_map(|row| {
+                let row = row.as_array()?;
+                let unit = small(row.get(1)).filter(|at| on_roster(*at))?;
+                let t_ms = row.first()?.as_i64()?;
+                let by = match row.get(2) {
+                    Some(killer) => small(Some(killer)).filter(|killer| on_roster(*killer)),
+                    None => last_hitter(unit, t_ms),
+                };
+                Some(ReplayWreck { t_ms, unit, by })
+            })
+            .collect();
+        let score: Option<Vec<Score>> = value.get("score").and_then(Value::as_array).map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let [shots, hits, kills] = serde_json::from_value(row.clone()).ok()?;
+                    Some(Score { shots, hits, kills })
+                })
+                .collect()
+        });
+        let mut replay = Replay {
             match_id,
             arena: word("arena"),
             arena_digest: word("arena_digest").to_string(),
@@ -920,9 +998,138 @@ impl Replay {
             keyframes,
             shots,
             destroyed,
+            score: score.unwrap_or_default(),
             truncated,
             cut,
-        })
+        };
+        if replay.score.len() != size {
+            replay.score = replay.score_of_rows();
+        }
+        Some(replay)
+    }
+
+    /// **The score as far as the kept rows tell it** (doc 53 unit CL.16): for a replay that has
+    /// none of its own. Of one that was cut it is the score of the part that was kept.
+    fn score_of_rows(&self) -> Vec<Score> {
+        let mut score = vec![Score::default(); self.roster.len()];
+        for shot in &self.shots {
+            if shot.outcome != ShotOutcome::Flying
+                && let Some(held) = score.get_mut(usize::from(shot.shooter))
+            {
+                let opposed = self.opposed(shot.shooter, shot.target);
+                held.shot(opposed && shot.outcome == ShotOutcome::Hit);
+            }
+        }
+        for wreck in &self.destroyed {
+            if let Some(killer) = wreck.by
+                && self.opposed(killer, wreck.unit)
+                && let Some(held) = score.get_mut(usize::from(killer))
+            {
+                held.kill();
+            }
+        }
+        score
+    }
+
+    /// Whether two roster entries are on different sides.
+    fn opposed(&self, one: u16, other: u16) -> bool {
+        match (
+            self.roster.get(usize::from(one)),
+            self.roster.get(usize::from(other)),
+        ) {
+            (Some(one), Some(other)) => one.team != other.team,
+            _ => false,
+        }
+    }
+
+    /// **The unit with the best score**: three for a kill and one for a hit, more kills first
+    /// between two that are level, then the earlier of the roster. `None` when nobody hit
+    /// anything.
+    fn best_unit(&self) -> Option<usize> {
+        self.score
+            .iter()
+            .enumerate()
+            .map(|(at, score)| {
+                let points = u64::from(score.kills) * 3 + u64::from(score.hits);
+                (points, score.kills, std::cmp::Reverse(at))
+            })
+            .filter(|(points, ..)| *points > 0)
+            .max()
+            .map(|(_, _, std::cmp::Reverse(at))| at)
+    }
+
+    /// **The document as a client gets it** (doc 53 unit CL.16; Q-53-19): the stored one with
+    /// the score in words, so that every client prints the same and counts nothing.
+    ///
+    /// `score_text` has `units` (a line for each roster entry), `red`, `blue`, `best`
+    /// (null when nobody hit anything) and `report`, which a client copies as it is.
+    /// `best_unit` is the roster index that `best` names.
+    #[must_use]
+    pub fn told(&self) -> serde_json::Value {
+        let side = |team: PartyId| {
+            let of_side = |at: usize| self.roster.get(at).is_some_and(|unit| unit.team == team);
+            let score = self
+                .score
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| of_side(*at))
+                .fold(Score::default(), |sum, (_, score)| sum.plus(*score));
+            let units = (0..self.roster.len()).filter(|at| of_side(*at)).count();
+            let lost = self
+                .destroyed
+                .iter()
+                .filter(|wreck| of_side(usize::from(wreck.unit)))
+                .count();
+            (score, units, units.saturating_sub(lost))
+        };
+        let (red, red_units, red_left) = side(PartyId::RED);
+        let (blue, blue_units, blue_left) = side(PartyId::BLUE);
+        let best_unit = self.best_unit();
+        let best = best_unit.and_then(|at| {
+            let unit = self.roster.get(at)?;
+            let score = self.score.get(at)?;
+            Some(format!(
+                "Top Gun: {}, {}",
+                unit.callsign,
+                score_words(*score)
+            ))
+        });
+        // Only a replay with every wreck on it knows who was left.
+        let left = |left: usize, of: usize| {
+            if self.cut.iter().any(|cut| *cut != ReplayCut::Shots) {
+                String::new()
+            } else {
+                format!(", {left} of {of} left")
+            }
+        };
+        let mut report = format!(
+            "Match {}{}: {}. Red{}: {}. Blue{}: {}.",
+            self.match_id.0,
+            crate::match_::record::mode_tag(Some(self.mode)),
+            outcome_words(self.outcome, &self.reason),
+            left(red_left, red_units),
+            score_words(red),
+            left(blue_left, blue_units),
+            score_words(blue),
+        );
+        if let Some(best) = &best {
+            report.push_str(&format!(" {best}."));
+        }
+        let mut told = self.to_document();
+        if let Some(object) = told.as_object_mut() {
+            object.insert("best_unit".to_owned(), best_unit.into());
+            object.insert(
+                "score_text".to_owned(),
+                serde_json::json!({
+                    "units": self.score.iter().map(|score| score_words(*score)).collect::<Vec<_>>(),
+                    "red": format!("Red: {}", score_words(red)),
+                    "blue": format!("Blue: {}", score_words(blue)),
+                    "best": best,
+                    "report": report,
+                }),
+            );
+        }
+        told
     }
 
     /// The roster index a callsign names, case-insensitively.
@@ -1578,22 +1785,18 @@ pub struct ReplayCursor {
 ///
 /// A read, then a write: the replay's `arena` and `arena_digest` are read off
 /// the book and the borrow released; a ground the book already holds under that
-/// digest is the answer; a digest already known not to match is `None`;
-/// otherwise [`crate::match_::definition_for`] builds the arena **once** —
-/// every terrain cell and J.2's horizon index, on the world task — and the
-/// ground is kept only when its own digest equals the replay's (inserted under
-/// it), else the digest is remembered in the mismatch set and every later call
-/// answers `None` without building. Called by [`request`], which has the world
-/// mutably; the queries only read.
+/// digest is the answer; otherwise [`crate::match_::definition_for`] builds the
+/// arena **once** — every terrain cell and J.2's horizon index, on the world
+/// task — and the ground is kept only when its own digest equals the replay's
+/// (inserted under it), else the digest is remembered in the mismatch set and
+/// [`replay_gate`] refuses every later ask before it gets here. Called by
+/// [`request`], which has the world mutably; the queries only read.
 pub(crate) fn ground_for(ctx: &mut Ctx<'_>, match_id: MatchId) -> Option<Arc<ArenaDefinition>> {
     let (arena, digest) = {
         let book = ctx.w.module_state::<MatchBook>()?;
         let replay = book.replays.get(&match_id)?;
         if let Some(ground) = book.grounds.get(&replay.arena_digest) {
             return Some(Arc::clone(ground));
-        }
-        if book.ground_mismatch.contains(&replay.arena_digest) {
-            return None;
         }
         (replay.arena.clone(), replay.arena_digest.clone())
     };
@@ -1719,53 +1922,73 @@ pub fn request(ctx: &mut Ctx<'_>, word: &str) -> Result<(), CmdError> {
     }
 }
 
+/// The remembered match `id` and the replay the ring holds of it, or the line that
+/// says why there is none to watch.
+fn kept(book: &MatchBook, id: MatchId) -> Result<(&HistoryRow, &Arc<Replay>), String> {
+    if book
+        .get(id)
+        .is_some_and(|record| !record.state.is_terminal())
+    {
+        return Err(still_running(id));
+    }
+    let row = book.remembered(id).ok_or_else(|| not_remembered(id))?;
+    if row.reason == "restart" {
+        return Err(restarted(id));
+    }
+    let replay = book.replays.get(&id).filter(|_| row.replay);
+    Ok((row, replay.ok_or_else(|| before_replays(id))?))
+}
+
+/// **Whether `SIM REPLAY` shows `actor` the match `id`**, and its row and replay if
+/// so: the command's own checks up to the ground, which `port.trade` asks too.
+///
+/// A ground that nobody has asked for since the boot is not known yet, and only the
+/// command can build it. So a pass can still end in [`foreign_ground`]; from then on
+/// it is known, and refused here.
+///
+/// # Errors
+///
+/// The refusal, as the line the player sees.
+pub(crate) fn replay_gate(
+    w: &World,
+    actor: ObjId,
+    id: MatchId,
+) -> Result<(&HistoryRow, &Arc<Replay>), String> {
+    // **16b cut I.4**: a watcher is refused first: one picture at a time, and the
+    // watch is the one they asked for last.
+    if let Some(watched) = crate::arena_bridge::watching(w, actor) {
+        return Err(format!(
+            "You are watching match {}; @arena/watch off first.",
+            watched.0
+        ));
+    }
+    let book = w
+        .module_state::<MatchBook>()
+        .ok_or_else(|| not_remembered(id))?;
+    let (row, replay) = kept(book, id)?;
+    let digest = &replay.arena_digest;
+    if book.ground_mismatch.contains(digest) && !book.grounds.contains_key(digest) {
+        return Err(foreign_ground(id));
+    }
+    Ok((row, replay))
+}
+
 /// [`request`]'s body: every check, then the reply and the cursor.
 fn answer(ctx: &mut Ctx<'_>, word: &str) -> Result<(), Refused> {
     let actor = ctx.actor;
     let ask = parse_ask(word).ok_or_else(|| Refused::dropping(REPLAY_USAGE))?;
     let id = ask.match_id;
-    // **16b cut I.4**: a watcher is refused, first after the usage line: one
-    // picture at a time, and the watch is the one they asked for last.
-    if let Some(watched) = crate::arena_bridge::watching(ctx.w, actor) {
-        return Err(Refused::dropping(format!(
-            "You are watching match {}; @arena/watch off first.",
-            watched.0
-        )));
-    }
-    let (replay, cursor, own_callsign) = {
-        let book = ctx
-            .w
-            .module_state::<MatchBook>()
-            .ok_or_else(|| Refused::dropping(not_remembered(id)))?;
-        if book
-            .get(id)
-            .is_some_and(|record| !record.state.is_terminal())
-        {
-            return Err(Refused::dropping(still_running(id)));
-        }
-        let row = book
-            .remembered(id)
-            .ok_or_else(|| Refused::dropping(not_remembered(id)))?;
-        if row.reason == "restart" {
-            return Err(Refused::dropping(restarted(id)));
-        }
-        let replay = book
-            .replays
-            .get(&id)
-            .filter(|_| row.replay)
-            .cloned()
-            .ok_or_else(|| Refused::dropping(before_replays(id)))?;
-        let own = row
-            .pilot_unit(actor)
-            .map(|flown| flown.callsign.clone())
-            .filter(|callsign| !callsign.is_empty());
-        let cursor = book
-            .replay_cursors
-            .get(&actor)
-            .copied()
-            .filter(|cursor| cursor.match_id == id);
-        (replay, cursor, own)
-    };
+    let (row, replay) = replay_gate(ctx.w, actor, id).map_err(Refused::dropping)?;
+    let replay = Arc::clone(replay);
+    let own_callsign = row
+        .pilot_unit(actor)
+        .map(|flown| flown.callsign.clone())
+        .filter(|callsign| !callsign.is_empty());
+    let cursor = ctx
+        .w
+        .module_state::<MatchBook>()
+        .and_then(|book| book.replay_cursor(actor))
+        .filter(|cursor| cursor.match_id == id);
     let ground = ground_for(ctx, id).ok_or_else(|| Refused::dropping(foreign_ground(id)))?;
     let named = match ask.callsign.as_deref() {
         Some(word) => Some(replay.roster_index(word).ok_or_else(|| {
@@ -1844,7 +2067,7 @@ fn unavailable(reason: String) -> serde_json::Value {
 /// nothing else — so it answers the match the actor's [`ReplayCursor`] names:
 /// for an actor `lobby::outside_centre` admits whose cursor names a match the
 /// ring remembers with a replay, `{ "schema": { "id": "arena.replay",
-/// "version": 1, "shape": "replay" }, ..Replay::to_document() }`; otherwise `{
+/// "version": 1, "shape": "replay" }, ..Replay::told() }`; otherwise `{
 /// "schema": .., "available": false, "reason": "<sentence>" }` — outside the
 /// centre the centre's own sentence; no cursor [`NO_REPLAY_OPEN`] (what a
 /// refused `SIM REPLAY` leaves behind); a cursor on a match the book holds in a
@@ -1864,23 +2087,11 @@ pub fn replay_answer(w: &World, actor: ObjId) -> serde_json::Value {
     let Some(cursor) = book.replay_cursors.get(&actor) else {
         return unavailable(NO_REPLAY_OPEN.to_owned());
     };
-    let id = cursor.match_id;
-    if book
-        .get(id)
-        .is_some_and(|record| !record.state.is_terminal())
-    {
-        return unavailable(still_running(id));
-    }
-    let Some(row) = book.remembered(id) else {
-        return unavailable(not_remembered(id));
+    let replay = match kept(book, cursor.match_id) {
+        Ok((_, replay)) => replay,
+        Err(refusal) => return unavailable(refusal),
     };
-    if row.reason == "restart" {
-        return unavailable(restarted(id));
-    }
-    let Some(replay) = book.replays.get(&id).filter(|_| row.replay) else {
-        return unavailable(before_replays(id));
-    };
-    let mut answer = replay.to_document();
+    let mut answer = replay.told();
     if let Some(object) = answer.as_object_mut() {
         object.insert("schema".to_owned(), document_schema());
     }
@@ -2390,7 +2601,7 @@ mod tests {
         let replay = fold.finish(MatchOutcome::Red, "elimination");
         let document = replay.to_document();
         assert_eq!(document["record"], serde_json::json!("tacsim.replay"));
-        assert_eq!(document["record_version"], serde_json::json!(1));
+        assert_eq!(document["record_version"], serde_json::json!(2));
         assert_eq!(document["outcome"], serde_json::json!("red"));
         assert_eq!(
             document["roster"][0],
@@ -2518,8 +2729,137 @@ mod tests {
             },
         ));
         let replay = fold.finish(MatchOutcome::Timeout, "timeout");
-        let bytes = serde_json::to_string(&replay.to_document()).map_or(0, |text| text.len());
+        let bytes = serde_json::to_string(&replay.told()).map_or(0, |text| text.len());
         (replay, bytes)
+    }
+
+    /// **The score is the whole match's** (doc 53 unit CL.16): each round counts when it comes
+    /// down, one on its own side is no hit, a wreck goes to the one unit that made it, and the
+    /// count goes on when the picture is sealed.
+    #[test]
+    fn cl16_the_score_is_counted_off_the_whole_tape() {
+        let destroyed = |t_ms, unit, by| event(5, t_ms, EventKind::UnitDestroyed { unit, by });
+        let score = |shots, hits, kills| Score { shots, hits, kills };
+        let mut fold = yard_fold();
+        // Two mounts of RA hit in one volley, and RB hit too: BA is RA's alone.
+        for (seq, unit) in [(1, RA), (2, RA), (3, RB)] {
+            fold.absorb(&fired(1_000, unit, BA, seq));
+            fold.absorb(&hit(1_200, seq, unit, BA));
+        }
+        fold.absorb(&destroyed(1_200, BA, Some(RA)));
+        fold.absorb(&destroyed(1_300, BA, Some(RB)));
+        // RB hits and destroys RA, a friend: a shot, and nothing more.
+        fold.absorb(&fired(2_000, RB, RA, 4));
+        fold.absorb(&hit(2_100, 4, RB, RA));
+        fold.absorb(&destroyed(2_100, RA, Some(RB)));
+        // In the air when the picture is sealed, and one fired after it.
+        fold.absorb(&fired(3_000, BB, RB, 5));
+        fold.seal_keyframes();
+        fold.absorb(&miss(3_500, 5));
+        fold.absorb(&fired(4_000, BB, RB, 6));
+        fold.absorb(&hit(4_100, 6, BB, RB));
+        fold.absorb(&destroyed(4_100, RB, Some(BB)));
+        // Still in the air at the end: no shot yet.
+        fold.absorb(&fired(5_000, BB, RB, 7));
+        let replay = fold.finish(MatchOutcome::Blue, "elimination");
+        assert_eq!(
+            replay.score,
+            vec![
+                score(2, 2, 1),
+                score(2, 1, 0),
+                score(0, 0, 0),
+                score(2, 1, 1)
+            ]
+        );
+        assert!(replay.shots.is_empty(), "the rows kept count nothing here");
+        assert_eq!(
+            Replay::from_document(&replay.to_document()).map(|read| read.score),
+            Some(replay.score.clone())
+        );
+        let told = replay.told();
+        assert_eq!(told["score"][0], serde_json::json!([2, 2, 1]));
+        // Five points for RA, four for BB.
+        assert_eq!(told["best_unit"], serde_json::json!(0));
+        assert_eq!(
+            told["score_text"],
+            serde_json::json!({
+                "units": [
+                    "2/2 shots hit (100%), 1 kill",
+                    "1/2 shots hit (50%), 0 kills",
+                    "no shots",
+                    "1/2 shots hit (50%), 1 kill",
+                ],
+                "red": "Red: 3/4 shots hit (75%), 1 kill",
+                "blue": "Blue: 1/2 shots hit (50%), 1 kill",
+                "best": "Top Gun: RA, 2/2 shots hit (100%), 1 kill",
+                "report": "Match 12: blue won (red eliminated). Red: 3/4 shots hit (75%), \
+                           1 kill. Blue: 1/2 shots hit (50%), 1 kill. Top Gun: RA, 2/2 \
+                           shots hit (100%), 1 kill.",
+            })
+        );
+    }
+
+    /// **A match kept from before the score reads one off its rows** (doc 53 unit CL.16): the
+    /// killer that a row names, else the last round of the other side that hit, else nobody
+    /// when shots were cut. A live fold from before it does the same at its end.
+    #[test]
+    fn cl16_an_old_replay_is_counted_from_its_rows() {
+        let old = |destroyed: serde_json::Value, cut: &[&str]| {
+            serde_json::json!({
+                "record": REPLAY_RECORD, "record_version": 1, "match": 12,
+                "roster": [
+                    { "callsign": "RA", "team": "red" }, { "callsign": "RB", "team": "red" },
+                    { "callsign": "BA", "team": "blue" }
+                ],
+                "shots": [
+                    [1_000, 0, 2, "hit"], [2_000, 1, 2, "hit"], [3_000, 0, 1, "hit"],
+                    [3_500, 0, 2, "miss"], [9_000, 0, 2, "hit"], [9_500, 2, 0, "flying"]
+                ],
+                "destroyed": destroyed, "truncated": !cut.is_empty(), "cut": cut,
+            })
+        };
+        let kills = |destroyed, cut: &[&str]| {
+            let read = Replay::from_document(&old(destroyed, cut)).expect("an old replay");
+            let shots: Vec<_> = read.score.iter().map(|s| (s.shots, s.hits)).collect();
+            assert_eq!(shots, vec![(4, 2), (1, 1), (0, 0)]);
+            read.score.iter().map(|s| s.kills).collect::<Vec<_>>()
+        };
+        assert_eq!(kills(serde_json::json!([[4_000, 2, 0]]), &[]), [1, 0, 0]);
+        assert_eq!(kills(serde_json::json!([[4_000, 2, null]]), &[]), [0, 0, 0]);
+        assert_eq!(kills(serde_json::json!([[4_000, 2]]), &[]), [0, 1, 0]);
+        assert_eq!(
+            kills(serde_json::json!([[4_000, 2]]), &["shots"]),
+            [0, 0, 0]
+        );
+        // RA wrecked their own side's RB.
+        assert_eq!(kills(serde_json::json!([[4_000, 1, 0]]), &[]), [0, 0, 0]);
+
+        let mut fold = yard_fold();
+        fold.absorb(&fired(1_000, RA, BA, 1));
+        let mut live = serde_json::to_value(&fold).expect("a live fold");
+        for (key, of) in [("in_air", ""), ("wrecked", ""), ("score", "replay")] {
+            let object = if of.is_empty() {
+                &mut live
+            } else {
+                &mut live[of]
+            };
+            object
+                .as_object_mut()
+                .expect("an object")
+                .remove(key)
+                .expect("a new key");
+        }
+        let mut fold: ReplayFold = serde_json::from_value(live).expect("the fold of before");
+        fold.absorb(&hit(1_100, 1, RA, BA));
+        let replay = fold.finish(MatchOutcome::Void, "void");
+        assert_eq!(
+            replay.score.first(),
+            Some(&Score {
+                shots: 1,
+                hits: 1,
+                kills: 0
+            })
+        );
     }
 
     /// **A lobby-shaped hour folds WHOLE and serialises under the bound** (16b

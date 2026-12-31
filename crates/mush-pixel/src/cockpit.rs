@@ -19,6 +19,7 @@ use serde_json::Value;
 use crate::Frame;
 use crate::heightfield::{self, Terrain};
 use crate::look::{self, Facing};
+use crate::marks::ContactMarks;
 use crate::overhead::{OverheadPicture, Up};
 use crate::overlay::{
     self, CanopyGlass, Facet, Health, HealthMark, Heat, Hud, HudLock, LockAt, MapGlyph, MapMark,
@@ -26,8 +27,8 @@ use crate::overlay::{
 };
 use crate::picture::{BUCKET_A_INTERVAL, Feeds, Look, Picture};
 use crate::raycast::{
-    Biome, Camera, EYE_HEIGHT_CM, Ground, Map, Sprite, SpriteKind, SpritePose, project_from,
-    render_from,
+    Biome, Camera, EYE_HEIGHT_CM, Ground, Map, Sprite, SpriteAt, SpriteKind, SpritePose,
+    project_from, render_from,
 };
 
 /// The pilot's own frame: pose, contacts, hull, weapons, heat.
@@ -122,6 +123,8 @@ fn map_window_geometry(map: &Value) -> (usize, usize, usize, usize, usize, usize
 
 #[derive(Debug)]
 pub struct CockpitPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     /// What `arena` was built from: `None` before the first draw, then the
     /// held `arena.map`'s [`MapStamp`].
     built_for: Option<MapStamp>,
@@ -169,6 +172,7 @@ impl CockpitPicture {
     #[must_use]
     pub fn with(overlay: Overlay) -> CockpitPicture {
         CockpitPicture {
+            marks: ContactMarks::default(),
             built_for: None,
             arena: Map::new(OPEN_MAP_CELLS, OPEN_MAP_CELLS, 1000),
             terrain: None,
@@ -212,6 +216,7 @@ impl Picture for CockpitPicture {
     }
 
     fn draw(&mut self, frame: &mut Frame, feeds: &dyn Feeds, look: &Look) -> bool {
+        self.marks.clear();
         let Some(cockpit) = feeds.feed(COCKPIT_FEED) else {
             return false;
         };
@@ -275,6 +280,21 @@ impl Picture for CockpitPicture {
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or_default();
+        // Each contact's box, as the picture drew the sprite above and magnifies it below.
+        let mut drawn = Vec::new();
+        for (c, sprite) in contacts_arr.iter().zip(&sprites) {
+            let placed = match terrain {
+                Some(t) => heightfield::project(t, &cam, eye, w, h, sprite),
+                None => project_from(arena, &cam, sensor_eye, w, h, sprite),
+            };
+            if let Some(mut at) = placed
+                && let Some(name) = c.get("designator").and_then(Value::as_str)
+            {
+                magnify_sprite(&mut at, (w, h), look.zoom_permille);
+                drawn.push((name, at));
+            }
+        }
+        self.marks.sprites(drawn);
         let anim_tick = self.contact_tracker.anim_tick();
         for (ci, c) in contacts_arr.iter().enumerate() {
             let (is_wreck, has_low_hp, is_crippled) = crate::fx::contact_damage_state(c);
@@ -377,6 +397,7 @@ impl Picture for CockpitPicture {
                 if let Some(rect) = overlay::inset_rect(frame) {
                     self.inset
                         .draw_inset(frame, cockpit, map, look, rect, INSET_UP);
+                    self.marks.inset(&self.inset.marks, inset_box(rect));
                 }
                 let mut hud_model = hud(frame, arena, terrain, eye, cockpit, look, &cam);
                 if self.contact_tracker.anim_tick() > 0
@@ -816,15 +837,7 @@ pub fn hud(
             Some(terrain) => heightfield::project(terrain, cam, eye_cm, w, h, &sprite),
             None => project_from(arena, cam, sensor_eye, w, h, &sprite),
         }?;
-        if look.zoom_permille > 1000 {
-            let zf = f32::from(look.zoom_permille.clamp(1000, 2000)) * 0.001;
-            let cx = w as f32 * 0.5;
-            let cy = h as f32 * 0.5;
-            proj.screenx = cx + (proj.screenx - cx) * zf;
-            proj.bottom = cy + (proj.bottom - cy) * zf;
-            proj.width *= zf;
-            proj.height *= zf;
-        }
+        magnify_sprite(&mut proj, (w, h), look.zoom_permille);
         Some(proj)
     };
     // G.14: a gauge over each contact in the view's columns with any of its
@@ -909,6 +922,24 @@ pub fn hud(
         health,
         zoom_permille: look.zoom_permille,
     }
+}
+
+/// Where [`magnify_frame_center`] moves a sprite placed in a `w` by `h` picture.
+fn magnify_sprite(at: &mut SpriteAt, (w, h): (usize, usize), zoom_permille: u16) {
+    if zoom_permille > 1000 {
+        let zf = f32::from(zoom_permille.clamp(1000, 2000)) * 0.001;
+        let cx = w as f32 * 0.5;
+        let cy = h as f32 * 0.5;
+        at.screenx = cx + (at.screenx - cx) * zf;
+        at.bottom = cy + (at.bottom - cy) * zf;
+        at.width *= zf;
+        at.height *= zf;
+    }
+}
+
+/// The HUD's inset as a box: [`overlay::inset_rect`] gives its corner and its side.
+pub(crate) fn inset_box((x, y, side): (i64, i64, usize)) -> (i64, i64, i64, i64) {
+    (x, y, side as i64, side as i64)
 }
 
 fn magnify_frame_center(frame: &mut Frame, zoom_permille: u16) {

@@ -3653,12 +3653,12 @@ mod tests {
                 matches!(l, Line::Unidentified { .. })
             }),
             (
-                "  receiver degraded: 15 of 40 through cover, 60% reach",
+                "  receiver degraded: 15 of 40 through cover, 15% reach",
                 |l| {
                     matches!(
                         l,
                         Line::StatusReceiver {
-                            reach_percent: 60,
+                            reach_percent: 15,
                             ..
                         }
                     )

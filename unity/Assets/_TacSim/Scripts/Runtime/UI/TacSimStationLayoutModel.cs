@@ -93,6 +93,8 @@ namespace TacSim.UI
         public readonly List<StationExitInfo> Exits = new List<StationExitInfo>();
         public readonly List<StationFeatureInfo> Features = new List<StationFeatureInfo>();
         public readonly List<StationItemInfo> Items = new List<StationItemInfo>();
+        /// <summary>What the atlas validator would refuse, and the limits the deck tools keep to.</summary>
+        public StationAtlasFacts Atlas = new StationAtlasFacts();
     }
 
     public static class TacSimStationLayoutModel
@@ -108,12 +110,12 @@ namespace TacSim.UI
             }
             return trimmed.Contains(".room.");
         }
-        public static float SnapToGrid(float value, float gridSize)
+
+        /// <summary>True when an exit's end is a place that has no room in this pack: Limbo, or a room of
+        /// another pack.</summary>
+        public static bool IsOutsideRoomRef(string roomRef, string currentPackId)
         {
-            if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
-            if (float.IsNaN(gridSize) || float.IsInfinity(gridSize) || gridSize <= 0f)
-                return (float)Math.Round(value, 1, MidpointRounding.AwayFromZero);
-            return (float)(Math.Round(value / gridSize, MidpointRounding.AwayFromZero) * gridSize);
+            return (roomRef ?? string.Empty).Trim() == "limbo" || IsCrossPackRoomRef(roomRef, currentPackId);
         }
 
         private static string StripLeadingRoomPrefix(string raw)
@@ -164,6 +166,7 @@ namespace TacSim.UI
             var bp = new StationBlueprint
             {
                 PackId = doc["manifest"].Str("id", "neighborhood.custom"),
+                Atlas = TacSimStationAtlasRules.Facts(doc),
             };
 
             if (entries.TryGetValue("neighborhood", out JsonNode nbEntry) && nbEntry.IsObject)
@@ -423,6 +426,8 @@ namespace TacSim.UI
         public const int MaxAtlasNameBytes = 128;
         public const int MaxAtlasShortDescBytes = 256;
         public const int MaxAtlasTextBytes = 8192;
+        /// <summary>One examine detail of a room: `MAX_DETAIL_BYTES` in `crates/mush-atlas/src/apply.rs`.</summary>
+        public const int MaxAtlasDetailBytes = 2048;
 
         private static bool IsValidAtlasRoomKind(string kind) =>
             string.Equals(kind, "indoor", StringComparison.Ordinal) ||
@@ -453,6 +458,19 @@ namespace TacSim.UI
             return Math.Sqrt(dx * dx + dy * dy);
         }
 
+        public static bool SameSurface(StationRoomInfo a, StationRoomInfo b) =>
+            string.Equals(a.StructureId, b.StructureId, StringComparison.Ordinal) && a.FloorIndex == b.FloorIndex;
+
+        /// <summary>A coordinate of the blueprint as the pack writes it: floats carry a tail.</summary>
+        private static double M(float v) => Math.Round((double)v, 2);
+
+        private static double Round1(double v) => Math.Round(v, 1, MidpointRounding.AwayFromZero);
+
+        private static double Round2(double v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
+
+        private static StationRoomInfo FindRoom(StationBlueprint bp, string id) =>
+            bp?.Rooms.Find(r => string.Equals(r.Id, id, StringComparison.Ordinal));
+
         private static int Utf8ByteCount(string s) =>
             string.IsNullOrEmpty(s) ? 0 : System.Text.Encoding.UTF8.GetByteCount(s);
 
@@ -460,6 +478,7 @@ namespace TacSim.UI
         {
             var issues = new List<StationValidationIssue>();
             if (bp == null) return issues;
+            issues.AddRange(bp.Atlas.Issues);
 
             var roomById = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
             for (int i = 0; i < bp.Rooms.Count; i++)
@@ -571,14 +590,18 @@ namespace TacSim.UI
                 for (int j = i + 1; j < bp.Rooms.Count; j++)
                 {
                     var b = bp.Rooms[j];
-                    if (!b.HasRect || a.FloorIndex != b.FloorIndex) continue;
+                    if (!b.HasRect || !SameSurface(a, b)) continue;
                     float ox = Math.Min(a.X1, b.X1) - Math.Max(a.X0, b.X0);
                     float oy = Math.Min(a.Y1, b.Y1) - Math.Max(a.Y0, b.Y0);
                     if (ox > 0.01f && oy > 0.01f)
                     {
+                        // The atlas refuses two rooms that share a cell; a thinner lap is a drafting slip.
+                        bool refused = bp.Atlas.RoomRings.TryGetValue(a.Id, out var ringA) &&
+                            bp.Atlas.RoomRings.TryGetValue(b.Id, out var ringB) &&
+                            TacSimStationAtlasRules.RingsOverlap(ringA, ringB, bp.Atlas.ResolutionCm);
                         issues.Add(new StationValidationIssue
                         {
-                            IsError = false,
+                            IsError = refused,
                             Code = "room_overlap",
                             Message = $"Deck {a.FloorIndex}: {a.Name} overlaps {b.Name} ({ox:0.#}m x {oy:0.#}m).",
                             FocusId = a.Id,
@@ -611,25 +634,9 @@ namespace TacSim.UI
                         FocusId = ex.Id,
                     });
                 }
-                if (string.Equals(ex.From, "limbo", StringComparison.Ordinal))
-                {
-                    if (!roomById.ContainsKey(ex.To))
-                    {
-                        issues.Add(new StationValidationIssue
-                        {
-                            IsError = true,
-                            Code = "dangling_exit",
-                            Message = $"Limbo exit {ex.Id} targets missing room {ex.To}.",
-                            FocusId = ex.Id,
-                        });
-                    }
-                    else
-                    {
-                        limboTarget = ex.To;
-                    }
-                    continue;
-                }
-                if (string.Equals(ex.From, ex.To, StringComparison.Ordinal))
+                string from = TacSimStationAtlasRules.LocalEntryRef(ex.From, bp.PackId);
+                string to = TacSimStationAtlasRules.LocalEntryRef(ex.To, bp.PackId);
+                if (string.Equals(from, to, StringComparison.Ordinal))
                 {
                     issues.Add(new StationValidationIssue
                     {
@@ -640,38 +647,30 @@ namespace TacSim.UI
                     });
                     continue;
                 }
-                bool hasFrom = roomById.ContainsKey(ex.From);
-                bool hasTo = roomById.ContainsKey(ex.To);
-                bool fromCross = !hasFrom && IsCrossPackRoomRef(ex.From, bp.PackId);
-                bool toCross = !hasTo && IsCrossPackRoomRef(ex.To, bp.PackId);
-                if (fromCross && hasTo)
+                bool hasFrom = roomById.ContainsKey(from);
+                bool hasTo = roomById.ContainsKey(to);
+                if (hasFrom != hasTo && IsOutsideRoomRef(hasFrom ? to : from, bp.PackId))
                 {
-                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.To;
-                    continue;
-                }
-                if (toCross && hasFrom)
-                {
-                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.From;
+                    if (from == "limbo" || string.IsNullOrEmpty(limboTarget)) limboTarget = hasFrom ? from : to;
                     continue;
                 }
                 if (!hasFrom || !hasTo)
                 {
+                    string missing = hasFrom || IsOutsideRoomRef(from, bp.PackId) ? ex.To : ex.From;
                     issues.Add(new StationValidationIssue
                     {
                         IsError = true,
                         Code = "dangling_exit",
-                        Message = $"Exit {ex.Id} links {ex.From} -> {ex.To} with missing room.",
+                        Message = $"Exit {ex.Id} links {ex.From} -> {ex.To}, but {missing} does not exist.",
                         FocusId = ex.Id,
                     });
                     continue;
                 }
-                var rA = roomById[ex.From];
-                var rB = roomById[ex.To];
-                bool sameSurface = string.Equals(rA.StructureId, rB.StructureId, StringComparison.Ordinal) &&
-                    rA.FloorIndex == rB.FloorIndex;
+                var rA = roomById[from];
+                var rB = roomById[to];
                 if (!ex.HasPortalAt)
                 {
-                    if (!sameSurface)
+                    if (!SameSurface(rA, rB))
                     {
                         issues.Add(new StationValidationIssue
                         {
@@ -694,8 +693,8 @@ namespace TacSim.UI
                         });
                     }
                 }
-                adj[ex.From].Add(ex.To);
-                adj[ex.To].Add(ex.From);
+                adj[from].Add(to);
+                adj[to].Add(from);
             }
 
             if (bp.Rooms.Count > 1)
@@ -931,8 +930,98 @@ namespace TacSim.UI
             return doc;
         }
 
-        public static JsonNode DuplicateRoom(JsonNode doc, string sourceRoomId, out string createdRoomId)
+        /// <summary>
+        /// The place nearest to `near` where a block of `w` by `h` meters stands on a deck: inside the
+        /// neighborhood, site and structure, and clear of every other room there. False when there is none.
+        /// </summary>
+        public static bool FindSpot(
+            JsonNode doc, StationBlueprint bp, string structureId, int floorIndex,
+            double w, double h, double nearX, double nearY, out double spotX, out double spotY)
         {
+            spotX = spotY = 0;
+            var hull = TacSimStationAtlasRules.HullRings(doc, bp.PrimarySiteId, structureId);
+            var others = new List<(double x0, double y0, double x1, double y1)>();
+            // Rooms drawn as a polygon or an anchor have a ring but no rectangle.
+            var shapes = new List<List<AtlasPoint>>();
+            foreach (var r in bp.Rooms)
+            {
+                if (!string.Equals(r.StructureId, structureId, StringComparison.Ordinal) || r.FloorIndex != floorIndex) continue;
+                if (r.HasRect) others.Add((M(r.X0), M(r.Y0), M(r.X1), M(r.Y1)));
+                else if (bp.Atlas.RoomRings.TryGetValue(r.Id, out var ring)) shapes.Add(ring);
+            }
+            bool Free(double x, double y)
+            {
+                var block = TacSimStationAtlasRules.RectRing(x, y, x + w, y + h);
+                return block != null &&
+                    hull.TrueForAll(outer => TacSimStationAtlasRules.RingInside(outer, block)) &&
+                    !shapes.Exists(ring => TacSimStationAtlasRules.RingsOverlap(ring, block, bp.Atlas.ResolutionCm)) &&
+                    !others.Exists(r =>
+                        Math.Min(x + w, r.x1) - Math.Max(x, r.x0) > 0.01 &&
+                        Math.Min(y + h, r.y1) - Math.Max(y, r.y0) > 0.01);
+            }
+            // A nearest place always touches a wall, a neighbor or the 5 m grid.
+            HashSet<double> Stops(bool alongX, double len)
+            {
+                double near = alongX ? nearX : nearY;
+                var at = new HashSet<double> { near };
+                foreach (var r in others)
+                {
+                    at.Add(Round2((alongX ? r.x0 : r.y0) - len));
+                    at.Add(alongX ? r.x1 : r.y1);
+                }
+                double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                foreach (var ring in hull)
+                {
+                    foreach (var p in ring)
+                    {
+                        double wall = (alongX ? p.X : p.Y) / 100;
+                        lo = Math.Min(lo, wall);
+                        hi = Math.Max(hi, wall);
+                        at.Add(wall);
+                        at.Add(Round2(wall - len));
+                    }
+                }
+                if (hull.Count == 0)
+                {
+                    lo = Math.Min(near, alongX ? bp.MinX : bp.MinY);
+                    hi = Math.Max(near, alongX ? bp.MaxX : bp.MaxY) + len;
+                }
+                for (double g = Math.Ceiling(lo / 5) * 5; g <= hi; g += 5) at.Add(g);
+                return at;
+            }
+            bool found = false;
+            double bestGap = double.PositiveInfinity;
+            var ys = Stops(false, h);
+            foreach (double x in Stops(true, w))
+            {
+                foreach (double y in ys)
+                {
+                    double gap = Math.Sqrt((x - nearX) * (x - nearX) + (y - nearY) * (y - nearY));
+                    bool nearer = gap < bestGap ||
+                        (gap == bestGap && found && (y < spotY || (y == spotY && x < spotX)));
+                    if (!nearer || !Free(x, y)) continue;
+                    found = true;
+                    bestGap = gap;
+                    spotX = x;
+                    spotY = y;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>Why `added` more rooms break the pack's room budget, or an empty string when they fit.</summary>
+        public static string RoomBudgetProblem(StationBlueprint bp, int added) =>
+            bp.Atlas.MaxRooms.HasValue && bp.Rooms.Count + added > bp.Atlas.MaxRooms.Value
+                ? $"The station has {bp.Rooms.Count} rooms and its budget allows {bp.Atlas.MaxRooms.Value}. Raise room_budget.maximum first."
+                : string.Empty;
+
+        /// <summary>
+        /// Copy a room into the nearest free place on its deck. With no free place, or no room left in the
+        /// budget, nothing changes and `error` says why.
+        /// </summary>
+        public static JsonNode DuplicateRoom(JsonNode doc, string sourceRoomId, out string createdRoomId, out string error)
+        {
+            error = string.Empty;
             createdRoomId = string.Empty;
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(sourceRoomId)) return doc;
             var next = doc.Clone();
@@ -943,18 +1032,9 @@ namespace TacSim.UI
                 return doc;
 
             var bp = ParseBlueprint(doc);
-            StationRoomInfo srcRoom = null;
-            if (bp != null)
-            {
-                for (int i = 0; i < bp.Rooms.Count; i++)
-                {
-                    if (string.Equals(bp.Rooms[i].Id, sourceRoomId, StringComparison.Ordinal))
-                    {
-                        srcRoom = bp.Rooms[i];
-                        break;
-                    }
-                }
-            }
+            var srcRoom = FindRoom(bp, sourceRoomId);
+            if (bp != null) error = RoomBudgetProblem(bp, 1);
+            if (error.Length > 0) return doc;
 
             string baseId = sourceRoomId + "_copy";
             string roomId = baseId;
@@ -964,7 +1044,6 @@ namespace TacSim.UI
                 roomId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
                 suffix++;
             }
-            createdRoomId = roomId;
 
             var clonedDef = srcEntry["def"].Clone();
             string origName = clonedDef.Str("name", sourceRoomId);
@@ -986,45 +1065,22 @@ namespace TacSim.UI
 
             if (srcRoom != null)
             {
-                float w = Math.Max(5f, srcRoom.X1 - srcRoom.X0);
-                float h = Math.Max(5f, srcRoom.Y1 - srcRoom.Y0);
-                float nx0 = srcRoom.X1 + 5f;
-                float ny0 = srcRoom.Y0;
-                for (int step = 0; step < 12 && RectOverlapsDeck(bp, srcRoom.FloorIndex, nx0, ny0, nx0 + w, ny0 + h); step++)
+                double w = Math.Max(5, Round2(M(srcRoom.X1) - M(srcRoom.X0)));
+                double h = Math.Max(5, Round2(M(srcRoom.Y1) - M(srcRoom.Y0)));
+                if (!FindSpot(doc, bp, srcRoom.StructureId, srcRoom.FloorIndex, w, h, Round2(M(srcRoom.X1) + 5), M(srcRoom.Y0), out double x, out double y))
                 {
-                    if (step % 2 == 0)
-                    {
-                        ny0 = srcRoom.Y1 + 5f + (step / 2) * (h + 5f);
-                        nx0 = srcRoom.X0;
-                    }
-                    else
-                    {
-                        nx0 = srcRoom.X1 + 5f + ((step + 1) / 2) * (w + 5f);
-                        ny0 = srcRoom.Y0;
-                    }
+                    error = $"Deck {srcRoom.FloorIndex} has no free {Round1(w).ToString(CultureInfo.InvariantCulture)} by {Round1(h).ToString(CultureInfo.InvariantCulture)} m inside the hull.";
+                    return doc;
                 }
-                clonedDef["footprint"] = BuildRectNode(nx0, ny0, nx0 + w, ny0 + h);
+                clonedDef["footprint"] = BuildRectNode(x, y, x + w, y + h);
             }
 
             var newEntry = JsonNode.NewObject();
             newEntry["kind"] = JsonNode.FromString("room");
             newEntry["def"] = clonedDef;
             entries[roomId] = newEntry;
+            createdRoomId = roomId;
             return next;
-        }
-
-        private static bool RectOverlapsDeck(StationBlueprint bp, int floorIndex, float rx0, float ry0, float rx1, float ry1)
-        {
-            if (bp == null) return false;
-            for (int i = 0; i < bp.Rooms.Count; i++)
-            {
-                var r = bp.Rooms[i];
-                if (!r.HasRect || r.FloorIndex != floorIndex) continue;
-                float ox = Math.Min(rx1, r.X1) - Math.Max(rx0, r.X0);
-                float oy = Math.Min(ry1, r.Y1) - Math.Max(ry0, r.Y0);
-                if (ox > 0.01f && oy > 0.01f) return true;
-            }
-            return false;
         }
 
         public static JsonNode AddRoom(
@@ -1037,7 +1093,8 @@ namespace TacSim.UI
             float y1,
             out string createdRoomId,
             string kind = "indoor",
-            string access = "")
+            string access = "",
+            string id = "")
         {
             createdRoomId = string.Empty;
             if (doc == null || !doc.IsObject) return doc;
@@ -1046,7 +1103,7 @@ namespace TacSim.UI
             var entries = next["entries"];
             var bp = ParseBlueprint(doc);
 
-            string baseId = "room." + SlugifyToken(name, "chamber");
+            string baseId = id.StartsWith("room.", StringComparison.Ordinal) ? id : "room." + SlugifyToken(name, "chamber");
             string roomId = baseId;
             int suffix = 2;
             while (entries.ContainsKey(roomId))
@@ -1100,6 +1157,139 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>
+        /// Bring the exits of a room that moved up to date: where the way between two decks stands and how
+        /// far it climbs, and how far apart two rooms of one deck are. An exit whose rooms touched before
+        /// and still touch keeps what its author wrote.
+        /// </summary>
+        private static void RefreshMovedExits(JsonNode next, StationBlueprint before, string roomId)
+        {
+            var after = ParseBlueprint(next);
+            var oldRoom = FindRoom(before, roomId);
+            var newRoom = FindRoom(after, roomId);
+            if (after == null || oldRoom == null || newRoom == null) return;
+            foreach (var ex in before.Exits)
+            {
+                string from = TacSimStationAtlasRules.LocalEntryRef(ex.From, before.PackId);
+                string to = TacSimStationAtlasRules.LocalEntryRef(ex.To, before.PackId);
+                bool leaves = string.Equals(from, roomId, StringComparison.Ordinal);
+                if (!leaves && !string.Equals(to, roomId, StringComparison.Ordinal)) continue;
+                var def = next["entries"][ex.Id]["def"];
+                if (!def.IsObject) continue;
+                var portal = def["portal"].IsObject ? def["portal"] : JsonNode.NewObject();
+                var other = FindRoom(after, leaves ? to : from);
+                if (other == null)
+                {
+                    // The far end is in another pack: carry this room's end of the way along with the room.
+                    var at = portal["at"];
+                    if (!at.IsArray) continue;
+                    double[] by =
+                    {
+                        M(newRoom.X0) - M(oldRoom.X0),
+                        M(newRoom.Y0) - M(oldRoom.Y0),
+                        DeckZ(after, newRoom) - DeckZ(before, oldRoom),
+                    };
+                    if (at[0].IsArray)
+                    {
+                        var ends = JsonNode.NewArray();
+                        for (int i = 0; i < at.Count; i++) ends.Add(i == (leaves ? 0 : 1) ? Shift(at[i], by) : at[i]);
+                        portal["at"] = ends;
+                    }
+                    else
+                    {
+                        portal["at"] = Shift(at, by);
+                    }
+                    continue;
+                }
+                bool wasSame = SameSurface(oldRoom, other);
+                if (!SameSurface(newRoom, other))
+                {
+                    double climb = SetCrossDeckPortal(portal, after, leaves ? newRoom : other, leaves ? other : newRoom);
+                    if (wasSame)
+                    {
+                        portal.RemoveKey("distance_m");
+                        portal["mode"] = JsonNode.FromString(ClimbMode(climb));
+                    }
+                }
+                else
+                {
+                    if (!oldRoom.HasRect || !newRoom.HasRect || !other.HasRect) continue;
+                    if (!wasSame)
+                    {
+                        portal.RemoveKey("dz_m");
+                        portal["mode"] = JsonNode.FromString("door");
+                    }
+                    portal.RemoveKey("at");
+                    if (!RectsShareEdge(newRoom.X0, newRoom.Y0, newRoom.X1, newRoom.Y1, other.X0, other.Y0, other.X1, other.Y1))
+                    {
+                        double gap = RectEdgeDistanceM(newRoom.X0, newRoom.Y0, newRoom.X1, newRoom.Y1, other.X0, other.Y0, other.X1, other.Y1);
+                        portal["distance_m"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(gap, MidpointRounding.AwayFromZero)));
+                    }
+                    else if (!wasSame ||
+                        !RectsShareEdge(oldRoom.X0, oldRoom.Y0, oldRoom.X1, oldRoom.Y1, other.X0, other.Y0, other.X1, other.Y1))
+                    {
+                        portal.RemoveKey("distance_m");
+                    }
+                }
+                def["portal"] = portal;
+            }
+        }
+
+        /// <summary>A point of the pack, moved. Axes past the end of `by` stay.</summary>
+        private static JsonNode Shift(JsonNode point, double[] by)
+        {
+            if (!point.IsArray) return point;
+            var moved = JsonNode.NewArray();
+            for (int i = 0; i < point.Count; i++)
+                moved.Add(JsonNode.FromDouble(Round2(point[i].AsDouble() + (i < by.Length ? by[i] : 0))));
+            return moved;
+        }
+
+        /// <summary>A stair for a climb of 4 m or more, a ladder for less.</summary>
+        private static string ClimbMode(double dzM) => Math.Abs(dzM) >= 4 ? "stair" : "ladder";
+
+        private static double DeckZ(StationBlueprint bp, StationRoomInfo r)
+        {
+            var deck = bp.Decks.Find(d => d.Index == r.FloorIndex && string.Equals(d.StructureId, r.StructureId, StringComparison.Ordinal))
+                ?? bp.Decks.Find(d => d.Index == r.FloorIndex);
+            return deck != null ? M(deck.ZOffsetM) : 0;
+        }
+
+        /// <summary>
+        /// Write `at` and `dz_m` of a way between two decks: over the ground the two rooms share, if any.
+        /// Returns the climb.
+        /// </summary>
+        private static double SetCrossDeckPortal(JsonNode portal, StationBlueprint bp, StationRoomInfo from, StationRoomInfo to)
+        {
+            double Mid(double a0, double a1, double b0, double b1)
+            {
+                double lo = Math.Max(a0, b0);
+                double hi = Math.Min(a1, b1);
+                return Round1(hi > lo ? (lo + hi) / 2 : (a0 + a1 + b0 + b1) / 4);
+            }
+            double x = Mid(M(from.X0), M(from.X1), M(to.X0), M(to.X1));
+            double y = Mid(M(from.Y0), M(from.Y1), M(to.Y0), M(to.Y1));
+            double zFrom = Round1(DeckZ(bp, from));
+            double zTo = Round1(DeckZ(bp, to));
+            double climb = Round1(DeckZ(bp, to) - DeckZ(bp, from));
+            var at = JsonNode.NewArray();
+            foreach (double z in new[] { zFrom, zTo })
+            {
+                var p = JsonNode.NewArray();
+                p.Add(JsonNode.FromDouble(x));
+                p.Add(JsonNode.FromDouble(y));
+                p.Add(JsonNode.FromDouble(z));
+                at.Add(p);
+            }
+            portal["dz_m"] = JsonNode.FromDouble(climb);
+            portal["at"] = at;
+            return climb;
+        }
+
+        /// <summary>
+        /// Move or resize a room. The features that name it move with it, and its exits are brought up to
+        /// date.
+        /// </summary>
         public static JsonNode UpdateRoomRect(JsonNode doc, string roomId, float x0, float y0, float x1, float y1, int? floorIndex = null)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
@@ -1112,13 +1302,13 @@ namespace TacSim.UI
             float rx1 = Math.Max(rx0 + 2f, Math.Max(x0, x1));
             float ry1 = Math.Max(ry0 + 2f, Math.Max(y0, y1));
             def["footprint"] = BuildRectNode(rx0, ry0, rx1, ry1);
+            var before = ParseBlueprint(doc);
 
             if (floorIndex.HasValue)
             {
-                var bp = ParseBlueprint(doc);
                 string structId = def["surface"]["floor"].IsArray && def["surface"]["floor"].Count >= 1
                     ? def["surface"]["floor"][0].AsString(string.Empty)
-                    : (bp != null ? bp.PrimaryStructureId : string.Empty);
+                    : (before != null ? before.PrimaryStructureId : string.Empty);
                 if (!string.IsNullOrEmpty(structId))
                 {
                     var surface = JsonNode.NewObject();
@@ -1129,6 +1319,30 @@ namespace TacSim.UI
                     def["surface"] = surface;
                 }
             }
+
+            var old = FindRoom(before, roomId);
+            if (old == null) return next;
+            // A drag of one wall is a resize: what stands in the room stays where it is.
+            double[] by = { M(rx0) - M(old.X0), M(ry0) - M(old.Y0) };
+            bool moved = old.HasRect &&
+                Round2(M(rx1) - M(old.X1)) == Round2(by[0]) &&
+                Round2(M(ry1) - M(old.Y1)) == Round2(by[1]);
+            foreach (var f in before.Features)
+            {
+                if (TacSimStationAtlasRules.LocalEntryRef(f.Room, before.PackId) != roomId) continue;
+                var fd = next["entries"][f.Id]["def"];
+                fd["surface"] = def.ContainsKey("surface") ? def["surface"].Clone() : JsonNode.FromString("ground");
+                if (!moved) continue;
+                if (fd["point"].IsArray) fd["point"] = Shift(fd["point"], by);
+                foreach (string shape in new[] { "polyline", "polygon" })
+                {
+                    if (!fd[shape].IsArray) continue;
+                    var points = JsonNode.NewArray();
+                    foreach (var p in fd[shape].AsArray()) points.Add(Shift(p, by));
+                    fd[shape] = points;
+                }
+            }
+            RefreshMovedExits(next, before, roomId);
             return next;
         }
 
@@ -1170,6 +1384,19 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>Take exits out of the pack, and out of the entrances that sites list.</summary>
+        private static void DropExits(JsonNode entries, HashSet<string> gone)
+        {
+            foreach (string id in gone) entries.RemoveKey(id);
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind") != "site") continue;
+                var entrances = kv.Value["def"]["entrances"].AsArray();
+                if (entrances != null) entrances.RemoveAll(e => gone.Contains(e.AsString(string.Empty)));
+            }
+        }
+
+        /// <summary>Remove a room with all that names it in this pack: its exits, features, items and hooks.</summary>
         public static JsonNode RemoveRoom(JsonNode doc, string roomId)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
@@ -1178,19 +1405,89 @@ namespace TacSim.UI
             if (!entries.IsObject || !entries.ContainsKey(roomId)) return doc;
 
             entries.RemoveKey(roomId);
-            var deadExits = new List<string>();
+            string packId = next["manifest"].Str("id", string.Empty);
+            bool IsRoom(JsonNode reference) =>
+                reference.Kind == JsonKind.String &&
+                TacSimStationAtlasRules.LocalEntryRef(reference.AsString(), packId) == roomId;
+            var exits = new HashSet<string>(StringComparer.Ordinal);
+            var inside = new List<string>();
             foreach (var kv in entries.AsObject())
             {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "exit")
+                if (!kv.Value.IsObject) continue;
+                string kind = kv.Value.Str("kind", string.Empty);
+                var d = kv.Value["def"];
+                if (kind == "exit" && (IsRoom(d["from"]) || IsRoom(d["to"]))) exits.Add(kv.Key);
+                else if ((kind == "feature" || kind == "item" || kind == "hook") && IsRoom(d["room"])) inside.Add(kv.Key);
+            }
+            foreach (string id in inside) entries.RemoveKey(id);
+            DropExits(entries, exits);
+            return next;
+        }
+
+        /// <summary>
+        /// What goes when a room is removed, and what stays behind pointing at it: people, port roles and
+        /// storefronts live in other packs, so the author has to move them. Empty when nothing is bound.
+        /// </summary>
+        public static List<string> RoomRemovalWarnings(
+            StationBlueprint bp, ContentStudioCatalog catalog, JsonNode castDoc, JsonNode laneDoc, string roomId)
+        {
+            bool Here(string reference) => TacSimStationAtlasRules.LocalEntryRef(reference, bp.PackId) == roomId;
+            var warnings = new List<string>();
+            int features = bp.Features.FindAll(f => Here(f.Room)).Count;
+            if (features > 0) warnings.Add($"{features} feature(s) go with it");
+            var items = bp.Items.FindAll(it => Here(it.Room));
+            if (items.Count > 0) warnings.Add("items that go with it: " + string.Join(", ", items.ConvertAll(it => it.Name)));
+
+            // The loaded cast stands in for what the catalog holds of it.
+            var people = new List<string>();
+            string castPackId = CastPackIdForStation(bp.PackId);
+            var cast = castDoc != null ? castDoc["entries"].AsObject() : null;
+            if (cast != null)
+            {
+                foreach (var kv in cast)
+                    if (kv.Value.Str("kind") == "npc" && Here(kv.Value["def"].Str("room", string.Empty)))
+                        people.Add(kv.Value["def"].Str("name", kv.Key));
+            }
+            if (catalog != null)
+            {
+                foreach (var n in catalog.Npcs)
+                    if (n.RoomPack == bp.PackId && Here(n.Room) && (cast == null || n.PackId != castPackId)) people.Add(n.Name);
+            }
+            people.Sort(StringComparer.Ordinal);
+            if (people.Count > 0) warnings.Add("people left without a room: " + string.Join(", ", people));
+
+            var roles = new List<string>();
+            var vendors = new List<string>();
+            var lane = laneDoc != null ? laneDoc["entries"].AsObject() : null;
+            if (lane != null)
+            {
+                foreach (var kv in lane)
                 {
-                    var d = kv.Value["def"];
-                    if (d.Str("from", string.Empty) == roomId || d.Str("to", string.Empty) == roomId)
-                        deadExits.Add(kv.Key);
+                    var def = kv.Value["def"];
+                    if (kv.Value.Str("kind") != "port" || def.Str("area") != bp.PackId) continue;
+                    var rooms = def["rooms"].AsObject();
+                    if (rooms != null)
+                        foreach (var role in rooms) if (Here(role.Value.AsString(string.Empty))) roles.Add(role.Key);
+                    if (Here(def.Str("gallery", string.Empty)) && !roles.Contains("gallery")) roles.Add("gallery");
+                    var stores = def["vendors"].AsArray();
+                    if (stores == null) continue;
+                    foreach (var v in stores)
+                    {
+                        string place = v.Str("storefront", string.Empty);
+                        if (Here(place) || items.Exists(it => it.Id == TacSimStationAtlasRules.LocalEntryRef(place, bp.PackId)))
+                            vendors.Add(v.Str("org", string.Empty));
+                    }
                 }
             }
-            for (int i = 0; i < deadExits.Count; i++)
-                entries.RemoveKey(deadExits[i]);
-            return next;
+            else
+            {
+                var port = catalog?.Ports.Find(p => p.Area == bp.PackId);
+                if (port != null)
+                    foreach (var role in port.Rooms) if (Here(role.Value)) roles.Add(role.Key);
+            }
+            if (roles.Count > 0) warnings.Add("port roles left without a room: " + string.Join(", ", roles));
+            if (vendors.Count > 0) warnings.Add("storefronts left without a place: " + string.Join(", ", vendors));
+            return warnings;
         }
 
         public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "", string forwardName = "", string reverseName = "", bool oneWay = false)
@@ -1203,15 +1500,8 @@ namespace TacSim.UI
             if (!entries.IsObject) return doc;
 
             var bp = ParseBlueprint(doc);
-            StationRoomInfo rFrom = null, rTo = null;
-            if (bp != null)
-            {
-                for (int i = 0; i < bp.Rooms.Count; i++)
-                {
-                    if (bp.Rooms[i].Id == fromRoom) rFrom = bp.Rooms[i];
-                    if (bp.Rooms[i].Id == toRoom) rTo = bp.Rooms[i];
-                }
-            }
+            var rFrom = FindRoom(bp, fromRoom);
+            var rTo = FindRoom(bp, toRoom);
 
             string fSlug = SlugifyToken(StripLeadingRoomPrefix(fromRoom), "a");
             string tSlug = SlugifyToken(StripLeadingRoomPrefix(toRoom), "b");
@@ -1225,49 +1515,12 @@ namespace TacSim.UI
             }
             createdExitId = exitId;
 
-            float? dzM = null;
-            float zFrom = 0f, zTo = 0f;
-            bool sameSurface = rFrom == null || rTo == null ||
-                (string.Equals(rFrom.StructureId, rTo.StructureId, StringComparison.Ordinal) && rFrom.FloorIndex == rTo.FloorIndex);
-            if (rFrom != null && rTo != null && !sameSurface && bp != null)
-            {
-                for (int i = 0; i < bp.Decks.Count; i++)
-                {
-                    if (bp.Decks[i].Index == rFrom.FloorIndex) zFrom = bp.Decks[i].ZOffsetM;
-                    if (bp.Decks[i].Index == rTo.FloorIndex) zTo = bp.Decks[i].ZOffsetM;
-                }
-                dzM = (float)Math.Round(zTo - zFrom, 1, MidpointRounding.AwayFromZero);
-            }
-
-            string resolvedMode = !string.IsNullOrWhiteSpace(mode)
-                ? mode
-                : (dzM.HasValue ? (Math.Abs(dzM.Value) >= 4f ? "stair" : "ladder") : "door");
-
             var portal = JsonNode.NewObject();
+            bool climbs = rFrom != null && rTo != null && !SameSurface(rFrom, rTo);
+            double climb = climbs ? SetCrossDeckPortal(portal, bp, rFrom, rTo) : 0;
+            string resolvedMode = !string.IsNullOrWhiteSpace(mode) ? mode : (climbs ? ClimbMode(climb) : "door");
             portal["mode"] = JsonNode.FromString(resolvedMode);
-            if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
-            if (rFrom != null && rTo != null && !sameSurface)
-            {
-                double ox0 = Math.Max(rFrom.X0, rTo.X0);
-                double ox1 = Math.Min(rFrom.X1, rTo.X1);
-                double oy0 = Math.Max(rFrom.Y0, rTo.Y0);
-                double oy1 = Math.Min(rFrom.Y1, rTo.Y1);
-                double px = ox1 > ox0 ? (ox0 + ox1) * 0.5 : (rFrom.X0 + rFrom.X1 + rTo.X0 + rTo.X1) * 0.25;
-                double py = oy1 > oy0 ? (oy0 + oy1) * 0.5 : (rFrom.Y0 + rFrom.Y1 + rTo.Y0 + rTo.Y1) * 0.25;
-                var seg = JsonNode.NewArray();
-                var aPt = JsonNode.NewArray();
-                aPt.Add(JsonNode.FromDouble(Math.Round(px, 1, MidpointRounding.AwayFromZero)));
-                aPt.Add(JsonNode.FromDouble(Math.Round(py, 1, MidpointRounding.AwayFromZero)));
-                aPt.Add(JsonNode.FromDouble(Math.Round(zFrom, 1, MidpointRounding.AwayFromZero)));
-                var bPt = JsonNode.NewArray();
-                bPt.Add(JsonNode.FromDouble(Math.Round(px, 1, MidpointRounding.AwayFromZero)));
-                bPt.Add(JsonNode.FromDouble(Math.Round(py, 1, MidpointRounding.AwayFromZero)));
-                bPt.Add(JsonNode.FromDouble(Math.Round(zTo, 1, MidpointRounding.AwayFromZero)));
-                seg.Add(aPt);
-                seg.Add(bPt);
-                portal["at"] = seg;
-            }
-            else if (rFrom != null && rTo != null && sameSurface && rFrom.HasRect && rTo.HasRect &&
+            if (!climbs && rFrom != null && rTo != null && rFrom.HasRect && rTo.HasRect &&
                 !RectsShareEdge(rFrom.X0, rFrom.Y0, rFrom.X1, rFrom.Y1, rTo.X0, rTo.Y0, rTo.X1, rTo.Y1))
             {
                 long distM = Math.Max(1L, (long)Math.Round(RectEdgeDistanceM(rFrom.X0, rFrom.Y0, rFrom.X1, rFrom.Y1, rTo.X0, rTo.Y0, rTo.X1, rTo.Y1), MidpointRounding.AwayFromZero));
@@ -1290,8 +1543,13 @@ namespace TacSim.UI
             def["to"] = JsonNode.FromString(toRoom);
             def["names"] = names;
             def["portal"] = portal;
-            if (!string.IsNullOrWhiteSpace(lockKind))
-                def["lock"] = JsonNode.FromString(lockKind.Trim());
+            // The atlas refuses an open way from public ground into a restricted room.
+            bool fromRestricted = rFrom != null && rFrom.Access == "restricted";
+            bool toRestricted = rTo != null && rTo.Access == "restricted";
+            bool intoRestricted = fromRestricted != toRestricted && (toRestricted || !oneWay);
+            string resolvedLock = !string.IsNullOrWhiteSpace(lockKind) ? lockKind.Trim() : (intoRestricted ? "staff" : string.Empty);
+            if (resolvedLock.Length > 0)
+                def["lock"] = JsonNode.FromString(resolvedLock);
 
             var entry = JsonNode.NewObject();
             entry["kind"] = JsonNode.FromString("exit");
@@ -1331,7 +1589,7 @@ namespace TacSim.UI
             var next = doc.Clone();
             var entries = next["entries"];
             if (!entries.IsObject || !entries.ContainsKey(exitId)) return doc;
-            entries.RemoveKey(exitId);
+            DropExits(entries, new HashSet<string>(StringComparer.Ordinal) { exitId });
             return next;
         }
 
@@ -1478,6 +1736,14 @@ namespace TacSim.UI
             return blueprint.PackId + "." + cleanRoom;
         }
 
+        /// <summary>The entry id that an author's text for a person means, or an empty string.</summary>
+        internal static string StationNpcId(string entryId)
+        {
+            string id = string.IsNullOrWhiteSpace(entryId) ? string.Empty : entryId.Trim();
+            return id.Length == 0 || id.StartsWith("npc.", StringComparison.Ordinal) ? id : "npc." + SlugifyToken(id, "clerk");
+        }
+
+        /// <summary>Add a person or change one. Without a room they stay where they are.</summary>
         public static JsonNode UpsertStationNpcInCastDoc(
             JsonNode castDoc,
             string stationPackId,
@@ -1497,7 +1763,7 @@ namespace TacSim.UI
             if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
             var entries = next["entries"];
 
-            string resolvedId = string.IsNullOrWhiteSpace(entryId) ? string.Empty : entryId.Trim();
+            string resolvedId = StationNpcId(entryId);
             if (string.IsNullOrEmpty(resolvedId))
             {
                 string baseId = "npc." + SlugifyToken(name, "clerk");
@@ -1509,10 +1775,6 @@ namespace TacSim.UI
                     suffix++;
                 }
             }
-            else if (!resolvedId.StartsWith("npc.", StringComparison.Ordinal))
-            {
-                resolvedId = "npc." + SlugifyToken(resolvedId, "clerk");
-            }
             createdEntryId = resolvedId;
 
             JsonNode existingEntry = entries.ContainsKey(resolvedId) ? entries[resolvedId] : null;
@@ -1523,33 +1785,24 @@ namespace TacSim.UI
                 ? existingDef["profile"].Clone()
                 : JsonNode.NewObject();
 
-            string cleanPersona = !string.IsNullOrWhiteSpace(persona)
-                ? persona.Trim()
-                : profile.Str("persona", "Practical station specialist who keeps the ledger moving.");
-            string cleanBackground = !string.IsNullOrWhiteSpace(background)
-                ? background.Trim()
-                : profile.Str("background", "Assigned to the station desk and familiar with port traffic.");
-            string cleanSpeech = !string.IsNullOrWhiteSpace(speechStyle)
-                ? speechStyle.Trim()
-                : profile.Str("speech_style", "Concise, direct dockside register.");
-
-            profile["persona"] = JsonNode.FromString(cleanPersona);
-            profile["background"] = JsonNode.FromString(cleanBackground);
-            profile["speech_style"] = JsonNode.FromString(cleanSpeech);
-            if (!profile["knows"].IsArray)
+            // The stock texts are a start for a new person. One who exists gets only what the author gives.
+            bool isNew = existingEntry == null || !existingEntry.IsObject;
+            void Write(string key, string text, string stock)
+            {
+                if (!string.IsNullOrWhiteSpace(text)) profile[key] = JsonNode.FromString(text.Trim());
+                else if (isNew) profile[key] = JsonNode.FromString(stock);
+            }
+            Write("persona", persona, "Practical station specialist who keeps the ledger moving.");
+            Write("background", background, "Assigned to the station desk and familiar with port traffic.");
+            Write("speech_style", speechStyle, "Concise, direct dockside register.");
+            if (isNew)
             {
                 var knows = JsonNode.NewArray();
                 knows.Add(JsonNode.FromString("Station berth procedures and local desk postings."));
                 profile["knows"] = knows;
-            }
-            if (!profile["does_not_know"].IsArray)
-            {
                 var dnk = JsonNode.NewArray();
                 dnk.Add(JsonNode.FromString("Unpublished council deliberations."));
                 profile["does_not_know"] = dnk;
-            }
-            if (!profile["fallback"].IsArray)
-            {
                 var fb = JsonNode.NewArray();
                 fb.Add(JsonNode.FromString("Check the public board for current figures."));
                 profile["fallback"] = fb;
@@ -1562,12 +1815,14 @@ namespace TacSim.UI
                     : "minor");
 
             existingDef["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Station Clerk" : name.Trim());
-            existingDef["room_pack"] = JsonNode.FromString(stationPackId.Trim());
             if (!string.IsNullOrWhiteSpace(roomId))
+            {
+                existingDef["room_pack"] = JsonNode.FromString(stationPackId.Trim());
                 existingDef["room"] = JsonNode.FromString(roomId.Trim());
+            }
             existingDef["tier"] = JsonNode.FromString(normalizedTier);
             existingDef["profile"] = profile;
-            if (!existingDef["tags"].IsArray)
+            if (isNew)
             {
                 var tags = JsonNode.NewArray();
                 tags.Add(JsonNode.FromString("corridor_trade"));
@@ -1641,7 +1896,8 @@ namespace TacSim.UI
             updated["agent"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(agent) ? agent.Trim() : updated.Str("agent", portId + ".clerk"));
             updated["signatory"] = JsonNode.FromString(signatory != null ? signatory.Trim() : string.Empty);
 
-            if (!updated["stock"].IsArray)
+            // A shop that only buys has no stock and no asks, and a change of another part gives it none.
+            if (!replacing)
             {
                 var stock = JsonNode.NewArray();
                 var line = JsonNode.NewObject();
@@ -1651,9 +1907,6 @@ namespace TacSim.UI
                 line["issue"] = JsonNode.FromLong(1L);
                 stock.Add(line);
                 updated["stock"] = stock;
-            }
-            if (!updated["asks"].IsArray)
-            {
                 var asks = JsonNode.NewArray();
                 var ask = JsonNode.NewObject();
                 ask["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(initialGood) ? "provisions" : initialGood.Trim());
@@ -1663,9 +1916,8 @@ namespace TacSim.UI
                 ask["boards"] = boards;
                 asks.Add(ask);
                 updated["asks"] = asks;
-            }
-            if (!updated["bids"].IsArray)
                 updated["bids"] = JsonNode.NewArray();
+            }
 
             for (int i = 0; i < existingVendors.Count; i++)
             {
@@ -1721,14 +1973,22 @@ namespace TacSim.UI
             return next;
         }
 
-        private static JsonNode BuildRectNode(float x0, float y0, float x1, float y1)
+        private static JsonNode BuildRectNode(float x0, float y0, float x1, float y1) =>
+            BuildRectNode(M(x0), M(y0), M(x1), M(y1));
+
+        private static JsonNode BuildRectNode(double x0, double y0, double x1, double y1)
         {
-            var fp = JsonNode.NewObject();
+            JsonNode Corner(double x, double y)
+            {
+                var p = JsonNode.NewArray();
+                p.Add(JsonNode.FromDouble(Round2(x)));
+                p.Add(JsonNode.FromDouble(Round2(y)));
+                return p;
+            }
             var rect = JsonNode.NewArray();
-            var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromDouble(Math.Round(x0, 1, MidpointRounding.AwayFromZero))); p0.Add(JsonNode.FromDouble(Math.Round(y0, 1, MidpointRounding.AwayFromZero)));
-            var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromDouble(Math.Round(x1, 1, MidpointRounding.AwayFromZero))); p1.Add(JsonNode.FromDouble(Math.Round(y1, 1, MidpointRounding.AwayFromZero)));
-            rect.Add(p0);
-            rect.Add(p1);
+            rect.Add(Corner(x0, y0));
+            rect.Add(Corner(x1, y1));
+            var fp = JsonNode.NewObject();
             fp["rect"] = rect;
             return fp;
         }

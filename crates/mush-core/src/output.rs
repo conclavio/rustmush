@@ -12,11 +12,11 @@ use mush_proto::{
     RoomView, SmolStr, Span,
 };
 
-use crate::cmd::Registry;
+use crate::cmd::{CmdError, Registry};
 use crate::engine::Deferred;
 use crate::flags::{Flags, Powers};
 use crate::module::perceives_via;
-use crate::obj::{ObjId, ObjKind};
+use crate::obj::{GOD, ObjId, ObjKind};
 use crate::perm;
 use crate::world::World;
 
@@ -271,6 +271,45 @@ impl Outbox {
         self.to_actor(actor, OutputEvent::Sys(RichText::tag(tag, msg)));
     }
 
+    /// Queue a [`OutputEvent::Sys`] line tagged `tag` in which each of
+    /// `commands` is marked as the game's own offer
+    /// ([`mush_proto::OFFER_TAG`]). Clients make buttons only from marked
+    /// commands, so a line a player wrote never becomes one.
+    pub fn offer_to_actor<S: AsRef<str>>(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        msg: &str,
+        commands: &[S],
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_offers(tag, msg, commands)),
+        );
+    }
+
+    /// Queue a [`OutputEvent::Sys`] line that prints another person's `words`
+    /// between the game's own `before` and `after`. The words are marked
+    /// ([`mush_proto::PLAYER_TEXT_TAG`]), so no client reads a command, a price
+    /// or a state from them.
+    /// `author` is who wrote them, where the line names them to this reader anyway.
+    pub fn player_text_to_actor(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        before: &str,
+        words: &str,
+        after: &str,
+        author: Option<ObjRef>,
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_player_text(
+                tag, before, words, after, author,
+            )),
+        );
+    }
+
     /// Queue a [`OutputEvent::Notice`] to one actor — the unified notification
     /// surface (interface plan I11): the web toast/tray, the TUI status count,
     /// the line-mode inline notice. The server owns `severity` (rule 5);
@@ -289,7 +328,7 @@ impl Outbox {
         now_ms: i64,
         severity: NoticeSeverity,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         static NEXT_NOTICE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -301,7 +340,7 @@ impl Outbox {
                 id,
                 severity,
                 category: SmolStr::new_static(category),
-                text: RichText::plain(&text),
+                text,
                 action: action.map(|(label, prefill)| NoticeAction {
                     label: label.to_string(),
                     prefill: prefill.to_string(),
@@ -317,7 +356,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(actor, now_ms, NoticeSeverity::Info, category, text, action);
@@ -329,7 +368,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(actor, now_ms, NoticeSeverity::Warn, category, text, action);
@@ -341,7 +380,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(
@@ -355,13 +394,17 @@ impl Outbox {
     }
 
     /// Cut a notice's text to [`MAX_NOTICE_TEXT_BYTES`] on a char boundary.
-    fn bound_notice_text(mut text: String) -> String {
-        if text.len() > MAX_NOTICE_TEXT_BYTES {
-            let mut cut = MAX_NOTICE_TEXT_BYTES;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            text.truncate(cut);
+    fn bound_notice_text(mut text: RichText) -> RichText {
+        let mut left = MAX_NOTICE_TEXT_BYTES;
+        for span in &mut text.0 {
+            let whole = span.text.len();
+            span.text.truncate(span.text.floor_char_boundary(left));
+            // Nothing follows a cut.
+            left = if span.text.len() < whole {
+                0
+            } else {
+                left - whole
+            };
         }
         text
     }
@@ -373,6 +416,30 @@ impl Outbox {
             Audience::Actor(actor),
             OutputEvent::Sys(RichText::tag("error", msg)),
         );
+    }
+
+    /// Queue an error line ([`error`](Self::error)) that marks `command` in it as
+    /// the game's own offer ([`mush_proto::OFFER_TAG`]).
+    pub fn error_offer(&mut self, actor: ObjId, line: &str, command: &str) {
+        self.push_classified(
+            DeliveryClass::OnAbort,
+            Audience::Actor(actor),
+            OutputEvent::Sys(RichText::with_offers("error", line, &[command])),
+        );
+    }
+
+    /// Queue `e` as the error line ([`error`](Self::error)) its actor reads.
+    pub fn cmd_error(&mut self, actor: ObjId, e: CmdError) {
+        match e {
+            CmdError::Offer { line, command } => self.error_offer(actor, &line, &command),
+            CmdError::PlayerText(words) => self.push_classified(
+                DeliveryClass::OnAbort,
+                Audience::Actor(actor),
+                // The empty span in front keeps the line an error for the clients.
+                OutputEvent::Sys(RichText::tag("error", "").span(Span::player_text(words, None))),
+            ),
+            e => self.error(actor, e.to_string()),
+        }
     }
 
     /// Queue an error-styled line whose truth depends on the step committing.
@@ -660,6 +727,17 @@ pub fn obj_ref(w: &World, id: ObjId) -> ObjRef {
     ObjRef::new(id.to_string(), display_name(w, id))
 }
 
+/// What `speaker` says, for an event that names them as its `actor`: marked as a person's words
+/// ([`mush_proto::PLAYER_TEXT_TAG`]), but for an NPC, whose words are the game's.
+#[must_use]
+pub fn spoken(w: &World, speaker: ObjId, words: &str) -> RichText {
+    if w.get(speaker).is_some_and(|o| o.kind == ObjKind::Npc) {
+        RichText::plain(words)
+    } else {
+        Span::player_text(words, None).into()
+    }
+}
+
 /// A [`Span`] carrying the object's display name, semantically tagged by
 /// its kind — the building block for MUSH-style narrative lines.
 #[must_use]
@@ -670,20 +748,86 @@ pub fn name_span(w: &World, id: ObjId) -> Span {
     }
 }
 
+/// Whether `room` shows `looker` anything of what is in it: a `DARK` room does not, and an `OPAQUE` one
+/// only from **inside**. Both are waived for whoever controls the room or holds `SEE_HIDDEN`.
+/// [`contents_shown`] asks it before it looks at each thing.
+#[must_use]
+pub fn room_shows_contents(w: &World, looker: ObjId, room: ObjId) -> bool {
+    let Some(r) = w.get(room) else { return false };
+    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
+    let hidden = r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside);
+    !hidden || perm::has_power(w, looker, Powers::SEE_HIDDEN) || perm::controls(w, looker, room)
+}
+
+/// What `looker` sees in `room`, in the order of its contents: the one rule for who and what a room
+/// shows. The render ([`room_view`]) and every feed of a room's people ask it. `perceives` is
+/// [`can_perceive`](crate::module::can_perceive) for this looker, as the caller reaches it.
+///
+/// - a `DARK` room hides its contents entirely;
+/// - an `OPAQUE` room hides contents from lookers **outside** it;
+/// - `DARK` objects are omitted individually;
+/// - `GOING` husks never appear;
+/// - all of the above but the last are waived when the looker controls the room/object
+///   or holds the `SEE_HIDDEN` power;
+/// - a player who is not connected is omitted, for staff too;
+/// - an occupant the looker cannot perceive (the M11 per-observer projection gate) is
+///   omitted — a free pass with no `Perceive` hook registered.
+#[must_use]
+pub fn contents_shown(
+    w: &World,
+    looker: ObjId,
+    room: ObjId,
+    perceives: impl Fn(ObjId) -> bool,
+) -> Vec<ObjId> {
+    let Some(r) = w.get(room) else {
+        return Vec::new();
+    };
+    if !room_shows_contents(w, looker, room) {
+        return Vec::new();
+    }
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    let shown = |c: ObjId| {
+        let Some(o) = w.get(c) else { return false };
+        if c == looker || o.flags.contains(Flags::GOING) {
+            return false;
+        }
+        // Disconnected players stay in the room (they don't leave on
+        // logout) but are hidden from the `look` listing — nobody wants a
+        // room that reads as crowded with logged-off people, and this
+        // drops system objects like God from every room. NPCs are always
+        // present. Not waived for staff: a staffer wanting to see who's
+        // offline here uses `examine`, which lists raw contents.
+        if o.kind == ObjKind::Player && !w.is_connected(c) {
+            return false;
+        }
+        if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
+            return false;
+        }
+        perceives(c)
+    };
+    r.contents.iter().copied().filter(|&c| shown(c)).collect()
+}
+
+/// The exits of `room` that `looker` sees there, in order: the one rule for the ways a room shows.
+/// `GOING` exits never appear. `DARK` ones are omitted unless the looker controls them or holds the
+/// `SEE_HIDDEN` power.
+#[must_use]
+pub fn exits_shown(w: &World, looker: ObjId, room: ObjId) -> Vec<ObjId> {
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    let shown = |e: ObjId| {
+        w.get(e).is_some_and(|o| {
+            !o.flags.contains(Flags::GOING)
+                && (!o.flags.contains(Flags::DARK) || see_hidden || perm::controls(w, looker, e))
+        })
+    };
+    let exits = w.exits_of(room).iter().copied();
+    exits.filter(|&e| shown(e)).collect()
+}
+
 /// Build the structured room render for `looker` looking at `room`
 /// (`None` if the room does not exist).
 ///
-/// Visibility rules honored:
-/// - a `DARK` room hides its contents entirely;
-/// - an `OPAQUE` room hides contents from lookers **outside** it;
-/// - `DARK` objects and exits are omitted individually;
-/// - `GOING` husks never appear;
-/// - all of the above are waived when the looker controls the room/object
-///   or holds the `SEE_HIDDEN` power;
-/// - an occupant the looker cannot [perceive](crate::module::can_perceive) (the M11
-///   per-observer projection gate) is omitted — a free pass with no
-///   `Perceive` hook registered, so the listing is unchanged for a game
-///   without a concealment ruleset.
+/// Its contents are [`contents_shown`], its exits [`exits_shown`].
 ///
 /// `lens` is the caller's typed-state reach: the one room-render path hands
 /// over the dispatching command's live store, so a `Perceive` hook that reads
@@ -698,70 +842,28 @@ pub fn room_view(
     lens: crate::action_state::TypedStateLens<'_>,
 ) -> Option<RoomView> {
     let r = w.get(room)?;
-    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
-    let room_privileged = see_hidden || perm::controls(w, looker, room);
 
-    let desc = w.attr(room, "desc").and_then(|a| a.as_text()).map_or_else(
-        || RichText::plain("You see nothing special."),
-        RichText::plain,
-    );
+    // What the packs write is God's. Any other description is a person's, who can be a tenant.
+    let desc = w
+        .attr(room, "desc")
+        .and_then(|a| Some((a.owner, a.as_text()?)));
+    let desc = match desc {
+        None => RichText::plain("You see nothing special."),
+        Some((GOD, text)) => RichText::plain(text),
+        Some((_, text)) => Span::player_text(text, None).into(),
+    };
 
-    let hide_contents = !room_privileged
-        && (r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside));
-
-    let mut contents = Vec::new();
-    if !hide_contents {
-        for &c in &r.contents {
-            if c == looker {
-                continue;
-            }
-            let Some(o) = w.get(c) else { continue };
-            if o.flags.contains(Flags::GOING) {
-                continue;
-            }
-            // Disconnected players stay in the room (they don't leave on
-            // logout) but are hidden from the `look` listing — nobody wants a
-            // room that reads as crowded with logged-off people, and this
-            // drops system objects like God from every room. NPCs are always
-            // present. Not waived for staff: a staffer wanting to see who's
-            // offline here uses `examine`, which lists raw contents.
-            if o.kind == ObjKind::Player && !w.is_connected(c) {
-                continue;
-            }
-            if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
-                continue;
-            }
-            // M11 per-observer projection: hide an occupant this looker
-            // cannot perceive (Obfuscate vs Auspex, …). Free pass with no
-            // Perceive hook registered.
-            if !perceives_via(
-                reg.hooks(crate::module::HookPoint::Perceive),
-                w,
-                looker,
-                c,
-                lens,
-            ) {
-                continue;
-            }
-            // Primary segment only: "lever;switch" renders as "lever",
-            // consistent with every other name path.
-            contents.push(ObjRef::new(
-                c.to_string(),
-                primary_name(&o.name).to_string(),
-            ));
-        }
-    }
+    let hooks = reg.hooks(crate::module::HookPoint::Perceive);
+    let contents = contents_shown(w, looker, room, |c| {
+        perceives_via(hooks, w, looker, c, lens)
+    })
+    .into_iter()
+    .map(|c| obj_ref(w, c))
+    .collect();
 
     let mut exits = Vec::new();
-    for &e in &r.exits {
+    for e in exits_shown(w, looker, room) {
         let Some(o) = w.get(e) else { continue };
-        if o.flags.contains(Flags::GOING) {
-            continue;
-        }
-        if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, e) {
-            continue;
-        }
         let mut segs = o.name.split(';').map(str::trim).filter(|s| !s.is_empty());
         let name = segs.next().unwrap_or("").to_string();
         let mut aliases: Vec<String> = segs.map(str::to_string).collect();
@@ -1073,6 +1175,20 @@ mod tests {
         let rv0 = room_view(&reg, &w, nick, LIMBO, DETACHED).unwrap();
         assert_eq!(rv0.desc.to_plain_text(), "You see nothing special.");
         assert!(room_view(&reg, &w, nick, ObjId(99), DETACHED).is_none());
+    }
+
+    #[test]
+    fn exits_shown_leaves_out_the_going_and_the_dark() {
+        let (mut w, nick, hall) = setup();
+        let [open, dark, going] = ["north", "south", "east"]
+            .map(|name| w.create(ObjKind::Exit, name, GOD, Some(hall)).unwrap());
+        w.set_flag(dark, Flags::DARK, true).unwrap();
+        w.set_flag(going, Flags::GOING, true).unwrap();
+        assert_eq!(exits_shown(&w, nick, hall), [open]);
+        // Whoever controls the dark one sees it, and whoever sees hidden things.
+        assert_eq!(exits_shown(&w, GOD, hall), [open, dark]);
+        w.get_mut(nick).unwrap().powers = Powers::SEE_HIDDEN;
+        assert_eq!(exits_shown(&w, nick, hall), [open, dark]);
     }
 
     #[test]

@@ -6,73 +6,73 @@
     "docked_count": 11,
     "docked_hulls": [
       {
-        "id": "#411",
+        "id": "#412",
         "mark": "FPC-D-0401",
         "name": "Salt Moth",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#430",
+        "id": "#431",
         "mark": "FPC-D-0402",
         "name": "Cold Comfort",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#449",
+        "id": "#450",
         "mark": "FPC-D-0403",
         "name": "Ninth Ledger",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#468",
+        "id": "#469",
         "mark": "FPC-D-0404",
         "name": "Patience Wen",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#487",
+        "id": "#488",
         "mark": "FPC-D-0405",
         "name": "Kirkwood Lamp",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#506",
+        "id": "#507",
         "mark": "FPC-D-0406",
         "name": "Long Division",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#525",
+        "id": "#526",
         "mark": "FPC-D-0407",
         "name": "Dry Season",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#544",
+        "id": "#545",
         "mark": "FPC-D-0408",
         "name": "Tally Ho",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#810",
+        "id": "#811",
         "mark": "TMA-LF-01",
         "name": "Tycho heavy lifter",
         "unit": "tacsim.unit.tycho_lifter"
       },
       {
-        "id": "#833",
+        "id": "#834",
         "mark": "VCC-01",
         "name": "Dray-class bulk hauler",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#869",
+        "id": "#870",
         "mark": "VCC-03",
         "name": "Dray-class bulk hauler",
         "unit": "tacsim.unit.dray"
       }
     ],
-    "own_hull": "#411",
+    "own_hull": "#412",
     "own_hull_docked_here": true,
     "own_hull_name": "Salt Moth",
     "port_entry": "ceres_port"
@@ -85,15 +85,18 @@
       "good": "strategic_ore",
       "good_label": "strategic ore, run-of-mine",
       "grade": null,
-      "id": 73,
+      "id": 72,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "800.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 80000,
-      "vendor_name": "Freeport Works"
+      "vendor_name": "Freeport Works",
+      "wanted_qty": null
     },
     {
       "available_qty": 240,
@@ -105,11 +108,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "60.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 6000,
-      "vendor_name": "Freeport Works"
+      "vendor_name": "Freeport Works",
+      "wanted_qty": null
     },
     {
       "available_qty": 120,
@@ -121,11 +127,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "1500.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 150000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 800,
@@ -137,11 +146,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "150.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 15000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 400,
@@ -153,11 +165,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "25.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 2500,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 4800,
@@ -169,11 +184,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "12.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1200,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 2600,
@@ -185,11 +203,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "10.00cr",
+      "shop": "stores",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 5000,
@@ -201,11 +222,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "40.00cr",
+      "shop": "ice",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 4000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": null
     },
     {
       "available_qty": 9600,
@@ -217,11 +241,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "100.00cr",
+      "shop": "ice",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 10000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": null
     },
     {
       "available_qty": 4000,
@@ -233,14 +260,17 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": null,
       "price_text": "200.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 20000,
-      "vendor_name": "Freeport Exchange"
+      "vendor_name": "Freeport Exchange",
+      "wanted_qty": null
     },
     {
-      "available_qty": 5400,
+      "available_qty": 5166,
       "funded": true,
       "good": "industrial_parts",
       "good_label": "yard fittings, crated",
@@ -249,11 +279,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 60000,
       "price_text": "600.00cr",
+      "shop": "stores",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 60000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 5400
     },
     {
       "available_qty": 4,
@@ -265,11 +298,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1800000,
       "price_text": "18000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1800000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -281,11 +317,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1560000,
       "price_text": "15600.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1560000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -297,11 +336,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1320000,
       "price_text": "13200.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1320000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -313,11 +355,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 300000,
       "price_text": "3000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 300000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -329,11 +374,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1200000,
       "price_text": "12000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1200000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -345,11 +393,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1440000,
       "price_text": "14400.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1440000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -361,11 +412,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 1080000,
       "price_text": "10800.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1080000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -377,11 +431,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 540000,
       "price_text": "5400.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 540000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -393,11 +450,14 @@
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
+      "net_unit_minor": 150000,
       "price_text": "1500.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 150000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     }
   ],
   "locker": {
@@ -421,8 +481,10 @@
         {
           "ask_qty": 4800,
           "best_ask_minor": 1200,
+          "best_ask_qty": 4800,
           "best_ask_text": "12.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -433,8 +495,10 @@
         {
           "ask_qty": 4800,
           "best_ask_minor": 1200,
+          "best_ask_qty": 4800,
           "best_ask_text": "12.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -447,8 +511,10 @@
         {
           "ask_qty": 400,
           "best_ask_minor": 2500,
+          "best_ask_qty": 400,
           "best_ask_text": "25.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -459,8 +525,10 @@
         {
           "ask_qty": 400,
           "best_ask_minor": 2500,
+          "best_ask_qty": 400,
           "best_ask_text": "25.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -473,8 +541,10 @@
         {
           "ask_qty": 800,
           "best_ask_minor": 15000,
+          "best_ask_qty": 800,
           "best_ask_text": "150.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -485,8 +555,10 @@
         {
           "ask_qty": 800,
           "best_ask_minor": 15000,
+          "best_ask_qty": 800,
           "best_ask_text": "150.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -499,8 +571,10 @@
         {
           "ask_qty": 120,
           "best_ask_minor": 150000,
+          "best_ask_qty": 120,
           "best_ask_text": "1500.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -511,8 +585,10 @@
         {
           "ask_qty": 120,
           "best_ask_minor": 150000,
+          "best_ask_qty": 120,
           "best_ask_text": "1500.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -525,8 +601,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 38000,
+          "best_bid_qty": 300,
           "best_bid_text": "380.00cr",
           "bid_qty": 300,
           "is_current_port": false,
@@ -537,8 +615,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 38000,
+          "best_bid_qty": 300,
           "best_bid_text": "380.00cr",
           "bid_qty": 300,
           "is_current_port": false,
@@ -549,8 +629,10 @@
         {
           "ask_qty": 600,
           "best_ask_minor": 25000,
+          "best_ask_qty": 600,
           "best_ask_text": "250.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -563,8 +645,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 6000,
+          "best_bid_qty": 20,
           "best_bid_text": "60.00cr",
           "bid_qty": 20,
           "is_current_port": false,
@@ -575,8 +659,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 5500,
+          "best_bid_qty": 120,
           "best_bid_text": "55.00cr",
           "bid_qty": 120,
           "is_current_port": false,
@@ -587,8 +673,10 @@
         {
           "ask_qty": 240,
           "best_ask_minor": 6000,
+          "best_ask_qty": 240,
           "best_ask_text": "60.00cr",
           "best_bid_minor": 5000,
+          "best_bid_qty": 120,
           "best_bid_text": "50.00cr",
           "bid_qty": 120,
           "is_current_port": true,
@@ -597,12 +685,30 @@
           "venue": "ceres"
         }
       ],
+      "decoy_canister": [
+        {
+          "ask_qty": 8,
+          "best_ask_minor": 300000,
+          "best_ask_qty": 8,
+          "best_ask_text": "3000.00cr",
+          "best_bid_minor": null,
+          "best_bid_qty": 0,
+          "best_bid_text": null,
+          "bid_qty": 0,
+          "is_current_port": false,
+          "port_id": "stickney",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        }
+      ],
       "ice_ore": [
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 3500,
+          "best_bid_qty": 240,
           "best_bid_text": "35.00cr",
           "bid_qty": 240,
           "is_current_port": true,
@@ -613,8 +719,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1200,
+          "best_bid_qty": 240,
           "best_bid_text": "12.00cr",
           "bid_qty": 240,
           "is_current_port": false,
@@ -627,10 +735,12 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 60000,
+          "best_bid_qty": 5166,
           "best_bid_text": "600.00cr",
-          "bid_qty": 5400,
+          "bid_qty": 5166,
           "is_current_port": true,
           "port_id": "ceres",
           "port_name": "Ceres Freeport",
@@ -639,8 +749,10 @@
         {
           "ask_qty": 5400,
           "best_ask_minor": 52000,
+          "best_ask_qty": 5400,
           "best_ask_text": "520.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -653,8 +765,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 150000,
+          "best_bid_qty": 480,
           "best_bid_text": "1500.00cr",
           "bid_qty": 480,
           "is_current_port": false,
@@ -665,8 +779,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 110000,
+          "best_bid_qty": 1600,
           "best_bid_text": "1100.00cr",
           "bid_qty": 1600,
           "is_current_port": false,
@@ -677,8 +793,10 @@
         {
           "ask_qty": 2080,
           "best_ask_minor": 90000,
+          "best_ask_qty": 2080,
           "best_ask_text": "900.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -689,8 +807,10 @@
         {
           "ask_qty": 120,
           "best_ask_minor": 100000,
+          "best_ask_qty": 120,
           "best_ask_text": "1000.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -703,8 +823,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 7000,
+          "best_bid_qty": 240,
           "best_bid_text": "70.00cr",
           "bid_qty": 240,
           "is_current_port": true,
@@ -717,10 +839,12 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 28000,
+          "best_bid_qty": 2142,
           "best_bid_text": "280.00cr",
-          "bid_qty": 4000,
+          "bid_qty": 2142,
           "is_current_port": false,
           "port_id": "stickney",
           "port_name": "Stickney Yards",
@@ -729,8 +853,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 27000,
+          "best_bid_qty": 800,
           "best_bid_text": "270.00cr",
           "bid_qty": 840,
           "is_current_port": false,
@@ -741,8 +867,10 @@
         {
           "ask_qty": 4000,
           "best_ask_minor": 20000,
+          "best_ask_qty": 4000,
           "best_ask_text": "200.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -755,8 +883,10 @@
         {
           "ask_qty": 12,
           "best_ask_minor": 25000,
+          "best_ask_qty": 12,
           "best_ask_text": "250.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -769,8 +899,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 5000,
+          "best_bid_qty": 2000,
           "best_bid_text": "50.00cr",
           "bid_qty": 2000,
           "is_current_port": false,
@@ -781,8 +913,10 @@
         {
           "ask_qty": 5000,
           "best_ask_minor": 3000,
+          "best_ask_qty": 5000,
           "best_ask_text": "30.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -793,8 +927,10 @@
         {
           "ask_qty": 5000,
           "best_ask_minor": 4000,
+          "best_ask_qty": 5000,
           "best_ask_text": "40.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -805,8 +941,10 @@
         {
           "ask_qty": 5000,
           "best_ask_minor": 6000,
+          "best_ask_qty": 5000,
           "best_ask_text": "60.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -817,8 +955,10 @@
         {
           "ask_qty": 5000,
           "best_ask_minor": 6000,
+          "best_ask_qty": 5000,
           "best_ask_text": "60.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -829,8 +969,10 @@
         {
           "ask_qty": 5000,
           "best_ask_minor": 6000,
+          "best_ask_qty": 5000,
           "best_ask_text": "60.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -843,8 +985,10 @@
         {
           "ask_qty": 3600,
           "best_ask_minor": 1000,
+          "best_ask_qty": 3600,
           "best_ask_text": "10.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -855,8 +999,10 @@
         {
           "ask_qty": 2600,
           "best_ask_minor": 1000,
+          "best_ask_qty": 2600,
           "best_ask_text": "10.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -867,8 +1013,10 @@
         {
           "ask_qty": 2600,
           "best_ask_minor": 1000,
+          "best_ask_qty": 2600,
           "best_ask_text": "10.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -879,8 +1027,10 @@
         {
           "ask_qty": 2600,
           "best_ask_minor": 1000,
+          "best_ask_qty": 2600,
           "best_ask_text": "10.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -891,8 +1041,10 @@
         {
           "ask_qty": 3600,
           "best_ask_minor": 2000,
+          "best_ask_qty": 3600,
           "best_ask_text": "20.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -905,8 +1057,10 @@
         {
           "ask_qty": 48,
           "best_ask_minor": 60000,
+          "best_ask_qty": 48,
           "best_ask_text": "600.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -919,8 +1073,10 @@
         {
           "ask_qty": 120,
           "best_ask_minor": 85000,
+          "best_ask_qty": 120,
           "best_ask_text": "850.00cr",
           "best_bid_minor": 70000,
+          "best_bid_qty": 12,
           "best_bid_text": "700.00cr",
           "bid_qty": 12,
           "is_current_port": false,
@@ -931,8 +1087,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 65000,
+          "best_bid_qty": 12,
           "best_bid_text": "650.00cr",
           "bid_qty": 12,
           "is_current_port": false,
@@ -943,8 +1101,10 @@
         {
           "ask_qty": 200,
           "best_ask_minor": 80000,
+          "best_ask_qty": 200,
           "best_ask_text": "800.00cr",
           "best_bid_minor": 60000,
+          "best_bid_qty": 12,
           "best_bid_text": "600.00cr",
           "bid_qty": 12,
           "is_current_port": true,
@@ -957,8 +1117,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 76000,
+          "best_bid_qty": 720,
           "best_bid_text": "760.00cr",
           "bid_qty": 720,
           "is_current_port": false,
@@ -969,8 +1131,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 52000,
+          "best_bid_qty": 7000,
           "best_bid_text": "520.00cr",
           "bid_qty": 7000,
           "is_current_port": true,
@@ -981,8 +1145,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 46000,
+          "best_bid_qty": 2400,
           "best_bid_text": "460.00cr",
           "bid_qty": 2400,
           "is_current_port": false,
@@ -993,8 +1159,10 @@
         {
           "ask_qty": 6995,
           "best_ask_minor": 45000,
+          "best_ask_qty": 6995,
           "best_ask_text": "450.00cr",
           "best_bid_minor": 44900,
+          "best_bid_qty": 10,
           "best_bid_text": "449.00cr",
           "bid_qty": 10,
           "is_current_port": false,
@@ -1005,8 +1173,10 @@
         {
           "ask_qty": 3120,
           "best_ask_minor": 40000,
+          "best_ask_qty": 3120,
           "best_ask_text": "400.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -1019,8 +1189,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1800000,
+          "best_bid_qty": 4,
           "best_bid_text": "18000.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1031,8 +1203,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1800000,
+          "best_bid_qty": 4,
           "best_bid_text": "18000.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1045,8 +1219,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 300000,
+          "best_bid_qty": 4,
           "best_bid_text": "3000.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1057,8 +1233,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 300000,
+          "best_bid_qty": 4,
           "best_bid_text": "3000.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1071,8 +1249,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1320000,
+          "best_bid_qty": 4,
           "best_bid_text": "13200.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1083,8 +1263,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1320000,
+          "best_bid_qty": 4,
           "best_bid_text": "13200.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1097,8 +1279,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1560000,
+          "best_bid_qty": 4,
           "best_bid_text": "15600.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1109,8 +1293,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1560000,
+          "best_bid_qty": 4,
           "best_bid_text": "15600.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1123,8 +1309,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1200000,
+          "best_bid_qty": 4,
           "best_bid_text": "12000.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1135,8 +1323,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1200000,
+          "best_bid_qty": 4,
           "best_bid_text": "12000.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1149,8 +1339,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1440000,
+          "best_bid_qty": 4,
           "best_bid_text": "14400.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1161,8 +1353,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1440000,
+          "best_bid_qty": 4,
           "best_bid_text": "14400.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1175,8 +1369,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1080000,
+          "best_bid_qty": 4,
           "best_bid_text": "10800.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1187,8 +1383,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1080000,
+          "best_bid_qty": 4,
           "best_bid_text": "10800.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1201,8 +1399,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 540000,
+          "best_bid_qty": 4,
           "best_bid_text": "5400.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1213,8 +1413,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 540000,
+          "best_bid_qty": 4,
           "best_bid_text": "5400.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1227,8 +1429,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 720000,
+          "best_bid_qty": 4,
           "best_bid_text": "7200.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1239,8 +1443,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 720000,
+          "best_bid_qty": 4,
           "best_bid_text": "7200.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1253,8 +1459,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1680000,
+          "best_bid_qty": 4,
           "best_bid_text": "16800.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1265,8 +1473,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1680000,
+          "best_bid_qty": 4,
           "best_bid_text": "16800.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1279,8 +1489,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 2160000,
+          "best_bid_qty": 4,
           "best_bid_text": "21600.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1291,8 +1503,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 2160000,
+          "best_bid_qty": 4,
           "best_bid_text": "21600.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1305,8 +1519,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 150000,
+          "best_bid_qty": 4,
           "best_bid_text": "1500.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1317,8 +1533,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 150000,
+          "best_bid_qty": 4,
           "best_bid_text": "1500.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1331,8 +1549,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1080000,
+          "best_bid_qty": 4,
           "best_bid_text": "10800.00cr",
           "bid_qty": 4,
           "is_current_port": true,
@@ -1343,8 +1563,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 1080000,
+          "best_bid_qty": 4,
           "best_bid_text": "10800.00cr",
           "bid_qty": 4,
           "is_current_port": false,
@@ -1357,8 +1579,10 @@
         {
           "ask_qty": 8,
           "best_ask_minor": 400000,
+          "best_ask_qty": 8,
           "best_ask_text": "4000.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -1371,10 +1595,12 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 20000,
+          "best_bid_qty": 3000,
           "best_bid_text": "200.00cr",
-          "bid_qty": 9600,
+          "bid_qty": 3000,
           "is_current_port": false,
           "port_id": "stickney",
           "port_name": "Stickney Yards",
@@ -1383,8 +1609,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 19500,
+          "best_bid_qty": 4100,
           "best_bid_text": "195.00cr",
           "bid_qty": 4100,
           "is_current_port": false,
@@ -1395,8 +1623,10 @@
         {
           "ask_qty": 0,
           "best_ask_minor": null,
+          "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 19000,
+          "best_bid_qty": 900,
           "best_bid_text": "190.00cr",
           "bid_qty": 900,
           "is_current_port": false,
@@ -1407,8 +1637,10 @@
         {
           "ask_qty": 1800,
           "best_ask_minor": 4000,
+          "best_ask_qty": 1800,
           "best_ask_text": "40.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": false,
@@ -1419,8 +1651,10 @@
         {
           "ask_qty": 9600,
           "best_ask_minor": 10000,
+          "best_ask_qty": 9600,
           "best_ask_text": "100.00cr",
           "best_bid_minor": null,
+          "best_bid_qty": 0,
           "best_bid_text": null,
           "bid_qty": 0,
           "is_current_port": true,
@@ -1432,12 +1666,12 @@
     },
     "cadence": "daily",
     "published_ic_day": 0,
-    "published_ic_secs": 372
+    "published_ic_secs": 390
   },
   "next_after": 9,
   "open_quotes": [
     {
-      "expires_at": 3972,
+      "expires_at": 3990,
       "good": "carbon_ore",
       "listing_id": 71,
       "market": "ceres",
@@ -1455,14 +1689,16 @@
     "version": 2
   },
   "ship": {
+    "berth_state": "docked",
     "buyout_minor": 9000000,
     "buyout_text": "90000.00cr",
     "class": "Dray",
     "docked": true,
-    "hull_id": "#411",
+    "hull_id": "#412",
     "hull_name": "Salt Moth",
     "mark": "FPC-D-0401",
     "port": "ceres_port",
+    "port_name": "Ceres Freeport",
     "sales": 0,
     "standing": "charter",
     "stowage": {
@@ -1475,10 +1711,13 @@
         {
           "avg_cost_minor": 20000,
           "avg_cost_text": "200.00cr",
+          "bid_here": null,
           "category": "metals",
           "cost_source": "purchased",
           "good": "metals",
+          "handing_over_qty": 0,
           "label": "metal concentrate",
+          "movable_qty": 3,
           "note": "Ceres's export and the Kasei refinery's input.",
           "qty": 3,
           "reference_minor": 20000,
@@ -1492,6 +1731,8 @@
           "unit_volume_l": 400
         }
       ],
+      "sales": [],
+      "stays_aboard": "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.",
       "stores_days": 0,
       "stores_limit_days": 120,
       "supplies": [],
@@ -1502,6 +1743,88 @@
     "unit": "tacsim.unit.dray",
     "voyage": null
   },
+  "shops": [
+    {
+      "id": "metals",
+      "is_here": false,
+      "keeper_id": "#327",
+      "keeper_name": "Margit Søndergaard-Achebe",
+      "name": "Metals and ore",
+      "own_list": false,
+      "rooms": [
+        {
+          "room_entry": "room.c07_exchange",
+          "room_id": "#107",
+          "room_name": "Exchange Hall"
+        }
+      ]
+    },
+    {
+      "id": "ice",
+      "is_here": false,
+      "keeper_id": "#326",
+      "keeper_name": "Rosalind Qureshi-Mbeki",
+      "name": "Ice and fuel",
+      "own_list": false,
+      "rooms": [
+        {
+          "room_entry": "room.c07_exchange",
+          "room_id": "#107",
+          "room_name": "Exchange Hall"
+        },
+        {
+          "room_entry": "room.c08_chandlery",
+          "room_id": "#108",
+          "room_name": "Co-op Chandlery"
+        }
+      ]
+    },
+    {
+      "id": "stores",
+      "is_here": false,
+      "keeper_id": "#317",
+      "keeper_name": "Dov Akintola",
+      "name": "Ship's stores",
+      "own_list": false,
+      "rooms": [
+        {
+          "room_entry": "room.c08_chandlery",
+          "room_id": "#108",
+          "room_name": "Co-op Chandlery"
+        }
+      ]
+    },
+    {
+      "id": "arms",
+      "is_here": false,
+      "keeper_id": "#330",
+      "keeper_name": "Ines Zabala-Quinn",
+      "name": "Arms and parts",
+      "own_list": false,
+      "rooms": [
+        {
+          "room_entry": "room.c14_dockmaster",
+          "room_id": "#111",
+          "room_name": "Dockmaster's Office"
+        }
+      ]
+    },
+    {
+      "id": "assay",
+      "is_here": false,
+      "keeper_id": "#320",
+      "keeper_name": "Matthias Kalu",
+      "name": "Minerals and finds",
+      "own_list": true,
+      "rooms": [
+        {
+          "room_entry": "room.c05_registry",
+          "room_id": "#105",
+          "room_name": "Registry & Co-op Desk"
+        }
+      ]
+    }
+  ],
   "simulator": null,
   "venue": "ceres"
 }

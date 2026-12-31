@@ -1317,6 +1317,11 @@ fn a_withdrawn_deposit_leaves_the_contract_ready_to_settle_with_nothing_moved() 
         "a re-verification failure changed the state to {:?}",
         state(&tw, d.id)
     );
+    // Doc 53c §3.19: the vault is empty, and the contract still waits for the object in it.
+    let said = err(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
+    assert!(said.contains(&format!("Contract #{}", d.id)), "{said}");
+    ok(&mut tw, GOD, &format!("@contract/cancel {}", d.id));
+    ok(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
 }
 
 // ======================================================================
@@ -8166,4 +8171,705 @@ fn high22_build_outcome_enforces_max_shares_and_condition_bounds_external_ref() 
         r.johnson,
         &format!("@contract/condition {id}=fact {ok_provider} {ok_kind} {ok_id}"),
     );
+}
+
+// ======================================================================
+// Doc 53c CL.18: the records of one party, without a walk of everybody's
+// ======================================================================
+
+/// What `contracts_of` and `open_obligations_of` give for each of `parties` is what a walk of every
+/// record finds: the live ones by number, then the finished ones.
+fn the_party_indexes_agree_with_a_walk(tw: &TestWorld, parties: &[ObjId], when: &str) {
+    let snap = snap(tw);
+    for who in parties {
+        let party = PrincipalId::Object(*who);
+        let walk = |terminal: bool| -> Vec<ContractId> {
+            snap.contracts()
+                .filter(|c| c.state.is_terminal() == terminal && c.consent.parties.contains(&party))
+                .map(|c| c.id)
+                .collect()
+        };
+        let indexed = |terminal| -> Vec<ContractId> {
+            snap.contracts_of(&party, terminal).map(|c| c.id).collect()
+        };
+        assert_eq!(indexed(false), walk(false), "{when}: live, of {who}");
+        assert_eq!(
+            indexed(true),
+            [walk(false), walk(true)].concat(),
+            "{when}: all, of {who}"
+        );
+        let open: Vec<_> = snap
+            .obligations()
+            .filter(|o| o.debtor == party || o.creditor == party)
+            .filter(|o| {
+                !matches!(
+                    o.status,
+                    ObligationStatus::Satisfied | ObligationStatus::Cancelled
+                )
+            })
+            .map(|o| o.id)
+            .collect();
+        let debts: Vec<_> = snap.open_obligations_of(&party).map(|o| o.id).collect();
+        assert_eq!(debts, open, "{when}: debts, of {who}");
+    }
+}
+
+#[test]
+fn the_records_of_a_party_are_those_a_walk_finds_after_writes_deletes_and_a_reboot() {
+    let mut tw = boot();
+    let r = run_rig(&mut tw, 3_000);
+    let everybody = [r.johnson, r.a, r.b, r.c, r.watcher];
+    let check =
+        |tw: &TestWorld, when: &str| the_party_indexes_agree_with_a_walk(tw, &everybody, when);
+    tw.set_now(1_000);
+
+    // One that settles, and one that is offered and stays so.
+    let settled = offered_run(&mut tw, &r, 300);
+    check(&tw, "offered");
+    accept_all(&mut tw, &r, settled);
+    ok(&mut tw, r.johnson, &format!("@contract/attest {settled}=0"));
+    assert!(state(&tw, settled).is_terminal());
+    check(&tw, "settled");
+    // One whose parties change while it is a draft, and one the sweep collects.
+    let newest = |tw: &TestWorld| snap(tw).contracts().map(|c| c.id).max().expect("one");
+    ok(&mut tw, r.a, "@contract/draft Escort");
+    let kept = newest(&tw);
+    ok(
+        &mut tw,
+        r.a,
+        &format!("@contract/party {kept}=#{}", r.watcher.0),
+    );
+    ok(&mut tw, r.b, "@contract/draft Abandoned");
+    let abandoned = newest(&tw);
+    ok(
+        &mut tw,
+        r.b,
+        &format!("@contract/party {abandoned}=#{}", r.watcher.0),
+    );
+    check(&tw, "drafted");
+    // Two debts, one of them canceled.
+    for _ in 0..2 {
+        let line = format!(
+            "@obligation/create {}={} 10 every=100000",
+            r.a_acct, r.b_acct
+        );
+        ok(&mut tw, GOD, &line);
+    }
+    let first = snap(&tw).obligations().next().expect("a debt").id;
+    check(&tw, "indebted");
+    ok(&mut tw, GOD, &format!("@obligation/cancel {first}"));
+    check(&tw, "one debt canceled");
+    assert_eq!(
+        snap(&tw)
+            .open_obligations_of(&PrincipalId::Object(r.b))
+            .count(),
+        1
+    );
+
+    // Eight days later the sweep collects the drafts nobody offered.
+    ok(&mut tw, r.a, &format!("@contract/cancel {kept}"));
+    sweep_at(&mut tw, 1_000 + 8 * 86_400);
+    assert!(snap(&tw).contract(abandoned).is_none(), "not collected");
+    assert_eq!(
+        snap(&tw)
+            .contracts_of(&PrincipalId::Object(r.b), true)
+            .map(|c| c.id)
+            .collect::<Vec<_>>(),
+        [settled]
+    );
+    check(&tw, "collected");
+
+    let kv = fold_kv(&mut tw);
+    reboot(&mut tw, kv);
+    check(&tw, "rebooted");
+    assert_eq!(
+        snap(&tw)
+            .contracts_of(&PrincipalId::Object(r.a), true)
+            .next()
+            .map(|c| c.id),
+        Some(settled)
+    );
+}
+
+// ======================================================================
+// Doc 53c CL.28, part c — what a command would answer, asked before it is run
+// ======================================================================
+
+/// Do `act` as the economy's own code would.
+fn by_hand(tw: &mut TestWorld, act: impl FnOnce(&mut mush_core::Ctx<'_>) -> bool) {
+    let mut out = mush_core::Outbox::new();
+    let engine = tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(NS.into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    assert!(act(&mut ctx));
+}
+
+fn freeze(tw: &mut TestWorld, frozen: bool) {
+    by_hand(tw, |ctx| mush_economy::set_economy_frozen(ctx, frozen));
+}
+
+/// **Every no of `gate` is the command's own line.** A yes is shown by the story, which runs the
+/// command next.
+#[track_caller]
+fn says_the_same(tw: &mut TestWorld, who: ObjId, gate: Result<(), String>, line: &str) {
+    let Err(why) = gate else {
+        return;
+    };
+    let events = tw.run(who, line);
+    assert_eq!(texts(&events).trim(), why, "#{}: {line}", who.0);
+}
+
+/// Hold every act on contract `id` to its command, for each of `players`, and say who may do what:
+/// `accept`, `dispute`, `agree`, `cancel` and `attest` of the first condition, by their first
+/// letters, with a `t` for attest.
+fn contract_gates(tw: &mut TestWorld, players: &[ObjId], id: ContractId) -> Vec<String> {
+    use mush_economy::ContractAct::{Accept, Agree, Attest, Cancel, Dispute};
+    let acts = [
+        ('a', Accept, "@contract/accept {id}"),
+        ('d', Dispute, "@contract/dispute {id}"),
+        ('g', Agree, "@contract/agree {id}=settle"),
+        ('c', Cancel, "@contract/cancel {id}"),
+        ('t', Attest(0), "@contract/attest {id}=0"),
+    ];
+    let mut all = Vec::new();
+    for who in players {
+        let mut may = String::new();
+        for (letter, act, line) in acts {
+            let gate = mush_economy::may_act_on_contract(tw.world(), *who, id, act);
+            if gate.is_ok() {
+                may.push(letter);
+            }
+            says_the_same(tw, *who, gate, &line.replace("{id}", &id.to_string()));
+        }
+        all.push(may);
+    }
+    all
+}
+
+#[test]
+fn cl28c_what_can_be_done_with_a_contract_is_what_the_command_does() {
+    let mut tw = boot();
+    let r = run_rig(&mut tw, 200);
+    let players = [r.johnson, r.a, r.b, r.watcher, GOD];
+    let id = offered_run(&mut tw, &r, 300);
+    // The Johnson has 200 and owes 300, and nobody but them and staff may call it off.
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, ["c", "a", "a", "", "c"]);
+    let faucet = faucet(&tw);
+    ok(
+        &mut tw,
+        GOD,
+        &format!("@econ/mint {faucet}={} 200", r.j_acct),
+    );
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, ["ac", "a", "a", "", "c"]);
+    ok(&mut tw, r.johnson, &format!("@contract/accept {id}"));
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, ["c", "a", "a", "", "c"], "one accepts once");
+    for who in [r.a, r.b, r.c] {
+        ok(&mut tw, who, &format!("@contract/accept {id}"));
+    }
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, ["dt", "d", "d", "", "dc"]);
+    let c = contract(&tw, id);
+    let words = |n| mush_economy::condition_text(tw.world(), r.a, &c, n);
+    let johnson = format!("attested by Johnson (#{})", r.johnson.0);
+    assert_eq!((words(0), words(1)), (Some(johnson.clone()), None));
+    a_clock_goes_by_the_time_that_is_left(tw.world(), r.a, &c);
+    let shown = ok(&mut tw, r.a, &format!("@contract/show {id}"));
+    assert!(
+        shown.contains(&format!("condition 0: {johnson}")),
+        "{shown}"
+    );
+
+    ok(&mut tw, r.a, &format!("@contract/dispute {id}"));
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, ["gt", "g", "g", "", "c"]);
+    ok(&mut tw, r.johnson, &format!("@contract/attest {id}=0"));
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(
+        may,
+        ["g", "g", "g", "", "c"],
+        "a condition is attested once"
+    );
+    // While the economy is frozen nobody does anything.
+    freeze(&mut tw, true);
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, [""; 5]);
+    freeze(&mut tw, false);
+    for who in [r.johnson, r.a, r.b, r.c] {
+        ok(&mut tw, who, &format!("@contract/agree {id}=refund"));
+    }
+    assert_eq!(state(&tw, id), ContractState::Cancelled);
+    let may = contract_gates(&mut tw, &players, id);
+    assert_eq!(may, [""; 5]);
+}
+
+/// A condition on a clock is worded for people: no number of the server's, and no name of its clock.
+fn a_clock_goes_by_the_time_that_is_left(
+    w: &mush_core::World,
+    who: ObjId,
+    c: &mush_economy::EconomicContract,
+) {
+    use mush_economy::{CadenceId, EconomicClock, EconomicDeadline, TypedCondition};
+    let (utc, ic) = (w.now(), w.game_now_unix());
+    let before = |clock, at| TypedCondition::Before {
+        deadline: EconomicDeadline { clock, at },
+    };
+    let after = |clock| TypedCondition::After {
+        condition: 0,
+        delay: 7_200,
+        clock,
+    };
+    let cadence = EconomicClock::Cadence(CadenceId(3));
+    for (condition, words) in [
+        (
+            before(EconomicClock::RealUtc, utc + 3 * 86_400),
+            "within 3d",
+        ),
+        (before(EconomicClock::RealUtc, utc + 59), "within 59s"),
+        (
+            before(EconomicClock::RealUtc, utc),
+            "before a time that has passed",
+        ),
+        (before(EconomicClock::WorldIc, ic + 7_200), "within 2h (IC)"),
+        (
+            before(EconomicClock::Manual, 5),
+            "before step 5, counted by hand",
+        ),
+        (before(cadence, 5), "before period 5 of cadence #3"),
+        (after(EconomicClock::RealUtc), "2h after condition 0"),
+        (after(EconomicClock::WorldIc), "2h (IC) after condition 0"),
+        (
+            after(cadence),
+            "7200 periods of cadence #3 after condition 0",
+        ),
+    ] {
+        let mut c = c.clone();
+        c.consent.conditions = vec![condition];
+        let said = mush_economy::condition_text(w, who, &c, 0);
+        assert_eq!(said.as_deref(), Some(words));
+    }
+    // The world clock stopped an hour ago: 2 h were left of the last window, and 1 h of the first.
+    let mut c = c.clone();
+    c.consent.deadline = None;
+    c.real_deadline_extension_secs = 0;
+    c.consent.conditions = vec![
+        before(EconomicClock::RealUtc, utc),
+        before(EconomicClock::RealUtc, utc + 3_600),
+        before(EconomicClock::RealUtc, utc - 3_600),
+        before(EconomicClock::WorldIc, ic + 7_200),
+    ];
+    c.paused_real_remaining_secs = Some(7_200);
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1), said(2), said(3)].map(Option::unwrap_or_default),
+        [
+            "within 1h once the world clock runs again",
+            "within 2h once the world clock runs again",
+            "before a time that has passed",
+            "within 2h (IC)",
+        ]
+    );
+    // One that ended while the clock stood still is not resumed, so its time goes by the clock.
+    c.state = ContractState::Cancelled;
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1)].map(Option::unwrap_or_default),
+        ["before a time that has passed", "within 1h"]
+    );
+}
+
+/// A treasury of 1000 whose rule asks two of its officers above 100. Quinn may spend from it, and Ada
+/// and Ben may approve.
+fn two_signatures(tw: &mut TestWorld) -> (Org, [ObjId; 2]) {
+    let o = org_rig(tw);
+    let officers = ["Ada", "Ben"].map(|name| tw.spawn_player(name));
+    let mut grants = vec![(o.member, "economy.account.post")];
+    grants.extend(officers.map(|who| (who, "economy.account.approve")));
+    for (who, capability) in grants {
+        let scope = o.scope.0;
+        let line = format!("@org/grant #{}=Ironhold {capability} scope=#{scope}", who.0);
+        ok(tw, GOD, &line);
+    }
+    ok(
+        tw,
+        GOD,
+        &format!("@account/approval {}=100 threshold:2", o.acct),
+    );
+    (o, officers)
+}
+
+/// The one request that waits, its answers held to the commands for each of `players`: who may
+/// approve and who may deny, as `a` and `d`, and what counts for its one account.
+fn request_gates(
+    tw: &mut TestWorld,
+    players: &[ObjId],
+) -> (mush_economy::ApprovalRequest, Vec<String>, (usize, usize)) {
+    use mush_economy::Verdict;
+    let waiting: Vec<_> = snap(tw).pending_approvals().cloned().collect();
+    let [request] = &waiting[..] else {
+        panic!("one request: {waiting:?}");
+    };
+    let mut all = Vec::new();
+    for who in players {
+        let mut may = String::new();
+        for (letter, verdict, verb) in [
+            ('a', Verdict::Approved, "approve"),
+            ('d', Verdict::Denied, "deny"),
+        ] {
+            let gate = mush_economy::may_decide(tw.world(), *who, request.id, verdict);
+            if gate.is_ok() {
+                may.push(letter);
+            }
+            says_the_same(tw, *who, gate, &format!("@econ/{verb} {}", request.id));
+        }
+        all.push(may);
+    }
+    let counts = mush_economy::approval_counts(tw.world(), request);
+    let [(_, have, need)] = counts[..] else {
+        panic!("one account: {counts:?}");
+    };
+    (request.clone(), all, (have, need))
+}
+
+#[test]
+fn cl28c_a_request_says_how_much_goes_to_whom_and_who_may_sign_it() {
+    use mush_economy::{ApprovalDebit, ApprovalPayee};
+    let mut tw = boot();
+    let (o, [ada, ben]) = two_signatures(&mut tw);
+    let players = [o.member, ada, ben, o.payee, GOD];
+    let debits = |minor| {
+        let amount = Amount::from_minor(minor);
+        vec![ApprovalDebit {
+            account: o.acct,
+            amount,
+        }]
+    };
+    let pay = format!("@econ/pay {}={} 400", o.acct, o.payee_acct);
+    let asked = ok(&mut tw, o.member, &pay);
+    assert!(asked.contains("Approval required"), "{asked}");
+    let (request, may, counts) = request_gates(&mut tw, &players);
+    assert_eq!(request.debits, debits(400));
+    let to_payee = |is_typed| {
+        let id = o.payee_acct;
+        [ApprovalPayee::Account { id, is_typed }]
+    };
+    assert_eq!(request.payees, to_payee(true));
+    // Staff may decide everybody's, and it waits for none of them.
+    assert_eq!(may, ["", "ad", "ad", "", "ad"]);
+    let waits = |tw: &TestWorld, request: &mush_economy::ApprovalRequest| {
+        players.map(|who| mush_economy::may_decide_by_right(tw.world(), who, request))
+    };
+    assert_eq!(waits(&tw, &request), [false, true, true, false, false]);
+    assert_eq!(counts, (0, 2));
+
+    ok(&mut tw, ada, &format!("@econ/approve {}", request.id));
+    let (request, may, counts) = request_gates(&mut tw, &players);
+    assert_eq!(may, ["", "d", "ad", "", "ad"], "one signs once");
+    assert_eq!(counts, (1, 2));
+    // Who is no longer there to sign counts no more.
+    let going = |tw: &mut TestWorld, going: bool| {
+        let ada = tw.world_mut().get_mut(ada).expect("Ada");
+        ada.flags.set(mush_core::Flags::GOING, going);
+        mush_economy::approval_counts(tw.world(), &request)
+    };
+    assert_eq!(going(&mut tw, true), [(o.acct, 0, 2)]);
+    assert_eq!(going(&mut tw, false), [(o.acct, 1, 2)]);
+    ok(&mut tw, ben, &format!("@econ/approve {}", request.id));
+    assert_eq!(request_gates(&mut tw, &players).2, (2, 2));
+    let paid = ok(&mut tw, o.member, &pay);
+    assert!(paid.contains("Paid: transaction"), "{paid}");
+    assert_eq!(bal(&tw, o.acct), 600);
+    for who in players {
+        let verdict = mush_economy::Verdict::Approved;
+        let gate = mush_economy::may_decide(tw.world(), who, request.id, verdict);
+        assert!(gate.is_err(), "it is spent");
+        let line = format!("@econ/approve {}", request.id);
+        says_the_same(&mut tw, who, gate, &line);
+    }
+
+    // A reservation names whom it is for, and an acceptance its contract. It waits for an approval,
+    // which is no reason not to accept.
+    let place = format!("@hold/place {}=300 for=#{}", o.acct, o.payee.0);
+    ok(&mut tw, o.member, &place);
+    let (request, ..) = request_gates(&mut tw, &players);
+    assert_eq!(request.debits, debits(300));
+    let payee = PrincipalId::Object(o.payee);
+    assert_eq!(request.payees, [ApprovalPayee::Principal(payee)]);
+    ok(&mut tw, ben, &format!("@econ/deny {}", request.id));
+    let draft = format!("@contract/draft Supply scope=#{}", o.scope.0);
+    ok(&mut tw, GOD, &draft);
+    let id = only_contract(&tw);
+    for line in [
+        format!("@contract/party {id}=#{}", o.payee.0),
+        format!("@contract/pay {id}={} 500", o.acct),
+        format!("@contract/split {id}={} 1000‰", o.payee_acct),
+        format!("@contract/remainder {id}={}", o.acct),
+        format!("@contract/condition {id}=attest staff"),
+        format!("@contract/offer {id}"),
+        format!(
+            "@org/grant #{}=Ironhold contract.accept scope=#{}",
+            o.member.0, o.scope.0
+        ),
+    ] {
+        ok(&mut tw, GOD, &line);
+    }
+    assert_eq!(contract_gates(&mut tw, &[o.member], id), ["a"]);
+    let asked = ok(&mut tw, o.member, &format!("@contract/accept {id}"));
+    assert!(asked.contains("Approval required"), "{asked}");
+    let (request, ..) = request_gates(&mut tw, &players);
+    assert_eq!(request.debits, debits(500));
+    assert_eq!(request.payees, [ApprovalPayee::Contract(id)]);
+
+    // It is kept so, and one from before reads as one that does not say.
+    let mut stored = serde_json::to_value(&request).expect("a document");
+    let read = |stored: &serde_json::Value| {
+        serde_json::from_value::<mush_economy::ApprovalRequest>(stored.clone()).expect("reads")
+    };
+    assert_eq!(read(&stored), request);
+    let fields = stored.as_object_mut().expect("a record");
+    assert!(fields.remove("debits").is_some() && fields.remove("payees").is_some());
+    let old = read(&stored);
+    assert_eq!((old.debits.len(), old.payees.len()), (0, 0));
+    assert_eq!(old.accounts, request.accounts);
+}
+
+/// Hold both acts on hold `id` to their commands, for each of `players`: `r` for release and `c` for
+/// capture. A capture is into `into`.
+fn hold_gates(tw: &mut TestWorld, players: &[(ObjId, AccountId)], id: HoldId) -> Vec<String> {
+    use mush_economy::HoldAct::{Capture, Release};
+    let mut all = Vec::new();
+    for (who, into) in players {
+        let mut may = String::new();
+        for (letter, act, line) in [
+            ('r', Release, format!("@hold/release {id}")),
+            ('c', Capture, format!("@hold/capture {id}={into} 1")),
+        ] {
+            let gate = mush_economy::may_act_on_hold(tw.world(), *who, id, act);
+            if gate.is_ok() {
+                may.push(letter);
+            }
+            says_the_same(tw, *who, gate, &line);
+        }
+        all.push(may);
+    }
+    all
+}
+
+#[test]
+fn cl28c_what_can_be_done_with_a_hold_is_what_the_command_does() {
+    let mut tw = boot();
+    let r = run_rig(&mut tw, 1_000);
+    let watcher = account_of(&tw, r.watcher);
+    // The one who placed it captures into the account of somebody they may see: their own is where
+    // it lies.
+    let players = [
+        (r.johnson, r.a_acct),
+        (r.a, r.a_acct),
+        (r.watcher, watcher),
+        (GOD, r.a_acct),
+    ];
+    let place = |tw: &mut TestWorld, more: &str| {
+        let before = snap(tw).next_hold_floor();
+        ok(tw, r.johnson, &format!("@hold/place {}=50{more}", r.j_acct));
+        HoldId(before)
+    };
+    let promised = place(&mut tw, &format!(" for=#{} rent", r.a.0));
+    // Nobody but the one it is for can take it, and both can give it back. A stranger sees nothing.
+    let may = hold_gates(&mut tw, &players[1..], promised);
+    assert_eq!(may, ["rc", "", "rc"]);
+    use mush_economy::HoldAct::{Capture, Release};
+    let act =
+        |tw: &TestWorld, act| mush_economy::may_act_on_hold(tw.world(), r.johnson, promised, act);
+    assert_eq!(act(&tw, Release), Ok(()));
+    assert!(act(&tw, Capture).is_err());
+    let take = format!("@hold/capture {promised}={} 50", r.a_acct);
+    ok(&mut tw, r.a, &take);
+    assert_eq!(hold_gates(&mut tw, &players[1..], promised), ["", "", ""]);
+    let own = place(&mut tw, " for later");
+    let may = hold_gates(&mut tw, &players[1..], own);
+    assert_eq!(may, ["", "", "r"], "it is for nobody in particular");
+    ok(&mut tw, r.johnson, &format!("@hold/release {own}"));
+
+    // A contract's escrow is nobody's to end by hand.
+    let id = offered_run(&mut tw, &r, 300);
+    accept_all(&mut tw, &r, id);
+    let escrow = contract(&tw, id).escrow[0];
+    assert_eq!(hold_gates(&mut tw, &players, escrow), [""; 4]);
+    let hold = snap(&tw).hold(escrow).expect("the escrow").clone();
+    let hides = |who| mush_economy::hides_why_it_is_held(tw.world(), who, &hold);
+    let by_right = |who| mush_economy::may_view_hold_by_right(tw.world(), who, &hold);
+    let who = [r.johnson, r.a, r.watcher, GOD];
+    assert_eq!(who.map(hides), [false, false, true, false]);
+    assert_eq!(who.map(by_right), [true, false, false, false]);
+    freeze(&mut tw, true);
+    assert_eq!(hold_gates(&mut tw, &players, own), [""; 4]);
+}
+
+/// Hold the three acts on debt `id` to their commands, for each of `players`: `a` for advance, `r` for
+/// reinstate and `c` for cancel.
+fn debt_gates(
+    tw: &mut TestWorld,
+    players: &[ObjId],
+    id: mush_economy::ObligationId,
+) -> Vec<String> {
+    use mush_economy::ObligationAct::{Advance, Cancel, Reinstate};
+    let mut all = Vec::new();
+    for who in players {
+        let mut may = String::new();
+        for (letter, act, verb) in [
+            ('a', Advance, "advance"),
+            ('r', Reinstate, "reinstate"),
+            ('c', Cancel, "cancel"),
+        ] {
+            let gate = mush_economy::may_act_on_obligation(tw.world(), *who, id, act);
+            if gate.is_ok() {
+                may.push(letter);
+            }
+            says_the_same(tw, *who, gate, &format!("@obligation/{verb} {id}"));
+        }
+        all.push(may);
+    }
+    all
+}
+
+#[test]
+fn cl28c_what_can_be_done_with_a_debt_is_what_the_command_does() {
+    let mut tw = boot();
+    let r = run_rig(&mut tw, 100);
+    let players = [r.johnson, r.a, r.watcher, GOD];
+    let create = format!(
+        "@obligation/create {}={} 80 every=manual:10 grace=0",
+        r.j_acct, r.a_acct
+    );
+    ok(&mut tw, GOD, &create);
+    let id = snap(&tw).obligations().next().expect("the debt").id;
+    // The one who owes does none of it.
+    assert_eq!(debt_gates(&mut tw, &players, id), ["", "ac", "", "ac"]);
+    ok(&mut tw, r.a, &format!("@obligation/advance {id}"));
+    let may = debt_gates(&mut tw, &players, id);
+    assert_eq!(may, ["", "c", "", "c"], "its clock waits for the sweep");
+    sweep_at(&mut tw, 100);
+    assert_eq!(bal(&tw, r.a_acct), 80);
+    assert_eq!(debt_gates(&mut tw, &players, id), ["", "ac", "", "ac"]);
+    // Twenty are left of a hundred, so the next one is missed.
+    ok(&mut tw, r.a, &format!("@obligation/advance {id}"));
+    sweep_at(&mut tw, 200);
+    let debt = snap(&tw).obligation(id).expect("the debt");
+    assert_eq!(debt.status, ObligationStatus::Delinquent);
+    assert_eq!(debt_gates(&mut tw, &players, id), ["", "rc", "", "rc"]);
+    // Money that cannot come in puts nothing back.
+    by_hand(&mut tw, |ctx| {
+        mush_economy::set_account_status(ctx, r.j_acct, AccountStatus::Frozen)
+    });
+    assert_eq!(debt_gates(&mut tw, &players, id), ["", "c", "", "c"]);
+    ok(&mut tw, r.a, &format!("@obligation/cancel {id}"));
+    assert_eq!(debt_gates(&mut tw, &players, id), [""; 4]);
+}
+
+#[test]
+fn cl28c_who_may_spend_from_an_account_is_who_may_pay_from_it() {
+    let mut tw = boot();
+    let (o, [ada, _]) = two_signatures(&mut tw);
+    let players = [o.member, ada, o.payee, GOD];
+    let pay = format!("@econ/pay {}={} 1", o.acct, o.payee_acct);
+    let asks = |tw: &mut TestWorld| {
+        players.map(|who| {
+            let may = mush_economy::may_spend_from(tw.world(), who, o.acct);
+            let events = tw.run(who, &pay);
+            assert_eq!(may, !has_error(&events), "#{}: {}", who.0, texts(&events));
+            may
+        })
+    };
+    assert_eq!(asks(&mut tw), [true, false, false, true]);
+    by_hand(&mut tw, |ctx| {
+        mush_economy::set_account_status(ctx, o.acct, AccountStatus::Frozen)
+    });
+    assert_eq!(asks(&mut tw), [false; 4]);
+    ok(&mut tw, GOD, &format!("@account/unfreeze {}", o.acct));
+    freeze(&mut tw, true);
+    assert_eq!(asks(&mut tw), [false; 4]);
+}
+
+/// **One who speaks for two parties accepts for each of them, and agrees for each** (review of
+/// 2026-12-24). They say for whom with `as=`, and without it they always act for the same one. Of a
+/// party that is not theirs, one that is no party and one that there is not, the answer is the same.
+#[test]
+fn one_who_speaks_for_two_parties_says_for_whom() {
+    let mut tw = boot();
+    let o = org_rig(&mut tw);
+    ok(&mut tw, GOD, "@org/create Black Kite");
+    ok(&mut tw, GOD, "@org/create Stranger");
+    ok(&mut tw, GOD, &format!("@account/open #{}=gold", o.member.0));
+    let kite = {
+        let orgs = tw.world().module_state::<OrgStore>().expect("org store");
+        let mut orgs = orgs.state().orgs();
+        orgs.find(|org| org.name == "Black Kite").expect("one").id
+    };
+    let post = |org: &str| format!("@org/grant #{}={org} economy.account.post", o.member.0);
+    ok(&mut tw, GOD, &post("Ironhold"));
+    ok(&mut tw, GOD, &post(&format!("#{kite}")));
+    ok(&mut tw, o.member, "@contract/draft Joint");
+    let id = only_contract(&tw);
+    for line in [
+        format!("@contract/party {id}=org:Ironhold"),
+        format!("@contract/party {id}=org:Black Kite"),
+        format!("@contract/party {id}=#{}", o.payee.0),
+        format!("@contract/remainder {id}={}", account_of(&tw, o.member)),
+        format!("@contract/condition {id}=attest staff"),
+        format!("@contract/offer {id}"),
+    ] {
+        ok(&mut tw, o.member, &line);
+    }
+    let accept = format!("@contract/accept {id}");
+    for not_theirs in [
+        format!("#{}", o.payee.0),
+        "org:Stranger".to_owned(),
+        "org:Nobody".to_owned(),
+        String::new(),
+    ] {
+        let said = err(&mut tw, o.member, &format!("{accept} as={not_theirs}"));
+        let all = format!("You do not act for that party of contract #{id}.");
+        assert_eq!(said.trim(), all, "{not_theirs}");
+    }
+    let said = err(&mut tw, o.member, &format!("{accept}=org:Ironhold"));
+    assert!(said.contains("Usage: @contract/accept"), "{said}");
+    let said = err(&mut tw, o.payee, &format!("{accept} as=org:Ironhold"));
+    assert!(said.contains("You do not act for that party"), "{said}");
+    assert!(contract(&tw, id).acceptances.is_empty());
+
+    ok(&mut tw, o.member, &format!("{accept} as=org:Black Kite"));
+    ok(&mut tw, o.member, &accept);
+    let said = err(&mut tw, o.member, &accept);
+    assert!(
+        said.contains(&format!("{accept} as=org:#{}", o.org)),
+        "{said}"
+    );
+    ok(&mut tw, o.member, &format!("{accept} AS=org:#{}", o.org));
+    let said = err(&mut tw, o.member, &accept);
+    let all = format!("Contract #{id} is already accepted on your behalf.");
+    assert_eq!(said.trim(), all, "nobody of theirs is left");
+    ok(&mut tw, o.payee, &accept);
+    assert_eq!(state(&tw, id), ContractState::Active);
+
+    ok(&mut tw, o.member, &format!("@contract/dispute {id}"));
+    let agree = format!("@contract/agree {id}=refund");
+    let said = err(&mut tw, o.member, &format!("{agree} as=org:Stranger"));
+    assert!(said.contains("You do not act for that party"), "{said}");
+    ok(&mut tw, o.payee, &agree);
+    ok(&mut tw, o.member, &agree);
+    ok(&mut tw, o.member, &agree);
+    assert_eq!(state(&tw, id), ContractState::Disputed);
+    ok(&mut tw, o.member, &format!("{agree} as=org:Ironhold"));
+    ok(&mut tw, o.member, &format!("{agree} as=org:Black Kite"));
+    assert_eq!(state(&tw, id), ContractState::Cancelled);
 }

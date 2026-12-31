@@ -225,7 +225,7 @@ fn step(ctx: &mut Ctx<'_>, id: OperationId, stats: &mut TickStats) -> Step {
     if !matches!(doc.runtime.state, OperationState::Declared)
         && let Some(bond) = &doc.terms.bond
         && !bond.amount.is_zero()
-        && crate::bond::live_hold(ctx, id).is_none()
+        && crate::bond::live_hold(ctx.w, id).is_none()
     {
         settle::pause(
             ctx,

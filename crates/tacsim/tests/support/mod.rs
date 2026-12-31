@@ -83,7 +83,7 @@ pub mod sites;
 /// lane variants.
 pub mod vehicles;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -811,6 +811,17 @@ pub fn roster_booting(
     mods
 }
 
+/// `packs` without those that require a pack which is not among them. A world from before the mining sites
+/// or the relay depots has no people there, and a studio may add a cast to each (doc 53, Q-53-25).
+#[must_use]
+pub fn that_an_old_world_can_hold(packs: Vec<mush_content::Pack>) -> Vec<mush_content::Pack> {
+    let held: Vec<_> = packs.iter().map(|p| p.manifest().id().clone()).collect();
+    packs
+        .into_iter()
+        .filter(|p| p.manifest().requires().iter().all(|r| held.contains(&r.id)))
+        .collect()
+}
+
 /// The boot packs of a world that **took the OOC pack's version 7 and not the
 /// arena's version 3** (16b cut Z.3): the shipped starter area (twelve pods),
 /// the arena's ground, and [`arena_pack_v2`] (eight tanks). `starter_area`
@@ -898,6 +909,31 @@ pub fn ooc_pack_v6() -> String {
     }
     doc["manifest"]["version"] = serde_json::Value::from(6);
     signed_as(doc, OOC_V6_DIGEST, "the OOC pack's version 6")
+}
+
+/// The version in the manifest of a pack.
+pub fn version_of(json: &str) -> u32 {
+    mush_content::parse_pack(json)
+        .expect("the pack parses")
+        .manifest()
+        .version()
+}
+
+/// Ceres or Stickney with its cast, as it was at version 4: what an older published version is built
+/// from. It is a copy, so an edit of the shipped pack moves no published digest (doc 53, Q-53-25).
+pub fn published_station(pack: &str) -> serde_json::Value {
+    let (station, cast) = if pack == tacsim::definitions::content::CERES_PACK {
+        (
+            include_str!("history/ceres_v4.json"),
+            include_str!("history/ceres_cast.json"),
+        )
+    } else {
+        (
+            include_str!("history/stickney_v4.json"),
+            include_str!("history/stickney_cast.json"),
+        )
+    };
+    tacsim::definitions::content::station_with_cast_value(station, cast).expect("a station")
 }
 
 /// Every text edit made to Ceres in place at v4 undone (the 2026-11-24 playtest's exit names
@@ -1396,6 +1432,160 @@ pub fn with_ctx<T>(tw: &mut TestWorld, f: impl FnOnce(&mut mush_core::Ctx<'_>) -
         typed_state: mush_core::ModuleActionState::unavailable(),
     };
     f(&mut ctx)
+}
+
+/// What `content/places.json` says of the place of the lane's port entry `entry` (`ceres_port`).
+pub fn place_text(entry: &str) -> serde_json::Value {
+    let read = |text| serde_json::from_str::<serde_json::Value>(text).expect("the file reads");
+    let lane = read(tacsim::definitions::content::LANE_JSON);
+    let location = lane["entries"][entry]["def"]["location"].as_str();
+    let text = &read(include_str!("../../content/places.json"))[location.expect("a location")];
+    assert!(text["why"].is_string(), "{entry} has a text");
+    text.clone()
+}
+
+/// **Pull panel feed `name` as `actor`'s client does**: one query through the engine, so the feed
+/// reads the live typed records that a frame built by hand has not got.
+pub fn pull_feed(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    name: &'static str,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
+}
+
+/// Each `tacsim.people` frame that `events` push to `reader`.
+#[must_use]
+pub fn people_frames(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<serde_json::Value> {
+    let frames = events.iter().filter_map(|(audience, event)| match event {
+        mush_proto::OutputEvent::Panel { feed, data, .. }
+            if feed == "tacsim.people" && *audience == mush_core::Audience::Actor(reader) =>
+        {
+            Some(data.clone())
+        }
+        _ => None,
+    });
+    frames.collect()
+}
+
+/// The one row of each `tacsim.people` frame that `events` push to `reader`.
+#[must_use]
+pub fn people_pushed(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<serde_json::Value> {
+    let rows = people_frames(events, reader).into_iter().map(|data| {
+        let rows = data["rooms"].as_array().expect("the rooms of a frame");
+        assert_eq!(rows.len(), 1, "only the reader's own room: {data}");
+        rows[0].clone()
+    });
+    rows.collect()
+}
+
+/// The rows of the next rooms in each of these frames, which can have none.
+#[must_use]
+pub fn next_pushed(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<Vec<serde_json::Value>> {
+    let rows = people_frames(events, reader).into_iter().map(|data| {
+        let rows = data.get("next")?.as_array().expect("the next rooms");
+        assert!(!rows.is_empty(), "no key without a row: {data}");
+        Some(rows.clone())
+    });
+    rows.map(Option::unwrap_or_default).collect()
+}
+
+/// The mark that `reader` sees over `npc` where they stand, or `None` (doc 53 unit CL.14b).
+pub fn mark_over(
+    tw: &mut TestWorld,
+    reader: mush_core::ObjId,
+    npc: mush_core::ObjId,
+) -> Option<serde_json::Value> {
+    let frame = pull_feed(tw, reader, "tacsim.marks", serde_json::json!({}));
+    let marks = frame["marks"].as_array().expect("the marks of the room");
+    let mut over = marks
+        .iter()
+        .filter(|mark| mark["npc_id"] == npc.to_string());
+    let mark = over.next().cloned();
+    assert!(over.next().is_none(), "one person has one mark: {frame}");
+    mark
+}
+
+/// What `npc` says to `asker`, in private, who asks for work (review 53a B-569). A conversation may
+/// not read the owners' records, and this has none.
+pub fn said_of_work(tw: &mut TestWorld, asker: mush_core::ObjId, npc: mush_core::ObjId) -> String {
+    let provider = tw.engine().registry.interface_provider("quest");
+    let provider = provider.expect("the quest service");
+    let [offer, status] = ["quest.offer", "quest.status"].map(|ability| {
+        let answer = with_ctx(tw, |ctx| {
+            ctx.actor = asker;
+            let call = mush_core::AbilityCall { npc, asker };
+            provider.invoke(ctx, call, ability, &serde_json::json!({}))
+        });
+        match answer {
+            Ok(reply) => {
+                assert_eq!(reply.audience, mush_core::ReplyAudience::Asker);
+                reply.text
+            }
+            Err(mush_core::InterfaceError::Refused(why)) => why,
+            Err(error) => panic!("{error:?}"),
+        }
+    });
+    assert_eq!(offer, status);
+    offer
+}
+
+/// What somebody says who has nothing for the one who asks.
+pub const NO_ERRAND: &str = "I have no errand for you right now.";
+
+/// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489), `args` naming the hull
+/// or whose business is asked for.
+pub fn bay_block(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    hull: mush_core::ObjId,
+    mut args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["bay"]);
+    let frame = pull_feed(tw, actor, feed, args);
+    let rows = frame["bay"]["rows"].as_array().expect("the bay");
+    rows.iter()
+        .find(|row| row["hull_id"] == hull.to_string())
+        .cloned()
+}
+
+/// [`pull_feed`], or `None` when the query is refused.
+pub fn query(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    name: &'static str,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: SmolStr::new_static(name),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+            mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// **Staff place `tv` `Direct` on `domain` at site cell `(x, y)`'s centre, facing south, and hand
@@ -2648,6 +2838,26 @@ pub fn lay_up_haulers(tw: &mut TestWorld) {
     assert!(said.contains("Freeport arm: laid up"), "{said}");
 }
 
+/// Put an older version of a pack into a boot list. It pins the packs beside it as those were, and these
+/// ship at their own version now, so the pins follow the list.
+pub fn put_older(packs: &mut [mush_content::Pack], mut old: serde_json::Value) {
+    let pins = old["manifest"]["requires"].as_array_mut();
+    for pin in pins.expect("the pins") {
+        let beside = packs
+            .iter()
+            .find(|p| pin["id"] == p.manifest().id().as_str())
+            .expect("a pinned pack is in the list");
+        pin["version"] = beside.manifest().version().into();
+    }
+    old["manifest"]["digest"] = ground::UNSIGNED.into();
+    let old = mush_content::load_pack(&ground::sign(&old.to_string())).expect("an old pack");
+    let slot = packs
+        .iter_mut()
+        .find(|p| p.manifest().id() == old.manifest().id())
+        .expect("the pack is in boot order");
+    *slot = old;
+}
+
 /// Historical/operator-edited lanes do not satisfy the full star's exact lane
 /// version. Keep their old Luna-Ceres seed and its published Ceres dependency while
 /// testing the lane's own upgrade and refusal paths; full-star migration is covered
@@ -2673,15 +2883,7 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         .find(|p| p.manifest().id() == lane.manifest().id())
         .expect("lane in boot order");
     *slot = lane;
-    let ceres = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK)
-        .expect("Ceres in boot order");
-    let mut old_ceres = tacsim::definitions::content::station_with_cast_value(
-        tacsim::definitions::content::CERES_JSON,
-        tacsim::definitions::content::CAST_CERES_JSON,
-    )
-    .expect("Ceres JSON");
+    let mut old_ceres = published_station(tacsim::definitions::content::CERES_PACK);
     restore_ceres_before_2026_11_24(&mut old_ceres);
     old_ceres["manifest"]["version"] = 2.into();
     old_ceres["manifest"]["digest"] = ground::UNSIGNED.into();
@@ -2705,17 +2907,88 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
             "ONE ENROLMENT PER PILOT.",
         );
     old_ceres["entries"]["room.c05_registry"]["def"]["details"]["lay board"] = board.into();
-    *ceres = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
+    let published = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
         .expect("published Ceres verifies");
     assert_eq!(
-        ceres.manifest().digest().to_hex(),
+        published.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538"
     );
-    let relay = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == "tacsim.relay.luna_ceres")
-        .expect("relay in boot order");
-    *relay = mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON)
-        .expect("historical relay verifies");
+    let first_relay =
+        serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).expect("the first relay pack");
+    put_older(&mut packs, old_ceres);
+    put_older(&mut packs, first_relay);
     packs
+}
+
+/// Make a saved world one where staff tried the lane out in the studio: its latch, and each passage
+/// filed since, have the version after the shipped one. A server that boots it has only the shipped
+/// text.
+pub fn lane_trial(
+    store: &mut HashMap<SmolStr, mush_core::ModuleBootData>,
+    typed: &mut BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+) {
+    use tacsim::definitions::content::{LANE_PACK, LANE_VERSION};
+    let trial = serde_json::json!(LANE_VERSION + 1);
+    let lane =
+        mush_content::applied_key(&mush_core::CanonicalId::new(LANE_PACK).expect("the lane's id"));
+    let latch = store
+        .get_mut(mush_content::NS)
+        .and_then(|content| content.kv.iter_mut().find(|(key, _)| *key == lane))
+        .map(|(_, latch)| latch)
+        .expect("the lane's latch");
+    latch["version"] = trial.clone();
+    let plans = store
+        .get_mut(tacsim::NS)
+        .into_iter()
+        .flat_map(|data| data.kv.iter_mut())
+        .filter_map(|(_, doc)| doc.get_mut("pending"));
+    for filed in plans.chain(typed.values_mut().filter_map(|row| row.get_mut("value"))) {
+        if let Some(version) = filed.get_mut("route_version") {
+            *version = trial.clone();
+        }
+    }
+}
+
+/// The one row that `offer` points at, asked for as the page for client authors says.
+pub fn row_of_offer(
+    tw: &mut TestWorld,
+    who: mush_core::ObjId,
+    offer: &serde_json::Value,
+) -> serde_json::Value {
+    let row = &offer["row"];
+    let feed = match row["feed"].as_str().expect("a feed") {
+        "port.finance" => "port.finance",
+        "port.jobs" => "port.jobs",
+        "port.industry" => "port.industry",
+        "tacsim.quests" => "tacsim.quests",
+        other => panic!("a feed of another module: {other}"),
+    };
+    let mut asked = row["params"].clone();
+    if let Some(section) = row["section"].as_str() {
+        asked["sections"] = serde_json::json!([section]);
+    }
+    let frame = pull_feed(tw, who, feed, asked);
+    let list = row["list"].as_str().expect("a list");
+    let list = list.split('.').fold(&frame, |at, key| &at[key]);
+    let rows = list["rows"].as_array().or(list.as_array()).expect("rows");
+    let fits = |found: &&serde_json::Value| {
+        let wanted = row["match"].as_object().expect("a match");
+        wanted
+            .iter()
+            .all(|(path, value)| path.split('.').fold(*found, |at, key| &at[key]) == value)
+    };
+    let found: Vec<_> = rows.iter().filter(fits).collect();
+    assert_eq!(found.len(), 1, "{offer} fits one row of {rows:?}");
+    found[0].clone()
+}
+
+/// The payload without the time left of the match, which the world adds and no frame holds.
+pub fn without_time_left(mut payload: serde_json::Value) -> serde_json::Value {
+    let left = payload
+        .as_object_mut()
+        .and_then(|object| object.remove("time_left_ms"))
+        .and_then(|left| left.as_i64())
+        .expect("a match says how long it still has");
+    assert!((1..=900_000).contains(&left), "{left}");
+    payload
 }

@@ -45,12 +45,13 @@ function formatCompact(v: unknown): string {
 /**
  * Recursively diff two JSON documents and return concise, human-readable
  * semantic field changes (ignoring trivial manifest digest churn when other
- * edits are present).
+ * edits are present). `format` prints the values.
  */
 export function computeSemanticDiff(
   beforeDoc: JsonValue | null,
   afterDoc: JsonValue | null,
   maxChanges = 80,
+  format: (value: unknown) => string = formatCompact,
 ): SemanticDiffReport {
   const changes: SemanticChange[] = [];
   let truncated = false;
@@ -69,7 +70,7 @@ export function computeSemanticDiff(
 
     if (before === undefined || before === null) {
       if (after === undefined || after === null) return;
-      const afterStr = formatCompact(after);
+      const afterStr = format(after);
       push({
         path: path || "$",
         kind: "added",
@@ -82,7 +83,7 @@ export function computeSemanticDiff(
     }
 
     if (after === undefined || after === null) {
-      const beforeStr = formatCompact(before);
+      const beforeStr = format(before);
       push({
         path: path || "$",
         kind: "removed",
@@ -95,8 +96,8 @@ export function computeSemanticDiff(
     }
 
     if (typeof before !== typeof after || Array.isArray(before) !== Array.isArray(after)) {
-      const b = formatCompact(before);
-      const a = formatCompact(after);
+      const b = format(before);
+      const a = format(after);
       push({
         path: path || "$",
         kind: "changed",
@@ -114,7 +115,7 @@ export function computeSemanticDiff(
         if (truncated) return;
         const itemPath = `${path}[${i}]`;
         if (i >= before.length) {
-          const a = formatCompact(after[i]);
+          const a = format(after[i]);
           push({
             path: itemPath,
             kind: "added",
@@ -124,7 +125,7 @@ export function computeSemanticDiff(
             summary: `Added ${itemPath}: ${a}`,
           });
         } else if (i >= after.length) {
-          const b = formatCompact(before[i]);
+          const b = format(before[i]);
           push({
             path: itemPath,
             kind: "removed",
@@ -147,7 +148,7 @@ export function computeSemanticDiff(
         if (truncated) return;
         const nextPath = path ? `${path}.${k}` : k;
         if (!(k in before)) {
-          const a = formatCompact(after[k]);
+          const a = format(after[k]);
           push({
             path: nextPath,
             kind: "added",
@@ -157,7 +158,7 @@ export function computeSemanticDiff(
             summary: `Added ${nextPath}: ${a}`,
           });
         } else if (!(k in after)) {
-          const b = formatCompact(before[k]);
+          const b = format(before[k]);
           push({
             path: nextPath,
             kind: "removed",
@@ -174,8 +175,8 @@ export function computeSemanticDiff(
     }
 
     // Primitive value change
-    const b = formatCompact(before);
-    const a = formatCompact(after);
+    const b = format(before);
+    const a = format(after);
     const delta =
       typeof before === "number" &&
       typeof after === "number" &&
@@ -288,7 +289,6 @@ export interface WorkspaceBreakingChangeReport {
   totalRemovedEntries: number;
   totalModifiedEntries: number;
   safetyScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   safeForFastMerge: boolean;
   files: WorkspaceFileChangeClassification[];
   hazards: SemanticMigrationHazard[];
@@ -305,14 +305,6 @@ function semverRank(b: SemverBumpKind): number {
   if (b === "minor") return 2;
   if (b === "patch") return 1;
   return 0;
-}
-
-function migrationGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function extractRequireIds(manifest: Record<string, unknown>): string[] {
@@ -574,7 +566,6 @@ export function classifyWorkspaceBreakingChanges(
 
   const penalty = Math.min(100, breakingCount * 24 + cautionCount * 8);
   const safetyScore = Math.max(0, 100 - penalty);
-  const grade = migrationGradeFromScore(safetyScore);
   const riskTier: MigrationRiskTier =
     breakingCount >= 2 || safetyScore < 50
       ? "critical"
@@ -610,7 +601,7 @@ export function classifyWorkspaceBreakingChanges(
     reviewerChecklist.push("Sanity-check >=50% numeric balance swings for accidental typos.");
   }
 
-  const summary = `Grade ${grade} (${safetyScore}%): SemVer ${topSemver} | Risk ${riskTier} | ${breakingCount} breaking, ${cautionCount} caution across ${sortedFiles.length} file(s)`;
+  const summary = `Advice score ${safetyScore}%: SemVer ${topSemver} | Risk ${riskTier} | ${breakingCount} breaking, ${cautionCount} caution across ${sortedFiles.length} file(s)`;
 
   return {
     fileCount: sortedFiles.length,
@@ -623,7 +614,6 @@ export function classifyWorkspaceBreakingChanges(
     totalRemovedEntries,
     totalModifiedEntries,
     safetyScore,
-    grade,
     safeForFastMerge: breakingCount === 0 && cautionCount === 0,
     files: classifications,
     hazards,

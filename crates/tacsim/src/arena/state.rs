@@ -2389,6 +2389,12 @@ pub struct UnitState {
     pub shots_fired: u32,
     /// **How many of them landed** (16b cut W.2), likewise.
     pub hits: u32,
+    /// **What its shooter has been told of them** (doc 53 unit CL.16; `crate::arena::score`),
+    /// which its frame carries. A view: nothing in the arena reads it, so it is not folded into
+    /// [`crate::arena::hash::state_hash`]. Written only when something is counted, so
+    /// `SNAPSHOT_FORMAT` stands.
+    #[serde(default, skip_serializing_if = "crate::arena::score::Score::is_empty")]
+    pub score: crate::arena::score::Score,
     /// Arena millisecond of the latest accepted hit on this hull, including a
     /// spent section. A miss or refused mutation never changes this own fact.
     pub own_last_hit_ms: Option<i64>,
@@ -5535,6 +5541,7 @@ impl Arena {
             disabled: !entry.limits.wreck && weapons_left == 0 && entry.limits.motion_disabled,
             shots_fired: 0,
             hits: 0,
+            score: crate::arena::score::Score::default(),
             own_last_hit_ms: None,
             // **16b cut M.1** (`T-82`): no seat has ordered anything yet.
             orders_window_s: 0,
@@ -7601,6 +7608,16 @@ mod tests {
         // A hold on a ground that declares one opens with its state resolved.
         let held = hold_arena(vec![tank(ObjId(4), PartyId::RED, pose(1_500, 1_500))]);
         assert_eq!(held.mode, MatchMode::Hold);
+        // 53a B-468: the staff picture names the zone, and none in a skirmish.
+        assert_eq!(opened.observer().objective, None);
+        assert_eq!(
+            held.observer().objective,
+            Some(HoldObjective {
+                spot: (4, 4),
+                letter: Some('A'),
+                radius_cells: 1,
+            })
+        );
         assert_eq!(
             held.hold,
             Some(HoldState {

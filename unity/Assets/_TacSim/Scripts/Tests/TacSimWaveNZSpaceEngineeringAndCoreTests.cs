@@ -66,7 +66,7 @@ namespace TacSim.Tests
         [Test]
         public void SpaceFlightController_DecodesEngineeringTelemetry_AndResetsCleanly()
         {
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""seated"": true,
                 ""hull_pct"": 72,
                 ""disabled"": false,
@@ -97,9 +97,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MissionOverlays_SpaceEngineeringControls_EnforceSeatPropellantAndDecoyGuards()
+        public void MissionOverlays_SpaceEngineeringControls_FollowTheRowsOfTheirOrders()
         {
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""seated"": true,
                 ""hull_pct"": 68,
                 ""disabled"": false,
@@ -115,11 +115,12 @@ namespace TacSim.Tests
             }"));
 
             // Engineering seat: can repair & vent coolant, cannot launch decoys.
-            _overlays.ObserveSpaceSysLine("Chief now holds `engineering` on Slack Water.", "Chief");
+            const string notYours = "Your bridge station does not control that channel.";
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""engineering"", ""assigned"": true } }").WithOrders(("+tac/decoy", notYours)));
             _overlays.RefreshSpaceFireCard();
             Assert.IsTrue(
                 _overlays.IsSpaceCritRepairInteractable,
-                $"crits={_space.ActiveSubsystemCrits.Count} hasVitals={_space.HasHullVitals} hasFire={_space.HasAuthoritativeFireBlock} wrecked={_space.IsHullWrecked} dock={_space.IsDockingActive} seat='{_overlays.ActiveSpaceBridgeSeatSnapshot}' cmd='{_overlays.SpaceCritRepairCommandSnapshot}' eng='{_overlays.SpaceEngineeringSummarySnapshot}'");
+                $"crits={_space.ActiveSubsystemCrits.Count} hasVitals={_space.HasHullVitals} hasFire={_space.HasAuthoritativeFireBlock} wrecked={_space.IsHullWrecked} dock={_space.IsDockingActive} seat='{_space.ActiveBridgeSeat}' cmd='{_overlays.SpaceCritRepairCommandSnapshot}' eng='{_overlays.SpaceEngineeringSummarySnapshot}'");
             Assert.IsTrue(_overlays.IsSpaceCoolantInteractable);
             Assert.IsFalse(_overlays.IsSpaceDecoyInteractable);
             Assert.AreEqual("+helm/repair radiator", _overlays.SpaceCritRepairCommandSnapshot);
@@ -134,97 +135,34 @@ namespace TacSim.Tests
 
             // EW seat: can deploy ECM decoy, cannot repair or vent coolant.
             _spaceCmds.Clear();
-            _overlays.ObserveSpaceSysLine("Chief now holds `ew` on Slack Water.", "Chief");
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""ew"", ""assigned"": true } }")
+                .WithOrders(("+helm/repair", notYours), ("+helm/coolant", notYours)));
             _overlays.RefreshSpaceFireCard();
-            Assert.IsFalse(_overlays.IsSpaceCritRepairInteractable);
-            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable);
             Assert.IsTrue(_overlays.IsSpaceDecoyInteractable);
+            Assert.IsFalse(_overlays.IsSpaceCritRepairInteractable || _overlays.IsSpaceCoolantInteractable);
+            Assert.IsFalse(_overlays.TryTriggerSpaceCritRepair() || _overlays.TryTriggerSpaceCoolant());
             Assert.IsTrue(_overlays.TryTriggerSpaceDecoy());
             CollectionAssert.AreEqual(new[] { "+tac/decoy" }, _spaceCmds);
 
-            // Low propellant (<250 kg) and 0 decoys block coolant & decoy even on Command seat.
+            // The server refuses coolant without propellant, and a decoy while one is up.
             _spaceCmds.Clear();
-            _overlays.ObserveSpaceSysLine("Chief now holds `command` on Slack Water.", "Chief");
             _space.ApplyCockpitFeed(JsonNode.Parse(@"{
                 ""seated"": true,
+                ""bridge"": { ""seat"": ""command"", ""assigned"": true },
                 ""hull_pct"": 80,
                 ""heat_permille"": 650,
                 ""propellant_kg"": 150,
                 ""crits"": [""sensor""],
-                ""decoys_remaining"": 0,
-                ""active_decoy_ms"": 0
-            }"));
+                ""decoys_remaining"": 2,
+                ""active_decoy_ms"": 9000
+            }").WithOrders(("+helm/coolant", "Coolant needs 250 kg of propellant."), ("+tac/decoy", "A decoy is up.")));
             _overlays.RefreshSpaceFireCard();
+            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable || _overlays.IsSpaceDecoyInteractable);
+            Assert.IsFalse(_overlays.TryTriggerSpaceCoolant() || _overlays.TryTriggerSpaceDecoy());
             Assert.IsTrue(_overlays.IsSpaceCritRepairInteractable);
-            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable);
-            Assert.IsFalse(_overlays.IsSpaceDecoyInteractable);
-            Assert.IsFalse(_overlays.TryTriggerSpaceCoolant());
-            Assert.IsFalse(_overlays.TryTriggerSpaceDecoy());
             Assert.IsTrue(_overlays.TryTriggerSpaceCritRepair());
             CollectionAssert.AreEqual(new[] { "+helm/repair sensor" }, _spaceCmds);
         }
 
-        [Test]
-        public void EconomyParsers_AndPanels_SupportCoreSellGoOffersCenticreditsWithdrawAndEndUserGate()
-        {
-            Assert.AreEqual("+core/sell #512", TacSimEconomyParsers.FormatCoreSellCommand("#512", false));
-            Assert.AreEqual("+core/sell #512=go", TacSimEconomyParsers.FormatCoreSellCommand("#512", true));
-            Assert.AreEqual("+core/offer #512=Maren price=1250050", TacSimEconomyParsers.FormatCoreOfferCommand("#512", "Maren", 12500.5m));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatCoreOfferCommand("#512", "Maren", 0m));
-            Assert.AreEqual("+core/offer #512=withdraw", TacSimEconomyParsers.FormatCoreOfferWithdrawCommand("512"));
-            Assert.AreEqual("+core/offer #512=withdraw", TacSimEconomyParsers.FormatCoreOfferWithdrawCommand("#512"));
-
-            var lines = new List<string>
-            {
-                "The Fitting Shop stands at Stickney Yards.",
-                "In your hands: Core #512, a governed Class II core.",
-                "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.",
-                "The fitting shop pays 4200.00cr for core #512 and takes its title. To sell it, type: +core/sell #512=go",
-                "Core #512: Pilot to Maren, 5500.00cr; 28 days left to accept it."
-            };
-            _panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-
-            var desk = _panels.LatestCoreDesk;
-            Assert.IsTrue(desk.HasData);
-            Assert.IsNotNull(desk.EndUserStatus);
-            Assert.AreEqual(EndUserStandingState.Unlisted, desk.EndUserStatus.State);
-            Assert.AreEqual("2500.00cr", desk.EndUserStatus.FeeText);
-            Assert.IsNotNull(desk.SellQuote);
-            Assert.AreEqual("512", desk.SellQuote.CoreId);
-            Assert.AreEqual("+core/sell #512=go", desk.SellQuote.ConfirmCommand);
-            Assert.AreEqual(1, desk.Offers.Count);
-            Assert.AreEqual("+core/offer #512=withdraw", desk.Offers[0].WithdrawCommand);
-            StringAssert.Contains("[BUY-BACK QUOTE]", _panels.CoreDeskSummarySnapshot);
-            StringAssert.Contains("[END-USER]", _panels.CoreDeskSummarySnapshot);
-
-            // Command dispatch helpers emit exact server verbs (including fixed +core/sell =go).
-            Assert.IsTrue(_panels.TriggerCoreSellForTests("#512", confirm: false));
-            Assert.IsTrue(_panels.TriggerCoreSellForTests("#512", confirm: true));
-            Assert.IsTrue(_panels.TriggerCoreOfferForTests("#512", "Maren", 5500m));
-            Assert.IsTrue(_panels.TriggerCoreWithdrawOfferForTests("512"));
-            Assert.IsTrue(_panels.TriggerEndUserApplyForTests(confirm: false));
-            Assert.IsTrue(_panels.TriggerEndUserApplyForTests(confirm: true));
-            CollectionAssert.AreEqual(new[]
-            {
-                "+core/sell #512",
-                "+core/sell #512=go",
-                "+core/offer #512=Maren price=550000",
-                "+core/offer #512=withdraw",
-                "+enduser/apply",
-                "+enduser/apply go"
-            }, _hudCmds);
-
-            // End-user registration + withdrawal + buy-back handoff update parsed core desk cleanly.
-            lines.Add("The Registry lists you as a Class III end user: 2500.00cr paid, account #901.");
-            lines.Add("Your offer of core #512 is withdrawn.");
-            lines.Add("You hand core #512 across the counter.");
-            _panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-
-            Assert.AreEqual(EndUserStandingState.Registered, _panels.LatestCoreDesk.EndUserStatus.State);
-            Assert.AreEqual("901", _panels.LatestCoreDesk.EndUserStatus.AccountId);
-            Assert.AreEqual(0, _panels.LatestCoreDesk.Offers.Count);
-            Assert.AreEqual(0, _panels.LatestCoreDesk.CoresInHand.Count);
-            Assert.IsNull(_panels.LatestCoreDesk.SellQuote);
-        }
     }
 }

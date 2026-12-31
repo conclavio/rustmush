@@ -63,6 +63,7 @@ pub struct InventoryModule {
     core_inputs: Option<crate::core_input::CoreInputBinding>,
     bay_parts: Option<crate::bay_part::BayPartBinding>,
     indivisible: Option<std::sync::Arc<dyn crate::lot_hold::IndivisibleGoods>>,
+    lot_watch: Option<Arc<dyn crate::places::LotWatch>>,
 }
 
 impl InventoryModule {
@@ -79,7 +80,15 @@ impl InventoryModule {
             core_inputs: None,
             bay_parts: None,
             indivisible: None,
+            lot_watch: None,
         }
+    }
+
+    /// **Doc 53 unit CL.28d**: install the ear on the lots in each vault ([`crate::places::LotWatch`]).
+    #[must_use]
+    pub fn with_lot_watch(mut self, watch: Arc<dyn crate::places::LotWatch>) -> Self {
+        self.lot_watch = Some(watch);
+        self
     }
 
     /// **Name the composition's indivisible goods** (doc 39 cut IN.2, Q-39-27): a part is one
@@ -565,6 +574,17 @@ impl GameModule for InventoryModule {
             }),
         );
 
+        // Doc 53c §3.2: which goods lie where, kept with each commit that touches them.
+        reg.subscribe(
+            mush_core::WorldEventKind::ActionStateChanged,
+            Arc::new(crate::places::GoodsIndex {
+                books: families.books.clone(),
+                lots: families.lots.clone(),
+                lot_holds: families.lot_holds.clone(),
+                watch: self.lot_watch.clone(),
+            }),
+        );
+
         // ---- E7c2: B7 — commands ----
         crate::commands::register(reg, &families, self.move_policy.clone())?;
         if let Some(cell) = &self.cell {
@@ -587,6 +607,11 @@ impl GameModule for InventoryModule {
             return Err(ModError::msg("inventory: register did not run"));
         };
         crate::store::reconcile(ctx, &families);
+        let (places, pools) = crate::places::build(ctx, &families);
+        if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
+            store.places = places;
+            store.pools = pools;
+        }
         Ok(())
     }
 }

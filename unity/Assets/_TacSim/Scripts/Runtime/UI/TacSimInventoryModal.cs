@@ -29,7 +29,7 @@ namespace TacSim.UI
 
     /// <summary>
     /// Dedicated split-pane Visual Cargo Hold &amp; Inventory Inspector (`[I]` hotkey / HUD bag button).
-    /// Styled with imported `Space Gui Pack` / `Space Steel GUI` frames and `Kalamona Sci-Fi Icons`.
+    /// The goods have the icons of `Kalamona Sci-Fi Icons`.
     /// Left pane: filterable visual list of stowed cargo &amp; ship supplies with live capacity bars.
     /// Right pane: selected item's unit/total weight &amp; volume, weighted-average purchase cost basis
     /// ("what you paid"), and the Daily Published System Port Offers table with P/L comparison and
@@ -44,6 +44,8 @@ namespace TacSim.UI
         public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
         public event Action<string> OnOpenShipSystemRequested;
         public event Action<string> OnTransferCommandRequested;
+        /// <summary>A sale from the hold into the best bid of this port: the bid, how many units it takes, and that it is all of them.</summary>
+        public event Action<MarketListingRow, int, bool> OnSellRequested;
 
         private Font _font;
         private GameObject _modalRoot;
@@ -102,12 +104,13 @@ namespace TacSim.UI
         private Button _inspectorOpenWorksBtn;
         private Text _inspectorOpenWorksBtnLbl;
 
-        // Wave LX: Portfolio Valuation Banner + 1-click Plot Best Sell Port
+        // Wave LX: Portfolio Valuation Banner, and what each port pays for the cargo or the locker
         private GameObject _portfolioBarGo;
         private Text _portfolioSummaryText;
-        private Button _portfolioPlotBtn;
-        private Text _portfolioPlotBtnLbl;
-        private string _portfolioBestPortId = string.Empty;
+        /// <summary>One for each port, and a press plots the course there.</summary>
+        private readonly List<Button> _payoutBtns = new List<Button>();
+        private Text _lockerPayoutText;
+        private List<TacSimTradeAndShipState.PortPayout> _payouts = new List<TacSimTradeAndShipState.PortPayout>();
         private RectTransform _splitBodyRt;
         private RectTransform _lockerBodyRt;
 
@@ -142,9 +145,8 @@ namespace TacSim.UI
         private Transform _lockerHoldListRoot;
         private Transform _lockerVaultListRoot;
         private bool _lockerViewOpen;
-        // Review B-86: Receipt-paced sequential batch queue for Stow All / Load All locker transfers.
+        /// <summary>The run that moves all that fits between the hold and the locker.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
-        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
 
         private readonly List<string> _lockerBulkStowCmds = new List<string>();
         private readonly List<string> _lockerBulkLoadCmds = new List<string>();
@@ -214,7 +216,9 @@ namespace TacSim.UI
             public Text TitleText;
             public Text MetaText;
             public Text QtyBadgeText;
+            public Button SellButton;
             public Action OnClick;
+            public Action OnSell;
         }
 
         private sealed class PooledPortOfferRow
@@ -231,9 +235,6 @@ namespace TacSim.UI
         private readonly List<PooledPortOfferRow> _offerPool = new List<PooledPortOfferRow>();
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsAnyInputFocused =>
-            (_searchInput != null && _searchInput.isFocused) ||
-            (_lockerSearchInput != null && _lockerSearchInput.isFocused);
         public InventoryCategoryFilter ActiveFilter => _activeFilter;
         public InventorySortMode ActiveSortMode => _sortMode;
         public string ActiveSearchQuery => _searchQuery;
@@ -252,16 +253,10 @@ namespace TacSim.UI
         public string SelectedGoodId => _selectedGoodId;
         public string FirstVisibleGoodIdForTests { get; private set; } = string.Empty;
         public string PortfolioSummarySnapshot => _portfolioSummaryText != null ? _portfolioSummaryText.text : string.Empty;
-        public bool IsPortfolioPlotButtonVisible => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf;
-        public bool IsPortfolioPlotButtonInteractable => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf && _portfolioPlotBtn.interactable;
-        public bool TriggerPortfolioPlotBestPortForTests()
-        {
-            if (!IsPortfolioPlotButtonInteractable || string.IsNullOrEmpty(_portfolioBestPortId)) return false;
-            string port = _portfolioBestPortId;
-            SetOpen(false);
-            OnPlotCourseRequested?.Invoke(port);
-            return true;
-        }
+        /// <summary>What each port pays, as it stands on the screen: for the cargo, or for the locker while that is open.</summary>
+        public string PayoutsSnapshot => !_portfolioBarGo.activeSelf ? string.Empty : _lockerPayoutText.gameObject.activeSelf ? _lockerPayoutText.text
+            : string.Join("\n", _payoutBtns.FindAll(btn => btn.gameObject.activeSelf).ConvertAll(btn => btn.GetComponentInChildren<Text>().text));
+        internal Button PayoutButtonForTests(string portId) => _payoutBtns[_payouts.FindIndex(port => port.PortId == portId)];
         public int VisibleItemCount { get; private set; }
         public int VisiblePortOfferCount { get; private set; }
         public int HoldCrateSegmentCount { get; private set; }
@@ -292,26 +287,65 @@ namespace TacSim.UI
         public string LockerLoadAllLabelSnapshot => _lockerLoadAllBtnLbl != null ? _lockerLoadAllBtnLbl.text : string.Empty;
         public bool TriggerLockerStowAllForTests()
         {
-            if (!IsLockerStowAllInteractable || _lockerBulkStowCmds.Count == 0) return false;
-            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
-            // refresh port.trade once the entire locker transfer batch completes.
-            BatchQueue.Enqueue(
-                _lockerBulkStowCmds,
-                cmd => OnTransferCommandRequested?.Invoke(cmd),
-                onComplete: () => OnRefreshRequested?.Invoke());
-            return true;
+            return IsLockerStowAllInteractable && MoveInTurn(_lockerBulkStowCmds);
         }
         public bool TriggerLockerLoadAllForTests()
         {
-            if (!IsLockerLoadAllInteractable || _lockerBulkLoadCmds.Count == 0) return false;
-            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
-            // refresh port.trade once the entire locker transfer batch completes.
-            BatchQueue.Enqueue(
-                _lockerBulkLoadCmds,
-                cmd => OnTransferCommandRequested?.Invoke(cmd),
-                onComplete: () => OnRefreshRequested?.Invoke());
+            return IsLockerLoadAllInteractable && MoveInTurn(_lockerBulkLoadCmds);
+        }
+
+        /// <summary>
+        /// Each command waits until the one before it is done, and the board is read again when the run is over
+        /// (B-86, B-155). Meanwhile no other button of the locker is on.
+        /// </summary>
+        private bool MoveInTurn(List<string> commands)
+        {
+            if (commands.Count == 0 || _trade.IsRunOut) return false;
+            void Over()
+            {
+                OnRefreshRequested?.Invoke();
+                RefreshLockerTransferView();
+            }
+            BatchQueue.Enqueue(commands, cmd => OnTransferCommandRequested?.Invoke(cmd), _ => Over());
+            RefreshLockerTransferView();
             return true;
         }
+
+        /// <summary>One transfer or one sale out of the locker. None goes out beside a run.</summary>
+        private bool Transfer(string command)
+        {
+            if (_trade.IsRunOut) return false;
+            OnTransferCommandRequested?.Invoke(command);
+            return true;
+        }
+
+        /// <summary>
+        /// The button that sells from the hold all that the best bid of this port takes. It is on the screen when the server has
+        /// named such a bid. What it does, or null when it is off.
+        /// </summary>
+        private Action DrawSell(Button button, HoldCargoLot lot)
+        {
+            int units = Math.Min(lot.SellableQuantity, lot.BidHere?.Quantity ?? 0);
+            button.gameObject.SetActive(units > 0);
+            if (units <= 0) return null;
+            var bid = lot.BidHere;
+            bool isOut = _trade.IsTradeOut(TacSimTradeAndShipState.SellCommandFor(bid, units, true));
+            button.interactable = !isOut && !IsTurnaroundBlocked;
+            var label = button.GetComponentInChildren<Text>(true);
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 8;
+            label.resizeTextMaxSize = 10;
+            label.text = isOut ? TacSimHudController.SentLabel : $"SELL {units} (+{bid.UnitPriceMinor * units / 100.0:0}cr)";
+            if (!button.interactable) return null;
+            return () =>
+            {
+                OnSellRequested?.Invoke(bid, units, true);
+                RefreshContents();
+            };
+        }
+
+        private static string SellsHere(HoldCargoLot lot, string unit) =>
+            $"<color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(TacSimFeedWords.Rate(lot.BidHere.UnitPriceText, unit))}</color>";
 
         public void SetLockerSearchQuery(string query)
         {
@@ -339,6 +373,7 @@ namespace TacSim.UI
             if (_lockerBodyGo != null) _lockerBodyGo.SetActive(open);
             if (_lockerModeToggleLbl != null)
                 _lockerModeToggleLbl.text = open ? "HOLD & OFFERS" : "PORT LOCKER";
+            RefreshPortfolioSummaryBar();
             if (open) RefreshLockerTransferView();
         }
 
@@ -346,23 +381,19 @@ namespace TacSim.UI
         {
             if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen || _trade.ShipHoldCharterLocked) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, goodId, qty);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnTransferCommandRequested?.Invoke(cmd);
-            return true;
+            return !string.IsNullOrEmpty(cmd) && Transfer(cmd);
         }
 
         public bool TriggerTransferToHoldForTests(string goodId, int qty)
         {
             if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, goodId, qty);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnTransferCommandRequested?.Invoke(cmd);
-            return true;
+            return !string.IsNullOrEmpty(cmd) && Transfer(cmd);
         }
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _filterBtnImages.Clear();
 
             _modalRoot = CreatePanel(
@@ -488,24 +519,32 @@ namespace TacSim.UI
             _lockerModeToggleLbl = _lockerModeToggleBtn.GetComponentInChildren<Text>();
             if (_lockerModeToggleLbl != null) _lockerModeToggleLbl.fontSize = 10;
 
-            // Wave LX: Cargo Portfolio Valuation Banner + 1-Click Plot Best Sell Port
-            _portfolioBarGo = CreatePanel(_modalRoot.transform, "PortfolioValuationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -224f), new Vector2(-16f, -194f), new Color(0.04f, 0.11f, 0.14f, 0.96f));
+            // Wave LX: Cargo Portfolio Valuation Banner, and under it what each port pays
+            _portfolioBarGo = CreatePanel(_modalRoot.transform, "PortfolioValuationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -252f), new Vector2(-16f, -194f), new Color(0.04f, 0.11f, 0.14f, 0.96f));
             _portfolioSummaryText = CreateText(_portfolioBarGo.transform, "CARGO PORTFOLIO", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
             _portfolioSummaryText.supportRichText = true;
-            SetRect(_portfolioSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
-            _portfolioPlotBtn = CreateButton(_portfolioBarGo.transform, "PLOT BEST PORT", new Color(0.14f, 0.50f, 0.36f), () =>
+            SetRect(_portfolioSummaryText.rectTransform, new Vector2(0f, 0.5f), Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, -2f));
+            _lockerPayoutText = CreateText(_portfolioBarGo.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
+            SetRect(_lockerPayoutText.rectTransform, Vector2.zero, new Vector2(1f, 0.5f), new Vector2(10f, 2f), new Vector2(-10f, 0f));
+            int markets = TacSimReference.MarketPortIds.Count;
+            for (int i = 0; i < markets; i++)
             {
-                if (!IsHullWrecked && !IsDockingActive && !string.IsNullOrEmpty(_portfolioBestPortId))
+                int at = i;
+                var btn = CreateButton(_portfolioBarGo.transform, string.Empty, new Color(0.14f, 0.50f, 0.36f), () =>
                 {
-                    string port = _portfolioBestPortId;
+                    if (IsHullWrecked || IsDockingActive) return;
+                    string port = _payouts[at].PortId;
                     SetOpen(false);
                     OnPlotCourseRequested?.Invoke(port);
-                }
-            });
-            _portfolioPlotBtn.name = "PortfolioPlotBestPortBtn";
-            _portfolioPlotBtnLbl = _portfolioPlotBtn.GetComponentInChildren<Text>();
-            if (_portfolioPlotBtnLbl != null) _portfolioPlotBtnLbl.fontSize = 10;
-            SetRect(_portfolioPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 3f), new Vector2(-8f, -3f));
+                });
+                btn.name = $"PortfolioPayout_{i}";
+                var lbl = btn.GetComponentInChildren<Text>();
+                lbl.resizeTextForBestFit = true;
+                lbl.resizeTextMinSize = 8;
+                lbl.resizeTextMaxSize = 10;
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(i / (float)markets, 0f), new Vector2((i + 1) / (float)markets, 0.5f), new Vector2(6f, 3f), new Vector2(-6f, 0f));
+                _payoutBtns.Add(btn);
+            }
             _portfolioBarGo.SetActive(false);
 
             // Split-Pane Body
@@ -601,7 +640,7 @@ namespace TacSim.UI
 
             var itemsViewport = CreatePanel(leftPane.transform, "CargoItemsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -74f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
             itemsViewport.AddComponent<RectMask2D>();
-            _itemsScrollRect = itemsViewport.AddComponent<ScrollRect>();
+            _itemsScrollRect = TacSimScroll.AddTo(itemsViewport);
 
             var itemsContent = new GameObject("CargoItemsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             itemsContent.transform.SetParent(itemsViewport.transform, false);
@@ -675,6 +714,9 @@ namespace TacSim.UI
             var costCard = CreatePanel(metricsRow.transform, "CostBasisCard", new Vector2(0.51f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.11f, 0.17f, 0.95f));
             _inspectorCostBasisText = CreateText(costCard.transform, "<color=#77FFBB><b>WHAT YOU PAID</b></color>\n—", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.95f, 0.99f));
             _inspectorCostBasisText.supportRichText = true;
+            _inspectorCostBasisText.resizeTextForBestFit = true;
+            _inspectorCostBasisText.resizeTextMinSize = 8;
+            _inspectorCostBasisText.resizeTextMaxSize = 12;
             SetRect(_inspectorCostBasisText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
 
             // Bottom section: Daily Published Port Offers Table
@@ -695,7 +737,7 @@ namespace TacSim.UI
 
             var offersViewport = CreatePanel(rightPane.transform, "PortOffersViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -234f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             offersViewport.AddComponent<RectMask2D>();
-            var offersScroll = offersViewport.AddComponent<ScrollRect>();
+            var offersScroll = TacSimScroll.AddTo(offersViewport);
 
             var offersContent = new GameObject("PortOffersContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             offersContent.transform.SetParent(offersViewport.transform, false);
@@ -765,8 +807,8 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (!open)
             {
-                // Review B-155: Never leave a locker transfer batch wedged after modal close.
-                BatchQueue.Clear();
+                BatchQueue.Stop("The window closed.");
+                _twice.Disarm();
                 return;
             }
             _modalRoot.transform.SetAsLastSibling();
@@ -785,8 +827,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            // Review B-155: Clear queued `@inv/move` transfers across disconnect/character switch.
-            BatchQueue.Clear();
+            BatchQueue.Stop(null);
             _selectedGoodId = string.Empty;
             _activeFilter = InventoryCategoryFilter.All;
             _sortMode = InventorySortMode.Default;
@@ -872,25 +913,23 @@ namespace TacSim.UI
                 ? TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ActiveVenue)
                 : (!string.IsNullOrEmpty(_trade.ShipDockedPort)
                     ? TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ShipDockedPort)
-                    : (_trade.IsVoyageUnderWay ? $"Under Way → {_trade.VoyageDestination}" : "In Space"));
+                    : _trade.VoyageLine);
             if (_bulletinMetaText != null)
             {
                 _bulletinMetaText.text =
                     $"<color=#88EEFF><b>{MushProtocol.EscapeUnityRichText(hullLabel)}</b></color>  ·  {MushProtocol.EscapeUnityRichText(portPart)}   |   <color=#FFDD77>{MushProtocol.EscapeUnityRichText(_trade.FormatBulletinAgeSummary())}</color>";
             }
 
-            SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, _trade.HoldMassLimitTonnes, $"{_trade.HoldMassTonnes} / {_trade.HoldMassLimitTonnes} t");
-            SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, _trade.HoldVolumeLimitM3, $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
-            SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, _trade.TankLimitTonnes, $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
-            SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, _trade.StoresLimitCrewDays, $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+            SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, _trade.HoldMassLimitTonnes, _trade.HoldMassText);
+            SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, _trade.HoldVolumeLimitM3, _trade.HoldVolumeText);
+            SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, _trade.TankLimitTonnes, _trade.TankText);
+            SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, _trade.StoresLimitCrewDays, _trade.StoresText);
 
             RefreshHoldBayCrateBar();
             RefreshTurnaroundBar();
             RefreshPortfolioSummaryBar();
             if (_lockerViewOpen)
             {
-                // Review B-155: BatchQueue advancement is driven by authoritative server commit
-                // lines via TacSimGameCoordinator.NotifyBatchQueues(), never by local UI refreshes.
                 RefreshLockerTransferView();
             }
 
@@ -1002,6 +1041,10 @@ namespace TacSim.UI
 
                     string capturedId = lot.GoodId;
                     slot.OnClick = () => SelectItemByGoodId(capturedId);
+                    slot.OnSell = DrawSell(slot.SellButton, lot);
+                    float textEnds = slot.SellButton.gameObject.activeSelf ? -166f : -74f;
+                    slot.TitleText.rectTransform.offsetMax = new Vector2(textEnds, slot.TitleText.rectTransform.offsetMax.y);
+                    slot.MetaText.rectTransform.offsetMax = new Vector2(textEnds, slot.MetaText.rectTransform.offsetMax.y);
                     if (!slot.Root.activeSelf) slot.Root.SetActive(true);
                 }
                 for (int i = visible.Count; i < _itemPool.Count; i++)
@@ -1025,8 +1068,11 @@ namespace TacSim.UI
             long weeklyRentMinor = dailyRentMinor * 7L;
             if (_trade.PortLockerOpen && weeklyRentMinor > 0L)
                 LockerWeeklyRentSummarySnapshot = $"7d Rent: ~{weeklyRentMinor / 100.0:0.00}cr";
+            // Cargo that stays aboard needs no locker, so a new one is not the first thing to press. What is bought at a port
+            // without the ship does.
+            bool staysAboard = _trade.StaysAboardText.Length > 0;
             if (_openLockerBtn != null)
-                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen);
+                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen && !_trade.PortLockerUnread && (!staysAboard || _trade.IsShipElsewhere));
             if (_lockerDebtsBtn != null)
                 _lockerDebtsBtn.gameObject.SetActive(HasLockerArrearsWarning);
             if (_lockerSearchInput != null)
@@ -1039,10 +1085,9 @@ namespace TacSim.UI
                     string venueLbl = string.IsNullOrEmpty(_trade.PortLockerVenue)
                         ? "PORT"
                         : _trade.PortLockerVenue.ToUpperInvariant();
-                    string lockTag = _trade.ShipHoldCharterLocked ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
+                    string lockTag = _trade.ShipHoldCharterLocked && !staysAboard ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
                     string valTag = lkVal.TotalEstValueMinor > 0
-                        ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>" +
-                          (!string.IsNullOrEmpty(lkVal.BestPortLabel) ? $" (Best: {MushProtocol.EscapeUnityRichText(lkVal.BestPortLabel)})" : string.Empty)
+                        ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>"
                         : string.Empty;
                     string rent7Tag = weeklyRentMinor > 0L
                         ? $" · <color=#AADDFF>7d Rent ~{weeklyRentMinor / 100.0:0.00}cr</color>"
@@ -1055,9 +1100,13 @@ namespace TacSim.UI
                         $"{_trade.PortLockerMassKg / 1000f:0.0}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
                         $"Rent {_trade.PortLockerRateText}/d{rent7Tag}{arrearsTag}{valTag}{lockTag}";
                 }
+                else if (_trade.PortLockerUnread)
+                {
+                    _lockerStatusText.text = $"<color=#FFDD66>{TacSimTradeAndShipState.LockerUnreadText}</color>";
+                }
                 else
                 {
-                    _lockerStatusText.text = "<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — 20 t / 40 m³ port vault (1.00cr/t per IC day)";
+                    _lockerStatusText.text = $"<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — {TacSimReference.Constant("locker_kg") / 1000} t / {TacSimReference.Constant("locker_l") / 1000} m³ port vault ({(TacSimReference.Constant("locker_minor_per_t_day") / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}cr/t per IC day)";
                 }
             }
 
@@ -1080,6 +1129,13 @@ namespace TacSim.UI
                 holdHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
                 var hTitle = CreateText(holdHeaderRow.transform, $"SHIP HOLD ({_trade.CargoLots.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
                 SetRect(hTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
+                if (staysAboard)
+                {
+                    var why = CreateText(_lockerHoldListRoot, _trade.StaysAboardText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 0.80f, 0.40f));
+                    why.name = "StaysAboard";
+                    why.supportRichText = false;
+                    why.gameObject.AddComponent<LayoutElement>().preferredHeight = 44f;
+                }
 
                 long remLockerMassKg = _trade.PortLockerMassLimitKg > 0 ? Math.Max(0L, _trade.PortLockerMassLimitKg - _trade.PortLockerMassKg) : long.MaxValue;
                 long remLockerVolL = _trade.PortLockerVolumeLimitL > 0 ? Math.Max(0L, _trade.PortLockerVolumeLimitL - _trade.PortLockerVolumeL) : long.MaxValue;
@@ -1096,15 +1152,15 @@ namespace TacSim.UI
                         continue;
                     }
                     VisibleLockerFilteredHoldCount++;
-                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.MovableQuantity);
+                    bool canMove = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !staysAboard && !string.IsNullOrEmpty(moveCmd);
 
-                    if (!lot.IsSupply && lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
+                    if (!lot.IsSupply && lot.Quantity > 0 && !staysAboard && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
                     {
                         long unitMassKg = lot.TotalMassKg > 0 ? Math.Max(1L, lot.TotalMassKg / lot.Quantity) : 1000L;
                         long unitVolL = lot.TotalVolumeL > 0 ? Math.Max(0L, lot.TotalVolumeL / lot.Quantity) : 0L;
-                        int fitByMass = remLockerMassKg == long.MaxValue ? lot.Quantity : (int)Math.Min(lot.Quantity, remLockerMassKg / unitMassKg);
-                        int fitByVol = (remLockerVolL == long.MaxValue || unitVolL <= 0) ? lot.Quantity : (int)Math.Min(lot.Quantity, remLockerVolL / unitVolL);
+                        int fitByMass = remLockerMassKg == long.MaxValue ? lot.MovableQuantity : (int)Math.Min(lot.MovableQuantity, remLockerMassKg / unitMassKg);
+                        int fitByVol = (remLockerVolL == long.MaxValue || unitVolL <= 0) ? lot.MovableQuantity : (int)Math.Min(lot.MovableQuantity, remLockerVolL / unitVolL);
                         int fitQty = Math.Max(0, Math.Min(fitByMass, fitByVol));
                         if (fitQty > 0)
                         {
@@ -1121,20 +1177,30 @@ namespace TacSim.UI
 
                     var row = CreatePanel(_lockerHoldListRoot, $"HoldTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
-                    var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
-                    var btn = CreateButton(row.transform, "STASH ->", canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
+                    string unitWord = TacSimFeedWords.UnitWord(lot.Unit);
+                    string bidPart = lot.BidHere != null ? $" · {SellsHere(lot, unitWord)}" : string.Empty;
+                    var lbl = CreateText(row.transform, $"{MushProtocol.EscapeUnityRichText(lot.Label)} · {TacSimFeedWords.Amount(lot.Quantity, lot.Unit)}{bidPart}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    // The sale stands where the stash button would be, or beside it.
+                    float right = staysAboard ? -6f : -116f;
+                    Action sell = null;
+                    var sellBtn = CreateButton(row.transform, "SELL", new Color(0.66f, 0.42f, 0.10f), () => sell?.Invoke());
+                    sell = DrawSell(sellBtn, lot);
+                    SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(right - 106f, 3f), new Vector2(right, -3f));
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2((sellBtn.gameObject.activeSelf ? right - 106f : right) - 2f, 0f));
+                    if (staysAboard) continue;
+                    string stashLabel = lot.MovableQuantity <= 0 ? "SEALED" : lot.MovableQuantity < lot.Quantity ? $"STASH {lot.MovableQuantity} ->" : "STASH ->";
+                    var btn = CreateButton(row.transform, stashLabel, canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
-                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                        if (canMove) Transfer(moveCmd);
                     });
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
 
-                bool canBulkStow = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && _lockerBulkStowCmds.Count > 0;
+                bool canBulkStow = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !staysAboard && _lockerBulkStowCmds.Count > 0;
                 string stowAllLabel = _trade.ShipHoldCharterLocked
                     ? "CHARTER LOCKED"
-                    : (_lockerBulkStowCmds.Count > 0 ? $"STOW ALL ({_lockerBulkStowCmds.Count} · {stowFitTonnes}t) ->" : "LOCKER FULL");
+                    : (_lockerBulkStowCmds.Count > 0 ? $"STOW ALL ({_lockerBulkStowCmds.Count} · {stowFitTonnes}t) ->" : "NOTHING TO STOW");
                 _lockerStowAllBtn = CreateButton(holdHeaderRow.transform, stowAllLabel, canBulkStow ? new Color(0.14f, 0.52f, 0.38f) : new Color(0.24f, 0.26f, 0.30f), () =>
                 {
                     TriggerLockerStowAllForTests();
@@ -1143,14 +1209,15 @@ namespace TacSim.UI
                 _lockerStowAllBtnLbl = _lockerStowAllBtn.GetComponentInChildren<Text>();
                 if (_lockerStowAllBtnLbl != null) _lockerStowAllBtnLbl.fontSize = 9;
                 SetRect(_lockerStowAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 1f), new Vector2(-2f, -1f));
-                _lockerStowAllBtn.gameObject.SetActive(_trade.PortLockerOpen && VisibleLockerFilteredHoldCount > 0);
+                _lockerStowAllBtn.gameObject.SetActive(_trade.PortLockerOpen && VisibleLockerFilteredHoldCount > 0 && !staysAboard);
             }
 
             if (_lockerVaultListRoot != null)
             {
                 var vaultHeaderRow = CreatePanel(_lockerVaultListRoot, "LockerTransferHeaderRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
                 vaultHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
-                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
+                string lotsText = _trade.PortLockerUnread ? "not known" : $"{_trade.PortLockerItems.Count} lots";
+                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({lotsText})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
                 SetRect(lTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
 
                 long holdMaxKg = _trade.HoldMassLimitTonnes > 0 ? _trade.HoldMassLimitTonnes * 1000L : 0L;
@@ -1175,17 +1242,17 @@ namespace TacSim.UI
                         string portBit = !string.IsNullOrEmpty(lotVal.BestPortName) ? $" @ {lotVal.BestPortName}" : string.Empty;
                         valSuffix = $" · ~{Math.Round(lotVal.EstValueMinor / 100.0):0}cr{portBit}";
                     }
-                    string rowText = $"{lot.Label} · {lot.Quantity} {lot.Unit}{valSuffix}";
+                    string rowText = $"{lot.Label} · {TacSimFeedWords.Amount(lot.Quantity, lot.Unit)}{valSuffix}";
                     if (vaultSb.Length > 0) vaultSb.Append("\n");
                     vaultSb.Append(rowText);
 
-                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.MovableQuantity);
+                    bool canMove = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
 
                     if (lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
                     {
                         long unitMassKg = lot.TotalMassKg > 0 ? Math.Max(1L, lot.TotalMassKg / lot.Quantity) : 1000L;
-                        int fitQty = remHoldMassKg == long.MaxValue ? lot.Quantity : (int)Math.Min(lot.Quantity, remHoldMassKg / unitMassKg);
+                        int fitQty = remHoldMassKg == long.MaxValue ? lot.MovableQuantity : (int)Math.Min(lot.MovableQuantity, remHoldMassKg / unitMassKg);
                         if (fitQty > 0)
                         {
                             string bulkCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, fitQty);
@@ -1201,29 +1268,33 @@ namespace TacSim.UI
                     var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     var localBid = FindLocalFundedBidForLockerGood(lot.GoodId, lot.Label);
-                    bool canDirectSell = !IsTurnaroundBlocked && _trade.PortLockerOpen && _trade.PortLockerVaultId > 0UL && localBid != null;
+                    // A port house buys only from a docked hold: only a player's own bid takes goods from the locker.
+                    bool canDirectSell = !IsTurnaroundBlocked && _trade.PortLockerOpen && _trade.PortLockerVaultId > 0UL &&
+                        localBid != null && localBid.IsPersonal && lot.SellableQuantity > 0;
                     var lbl = CreateText(row.transform, rowText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(canDirectSell ? -224f : -118f, 0f));
                     if (canDirectSell)
                     {
-                        string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.Quantity, sellAll: true, fromVaultId: _trade.PortLockerVaultId);
+                        string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.SellableQuantity, sellAll: !TacSimTradeAndShipState.IsPartGood(lot.GoodId), fromVaultId: _trade.PortLockerVaultId);
                         var sellBtn = CreateButton(row.transform, "SELL LOCKER", new Color(0.56f, 0.34f, 0.14f), () =>
                         {
-                            OnTransferCommandRequested?.Invoke(sellCmd);
+                            Transfer(sellCmd);
                         });
+                        sellBtn.interactable = !_trade.IsRunOut;
                         SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 3f), new Vector2(-116f, -3f));
                         if (!string.IsNullOrEmpty(lot.GoodId)) _lockerDirectSellBtns[lot.GoodId] = sellBtn;
                     }
-                    var btn = CreateButton(row.transform, "<- LOAD", canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
+                    string loadLabel = lot.MovableQuantity <= 0 ? "SEALED" : lot.MovableQuantity < lot.Quantity ? $"<- LOAD {lot.MovableQuantity}" : "<- LOAD";
+                    var btn = CreateButton(row.transform, loadLabel, canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
-                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                        if (canMove) Transfer(moveCmd);
                     });
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
 
-                bool canBulkLoad = !IsTurnaroundBlocked && _trade.PortLockerOpen && _lockerBulkLoadCmds.Count > 0;
-                string loadAllLabel = _lockerBulkLoadCmds.Count > 0 ? $"<- LOAD ALL ({_lockerBulkLoadCmds.Count} · {loadFitTonnes}t)" : "HOLD FULL";
+                bool canBulkLoad = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && _lockerBulkLoadCmds.Count > 0;
+                string loadAllLabel = _lockerBulkLoadCmds.Count > 0 ? $"<- LOAD ALL ({_lockerBulkLoadCmds.Count} · {loadFitTonnes}t)" : "NOTHING TO LOAD";
                 _lockerLoadAllBtn = CreateButton(vaultHeaderRow.transform, loadAllLabel, canBulkLoad ? new Color(0.14f, 0.48f, 0.60f) : new Color(0.24f, 0.26f, 0.30f), () =>
                 {
                     TriggerLockerLoadAllForTests();
@@ -1255,14 +1326,40 @@ namespace TacSim.UI
             return true;
         }
 
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
+
+        private static List<string> Buys(params string[] commands) => new List<string>(Array.FindAll(commands, command => !string.IsNullOrEmpty(command)));
+        private List<string> FuelBuys => Buys(_lastTurnaroundPlan.HasFuelBuy ? _lastTurnaroundPlan.FuelBuyCommand : null);
+        private List<string> StoresBuys => Buys(_lastTurnaroundPlan.HasStoresBuy ? _lastTurnaroundPlan.StoresBuyCommand : null);
+        private List<string> AllBuys => Buys(
+            _lastTurnaroundPlan.HasFuelBuy ? _lastTurnaroundPlan.FuelBuyCommand : null,
+            _lastTurnaroundPlan.HasStoresBuy ? _lastTurnaroundPlan.StoresBuyCommand : null);
+
+        /// <summary>The first press shows the total, and the second one buys (Q-53-7).</summary>
+        private bool BuySupplies(List<string> buys, long totalMinor, Text label)
+        {
+            string sends = string.Join("\n", buys);
+            if (_trade.AreSuppliesOut(sends)) return false;
+            if (!_twice.PressToPay(sends, FormatCredits(totalMinor), label)) return true;
+            OnTurnaroundCommandsRequested?.Invoke(buys);
+            _trade.NoteTradeSent(sends);
+            RefreshTurnaroundBar();
+            return true;
+        }
+
+        private void DrawSupplies(List<string> buys, long totalMinor, Button button, Text label)
+        {
+            string sends = string.Join("\n", buys);
+            button.interactable = !_trade.AreSuppliesOut(sends);
+            if (button.interactable) _twice.RedrawnToPay(sends, FormatCredits(totalMinor), label);
+            else label.text = TacSimHudController.SentLabel;
+        }
+
         public bool TriggerTurnaroundFuel()
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
-            {
-                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.FuelBuyCommand });
-                return true;
-            }
+                return BuySupplies(FuelBuys, _lastTurnaroundPlan.FuelBuy.CostMinor, _turnaroundFuelBtnLbl);
             if (_lastTurnaroundPlan.FuelMissingTonnes > 0)
             {
                 SetOpen(false);
@@ -1276,10 +1373,7 @@ namespace TacSim.UI
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
-            {
-                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.StoresBuyCommand });
-                return true;
-            }
+                return BuySupplies(StoresBuys, _lastTurnaroundPlan.StoresBuy.CostMinor, _turnaroundStoresBtnLbl);
             if (_lastTurnaroundPlan.StoresMissingDays > 0)
             {
                 SetOpen(false);
@@ -1292,16 +1386,7 @@ namespace TacSim.UI
         public bool TriggerTurnaroundAll()
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
-            var cmds = new List<string>(2);
-            if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
-                cmds.Add(_lastTurnaroundPlan.FuelBuyCommand);
-            if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
-                cmds.Add(_lastTurnaroundPlan.StoresBuyCommand);
-            if (cmds.Count > 0)
-            {
-                OnTurnaroundCommandsRequested?.Invoke(cmds);
-                return true;
-            }
+            if (AllBuys.Count > 0) return BuySupplies(AllBuys, _lastTurnaroundPlan.TotalCostMinor, _turnaroundAllBtnLbl);
             if (!_lastTurnaroundPlan.BothSuppliesReady)
             {
                 SetOpen(false);
@@ -1319,13 +1404,13 @@ namespace TacSim.UI
             var cargoLots = _trade.CargoLots;
             int lotCount = cargoLots != null ? cargoLots.Count : 0;
             long maxKg = Math.Max(1000L, _trade.HoldMassLimitTonnes * 1000L);
-            long usedKg = Math.Max(0L, _trade.HoldMassTonnes * 1000L);
+            long usedKg = _trade.HoldMassKg;
             int pct = Mathf.Clamp(Mathf.RoundToInt((float)usedKg / maxKg * 100f), 0, 100);
 
             if (_crateBarSummaryText != null)
             {
                 _crateBarSummaryText.text = lotCount > 0
-                    ? $"<color=#66DDFF><b>HOLD BAY:</b></color> {_trade.HoldMassTonnes}/{_trade.HoldMassLimitTonnes}t ({pct}% · {lotCount} {(lotCount == 1 ? "lot" : "lots")})"
+                    ? $"<color=#66DDFF><b>HOLD BAY:</b></color> {usedKg / 1000.0:0.0}/{_trade.HoldMassLimitTonnes}t ({pct}% · {lotCount} {(lotCount == 1 ? "lot" : "lots")})"
                     : $"<color=#66DDFF><b>HOLD BAY:</b></color> 0/{_trade.HoldMassLimitTonnes}t (Empty)";
             }
 
@@ -1356,12 +1441,13 @@ namespace TacSim.UI
                 seg.Root.name = $"HoldCrate_{lot.GoodId}";
                 SetRect(seg.Rect, new Vector2(x0, 0f), new Vector2(x1, 1f), new Vector2(1f, 1f), new Vector2(-1f, -1f));
 
-                TacSimUiTheme.GetCommodityIcon(lot.GoodId, out var tint);
+                // Not the tint of the icon: a bought icon has none, and the crate would be white under white words.
+                TacSimUiTheme.NormalizeCommodityIconFamily(lot.GoodId, out var tint);
                 bool isSel = !string.IsNullOrEmpty(_selectedGoodId) &&
                     string.Equals(lot.GoodId, _selectedGoodId, StringComparison.OrdinalIgnoreCase);
                 seg.Background.color = isSel
-                    ? new Color(Mathf.Min(1f, tint.r * 1.05f), Mathf.Min(1f, tint.g * 1.05f), Mathf.Min(1f, tint.b * 1.05f), 0.95f)
-                    : new Color(tint.r * 0.62f, tint.g * 0.62f, tint.b * 0.62f, 0.88f);
+                    ? new Color(tint.r * 0.68f, tint.g * 0.68f, tint.b * 0.68f, 0.95f)
+                    : new Color(tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, 0.88f);
 
                 string shortLbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
                 if (shortLbl.Length > 14) shortLbl = shortLbl.Substring(0, 12) + "…";
@@ -1460,6 +1546,7 @@ namespace TacSim.UI
                     _turnaroundFuelBtnLbl.text = p.HasFuelBuy
                         ? $"FUEL +{p.FuelBuy.BuyQuantity}t ({FormatCredits(p.FuelBuy.CostMinor)})"
                         : $"FUEL (-{p.FuelMissingTonnes}t · EXCHANGE)";
+                    DrawSupplies(FuelBuys, p.FuelBuy.CostMinor, _turnaroundFuelBtn, _turnaroundFuelBtnLbl);
                 }
             }
 
@@ -1472,6 +1559,7 @@ namespace TacSim.UI
                     _turnaroundStoresBtnLbl.text = p.HasStoresBuy
                         ? $"STORES +{p.StoresBuy.BuyQuantity}d ({FormatCredits(p.StoresBuy.CostMinor)})"
                         : $"STORES (-{p.StoresMissingDays}d · EXCHANGE)";
+                    DrawSupplies(StoresBuys, p.StoresBuy.CostMinor, _turnaroundStoresBtn, _turnaroundStoresBtnLbl);
                 }
             }
 
@@ -1482,6 +1570,7 @@ namespace TacSim.UI
                 if (showAll && _turnaroundAllBtnLbl != null)
                 {
                     _turnaroundAllBtnLbl.text = $"TURNAROUND ALL ({FormatCredits(p.TotalCostMinor)})";
+                    DrawSupplies(AllBuys, p.TotalCostMinor, _turnaroundAllBtn, _turnaroundAllBtnLbl);
                 }
             }
         }
@@ -1512,7 +1601,7 @@ namespace TacSim.UI
             string safeTitle = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
             string unitWord = ShortUnit(lot.Unit);
             if (_inspectorTitleText != null)
-                _inspectorTitleText.text = $"{safeTitle}   <color=#77FFBB>×{lot.Quantity} {MushProtocol.EscapeUnityRichText(unitWord)}</color>";
+                _inspectorTitleText.text = $"{safeTitle}   <color=#77FFBB>×{(unitWord == "d" ? $"{lot.Quantity} d" : MushProtocol.EscapeUnityRichText(TacSimFeedWords.Amount(lot.Quantity, lot.Unit)))}</color>";
 
             if (_inspectorSubtitleText != null)
             {
@@ -1554,7 +1643,7 @@ namespace TacSim.UI
             {
                 var csb = new StringBuilder(220);
                 csb.Append("<color=#77FFBB><b>WHAT YOU PAID (COST BASIS)</b></color>\n");
-                if (lot.AvgCostMinor.HasValue)
+                if (lot.UnitCostMinor.HasValue && lot.AvgCostMinor.HasValue)
                 {
                     string srcTag = lot.CostSource == "mined"
                         ? "<color=#FFCC66>[MINED]</color>"
@@ -1567,17 +1656,18 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    csb.Append("Avg Paid: <color=#AABBCC>Not recorded</color>\n");
+                    csb.Append($"Avg Paid: <color=#AABBCC>Cost {_trade.NoCostWords(lot)}</color>\n");
                     if (lot.ReferenceMinor > 0)
                         csb.AppendFormat("Ref Value: <color=#AABBCC>~{0}/{1}</color>\n", FormatCredits(lot.ReferenceMinor), MushProtocol.EscapeUnityRichText(unitWord));
                 }
 
-                if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid) && bestBid.BestBidMinor.HasValue)
+                if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, qty: lot.Quantity) && bestBid.BestBidMinor.HasValue)
                 {
-                    long estRev = bestBid.BestBidMinor.Value * lot.Quantity;
-                    if (lot.AvgCostMinor.HasValue)
+                    int wanted = Math.Min(lot.Quantity, bestBid.BidQuantity);
+                    long estRev = bestBid.BestBidMinor.Value * wanted;
+                    if (lot.UnitCostMinor.HasValue)
                     {
-                        long plTotal = (bestBid.BestBidMinor.Value - lot.AvgCostMinor.Value) * lot.Quantity;
+                        long plTotal = (bestBid.BestBidMinor.Value - lot.UnitCostMinor.Value) * wanted;
                         string plCol = plTotal >= 0 ? "#66FF99" : "#FF8877";
                         string sign = plTotal >= 0 ? "+" : "";
                         csb.AppendFormat("Best Offer: <b>{0}</b> (<color={1}><b>{2}{3}</b></color>)",
@@ -1597,13 +1687,12 @@ namespace TacSim.UI
                 {
                     InspectorRefiningSummarySnapshot = refOpp.SummaryText;
                     csb.Append("\n");
-                    string refCol = refOpp.ValueAddMinor > 0 ? "#66FF99" : "#FFCC66";
-                    csb.AppendFormat("<color={0}><b>{1}</b></color>", refCol, MushProtocol.EscapeUnityRichText(refOpp.SummaryText));
+                    csb.AppendFormat("<color=#FFCC66><b>{0}</b></color>", MushProtocol.EscapeUnityRichText(refOpp.SummaryText));
                     if (_inspectorOpenWorksBtn != null && refOpp.ValueAddMinor > 0)
                     {
                         _inspectorOpenWorksBtn.gameObject.SetActive(true);
                         if (_inspectorOpenWorksBtnLbl != null)
-                            _inspectorOpenWorksBtnLbl.text = $"WORKS (+{Math.Round(refOpp.ValueAddMinor / 100.0):0}cr)";
+                            _inspectorOpenWorksBtnLbl.text = "WORKS";
                     }
                 }
                 _inspectorCostBasisText.text = csb.ToString();
@@ -1642,9 +1731,9 @@ namespace TacSim.UI
                     : string.Empty;
 
                 string plPart = string.Empty;
-                if (q.BestBidMinor.HasValue && q.BidQuantity > 0 && lot.AvgCostMinor.HasValue)
+                if (q.BestBidMinor.HasValue && q.BidQuantity > 0 && lot.UnitCostMinor.HasValue)
                 {
-                    long deltaUnit = q.BestBidMinor.Value - lot.AvgCostMinor.Value;
+                    long deltaUnit = q.BestBidMinor.Value - lot.UnitCostMinor.Value;
                     int sellable = Mathf.Min(lot.Quantity, q.BidQuantity);
                     long deltaTotal = deltaUnit * sellable;
                     string col = deltaUnit >= 0 ? "#66FF99" : "#FF8877";
@@ -1733,6 +1822,9 @@ namespace TacSim.UI
 
                 slot.TitleText = CreateText(card.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.UpperLeft, Color.white);
                 slot.TitleText.supportRichText = true;
+                slot.TitleText.resizeTextForBestFit = true;
+                slot.TitleText.resizeTextMinSize = 9;
+                slot.TitleText.resizeTextMaxSize = 13;
                 slot.TitleText.raycastTarget = false;
                 SetRect(slot.TitleText.rectTransform, new Vector2(0f, 0.52f), new Vector2(1f, 1f), new Vector2(60f, 0f), new Vector2(-74f, -6f));
 
@@ -1745,6 +1837,10 @@ namespace TacSim.UI
                 slot.QtyBadgeText.supportRichText = true;
                 slot.QtyBadgeText.raycastTarget = false;
                 SetRect(slot.QtyBadgeText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-70f, 4f), new Vector2(-10f, -4f));
+
+                slot.SellButton = CreateButton(card.transform, "SELL", new Color(0.66f, 0.42f, 0.10f), () => slot.OnSell?.Invoke());
+                SetRect(slot.SellButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-162f, 12f), new Vector2(-68f, -12f));
+                slot.SellButton.gameObject.SetActive(false);
 
                 card.SetActive(false);
                 _itemPool.Add(slot);
@@ -1807,23 +1903,24 @@ namespace TacSim.UI
 
         private string FormatCompactCost(HoldCargoLot lot)
         {
-            if (lot.AvgCostMinor.HasValue)
+            if (lot.CostSource == "mined")
+                return "<color=#FFCC66>Mined (0cr)</color>";
+            if (lot.UnitCostMinor.HasValue)
             {
-                if (lot.CostSource == "mined")
-                    return "<color=#FFCC66>Mined (0cr)</color>";
                 string avgStr = !string.IsNullOrEmpty(lot.AvgCostText) ? lot.AvgCostText : FormatCredits(lot.AvgCostMinor.Value);
                 return $"<color=#A8E8C8>Paid {MushProtocol.EscapeUnityRichText(avgStr)}/{MushProtocol.EscapeUnityRichText(ShortUnit(lot.Unit))}</color>";
             }
-            return "<color=#8096A8>Cost unrecorded</color>";
+            return $"<color=#8096A8>Cost {_trade.NoCostWords(lot)}</color>";
         }
 
         private string FormatCompactBestSpread(HoldCargoLot lot)
         {
-            if (_trade == null || !_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid) || !bestBid.BestBidMinor.HasValue)
+            if (lot.BidHere != null) return $"  ·  {SellsHere(lot, ShortUnit(lot.Unit))}";
+            if (_trade == null || !_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, qty: lot.Quantity) || !bestBid.BestBidMinor.HasValue)
                 return string.Empty;
-            if (lot.AvgCostMinor.HasValue)
+            if (lot.UnitCostMinor.HasValue)
             {
-                long delta = bestBid.BestBidMinor.Value - lot.AvgCostMinor.Value;
+                long delta = bestBid.BestBidMinor.Value - lot.UnitCostMinor.Value;
                 string col = delta >= 0 ? "#66FF99" : "#FF8877";
                 string sign = delta >= 0 ? "+" : "";
                 return $"  ·  <color={col}>{sign}{FormatCredits(delta)} @ {MushProtocol.EscapeUnityRichText(bestBid.PortName)}</color>";
@@ -1902,15 +1999,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
             return t;
@@ -1929,28 +2018,11 @@ namespace TacSim.UI
             return btn;
         }
 
-        private long EstimateLotBestValueMinor(HoldCargoLot lot)
-        {
-            if (lot == null || lot.Quantity <= 0 || _trade == null) return 0;
-            if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, excludeCurrentPort: false) &&
-                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
-            {
-                return bestBid.BestBidMinor.Value * lot.Quantity;
-            }
-            return lot.ReferenceMinor > 0 ? lot.ReferenceMinor * lot.Quantity : 0;
-        }
+        private long EstimateLotBestValueMinor(HoldCargoLot lot) =>
+            _trade == null ? 0L : _trade.EstimateCargoLotBestSaleMinor(lot, out _);
 
-        private long EstimateLotNetProfitMinor(HoldCargoLot lot)
-        {
-            if (lot == null || lot.Quantity <= 0) return long.MinValue;
-            long val = EstimateLotBestValueMinor(lot);
-            if (val <= 0) return long.MinValue;
-            if (string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase))
-                return val;
-            if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
-                return val - (lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity));
-            return long.MinValue;
-        }
+        private long EstimateLotNetProfitMinor(HoldCargoLot lot) =>
+            _trade?.EstimateCargoLotNetProfitMinor(lot) ?? long.MinValue;
 
         private int CompareInventoryLots(HoldCargoLot a, HoldCargoLot b, InventorySortMode mode)
         {
@@ -1982,20 +2054,35 @@ namespace TacSim.UI
         {
             if (_portfolioBarGo == null || _trade == null) return;
             var p = _trade.ComputeCargoPortfolioSummary();
-            bool show = p.LotCount > 0;
+            bool ofLocker = _lockerViewOpen && _trade.PortLockerOpen;
+            _payouts = _trade.PortPayouts(ofLocker ? _trade.PortLockerItems : _trade.CargoLots);
+            bool show = p.LotCount > 0 || (ofLocker && _payouts.Count > 0);
             _portfolioBarGo.SetActive(show);
-            float bodyTop = show ? -230f : -196f;
+            float bodyTop = show ? -258f : -196f;
             if (_splitBodyRt != null) _splitBodyRt.offsetMax = new Vector2(-16f, bodyTop);
             if (_lockerBodyRt != null) _lockerBodyRt.offsetMax = new Vector2(-16f, bodyTop);
-            if (!show)
+            if (!show) return;
+
+            // A plain list, the nearest first: the pilot weighs the way and the fuel.
+            _lockerPayoutText.gameObject.SetActive(ofLocker);
+            _lockerPayoutText.text = string.Join("  ·  ", _payouts.ConvertAll(port => port.Words));
+            for (int i = 0; i < _payoutBtns.Count; i++)
             {
-                _portfolioBestPortId = string.Empty;
-                return;
+                bool any = !ofLocker && i < _payouts.Count;
+                _payoutBtns[i].gameObject.SetActive(any);
+                if (!any) continue;
+                _payoutBtns[i].interactable = !IsHullWrecked && !IsDockingActive && _payouts[i].FlightSecs != 0.0;
+                _payoutBtns[i].GetComponentInChildren<Text>().text = _payouts[i].Words;
             }
+            string payouts = _payouts.Count > 0
+                ? $" · What the ports pay for {(ofLocker ? "this locker" : "this cargo")}, before fuel. The flight is with a full hold{(ofLocker ? string.Empty : ". Press one to plot the course")}:"
+                : string.Empty;
 
             var sb = new StringBuilder(160);
             sb.Append("<color=#66DDFF><b>PORTFOLIO:</b></color> ");
-            if (p.HasCostBasis)
+            if (p.LotCount == 0)
+                sb.Append("no cargo aboard");
+            else if (p.HasCostBasis)
                 sb.Append($"Paid <b>{FormatCredits(p.TotalCostBasisMinor)}</b>");
             else
                 sb.Append($"{p.TotalTonnes}t cargo");
@@ -2007,34 +2094,17 @@ namespace TacSim.UI
                 string sign = p.EstimatedNetPnlMinor >= 0 ? "+" : "";
                 sb.Append($" · Net <color={col}><b>{sign}{FormatCredits(p.EstimatedNetPnlMinor)}</b></color>");
             }
-            if (p.HasBestPort)
-            {
-                sb.Append($" · Best Port: <b>{MushProtocol.EscapeUnityRichText(p.BestPortLabel)}</b> (~{FormatCredits(p.BestPortGrossMinor)})");
-            }
-            if (_portfolioSummaryText != null)
-                _portfolioSummaryText.text = sb.ToString();
-
-            _portfolioBestPortId = p.HasBestPort ? p.BestPortId : string.Empty;
-            if (_portfolioPlotBtn != null)
-            {
-                bool showPlot = p.HasBestPort && !string.IsNullOrEmpty(_portfolioBestPortId);
-                _portfolioPlotBtn.gameObject.SetActive(showPlot);
-                bool canPlot = showPlot && !IsHullWrecked && !IsDockingActive;
-                _portfolioPlotBtn.interactable = canPlot;
-                if (_portfolioPlotBtnLbl != null)
-                {
-                    _portfolioPlotBtnLbl.text = IsHullWrecked
-                        ? "HULL WRECKED"
-                        : (IsDockingActive ? "DOCKING" : $"PLOT → {_portfolioBestPortId.ToUpperInvariant()}");
-                }
-            }
+            if (p.UnknownCostLotCount > 0)
+                sb.Append($" · <color=#AABBCC>Cost unknown for {p.UnknownCostLotCount} of {p.LotCount}</color>");
+            sb.Append(payouts);
+            _portfolioSummaryText.text = sb.ToString();
         }
 
         private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
         {
             var go = CreatePanel(parent, "InputField", aMin, aMax, oMin, oMax, new Color(0.06f, 0.11f, 0.17f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.06f, 0.11f, 0.17f, 0.96f));
-            var field = go.AddComponent<InputField>();
+            var field = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.55f, 0.68f, 0.78f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 1f), new Vector2(-6f, -1f));
             var txt = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

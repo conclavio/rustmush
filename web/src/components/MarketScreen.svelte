@@ -6,7 +6,7 @@
   // forms, the same sentences — though the web has the room to paint every column, so the
   // holdings' PHASE and FLAGS show here at any width.
   //
-  // **Nothing here sends.** A click selects a row; the legend's keys (`b k t a l x`) open a form
+  // **Nothing here sends.** A click selects a row; the legend's keys (`b k t a l x f o`) open a form
   // over the selection; only Submit inside the form sends, through `app.submitMarket` — one
   // typed `MindRequest::Market`, never a line, never `onCmd`. The rows paint the keyframe's own
   // fields: a price is its `price_text`, a listing is its 8-character code, and nothing else of
@@ -14,12 +14,15 @@
   import type { GameApp } from "$lib/game.svelte";
   import {
     EMPTY_SECTION,
+    MORE_OFFERS,
     MORE_PAGES,
     NO_PAGE,
     NO_PAGE_YET,
+    actsFor,
     holdingFlags,
     holdingKind,
     holdingNumber,
+    licenseOfferText,
     listingFlags,
     ownStrip,
     phaseCell,
@@ -39,7 +42,7 @@
 
   // A pick lets go of the button it clicked: the shell leaves every bare key to a focused
   // control (`isInteractiveControl`, `Game.svelte`), so a row button that kept the focus would
-  // swallow the very `b k t a l x h ] [` the selection was made for.
+  // swallow the very `b k t a l x f o h ] [` the selection was made for.
   function pickListing(code: string, button: HTMLElement): void {
     button.blur();
     app.market.selected = code;
@@ -64,6 +67,7 @@
 <div class="market">
   <section class="pane listings" class:focused={m.focus === "listings"} aria-label="mind market">
     <h2>mind market</h2>
+    {#if m.organization !== null}<p class="notice">{actsFor(m.organization)}</p>{/if}
     {#if view === null}
       <p class="muted">{m.marketBad ? NO_PAGE : NO_PAGE_YET}</p>
     {:else}
@@ -131,6 +135,12 @@
       <p class="muted">{m.holdingsBad ? NO_PAGE : NO_PAGE_YET}</p>
     {:else}
       {#if holdings.notice !== null}<p class="notice">{holdings.notice}</p>{/if}
+      {#if holdings.offers !== null && holdings.offers.length > 0}
+        <ul class="own" aria-label="licenses offered to you">
+          {#each holdings.offers as offer, i (i)}<li>{licenseOfferText(offer)}</li>{/each}
+          {#if holdings.moreOffers}<li class="muted">{MORE_OFFERS}</li>{/if}
+        </ul>
+      {/if}
       {#if holdings.rows.length > 0}
         <table>
           <thead>

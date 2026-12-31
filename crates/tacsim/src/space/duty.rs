@@ -22,6 +22,7 @@ use mush_economy::{AccountId, Amount};
 use mush_org::{OrgId, PrincipalId};
 
 use crate::polity::{PlaceTerms, TermsRow};
+use crate::port_tick::Reads;
 
 /// **The terms a hull meets at the picket** (Q-50-10): those pinned on its passage when it was
 /// filed or engaged from free flight, else the terms live now.
@@ -50,9 +51,9 @@ pub fn live_terms(w: &World) -> Option<PlaceTerms> {
 /// ship's store, at its catalog baseline per ledger unit, pooled and lots alike. `None` when the
 /// goods table is missing; a good whose hold will not read counts nothing (and is logged).
 #[must_use]
-pub fn dutiable_value_major(ctx: &Ctx<'_>, hull: ObjId) -> Option<(u64, u64)> {
+pub fn dutiable_value_major(ctx: &impl Reads, hull: ObjId) -> Option<(u64, u64)> {
     let goods = ctx
-        .w
+        .world()
         .module_state::<crate::store::TacsimStore>()?
         .goods()?
         .goods
@@ -87,7 +88,7 @@ pub struct DutyQuote {
 /// **The duty a hull owes under `row`** (Q-50-6): `transit_duty_permille` of the cargo's value,
 /// never under the floor. `None` for an empty hold or a row that levies no duty.
 #[must_use]
-pub fn quote_duty(ctx: &Ctx<'_>, hull: ObjId, row: &TermsRow) -> Option<DutyQuote> {
+pub fn quote_duty(ctx: &impl Reads, hull: ObjId, row: &TermsRow) -> Option<DutyQuote> {
     if row.transit_duty_permille == 0 && row.transit_floor_major == 0 {
         return None;
     }
@@ -95,7 +96,7 @@ pub fn quote_duty(ctx: &Ctx<'_>, hull: ObjId, row: &TermsRow) -> Option<DutyQuot
     if units == 0 {
         return None;
     }
-    let duty_minor = duty_on_value(ctx.w, value_major, row)?;
+    let duty_minor = duty_on_value(ctx.world(), value_major, row)?;
     Some(DutyQuote {
         value_major,
         duty_minor,
@@ -150,24 +151,35 @@ pub fn reason_clause(w: &World, terms: &PlaceTerms) -> Option<String> {
     Some(format!("{name} hold{}", since.unwrap_or_default()))
 }
 
+/// **The duty that `hull` will meet on `route`** with what is aboard now, under `terms`. `None` when
+/// the route does not cross the picket, the terms levy nothing, or the hold is empty.
+#[must_use]
+pub fn estimate(
+    ctx: &impl Reads,
+    hull: ObjId,
+    route: &CanonicalId,
+    terms: &PlaceTerms,
+) -> Option<DutyQuote> {
+    if !route_crosses_picket(ctx.world(), route) {
+        return None;
+    }
+    quote_duty(ctx, hull, terms.row.as_ref()?)
+}
+
 /// **The duty estimate a pilot reads before the picket** (Q-50-8, Q-50-9): on `+ship/plan` and at
 /// the filing, for a route that crosses the picket, under `terms` (live for the plan, pinned for
-/// the filing). `None` when the route does not cross, the terms levy nothing, or the hold is
-/// empty. `pinned` adds the filing's note.
+/// the filing). `None` as [`estimate`]. `pinned` adds the filing's note.
 #[must_use]
 pub fn estimate_line(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hull: ObjId,
     route: &CanonicalId,
     terms: &PlaceTerms,
     pinned: bool,
 ) -> Option<String> {
-    if !route_crosses_picket(ctx.w, route) {
-        return None;
-    }
-    let quote = quote_duty(ctx, hull, terms.row.as_ref()?)?;
-    let duty = crate::port::coop::money_minor(ctx, quote.duty_minor);
-    let reason = reason_clause(ctx.w, terms).map_or_else(String::new, |r| format!(" ({r})"));
+    let quote = estimate(ctx, hull, route, terms)?;
+    let duty = crate::port::board::money(ctx.world(), Amount::from_minor(quote.duty_minor));
+    let reason = reason_clause(ctx.world(), terms).map_or_else(String::new, |r| format!(" ({r})"));
     let note = if pinned { ", pinned at filing" } else { "" };
     Some(format!(
         "Kirkwood duty ~{duty} on {} cr of cargo{note}{reason}.",

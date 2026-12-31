@@ -80,7 +80,9 @@ its link to Luna.
 Links are **narrow**. Unlimited capacity would make the slow path pointless and knowledge ungraded.
 A link carries the short, consequential traffic — orders, reports, market ticks, channel text,
 mail — and queues it by **class** (§5.2). Bulk traffic — sensor imagery, full telemetry, manifests
-in the large — goes by conventional laser at light speed, or by courier. The corridor therefore
+in the large — goes by conventional laser at light speed, or by courier. *(Note, 2026-12-21: market
+prices do not use the links yet. The daily port bulletin, `crates/tacsim/src/port/bulletin.rs`,
+reaches every port at once.)* The corridor therefore
 learns *that* something happened at once and *what it looked like* minutes to hours later, which is
 the graded knowledge the epistemic engine wants (`docs/design/scenes-factions-knowledge.md`).
 
@@ -190,6 +192,8 @@ coverage: the Phobos compound's last mile reaches the Roads. **Ligeia Terminal**
 half** (§10 q2, option A): its board posts Luna's prices an hour and more old, and the Exchange quotes
 the Titan Concession Company for a half every decade and the Company declines every decade (doc 11
 §4.21). No half, link or coverage set is added; the table above and the lag table's Titan row stand.
+*(Note, 2026-12-21: Ligeia's board is not old in play. The daily port bulletin reaches it at the same
+moment as every other port.)*
 
 ## 5. The Malapert Exchange (D-15-7)
 

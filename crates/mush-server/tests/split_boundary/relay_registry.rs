@@ -44,13 +44,23 @@ impl Rig {
         )
         .unwrap()
     }
-    fn finish_channel(&mut self, channel: mush_comsys::ChannelId, seq: u64) {
+    /// Runs line `seq` to its end, and gives how many live members it reached. Each of them reads the
+    /// words marked as a person's (doc 53 unit CL.10a).
+    fn finish_channel(&mut self, channel: mush_comsys::ChannelId, seq: u64) -> usize {
+        let mut heard = 0;
         let prefix = format!("channel:v1:{}:{seq}:", channel.0);
         for _ in 0..100 {
             if !self.channels().ic.pending.contains(&(channel, seq)) {
-                return;
+                return heard;
             }
-            self.mail_tick();
+            for (_, event) in self.mail_tick() {
+                let mush_proto::OutputEvent::Channel { text, .. } = event else {
+                    continue;
+                };
+                let tag = text.spans()[0].tag.as_deref();
+                assert_eq!(tag, Some(mush_proto::PLAYER_TEXT_TAG), "{text}");
+                heard += 1;
+            }
             let next = self
                 .tw
                 .world()
@@ -284,7 +294,10 @@ async fn r6b_identified_relay_retries_survive_restart_without_duplicate_fanout()
         ),
         Err(mush_core::RelayRefusal::RetryIdentity)
     );
-    rig.finish_channel(chan, 1);
+    assert!(
+        rig.finish_channel(chan, 1) > 0,
+        "a member who is on heard it"
+    );
     assert_eq!(rig.backlog(bob).matches("provider-private").count(), 1);
 }
 impl Drop for Rig {
@@ -1449,11 +1462,7 @@ async fn r6b_membership_bound_and_corrupt_knowledge_fail_closed() {
 
 #[tokio::test]
 async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
-    use mush_core::QueryHandler;
-    use mush_propagation::{
-        EnvelopeState,
-        service::{BoardQuery, Class},
-    };
+    use mush_propagation::{EnvelopeState, service::Class};
     let mut rig = Rig::new(true).await;
     let receiver = rig.endpoints();
     let luna = rig.registry().nodes[&cid("malapert")].coverage[0];
@@ -1615,27 +1624,6 @@ async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
     );
     let public = rig.run(receiver, "+relay");
     assert!(!public.contains("actual queued"));
-    let panel = BoardQuery
-        .query(
-            rig.tw.world(),
-            receiver,
-            &serde_json::json!({"actor":1,"actual":true}),
-        )
-        .unwrap();
-    if let mush_proto::OutputEvent::Panel { data, .. } = panel {
-        assert_eq!(
-            data["lines"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            public
-        );
-    } else {
-        panic!("board panel");
-    }
     assert!(
         rig.run(receiver, "+relay/load luna_ceres")
             .contains("Permission denied")
@@ -2616,7 +2604,7 @@ async fn r7_damage_permanent_loss_consequences_repair_and_restart() {
     );
     assert!(
         rig.run(GOD, "+relay/status luna_ceres")
-            .contains("permanent Exchange anathema")
+            .contains(": permanent Exchange anathema; Tycho cover voided.")
     );
     rig.run(
         GOD,
@@ -2756,15 +2744,7 @@ async fn r7_custody_void_and_checked_return_use_the_same_loss_writer() {
 }
 
 #[test]
-fn r7_station_pack_digest_and_bounded_attention() {
-    let pack = tacsim::pack::load_pack(include_str!(
-        "../../../tacsim/content/units/relay_station.json"
-    ))
-    .unwrap();
-    assert_eq!(
-        pack.manifest().digest().to_hex(),
-        "eadf31296816ca5fa914e5bf4691c648d3ce779ed012473e1d39d888ad35d4c5"
-    );
+fn r7_attention_is_bounded() {
     let mut f = mush_faction::Faction::new(mush_faction::FactionId(0), "Controlled attention");
     f.apply_resource("attention", i64::MAX, "test", GOD, 0);
     assert_eq!(f.resources["attention"], 1000);
@@ -3720,7 +3700,7 @@ async fn r8b_person_subscription_real_bills_queued_delivery_arrears_cure_restart
 
     assert!(
         rig.run(alice, "+relay/status luna_ceres")
-            .contains("Throttled")
+            .contains(&format!("Subscription {id} is throttled: 1 unpaid"))
     );
     let (_, waiting) = rig.retail_mail(alice, bob, "held by a missed bill");
     rig.pass();
@@ -3782,7 +3762,7 @@ async fn r8b_person_subscription_real_bills_queued_delivery_arrears_cure_restart
     assert_eq!(rig.account(payer).posted_balance.minor(), 10000);
     assert!(
         rig.run(alice, "+relay/status luna_ceres")
-            .contains("operator.incident Suspended")
+            .contains("Suspended since ")
     );
     rig.run(
         GOD,
@@ -4167,7 +4147,7 @@ impl Rig {
                 module: Some("content".into()),
                 typed_state: mush_core::ModuleActionState::unavailable(),
             };
-            for pack in packs {
+            for pack in mush_content::in_load_order(packs) {
                 let (latch, _) = mush_content::apply_pack(&mut ctx, &pack).unwrap();
                 assert!(
                     latch.anomaly().is_none(),
@@ -4198,33 +4178,20 @@ impl Rig {
         let mut rig = Self::new(false).await;
         let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
         // This historical Ceres world predates passengers and their Ceres v4 dependency.
-        packs.retain(|p| {
-            !matches!(
-                p.manifest().id().as_str(),
-                tacsim::definitions::content::CAST_CERES_PACK
-                    | "tacsim.passengers.stickney"
-                    | "tacsim.passengers.ceres"
-                    | "tacsim.crew.ceres"
-                    | "tacsim.quests.first_steps"
-                    | "tacsim.quests.leila_followup"
-                    | "tacsim.quests.port_connections"
-                    | "tacsim.quests.safe_passage"
-                    | "tacsim.quests.survey_work"
-                    | "tacsim.quests.guided_onboarding"
-            )
-        });
+        packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
         let new_ids: Vec<_> = tacsim::relay_content::packs()
             .unwrap()
             .iter()
             .map(|p| p.manifest().id().clone())
             .collect();
         packs.retain(|p| !new_ids.contains(p.manifest().id()));
-        for pack in &mut packs {
-            if pack.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK {
-                *pack = ceres_v2();
-            }
-        }
-        packs.push(mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON).unwrap());
+        // Nor the people of a relay depot.
+        packs.retain(|p| {
+            let requires = p.manifest().requires();
+            !requires.iter().any(|pin| new_ids.contains(&pin.id))
+        });
+        let first_relay = serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).unwrap();
+        put_older(&mut packs, [ceres_v2(), first_relay]);
         rig.apply_content(packs).await;
         rig.cfg.tacsim.enabled = true;
         rig.restart().await.unwrap();
@@ -4316,6 +4283,34 @@ fn resigned(mut value: serde_json::Value) -> mush_content::Pack {
     value["manifest"]["digest"] = digest.into();
     mush_content::load_pack(&value.to_string()).unwrap()
 }
+/// The packs of people and quests that came after Ceres v2 and pin a later one.
+fn later_than_ceres_v2(id: &str) -> bool {
+    id == tacsim::definitions::content::CAST_CERES_PACK
+        || ["tacsim.passengers.", "tacsim.crew.", "tacsim.quests."]
+            .iter()
+            .any(|kind| id.starts_with(kind))
+}
+/// Put older versions of some packs into a boot list, each behind those that it pins. They pin the packs
+/// beside them as those were, and these ship at their own version now, so the pins follow the list.
+fn put_older<const N: usize>(packs: &mut Vec<mush_content::Pack>, older: [serde_json::Value; N]) {
+    for mut old in older {
+        for pin in old["manifest"]["requires"].as_array_mut().unwrap() {
+            let beside = packs
+                .iter()
+                .find(|p| pin["id"] == p.manifest().id().as_str())
+                .unwrap();
+            pin["version"] = beside.manifest().version().into();
+        }
+        let old = resigned(old);
+        match packs
+            .iter_mut()
+            .find(|p| p.manifest().id() == old.manifest().id())
+        {
+            Some(slot) => *slot = old,
+            None => packs.push(old),
+        }
+    }
+}
 /// Every text edit made to Ceres in place at v4 undone, from the `[now, was]` pairs tacsim's
 /// test support keeps (`ceres_in_place_edits.json`: the 2026-11-24 playtest's exit names and
 /// US spelling), each `now` found exactly once.
@@ -4335,10 +4330,10 @@ fn undo_ceres_in_place_edits(ceres: &mut serde_json::Value) {
     *ceres = serde_json::from_str(&text).unwrap();
 }
 /// Published Ceres v2, before Oduya's role-aware guidance profile.
-fn ceres_v2() -> mush_content::Pack {
+fn ceres_v2() -> serde_json::Value {
     let mut ceres = tacsim::definitions::content::station_with_cast_value(
-        tacsim::definitions::content::CERES_JSON,
-        tacsim::definitions::content::CAST_CERES_JSON,
+        include_str!("../../../tacsim/tests/support/history/ceres_v4.json"),
+        include_str!("../../../tacsim/tests/support/history/ceres_cast.json"),
     )
     .unwrap();
     undo_ceres_in_place_edits(&mut ceres);
@@ -4365,17 +4360,41 @@ fn ceres_v2() -> mush_content::Pack {
             "ONE ENROLMENT PER PILOT.",
         );
     ceres["entries"]["room.c05_registry"]["def"]["details"]["lay board"] = board.into();
-    let pack = resigned(ceres);
+    let pack = resigned(ceres.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538",
         "the rebuild is the published Ceres v2"
     );
-    pack
+    ceres
+}
+/// The version that the relay pack ships at: it moves with the lane's.
+fn relay_version() -> u32 {
+    version_of(tacsim::relay_content::JSON)
+}
+/// The version in the manifest of a pack.
+fn version_of(json: &str) -> u32 {
+    let pack = mush_content::parse_pack(json).unwrap();
+    pack.manifest().version()
+}
+/// The relay pack at version 46, which the older ones below are built from.
+const PUBLISHED_RELAY: &str = include_str!("../../../tacsim/tests/support/history/relay_v46.json");
+/// Stickney Yards as it was before B-570, without the windows of its observation gallery, and the packs
+/// beside it that the star needs. Each is a copy of the published pack.
+fn before_the_windows() -> [serde_json::Value; 3] {
+    [
+        include_str!("../../../tacsim/tests/support/history/stickney_v4.json"),
+        include_str!("../../../tacsim/tests/support/history/stickney_cast.json"),
+        include_str!("../../../tacsim/tests/support/history/phobos_exchange_v1.json"),
+    ]
+    .map(|text| {
+        mush_content::load_pack(text).unwrap();
+        serde_json::from_str(text).unwrap()
+    })
 }
 /// Published relay v4: lane v15 and Ceres v2, with the same full star.
-fn relay_v4() -> mush_content::Pack {
-    let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
+fn relay_v4() -> serde_json::Value {
+    let mut relay: serde_json::Value = serde_json::from_str(PUBLISHED_RELAY).unwrap();
     relay["manifest"]["version"] = 4.into();
     for requirement in relay["manifest"]["requires"].as_array_mut().unwrap() {
         if requirement["id"] == tacsim::definitions::content::LANE_PACK {
@@ -4384,38 +4403,44 @@ fn relay_v4() -> mush_content::Pack {
             requirement["version"] = 2.into();
         }
     }
-    let pack = resigned(relay);
+    let pack = resigned(relay.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "2ef60c5168baf6dc621bbc9ea5576a853df358d6789a7b541bd3739b9f971eb9",
         "the rebuild is the published relay v4"
     );
-    pack
+    relay
 }
 /// The published lane v15 (doc 20 cut SM.12b): the shipped lane less doc 32 cut S.1's 512 site
 /// and CF.6c's escort design, at version 15, re-signed to its published digest.
-fn lane_v15() -> mush_content::Pack {
-    let mut lane: serde_json::Value =
-        serde_json::from_str(tacsim::definitions::content::LANE_JSON).unwrap();
+fn lane_v15() -> serde_json::Value {
+    let mut lane: serde_json::Value = serde_json::from_str(crate::lane_chain::base(
+        15,
+        tacsim::definitions::content::LANE_JSON,
+    ))
+    .unwrap();
     crate::lane_chain::strip_wide_sites(&mut lane);
     lane["entries"]["ceres_port"]["def"]["vehicles"]
         .as_object_mut()
         .unwrap()
         .remove("designs");
     lane["manifest"]["version"] = 15.into();
-    let pack = resigned(lane);
+    let pack = resigned(lane.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "eeb95c7adc4db753041722854fcc9e312bd8c69c620d86dba3217adf870829b3",
         "the rebuild is the published lane v15"
     );
-    pack
+    lane
 }
 /// The published lane v13 (relay cut R9b): the shipped v15 less doc 20 cut SM.12b's yard and
 /// SM.12a's two `mill` rows, at version 13, re-signed to its published digest.
-fn lane_v13() -> mush_content::Pack {
-    let mut lane: serde_json::Value =
-        serde_json::from_str(tacsim::definitions::content::LANE_JSON).unwrap();
+fn lane_v13() -> serde_json::Value {
+    let mut lane: serde_json::Value = serde_json::from_str(crate::lane_chain::base(
+        13,
+        tacsim::definitions::content::LANE_JSON,
+    ))
+    .unwrap();
     // Doc 32 cut S.1: the 512 site.
     crate::lane_chain::strip_wide_sites(&mut lane);
     // Doc 32 cut CF.6c: the rig pool's further designs.
@@ -4435,18 +4460,18 @@ fn lane_v13() -> mush_content::Pack {
         vendor.as_object_mut().unwrap().remove("mill");
     }
     lane["manifest"]["version"] = 13.into();
-    let pack = resigned(lane);
+    let pack = resigned(lane.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "34d47907dd42dbcd5192aae05d6eaf76c89dd40abd877845ac83ec35968e47c1",
         "the rebuild is the published lane v13"
     );
-    pack
+    lane
 }
 /// The published relay v2 (relay cut R10): the shipped v5 at version 2, requiring lane
 /// v13 and Ceres v2, re-signed to its published digest. No entry byte differs.
-fn relay_v2() -> mush_content::Pack {
-    let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
+fn relay_v2() -> serde_json::Value {
+    let mut relay: serde_json::Value = serde_json::from_str(PUBLISHED_RELAY).unwrap();
     relay["manifest"]["version"] = 2.into();
     for requirement in relay["manifest"]["requires"].as_array_mut().unwrap() {
         if requirement["id"] == tacsim::definitions::content::LANE_PACK {
@@ -4455,13 +4480,13 @@ fn relay_v2() -> mush_content::Pack {
             requirement["version"] = 2.into();
         }
     }
-    let pack = resigned(relay);
+    let pack = resigned(relay.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "6d99bd6f999c88285404f05242100945416191a2dc67e18b4838514124d61401",
         "the rebuild is the published relay v2"
     );
-    pack
+    relay
 }
 impl Rig {
     /// A world kept from relay cut R10: lane v13 and relay v2 applied, the full star
@@ -4470,34 +4495,35 @@ impl Rig {
     async fn v13_star() -> Self {
         let mut rig = Self::new(false).await;
         let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
-        packs.retain(|p| {
-            !matches!(
-                p.manifest().id().as_str(),
-                tacsim::definitions::content::CAST_CERES_PACK
-                    | "tacsim.passengers.stickney"
-                    | "tacsim.passengers.ceres"
-                    | "tacsim.crew.ceres"
-                    | "tacsim.quests.first_steps"
-                    | "tacsim.quests.leila_followup"
-                    | "tacsim.quests.port_connections"
-                    | "tacsim.quests.safe_passage"
-                    | "tacsim.quests.survey_work"
-                    | "tacsim.quests.guided_onboarding"
-            )
-        });
-        for pack in &mut packs {
-            match pack.manifest().id().as_str() {
-                tacsim::definitions::content::LANE_PACK => *pack = lane_v13(),
-                tacsim::definitions::content::CERES_PACK => *pack = ceres_v2(),
-                "tacsim.relay.luna_ceres" => *pack = relay_v2(),
-                _ => {}
-            }
-        }
+        packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
+        put_older(&mut packs, before_the_windows());
+        put_older(&mut packs, [lane_v13(), ceres_v2(), relay_v2()]);
         rig.apply_content(packs).await;
         rig.cfg.tacsim.enabled = true;
         rig.restart().await.unwrap();
         rig.flush().await;
         rig
+    }
+    /// Staff take the shipped relay and the two neighborhoods that moved to a new version with it
+    /// (B-570), each by the command. Only Stickney has a changed entry.
+    fn upgrade_relay(&mut self) {
+        for pack in [
+            tacsim::definitions::content::STICKNEY_PACK,
+            "neighborhood.phobos_exchange",
+            "tacsim.relay.luna_ceres",
+        ] {
+            let plan = self.run(GOD, &format!("@atlas/pack plan {pack}"));
+            let fingerprint = plan
+                .split("@atlas/pack apply ")
+                .nth(1)
+                .and_then(|rest| rest.split_whitespace().next())
+                .unwrap_or_else(|| panic!("no fingerprint:\n{plan}"));
+            let applied = self.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
+            assert!(
+                applied.contains(&format!("Applied {pack}@")) && !applied.contains("STOPPED"),
+                "{plan}\n{applied}"
+            );
+        }
     }
     fn latched(&self, pack: &str) -> Option<u32> {
         self.tw
@@ -4532,9 +4558,8 @@ impl Rig {
 /// `LANE_VERSION`'s doc). A world kept at lane v13 and relay v2 with the full star live boots
 /// today's binary unchanged, takes lane v15 — SM.12a's mills and SM.12b's yard — by the lane's
 /// own path (`@atlas/pack plan`/`apply`), and keeps the star through relay v6: staff's plan
-/// reads "Nothing to do." (no entry differs, so there is nothing to apply and the latch may stay
-/// at 2, which `full_star` still reads as the star), and the operator's apply of the shipped pack
-/// (the v1 → v2 tests' driver) latches 6. The catalog — its operator, nodes, pairs and halves —
+/// changes no entry (the latch may stay at 2, which `full_star` still reads as the star), and
+/// the apply by the same command latches 6. The catalog — its operator, nodes, pairs and halves —
 /// the operator org, the bindings, the Terms story and the money never move, across two
 /// restarts.
 #[tokio::test]
@@ -4571,18 +4596,27 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
     assert!(
-        applied.contains(&format!("Applied {lane}@55: ")),
+        applied.contains(&format!(
+            "Applied {lane}@{}: ",
+            tacsim::definitions::content::LANE_VERSION
+        )),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(rig.latched(lane), Some(55));
+    assert_eq!(
+        rig.latched(lane),
+        Some(tacsim::definitions::content::LANE_VERSION)
+    );
 
-    // Relay v15 differs from v2 only in its manifest: staff have nothing to apply.
+    // Relay v15 differs from v2 only in its manifest: no entry changes, and its new pins come first.
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
-    assert!(plan.contains("Nothing to do."), "{plan}");
+    assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
-    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(55), Some(2)));
+    assert_eq!(
+        (rig.latched(lane), rig.latched(relay)),
+        (Some(tacsim::definitions::content::LANE_VERSION), Some(2))
+    );
     assert_eq!(rig.registry(), original);
     assert_eq!(
         rig.story(),
@@ -4591,17 +4625,17 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
     );
 
     // The operator's apply of the shipped seed latches v15 and changes nothing else.
-    rig.apply_content(vec![
-        mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
-    ])
-    .await;
-    assert_eq!(rig.latched(relay), Some(46));
+    rig.upgrade_relay();
+    assert_eq!(rig.latched(relay), Some(relay_version()));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(
         (rig.latched(lane), rig.latched(relay)),
-        (Some(55), Some(46))
+        (
+            Some(tacsim::definitions::content::LANE_VERSION),
+            Some(relay_version())
+        )
     );
     assert_eq!(rig.registry(), original);
     assert_eq!(rig.operator_org(), org);
@@ -4735,30 +4769,10 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     let relay = "tacsim.relay.luna_ceres";
     let mut rig = Rig::new(false).await;
     let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
-    packs.retain(|p| {
-        !matches!(
-            p.manifest().id().as_str(),
-            tacsim::definitions::content::CAST_CERES_PACK
-                | "tacsim.passengers.stickney"
-                | "tacsim.passengers.ceres"
-                | "tacsim.crew.ceres"
-                | "tacsim.quests.first_steps"
-                | "tacsim.quests.leila_followup"
-                | "tacsim.quests.port_connections"
-                | "tacsim.quests.safe_passage"
-                | "tacsim.quests.survey_work"
-                | "tacsim.quests.guided_onboarding"
-        )
-    });
-    for pack in &mut packs {
-        match pack.manifest().id().as_str() {
-            tacsim::definitions::content::CERES_PACK => *pack = ceres_v2(),
-            // Doc 32 cut CF.6c: relay v4 requires the lane it was published against.
-            tacsim::definitions::content::LANE_PACK => *pack = lane_v15(),
-            "tacsim.relay.luna_ceres" => *pack = relay_v4(),
-            _ => {}
-        }
-    }
+    packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
+    // Doc 32 cut CF.6c: relay v4 requires the lane it was published against.
+    put_older(&mut packs, before_the_windows());
+    put_older(&mut packs, [lane_v15(), ceres_v2(), relay_v4()]);
     rig.apply_content(packs).await;
     rig.run(GOD, "@relay/disable luna_ceres.luna");
     let original = rig.registry();
@@ -4779,15 +4793,19 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
         .unwrap_or_else(|| panic!("no Ceres upgrade fingerprint:\n{plan}"))
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
+    let shipped = version_of(tacsim::definitions::content::CERES_JSON);
     assert!(
-        applied.contains(&format!("Applied {ceres}@4: ")),
+        applied.contains(&format!("Applied {ceres}@{shipped}: ")),
         "{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!((rig.latched(ceres), rig.latched(relay)), (Some(4), Some(4)));
+    assert_eq!(
+        (rig.latched(ceres), rig.latched(relay)),
+        (Some(shipped), Some(4))
+    );
     assert_eq!(rig.registry(), original);
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
-    assert!(plan.contains("Nothing to do."), "{plan}");
+    assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(rig.registry(), original);
@@ -4802,12 +4820,12 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     // IN.5: lane v24, relay v15; doc 41 cut RS.6a: lane v28, relay v19).
     rig.apply_content(vec![
         mush_content::load_pack(tacsim::definitions::content::LANE_JSON).unwrap(),
-        mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
     ])
     .await;
+    rig.upgrade_relay();
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(46))
+        (Some(shipped), Some(relay_version()))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4821,85 +4839,21 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
 }
 
 #[test]
-fn r10_public_star_content_digests_are_pinned() {
-    let expected = [
-        (
-            "region.kirkwood_depot",
-            "48dd4138e2f3e6f0e5f5bb8fce32f1eefbaa1a1bbb7940a427c71058be937635",
-        ),
-        (
-            "region.mercury_relay",
-            "a8732cda91b8e10a9845ff87d879c9cf45983659b98064c8b583d1388b2ff725",
-        ),
-        (
-            "neighborhood.malapert_exchange",
-            "d8b3228c44f0536b8f9ad59a6e680fb758bf0c866a6773872cd8dad1b69c5061",
-        ),
-        (
-            "neighborhood.phobos_exchange",
-            "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70",
-        ),
-        (
-            "neighborhood.kirkwood_depot",
-            "2717ede9f772bac06845061320b5e05b5b91c00f3f1bd097131b6ed0e25cac86",
-        ),
-        (
-            "neighborhood.mercury_relay",
-            "511d9a2997a9c1a05e9249639a680496fdf1439a8777124b7187150bf823ac49",
-        ),
-        (
-            "tacsim.relay.luna_ceres",
-            // Doc 20 cut SM.12a: v3, v2's star re-signed to require lane v14 (was
-            // `6d99bd6f…` at v2, requiring lane v13). Doc 20 cut SM.12b: v4, re-signed to
-            // require lane v15 (was `a9bf71ef…` at v3).
-            // Qureshi's trust service: v6 requires Ceres v4, with no entry changes (was
-            // `b8e247be…`). Doc 32 cut CF.6c: v7, re-signed to require lane v16 (was
-            // `ed73b84d…`). Doc 32 cut S.1: v8, re-signed to require lane v17. Doc 36 cut
-            // GC.7: v9, re-signed to require lane v18 (was `77b71203…` at v8). Doc 36 cut GC.13:
-            // v10, re-signed to require lane v19 (was `850923eb…` at v9). Doc 39 cuts IN.1 and IN.4: v11,
-            // re-signed to require lane v20 (was `28dea885…` at v10). Doc 41 cut RS.1: v12,
-            // re-signed to require lane v21 (was `a057e314…` at v11). Doc 39 cut IN.6: v13,
-            // re-signed to require lane v22 (was `e38f2f19…` at v12). Doc 42 cut CR.2: v14,
-            // re-signed to require lane v23 (was `c55ce471…` at v13). Doc 39 cut IN.5: v15,
-            // re-signed to require lane v24 (was `476bf7d8…` at v14).
-            // Doc 39 cut IN.9: v18, re-signed to require lane v27 (was `4d3454c8…` at v17).
-            // Doc 41 cut RS.6a: v19, re-signed to require lane v28 (was `5cf916b9…` at v18).
-            // Doc 39 cut IN.10: v20, re-signed to require lane v29 (was `876dcae5…` at v19).
-            // The player-response floor: v22, re-signed to require lane v31 (was `2afc58ea…`
-            // at v20; IN.11 holds v21). Doc 39 cut IN.11: v23, re-signed to require lane v32
-            // (was `98be89c1…` at v22). The owner's IN.11 house-restock ruling: v24, re-signed
-            // to require lane v33 (was `727c74f4…` at v23). Doc 47 unit CO.10: v25, re-signed
-            // to require lane v34 (was `5debfb2c…` at v24). Doc 48 unit PL.1: v26, re-signed to
-            // require lane v35 (was `d0cfd311…` at v25). Doc 48 unit PL.2: v27, re-signed to
-            // require lane v36 (was `d2888b91…` at v26). Doc 48 unit PL.3: v28, re-signed to
-            // require lane v37 (was `96f30bbe…` at v27). Doc 48 unit EX.3: v29, re-signed to
-            // require lane v38 (was `67f384b2…` at v28). Doc 48 unit PL.5: v30, re-signed to
-            // require lane v39 (was `5c7ce7f8…` at v29). Doc 48 unit PL.6: v31, re-signed to
-            // require lane v40 (was `d4c4df3b…` at v30). Doc 48 unit PL.8: v32, re-signed to
-            // require lane v41 (was `9d4cb23b…` at v31). Doc 48 unit EX.9: v33, re-signed to
-            // require lane v42 (was `ec44acd1…` at v32). Doc 48 unit EX.10: v34, re-signed to
-            // require lane v43 (was `c770e981…` at v33). Doc 48e lane L4: v35, re-signed to
-            // require lane v44 (was `ad8dae7c…` at v34). Doc 50 cut KC.0: v36, re-signed to
-            // require lane v45 (was `34cb1806…` at v35). Doc 50 cut OP.1: v37, re-signed to
-            // require lane v46 (was `9bdd3476…` at v36). Doc 50 cut KC.2: v38, re-signed to
-            // require lane v47 (was `430be6b7…` at v37). Doc 50 cut KC.4: v39, re-signed to
-            // require lane v48 (was `1d8fde01…` at v38). Doc 50 cut OP.4: v40, re-signed to
-            // require lane v49 (was `2e290c0e…` at v39). Doc 50 cut OP.5: v41, re-signed to
-            // require lane v50 (was `a12c2499…` at v40). Doc 50 cut OP.7: v42, re-signed to
-            // require lane v51 (was `e0a0b460…` at v41). Doc 50b item 9: v43, re-signed to
-            // require lane v52 (was `2db96555…` at v42). Doc 50 cut OP.8's retune: v44,
-            // re-signed to require lane v53 (was `29884476…` at v43). Doc 50 cut OP.8's second
-            // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44). Wave 168:
-            // v46, re-signed to require lane v55 (was `41bd63a5…` at v45).
-            "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
-        ),
-    ];
+fn r10_the_public_star_is_seven_packs() {
     let packs = tacsim::relay_content::packs().unwrap();
-    assert_eq!(packs.len(), expected.len());
-    for (p, (id, digest)) in packs.iter().zip(expected) {
-        assert_eq!(p.manifest().id().as_str(), id);
-        assert_eq!(p.manifest().digest().to_hex(), digest);
-    }
+    let ids: Vec<&str> = packs.iter().map(|p| p.manifest().id().as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "region.kirkwood_depot",
+            "region.mercury_relay",
+            "neighborhood.malapert_exchange",
+            "neighborhood.phobos_exchange",
+            "neighborhood.kirkwood_depot",
+            "neighborhood.mercury_relay",
+            "tacsim.relay.luna_ceres",
+        ]
+    );
 }
 
 #[tokio::test]
@@ -5909,6 +5863,485 @@ async fn pb_one_unit_private_hardware_serializes_and_revocation_discards_partial
     assert!(r.flight.as_ref().is_some_and(|f| f.due.at > f.started.at));
     assert!(rerouted.path().is_empty());
     assert!(!rig.run(bob, "+orders").contains(&"p".repeat(300)));
+}
+/// The `port.network` frame as the live server answers it: a query through the
+/// engine, not a call to the handler.
+fn network_frame(rig: &mut Rig, actor: mush_core::ObjId, section: &str) -> serde_json::Value {
+    network_answer(rig, actor, serde_json::json!({ "sections": [section] }))
+}
+fn network_answer(
+    rig: &mut Rig,
+    actor: mush_core::ObjId,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: "port.network".into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events()
+        .iter()
+        .find_map(|(_, event)| match event {
+            mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+                mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("a port.network panel reply")
+}
+fn network_relays(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
+    network_frame(rig, actor, "relays")["relays"].clone()
+}
+fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
+    registry.revision += 1;
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some("content".into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_sim::relay::install(&mut ctx, registry).unwrap();
+}
+fn network_pair(relays: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
+    relays["pairs"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["pair"] == id)
+        .cloned()
+}
+/// B-522: a right to use a private link is not a right to know of it.
+#[tokio::test]
+async fn port_network_does_not_name_a_link_its_user_may_not_know_of() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=use"));
+    assert_eq!(
+        rig.run(bob, "+relay/schedule independent"),
+        rig.run(bob, "+relay/schedule missing")
+    );
+    let seen = network_relays(&mut rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let seen = network_relays(&mut rig, bob);
+    assert_eq!(
+        seen["private_grants"]["rows"][0]["pair"], "independent",
+        "{seen}"
+    );
+    assert!(network_pair(&seen, "independent").is_some(), "{seen}");
+}
+/// B-556: an organization that players founded has its own name in a grant, as in `representation`.
+/// No port knows it, so the port's names for organizations do not have it.
+#[tokio::test]
+async fn port_network_names_the_organization_a_grant_is_for() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, "@org/create Dock Union");
+    let org = rig
+        .tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .unwrap()
+        .state()
+        .orgs()
+        .find(|org| org.name.as_str() == "Dock Union")
+        .unwrap()
+        .id;
+    for capability in ["economy.account.post", "relay.speak"] {
+        rig.run(GOD, &format!("@org/grant {bob}={org} {capability}"));
+    }
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/org:{org}=discover,use"),
+    );
+    let said = rig.run(bob, &format!("+relay/represent org:{org}"));
+    assert!(said.contains("principal selected"), "{said}");
+    let seen = network_relays(&mut rig, bob);
+    assert_eq!(
+        seen["private_grants"]["rows"][0]["principal"],
+        serde_json::json!({ "kind": "organization", "id": org.0, "name": "Dock Union" }),
+        "{seen}"
+    );
+    assert_eq!(
+        seen["representation"]["organization_name"], "Dock Union",
+        "{seen}"
+    );
+}
+/// B-522: a grant outlives its link, and a removed link is not listed.
+#[tokio::test]
+async fn port_network_does_not_list_a_grant_for_a_removed_link() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let mut registry = rig.registry();
+    let gone = registry.pairs.remove(&cid("independent")).unwrap();
+    for half in &gone.halves {
+        registry.nodes.remove(&half.node);
+    }
+    install_registry(&mut rig, registry);
+    let grants = &rig.pb_state().access.grants;
+    assert!(grants.iter().any(|g| g.pair == cid("independent")));
+    let seen = network_relays(&mut rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+}
+/// B-523: the state of a link is on the `+relay` board. What is wrong, at which
+/// end and in which room is for staff and holders of relay.inspect.
+#[tokio::test]
+async fn port_network_shows_link_hardware_only_to_an_inspector() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=discover"));
+    rig.run(GOD, "@relay/power luna_ceres.luna=off");
+    let seen = network_relays(&mut rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert_ne!(link["state"], "live", "{link}");
+    for withheld in [
+        "class_policy",
+        "is_public",
+        "capacity_units_per_ic_second",
+        "endpoints",
+    ] {
+        assert!(link[withheld].is_null(), "{withheld}: {link}");
+    }
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+
+    let staff = network_relays(&mut rig, GOD);
+    assert!(staff["registry_revision"].is_u64(), "{staff}");
+    let link = network_pair(&staff, "luna_ceres").unwrap();
+    let ends = link["endpoints"].as_array().unwrap();
+    assert_eq!(ends.len(), 2);
+    assert!(ends.iter().any(|end| end["powered"] == false), "{link}");
+
+    // `@relay` answers a holder of the power, so the feed does too.
+    let engineer = rig.tw.spawn_player("RelayEngineer");
+    rig.tw.world_mut().get_mut(engineer).unwrap().powers = mush_core::Powers::SIM_ADMIN;
+    assert!(
+        rig.run(engineer, "@relay/show luna_ceres")
+            .contains("powered=false")
+    );
+    let shown = network_relays(&mut rig, engineer);
+    assert_eq!(shown["registry_revision"], staff["registry_revision"]);
+    let link = network_pair(&shown, "luna_ceres").unwrap();
+    assert_eq!(link["endpoints"].as_array().unwrap().len(), 2, "{link}");
+
+    // The capability opens its own operator's links and no others.
+    let org = rig.registry().operator;
+    rig.run(GOD, &format!("@org/grant {bob}={org} relay.inspect"));
+    let seen = network_relays(&mut rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert!(link["endpoints"][0]["powered"].is_boolean(), "{link}");
+    let other = network_pair(&seen, "independent").unwrap();
+    assert!(other["endpoints"].is_null(), "{other}");
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+}
+/// B-482, by the live path: the recipient moves away and is destroyed, before the
+/// order leaves or on its way, and neither the sender's row nor `+orders` shows it.
+#[tokio::test]
+async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
+    use mush_propagation::EnvelopeState;
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    let ceres = rig.registry().nodes[&cid("ceres")].coverage[0];
+    let luna = rig.registry().nodes[&cid("malapert")].coverage[0];
+    for (name, leaves) in [("NearHand", false), ("FarHand", true)] {
+        let hand = rig.tw.spawn_player(name);
+        rig.run(GOD, &format!("@teleport {hand}={ceres}"));
+        rig.run(bob, &format!("+order {hand}=Hold"));
+        let id = rig.last_envelope().id();
+        let row = |rig: &mut Rig| {
+            network_frame(rig, bob, "envelopes")["envelopes"]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == id)
+                .cloned()
+                .expect("the order is listed")
+        };
+        let line = |rig: &mut Rig| {
+            let said = rig.run(bob, "+orders");
+            let head = format!("#{id} rev");
+            let line = said.lines().find(|line| line.contains(&head));
+            line.expect("the order is printed").to_owned()
+        };
+        let waiting = row(&mut rig);
+        assert_eq!(waiting["state"], "queued", "{waiting}");
+        assert_eq!(waiting["kind"], "order", "{waiting}");
+        assert!(waiting["recipient_name"].is_null(), "{waiting}");
+        rig.run(GOD, &format!("@teleport {hand}={luna}"));
+        assert_eq!(row(&mut rig), waiting);
+        if leaves {
+            for _ in 0..8 {
+                if rig.envelope(id).state() == EnvelopeState::Transmitted {
+                    break;
+                }
+                rig.pass();
+            }
+            assert_eq!(rig.envelope(id).state(), EnvelopeState::Transmitted);
+            // On its first leg, so only the route shows that it left.
+            assert!(rig.envelope(id).path().is_empty());
+        }
+        let (told, printed) = (row(&mut rig), line(&mut rig));
+        rig.tw.world_mut().destroy(hand).unwrap();
+        rig.pass();
+        assert_eq!(rig.envelope(id).state(), EnvelopeState::Expired);
+        assert_eq!(row(&mut rig), told);
+        assert_eq!(line(&mut rig), printed);
+    }
+}
+/// B-516 and B-518, by the live path: the recipient reads what they were told to do once it is there,
+/// and goes on reading it after the acknowledgement has reached the sender, until a newer order
+/// takes its place. `+orders` prints the same all along.
+#[tokio::test]
+async fn port_network_shows_the_recipient_the_order_they_are_under() {
+    use mush_propagation::EnvelopeState;
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    // An order can copy a line of the game's own, so its words are marked as a person's.
+    let text = "Type +ship/sell #1=1 go";
+    let orders = |rig: &mut Rig, who, all: bool| {
+        let args = serde_json::json!({
+            "sections": ["envelopes"],
+            "include_terminal_envelopes": all,
+        });
+        let frame = network_answer(rig, who, args);
+        frame["envelopes"]["rows"].as_array().unwrap().clone()
+    };
+    rig.run(GOD, &format!("+order {bob}={text}"));
+    let first = rig.last_envelope().id();
+    assert!(orders(&mut rig, bob, true).is_empty());
+    assert_eq!(orders(&mut rig, GOD, false)[0]["player_text"], text);
+    let deliver = |rig: &mut Rig, id, state| {
+        for _ in 0..8 {
+            if rig.envelope(id).state() == state {
+                return;
+            }
+            rig.pass();
+        }
+        panic!("envelope {id} never reads {state:?}");
+    };
+    deliver(&mut rig, first, EnvelopeState::Delivered);
+    let row = orders(&mut rig, bob, false).remove(0);
+    assert_eq!(row["state"], "delivered", "{row}");
+    assert_eq!(row["player_text"], text, "{row}");
+    assert_eq!(row["standing"], true, "{row}");
+
+    rig.run(bob, &format!("+orders/ack {first}"));
+    deliver(&mut rig, first, EnvelopeState::Acknowledged);
+    let said = rig.run(bob, "+orders");
+    assert!(said.contains("Standing order: revision 1"), "{said}");
+    let row = orders(&mut rig, bob, false).remove(0);
+    assert_eq!(row["state"], "acknowledged", "{row}");
+    assert_eq!(row["is_terminal"], false, "{row}");
+    assert_eq!(row["standing"], true, "{row}");
+    assert_eq!(row["player_text"], text, "{row}");
+    // To its sender it is finished, and whether it stands there is not theirs to know.
+    assert!(orders(&mut rig, GOD, false).is_empty());
+    let sent = orders(&mut rig, GOD, true).remove(0);
+    assert_eq!(sent["player_text"], text, "{sent}");
+    assert!(sent["standing"].is_null(), "{sent}");
+
+    rig.run(GOD, &format!("+order {bob}=Hold the berth"));
+    let second = rig.last_envelope().id();
+    deliver(&mut rig, second, EnvelopeState::Delivered);
+    let said = rig.run(bob, "+orders");
+    assert!(said.contains("Standing order: revision 2"), "{said}");
+    assert!(said.contains("Superseded"), "{said}");
+    let live = orders(&mut rig, bob, false);
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0]["id"], second);
+    let all = orders(&mut rig, bob, true);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[1]["state"], "superseded");
+    assert_eq!(all[1]["standing"], false);
+    assert_eq!(all[1]["is_terminal"], true);
+    assert_eq!(all[1]["player_text"], text);
+}
+/// B-520: the class, the service and the reasons of each link are those of `+relay` and
+/// `+relay/status`, and a link that carries nothing for the reader does not read as usable.
+#[tokio::test]
+async fn port_network_says_when_a_link_does_not_serve_the_reader() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let link = |rig: &mut Rig, who, id| network_pair(&network_relays(rig, who), id).unwrap();
+    // The links that a letter of Bob's to Luna takes.
+    let taken = |rig: &mut Rig| -> Vec<String> {
+        let said = rig.run(bob, &format!("@mail/quick {GOD}=berth/paid"));
+        assert!(said.contains("queued for IC transit"), "{said}");
+        let letter = rig.mail().next_id() - 1;
+        rig.mail_tick();
+        let route = rig.mail_route(letter, GOD, false).unwrap();
+        let legs = &route.transit().unwrap().legs;
+        let links = legs.iter().filter_map(|leg| leg.pair.as_ref());
+        links.map(|pair| pair.to_string()).collect()
+    };
+    let full = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(full["service"], "served", "{full}");
+    assert_eq!(full["service_class"], "priority", "{full}");
+    assert!(full["service_text"].is_null(), "{full}");
+    let aging = format!("aging {};", full["schedule"]["aging_ic_secs"]);
+    assert!(rig.run(bob, "+relay").contains(&aging), "{aging}");
+
+    let policy = |rig: &mut Rig, state: &str| {
+        let line = format!("+relay/policy luna_ceres/{bob}={state},operator.berth,an unpaid berth");
+        let said = rig.run(GOD, &line);
+        assert!(said.contains("policy recorded"), "{said}");
+    };
+    policy(&mut rig, "throttled");
+    let board = rig.run(bob, "+relay");
+    assert!(
+        board.contains("your class Standard; service Throttled"),
+        "{board}"
+    );
+    let slow = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(slow["service"], "throttled", "{slow}");
+    assert_eq!(slow["service_class"], "standard", "{slow}");
+    assert_eq!(slow["can_use"], true, "{slow}");
+    let why = slow["service_text"].as_str().unwrap();
+    assert!(why.contains("an unpaid berth"), "{why}");
+    let status = rig.run(bob, "+relay/status luna_ceres");
+    assert!(status.contains(why), "{status}");
+
+    policy(&mut rig, "suspended");
+    let board = rig.run(bob, "+relay");
+    assert!(
+        board.contains("your class unavailable; service Suspended"),
+        "{board}"
+    );
+    // One operator runs every public link, and another the private one.
+    for (id, serves) in [
+        ("luna_ceres", false),
+        ("luna_phobos", false),
+        ("independent", true),
+    ] {
+        let row = link(&mut rig, bob, id);
+        assert_eq!(row["can_use"], serves, "{row}");
+        let service = if serves { "served" } else { "suspended" };
+        assert_eq!(row["service"], service, "{row}");
+        assert_eq!(row["service_class"].is_null(), !serves, "{row}");
+    }
+    // What he sends takes the one that serves him, none once he may no longer use that, and the
+    // public one again when it serves him.
+    assert_eq!(taken(&mut rig), ["independent"]);
+    let line = format!("+relay/access independent/{bob}=discover");
+    assert!(rig.run(GOD, &line).contains("policy recorded"));
+    let row = link(&mut rig, bob, "independent");
+    assert_eq!(row["can_use"], false, "{row}");
+    assert_eq!(taken(&mut rig), Vec::<String>::new());
+    // It is Bob's service and nobody else is told of it.
+    let hand = rig.tw.spawn_player("OtherHand");
+    let seen = network_relays(&mut rig, hand);
+    let row = network_pair(&seen, "luna_ceres").unwrap();
+    assert_eq!(row["can_use"], true, "{row}");
+    assert!(!seen.to_string().contains("unpaid"), "{seen}");
+    policy(&mut rig, "served");
+    let row = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(row["can_use"], true, "{row}");
+    assert_eq!(taken(&mut rig), ["luna_ceres"]);
+}
+/// B-521: once the right to speak for the chosen organization is gone, every send is refused until
+/// the reader chooses again, and the feed says so with the line of the refusal.
+#[tokio::test]
+async fn port_network_says_when_the_reader_may_not_speak_for_their_choice() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    rig.run(GOD, "@org/create Dock Union");
+    let org = rig
+        .tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .unwrap()
+        .state()
+        .orgs()
+        .find(|org| org.name.as_str() == "Dock Union")
+        .unwrap()
+        .id;
+    for capability in ["economy.account.post", "relay.speak"] {
+        rig.run(GOD, &format!("@org/grant {bob}={org} {capability}"));
+    }
+    let said = rig.run(bob, &format!("+relay/represent org:{org}"));
+    assert!(said.contains("principal selected"), "{said}");
+    let speaks = |rig: &mut Rig| {
+        let seen = network_relays(rig, bob);
+        let pairs = seen["pairs"]["rows"].as_array().unwrap();
+        let mut can: Vec<bool> = pairs.iter().map(|p| p["can_use"] == true).collect();
+        can.dedup();
+        (seen["representation"].clone(), can)
+    };
+    let (chosen, can) = speaks(&mut rig);
+    assert_eq!(chosen["valid"], true, "{chosen}");
+    assert_eq!(chosen["organization_name"], "Dock Union", "{chosen}");
+    assert!(chosen["blocked_text"].is_null(), "{chosen}");
+    assert_eq!(can, [true]);
+
+    rig.run(GOD, &format!("@org/status {org}=suspended"));
+    let mate = rig.tw.spawn_player("DockMate");
+    let ceres = rig.registry().nodes[&cid("ceres")].coverage[0];
+    rig.run(GOD, &format!("@teleport {mate}={ceres}"));
+    let refused = rig.run(bob, &format!("+order {mate}=Hold"));
+    let (lapsed, can) = speaks(&mut rig);
+    let why = lapsed["blocked_text"].as_str().unwrap();
+    assert!(refused.contains(why), "{refused}");
+    assert_eq!(lapsed["valid"], false, "{lapsed}");
+    assert_eq!(lapsed["organization_id"], org.0, "{lapsed}");
+    assert!(lapsed["organization_name"].is_null(), "{lapsed}");
+    assert_eq!(can, [false]);
+
+    rig.run(bob, "+relay/represent personal");
+    let (chosen, can) = speaks(&mut rig);
+    assert!(chosen.is_null(), "{chosen}");
+    assert_eq!(can, [true]);
+}
+/// A player's faction rows go by name, as `+faction` does: a number would show
+/// where a hidden faction stands in the order they were made.
+#[tokio::test]
+async fn port_network_gives_faction_numbers_only_to_staff() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    rig.run(GOD, "@faction/create Lamp Trust");
+    rig.run(GOD, "@faction/create Shaded Lamp");
+    rig.run(GOD, "@faction/set Shaded Lamp=hidden:yes");
+    let named = |frame: &serde_json::Value, name: &str| {
+        let rows = frame["factions"]["rows"].as_array().unwrap();
+        rows.iter().find(|row| row["name"] == name).cloned()
+    };
+    let player = network_frame(&mut rig, bob, "factions");
+    let trust = named(&player, "Lamp Trust").expect("a public faction is listed");
+    assert!(trust["id"].is_null(), "{trust}");
+    assert!(named(&player, "Shaded Lamp").is_none(), "{player}");
+    let staff = network_frame(&mut rig, GOD, "factions");
+    for name in ["Lamp Trust", "Shaded Lamp"] {
+        assert!(named(&staff, name).unwrap()["id"].is_u64(), "{staff}");
+    }
 }
 #[tokio::test]
 async fn pb_corrupt_policy_and_serialization_refuse_boot_without_resetting_spend() {

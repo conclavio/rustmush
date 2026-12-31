@@ -42,7 +42,7 @@ namespace TacSim.Tests
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -53,22 +53,36 @@ namespace TacSim.Tests
 
             Assert.AreEqual("kirkwood_exposure", highRisk.Status);
             Assert.AreEqual(1080000L, highRisk.StowedCargoValueMinor);
-            Assert.AreEqual(21600L, highRisk.EstimatedKirkwoodDutyMinor);
-            Assert.AreEqual(145, highRisk.DirectTimeSavedHoursTenths);
+            // The chart gives one passage for a port, so the card says no time for the other.
+            StringAssert.DoesNotMatch(@"\d(d|h)\b", $"{highRisk.StatusLabel} {highRisk.AdvisoryNote}");
             Assert.AreEqual(3, highRisk.EncounterCast.Count);
-            Assert.AreEqual("Kaelen Vane", highRisk.EncounterCast[0].Commander);
-            Assert.AreEqual(12, highRisk.EncounterCast[0].SpinalMuzzleKps);
-            Assert.AreEqual(45, highRisk.EncounterCast[1].LaserMaxDamage);
-            Assert.AreEqual(18, highRisk.EncounterCast[2].SpawnRangeKm);
-            Assert.AreEqual("+chart", highRisk.CheckChartCommand);
-            Assert.AreEqual("+ship", highRisk.CheckShipCommand);
             Assert.AreEqual("+ship/plan stickney", highRisk.PlanDirectCommand);
 
             var fromStickney = TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(
                 BuildWaveQCTradeFixture("stickney", 500000L, string.Empty));
             Assert.AreEqual("direct_recommended", fromStickney.Status);
-            Assert.AreEqual(5000L, fromStickney.EstimatedKirkwoodDutyMinor);
             Assert.AreEqual("+ship/plan ceres", fromStickney.PlanDirectCommand);
+        }
+
+        [Test]
+        public void SpaceInterdictionThreatAdvisor_QuotesNoKirkwoodDuty()
+        {
+            // No feed says who holds the approach (53a B-108).
+            const string stores = @"{ ""good"": ""propellant"", ""qty"": 20 }, { ""good"": ""provisions"", ""qty"": 30 }";
+            const string laden = @"{ ""good"": ""carbon_feedstock"", ""qty"": 80 }";
+            foreach (string venue in new[] { "ceres", "stickney", "kirkwood", "luna" })
+            {
+                foreach (string hold in new[] { string.Empty, stores, laden })
+                {
+                    var plan = TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(BuildWaveQCTradeFixture(venue, 500000L, hold));
+                    string said = $"{plan.StatusLabel} {plan.AdvisoryNote}";
+                    StringAssert.Contains("+ship/plan names any transit duty before you file (help law).", said);
+                    StringAssert.DoesNotMatch("(?i)duty|2%|50cr", said.Replace("any transit duty", string.Empty));
+                }
+            }
+            // The cargo at risk is valued at the catalog price: 80 t at 250 cr.
+            Assert.AreEqual(2000000L, TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(
+                BuildWaveQCTradeFixture("ceres", 500000L, laden)).StowedCargoValueMinor);
         }
 
         [Test]
@@ -82,8 +96,6 @@ namespace TacSim.Tests
 
             Assert.AreEqual("light", ceresYard.LocalYardCapability);
             Assert.AreEqual("light_yard_only", ceresYard.Status);
-            Assert.AreEqual(6, ceresYard.LightHullCount);
-            Assert.AreEqual(8, ceresYard.HeavyHullCount);
             Assert.AreEqual(6, ceresYard.EligibleHereCount);
             Assert.AreEqual("tv_prospector", ceresYard.RecommendedHullId);
             Assert.AreEqual("+yard/quote tv_prospector", ceresYard.QuoteBestHullCommand);
@@ -104,7 +116,7 @@ namespace TacSim.Tests
             Assert.AreEqual("heavy", stickneyYard.LocalYardCapability);
             Assert.AreEqual("heavy_yard_ready", stickneyYard.Status);
             Assert.AreEqual(14, stickneyYard.EligibleHereCount);
-            Assert.AreEqual("tycho_lifter", stickneyYard.RecommendedHullId);
+            Assert.AreEqual("tv_escort", stickneyYard.RecommendedHullId);
             var lifter = stickneyYard.Rows.Find(r => r.HullId == "tycho_lifter");
             Assert.IsNotNull(lifter);
             Assert.AreEqual(23520000L, lifter.BomCostMinor);
@@ -122,6 +134,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -138,6 +151,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_threat_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_alloys", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "structural_alloys");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_plan", string.Empty));
 
                 CollectionAssert.AreEqual(
@@ -146,8 +160,7 @@ namespace TacSim.Tests
                         "+chart",
                         "+ship",
                         "+ship/plan stickney",
-                        "+yard/quote tv_prospector",
-                        "+market/depth tacsim:structural_alloys",
+                        "+yard/quote tv_escort",
                         "+ship/plan stickney"
                     },
                     emitted);

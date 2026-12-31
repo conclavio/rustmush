@@ -2746,6 +2746,7 @@ impl ActionStateStore {
         V: Clone + Send + Sync + 'static,
     {
         let state_key = self.state_key(handle, key)?;
+        crate::read_count::note();
         self.records
             .get(&state_key)
             .map(|record| downcast_value::<V>(record.value.as_ref(), &state_key))
@@ -2808,6 +2809,7 @@ impl ActionStateStore {
                 value: downcast_value::<V>(stored.value.as_ref(), key)?,
             });
         }
+        crate::read_count::note_many(entries.len());
         Ok(StateFamilyPage {
             entries,
             next_after,

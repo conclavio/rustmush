@@ -83,11 +83,12 @@ use mush_economy::{ContractId, ContractState, EconomyStore};
 use mush_org::PrincipalId;
 use mush_tactics::field_ops::{
     AtRiskRepairEntry, ContestGround, CustodyTitleStatus, GroundTenure, RecoveryAuthorityContext,
-    RecoveryOpId, SalvageClaim, SalvageClaimId, SalvageClaimState, SalvageEvidenceKind,
-    SalvageEvidenceRecord, SalvageSubject, evaluate_recovery_entitlement,
+    RecoveryOpId, SalvageClaim, SalvageClaimId, SalvageClaimState, SalvageError,
+    SalvageEvidenceKind, SalvageEvidenceRecord, SalvageSubject, evaluate_recovery_entitlement,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::port_tick::Reads;
 use crate::surface::excursion::{cells_apart, site_cell};
 use crate::surface::salvage::{ClaimSeam, SalvageCustody};
 use crate::surface::site_record::{GroundKind, KnownWhat, SiteKey, SiteRecord};
@@ -148,6 +149,15 @@ pub const CONTEST_PREVIEW_TITLE: &str = "You would contest the claim on the {nam
 /// Nothing to contest on: `{name}`.
 pub const NO_GROUND: &str =
     "You hold neither evidence of how the {name} was recovered nor its title.";
+/// Contested on that ground before: `{name}`.
+pub const CONTESTED_ALREADY: &str =
+    "You have contested the claim on the {name} on that ground already.";
+/// The challenger is no party to the claim: `{name}`.
+pub const NO_STANDING: &str = "On that ground only somebody who answers for the {name}'s title, or the holder of the land it was taken from, may contest the claim.";
+/// The claimant contests their own claim: `{name}`.
+pub const OWN_CLAIM: &str = "The claim on the {name} is your own.";
+/// The claim takes no more contests: `{name}`.
+pub const CONTESTS_FULL: &str = "The claim on the {name} takes no more contests.";
 /// The contest filed: `{name}`.
 pub const CONTEST_FILED: &str = "You file your contest of the claim on the {name}.";
 /// The window is closed: `{name}`.
@@ -207,6 +217,8 @@ pub const AUTHORIZE_HULL_PREVIEW: &str = "You would authorize {who} to recover t
 /// The authorize sent for a hull: `{name}`, `{who}`.
 pub const AUTHORIZE_HULL_SENT: &str =
     "You authorize {who} to recover the {name}; Org's unit authority records the grant.";
+/// An authorization that would end before it begins: `{until}`, `{now}`, each with its clock.
+pub const UNTIL_PAST: &str = "An authorization until {until} would end before it begins: it is {now} now. Name a later time in seconds, or leave until= out.";
 /// Not the hull's title holder: `{name}`.
 pub const NOT_TITLED: &str =
     "You do not answer for the {name}'s title, so its recovery is not yours to authorize.";
@@ -1612,9 +1624,8 @@ pub(crate) fn prepare(
             if now_real >= window_end {
                 return Err("claim_window_closed");
             }
-            let mut file = custody.file.as_deref().cloned().ok_or("claim_not_filed")?;
-            file.deadline_real_s = *window_end;
-            file.contest(actor, ground.clone(), *now_real)
+            let file = custody.file.as_deref().ok_or("claim_not_filed")?;
+            let file = contested(custody, file, actor, ground, (*now_real, *window_end))
                 .map_err(|_| "claim_contest_refused")?;
             custody.file = Some(Box::new(file));
             Ok("contested".to_owned())
@@ -1874,44 +1885,99 @@ fn adrift_in_space_custody(w: &World, hull: ObjId) -> bool {
         )
 }
 
-/// **Every custody record on every lane site's record** (plus any space derelict custody in
-/// [`crate::space::tick::SpaceBubbleBook::space_custody`], `SF.R19`), with its site.
-fn custody_rows(ctx: &Ctx<'_>) -> Vec<(CanonicalId, SalvageCustody)> {
-    let mut rows = Vec::new();
-    if let Some(handles) = ctx.w.module_state::<crate::port::families::PortHandles>() {
-        for site in crate::surface::chart::lane_sites(ctx.w) {
-            let key = SiteKey(site.entry.clone());
-            if let Ok(Some(record)) = ctx.action_state(&handles.families.sites, &key) {
-                for row in &record.custody {
-                    rows.push((site.entry.clone(), row.clone()));
-                }
-            }
+/// **Every custody record**: those on every lane site's record, which `record_of` reads, with
+/// their site, and those of the hulls taken under tow in space
+/// ([`crate::space::tick::SpaceBubbleBook::space_custody`], `SF.R19`), with the port where the
+/// hull is docked, else the one where the carrier is, or none while both are in space. The hull is
+/// asked first: the row outlives the delivery, and the carrier may be docked elsewhere by then.
+pub(crate) fn custody_records<'a>(
+    w: &'a World,
+    record_of: impl Fn(&SiteKey) -> Option<&'a SiteRecord>,
+) -> Vec<(Option<CanonicalId>, &'a SalvageCustody)> {
+    use crate::port::ship::{Berth, berth_of};
+    let mut rows: Vec<(Option<CanonicalId>, &SalvageCustody)> = Vec::new();
+    for site in crate::surface::chart::lane_sites(w) {
+        let record = record_of(&SiteKey(site.entry.clone()));
+        for row in record.into_iter().flat_map(|record| &record.custody) {
+            rows.push((Some(site.entry.clone()), row));
         }
     }
-    if let Some(book) = ctx.w.module_state::<crate::space::tick::SpaceBubbleBook>() {
-        let fallback_site = CanonicalId::new("freeport").ok().or_else(|| {
-            crate::port::voyage::lane_ports(ctx.w)
-                .into_iter()
-                .next()
-                .and_then(|(_, map)| map.map(|m| m.entry.clone()))
-        });
-        for row in book.space_custody.rows() {
-            if rows.iter().any(|(_, r)| r.hull == row.hull) {
-                continue;
-            }
-            let site = match crate::port::ship::berth_of(ctx.w, row.carrier) {
-                crate::port::ship::Berth::Docked { map, .. } => Some(map.entry.clone()),
-                _ => match crate::port::ship::berth_of(ctx.w, row.hull) {
-                    crate::port::ship::Berth::Docked { map, .. } => Some(map.entry.clone()),
-                    _ => fallback_site.clone(),
-                },
-            };
-            if let Some(site_id) = site {
-                rows.push((site_id, row.clone()));
-            }
+    let docked_at = |unit: ObjId| match berth_of(w, unit) {
+        Berth::Docked { map, .. } => Some(map.entry.clone()),
+        _ => None,
+    };
+    let book = w.module_state::<crate::space::tick::SpaceBubbleBook>();
+    for row in book.into_iter().flat_map(|book| book.space_custody.rows()) {
+        if !rows.iter().any(|(_, r)| r.hull == row.hull) {
+            let port = docked_at(row.hull).or_else(|| docked_at(row.carrier));
+            rows.push((port, row));
         }
     }
     rows
+}
+
+/// [`custody_records`] as the commands name them: a hull still in space goes under the Freeport.
+fn custody_rows(ctx: &Ctx<'_>) -> Vec<(CanonicalId, SalvageCustody)> {
+    let handles = ctx.w.module_state::<crate::port::families::PortHandles>();
+    let rows = custody_records(ctx.w, |key| {
+        ctx.action_state(&handles?.families.sites, key)
+            .ok()
+            .flatten()
+    });
+    let in_space = CanonicalId::new("freeport").ok().or_else(|| {
+        crate::port::voyage::lane_ports(ctx.w)
+            .into_iter()
+            .next()
+            .and_then(|(_, map)| map.map(|m| m.entry.clone()))
+    });
+    rows.into_iter()
+        .filter_map(|(site, row)| Some((site.or_else(|| in_space.clone())?, row.clone())))
+        .collect()
+}
+
+/// **A part somebody has in a salvage claim.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimRole {
+    /// They hold the hull.
+    Custodian,
+    /// They answer for the title it had.
+    Title,
+    /// They hold the block it lay on.
+    Landholder,
+    /// They hold evidence of how it was recovered.
+    Evidence,
+}
+
+impl ClaimRole {
+    /// The part as `+salvage` prints it.
+    fn words(self) -> &'static str {
+        match self {
+            Self::Custodian => "custodian",
+            Self::Title => "answers for the title",
+            Self::Landholder => "landholder",
+            Self::Evidence => "you hold evidence",
+        }
+    }
+}
+
+/// **The parts `who` has in the claim on `row`'s hull**: `None` for a stranger to it, who does not
+/// learn that it exists, and no parts for somebody who was only told of it.
+pub(crate) fn claim_roles(row: &SalvageCustody, who: ObjId) -> Option<Vec<ClaimRole>> {
+    let pin = row.pin.as_ref();
+    let parts = [
+        (ClaimRole::Custodian, row.holder == who),
+        (ClaimRole::Title, pin.is_some_and(|p| p.answers_for(who))),
+        (
+            ClaimRole::Landholder,
+            pin.and_then(TenurePin::landholder) == Some(who),
+        ),
+        (ClaimRole::Evidence, evidence_of(row, who).is_some()),
+    ];
+    let roles: Vec<ClaimRole> = parts
+        .into_iter()
+        .filter_map(|(role, theirs)| theirs.then_some(role))
+        .collect();
+    (!roles.is_empty() || row.told.contains(&who)).then_some(roles)
 }
 
 /// The hull a `+salvage` argument names among the custody rows: `#n`, or a hull's name.
@@ -1924,19 +1990,32 @@ fn named(ctx: &Ctx<'_>, word: &str) -> Result<(CanonicalId, SalvageCustody), Cmd
                 || name(ctx.w, row.hull).eq_ignore_ascii_case(word.trim())
         })
         .ok_or_else(|| CmdError::msg(NOT_IN_CUSTODY.replace("{hull}", word.trim())))?;
-    if promoted(ctx, &site) {
-        return Err(CmdError::msg(
-            FIELD_OPEN.replace("{site}", &site_name(ctx.w, &site)),
-        ));
-    }
+    books_open(ctx, &site).map_err(CmdError::msg)?;
     Ok((site, row))
 }
 
+/// `site`'s record, when there is one that reads.
+fn site_record<'a>(reads: &'a impl Reads, site: &CanonicalId) -> Option<&'a SiteRecord> {
+    let handles = reads
+        .world()
+        .module_state::<crate::port::families::PortHandles>()?;
+    let key = SiteKey(site.clone());
+    let record = reads.record(&handles.families.sites, &key).ok().flatten();
+    record.filter(|record| record.key() == key)
+}
+
 /// Whether a field is open on `site`: every claim act waits (Q-CF-30).
-fn promoted(ctx: &Ctx<'_>, site: &CanonicalId) -> bool {
-    crate::surface::tow::record_or_new(ctx, site)
-        .open_field()
-        .is_some()
+fn promoted(reads: &impl Reads, site: &CanonicalId) -> bool {
+    site_record(reads, site).is_some_and(|record| record.open_field().is_some())
+}
+
+/// The line that refuses a claim act while a field is open on `site`. Anybody who asks reads it
+/// (Q-53-32).
+fn books_open(reads: &impl Reads, site: &CanonicalId) -> Result<(), String> {
+    if promoted(reads, site) {
+        return Err(FIELD_OPEN.replace("{site}", &site_name(reads.world(), site)));
+    }
+    Ok(())
 }
 
 /// The economy's window over contract `id`: its effective end and whether it is paused.
@@ -1948,7 +2027,7 @@ fn window(w: &World, id: u64) -> Option<(i64, bool)> {
 /// earlier than the deadline the claim was filed with — an outage extends the end; nothing
 /// shortens it below the filing's — and whether it is paused. `None` for an unfiled row, or a
 /// contract the economy no longer knows.
-fn effective_window(w: &World, row: &SalvageCustody) -> Option<(i64, bool)> {
+pub(crate) fn effective_window(w: &World, row: &SalvageCustody) -> Option<(i64, bool)> {
     let ClaimSeam::Filed { contract } = row.claim else {
         return None;
     };
@@ -2100,11 +2179,10 @@ fn apply_space_claim_order(ctx: &mut Ctx<'_>, actor: ObjId, order: &ClaimOrder) 
             {
                 return Some(false);
             }
-            let mut file = custody.file.as_deref().cloned()?;
-            file.deadline_real_s = *window_end;
-            if file.contest(actor, ground.clone(), *now_real).is_err() {
+            let file = custody.file.as_deref()?;
+            let Ok(file) = contested(custody, file, actor, ground, (*now_real, *window_end)) else {
                 return Some(false);
-            }
+            };
             custody.file = Some(Box::new(file));
             Some(true)
         }
@@ -2215,11 +2293,11 @@ fn apply_space_claim_order(ctx: &mut Ctx<'_>, actor: ObjId, order: &ClaimOrder) 
     }
 }
 
-/// Outcome of submitting a [`ClaimOrder`]: refused/unwired, committed synchronously (space
+/// Outcome of submitting a [`ClaimOrder`]: refused with its sentence, committed synchronously (space
 /// custody), or queued for authoritative commit on a site record (M16).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SubmitOutcome {
-    Failed,
+    Failed(&'static str),
     Committed,
     Queued,
 }
@@ -2499,11 +2577,11 @@ fn submit_outcome(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) 
         return if ok {
             SubmitOutcome::Committed
         } else {
-            SubmitOutcome::Failed
+            SubmitOutcome::Failed(crate::port::tv::TV_UNWIRED)
         };
     }
     let hull = order.hull();
-    if crate::surface::tow::submit(
+    match crate::surface::tow::submit(
         ctx,
         actor,
         hull,
@@ -2512,15 +2590,22 @@ fn submit_outcome(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) 
         },
         tag,
     ) {
-        SubmitOutcome::Queued
-    } else {
-        SubmitOutcome::Failed
+        Ok(()) => SubmitOutcome::Queued,
+        Err(line) => SubmitOutcome::Failed(line),
     }
 }
 
 /// Submit `order` as `actor` through the tow action (or directly on `SpaceBubbleBook::space_custody` for space hulls).
-fn submit(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) -> bool {
-    submit_outcome(ctx, actor, order, tag) != SubmitOutcome::Failed
+fn submit(
+    ctx: &mut Ctx<'_>,
+    actor: ObjId,
+    order: ClaimOrder,
+    tag: u32,
+) -> Result<(), &'static str> {
+    match submit_outcome(ctx, actor, order, tag) {
+        SubmitOutcome::Failed(line) => Err(line),
+        SubmitOutcome::Committed | SubmitOutcome::Queued => Ok(()),
+    }
 }
 
 /// **`+salvage`** (this module's head).
@@ -2622,23 +2707,10 @@ fn list_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
     let mut lines: Vec<String> = Vec::new();
     for (site, row) in custody_rows(ctx) {
-        let pin = row.pin.as_ref();
-        let mut roles: Vec<&str> = Vec::new();
-        if row.holder == me {
-            roles.push("custodian");
-        }
-        if pin.is_some_and(|p| p.answers_for(me)) {
-            roles.push("answers for the title");
-        }
-        if pin.and_then(TenurePin::landholder) == Some(me) {
-            roles.push("landholder");
-        }
-        if evidence_of(&row, me).is_some() {
-            roles.push("you hold evidence");
-        }
-        if roles.is_empty() && !row.told.contains(&me) {
+        let Some(roles) = claim_roles(&row, me) else {
             continue;
-        }
+        };
+        let roles: Vec<&str> = roles.into_iter().map(ClaimRole::words).collect();
         let claim = match (&row.claim, row.file.as_deref()) {
             (ClaimSeam::Owed, _) => "a claim owed".to_owned(),
             (ClaimSeam::Filed { contract }, file) => {
@@ -2703,54 +2775,112 @@ fn build_told(actor: ObjId, pin: Option<&TenurePin>, now_answering: &[ObjId]) ->
     told
 }
 
-fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
-    let (site, row) = named(ctx, word)?;
-    let label = name(ctx.w, row.hull);
-    let hull_arg = format!("#{}", row.hull.0);
-    if crate::port::tv::written_off(ctx.w, row.hull) {
-        return Err(CmdError::msg(WRITTEN_OFF.replace("{name}", &label)));
+/// **What refuses `who` before an act on a hull's claim is looked at**: they are held (Q-42-2), or a
+/// field is open at `site`, which is none while she is in space.
+fn waits(reads: &impl Reads, who: ObjId, site: Option<&CanonicalId>) -> Result<(), String> {
+    use crate::field::crew::{Gate, refusal};
+    refusal(reads.world(), who, Gate::Operate).map_or(Ok(()), Err)?;
+    site.map_or(Ok(()), |site| books_open(reads, site))
+}
+
+/// **Whether `who`'s claim on `row`'s hull can be written**: what `+salvage/claim` asks of her
+/// before it shows what it would file.
+fn fileable(
+    reads: &impl Reads,
+    who: ObjId,
+    site: Option<&CanonicalId>,
+    row: &SalvageCustody,
+) -> Result<(), String> {
+    let w = reads.world();
+    let label = name(w, row.hull);
+    if crate::port::tv::written_off(w, row.hull) {
+        return Err(WRITTEN_OFF.replace("{name}", &label));
     }
-    if row.holder != ctx.actor {
-        return Err(CmdError::msg(NOT_CUSTODIAN.replace("{name}", &label)));
+    if row.holder != who {
+        return Err(NOT_CUSTODIAN.replace("{name}", &label));
     }
     if let ClaimSeam::Filed { contract } = row.claim {
-        return Err(CmdError::msg(
-            ALREADY_FILED
-                .replace("{name}", &label)
-                .replace("{contract}", &contract.to_string()),
-        ));
+        return Err(ALREADY_FILED
+            .replace("{name}", &label)
+            .replace("{contract}", &contract.to_string()));
     }
-    let pin = row.pin.clone();
-    let answering = pin.as_ref().and_then(|p| p.answering);
-    if answering.is_none() || row.operation.is_none() {
-        return Err(CmdError::msg(NO_TITLE.replace("{name}", &label)));
+    let pin = row.pin.as_ref();
+    if pin.and_then(|p| p.answering).is_none() || row.operation.is_none() {
+        return Err(NO_TITLE.replace("{name}", &label));
     }
     // Doc 41 cut RS.10 (ruling 3): a landholder's standing refusal of the claimant on the block
     // she was pinned on blocks the claim.
     if let Some(GroundTenure::Owned {
         landholder,
         claim_id: Some(block),
-    }) = pin.as_ref().map(|p| &p.tenure)
+    }) = pin.map(|p| &p.tenure)
         && let Some(letter) = block
             .rsplit('/')
             .next()
             .and_then(|l| l.chars().next())
             .map(|l| l.to_ascii_uppercase())
+        && let Some(site) = site
     {
-        let now_ic = ctx.w.world_ic_now().at;
-        let record = crate::surface::tow::record_or_new(ctx, &site);
-        if record.consent_asks.iter().any(|ask| {
+        let now_ic = w.world_ic_now().at;
+        let asks = site_record(reads, site).map(|record| &record.consent_asks);
+        if asks.into_iter().flatten().any(|ask| {
             ask.letter == letter
                 && ask.landholder == *landholder
-                && ask.asker == ctx.actor
+                && ask.asker == who
                 && ask.refuses(now_ic)
         }) {
-            return Err(CmdError::msg(CLAIM_REFUSED.replace(
-                "{block}",
-                &format!("{}/{letter}", site_name(ctx.w, &site)),
-            )));
+            let block = format!("{}/{letter}", site_name(w, site));
+            return Err(CLAIM_REFUSED.replace("{block}", &block));
         }
     }
+    Ok(())
+}
+
+/// **Whether `+salvage/claim <hull> go` would file `who`'s claim** on `row`'s hull, for a panel. `site`
+/// is where she was brought to, or none while she is in space.
+///
+/// # Errors
+///
+/// The line with which the command refuses.
+pub(crate) fn may_file(
+    reads: &impl Reads,
+    who: ObjId,
+    site: Option<&CanonicalId>,
+    row: &SalvageCustody,
+) -> Result<(), String> {
+    waits(reads, who, site)?;
+    fileable(reads, who, site, row)?;
+    crate::port::credit::own_account(reads.world(), who)
+        .map(drop)
+        .ok_or_else(|| crate::port::claims::CLAIMS_FAILED.to_owned())
+}
+
+/// **Whether `+salvage/contest <hull> go` would be taken from `who`** against the claim on `row`'s
+/// hull, for a panel. `site` is as [`may_file`] has it.
+///
+/// # Errors
+///
+/// The line with which the command refuses.
+pub(crate) fn may_contest(
+    reads: &impl Reads,
+    who: ObjId,
+    site: Option<&CanonicalId>,
+    row: &SalvageCustody,
+) -> Result<(), String> {
+    waits(reads, who, site)?;
+    let w = reads.world();
+    let label = name(w, row.hull);
+    let (_, end) = open_window(w, row, &label)?;
+    let ground = bare_ground(row, who).ok_or_else(|| NO_GROUND.replace("{name}", &label))?;
+    contestable(row, who, &ground, (w.now(), end), &label)
+}
+
+fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
+    let (site, row) = named(ctx, word)?;
+    let label = name(ctx.w, row.hull);
+    let hull_arg = format!("#{}", row.hull.0);
+    fileable(ctx, ctx.actor, Some(&site), &row).map_err(CmdError::msg)?;
+    let pin = row.pin.clone();
     // Doc 41 Q-41-22, Q-41-28 (HIGH-56): push the primary answerer and block's landholder before
     // the variable-length pinned and live answerer lists, bounded by MAX_TOLD (> MAX_WITNESSES + 1)
     // so landholder notice is never truncated into a defect.
@@ -2794,7 +2924,7 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
         .module_state::<crate::space::tick::SpaceBubbleBook>()
         .is_some_and(|b| b.space_custody.contains_key(&row.hull));
     if !is_space && ctx.authoritative_pending(ctx.actor) {
-        return Err(CmdError::msg(crate::port::claims::CLAIMS_FAILED));
+        return Err(CmdError::msg(mush_core::engine::EARLIER_ACTION_COMMITTING));
     }
     let remainder = crate::port::credit::own_account(ctx.w, ctx.actor)
         .map(|account| account.id)
@@ -2868,9 +2998,9 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
         .replace("{window}", &window_text)
         .replace("{hull}", &hull_arg);
     match submit_outcome(ctx, actor, order, 1) {
-        SubmitOutcome::Failed => {
+        SubmitOutcome::Failed(line) => {
             let _ = mush_economy::close_salvage_claim(ctx, contract, actor, row.hull);
-            return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
+            return Err(CmdError::msg(line));
         }
         SubmitOutcome::Committed => {
             tell(ctx, &site, &told, &subject, &body);
@@ -2903,23 +3033,76 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
 }
 
 /// The filed claim's contract and its open window, or the line that refuses.
-fn open_window(ctx: &Ctx<'_>, row: &SalvageCustody, label: &str) -> Result<(u64, i64), CmdError> {
+fn open_window(w: &World, row: &SalvageCustody, label: &str) -> Result<(u64, i64), String> {
     let ClaimSeam::Filed { contract } = row.claim else {
-        return Err(CmdError::msg(NOT_FILED.replace("{name}", label)));
+        return Err(NOT_FILED.replace("{name}", label));
     };
-    match effective_window(ctx.w, row) {
-        Some((_, true)) => Err(CmdError::msg(WINDOW_PAUSED.replace("{name}", label))),
+    match effective_window(w, row) {
+        Some((_, true)) => Err(WINDOW_PAUSED.replace("{name}", label)),
         // Doc 36a P0-7: a contest is admitted only while `now < end`. The tick awards at
         // `now >= end`, so the two never share a second: no contest lands on a claim whose title
         // has posted.
         Some((end, false))
-            if ctx.w.now() < end
-                && contract_state(ctx.w, contract).is_some_and(|s| !s.is_terminal()) =>
+            if w.now() < end && contract_state(w, contract).is_some_and(|s| !s.is_terminal()) =>
         {
             Ok((contract, end))
         }
-        _ => Err(CmdError::msg(WINDOW_CLOSED.replace("{name}", label))),
+        _ => Err(WINDOW_CLOSED.replace("{name}", label)),
     }
+}
+
+/// Whether `who` answers for the title that the claim on `row`'s hull is over.
+fn answers(row: &SalvageCustody, who: ObjId) -> bool {
+    row.pin.as_ref().is_some_and(|pin| pin.answers_for(who))
+        || row.file.as_ref().is_some_and(|f| f.prior_owner == who)
+}
+
+/// **The best ground `who` holds against the claim on `row`'s hull**, which a contest that names none
+/// takes: their evidence of how she was recovered, else the bare title.
+fn bare_ground(row: &SalvageCustody, who: ObjId) -> Option<ContestGround> {
+    match evidence_of(row, who) {
+        Some(evidence) => Some(ContestGround::UnlawfulRecovery { evidence }),
+        None => answers(row, who).then_some(ContestGround::BarePriorTitle),
+    }
+}
+
+/// **The claim `file` on `row`'s hull with `who`'s contest on it**, filed at `now` in the window that
+/// runs to `end`. Everybody who answers for the title may contest as its owner does (Q-41-28).
+fn contested(
+    row: &SalvageCustody,
+    file: &SalvageClaim,
+    who: ObjId,
+    ground: &ContestGround,
+    (now, end): (i64, i64),
+) -> Result<SalvageClaim, SalvageError> {
+    let mut file = file.clone();
+    file.deadline_real_s = end;
+    file.contest(who, answers(row, who), ground.clone(), now)?;
+    Ok(file)
+}
+
+/// Whether the claim on `row`'s hull takes `who`'s contest on `ground`, or the line that refuses.
+fn contestable(
+    row: &SalvageCustody,
+    who: ObjId,
+    ground: &ContestGround,
+    window: (i64, i64),
+    label: &str,
+) -> Result<(), String> {
+    let refused = match row.file.as_deref() {
+        None => NOT_FILED,
+        Some(file) => match contested(row, file, who, ground, window) {
+            Ok(_) => return Ok(()),
+            Err(SalvageError::DuplicateContest { .. }) => CONTESTED_ALREADY,
+            Err(SalvageError::ChallengerLacksStanding { .. }) => NO_STANDING,
+            Err(SalvageError::ClaimantCannotContestOwnClaim { .. }) => OWN_CLAIM,
+            Err(SalvageError::MaxClaimEntriesReached { .. }) => CONTESTS_FULL,
+            // The rest is of a claim that is settled. The grounds are read off this record, so its
+            // evidence is never of another recovery or another holder.
+            Err(_) => WINDOW_CLOSED,
+        },
+    };
+    Err(refused.replace("{name}", label))
 }
 
 /// **What the hull's black box says of her recovery** (doc 41 Q-41-23): its last
@@ -2948,10 +3131,8 @@ fn contest_cmd(
     let (site, row) = named(ctx, word)?;
     let label = name(ctx.w, row.hull);
     let hull_arg = format!("#{}", row.hull.0);
-    let (_, end) = open_window(ctx, &row, &label)?;
+    let (_, end) = open_window(ctx.w, &row, &label).map_err(CmdError::msg)?;
     let me = ctx.actor;
-    let answers = row.pin.as_ref().is_some_and(|pin| pin.answers_for(me))
-        || row.file.as_ref().is_some_and(|f| f.prior_owner == me);
     let recovery = |evidence: SalvageEvidenceRecord| {
         let preview = CONTEST_PREVIEW_EVIDENCE
             .replace("{name}", &label)
@@ -2960,10 +3141,10 @@ fn contest_cmd(
         (ContestGround::UnlawfulRecovery { evidence }, preview)
     };
     let (ground, preview) = match kind {
-        None => match evidence_of(&row, me) {
-            Some(evidence) => recovery(evidence),
-            None if answers => (
-                ContestGround::BarePriorTitle,
+        None => match bare_ground(&row, me) {
+            Some(ContestGround::UnlawfulRecovery { evidence }) => recovery(evidence),
+            Some(ground) => (
+                ground,
                 CONTEST_PREVIEW_TITLE
                     .replace("{name}", &label)
                     .replace("{hull}", &hull_arg),
@@ -2975,7 +3156,7 @@ fn contest_cmd(
                 .ok_or_else(|| CmdError::msg(NO_RECOVERY_GROUND.replace("{name}", &label)))?,
         ),
         Some(ContestKind::Procedure) => {
-            if !answers {
+            if !answers(&row, me) {
                 return Err(CmdError::msg(NOT_ANSWERING.replace("{name}", &label)));
             }
             let defect = procedure_defect(&row, box_recovery(ctx.w, row.hull))
@@ -3018,6 +3199,8 @@ fn contest_cmd(
             )
         }
     };
+    let now_real = ctx.w.now();
+    contestable(&row, me, &ground, (now_real, end), &label).map_err(CmdError::msg)?;
     if !go {
         ctx.out.sys_to_actor(me, "tacsim.salvage", preview);
         return Ok(());
@@ -3027,11 +3210,9 @@ fn contest_cmd(
         hull: row.hull,
         ground,
         window_end: end,
-        now_real: ctx.w.now(),
+        now_real,
     };
-    if !submit(ctx, me, order, 2) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, me, order, 2).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         me,
         "tacsim.salvage",
@@ -3054,6 +3235,22 @@ fn who_named(ctx: &Ctx<'_>, who: &str) -> Result<ObjId, CmdError> {
         })
         .map(|o| o.id)
         .ok_or_else(|| CmdError::msg(NO_SUCH_WHO.replace("{who}", wanted)))
+}
+
+/// Refuse an authorization that ends at or before `now`; `clock` words a time of its clock.
+fn refuse_past_until(
+    until: Option<i64>,
+    now: i64,
+    clock: impl Fn(i64) -> String,
+) -> Result<(), CmdError> {
+    match until.filter(|at| *at <= now) {
+        Some(at) => Err(CmdError::msg(
+            UNTIL_PAST
+                .replace("{until}", &clock(at))
+                .replace("{now}", &clock(now)),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `+salvage/authorize <hull>|<site>/<block>=<who> [until=<when>] [go]` (doc 41 Q-41-21).
@@ -3089,8 +3286,10 @@ fn authorize_cmd(
     if !answering.contains(&ctx.actor) {
         return Err(CmdError::msg(NOT_TITLED.replace("{name}", &label)));
     }
+    let clock = |at: i64| format!("{at} (UTC)");
+    refuse_past_until(until, ctx.w.now(), clock)?;
     if !go {
-        let until_words = until.map_or_else(String::new, |at| format!(" until {at} (UTC)"));
+        let until_words = until.map_or_else(String::new, |at| format!(" until {}", clock(at)));
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.salvage",
@@ -3172,11 +3371,7 @@ fn block_named(
             _ => return Err(no_block()),
         }
     };
-    if promoted(ctx, &site) {
-        return Err(CmdError::msg(
-            FIELD_OPEN.replace("{site}", &site_name(ctx.w, &site)),
-        ));
-    }
+    books_open(ctx, &site).map_err(CmdError::msg)?;
     let now_ic = ctx.w.world_ic_now().at;
     let tenure = ctx
         .block_tenure(&crate::surface::claims::BlockKey {
@@ -3241,7 +3436,7 @@ pub(crate) fn ask_consent(
         .replace("{block}", &block)
         .replace("{days}", &CONSENT_IC_DAYS.to_string());
     match submit_outcome(ctx, actor, order, 7) {
-        SubmitOutcome::Failed => return Err(crate::port::tv::TV_UNWIRED.to_owned()),
+        SubmitOutcome::Failed(line) => return Err(line.to_owned()),
         SubmitOutcome::Committed => mush_economy::deliver_notice(ctx, landholder, notice),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3388,7 +3583,7 @@ fn refuse_cmd(ctx: &mut Ctx<'_>, word: &str, who: &str, go: bool) -> Result<(), 
         .replace("{block}", &block)
         .replace("{days}", &CONSENT_IC_DAYS.to_string());
     match submit_outcome(ctx, actor, order, 8) {
-        SubmitOutcome::Failed => return Err(CmdError::msg(crate::port::tv::TV_UNWIRED)),
+        SubmitOutcome::Failed(line) => return Err(CmdError::msg(line)),
         SubmitOutcome::Committed => mush_economy::deliver_notice(ctx, asker, notice),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3431,9 +3626,11 @@ fn authorize_block(
     if to == ctx.actor {
         return Err(CmdError::msg(SALVAGE_USAGE));
     }
+    let clock = |at: i64| format!("IC {at}");
+    refuse_past_until(until, now_ic, clock)?;
     let until_arg = until.map_or_else(String::new, |at| format!(" until={at}"));
     if !go {
-        let until_words = until.map_or_else(String::new, |at| format!(" until IC {at}"));
+        let until_words = until.map_or_else(String::new, |at| format!(" until {}", clock(at)));
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.salvage",
@@ -3458,9 +3655,7 @@ fn authorize_block(
             issued_ic: now_ic,
         },
     };
-    if !submit(ctx, actor, order, 6) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, actor, order, 6).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         actor,
         "tacsim.salvage",
@@ -3525,7 +3720,7 @@ fn report_cmd(ctx: &mut Ctx<'_>, word: &str, who: &str, go: bool) -> Result<(), 
         name(ctx.w, me)
     );
     match submit_outcome(ctx, me, order, 3) {
-        SubmitOutcome::Failed => return Err(CmdError::msg(crate::port::tv::TV_UNWIRED)),
+        SubmitOutcome::Failed(line) => return Err(CmdError::msg(line)),
         SubmitOutcome::Committed => tell(ctx, &site, &[to], &subject, &body),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3584,9 +3779,7 @@ fn inspect_cmd(ctx: &mut Ctx<'_>, word: &str) -> Result<(), CmdError> {
         site,
         hull: row.hull,
     };
-    if !submit(ctx, me, order, 4) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, me, order, 4).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         me,
         "tacsim.salvage",
@@ -3637,7 +3830,7 @@ fn at_risk_of(w: &World, row: &SalvageCustody) -> Option<AtRiskRepairEntry> {
     let mut description = order
         .jobs
         .iter()
-        .map(|job| job.job.describe())
+        .map(|job| crate::port::bay_work::job_words(w, row.hull, &job.job))
         .collect::<Vec<_>>()
         .join(", ");
     if description.len() > 160 {
@@ -3823,7 +4016,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
                     hull: row.hull,
                     entry,
                 };
-                if submit(ctx, row.holder, order, 7) {
+                if submit(ctx, row.holder, order, 7).is_ok() {
                     continue;
                 }
             }
@@ -3908,7 +4101,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
             window_end: end,
             now_real,
         };
-        if !submit(ctx, row.holder, order, 5) {
+        if submit(ctx, row.holder, order, 5).is_err() {
             continue;
         }
         // Doc 41 cut RS.4 (Q-41-18): a vacated hull is held for her title holder, who takes her
@@ -4183,7 +4376,7 @@ pub(crate) fn scrap_cmd(
         plan,
     };
     let actor = ctx.actor;
-    if !crate::surface::tow::submit(
+    crate::surface::tow::submit(
         ctx,
         actor,
         rig.tv,
@@ -4191,9 +4384,8 @@ pub(crate) fn scrap_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(actor, "tacsim.tow", fill(done));
     Ok(())
 }
@@ -4277,6 +4469,67 @@ mod tests {
             }],
             pinned_ic: 50,
         }
+    }
+
+    /// **A contest that the claim would refuse is refused in words of its own** (doc 53 unit CL.26c):
+    /// a second one on the same ground, a witness who is no party, the claimant, and one too many.
+    /// Everybody who answers for an organization's title is a party, not only the first.
+    #[test]
+    fn cl26c_a_contest_that_the_claim_refuses_says_why() {
+        let (owner, member, lander, witness) = (ObjId(30), ObjId(35), ObjId(40), ObjId(50));
+        let (owned, open) = (
+            GroundTenure::Owned {
+                landholder: lander,
+                claim_id: None,
+            },
+            GroundTenure::Unclaimed,
+        );
+        let window = (1_000, 2_000);
+        let filed = |tenure: &GroundTenure| {
+            let mut pin = pin_on(tenure.clone());
+            pin.answerers = vec![owner, member];
+            pin.witnesses = [ObjId(20), member, lander, witness]
+                .map(|holder| Witness {
+                    holder,
+                    unit: ObjId(31),
+                    kind: WitnessKind::Sensor,
+                })
+                .to_vec();
+            let mut row = custody(pin);
+            row.file = Some(Box::new(open_claim(&row, 9, window).expect("a claim")));
+            row
+        };
+        let asks = |row: &SalvageCustody, who: ObjId| {
+            let ground = bare_ground(row, who).expect("a ground");
+            contestable(row, who, &ground, window, "Moth")
+        };
+        let line = |text: &str| Err(text.replace("{name}", "Moth"));
+
+        let mut row = filed(&owned);
+        assert_eq!(asks(&row, ObjId(20)), line(OWN_CLAIM));
+        assert_eq!(asks(&row, witness), line(NO_STANDING));
+        assert_eq!(asks(&row, lander), Ok(()));
+        assert_eq!(asks(&row, owner), Ok(()));
+        assert_eq!(asks(&row, member), Ok(()));
+        let file = row.file.take().expect("the claim");
+        assert_eq!(
+            contestable(&row, owner, &ContestGround::BarePriorTitle, window, "Moth"),
+            line(NOT_FILED)
+        );
+        let bare = contested(&row, &file, owner, &ContestGround::BarePriorTitle, window);
+        row.file = Some(Box::new(bare.expect("the owner's contest")));
+        assert_eq!(asks(&row, owner), line(CONTESTED_ALREADY));
+
+        // Nobody wronged the owner on open ground, so the witness needs no part in it there.
+        let mut row = filed(&open);
+        assert_eq!(asks(&row, witness), Ok(()));
+        for n in 0..mush_tactics::field_ops::MAX_NON_VACATING_CONTESTS {
+            let who = ObjId(100 + u32::try_from(n).expect("a few"));
+            let file = row.file.take().expect("the claim");
+            let more = contested(&row, &file, who, &ContestGround::BarePriorTitle, window);
+            row.file = Some(Box::new(more.expect("there is room")));
+        }
+        assert_eq!(asks(&row, witness), line(CONTESTS_FULL));
     }
 
     /// **Doc 42 cut CR.1** (Q-42-22): an unlawful recovery that carried crew writes one `Capture`

@@ -517,14 +517,67 @@ impl ArenaApplier {
         Ok(())
     }
 
+    /// **The arena this entry describes, once its own bounds hold and every slot names a loaded
+    /// unit.** Read by the check and again by `put`, so a bad unit is refused before the first
+    /// tank moves.
+    fn definition(
+        w: &mush_core::World,
+        id: &CanonicalId,
+        entry: &RawEntry,
+    ) -> Result<crate::definitions::ArenaDef, String> {
+        let def: crate::definitions::ArenaDef = entry.decode().map_err(|e| format!("{id}: {e}"))?;
+        def.check(id.as_str()).map_err(|e| e.to_string())?;
+        let store = w
+            .module_state::<TacsimStore>()
+            .ok_or_else(|| format!("{id}: the TacSim layer is not composed"))?;
+        for tank in &def.tanks {
+            if !store.definitions().bindings.contains_key(&tank.unit) {
+                return Err(format!("{id}: no unit schema `{}` is loaded", tank.unit));
+            }
+        }
+        Ok(def)
+    }
+
+    /// The ground, built as `@arena/start` builds it, so an arena that applies is an arena that
+    /// starts.
+    fn check_ground(
+        w: &mush_core::World,
+        id: &CanonicalId,
+        def: &crate::definitions::ArenaDef,
+    ) -> Result<(), String> {
+        let records = &w
+            .module_state::<mush_atlas::AtlasState>()
+            .ok_or_else(|| format!("{id}: the atlas is not composed on this world"))?
+            .records;
+        let applied = w
+            .module_state::<mush_content::ContentState>()
+            .and_then(|content| content.latches.applied(&def.pack))
+            .is_some_and(|latch| !latch.is_retired());
+        if !applied {
+            return Err(format!(
+                "{id}: this world does not have its ground yet; publish `{}` first",
+                def.pack
+            ));
+        }
+        let ground = crate::definitions::from_pack(id.as_str(), def, records)
+            .map_err(|error| error.to_string())?;
+        // 16b cut U.4 (16c `T-57`): and its map fits the bound a pulled
+        // keyframe is held to. Checked here, once, because `from_pack` is
+        // rebuilt at every match start and must not encode the map each
+        // time; an arena that applies is an arena whose map can be sent.
+        // 16b cut V.1: over the named spots too, which the map now carries.
+        crate::definitions::arena_map_within_bound(id.as_str(), &ground.terrain, &ground.key_spots)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     fn put(
         ctx: &mut Ctx<'_>,
         id: &CanonicalId,
         entry: &RawEntry,
         existing: Option<ObjId>,
     ) -> Result<Option<ObjId>, String> {
-        let def: crate::definitions::ArenaDef = entry.decode().map_err(|e| format!("{id}: {e}"))?;
-        def.check(id.as_str()).map_err(|e| e.to_string())?;
+        let def = ArenaApplier::definition(ctx.w, id, entry)?;
         // (0) 16b cut Z.3: the standing roster, read before any write — the
         // guard refuses on it (again: `check` already did, before the apply
         // touched anything) and the adoption in (3) starts from it. Only slots
@@ -537,28 +590,8 @@ impl ArenaApplier {
             .map(|(slot, object)| (slot.as_str(), *object))
             .collect();
         ArenaApplier::refuse_while_deployed(ctx.w, id)?;
-        // (1) The ground. `from_pack` is the reader `@arena/start` uses, so an
-        // arena that applies is an arena that starts.
-        {
-            let records = ctx
-                .w
-                .module_state::<mush_atlas::AtlasState>()
-                .map(|state| state.records.clone())
-                .ok_or_else(|| format!("{id}: the atlas is not composed on this world"))?;
-            let ground = crate::definitions::from_pack(id.as_str(), &def, &records)
-                .map_err(|error| error.to_string())?;
-            // 16b cut U.4 (16c `T-57`): and its map fits the bound a pulled
-            // keyframe is held to. Checked here, once, because `from_pack` is
-            // rebuilt at every match start and must not encode the map each
-            // time; an arena that applies is an arena whose map can be sent.
-            // 16b cut V.1: over the named spots too, which the map now carries.
-            crate::definitions::arena_map_within_bound(
-                id.as_str(),
-                &ground.terrain,
-                &ground.key_spots,
-            )
-            .map_err(|error| error.to_string())?;
-        }
+        // (1) The ground.
+        ArenaApplier::check_ground(ctx.w, id, &def)?;
         // (2) The muster room and its domain.
         let owner = ctx.actor;
         // 16b cut Z.3: a tank made on a standing world is owned as the roster's
@@ -676,15 +709,21 @@ impl EntryApplier for ArenaApplier {
     /// wait for the match and plan again. The answer cannot change while the
     /// apply runs (it is one world-task transaction, and nothing in it checks a
     /// unit out), so reading it before the first write is reading it at the
-    /// write.
+    /// write. The units and the ground are read here for the same reason.
     fn check(
         &self,
         ctx: &Ctx<'_>,
-        _pack: &Pack,
+        pack: &Pack,
         id: &CanonicalId,
-        _entry: &RawEntry,
+        entry: &RawEntry,
     ) -> Result<(), String> {
-        ArenaApplier::refuse_while_deployed(ctx.w, id)
+        ArenaApplier::refuse_while_deployed(ctx.w, id)?;
+        let def = ArenaApplier::definition(ctx.w, id, entry)?;
+        // A pack that carries its own ground makes it during this apply.
+        if &def.pack == pack.manifest().id() {
+            return Ok(());
+        }
+        ArenaApplier::check_ground(ctx.w, id, &def)
     }
 
     fn phase(&self) -> u8 {

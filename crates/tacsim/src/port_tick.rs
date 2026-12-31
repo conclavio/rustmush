@@ -74,7 +74,7 @@ use mush_core::{
     DefinitionKind, DefinitionRef, EventHook, Flags, GOD, HookPoint, IdempotencyKeyText,
     ModuleActionStateReadError, ObjId, ObjKind, PerceivedRef, ProjectedParameter,
     ProjectedParameterKind, ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft,
-    RevisionSet, RulesValue, SceneId, StateFamilyHandle, SubjectKey, World,
+    RevisionSet, RulesValue, SceneId, StateFamilyHandle, StateFamilyPage, SubjectKey, World,
 };
 use mush_inventory::{InventoryFamilies, InventoryHandleCell};
 use serde::{Deserialize, Serialize};
@@ -2216,6 +2216,8 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // Doc 50 cut OP.4: the tank farm's reading and the Freeport arm's posts.
     crate::stockpile::tick(ctx);
     crate::quest::tick(ctx);
+    crate::people::push_changed(ctx);
+    crate::marks::push_changed(ctx);
     let Some(slot) = ctx.w.module_state_mut::<PortTickState>() else {
         return;
     };
@@ -2232,22 +2234,27 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     if state.fires == 1 {
         crate::port::voyage::launch_retell(ctx, &state);
     }
+    let fires = state.fires;
     let mut stats = walk(ctx, &mut state);
-    stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-    const PORT_TICK_SLOW_US: u64 = 50_000;
-    if stats.elapsed_us >= PORT_TICK_SLOW_US {
-        tracing::warn!(
-            elapsed_us = stats.elapsed_us,
-            fires = state.fires,
-            "port_tick exceeded 50ms budget"
-        );
-    }
-    state.last_fire = Some(stats);
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         *slot = state;
     }
     // Daily public port market bulletin publication (after stock/order clerks run for this fire).
     crate::port::bulletin::tick(ctx);
+    // What each person paid for what they hold, in step with the vaults (Q-53-11).
+    crate::port::bulletin::settle_costs(ctx);
+    stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    const PORT_TICK_SLOW_US: u64 = 50_000;
+    if stats.elapsed_us >= PORT_TICK_SLOW_US {
+        tracing::warn!(
+            elapsed_us = stats.elapsed_us,
+            fires,
+            "port_tick exceeded 50ms budget"
+        );
+    }
+    if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
+        slot.last_fire = Some(stats);
+    }
 }
 
 /// Collect, order and walk the agents; returns the fire's stats and leaves the
@@ -2662,6 +2669,185 @@ pub enum PoolReadError {
     Corrupt,
 }
 
+/// Which books a question is answered from.
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    /// The owner's own records, for a command, a feed and a mark.
+    Current,
+    /// The game's copies of them, for a conversation. It runs for the NPC module, which may not read
+    /// the owner's records.
+    Conversation,
+}
+
+/// **What the port's records are read through**: a command's or the tick's context, or the one a
+/// panel feed is pulled with. A rule written over it answers both, so what a feed says an order may
+/// do is what the command does with it.
+pub trait Reads {
+    /// The world.
+    fn world(&self) -> &World;
+    /// One record of `family`, `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// The record does not read, or this module may not read it.
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static;
+    /// One page of `family`, from after `after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::record`]'s.
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static;
+    /// One pool's balance, by [`read_pool`]'s rule.
+    ///
+    /// # Errors
+    ///
+    /// [`PoolReadError`], as [`read_pool`]'s.
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError>;
+    /// What another module's read service answers the one who asked.
+    ///
+    /// # Errors
+    ///
+    /// The service is not there, or refuses.
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
+    /// Whether `observer` may perceive `subject`.
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool;
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it.
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool;
+}
+
+impl Reads for Ctx<'_> {
+    fn world(&self) -> &World {
+        self.w
+    }
+
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.action_state(family, key)
+    }
+
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.scan_action_state(family, after, limit)
+    }
+
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError> {
+        read_pool(self, endpoint, commodity)
+    }
+
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
+        self.read_owner(handle, request)
+    }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
+    }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        Ctx::look_shows(self, looker, holder, item)
+    }
+}
+
+impl Reads for mush_core::HookReadContext<'_> {
+    fn world(&self) -> &World {
+        mush_core::HookReadContext::world(self)
+    }
+
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.action_state(family, key)
+    }
+
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.scan_action_state(family, after, limit)
+    }
+
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError> {
+        read_pool_in(self, endpoint, commodity)
+    }
+
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
+        self.read_owner(handle, request)
+    }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
+    }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        mush_core::HookReadContext::look_shows(self, looker, holder, item)
+    }
+}
+
 /// One pool's balance — and, for a part, which never pools, the units held in lots there (doc 39
 /// cut IN.1: the hold weighs a part by its catalogue mass) — read ONLY through this module's own
 /// typed-state capability
@@ -2706,12 +2892,12 @@ pub fn read_pool(
 ///
 /// [`PoolReadError`], as [`read_pool`]'s.
 pub fn read_held(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2719,9 +2905,8 @@ pub fn read_held(
     };
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(ctx.action_state(&inventory.pools, &key))?;
-    tally_value(ctx.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    let pooled = pool_value(ctx.record(&inventory.pools, &key))?;
+    tally_value(ctx.record(&inventory.lot_tally, &key)).map(|held| pooled.saturating_add(held))
 }
 
 /// [`read_held`] from a hook ([`read_pool_in`]'s rule).
@@ -2734,18 +2919,7 @@ pub fn read_held_in(
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
-    let Some(inventory) = hook
-        .world()
-        .module_state::<PortHandles>()
-        .and_then(|handles| handles.inventory.as_ref())
-    else {
-        return Err(PoolReadError::Unwired);
-    };
-    let key = mush_inventory::pool_key(endpoint, commodity)
-        .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(hook.action_state(&inventory.pools, &key))?;
-    tally_value(hook.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    read_held(hook, endpoint, commodity)
 }
 
 /// **The parts are indivisible** (doc 39 cut IN.2, Q-39-27): the inventory's split, merge and
@@ -2789,12 +2963,12 @@ fn tally_value(
 ///
 /// [`PoolReadError`], as its variants say.
 pub fn read_available(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2803,10 +2977,10 @@ pub fn read_available(
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
     let scalar = ctx
-        .action_state(&inventory.pools, &key)
+        .record(&inventory.pools, &key)
         .map_err(|error| pool_read_error(&error))?;
     let book = ctx
-        .action_state(&inventory.books, &key)
+        .record(&inventory.books, &key)
         .map_err(|error| pool_read_error(&error))?;
     match (scalar, book) {
         (None, None) => Ok(0),
@@ -3502,21 +3676,24 @@ impl EventHook for ReconnectNotices {
             let Some(store) = ctx.w.module_state_mut::<TacsimStore>() else {
                 return;
             };
-            match store.notices.remove(&actor) {
-                Some(queue) if !queue.lines.is_empty() => queue,
-                _ => return,
-            }
+            store.notices.remove(&actor)
         };
-        ctx.out.sys_to_actor(actor, "tacsim", NOTICE_HEADING);
-        for line in queue.lines {
-            ctx.out.sys_to_actor(actor, "tacsim", line.text);
+        if let Some(queue) = queue.filter(|queue| !queue.lines.is_empty()) {
+            ctx.out.sys_to_actor(actor, "tacsim", NOTICE_HEADING);
+            for line in queue.lines {
+                ctx.out.sys_to_actor(actor, "tacsim", line.text);
+            }
+            push_op(
+                ctx.out,
+                mush_core::ModuleWrite::Del {
+                    key: notice_key(actor),
+                },
+            );
         }
-        push_op(
-            ctx.out,
-            mush_core::ModuleWrite::Del {
-                key: notice_key(actor),
-            },
-        );
+        // The lode test: a question that no line was queued for.
+        for line in crate::surface::lode::words::waiting(ctx.w, &*ctx, actor) {
+            ctx.out.sys_to_actor(actor, "tacsim", line);
+        }
     }
 }
 

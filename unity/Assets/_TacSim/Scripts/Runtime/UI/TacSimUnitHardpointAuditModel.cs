@@ -103,6 +103,16 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>The loader has no default for any field of a power role (ComponentRole::Power in definitions/unit.rs).</summary>
+        private static bool IsWholePowerRole(JsonNode role)
+        {
+            var states = role["states"].AsArray();
+            string initial = role.Str("initial", null);
+            return !string.IsNullOrWhiteSpace(role.Str("capability", string.Empty)) &&
+                initial != null && states != null &&
+                states.Exists(s => string.Equals(s.AsString(), initial, StringComparison.Ordinal));
+        }
+
         public static StudioUnitHardpointAuditReport Analyze(JsonNode doc)
         {
             var rep = new StudioUnitHardpointAuditReport();
@@ -184,6 +194,8 @@ namespace TacSim.UI
                     string pRef = role.Str("plant", string.Empty).Trim();
                     if (string.IsNullOrEmpty(pRef))
                         AddFinding(rep, "error", "EMPTY_COMPONENT_REF", $"Power component '{slotId}' is missing a plant reference id.");
+                    if (!IsWholePowerRole(role))
+                        AddFinding(rep, "error", "INCOMPLETE_POWER_ROLE", $"Power component '{slotId}' needs a capability, its states, and an initial state that is one of them.");
                     if (pRef.StartsWith("tacsim.plant.", StringComparison.Ordinal))
                         expected.Add("tacsim.pack.plants");
                 }
@@ -261,11 +273,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount)
-        {
-            return SyncManifestRequires(doc, out addedCount, out _);
-        }
-
         public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount, out int removedCount)
         {
             addedCount = 0;
@@ -302,11 +309,18 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>
+        /// Raise heat_max and heat_dissipation_per_s to suit the mounted energy weapons. A rack that makes no
+        /// heat leaves the unit alone, and an authored figure is never lowered.
+        /// </summary>
         public static JsonNode AutoTuneThermalSink(JsonNode doc, out long heatMax, out long dissipationPerS)
         {
             var rep = Analyze(doc);
-            heatMax = Math.Max(60L, (long)Math.Round(rep.SalvoHeat * 3.0, MidpointRounding.AwayFromZero));
-            dissipationPerS = Math.Max(3L, (long)Math.Ceiling(rep.TotalHeatPerS * 0.75));
+            heatMax = (long)rep.HeatMax;
+            dissipationPerS = (long)rep.HeatDissipationPerS;
+            if (rep.TotalHeatPerS <= 0.0) return doc;
+            heatMax = Math.Max(heatMax, Math.Max(60L, (long)Math.Round(rep.SalvoHeat * 3.0, MidpointRounding.AwayFromZero)));
+            dissipationPerS = Math.Max(dissipationPerS, Math.Max(3L, (long)Math.Ceiling(rep.TotalHeatPerS * 0.75)));
             if (doc == null || !doc.IsObject) return doc;
             var existingDef = FindUnitDef(doc);
             if (existingDef == null || !existingDef.IsObject) return doc;
@@ -346,24 +360,7 @@ namespace TacSim.UI
             public long RecommendedDissipationPerS;
             public string EwProtectionTier = "unprotected";
             public int LoadoutReadinessScore = 100;
-            public string LoadoutReadinessGrade = "A";
             public bool NeedsHealing;
-        }
-
-        public sealed class StudioUnitHardpointLoadoutHealResult
-        {
-            public bool Healed;
-            public int IdsFixed;
-            public int SectionsRebound;
-            public int EmptyRefsFixed;
-            public int EssentialsAdded;
-            public bool ThermalSinkTuned;
-            public int RequiresAdded;
-            public int RequiresRemoved;
-            public int TotalFixes;
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
-            public string Summary = string.Empty;
         }
 
         public static StudioUnitLoadoutReadinessReport AnalyzeLoadoutReadiness(JsonNode doc)
@@ -388,7 +385,7 @@ namespace TacSim.UI
                 string code = audit.Findings[i].Code;
                 if (code == "DUPLICATE_COMPONENT_ID") rep.DuplicateIdCount++;
                 else if (code == "ORPHAN_COMPONENT_SECTION") rep.OrphanSectionCount++;
-                else if (code == "EMPTY_COMPONENT_REF") rep.EmptyRefCount++;
+                else if (code == "EMPTY_COMPONENT_REF" || code == "INCOMPLETE_POWER_ROLE") rep.EmptyRefCount++;
                 else if (code == "MISSING_THERMAL_SINK") hasThermalError = true;
                 else if (code == "THERMAL_LOCKOUT_RISK") hasThermalWarn = true;
                 else if (code == "MISSING_PRIMARY_SIGHT") missingPrimarySight = true;
@@ -421,190 +418,8 @@ namespace TacSim.UI
             if (missingPowerPlant) penalty += 10;
 
             rep.LoadoutReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.LoadoutReadinessGrade = rep.LoadoutReadinessScore >= 90
-                ? "A"
-                : rep.LoadoutReadinessScore >= 75
-                    ? "B"
-                    : rep.LoadoutReadinessScore >= 60
-                        ? "C"
-                        : rep.LoadoutReadinessScore >= 40
-                            ? "D"
-                            : "F";
-            rep.NeedsHealing = audit.ErrorCount > 0 || audit.WarningCount > 0;
+            rep.NeedsHealing = audit.ErrorCount > 0;
             return rep;
-        }
-
-        public static JsonNode HealLoadout(JsonNode doc, out StudioUnitHardpointLoadoutHealResult result)
-        {
-            var before = AnalyzeLoadoutReadiness(doc);
-            result = new StudioUnitHardpointLoadoutHealResult
-            {
-                ScoreBefore = before.LoadoutReadinessScore,
-                ScoreAfter = before.LoadoutReadinessScore,
-                Summary = "Unit hardpoints, thermal sink, and manifest requires are already optimal.",
-            };
-            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
-
-            var next = doc.Clone();
-            var def = FindUnitDef(next);
-            if (def == null || !def.IsObject) return doc;
-
-            var sectionOrder = new List<string>();
-            var sectionIds = new HashSet<string>(StringComparer.Ordinal);
-            var secArr = def["sections"].AsArray();
-            if (secArr != null)
-            {
-                for (int i = 0; i < secArr.Count; i++)
-                {
-                    string sid = secArr[i].Str("id", string.Empty);
-                    if (!string.IsNullOrEmpty(sid) && sectionIds.Add(sid)) sectionOrder.Add(sid);
-                }
-            }
-
-            string primarySection = string.Empty;
-            string[] prefs = { "hull", "torso", "center_torso", "chassis" };
-            for (int i = 0; i < prefs.Length; i++)
-                if (sectionIds.Contains(prefs[i])) { primarySection = prefs[i]; break; }
-            if (string.IsNullOrEmpty(primarySection))
-                primarySection = sectionOrder.Count > 0 ? sectionOrder[0] : "hull";
-            string mountSection = sectionIds.Contains("turret") ? "turret" : primarySection;
-
-            if (!def["components"].IsArray) def["components"] = JsonNode.NewArray();
-            var comps = def["components"].AsArray();
-
-            var usedIds = new HashSet<string>(StringComparer.Ordinal);
-            string AllocUniqueId(string baseId)
-            {
-                string clean = string.IsNullOrWhiteSpace(baseId) ? "slot" : baseId.Trim();
-                if (usedIds.Add(clean)) return clean;
-                int idx = 2;
-                while (usedIds.Contains(clean + "_" + idx)) idx++;
-                string u = clean + "_" + idx;
-                usedIds.Add(u);
-                return u;
-            }
-
-            for (int i = 0; i < comps.Count; i++)
-            {
-                var c = comps[i];
-                if (!c.IsObject) continue;
-                string rawId = c.Str("id", string.Empty).Trim();
-                string uniqueId = AllocUniqueId(string.IsNullOrEmpty(rawId) ? $"slot_{i + 1}" : rawId);
-                if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal))
-                {
-                    c["id"] = JsonNode.FromString(uniqueId);
-                    result.IdsFixed++;
-                }
-
-                var role = c["role"];
-                string kind = role.IsObject ? role.Str("kind", string.Empty) : string.Empty;
-                string sec = c.Str("section", string.Empty);
-                if (sectionIds.Count > 0 && !sectionIds.Contains(sec))
-                {
-                    c["section"] = JsonNode.FromString(kind == "weapon" || kind == "sensor" ? mountSection : primarySection);
-                    result.SectionsRebound++;
-                }
-
-                if (role.IsObject)
-                {
-                    if (kind == "weapon" && string.IsNullOrWhiteSpace(role.Str("weapon", string.Empty)))
-                    {
-                        role["weapon"] = JsonNode.FromString("tacsim.weapon.cannon_105");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "sensor" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.visual_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "ecm" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.ecm_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "eccm" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.eccm_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "power" && string.IsNullOrWhiteSpace(role.Str("plant", string.Empty)))
-                    {
-                        role["plant"] = JsonNode.FromString("tacsim.plant.vehicle_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "core" && string.IsNullOrWhiteSpace(role.Str("core", string.Empty)))
-                    {
-                        role["core"] = JsonNode.FromString("tacsim.core.line");
-                        result.EmptyRefsFixed++;
-                    }
-                }
-            }
-
-            // Step 4: Install missing essential primary sight & power plant
-            var midAudit = Analyze(next);
-            if (midAudit.WeaponCount > 0 && !before.IsShip && !midAudit.HasPrimarySight)
-            {
-                var sightObj = JsonNode.NewObject();
-                sightObj["id"] = JsonNode.FromString(AllocUniqueId("sight_vis"));
-                sightObj["section"] = JsonNode.FromString(mountSection);
-                var sRole = JsonNode.NewObject();
-                sRole["kind"] = JsonNode.FromString("sensor");
-                sRole["sensor"] = JsonNode.FromString("tacsim.sensor.visual_mk1");
-                sightObj["role"] = sRole;
-                def["components"].Add(sightObj);
-                result.EssentialsAdded++;
-            }
-            if (def["components"].Count > 0 && !midAudit.HasPowerPlant)
-            {
-                var pwrObj = JsonNode.NewObject();
-                pwrObj["id"] = JsonNode.FromString(AllocUniqueId("power_plant"));
-                pwrObj["section"] = JsonNode.FromString(primarySection);
-                var pRole = JsonNode.NewObject();
-                pRole["kind"] = JsonNode.FromString("power");
-                pRole["plant"] = JsonNode.FromString("tacsim.plant.vehicle_mk1");
-                pwrObj["role"] = pRole;
-                def["components"].Add(pwrObj);
-                result.EssentialsAdded++;
-            }
-
-            // Step 5: Size thermal sink for 100% sustained fire when thermal risk/missing sink exists
-            var preThermal = AnalyzeLoadoutReadiness(next);
-            bool thermalIssue = preThermal.Audit.Findings.Exists(
-                f => f.Code == "MISSING_THERMAL_SINK" || f.Code == "THERMAL_LOCKOUT_RISK");
-            if (thermalIssue && preThermal.Audit.TotalHeatPerS > 0.0)
-            {
-                double curMax = preThermal.Audit.HeatMax;
-                double curDiss = preThermal.Audit.HeatDissipationPerS;
-                long nextMax = (long)Math.Max(curMax, preThermal.RecommendedHeatMax);
-                long nextDiss = (long)Math.Max(curDiss, preThermal.RecommendedDissipationPerS);
-                if (Math.Abs(nextMax - curMax) > 1e-6 || Math.Abs(nextDiss - curDiss) > 1e-6)
-                {
-                    def["heat_max"] = JsonNode.FromLong(nextMax);
-                    def["heat_dissipation_per_s"] = JsonNode.FromLong(nextDiss);
-                    result.ThermalSinkTuned = true;
-                }
-            }
-
-            // Step 6: Sync manifest.requires
-            var finalDoc = SyncManifestRequires(next, out int reqAdded, out int reqRemoved);
-            result.RequiresAdded = reqAdded;
-            result.RequiresRemoved = reqRemoved;
-
-            result.TotalFixes =
-                result.IdsFixed +
-                result.SectionsRebound +
-                result.EmptyRefsFixed +
-                result.EssentialsAdded +
-                (result.ThermalSinkTuned ? 1 : 0) +
-                result.RequiresAdded +
-                result.RequiresRemoved;
-            result.Healed = result.TotalFixes > 0;
-            if (!result.Healed) return doc;
-
-            var after = AnalyzeLoadoutReadiness(finalDoc);
-            result.ScoreAfter = after.LoadoutReadinessScore;
-            result.Summary = $"Healed unit hardpoint loadout ({result.TotalFixes} fix(es): ids {result.IdsFixed}, sections {result.SectionsRebound}, refs {result.EmptyRefsFixed}, essentials +{result.EssentialsAdded}, thermal {(result.ThermalSinkTuned ? "tuned" : "ok")}, requires +{result.RequiresAdded}/-{result.RequiresRemoved}; score {result.ScoreBefore}% -> {result.ScoreAfter}%).";
-            return finalDoc;
         }
     }
 }

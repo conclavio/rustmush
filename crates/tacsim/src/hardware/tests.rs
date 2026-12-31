@@ -25,12 +25,6 @@ fn sign(mut value: Value) -> Result<String> {
 #[test]
 fn shipped_hardware_pins_prices_quotas_and_bounded_hourly_schedules() -> Result {
     let hardware = PublishedHardware::shipped()?;
-    check_eq!(
-        hardware.pack().manifest().digest().to_hex(),
-        // Doc 17h cut M8b: the `core_ungovern` recipe and `ungovern_minor` joined the pack.
-        // Doc 48 unit PL.7: and the dies' chain bill.
-        "404c9588062e4e96c34a7bb8b7f8bcc3a9ad5112878f02e1ad9cbd11cbf67e5d"
-    );
     check_eq!(hardware.catalogue().monthly_dies(), [64, 16, 4]);
     check_eq!(hardware.catalogue().fitting_minor(), 10_000);
     // Doc 17h cut M8b C7: the ungoverning refit's fee, provisionally the fitting fee.

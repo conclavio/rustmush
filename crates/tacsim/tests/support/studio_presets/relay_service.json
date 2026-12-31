@@ -1,0 +1,140 @@
+{
+  "tool": "relay_service",
+  "cases": [
+    {
+      "name": "preset exchange_standard",
+      "files": [
+        {
+          "id": "relays/service-v1.json",
+          "repo_path": "relays/service-v1.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "preset priority_express",
+      "files": [
+        {
+          "id": "relays/service-v1.json",
+          "repo_path": "relays/service-v1.json",
+          "adds": [
+            {
+              "at": "/policy/burst_units",
+              "value": 24
+            },
+            {
+              "at": "/policy/standard_delay_s",
+              "value": 20
+            },
+            {
+              "at": "/policy/deferred_min_s",
+              "value": 3600
+            },
+            {
+              "at": "/policy/window_duration_s",
+              "value": 14400
+            },
+            {
+              "at": "/policy/aging_s",
+              "value": 180
+            },
+            {
+              "at": "/retail/standard_minor",
+              "value": 150
+            },
+            {
+              "at": "/retail/priority_minor",
+              "value": 800
+            },
+            {
+              "at": "/billing/tariff/standard_minor",
+              "value": 4000
+            },
+            {
+              "at": "/billing/tariff/priority_minor",
+              "value": 18000
+            },
+            {
+              "at": "/billing/tariff/sovereign_minor",
+              "value": 75000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "preset high_traffic_clearing",
+      "files": [
+        {
+          "id": "relays/service-v1.json",
+          "repo_path": "relays/service-v1.json",
+          "adds": [
+            {
+              "at": "/policy/burst_units",
+              "value": 64
+            },
+            {
+              "at": "/policy/standard_delay_s",
+              "value": 15
+            },
+            {
+              "at": "/policy/deferred_min_s",
+              "value": 1800
+            },
+            {
+              "at": "/policy/window_duration_s",
+              "value": 28800
+            },
+            {
+              "at": "/policy/aging_s",
+              "value": 120
+            },
+            {
+              "at": "/retail/standard_minor",
+              "value": 200
+            },
+            {
+              "at": "/retail/priority_minor",
+              "value": 1200
+            },
+            {
+              "at": "/billing/tariff/standard_minor",
+              "value": 6000
+            },
+            {
+              "at": "/billing/tariff/priority_minor",
+              "value": 25000
+            },
+            {
+              "at": "/billing/tariff/sovereign_minor",
+              "value": 100000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "healed",
+      "files": [
+        {
+          "id": "relays/service-v1.json",
+          "repo_path": "relays/service-v1.json",
+          "adds": [
+            {
+              "at": "/policy/deferred_min_s",
+              "value": 3660
+            },
+            {
+              "at": "/policy/window_start_s",
+              "value": 86000
+            },
+            {
+              "at": "/policy/window_duration_s",
+              "value": 400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

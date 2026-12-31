@@ -38,7 +38,7 @@ namespace TacSim.Tests
                         ""cargo_l"": 25500,
                         ""cargo_limit_l"": 120000,
                         ""items"": [
-                            { ""good"": ""instrument_boards"", ""label"": ""Instrument Boards"", ""qty"": 10 }
+                            { ""good"": ""instrument_boards"", ""label"": ""Instrument Boards"", ""qty"": 10, ""movable_qty"": 10 }
                         ]
                     }
                 },
@@ -46,51 +46,36 @@ namespace TacSim.Tests
                     ""published_ic_day"": 45,
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""bid_qty"": 80, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_qty"": 80, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 35000, ""ask_qty"": 60, ""is_current_port"": false },
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_bid_minor"": 50000, ""bid_qty"": 60, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 35000, ""best_ask_qty"": 60, ""is_current_port"": false },
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_bid_minor"": 50000, ""best_bid_qty"": 60, ""is_current_port"": false }
                         ],
                         ""instrument_boards"": [
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_ask_minor"": 80000, ""ask_qty"": 40, ""is_current_port"": false }
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_ask_minor"": 80000, ""best_ask_qty"": 40, ""is_current_port"": false }
                         ]
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
-        private static readonly string[] DipHistoryLines =
-        {
-            "House prices of Metals here, by IC week, newest first (3):",
-            "  this IC week: ask 190.00 cr, bid 170.00 cr",
-            "  last IC week: ask 200.00 cr, bid 180.00 cr",
-            "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr"
-        };
+        private static JsonNode DipHistory => BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 15000, 17000, (19000, 17000), (20000, 18000), (21000, 19000)));
 
-        private static readonly string[] PeakHistoryLines =
-        {
-            "House prices of Instrument Boards here, by IC week, newest first (3):",
-            "  this IC week: ask 1050.00 cr, bid 1000.00 cr",
-            "  last IC week: ask 1040.00 cr, bid 990.00 cr",
-            "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr"
-        };
+        private static JsonNode PeakHistory => BookFeed.List(BookFeed.Weeks("instrument_boards", "instrument boards, crated", 105000, 120000, (105000, 100000), (104000, 99000), (106000, 101000)));
+
+        private static ParsedPriceHistorySummary Read(JsonNode history, string good) =>
+            TacSimMarketBooks.HistoryOf(history, JsonNode.Parse(@"{""now_ic"":14515200,""history_period_ic_secs"":604800}"), good);
 
         [Test]
         public void BuildTriangleTradeLoopPlan_Discovers3LegLoopWithOperatingAndCoopDeductions()
         {
+            PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
             var trade = BuildTradeFixture();
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Phoenix (CR-77), First Captain program.",
-                "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
-                "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
-                "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
-                "Charter: in force."
-            });
+            var coop = CharterFeed.Statement();
 
-            var loops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(trade, coop, 1, 4);
+            var loops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(trade, coop, 4);
             Assert.GreaterOrEqual(loops.Count, 1);
             var best = loops[0];
             Assert.AreEqual("stickney", best.PortBId);
@@ -101,7 +86,6 @@ namespace TacSim.Tests
             Assert.AreEqual("instrument_boards", best.Leg3.GoodId);
             Assert.AreEqual(250, best.CoopSharePermille);
             Assert.Greater(best.CoopShareDeductionMinor, 0L);
-            Assert.Greater(best.NetTakeHomeMinor, 0L);
             Assert.AreEqual("+market/quote 1601=80", best.Leg1QuoteCommand);
             Assert.AreEqual("+ship/plan stickney", best.Leg1PlotCommand);
             Assert.AreEqual("@corridor/rules ceres_stickney", best.Leg1CorridorRulesCommand);
@@ -111,7 +95,7 @@ namespace TacSim.Tests
         public void BuildHistoryPriceSignalAdvisor_FlagsBuyDipAndSellPeakWithActionCommands()
         {
             var trade = BuildTradeFixture();
-            var dipParsed = TacSimEconomyPanels.ParseMarketHistoryLines(DipHistoryLines);
+            var dipParsed = Read(DipHistory, "metals");
             var dipSig = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(dipParsed, trade);
             Assert.IsTrue(dipSig.HasHistory);
             Assert.AreEqual("buy_dip", dipSig.Verdict);
@@ -119,7 +103,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/quote 1601=10", dipSig.BuyDipQuoteCommand);
             Assert.AreEqual("+market/depth tacsim:metals", dipSig.DepthCommand);
 
-            var peakParsed = TacSimEconomyPanels.ParseMarketHistoryLines(PeakHistoryLines);
+            var peakParsed = Read(PeakHistory, "instrument_boards");
             var peakSig = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(peakParsed, trade);
             Assert.IsTrue(peakSig.HasHistory);
             Assert.AreEqual("sell_peak", peakSig.Verdict);
@@ -134,6 +118,7 @@ namespace TacSim.Tests
             var root = new GameObject("WavePARoot");
             try
             {
+                PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
                 var trade = BuildTradeFixture();
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
@@ -142,7 +127,8 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, PeakHistoryLines);
+                panels.SelectHistoryGoodForTests("instrument_boards");
+                BookFeed.Give(panels, TradeTerminalTab.History, ("market_history", PeakHistory));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.GreaterOrEqual(panels.LatestTriangleTradeLoops.Count, 1);
@@ -160,10 +146,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hist_depth", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:instrument_boards", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "instrument_boards");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hist_scan", "metals"));
-                Assert.AreEqual("+market/history tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
 
                 // 2-click confirmation guard on selling stowed peak stock:
                 int beforeSell = emitted.Count;

@@ -21,8 +21,9 @@ use mush_ipc::{
     WorldLlmFeatureStat, WorldMetricsSnapshot,
 };
 use mush_proto::{
-    ActionStatusId, InvokeRequest, MindRequest, NarrativeKind, OutputEvent, PanelFrameKind,
-    ProjectedActionReceipt, ProjectedActionResult, ProjectedActionStatus, RespondChoice, RichText,
+    ActionStatusId, InvokeRequest, MarketAction, MindRequest, NarrativeKind, OutputEvent,
+    PanelFrameKind, ProjectedActionReceipt, ProjectedActionResult, ProjectedActionStatus,
+    RespondChoice, RichText,
 };
 
 /// The closed module request the `Invoke` samples carry.
@@ -123,6 +124,28 @@ pub fn every_to_server() -> Vec<ToServer> {
         ToServer::Inbound(WireInbound::BareDown {
             conn: 9,
             actor: ObjId(2),
+        }),
+        // Version 16 (doc 53 unit CL.23): what the mind requests gained, after them for the same
+        // reason.
+        ToServer::Inbound(WireInbound::Invoke {
+            conn: 9,
+            actor: ObjId(7),
+            id: 46,
+            request: InvokeRequest::Mind(MindRequest::Market {
+                action: MarketAction::Attest {
+                    filed: 3,
+                    organization: Some(9),
+                },
+            }),
+        }),
+        ToServer::Inbound(WireInbound::Invoke {
+            conn: 9,
+            actor: ObjId(7),
+            id: 47,
+            request: InvokeRequest::Mind(MindRequest::Claim {
+                hulls: vec![77, 91],
+                text: "They fly like mine.".into(),
+            }),
         }),
         ToServer::Input(command.clone()),
         ToServer::Input(GatewayRequest::new(
@@ -522,7 +545,7 @@ pub fn every_to_gateway() -> Vec<ToGateway> {
             token_hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
                 .to_string(),
         },
-        // Version 16: periodic server-owned metrics snapshot for split-mode `/metrics`.
+        // Version 17: periodic server-owned metrics snapshot for split-mode `/metrics`.
         ToGateway::WorldMetricsSnapshot(Box::new(WorldMetricsSnapshot {
             commands_total: 42,
             command_deferred_total: 3,

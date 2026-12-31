@@ -156,6 +156,7 @@ namespace TacSim.UI
         private Text _dockDampText;
         private Image _dockAssistImg;
         private Button _dockAssistBtn;
+        private Button _dockAbortBtn;
         private Text _dockAssistText;
         private GameObject _dockBrakeGo;
         private Button _dockBrakeBtn;
@@ -201,7 +202,7 @@ namespace TacSim.UI
         }
         public bool ClickDockDampenersForTests()
         {
-            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (!IsDockingReticleVisible || _space == null) return false;
             if (_dockDampBtn != null && !_dockDampBtn.interactable) return false;
             if (!_space.TriggerDockingDampenerToggle()) return false;
             OnDockDampenersToggleClicked?.Invoke();
@@ -209,7 +210,7 @@ namespace TacSim.UI
         }
         public bool ClickDockAssistForTests()
         {
-            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (!IsDockingReticleVisible || _space == null) return false;
             if (_dockAssistBtn != null && !_dockAssistBtn.interactable) return false;
             if (!_space.TriggerDockingAssistToggle()) return false;
             OnDockAssistToggleClicked?.Invoke();
@@ -246,7 +247,7 @@ namespace TacSim.UI
         public string DockingStatusTextSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool ClickDockingBrakeForTests()
         {
-            if (!IsDockingBrakeButtonVisible || _space == null || _space.IsHullWrecked || _space.ActiveDockingSession == null) return false;
+            if (!IsDockingBrakeButtonVisible || _space == null || _space.ActiveDockingSession == null) return false;
             if (!_space.TriggerDockingBrakePulse()) return false;
             OnDockBrakeClicked?.Invoke();
             return true;
@@ -445,7 +446,7 @@ namespace TacSim.UI
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _pool.Clear();
 
             var layerGo = new GameObject("TacticalBracketsLayer", typeof(RectTransform));
@@ -798,7 +799,7 @@ namespace TacSim.UI
                     sub = $"{sub} · 0 dV";
                 }
 
-                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !spaceWrecked && !b.IsTorpedo && !(b.IsRock && spaceDryDv));
+                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
                 used++;
             }
 
@@ -1051,7 +1052,7 @@ namespace TacSim.UI
                 }
                 string speedTxt = (_space.ShipSpeedMps <= 0.5f && _space.IsInOrbitalCruiseMode)
                     ? SpaceFlightController.FormatOrbitalBurnPhaseTag(_space.CurrentOrbitalBurnPhase)
-                    : $"{_space.ShipSpeedMps:0} m/s";
+                    : TacSimSpaceCombatTactics.FormatShipSpeed(_space.ShipSpeedMps);
                 status = $"HDG {hdg:000}° · {speedTxt}{burnTag}{torpCue}{nearestFoeCue}{heatTag}{dvTag}{emconTag}";
             }
 
@@ -1134,8 +1135,8 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    Color col = bc.IsRich ? new Color(0.24f, 1.0f, 0.58f, 0.94f) : new Color(0.95f, 0.78f, 0.28f, 0.88f);
-                    ConfigureBracket(_pool[used], pos, 46f, col, bc.IsRich ? "RICH ORE" : "ORE VEIN", $"{distM:0} m", string.Empty, false, false, interactive: false);
+                    Color col = bc.Echo?.Color ?? (bc.IsRich ? new Color(0.24f, 1.0f, 0.58f, 0.94f) : new Color(0.95f, 0.78f, 0.28f, 0.88f));
+                    ConfigureBracket(_pool[used], pos, 46f, col, bc.Echo != null ? $"{bc.Echo.Word} ECHO".ToUpperInvariant() : bc.IsRich ? "RICH ORE" : "ORE VEIN", $"{distM:0} m", string.Empty, false, false, interactive: false);
                 }
                 used++;
             }
@@ -1325,9 +1326,8 @@ namespace TacSim.UI
                 {
                     gunTxt = "GUNNERY READY";
                 }
-                int shots = st.MatchHits + st.MatchMisses;
-                if (shots > 0 || st.MatchKills > 0)
-                    gunTxt += $" · {st.MatchKills}K {st.MatchHits}/{shots}H";
+                if (!string.IsNullOrEmpty(st.ScoreText))
+                    gunTxt += $" · {st.ScoreText}";
                 if (!st.IsWreck && st.MovementBlocked)
                     gunTxt += " · [BLOCKED]";
                 _arenaGunneryStrip.text = gunTxt;
@@ -1542,14 +1542,6 @@ namespace TacSim.UI
 
             var doc = _arena.ActiveReplayDoc;
             var frame = _arena.LatestReplayFrame;
-            int nRoster = doc.Roster.Count;
-            int[] unitShots = null;
-            int[] unitHits = null;
-            int[] unitKills = null;
-            if (!_arena.IsLiveObserverActive && nRoster > 0)
-            {
-                TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
-            }
             int used = 0;
 
             for (int i = 0; i < doc.Roster.Count && used < MaxBrackets; i++)
@@ -1573,13 +1565,7 @@ namespace TacSim.UI
                 string tag = focused
                     ? $"{prefix}[CAM] {entry.Callsign}"
                     : $"{prefix}[{entry.Callsign}]";
-                string tallyPart = string.Empty;
-                if (unitShots != null && i < unitShots.Length && (unitShots[i] > 0 || unitKills[i] > 0))
-                {
-                    tallyPart = unitKills[i] > 0
-                        ? $"{unitHits[i]}H/{unitShots[i]}S {unitKills[i]}K"
-                        : $"{unitHits[i]}H/{unitShots[i]}S";
-                }
+                string tallyPart = TacSim.Net.MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
                 string baseSub = wrecked
                     ? "WRECK"
                     : (focused
@@ -1791,6 +1777,7 @@ namespace TacSim.UI
             _dockClosureFill.raycastTarget = false;
 
             _dockStatusText = CreateText(_dockingReticleWidget.transform, "6-DOF COLLAR ALIGNMENT  |  0/5 GATES", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 0.95f, 1f));
+            _dockStatusText.name = "DockStatusLine";
             SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, -38f), new Vector2(210f, -4f));
 
             var dampGo = CreatePanel(_dockingReticleWidget.transform, "DockDampButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-218f, -64f), new Vector2(-78f, -42f), new Color(0.14f, 0.36f, 0.44f, 0.94f));
@@ -1814,13 +1801,13 @@ namespace TacSim.UI
                 if (_space != null && !_space.TriggerDockingAssistToggle()) return;
                 OnDockAssistToggleClicked?.Invoke();
             });
-            _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF [G]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
+            _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
             SetRect(_dockAssistText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(74f, -64f), new Vector2(218f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
-            var abortBtn = abortGo.AddComponent<Button>();
-            abortBtn.targetGraphic = abortGo.GetComponent<Image>();
-            abortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
+            _dockAbortBtn = abortGo.AddComponent<Button>();
+            _dockAbortBtn.targetGraphic = abortGo.GetComponent<Image>();
+            _dockAbortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
             var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
             SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
@@ -1881,9 +1868,8 @@ namespace TacSim.UI
             bool showBrake = closureDanger && !spaceWrecked;
             if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != showBrake)
                 _dockBrakeGo.SetActive(showBrake);
-            if (_dockBrakeBtn != null) _dockBrakeBtn.interactable = showBrake;
-            if (_dockDampBtn != null) _dockDampBtn.interactable = !spaceWrecked;
-            if (_dockAssistBtn != null) _dockAssistBtn.interactable = !spaceWrecked;
+            foreach (var button in new[] { _dockBrakeBtn, _dockDampBtn, _dockAssistBtn, _dockAbortBtn })
+                TacSimOrderButton.Show(button, _space, "+helm/dock abort", keepPlace: true);
             if (_dockClosureFill != null)
             {
                 _dockClosureFill.rectTransform.anchorMax = new Vector2(1f, Mathf.Max(0.03f, closureNorm));
@@ -1940,7 +1926,7 @@ namespace TacSim.UI
             if (_dockAssistText != null)
                 _dockAssistText.text = spaceWrecked
                     ? "ASSIST: OFFLINE"
-                    : (assistOn ? "ASSIST: ON [G]" : "ASSIST: OFF [G]");
+                    : (assistOn ? "ASSIST: ON" : "ASSIST: OFF");
             if (_dockAssistImg != null)
                 _dockAssistImg.color = spaceWrecked
                     ? new Color(0.22f, 0.14f, 0.16f, 0.72f)
@@ -1956,8 +1942,8 @@ namespace TacSim.UI
                 "SurfaceRoverCompassStrip",
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
-                new Vector2(-215f, 72f),
-                new Vector2(215f, 102f),
+                new Vector2(-188f, 72f),
+                new Vector2(242f, 102f),
                 new Color(0.03f, 0.07f, 0.11f, 0.90f));
             TacSimUiTheme.ApplyPanelChrome(_surfaceCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.07f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
 
@@ -2023,6 +2009,7 @@ namespace TacSim.UI
                 new Color(0.03f, 0.06f, 0.11f, 0.90f));
             TacSimUiTheme.ApplyPanelChrome(_arenaCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
             _arenaCompassWidget.GetComponent<Image>().raycastTarget = false;
+            _arenaCompassWidget.AddComponent<RectMask2D>();
 
             // Subtle top & bottom horizon hairlines + center bearing notch
             CreateStroke(_arenaCompassWidget.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -2f), new Vector2(-4f, 0f), new Color(0.28f, 0.72f, 0.90f, 0.48f));
@@ -2081,6 +2068,9 @@ namespace TacSim.UI
             SetRect(_arenaCompassHeadingTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _arenaCompassTelemetryTxt = CreateText(_arenaCompassWidget.transform, "SCOPE CLEAR  |  TEMPO ALERT  |  SIGHT 120m  |  RCVR 100%", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.74f, 0.90f, 0.98f));
+            _arenaCompassTelemetryTxt.resizeTextForBestFit = true;
+            _arenaCompassTelemetryTxt.resizeTextMinSize = 7;
+            _arenaCompassTelemetryTxt.resizeTextMaxSize = 10;
             SetRect(_arenaCompassTelemetryTxt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 2f), new Vector2(-6f, 16f));
 
             _arenaCompassWidget.SetActive(false);
@@ -2254,6 +2244,9 @@ namespace TacSim.UI
             _arenaCritBannerBg = _arenaCritBannerRoot.GetComponent<Image>();
             _arenaCritBannerBg.raycastTarget = false;
             _arenaCritBannerText = CreateText(_arenaCritBannerRoot.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.78f));
+            _arenaCritBannerText.resizeTextForBestFit = true;
+            _arenaCritBannerText.resizeTextMinSize = 8;
+            _arenaCritBannerText.resizeTextMaxSize = 11;
             SetRect(_arenaCritBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
             _arenaCritBannerRoot.SetActive(false);
         }
@@ -2385,9 +2378,8 @@ namespace TacSim.UI
                 if (st.IsWreck)
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF5544><b>HULL WRECKED</b></color>";
-                    int opticsShotsWreck = st.MatchHits + st.MatchMisses;
-                    if (opticsShotsWreck > 0 || st.MatchKills > 0)
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShotsWreck}H</b></color>";
+                    if (!string.IsNullOrEmpty(st.ScoreText))
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
                 }
                 else
                 {
@@ -2409,10 +2401,9 @@ namespace TacSim.UI
                         string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
                     }
-                    int opticsShots = st.MatchHits + st.MatchMisses;
-                    if (opticsShots > 0 || st.MatchKills > 0)
+                    if (!string.IsNullOrEmpty(st.ScoreText))
                     {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
                     }
                     if (st.Immobile)
                     {
@@ -2472,8 +2463,7 @@ namespace TacSim.UI
                     string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
                     if (modeLow == "hold")
                     {
-                        string holdTxt = st.HoldControlScore > 0 ? $"HOLD {st.HoldControlScore}" : "HOLD";
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>{holdTxt}</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>HOLD</b></color>";
                     }
                     else if (modeLow == "range")
                     {
@@ -2804,15 +2794,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

@@ -213,12 +213,9 @@ fn is_storefront(w: &World, vault: VaultId) -> bool {
 /// are read from industry's RAM index ([`IndustryStore::open_orders_at`]): the listing runs in
 /// the market's context, which may not read `industry.workorder` itself.
 fn busy(w: &World, object: ObjId) -> bool {
-    let contracts = w.module_state::<TacsimStore>().is_some_and(|store| {
-        store
-            .works_contracts()
-            .iter()
-            .any(|c| c.facility == object && c.closed.is_none())
-    });
+    let contracts = w
+        .module_state::<TacsimStore>()
+        .is_some_and(|store| store.works.open().any(|c| c.facility == object));
     let commissions = crate::port::commission::commissions(w)
         .iter()
         .any(|record| {

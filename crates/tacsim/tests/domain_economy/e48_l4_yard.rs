@@ -228,7 +228,7 @@ async fn e48_a_ceres_yard_order_buys_its_part_from_occator_s_stores() {
     );
     let out = run(&mut rig.tw, captain, &format!("+yard/buy {order}={PLANT}"));
     assert!(
-        out.contains(&tacsim::port::works::NO_SELLER.replace("{good}", PLANT)),
+        out.contains(&tacsim::port::works::NO_SELLER.replace("{good}", "hauler power plant")),
         "the worn plant is not served: {out}"
     );
     let lots = seed_store_parts(&mut rig, CERES, "occator", PLANT, 1, 7_680_000);

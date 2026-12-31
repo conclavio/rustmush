@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using TacSim.Core;
 
@@ -112,7 +113,7 @@ namespace TacSim.Net
         public string NextDrillTitle;
         public long FinishedAtSeconds;
 
-        public int AccuracyPct => Shots > 0 ? Math.Min(100, Math.Max(0, (int)Math.Round(Hits * 100.0 / Shots))) : 0;
+        public int AccuracyPct => Shots > 0 ? Math.Min(100, Math.Max(0, World.TacSimTradeAndShipState.RoundHalfUpInt(Hits * 100.0 / Shots))) : 0;
 
         public static TacSimShipSimDebrief TryParse(JsonNode node)
         {
@@ -158,6 +159,8 @@ namespace TacSim.Net
         public string RoomTemplateId; // "airlock" | "passage" | "bridge" | "crew" | "hold" | "engineering" | "bay"
         public bool Docked;
         public bool SettledPad;
+        /// <summary>By slot, and null when the room does not say: only who commands the ship is told.</summary>
+        public List<(int Slot, string State)> Rigs;
         public string Port;
         public string PortEntry;
         public int DockedCount;
@@ -217,11 +220,15 @@ namespace TacSim.Net
         public string QuestTitle = string.Empty;
         public string Category = string.Empty;
         public int QuestCount = 1;
+        /// <summary>What the mark leads to. The server made the mark from this command's own check.</summary>
+        public string Command = string.Empty;
 
         public bool IsQuestMarker =>
             string.Equals(Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Marker, "available", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Marker, "in_progress", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsPassenger => string.Equals(Marker, "passenger", StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class MushQuestCheckpoint
@@ -234,6 +241,44 @@ namespace TacSim.Net
         public bool Checked;
         public bool LiveReady;
         public string DetailText = string.Empty;
+        /// <summary>What meets it, or null of a server that does not say.</summary>
+        public MushQuestObjective Objective;
+        /// <summary>The other rooms where this step can be done as well as in <see cref="RoomEntry"/>.</summary>
+        public List<string> AlsoRooms = new List<string>();
+        /// <summary>What the server counts of it, or null: it counts nothing here, or the server does not say.</summary>
+        public MushQuestProgress Progress;
+    }
+
+    /// <summary>How far a step is that counts something.</summary>
+    public sealed class MushQuestProgress
+    {
+        public int Have;
+        public int Need;
+        /// <summary>What is on its way: a trade that is agreed and not settled, or runs that are ordered and not collected.</summary>
+        public int Pending;
+        /// <summary>Of a trade `buy` or `sell`. Of the works `order`, `supply`, `working` or `collect`. Else empty.</summary>
+        public string Stage = string.Empty;
+
+        /// <summary>What the player has still to do.</summary>
+        public int Left => Math.Max(0, Need - Have - Pending);
+    }
+
+    /// <summary>What meets a step: its kind, and what that kind goes by.</summary>
+    public sealed class MushQuestObjective
+    {
+        public string Kind = string.Empty;
+        public string Commodity = string.Empty;
+        public int Quantity;
+        /// <summary>Of a trade: the port where the goods are bought.</summary>
+        public string Origin = string.Empty;
+        /// <summary>The port where the goods are sold, or empty when nothing is.</summary>
+        public string SalePort = string.Empty;
+        /// <summary>Of a survey: `scan` or `sound`.</summary>
+        public string Mode = string.Empty;
+        /// <summary>Of an order at the works: at which port, of what, and how often.</summary>
+        public string Market = string.Empty;
+        public string Recipe = string.Empty;
+        public int Runs;
     }
 
     public sealed class MushActiveQuest
@@ -257,6 +302,8 @@ namespace TacSim.Net
         public bool NextObjectiveReady;
         public bool CanCheckNow;
         public bool CanFinishNow;
+        /// <summary>Not sent with the quest: the journal copies it from `tv.status`.</summary>
+        public bool RigOut;
         public string CheckCmd = string.Empty;
         public string FinishCmd = string.Empty;
         public string AbandonCmd = string.Empty;
@@ -297,7 +344,6 @@ namespace TacSim.Net
         public int Schema = 1;
         public string RoomId = string.Empty;
         public string RoomName = string.Empty;
-        public List<MushNpcQuestMarker> RoomMarkers = new List<MushNpcQuestMarker>();
         public List<MushActiveQuest> Active = new List<MushActiveQuest>();
         public List<MushAvailableQuest> Available = new List<MushAvailableQuest>();
         public List<MushCompletedQuest> Completed = new List<MushCompletedQuest>();
@@ -316,13 +362,14 @@ namespace TacSim.Net
         public TacSimRoomAmbient TacSim;
         public IcTimeAmbient IcTime;
         public MushSceneAmbient Scene;
-        public List<MushNpcQuestMarker> QuestMarkers = new List<MushNpcQuestMarker>();
         public HashSet<string> NpcIds = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> DormantNpcIds = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> PlayerIds = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> ThingIds = new HashSet<string>(StringComparer.Ordinal);
         public string WeatherLine;
         public JsonNode RawAmbient;
+        /// <summary>The saved looks by player, on a row of the next rooms alone. A player who is missing has none.</summary>
+        public Dictionary<string, string> Looks;
     }
 
     public sealed class MushNarrativeEvent
@@ -450,6 +497,49 @@ namespace TacSim.Net
         }
 
         /// <summary>
+        /// The tag the server puts on words another person wrote (`mush_proto::PLAYER_TEXT_TAG`).
+        /// </summary>
+        public const string PlayerTextTag = "player_text";
+
+        /// <summary>The tag on a command that the game offers inside a line (`mush_proto::OFFER_TAG`).</summary>
+        private const string OfferTag = "offer";
+
+        /// <summary>Whether another person wrote a part of this line. Their words are shown, and nothing is read from them.</summary>
+        public static bool HasPlayerText(JsonNode richText) => HasTag(richText, PlayerTextTag);
+
+        /// <summary>
+        /// The tag on the line that says a notice of the arena's next frame (`tacsim::arena_bridge::NOTICE_SENTENCE_TAG`). The
+        /// log shows that line, so the frame's own copy of the sentence stays out of it.
+        /// </summary>
+        public const string ArenaNoticeTag = "arena-notice";
+
+        public static bool IsArenaNotice(JsonNode richText) => HasTag(richText, ArenaNoticeTag);
+
+        /// <summary>The tag of a system line: that of its first part which the game wrote. Every command and every feed of the server has its own.</summary>
+        public static string SystemTag(JsonNode richText) =>
+            richText?.AsArray()?.Where(span => span.IsObject).Select(span => span.Str("tag", string.Empty))
+                .FirstOrDefault(tag => tag.Length > 0 && tag != PlayerTextTag && tag != OfferTag) ?? string.Empty;
+
+        /// <summary>
+        /// The reader's own words, when the line has them between two parts of the game, and else null. So the server repeats a page
+        /// and a whisper to the one who sent it (`mush-core::commands::speech::echo`).
+        /// </summary>
+        public static string RepeatedOwnWords(JsonNode richText, string selfId)
+        {
+            var spans = richText?.AsArray();
+            return spans != null && spans.Count == 3 && !string.IsNullOrEmpty(selfId) &&
+                spans[0].Str("tag", string.Empty) == "system" && spans[2].Str("tag", string.Empty) == "system" &&
+                spans[1].Str("tag", string.Empty) == PlayerTextTag && spans[1]["author"].Str("id", string.Empty) == selfId
+                ? spans[1].Str("text", null) : null;
+        }
+
+        private static bool HasTag(JsonNode richText, string tag)
+        {
+            var spans = richText?.AsArray();
+            return spans != null && spans.Exists(span => span.IsObject && span.Str("tag", string.Empty) == tag);
+        }
+
+        /// <summary>
         /// Renders mush-proto RichText spans (Span.tag, Style.fg/bold/italic, and CommandLink)
         /// into safe Unity uGUI/TMP rich-text markup while escaping literal angle brackets.
         /// </summary>
@@ -546,9 +636,6 @@ namespace TacSim.Net
                     case "muted":
                     case "dim":
                         return "#8899AA";
-                    case "system":
-                    case "info":
-                        return "#99CCEE";
                 }
             }
             return null;
@@ -748,15 +835,7 @@ namespace TacSim.Net
                 RawAmbient = d["ambient"]
             };
 
-            var contentsArr = d["contents"].AsArray();
-            if (contentsArr != null)
-            {
-                for (int i = 0; i < contentsArr.Count; i++)
-                {
-                    var o = ParseObjRef(contentsArr[i]);
-                    if (o != null) rv.Contents.Add(o);
-                }
-            }
+            ReadContents(d["contents"], rv.Contents);
 
             var exitsArr = d["exits"].AsArray();
             if (exitsArr != null)
@@ -820,6 +899,7 @@ namespace TacSim.Net
                         RoomTemplateId = mode == "simulator" ? string.Empty : tac.Str("room", string.Empty),
                         Docked = tac.Bool("docked", false),
                         SettledPad = tac.Bool("settled_pad", false),
+                        Rigs = tac["rigs"].AsArray()?.ConvertAll(rig => (rig.Int("slot", 0), rig.Str("state", string.Empty))),
                         Port = tac.Str("port", string.Empty),
                         PortEntry = tac.Str("port_entry", string.Empty),
                         DockedCount = tac.Int("docked_count", 0),
@@ -894,14 +974,7 @@ namespace TacSim.Net
                     };
                 }
 
-                var occ = amb["occupants"];
-                if (occ.IsObject)
-                {
-                    ReadIdSet(occ["npcs"], rv.NpcIds);
-                    ReadIdSet(occ["dormant"], rv.DormantNpcIds);
-                    ReadIdSet(occ["players"], rv.PlayerIds);
-                    ReadIdSet(occ["things"], rv.ThingIds);
-                }
+                ReadOccupants(amb["occupants"], rv);
                 ReadIdSet(amb["npcs"], rv.NpcIds);
                 ReadIdSet(amb["dormant_npcs"], rv.DormantNpcIds);
                 ReadIdSet(amb["players"], rv.PlayerIds);
@@ -928,13 +1001,100 @@ namespace TacSim.Net
                         CurrentActor = ParseObjRef(sc["current_actor"])
                     };
                 }
-
-                rv.QuestMarkers = ParseQuestMarkers(amb["quest_markers"]);
             }
 
             return rv;
         }
 
+        private static void ReadContents(JsonNode node, List<MushObjRef> dest)
+        {
+            var arr = node.AsArray();
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var o = ParseObjRef(arr[i]);
+                if (o != null) dest.Add(o);
+            }
+        }
+
+        private static void ReadOccupants(JsonNode occ, MushRoomView rv)
+        {
+            if (!occ.IsObject) return;
+            ReadIdSet(occ["npcs"], rv.NpcIds);
+            ReadIdSet(occ["dormant"], rv.DormantNpcIds);
+            ReadIdSet(occ["players"], rv.PlayerIds);
+            ReadIdSet(occ["things"], rv.ThingIds);
+        }
+
+        /// <summary>
+        /// Puts the people of a `tacsim.people` frame into the view of their room. False when the frame has nothing
+        /// for this room, as after a look at a room elsewhere.
+        /// </summary>
+        public static bool TryApplyPeople(JsonNode data, MushRoomView rv)
+        {
+            var rooms = data?["rooms"].AsArray();
+            if (rooms == null || rv == null) return false;
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var row = rooms[i];
+                if (!row.IsObject || row.Str("room_id", string.Empty) != rv.Id) continue;
+                rv.Contents.Clear();
+                rv.NpcIds.Clear();
+                rv.DormantNpcIds.Clear();
+                rv.PlayerIds.Clear();
+                rv.ThingIds.Clear();
+                ReadContents(row["contents"], rv.Contents);
+                ReadOccupants(row["occupants"], rv);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The rooms beside the player's own in a `tacsim.people` frame, with whom the player sees there. These people
+        /// are not present: nobody can talk to them. The place of a room is in `Atlas`, and aboard it has no pack.
+        /// </summary>
+        public static List<MushRoomView> ParseNextRooms(JsonNode data)
+        {
+            var rooms = new List<MushRoomView>();
+            var arr = data?["next"].AsArray();
+            if (arr == null) return rooms;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var row = arr[i];
+                if (!row.IsObject) continue;
+                var room = new MushRoomView
+                {
+                    Id = row.Str("room_id", string.Empty),
+                    Name = row.Str("name", string.Empty),
+                    Atlas = new AtlasRoomAmbient { Pack = row.Str("pack", string.Empty), Entry = row.Str("entry", string.Empty) },
+                    Looks = new Dictionary<string, string>(StringComparer.Ordinal)
+                };
+                ReadContents(row["contents"], room.Contents);
+                ReadOccupants(row["occupants"], room);
+                var looks = row["looks"].AsObject();
+                if (looks != null)
+                {
+                    foreach (var kv in looks)
+                        room.Looks[kv.Key] = kv.Value.AsString(string.Empty);
+                }
+                rooms.Add(room);
+            }
+            return rooms;
+        }
+
+        /// <summary>The room that the player has just left, as a row of the next rooms.</summary>
+        public static MushRoomView AsNextRoom(MushRoomView view) => new MushRoomView
+        {
+            Id = view.Id,
+            Name = view.Name,
+            Atlas = string.IsNullOrEmpty(view.TacSim?.HullId) ? view.Atlas : new AtlasRoomAmbient { Entry = view.TacSim.RoomTemplateId },
+            Contents = view.Contents,
+            NpcIds = view.NpcIds,
+            PlayerIds = view.PlayerIds
+        };
+
+        /// <summary>The `marks` of a `tacsim.marks` frame: who has something for the player in its `room_id`.</summary>
         public static List<MushNpcQuestMarker> ParseQuestMarkers(JsonNode arrNode)
         {
             var outList = new List<MushNpcQuestMarker>();
@@ -960,9 +1120,10 @@ namespace TacSim.Net
                     Marker = marker,
                     Symbol = sym,
                     QuestKey = o.Str("quest_key", string.Empty),
-                    QuestTitle = o.Str("quest_title", string.Empty),
-                    Category = o.Str("category", "optional"),
-                    QuestCount = Math.Max(1, o.Int("quest_count", 1))
+                    QuestTitle = o.Str("title", string.Empty),
+                    Category = o.Str("category", "service"),
+                    QuestCount = Math.Max(1, o.Int("count", 1)),
+                    Command = o.Str("command", string.Empty)
                 });
             }
             return outList;
@@ -986,7 +1147,32 @@ namespace TacSim.Net
                     RoomName = o.Str("room_name", string.Empty),
                     Checked = o.Bool("checked", false),
                     LiveReady = o.Bool("live_ready", false),
-                    DetailText = o.Str("detail_text", string.Empty)
+                    DetailText = o.Str("detail_text", string.Empty),
+                    Objective = !o["objective"].IsObject ? null : new MushQuestObjective
+                    {
+                        Kind = o["objective"].Str("kind", string.Empty),
+                        Commodity = o["objective"].Str("commodity", string.Empty),
+                        Quantity = o["objective"].Int("quantity", 0),
+                        Origin = o["objective"].Str("origin", string.Empty),
+                        SalePort = o["objective"].Str("kind", string.Empty) switch
+                        {
+                            "trade" => o["objective"].Str("destination", string.Empty),
+                            "market_sale" => o["objective"].Str("market", string.Empty),
+                            _ => string.Empty
+                        },
+                        Mode = o["objective"].Str("mode", string.Empty),
+                        Market = o["objective"].Str("market", string.Empty),
+                        Recipe = o["objective"].Str("recipe", string.Empty),
+                        Runs = o["objective"].Int("runs", 0)
+                    },
+                    AlsoRooms = o["also_rooms"].AsArray()?.ConvertAll(room => room.AsString(string.Empty)) ?? new List<string>(),
+                    Progress = !o["progress"].IsObject ? null : new MushQuestProgress
+                    {
+                        Have = o["progress"].Int("have", 0),
+                        Need = o["progress"].Int("need", 0),
+                        Pending = o["progress"].Int("pending", 0),
+                        Stage = o["progress"].Str("stage", string.Empty)
+                    }
                 });
             }
             return outList;
@@ -999,8 +1185,7 @@ namespace TacSim.Net
             {
                 Schema = d.Int("schema", 1),
                 RoomId = d.Str("room_id", string.Empty),
-                RoomName = d.Str("room_name", string.Empty),
-                RoomMarkers = ParseQuestMarkers(d["room_markers"])
+                RoomName = d.Str("room_name", string.Empty)
             };
 
             var actArr = d["active"].AsArray();
@@ -1105,6 +1290,28 @@ namespace TacSim.Net
                 if (!string.IsNullOrEmpty(id))
                     dest.Add(id);
             }
+        }
+
+        /// <summary>
+        /// A line of the log for what somebody said or did, as `narrativeLine` of the web writes it. The name and the words are
+        /// escaped already. An emit names nobody: it is the words alone.
+        /// </summary>
+        public static string NarrativeLine(string kind, string name, string words)
+        {
+            kind = (kind ?? string.Empty).ToLowerInvariant();
+            if (kind == "emit") return words;
+            if (string.IsNullOrEmpty(name)) return kind == "ooc" ? $"‹OOC› {words}" : words;
+            string who = $"<b>{name}</b>";
+            return kind switch
+            {
+                "say" => $"{who} says, \"{words}\"",
+                "semi_pose" => $"{who}{words}",
+                "spoof" => $"[{who}] {words}",
+                "page" => $"{who} pages: {words}",
+                "whisper" => $"{who} whispers, \"{words}\"",
+                "ooc" => $"‹OOC› {who} says, \"{words}\"",
+                _ => $"{who} {words}",
+            };
         }
 
         public static MushNarrativeEvent ParseNarrative(JsonNode d)
@@ -1486,7 +1693,8 @@ namespace TacSim.Net
             string kind,
             string section = null,
             string afterListingCode = null,
-            long? afterHoldingNumber = null)
+            long? afterHoldingNumber = null,
+            long? organization = null)
         {
             var obj = JsonNode.NewObject();
             obj["t"] = JsonNode.FromString("req");
@@ -1512,6 +1720,7 @@ namespace TacSim.Net
                     ? JsonNode.FromString(afterListingCode.Trim())
                     : JsonNode.Null;
             }
+            if (organization.HasValue) qd["organization"] = JsonNode.FromLong(organization.Value);
             q["d"] = qd;
             d["q"] = q;
             obj["d"] = d;
@@ -1621,16 +1830,6 @@ namespace TacSim.Net
             req["scope"] = JsonNode.FromString(scope ?? string.Empty);
             req["brief"] = JsonNode.FromString(brief ?? string.Empty);
             req["context"] = context != null ? context.Clone() : JsonNode.NewObject();
-            return req;
-        }
-
-        public static JsonNode BuildUnitDesignCheckRequest(string unitId, uint version, JsonNode rules)
-        {
-            var req = JsonNode.NewObject();
-            req["op"] = JsonNode.FromString("check");
-            req["id"] = JsonNode.FromString(unitId ?? string.Empty);
-            req["version"] = JsonNode.FromULong(version == 0 ? 1u : version);
-            req["rules"] = rules != null ? rules.Clone() : JsonNode.NewObject();
             return req;
         }
 

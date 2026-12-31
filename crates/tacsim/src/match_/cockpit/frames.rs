@@ -681,21 +681,25 @@ pub fn status_frame_held(
         // it, so a client draws a turn between pulses at the hull's own rate.
         object.insert("turn_rate_mdeg_s".into(), frame.turn_rate_mdeg_s.into());
         object.insert("mode".into(), frame.mode.as_str().into());
+        // Doc 53 unit CL.16: the pilot's own shots, hits and kills, and the words every client
+        // prints for them; `null` until one of their rounds has come down.
+        object.insert(
+            "score".into(),
+            if frame.score.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::json!({
+                    "shots": frame.score.shots,
+                    "hits": frame.score.hits,
+                    "kills": frame.score.kills,
+                    "text": crate::match_::report::score_words(frame.score),
+                })
+            },
+        );
         // **Doc 45 unit AP.3 (frame 10)**: the posture the hull's player left on it,
         // `return`, `guard` or `hold` — what its mind reads as `View.posture`.
         object.insert("posture".into(), frame.posture.as_str().into());
-        object.insert(
-            "objective".into(),
-            frame
-                .objective
-                .map_or(serde_json::Value::Null, |objective| {
-                    serde_json::json!({
-                        "cell": objective.spot,
-                        "letter": objective.letter.map(|letter| letter.to_string()),
-                        "radius_cells": objective.radius_cells,
-                    })
-                }),
-        );
+        object.insert("objective".into(), objective_json(frame.objective));
         object.insert(
             "motor".into(),
             frame.motor.map_or(serde_json::Value::Null, |motor| {
@@ -753,6 +757,19 @@ pub fn mind_json(mind: &FrameMind, armed: bool) -> serde_json::Value {
         "channels": channels,
         "next_switch_ms": mind.switch_at_ms,
         "off": mind.off,
+    })
+}
+
+/// The zone of a hold match as a frame carries it, `null` where there is none.
+pub(crate) fn objective_json(
+    objective: Option<crate::arena::state::HoldObjective>,
+) -> serde_json::Value {
+    objective.map_or(serde_json::Value::Null, |objective| {
+        serde_json::json!({
+            "cell": objective.spot,
+            "letter": objective.letter.map(|letter| letter.to_string()),
+            "radius_cells": objective.radius_cells,
+        })
     })
 }
 

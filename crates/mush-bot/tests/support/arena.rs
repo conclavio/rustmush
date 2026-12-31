@@ -81,6 +81,14 @@ pub const BANNER: &str = "Welcome to the simulator.";
 /// 20 s chosen here.
 pub const STEP_TIMEOUT: Duration = mush_storykit::STEP_TIMEOUT;
 
+/// **What a login reads when it is to be typed again**: the game was behind a
+/// commit for too long (`ConnectErr::Busy`), or the welcome screen's rate limit
+/// met the second try (`docs/flaky-tests.md` rows 29 and 36).
+const LOGIN_PUT_OFF: [&str; 2] = [
+    "Connection failed: the game is busy",
+    "You're doing that too fast.",
+];
+
 /// **The busy sentences a line is typed again after**: the story kit's one
 /// table (doc 51 §3.4, unit FL.5), each sentence held to the product file
 /// that writes it. This list was four needles of its own, and lacked the
@@ -393,7 +401,9 @@ pub struct Client {
 impl Client {
     /// Connect through the front door (`play`, no password), write the
     /// `connect` line straight onto the channel, and wait for `Connected as
-    /// {character}`.
+    /// {character}`. A login the game put off behind a commit
+    /// ([`LOGIN_PUT_OFF`]) is typed again, as a player would, under the one
+    /// step limit.
     pub async fn login(rig: &Rig, account: &str, password: &str, character: &str) -> Client {
         let session = Session::connect(&rig.ssh("play"))
             .await
@@ -407,16 +417,26 @@ impl Client {
             closed: false,
         };
         client.expect(BANNER, STEP_TIMEOUT).await;
-        client.mark = client.seen.len();
-        client
-            .session
-            .channel
-            .data(format!("connect {account} {password}\r").as_bytes())
-            .await
-            .expect("the connect line is written");
-        client
-            .expect(&format!("Connected as {character}"), STEP_TIMEOUT)
-            .await;
+        let connected = format!("Connected as {character}");
+        let needles = [connected.as_str(), LOGIN_PUT_OFF[0], LOGIN_PUT_OFF[1]];
+        mush_storykit::wait_until(STEP_TIMEOUT, &connected, async || {
+            client.mark = client.seen.len();
+            client
+                .session
+                .channel
+                .data(format!("connect {account} {password}\r").as_bytes())
+                .await
+                .expect("the connect line is written");
+            let from = client.mark;
+            match client.until(from, &needles, STEP_TIMEOUT).await {
+                Some(index) => index == 0,
+                None => panic!(
+                    "timed out waiting for {connected:?}; since the mark:\n{}",
+                    client.seen.get(from..).unwrap_or("")
+                ),
+            }
+        })
+        .await;
         client
     }
 

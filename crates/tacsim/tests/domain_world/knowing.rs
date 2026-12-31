@@ -31,6 +31,15 @@ use crate::geology_keyed;
 #[path = "passengers.rs"]
 mod passengers;
 
+#[path = "port_feed_samples.rs"]
+pub(crate) mod port_feed_samples;
+
+#[path = "port_feed_gates_people.rs"]
+mod port_feed_gates_people;
+
+#[path = "port_feed_gates_relay.rs"]
+mod port_feed_gates_relay;
+
 #[path = "quests.rs"]
 mod quests;
 
@@ -43,6 +52,18 @@ mod onboarding_trade;
 #[path = "quest_followups.rs"]
 mod quest_followups;
 
+#[path = "quest_milling.rs"]
+mod quest_milling;
+
+#[path = "quest_minerals.rs"]
+mod quest_minerals;
+
+#[path = "quest_progress.rs"]
+mod quest_progress;
+
+#[path = "tour_fit_out.rs"]
+mod tour_fit_out;
+
 #[path = "quest_contacts.rs"]
 mod quest_contacts;
 
@@ -51,6 +72,12 @@ mod quest_passages;
 
 #[path = "quest_commissions.rs"]
 mod quest_commissions;
+
+#[path = "people.rs"]
+mod people;
+
+#[path = "marks.rs"]
+mod marks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -118,15 +145,61 @@ fn cid(word: &str) -> CanonicalId {
 /// The composition: `commerce.rs`'s bare roster (no sheet, the test world's layer, the
 /// shipped game content).
 #[derive(Clone, Copy, Default)]
-struct Roster;
+struct Roster {
+    /// Ahuna Flank is the lode test's trial site.
+    lode: bool,
+}
+
+/// The packs that a world boots with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Packs {
+    /// Those that are shipped.
+    Shipped,
+    /// The first version of Leila's passage, and nothing that follows it.
+    PassengerV1,
+    /// The quests before Dov Akintola's milling (2026-12-28): his fittings trade and the one of Leila.
+    BeforeTheMilling,
+}
+
+impl Packs {
+    fn list(self) -> Vec<mush_content::Pack> {
+        let mut packs =
+            tacsim::composition::boot_pack_list(true, true).expect("the boot packs verify");
+        let older: &[&str] = match self {
+            Self::Shipped => &[],
+            Self::PassengerV1 => {
+                // This old-binary fixture predates both passenger v2 and its later
+                // follow-ups; unlike production it has no dependency-upgrade wait.
+                packs.retain(|pack| {
+                    pack.manifest().id().as_str() != tacsim::quest::packs::LEILA_PACK
+                });
+                &[include_str!("../../content/passengers/stickney_v1.json")]
+            }
+            Self::BeforeTheMilling => &[
+                include_str!("../support/history/first_steps_v3.json"),
+                include_str!("../support/history/leila_followup_v3.json"),
+                include_str!("../support/history/survey_work_v3.json"),
+                include_str!("../support/history/guided_onboarding_v8.json"),
+            ],
+        };
+        for old in older {
+            support::put_older(&mut packs, serde_json::from_str(old).expect("an old pack"));
+        }
+        packs
+    }
+}
 
 impl Roster {
-    fn modules(self, passenger_v1: bool) -> Vec<Box<dyn mush_core::GameModule>> {
+    fn modules(self, packs: Packs) -> Vec<Box<dyn mush_core::GameModule>> {
         use tacsim::composition as comp;
 
         let game = tacsim::GameEconomyConfig::default();
         let cfg = TacsimConfig {
             enabled: true,
+            lode: self.lode.then(|| tacsim::surface::lode::LodeTrial {
+                site: AHUNA.to_owned(),
+                table: None,
+            }),
             ..TacsimConfig::default()
         };
         let (mut mods, inventory) = comp::domain_modules_with_economy(
@@ -136,20 +209,7 @@ impl Roster {
         );
         mods.push(comp::npc_module(comp::npc_agent_adapter()));
         mods.push(comp::tacsim_test_world_module_wired(cfg, true, inventory));
-        if passenger_v1 {
-            let mut packs = comp::boot_pack_list(true, true).expect("the boot packs verify");
-            // This old-binary fixture predates both passenger v2 and its later
-            // follow-ups; unlike production it has no dependency-upgrade wait.
-            packs.retain(|pack| pack.manifest().id().as_str() != tacsim::quest::packs::LEILA_PACK);
-            let old =
-                mush_content::load_pack(include_str!("../../content/passengers/stickney_v1.json"))
-                    .expect("the immutable passenger v1 pack verifies");
-            assert_eq!(old.manifest().version(), 1);
-            let current = packs
-                .iter_mut()
-                .find(|pack| pack.manifest().id() == old.manifest().id())
-                .expect("the passenger pack is composed");
-            *current = old;
+        if packs != Packs::Shipped {
             let mut appliers = mush_content::Appliers::new();
             mush_atlas::register_appliers(&mut appliers).unwrap();
             mush_npc::content::register_appliers(&mut appliers).unwrap();
@@ -157,7 +217,7 @@ impl Roster {
             mods.push(Box::new(
                 mush_content::ContentModule::new()
                     .with_appliers(appliers)
-                    .with_boot_packs(packs),
+                    .with_boot_packs(packs.list()),
             ));
         } else {
             mods.push(comp::content_module_with(true, true).expect("the content module composes"));
@@ -182,6 +242,21 @@ struct Rig {
     oracle: Arc<MapOracle>,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+}
+
+impl crate::works_rig::WorksRig for Rig {
+    fn tw(&mut self) -> &mut TestWorld {
+        &mut self.tw
+    }
+    fn land(&mut self, submit: &AuthoritativeSubmit) -> Result<(), String> {
+        land(self, submit)
+    }
+    fn keep(&mut self, ops: Vec<mush_core::ModuleOp>) {
+        keep(self, ops);
+    }
+    fn token() -> [u8; 16] {
+        next_token()
+    }
 }
 
 fn no_refused_writes(tw: &TestWorld) {
@@ -212,17 +287,18 @@ fn boot_over(
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
 ) -> TestWorld {
-    boot_over_with_passenger(world, store, keyed, false)
+    boot_over_with_packs(Roster::default(), world, store, keyed, Packs::Shipped)
 }
 
-fn boot_over_with_passenger(
+fn boot_over_with_packs(
+    roster: Roster,
     world: World,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
-    passenger_v1: bool,
+    packs: Packs,
 ) -> TestWorld {
     let (_, registry) = mush_testkit::boot_world();
-    let mut engine = mush_core::Engine::with_modules(world, registry, Roster.modules(passenger_v1))
+    let mut engine = mush_core::Engine::with_modules(world, registry, roster.modules(packs))
         .expect("the roster composes");
     if keyed {
         assert!(tacsim::surface::install_geology(
@@ -241,12 +317,16 @@ fn boot_over_with_passenger(
 
 /// Boot (keyed or not), settle and stock every port, at world rate 1.
 fn stocked_with(keyed: bool) -> Rig {
-    stocked_with_passenger(keyed, false)
+    stocked_with_packs(keyed, Packs::Shipped)
 }
 
-fn stocked_with_passenger(keyed: bool, passenger_v1: bool) -> Rig {
+fn stocked_with_packs(keyed: bool, packs: Packs) -> Rig {
+    stocked_on(Roster::default(), keyed, packs)
+}
+
+fn stocked_on(roster: Roster, keyed: bool, packs: Packs) -> Rig {
     let (world, _) = mush_testkit::boot_world();
-    let mut tw = boot_over_with_passenger(world, HashMap::new(), keyed, passenger_v1);
+    let mut tw = boot_over_with_packs(roster, world, HashMap::new(), keyed, packs);
     with_offer_keys(&mut tw);
     let oracle = Arc::new(MapOracle::default());
     install_oracle(&mut tw, &oracle);
@@ -477,14 +557,38 @@ fn resolve_with_guards(
 
 /// Drive one queued submission, keeping its typed post-images for a reboot.
 fn land(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
+    let (ops, install) = prepared(rig, submit)?;
+    rig.tw
+        .engine_mut()
+        .install_prepared_action(install)
+        .map_err(|error| format!("{error:?}"))?;
+    keep(rig, ops);
+    Ok(())
+}
+
+/// [`land`] with the install that the world task makes: what the commit's observers push.
+fn land_announcing(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<Vec<(Audience, OutputEvent)>, String> {
+    let (ops, install) = prepared(rig, submit)?;
+    let events = rig.tw.install_prepared_action_announcing(install);
+    keep(rig, ops);
+    Ok(events)
+}
+
+fn prepared(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<(Vec<mush_core::ModuleOp>, mush_core::PreparedInstallation), String> {
     let ResolvedWithGuards {
         action,
         resolved,
         guards: _,
         token,
     } = resolve_with_guards(rig, submit)?;
-    let tw = &mut rig.tw;
-    let (prepared, _) = tw
+    let (prepared, _) = rig
+        .tw
         .engine_mut()
         .prepare_registered_resolved_authoritative_action(
             &action,
@@ -492,12 +596,7 @@ fn land(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
             CommitToken::from_bytes(token),
         )
         .map_err(|error| format!("{error:?}"))?;
-    let (ops, install) = prepared.into_parts();
-    tw.engine_mut()
-        .install_prepared_action(install)
-        .map_err(|error| format!("{error:?}"))?;
-    keep(rig, ops);
-    Ok(())
+    Ok(prepared.into_parts())
 }
 
 /// Every queued submission of the port's lanes, dropping other modules'; asserts none kept of
@@ -3955,8 +4054,26 @@ fn survey_commission_pays_fresh_complete_soundings_once_across_restart_and_forge
     for offer in ["ahuna-a", "kerwan-f", "juling-k", "occator-p"] {
         assert!(board.contains(offer), "{offer}: {board}");
     }
+    let events = rig.tw.run(pilot, "+survey board");
+    assert_eq!(
+        mush_testkit::offered(&events),
+        Vec::<String>::new(),
+        "a list marks nothing: four buttons would push the player's live offers out"
+    );
+    let events = rig.tw.run(pilot, "+survey ahuna-a");
+    assert_eq!(
+        mush_testkit::offered(&events),
+        ["+survey/accept ahuna-a"],
+        "one open entry offers the command that states its terms"
+    );
     let (preview, queued) = command(&mut rig, pilot, "+survey/accept ahuna-a");
     assert!(queued.is_empty(), "a preview does not accept: {preview}");
+    let events = rig.tw.run(pilot, "+survey/accept ahuna-a");
+    assert_eq!(
+        mush_testkit::offered(&events),
+        Vec::<String>::new(),
+        "the terms answer the marked command; marking them would make a button that repeats it"
+    );
     assert!(
         preview.contains("Occator Water & Propellant +10"),
         "{preview}"

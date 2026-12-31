@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.UI;
 using TMPro;
 using UnityEngine;
 
@@ -14,7 +15,7 @@ namespace TacSim.World
     /// ExitPortalTriggers, the floodlit Visiting Berth Gallery overlooking docked hulls,
     /// world-space boards, and Ida Faber NPC cast spawners.
     /// </summary>
-    public sealed class StationWorldController : MonoBehaviour
+    public sealed partial class StationWorldController : MonoBehaviour
     {
         public TacSimAssetCatalog Catalog;
         public AtlasNeighborhoodPack Pack { get; private set; }
@@ -25,7 +26,7 @@ namespace TacSim.World
         public event Action<ExitPortalTrigger, string, string> OnPortalCrossed;
 
         private readonly Dictionary<string, Transform> _roomRoots = new Dictionary<string, Transform>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Light> _roomLights = new Dictionary<string, Light>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<Light>> _roomLights = new Dictionary<string, List<Light>>(StringComparer.Ordinal);
         private readonly Dictionary<string, TextMeshPro> _roomBoards = new Dictionary<string, TextMeshPro>(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _roomBoardLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _spawnedActors = new Dictionary<string, GameObject>(StringComparer.Ordinal);
@@ -60,40 +61,23 @@ namespace TacSim.World
         private readonly Dictionary<string, string> _actorDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector3> _actorTargetPositions = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorldBillboard> _actorBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
-        private readonly Dictionary<string, TextMeshPro> _actorQuestMarkers = new Dictionary<string, TextMeshPro>(StringComparer.Ordinal);
         private readonly Dictionary<string, MushNpcQuestMarker> _actorQuestMarkerStates = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
         private IReadOnlyList<MushNpcQuestMarker> _lastQuestMarkers;
-        private bool _step6RigRecoveryBlocked;
         private readonly List<TacSimDockedHullRef> _lastBerthTradeHulls = new List<TacSimDockedHullRef>();
         private bool _hasAuthoritativeBerthHulls;
-        private string _spawnedActorsRoomEntry;
+        /// <summary>The room that each figure stands in, and the door it walks through first when it changed rooms.</summary>
+        private readonly Dictionary<string, string> _actorRooms = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector3> _actorVia = new Dictionary<string, Vector3>(StringComparer.Ordinal);
 
-        public int ActiveQuestMarkerCount => _actorQuestMarkers.Count;
+        /// <summary>Who is in the rooms beside the player's own. Their figures stand there, and nothing can be done with them.</summary>
+        public IReadOnlyList<MushRoomView> NextPeople { get; set; } = Array.Empty<MushRoomView>();
+
+        public int ActiveQuestMarkerCount => _actorQuestMarkerStates.Count;
 
         public MushNpcQuestMarker GetNpcQuestMarker(string npcId)
         {
             if (string.IsNullOrEmpty(npcId)) return null;
             return _actorQuestMarkerStates.TryGetValue(npcId, out var m) ? m : null;
-        }
-
-        public string GetNpcQuestMarkerText(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return string.Empty;
-            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? (tmp.text ?? string.Empty) : string.Empty;
-        }
-
-        public Color GetNpcQuestMarkerColor(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return Color.clear;
-            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? tmp.color : Color.clear;
-        }
-
-        public string GetNpcPromptTitle(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return string.Empty;
-            if (!_spawnedActors.TryGetValue(npcId, out var go) || go == null) return string.Empty;
-            var wi = go.GetComponent<WorldInteractable>();
-            return wi != null ? (wi.promptTitle ?? string.Empty) : string.Empty;
         }
 
         private sealed class ExteriorPortShuttle
@@ -111,6 +95,7 @@ namespace TacSim.World
         private Transform _dockedShipVisual;
         private readonly List<(Transform tr, float baseY)> _berthDrones = new List<(Transform, float)>();
         private readonly List<ExteriorPortShuttle> _exteriorTraffic = new List<ExteriorPortShuttle>();
+        private readonly List<Transform> _viewPlanets = new List<Transform>();
         private readonly List<TextMeshPro> _cradleHullSigns = new List<TextMeshPro>();
         private readonly List<GameObject> _cradleHullObjects = new List<GameObject>();
         private WorldInteractable _airlockBoardInteractable;
@@ -137,8 +122,14 @@ namespace TacSim.World
         }
 
         private readonly Dictionary<string, StationCounterFootprint> _roomCounters = new Dictionary<string, StationCounterFootprint>(StringComparer.Ordinal);
+        /// <summary>The boxes of a counter from west to east, each with its shop, or null for the room's own desk. Only of a counter that has several.</summary>
+        private readonly Dictionary<string, List<(string Shop, float CenterAtlasX)>> _counterParts = new Dictionary<string, List<(string Shop, float CenterAtlasX)>>(StringComparer.Ordinal);
+        private string _questDeskRoom = string.Empty;
+        private string _questDeskGood = string.Empty;
+        private GameObject _questDeskMark;
         private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
         private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
+        private readonly List<AtlasExitDef> _builtStairs = new List<AtlasExitDef>();
 
         public bool TryGetRoomCounterFootprint(string roomId, out StationCounterFootprint footprint)
         {
@@ -164,6 +155,8 @@ namespace TacSim.World
         public const int MaxViewingStanchions = 64;
         public const int MaxWallSlotScanSteps = 512;
         public const int MaxSpawnedRoomActors = 64;
+        /// <summary>For all the next rooms together.</summary>
+        public const int MaxNextRoomActors = 32;
         public const int MaxMooredCradleHulls = 16;
 
         // Shift atlas coordinates near Unity origin (0, y, 0) for crisp float precision across any port pack
@@ -254,6 +247,98 @@ namespace TacSim.World
             return Pack.FindExitPath(fromRoomEntry, toRoomEntry);
         }
 
+        /// <summary>The way on foot from one room to another, with one leg for each exit. Empty when there is none.</summary>
+        internal List<FootLeg> FootRoute(string fromRoomEntry, string toRoomEntry)
+        {
+            var legs = new List<FootLeg>();
+            string at = fromRoomEntry;
+            foreach (var (command, next) in FindExitPath(fromRoomEntry, toRoomEntry))
+            {
+                legs.Add(FootLegBetween(Pack.Rooms[at], Pack.Rooms[next], command));
+                at = next;
+            }
+            return legs;
+        }
+
+        private FootLeg FootLegBetween(AtlasRoomDef from, AtlasRoomDef to, string command)
+        {
+            bool Joins(AtlasExitDef ex) => !ex.Locked &&
+                ((ex.FromRoom == from.EntryId && ex.ToRoom == to.EntryId) || (ex.FromRoom == to.EntryId && ex.ToRoom == from.EntryId));
+            float stands = Pack.GetFloorElevationY(from.FloorIndex) + 0.15f;
+            FootLeg OnFoot(Vector3 near, Vector3 far) => new FootLeg(from.EntryId, to.EntryId, command, near, far, onFoot: true);
+
+            foreach (var d in _builtHorizontalDoors)
+            {
+                if (!Joins(d.exit)) continue;
+                float ahead = to.Center2D.y > d.yWall ? 1f : -1f;
+                return OnFoot(AtlasToUnity(d.centerX, stands, d.yWall - ahead * TacSimFootPath.BeforeM),
+                              AtlasToUnity(d.centerX, stands, d.yWall + ahead * TacSimFootPath.BehindM));
+            }
+            foreach (var d in _builtVerticalDoors)
+            {
+                if (!Joins(d.exit)) continue;
+                float ahead = to.Center2D.x > d.xWall ? 1f : -1f;
+                return OnFoot(AtlasToUnity(d.xWall - ahead * TacSimFootPath.BeforeM, stands, d.centerY),
+                              AtlasToUnity(d.xWall + ahead * TacSimFootPath.BehindM, stands, d.centerY));
+            }
+            foreach (var ex in _builtStairs)
+            {
+                if (Joins(ex) && TryGetStairEnds(ex, out Vector3 foot, out Vector3 head, out _))
+                    return from.FloorIndex < to.FloorIndex ? OnFoot(foot, head) : OnFoot(head, foot);
+            }
+            return new FootLeg(from.EntryId, to.EntryId, command, TransitArchFloor(from, to, out _) + Vector3.up * 0.15f, GetRoomSpawnPosition(to.EntryId), onFoot: false);
+        }
+
+        /// <summary>Where a body stands before a stair, below and above, and the ground that its steps cover.</summary>
+        private bool TryGetStairEnds(AtlasExitDef ex, out Vector3 foot, out Vector3 head, out Rect steps)
+        {
+            foot = head = Vector3.zero;
+            steps = default;
+            AtlasRoomDef a = Pack.Rooms[ex.FromRoom], b = Pack.Rooms[ex.ToRoom];
+            AtlasRoomDef upper = a.FloorIndex > b.FloorIndex ? a : b;
+            AtlasRoomDef lower = a.FloorIndex > b.FloorIndex ? b : a;
+            if (!TryGetUpperStairOpening(upper, _builtStairs, out float hx0, out float hy0, out float hx1, out float hy1)) return false;
+
+            ComputeInterFloorStairGeometry(ex, a, b, out Vector2 top, out Vector2 bottom, out _, out _, out bool runAlongX, out float width);
+            Vector2 up = (top - bottom).normalized;
+            Vector2 below = bottom - up * 0.6f;
+            Vector2 above = runAlongX
+                ? new Vector2(up.x > 0f ? hx1 + 0.5f : hx0 - 0.5f, top.y)
+                : new Vector2(top.x, up.y > 0f ? hy1 + 0.5f : hy0 - 0.5f);
+            foot = AtlasToUnity(below.x, Pack.GetFloorElevationY(lower.FloorIndex) + 0.15f, below.y);
+            head = AtlasToUnity(above.x, Pack.GetFloorElevationY(upper.FloorIndex) + 0.15f, above.y);
+            Vector2 half = runAlongX ? new Vector2(0.36f, width * 0.5f) : new Vector2(width * 0.5f, 0.36f);
+            steps = OnTheGround(Mathf.Min(top.x, bottom.x) - half.x, Mathf.Min(top.y, bottom.y) - half.y,
+                                Mathf.Max(top.x, bottom.x) + half.x, Mathf.Max(top.y, bottom.y) + half.y);
+            return true;
+        }
+
+        /// <summary>A rectangle of the atlas as x and z of the world.</summary>
+        private Rect OnTheGround(float minX, float minY, float maxX, float maxY) =>
+            Rect.MinMaxRect(minX + _originOffsetX, minY + _originOffsetZ, maxX + _originOffsetX, maxY + _originOffsetZ);
+
+        /// <summary>The way around what stands in one room, or null when there is none.</summary>
+        internal List<Vector2> FootPathIn(string roomEntryId, Vector3 from, Vector3 to)
+        {
+            if (Pack == null || !Pack.Rooms.TryGetValue(roomEntryId, out var room)) return null;
+            float floorY = Pack.GetFloorElevationY(room.FloorIndex);
+            Rect? hole = TryGetUpperStairOpening(room, _builtStairs, out float hx0, out float hy0, out float hx1, out float hy1)
+                ? OnTheGround(hx0, hy0, hx1, hy1)
+                : (Rect?)null;
+
+            var at = new Vector2(from.x, from.z);
+            Vector2? offStair = null;
+            foreach (var ex in _builtStairs)
+            {
+                if ((ex.FromRoom != roomEntryId && ex.ToRoom != roomEntryId) || !TryGetStairEnds(ex, out Vector3 foot, out Vector3 head, out Rect steps))
+                    continue;
+                bool above = Pack.Rooms[ex.FromRoom].FloorIndex + Pack.Rooms[ex.ToRoom].FloorIndex < 2 * room.FloorIndex;
+                if (above ? hole.HasValue && hole.Value.Contains(at) : from.y > floorY + TacSimFootPath.StepM && steps.Contains(at))
+                    offStair = above ? new Vector2(head.x, head.z) : new Vector2(foot.x, foot.z);
+            }
+            return TacSimFootPath.InRoom(transform, OnTheGround(room.MinX, room.MinY, room.MaxX, room.MaxY), floorY, hole, offStair, at, new Vector2(to.x, to.z));
+        }
+
         private static bool IsCorridorStationRoomEntry(string roomEntry)
         {
             if (string.IsNullOrWhiteSpace(roomEntry)) return false;
@@ -265,7 +350,7 @@ namespace TacSim.World
 
         /// <summary>
         /// Resolves a quest's target room onto the currently loaded station pack:
-        /// Step 6 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget = true`),
+        /// Step 3 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget = true`),
         /// same-station targets resolve directly, and cross-port targets resolve to the local Exchange /
         /// Chandlery / Service room while `needsOriginExchangeFirst` is true or to `berth_gallery` once ready to sail.
         /// </summary>
@@ -561,17 +646,16 @@ namespace TacSim.World
             _roomLights.Clear();
             _roomBoards.Clear();
             _roomBoardLines.Clear();
-            _spawnedActors.Clear();
-            _actorSpawners.Clear();
-            _actorDisplayNames.Clear();
-            _actorTargetPositions.Clear();
-            _actorBillboards.Clear();
-            _spawnedActorsRoomEntry = null;
+            ClearAllSpawnedActors();
             _berthDrones.Clear();
             _exteriorTraffic.Clear();
+            _viewPlanets.Clear();
             _roomCounters.Clear();
+            _counterParts.Clear();
+            _desks.Clear();
             _builtHorizontalDoors.Clear();
             _builtVerticalDoors.Clear();
+            _builtStairs.Clear();
             DoorwaySignCount = 0;
             _cradleHullSigns.Clear();
             _cradleHullObjects.Clear();
@@ -602,40 +686,16 @@ namespace TacSim.World
                     continue;
                 }
 
-                // Shared horizontal wall (Y constant)
-                bool matchedWall = false;
-                if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
-                {
-                    float yShared = Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f ? rA.MaxY : rA.MinY;
-                    float xOverlapMin = Mathf.Max(rA.MinX, rB.MinX);
-                    float xOverlapMax = Mathf.Min(rA.MaxX, rB.MaxX);
-                    if (xOverlapMax - xOverlapMin >= 2.2f)
-                    {
-                        horizontalDoors.Add((rA.FloorIndex, yShared, (xOverlapMin + xOverlapMax) * 0.5f, ex));
-                        matchedWall = true;
-                    }
-                }
-                // Shared vertical wall (X constant)
-                else if (Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f || Mathf.Abs(rB.MaxX - rA.MinX) < 0.25f)
-                {
-                    float xShared = Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f ? rA.MaxX : rA.MinX;
-                    float yOverlapMin = Mathf.Max(rA.MinY, rB.MinY);
-                    float yOverlapMax = Mathf.Min(rA.MaxY, rB.MaxY);
-                    if (yOverlapMax - yOverlapMin >= 2.2f)
-                    {
-                        verticalDoors.Add((rA.FloorIndex, xShared, (yOverlapMin + yOverlapMax) * 0.5f, ex));
-                        matchedWall = true;
-                    }
-                }
-
-                if (!matchedWall && !ex.Locked)
-                {
+                // The map of the deck goes by the same rule.
+                if (AtlasFloorPlan.SharedWall(rA, rB, out bool alongX, out float wall, out float from, out float to))
+                    (alongX ? horizontalDoors : verticalDoors).Add((rA.FloorIndex, wall, (from + to) * 0.5f, ex));
+                else if (!ex.Locked)
                     nonAdjacentExits.Add(ex);
-                }
             }
 
             _builtHorizontalDoors.AddRange(horizontalDoors);
             _builtVerticalDoors.AddRange(verticalDoors);
+            _builtStairs.AddRange(interFloorExits);
 
             foreach (var kv in Pack.Rooms)
             {
@@ -644,12 +704,16 @@ namespace TacSim.World
 
             BuildPortalTriggers(horizontalDoors, verticalDoors, interFloorExits, nonAdjacentExits);
             BuildCountersAndServiceDesks(horizontalDoors, verticalDoors);
+            MarkQuestDesk(_questDeskRoom, _questDeskGood);
             BuildOocSimulatorCentreProps();
             if (LoadedPackId != "neighborhood.ooc_area")
             {
                 BuildExteriorBerthCradles();
             }
         }
+
+        /// <summary>How far below the floor above the walls of a room end. The slab is 0.28 m thick, so no gap shows.</summary>
+        private const float FloorAboveClearanceM = 0.05f;
 
         private void BuildRoomGeometry(
             AtlasRoomDef room,
@@ -677,14 +741,7 @@ namespace TacSim.World
             Material trimMat = UrpMaterialFactory.GetOpaque("StationTrim", new Color(0.32f, 0.36f, 0.42f), 0.45f, 0.55f);
 
             // Check if an inter-floor stair/ladder opens down through this upper room's floor
-            if (room.EntryId == "room.c03_arrivals")
-            {
-                CreateTexturedFloorSlab(root, "Floor_West", room.EntryId, room.MinX, room.MinY, 122f, room.MaxY, elev);
-                CreateTexturedFloorSlab(root, "Floor_East", room.EntryId, 128f, room.MinY, room.MaxX, room.MaxY, elev);
-                CreateTexturedFloorSlab(root, "Floor_South", room.EntryId, 122f, room.MinY, 128f, 143f, elev);
-                CreateTexturedFloorSlab(root, "Floor_North", room.EntryId, 122f, 154f, 128f, room.MaxY, elev);
-            }
-            else if (TryGetUpperStairOpening(room, interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1))
+            if (TryGetUpperStairOpening(room, interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1))
             {
                 if (hx0 > room.MinX + 0.3f) CreateTexturedFloorSlab(root, "Floor_West", room.EntryId, room.MinX, room.MinY, hx0, room.MaxY, elev);
                 if (room.MaxX > hx1 + 0.3f) CreateTexturedFloorSlab(root, "Floor_East", room.EntryId, hx1, room.MinY, room.MaxX, room.MaxY, elev);
@@ -696,57 +753,40 @@ namespace TacSim.World
                 CreateTexturedFloorSlab(root, "Floor", room.EntryId, room.MinX, room.MinY, room.MaxX, room.MaxY, elev);
             }
 
+            // The beams and walls end inside the slab of a floor above: level with its top they would flicker through it.
+            bool floorAbove = HasUpperFloorSlabCovering(room);
+            float wallTop = floorAbove ? height - FloorAboveClearanceM : height;
+
             // Overhead ceiling beams (kept open enough for 3rd-person camera comfort while framing the architecture)
-            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MaxY - 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
-            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MinY + 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
+            float rimBottom = height - 0.3f;
+            float rimMid = elev + (rimBottom + wallTop) * 0.5f;
+            var rimSize = new Vector3(size2d.x, wallTop - rimBottom, 0.6f);
+            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, rimMid, room.MaxY - 0.3f), rimSize, trimMat, false);
+            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, rimMid, room.MinY + 0.3f), rimSize, trimMat, false);
 
-            // Berth Gallery in any port has panoramic framed armourglass overlooking floodlit cradles & the dark!
+            // The berth gallery of any port has one window along its whole south wall. Every other room has those of its pack.
             bool isBerthGallery = room.EntryId.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
+            var viewWindows = WindowsOf(room, wallTop);
+            var windows = new List<RoomWindow>(viewWindows);
             if (isBerthGallery)
+                windows.Add(new RoomWindow(alongX: true, room.MinY, inward: 1f, room.MinX, room.MaxX, bottom: 0.55f, top: wallTop));
+            for (int i = 0; i < windows.Count; i++)
+                BuildWindow(root, windows[i], elev, wallTop, trimMat,
+                    GetWallMaterialForSpan(room.EntryId, wallTint, windows[i].To - windows[i].From, 0.6f, isStickneyOrRock));
+            for (int i = 0; i < viewWindows.Count; i++)
             {
-                Material glassMat = UrpMaterialFactory.GetArmourglass("BerthGlass", new Color(0.32f, 0.68f, 0.90f, 0.11f));
-                Material sillMat = GetWallMaterialForSpan(room.EntryId, wallTint, size2d.x, 0.6f, isStickneyOrRock);
-
-                // Knee-high bulkhead sill + framed clear armourglass + vertical steel mullions every 8 m
-                float sillH = 0.55f;
-                CreateBox(root, "ViewportSill", AtlasToUnity(center2d.x, elev + sillH * 0.5f, room.MinY), new Vector3(size2d.x, sillH, 0.34f), sillMat, true);
-                CreateBox(root, "Armourglass_Viewport", AtlasToUnity(center2d.x, elev + sillH + (height - sillH) * 0.5f, room.MinY), new Vector3(size2d.x, height - sillH, 0.08f), glassMat, true);
-
-                float safeSpanX = (float.IsNaN(size2d.x) || float.IsInfinity(size2d.x)) ? 8.0f : Mathf.Clamp(size2d.x, 1.0f, TacSimContentLoader.MaxRoomSpanMeters);
-                int mullionCount = Mathf.Clamp(Mathf.RoundToInt(safeSpanX / 8.0f), 2, MaxViewportMullions);
-                for (int m = 0; m <= mullionCount; m++)
-                {
-                    float mx = Mathf.Lerp(room.MinX + 0.15f, room.MaxX - 0.15f, m / (float)mullionCount);
-                    CreateBox(root, $"ViewportMullion_{m}", AtlasToUnity(mx, elev + height * 0.5f, room.MinY), new Vector3(0.24f, height, 0.28f), trimMat, false);
-                }
-
-                // Grounded brushed-steel observation guardrail with stanchion posts + flush muted deck safety strip (no floating yellow bar!)
-                Material railSteel = UrpMaterialFactory.GetOpaque("ObservationHandrail", new Color(0.26f, 0.30f, 0.35f), 0.48f, 0.72f);
-                Material safetyLineMat = UrpMaterialFactory.GetOpaque("DeckSafetyLine", new Color(0.48f, 0.36f, 0.14f), 0.18f, 0.12f);
-                float railSpanX = Mathf.Clamp(safeSpanX - 4f, 2f, TacSimContentLoader.MaxRoomSpanMeters);
-                float railAtlasY = room.MinY + 0.92f;
-                CreateBox(root, "ViewingHandrail", AtlasToUnity(center2d.x, elev + 0.96f, railAtlasY), new Vector3(railSpanX, 0.055f, 0.065f), railSteel, false);
-                CreateBox(root, "ViewingKneeRail", AtlasToUnity(center2d.x, elev + 0.52f, railAtlasY), new Vector3(railSpanX, 0.030f, 0.030f), railSteel, false);
-                CreateBox(root, "DeckSafetyInlay", AtlasToUnity(center2d.x, elev + 0.004f, railAtlasY + 0.22f), new Vector3(railSpanX, 0.006f, 0.065f), safetyLineMat, false);
-
-                int stanchions = Mathf.Clamp(Mathf.RoundToInt(railSpanX / 6.0f), 2, MaxViewingStanchions);
-                for (int st = 0; st <= stanchions; st++)
-                {
-                    float sx = Mathf.Lerp(center2d.x - railSpanX * 0.5f, center2d.x + railSpanX * 0.5f, st / (float)stanchions);
-                    CreateBox(root, $"ViewingStanchion_{st}", AtlasToUnity(sx, elev + 0.48f, railAtlasY), new Vector3(0.055f, 0.96f, 0.055f), railSteel, false);
-                }
-            }
-            else
-            {
-                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, height, wallTint, isStickneyOrRock, hDoors);
+                // One view behind each wall that has a window.
+                if (!viewWindows.GetRange(0, i).Exists(w => w.SharesWallWith(viewWindows[i])))
+                    BuildWindowView(root, viewWindows.FindAll(w => w.SharesWallWith(viewWindows[i])), elev);
             }
 
-            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, height, wallTint, isStickneyOrRock, hDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, height, wallTint, isStickneyOrRock, vDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, height, wallTint, isStickneyOrRock, vDoors);
+            BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, hDoors, windows);
+            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, hDoors, windows);
+            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, vDoors, windows);
+            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, vDoors, windows);
 
             // Overhead matte coffered ceiling when no upper-deck floor slab sits directly above this room
-            if (!HasUpperFloorSlabCovering(room))
+            if (!floorAbove)
             {
                 Vector2 ceilTiling = new Vector2(Mathf.Max(1f, Mathf.Round(size2d.x / 4.0f)), Mathf.Max(1f, Mathf.Round(size2d.y / 4.0f)));
                 Material ceilMat = UrpMaterialFactory.GetStationCeilingMaterial($"Roof_{room.EntryId}", wallTint, ceilTiling);
@@ -755,27 +795,41 @@ namespace TacSim.World
 
             // Recessed architectural ceiling luminaire + soft diffused room light (no bare glaring ceiling hotspot!)
             Color lightColor = GetRoomLightColor(room.EntryId, isStickneyOrRock);
-            float fixtureLenX = Mathf.Clamp(size2d.x * 0.28f, 1.8f, 4.4f);
+            var lamps = InteriorLighting.LampGrid(size2d);
+            var lampArea = new Vector2(size2d.x / lamps.x, size2d.y / lamps.y);
+            float fixtureLenX = Mathf.Clamp(lampArea.x * 0.28f, 1.8f, 4.4f);
             Material housingMat = UrpMaterialFactory.GetOpaque("CeilingFixtureHousing", new Color(0.14f, 0.17f, 0.21f), 0.22f, 0.45f);
             Material diffuserMat = UrpMaterialFactory.GetEmissive("CeilingDiffuser_" + room.EntryId, lightColor * 0.85f, lightColor * 1.15f);
-            CreateBox(root, "CeilingFixtureHousing", AtlasToUnity(center2d.x, elev + height - 0.06f, center2d.y), new Vector3(fixtureLenX, 0.10f, 0.62f), housingMat, withCollider: false);
-            CreateBox(root, "CeilingLightDiffuser", AtlasToUnity(center2d.x, elev + height - 0.11f, center2d.y), new Vector3(fixtureLenX - 0.16f, 0.03f, 0.44f), diffuserMat, withCollider: false);
+            var roomLights = new List<Light>();
+            _roomLights[room.EntryId] = roomLights;
+            for (int i = 0; i < lamps.x * lamps.y; i++)
+            {
+                float lampX = room.MinX + (i % lamps.x + 0.5f) * lampArea.x;
+                float lampY = room.MinY + (i / lamps.x + 0.5f) * lampArea.y;
+                CreateBox(root, "CeilingFixtureHousing", AtlasToUnity(lampX, elev + height - 0.06f, lampY), new Vector3(fixtureLenX, 0.10f, 0.62f), housingMat, withCollider: false);
+                CreateBox(root, "CeilingLightDiffuser", AtlasToUnity(lampX, elev + height - 0.11f, lampY), new Vector3(fixtureLenX - 0.16f, 0.03f, 0.44f), diffuserMat, withCollider: false);
 
-            var lightGo = new GameObject("RoomLight");
-            lightGo.transform.SetParent(root, false);
-            lightGo.transform.position = AtlasToUnity(center2d.x, elev + height - 1.25f, center2d.y);
-            var lt = lightGo.AddComponent<Light>();
-            lt.type = LightType.Point;
-            lt.color = lightColor;
-            lt.range = Mathf.Max(size2d.x, size2d.y) * 1.05f;
-            lt.intensity = room.Restricted ? 1.25f : 2.15f;
-            _roomLights[room.EntryId] = lt;
+                var lightGo = new GameObject("RoomLight");
+                lightGo.transform.SetParent(root, false);
+                lightGo.transform.position = AtlasToUnity(lampX, elev + height - 1.25f, lampY);
+                var lt = lightGo.AddComponent<Light>();
+                lt.type = LightType.Point;
+                lt.color = lightColor;
+                lt.range = Mathf.Max(lampArea.x, lampArea.y) * InteriorLighting.LampReach;
+                lt.intensity = InteriorLighting.OtherRoomLamp;
+                roomLights.Add(lt);
+            }
 
             // Floating architectural sector header
             Color signCol = room.EntryId == "room.sim_red" ? new Color(1f, 0.42f, 0.38f)
                           : room.EntryId == "room.sim_blue" ? new Color(0.42f, 0.78f, 1f)
                           : new Color(0.65f, 0.88f, 1.0f);
-            CreateWorldSign(root, room.Name.ToUpperInvariant(), AtlasToUnity(center2d.x, elev + 3.55f, room.MaxY - 0.28f), Quaternion.identity, 2.1f, signCol);
+            // The name and the board hang on the north wall, or on the south wall where the north wall is glass.
+            bool northIsGlass = viewWindows.Exists(w => w.AlongX && w.Inward < 0f);
+            float signWallY = northIsGlass ? room.MinY : room.MaxY;
+            float signInward = northIsGlass ? 1f : -1f;
+            Quaternion signRot = northIsGlass ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+            CreateWorldSign(root, room.Name.ToUpperInvariant(), AtlasToUnity(center2d.x, elev + 3.55f, signWallY + signInward * 0.28f), signRot, 2.1f, signCol);
 
             // World-space live status / market board across all ports & Simulator Lobby
             if (isBerthGallery ||
@@ -788,9 +842,9 @@ namespace TacSim.World
                 room.EntryId.IndexOf("harbourmaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 room.EntryId == "room.simulator_lobby")
             {
-                float boardX = SelectClearHorizontalWallX(room, room.MaxY, hDoors, room.MinX + 4.2f, halfClearanceM: 2.8f);
-                Vector3 boardPos = AtlasToUnity(boardX, elev + 2.10f, room.MaxY - 0.18f);
-                var boardTmp = CreateDiegeticBoard(root, room, boardPos, Quaternion.identity);
+                float boardX = SelectClearHorizontalWallX(room, signWallY, hDoors, room.MinX + 4.2f, halfClearanceM: 2.8f);
+                Vector3 boardPos = AtlasToUnity(boardX, elev + 2.10f, signWallY + signInward * 0.18f);
+                var boardTmp = CreateDiegeticBoard(root, room, boardPos, signRot);
                 _roomBoards[room.EntryId] = boardTmp;
             }
 
@@ -800,7 +854,13 @@ namespace TacSim.World
             var placedEastYs = new List<float>();
             var placedWestYs = new List<float>();
             int detailIdx = 0;
-            foreach (var det in room.Details)
+            if (viewWindows.Count > 0)
+            {
+                // The details of a room with a view are what can be seen through its windows: a label at the glass for each.
+                foreach (var det in room.Details)
+                    CreateDetailPlaque(root, det.Key, det.Value, GlassSpot(viewWindows, (detailIdx++ + 0.5f) / room.Details.Count, elev), atGlass: true);
+            }
+            else foreach (var det in room.Details)
             {
                 if (detailIdx >= 3) break;
                 float desiredX = Mathf.Lerp(room.MinX + 3.4f, room.MaxX - 3.4f, (detailIdx + 1f) / (Mathf.Min(3, room.Details.Count) + 1f));
@@ -830,12 +890,201 @@ namespace TacSim.World
             }
 
             // Heavy Station Kit & Gllow3D architectural dressing per room role
-            DressRoomInterior(root, room, elev, height, hDoors, vDoors);
+            DressRoomInterior(root, room, elev, height, hDoors, vDoors, northIsGlass);
+        }
+
+        /// <summary>A window in one wall of a room, in atlas metres. Heights are above the deck.</summary>
+        private readonly struct RoomWindow
+        {
+            public readonly bool AlongX; // the wall runs east and west
+            public readonly float Wall;
+            public readonly float Inward; // +1 or -1: the way from the wall into the room
+            public readonly float From;
+            public readonly float To;
+            public readonly float Bottom;
+            public readonly float Top;
+
+            public RoomWindow(bool alongX, float wall, float inward, float from, float to, float bottom, float top)
+            {
+                AlongX = alongX;
+                Wall = wall;
+                Inward = inward;
+                From = from;
+                To = to;
+                Bottom = bottom;
+                Top = top;
+            }
+
+            public bool SharesWallWith(RoomWindow other) => AlongX == other.AlongX && Inward == other.Inward;
+        }
+
+        /// <summary>The windows that the pack puts in the walls of <paramref name="room"/>.</summary>
+        private List<RoomWindow> WindowsOf(AtlasRoomDef room, float wallTop)
+        {
+            var found = new List<RoomWindow>();
+            foreach (var f in Pack.Features)
+            {
+                if (f.FeatureKind != "window" || f.RoomId != room.EntryId) continue;
+                bool alongX = Mathf.Abs(f.PointA.y - f.PointB.y) < 0.25f;
+                if (!alongX && Mathf.Abs(f.PointA.x - f.PointB.x) >= 0.25f) continue;
+                float wall = alongX ? f.PointA.y : f.PointA.x;
+                float low = alongX ? room.MinY : room.MinX;
+                float high = alongX ? room.MaxY : room.MaxX;
+                bool atLow = Mathf.Abs(wall - low) < 0.25f;
+                if (!atLow && !(Mathf.Abs(wall - high) < 0.25f)) continue;
+                float a = alongX ? f.PointA.x : f.PointA.y;
+                float b = alongX ? f.PointB.x : f.PointB.y;
+                float from = Mathf.Max(Mathf.Min(a, b), alongX ? room.MinX : room.MinY);
+                float to = Mathf.Min(Mathf.Max(a, b), alongX ? room.MaxX : room.MaxY);
+                float bottom = Mathf.Max(0f, f.BottomM);
+                float top = Mathf.Min(wallTop, f.BottomM + f.HeightM);
+                if (to - from > 0.5f && top - bottom > 0.5f)
+                    found.Add(new RoomWindow(alongX, atLow ? low : high, atLow ? 1f : -1f, from, to, bottom, top));
+            }
+            return found;
+        }
+
+        /// <summary>A point <paramref name="inM"/> metres into the room from the wall of the window, or outside it if negative.</summary>
+        private Vector3 AtWindow(RoomWindow w, float along, float y, float inM)
+        {
+            float across = w.Wall + w.Inward * inM;
+            return w.AlongX ? AtlasToUnity(along, y, across) : AtlasToUnity(across, y, along);
+        }
+
+        private static Vector3 AlongWindow(RoomWindow w, float length, float height, float depth) =>
+            w.AlongX ? new Vector3(length, height, depth) : new Vector3(depth, height, length);
+
+        /// <summary>The place at the glass that lies at <paramref name="u"/> (0 to 1) of the length of all the windows together.</summary>
+        private Vector3 GlassSpot(List<RoomWindow> windows, float u, float elev)
+        {
+            float left = 0f;
+            for (int i = 0; i < windows.Count; i++) left += (windows[i].To - windows[i].From) * u;
+            for (int i = 0; i < windows.Count - 1; i++)
+            {
+                float length = windows[i].To - windows[i].From;
+                if (left <= length) return AtWindow(windows[i], windows[i].From + left, elev, 0.45f);
+                left -= length;
+            }
+            var last = windows[windows.Count - 1];
+            return AtWindow(last, last.From + left, elev, 0.45f);
+        }
+
+        /// <summary>Framed armourglass with its sill, lintel, mullions every 8 m and the guardrail inside.</summary>
+        private void BuildWindow(Transform root, RoomWindow w, float elev, float height, Material trimMat, Material wallMat)
+        {
+            Material glassMat = UrpMaterialFactory.GetArmourglass("BerthGlass", new Color(0.32f, 0.68f, 0.90f, 0.11f));
+            float mid = (w.From + w.To) * 0.5f;
+            float span = w.To - w.From;
+            if (w.Bottom > 0.05f)
+                CreateBox(root, "ViewportSill", AtWindow(w, mid, elev + w.Bottom * 0.5f, 0f), AlongWindow(w, span, w.Bottom, 0.34f), wallMat, true);
+            CreateBox(root, "Armourglass_Viewport", AtWindow(w, mid, elev + (w.Bottom + w.Top) * 0.5f, 0f), AlongWindow(w, span, w.Top - w.Bottom, 0.08f), glassMat, true);
+            if (height - w.Top > 0.1f)
+                CreateBox(root, "ViewportLintel", AtWindow(w, mid, elev + (w.Top + height) * 0.5f, 0f), AlongWindow(w, span, height - w.Top, 0.32f), wallMat, true);
+
+            float safeSpan = (float.IsNaN(span) || float.IsInfinity(span)) ? 8.0f : Mathf.Clamp(span, 1.0f, TacSimContentLoader.MaxRoomSpanMeters);
+            int mullionCount = Mathf.Clamp(Mathf.RoundToInt(safeSpan / 8.0f), 2, MaxViewportMullions);
+            for (int m = 0; m <= mullionCount; m++)
+            {
+                float at = Mathf.Lerp(w.From + 0.15f, w.To - 0.15f, m / (float)mullionCount);
+                CreateBox(root, $"ViewportMullion_{m}", AtWindow(w, at, elev + height * 0.5f, 0f), AlongWindow(w, 0.24f, height, 0.28f), trimMat, false);
+            }
+
+            // Grounded brushed-steel observation guardrail with stanchion posts + flush muted deck safety strip (no floating yellow bar!)
+            Material railSteel = UrpMaterialFactory.GetOpaque("ObservationHandrail", new Color(0.26f, 0.30f, 0.35f), 0.48f, 0.72f);
+            Material safetyLineMat = UrpMaterialFactory.GetOpaque("DeckSafetyLine", new Color(0.48f, 0.36f, 0.14f), 0.18f, 0.12f);
+            float railSpan = Mathf.Clamp(safeSpan - 4f, 2f, TacSimContentLoader.MaxRoomSpanMeters);
+            const float railIn = 0.92f;
+            CreateBox(root, "ViewingHandrail", AtWindow(w, mid, elev + 0.96f, railIn), AlongWindow(w, railSpan, 0.055f, 0.065f), railSteel, false);
+            CreateBox(root, "ViewingKneeRail", AtWindow(w, mid, elev + 0.52f, railIn), AlongWindow(w, railSpan, 0.030f, 0.030f), railSteel, false);
+            CreateBox(root, "DeckSafetyInlay", AtWindow(w, mid, elev + 0.004f, railIn + 0.22f), AlongWindow(w, railSpan, 0.006f, 0.065f), safetyLineMat, false);
+
+            int stanchions = Mathf.Clamp(Mathf.RoundToInt(railSpan / 6.0f), 2, MaxViewingStanchions);
+            for (int st = 0; st <= stanchions; st++)
+            {
+                float at = Mathf.Lerp(mid - railSpan * 0.5f, mid + railSpan * 0.5f, st / (float)stanchions);
+                CreateBox(root, $"ViewingStanchion_{st}", AtWindow(w, at, elev + 0.48f, railIn), AlongWindow(w, 0.055f, 0.96f, 0.055f), railSteel, false);
+            }
+        }
+
+        /// <summary>
+        /// What lies outside the windows of one wall: the crater floor, four cradles in two rows, the stars and the planet
+        /// that the bridge shows for this port. The planet fills 42 degrees, as Mars does from Phobos.
+        /// </summary>
+        private void BuildWindowView(Transform root, List<RoomWindow> wall, float elev)
+        {
+            var w = wall[0];
+            float mid = 0f;
+            for (int i = 0; i < wall.Count; i++) mid += (wall[i].From + wall[i].To) * 0.5f / wall.Count;
+            var view = new GameObject("WindowView").transform;
+            view.SetParent(root, false);
+
+            float ground = elev - 7.5f;
+            Material regolith = UrpMaterialFactory.GetOpaque("CraterFloor", new Color(0.17f, 0.15f, 0.13f), 0.05f, 0f);
+            Material lamp = UrpMaterialFactory.GetEmissive("CradleWorkLamp", new Color(1f, 0.86f, 0.62f), new Color(1f, 0.82f, 0.52f) * 2.6f);
+            CreateBox(view, "CraterFloor", AtWindow(w, mid, ground - 0.5f, -61f), AlongWindow(w, 240f, 1f, 120f), regolith, false);
+            for (int i = 0; i < 4; i++)
+            {
+                float outM = i < 2 ? 32f : 66f;
+                float at = mid + (i % 2 == 0 ? -1f : 1f) * outM * 0.55f;
+                Quaternion facing = w.AlongX ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+                SpawnCradle(view, i, AtWindow(w, at, ground + 4.5f, -outM), facing);
+                CreateBox(view, $"CradleLamp_{i}", AtWindow(w, at, ground + 8f, -outM + 8f), Vector3.one * 0.5f, lamp, false);
+            }
+            BuildStars(view, 3f, (rx, ry, rz) => AtWindow(w, mid + (rx - 0.5f) * 600f, elev - 40f + ry * 230f, -290f - rz * 40f));
+
+            var planet = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            planet.name = "WindowViewPlanet";
+            planet.transform.SetParent(view, false);
+            planet.transform.position = AtWindow(w, mid, elev + 32f, -200f);
+            planet.transform.localScale = Vector3.one * 150f;
+            var col = planet.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (Application.isPlaying) Destroy(col);
+                else DestroyImmediate(col);
+            }
+            var mr = planet.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = ShipInteriorController.VistaBodyMaterial(Catalog, LoadedPackId.ToLowerInvariant(), out _);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _viewPlanets.Add(planet.transform);
+        }
+
+        /// <summary>65 stars, each at the place that <paramref name="place"/> gives for three random numbers from 0 to 1.</summary>
+        private static void BuildStars(Transform parent, float sizeScale, Func<float, float, float, Vector3> place)
+        {
+            Material starMat = UrpMaterialFactory.GetEmissive("BerthBackdropStar", Color.white, new Color(0.85f, 0.92f, 1.0f) * 2.4f);
+            var starsRoot = new GameObject("ExteriorVacuumStarfield").transform;
+            starsRoot.SetParent(parent, false);
+            var rng = new System.Random(2350);
+            for (int s = 0; s < 65; s++)
+            {
+                Vector3 at = place((float)rng.NextDouble(), (float)rng.NextDouble(), (float)rng.NextDouble());
+                CreateBox(starsRoot, $"Star_{s}", at, Vector3.one * (sizeScale * (0.09f + (float)rng.NextDouble() * 0.14f)), starMat, false);
+            }
+        }
+
+        private void SpawnCradle(Transform parent, int index, Vector3 pos, Quaternion facing)
+        {
+            if (Catalog != null && Catalog.shipyardCradlePrefab != null)
+            {
+                PrefabFittingHelper.SpawnCentered(Catalog.shipyardCradlePrefab, parent, $"ShipyardCradle_{index}", pos, facing, 26f, keepColliders: false);
+                return;
+            }
+            // Open skeletal mooring cradle frame when commercial shipyard prefabs are absent
+            Material cradleMat = UrpMaterialFactory.GetOpaque("CradleTruss", new Color(0.20f, 0.23f, 0.28f), 0.38f, 0.72f);
+            CreateBox(parent, $"CradleKeel_{index}", pos + new Vector3(0f, -4.2f, 0f), new Vector3(1.2f, 0.6f, 22f), cradleMat, false).transform.rotation = facing;
+            CreateBox(parent, $"CradleRibFore_{index}", pos + facing * new Vector3(0f, -1.2f, 7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false).transform.rotation = facing;
+            CreateBox(parent, $"CradleRibAft_{index}", pos + facing * new Vector3(0f, -1.2f, -7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false).transform.rotation = facing;
         }
 
         private bool TryGetUpperStairOpening(AtlasRoomDef room, List<AtlasExitDef> interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1)
         {
             hx0 = hy0 = hx1 = hy1 = 0f;
+            if (room.EntryId == "room.c03_arrivals")
+            {
+                (hx0, hy0, hx1, hy1) = (122f, 143f, 128f, 154f);
+                return true;
+            }
             if (interFloorExits == null) return false;
             for (int i = 0; i < interFloorExits.Count; i++)
             {
@@ -976,7 +1225,8 @@ namespace TacSim.World
             float elev,
             float height,
             List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
-            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors,
+            bool northIsGlass)
         {
             if (Catalog == null) return;
 
@@ -998,7 +1248,7 @@ namespace TacSim.World
                 float cornerInsetY = Mathf.Min(0.85f, room.Size2D.y * 0.14f);
                 float nwX = room.MinX + cornerInsetX;
                 float nwY = room.MaxY - cornerInsetY;
-                if (IsPointClearOfRoomDoors(room.FloorIndex, nwX, nwY, hDoors, vDoors, 3.4f))
+                if (!northIsGlass && IsPointClearOfRoomDoors(room.FloorIndex, nwX, nwY, hDoors, vDoors, 3.4f))
                 {
                     PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_NW", AtlasToUnity(nwX, pipeY, nwY), Quaternion.identity, 2.4f, false, scaleUpToTarget: false);
                 }
@@ -1013,13 +1263,13 @@ namespace TacSim.World
                 }
             }
 
-            // 3. Wall power console near NE corner (only if clear of doorways)
-            if (Catalog.stationPowerConsoleProp != null && !room.Restricted)
+            // 3. Wall power console near NE corner (only if clear of doorways and of glass)
+            if (Catalog.stationPowerConsoleProp != null && !room.Restricted && !northIsGlass)
             {
                 float pwx = room.MaxX - 1.4f;
                 float pwy = room.MaxY - 0.7f;
                 if (IsPointClearOfRoomDoors(room.FloorIndex, pwx, pwy, hDoors, vDoors, 2.8f))
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), Quaternion.Euler(0f, 180f, 0f), 2.0f, 2.2f, false);
+                    SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), inwardYawDeg: 180f, targetHeightM: 2.0f, maxDimensionM: 2.2f);
             }
 
             // 4. Room-specific commercial set dressing
@@ -1159,7 +1409,8 @@ namespace TacSim.World
             float height,
             Color wallTint,
             bool isRockCut,
-            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors)
+            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
+            List<RoomWindow> windows)
         {
             // Subtract ONLY the exact spans owned by adjacent south neighbors (prevents both double walls AND partial-overlap voids!).
             var neighborCuts = new List<(float start, float end)>();
@@ -1176,6 +1427,11 @@ namespace TacSim.World
                             neighborCuts.Add((ovMin, ovMax));
                     }
                 }
+            }
+
+            foreach (var w in windows)
+            {
+                if (w.AlongX && w.Inward > 0f == isSouthOfRoom) neighborCuts.Add((w.From, w.To));
             }
 
             var ownedSpans = SubtractIntervals(room.MinX, room.MaxX, neighborCuts);
@@ -1246,7 +1502,8 @@ namespace TacSim.World
             float height,
             Color wallTint,
             bool isRockCut,
-            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors,
+            List<RoomWindow> windows)
         {
             // Subtract ONLY the exact spans owned by adjacent west neighbors.
             var neighborCuts = new List<(float start, float end)>();
@@ -1263,6 +1520,11 @@ namespace TacSim.World
                             neighborCuts.Add((ovMin, ovMax));
                     }
                 }
+            }
+
+            foreach (var w in windows)
+            {
+                if (!w.AlongX && w.Inward > 0f == isWestOfRoom) neighborCuts.Add((w.From, w.To));
             }
 
             var ownedSpans = SubtractIntervals(room.MinY, room.MaxY, neighborCuts);
@@ -1332,7 +1594,6 @@ namespace TacSim.World
         {
             var portalsRoot = new GameObject("ExitPortals").transform;
             portalsRoot.SetParent(transform, false);
-            Material portalMat = UrpMaterialFactory.GetEmissive("DoorFrameGlow", new Color(0.1f, 0.35f, 0.5f), new Color(0.15f, 0.75f, 1.0f) * 1.1f);
 
             foreach (var d in hDoors)
             {
@@ -1341,7 +1602,7 @@ namespace TacSim.World
                 float elev = Pack.GetFloorElevationY(d.floor);
                 Vector3 pos = AtlasToUnity(d.centerX, elev + 1.5f, d.yWall);
                 Vector3 axis = rB.Center2D.y > rA.Center2D.y ? Vector3.forward : Vector3.back;
-                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(4.0f, 3.0f, 1.6f), axis, portalMat, horizontal: true);
+                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(4.0f, 3.0f, 1.6f), axis, horizontal: true);
             }
 
             foreach (var d in vDoors)
@@ -1351,7 +1612,7 @@ namespace TacSim.World
                 float elev = Pack.GetFloorElevationY(d.floor);
                 Vector3 pos = AtlasToUnity(d.xWall, elev + 1.5f, d.centerY);
                 Vector3 axis = rB.Center2D.x > rA.Center2D.x ? Vector3.right : Vector3.left;
-                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(1.6f, 3.0f, 4.0f), axis, portalMat, horizontal: false);
+                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(1.6f, 3.0f, 4.0f), axis, horizontal: false);
             }
 
             // Spawn explicit transit portal arches for non-adjacent same-floor exits (e.g. OOC exit.hall_simulator_lobby)
@@ -1362,8 +1623,8 @@ namespace TacSim.World
                     var ex = nonAdjacentExits[i];
                     if (!Pack.Rooms.TryGetValue(ex.FromRoom, out var rA) || !Pack.Rooms.TryGetValue(ex.ToRoom, out var rB))
                         continue;
-                    SpawnTransitPortalArch(portalsRoot, ex, rA, rB, isForward: true, portalMat);
-                    SpawnTransitPortalArch(portalsRoot, ex, rB, rA, isForward: false, portalMat);
+                    SpawnTransitPortalArch(portalsRoot, ex, rA, rB, isForward: true);
+                    SpawnTransitPortalArch(portalsRoot, ex, rB, rA, isForward: false);
                 }
             }
 
@@ -1391,7 +1652,7 @@ namespace TacSim.World
                         CreateBox(stairRoot, $"Step_{i}", AtlasToUnity(ax, y, ay), stepScale, stairMat, true);
                     }
 
-                    // Architectural dark-steel stair side stringers & handrails (no glowing cyan doorway posts on stairs!)
+                    // Architectural dark-steel stair side stringers & handrails
                     Material railMat = UrpMaterialFactory.GetOpaque("StairRailSteel", new Color(0.20f, 0.23f, 0.27f), 0.32f, 0.65f);
                     Vector3 topMid = AtlasToUnity(topXY.x, elevTop + 0.85f, topXY.y);
                     Vector3 botMid = AtlasToUnity(botXY.x, elevBot + 0.85f, botXY.y);
@@ -1419,18 +1680,18 @@ namespace TacSim.World
                         AtlasToUnity(midXY.x, (elevTop + elevBot) * 0.5f, midXY.y),
                         trigSize,
                         trigAxis,
-                        portalMat,
                         horizontal: !runAlongX);
                 }
             }
         }
 
-        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward, Material portalMat)
+        /// <summary>Where the arch stands that leads to a room with no shared wall.</summary>
+        private Vector3 TransitArchFloor(AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, out bool onVerticalWall)
         {
             float elev = Pack.GetFloorElevationY(srcRoom.FloorIndex);
             Vector2 delta = dstRoom.Center2D - srcRoom.Center2D;
             float px, py;
-            bool onVerticalWall = Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
+            onVerticalWall = Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
             if (onVerticalWall)
             {
                 px = delta.x >= 0f ? srcRoom.MaxX - 1.15f : srcRoom.MinX + 1.15f;
@@ -1441,8 +1702,13 @@ namespace TacSim.World
                 px = srcRoom.Center2D.x;
                 py = delta.y >= 0f ? srcRoom.MaxY - 1.15f : srcRoom.MinY + 1.15f;
             }
+            return AtlasToUnity(px, elev, py);
+        }
 
-            Vector3 floorPos = AtlasToUnity(px, elev, py);
+        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward)
+        {
+            Vector2 delta = dstRoom.Center2D - srcRoom.Center2D;
+            Vector3 floorPos = TransitArchFloor(srcRoom, dstRoom, out bool onVerticalWall);
             string suffix = isForward ? "Fwd" : "Rev";
             var root = new GameObject($"TransitPortal_{ex.EntryId}_{suffix}");
             root.transform.SetParent(parent, false);
@@ -1457,10 +1723,12 @@ namespace TacSim.World
             // Visual arch posts + lintel + destination sign
             Vector3 postOff = onVerticalWall ? new Vector3(0f, 1.5f, 1.4f) : new Vector3(1.4f, 1.5f, 0f);
             Vector3 postMirror = onVerticalWall ? new Vector3(0f, 1.5f, -1.4f) : new Vector3(-1.4f, 1.5f, 0f);
+            Material portalMat = DoorSteel();
             CreateBox(root.transform, "TransitPost_A", floorPos + postOff, new Vector3(0.18f, 3.0f, 0.18f), portalMat, false);
             CreateBox(root.transform, "TransitPost_B", floorPos + postMirror, new Vector3(0.18f, 3.0f, 0.18f), portalMat, false);
             Vector3 lintelScale = onVerticalWall ? new Vector3(0.22f, 0.22f, 3.0f) : new Vector3(3.0f, 0.22f, 0.22f);
             CreateBox(root.transform, "TransitLintel", floorPos + new Vector3(0f, 3.05f, 0f), lintelScale, portalMat, false);
+            AddDoorLine(root.transform, floorPos + new Vector3(0f, 2.94f, 0f), 2.6f, alongX: !onVerticalWall);
 
             string label = isForward ? ex.ForwardLabel : ex.ReverseLabel;
             string cmd = TacSimContentLoader.FormatSafeExitCommand(isForward ? ex.ForwardCommand : ex.ReverseCommand);
@@ -1491,7 +1759,16 @@ namespace TacSim.World
             }
         }
 
-        private void CreatePortalTrigger(Transform parent, AtlasExitDef ex, Vector3 pos, Vector3 boxSize, Vector3 axisAToB, Material frameMat, bool horizontal)
+        /// <summary>The plain steel of every door frame that stands open.</summary>
+        private static Material DoorSteel() =>
+            UrpMaterialFactory.GetOpaque("DoorwayJambFrame", new Color(0.20f, 0.25f, 0.31f), 0.55f, 0.55f);
+
+        /// <summary>A thin dim line of light on the underside of a door header.</summary>
+        private static void AddDoorLine(Transform door, Vector3 undersideOfHeader, float length, bool alongX) =>
+            CreateBox(door, "DoorHeaderLine", undersideOfHeader, alongX ? new Vector3(length, 0.02f, 0.04f) : new Vector3(0.04f, 0.02f, length),
+                UrpMaterialFactory.GetEmissive("DoorHeaderLine", InteriorLighting.DoorLine, InteriorLighting.DoorLine), false);
+
+        private void CreatePortalTrigger(Transform parent, AtlasExitDef ex, Vector3 pos, Vector3 boxSize, Vector3 axisAToB, bool horizontal)
         {
             var go = new GameObject($"Portal_{ex.EntryId}");
             go.transform.SetParent(parent, false);
@@ -1538,19 +1815,16 @@ namespace TacSim.World
                 }
                 else
                 {
-                    Material jambMat = UrpMaterialFactory.GetOpaque("DoorwayJambFrame", new Color(0.20f, 0.25f, 0.31f), 0.55f, 0.55f);
+                    Material jambMat = DoorSteel();
                     float halfOpening = Mathf.Max(2.05f, (horizontal ? boxSize.x : boxSize.z) * 0.5f + 0.10f);
                     Vector3 jambOffset = horizontal ? new Vector3(halfOpening, 0f, 0f) : new Vector3(0f, 0f, halfOpening);
                     Vector3 jambSize = horizontal ? new Vector3(0.24f, boxSize.y + 0.2f, 0.42f) : new Vector3(0.42f, boxSize.y + 0.2f, 0.24f);
                     Vector3 lintelSize = horizontal ? new Vector3(halfOpening * 2f + 0.24f, 0.24f, 0.44f) : new Vector3(0.44f, 0.24f, halfOpening * 2f + 0.24f);
-                    Vector3 trimOffset = horizontal ? new Vector3(halfOpening - 0.13f, 0f, 0f) : new Vector3(0f, 0f, halfOpening - 0.13f);
-                    Vector3 trimSize = horizontal ? new Vector3(0.04f, boxSize.y - 0.2f, 0.44f) : new Vector3(0.44f, boxSize.y - 0.2f, 0.04f);
 
                     CreateBox(go.transform, "DoorJamb_A", pos - jambOffset, jambSize, jambMat, false);
                     CreateBox(go.transform, "DoorJamb_B", pos + jambOffset, jambSize, jambMat, false);
                     CreateBox(go.transform, "DoorHeaderBeam", new Vector3(pos.x, floorCenter.y + boxSize.y + 0.12f, pos.z), lintelSize, jambMat, false);
-                    CreateBox(go.transform, "DoorTrim_A", pos - trimOffset, trimSize, frameMat, false);
-                    CreateBox(go.transform, "DoorTrim_B", pos + trimOffset, trimSize, frameMat, false);
+                    AddDoorLine(go.transform, floorCenter + Vector3.up * boxSize.y, halfOpening * 2f - 0.4f, alongX: horizontal);
                 }
 
                 SpawnDoorwayDestinationLintels(go.transform, ex, pos, boxSize, axisAToB, horizontal);
@@ -1704,14 +1978,7 @@ namespace TacSim.World
                 }
 
                 Vector3 mid = AtlasToUnity(placedX, elev + feat.HeightM * 0.5f, placedY);
-                var counterGo = CreateBox(transform, $"Counter_{feat.EntryId}", mid, new Vector3(counterLen, feat.HeightM, counterDepth), counterMat, true);
-                _roomCounters[feat.RoomId] = new StationCounterFootprint(
-                    feat.RoomId,
-                    placedX,
-                    placedY,
-                    counterLen * 0.5f,
-                    counterDepth * 0.5f,
-                    elev + feat.HeightM);
+                BuildCounter($"Counter_{feat.EntryId}", feat.RoomId, mid, new Vector3(counterLen, feat.HeightM, counterDepth), counterMat, placedX, placedY);
 
                 if (Catalog != null)
                 {
@@ -1725,8 +1992,6 @@ namespace TacSim.World
                         SpawnWallAlignedConsoleProp(Catalog.stationDisplayProp, transform, $"DeskDisplay_{feat.EntryId}", counterTop + new Vector3(0.65f, deskDisplayLiftM, 0f), inwardYawDeg: 180f, targetHeightM: 0.58f, maxDimensionM: 0.95f);
                     }
                 }
-
-                AttachServiceDeskInteractable(counterGo, feat.RoomId);
             }
 
             // Ensure service rooms in multi-port packs (Stickney, Aitken, Voltaire, Ligeia) without polyline features still get an interactive desk!
@@ -1760,15 +2025,7 @@ namespace TacSim.World
                     deskY = Mathf.Clamp(r.MaxY - Mathf.Min(4.8f, r.Size2D.y * 0.32f), r.MinY + 2.6f, r.MaxY - 2.6f);
 
                 Vector3 deskPos = AtlasToUnity(deskX, elev + 0.55f, deskY);
-                var counterGo = CreateBox(transform, $"PortDesk_{r.EntryId}", deskPos, new Vector3(deskLen, 1.1f, counterDepth), counterMat, true);
-                _roomCounters[r.EntryId] = new StationCounterFootprint(
-                    r.EntryId,
-                    deskX,
-                    deskY,
-                    deskLen * 0.5f,
-                    counterDepth * 0.5f,
-                    elev + 1.1f);
-                AttachServiceDeskInteractable(counterGo, r.EntryId);
+                BuildCounter($"PortDesk_{r.EntryId}", r.EntryId, deskPos, new Vector3(deskLen, 1.1f, counterDepth), counterMat, deskX, deskY);
             }
 
             // Berth Gallery Airlock Boarding Hatch across ANY corridor port!
@@ -1808,11 +2065,34 @@ namespace TacSim.World
             string low = roomId.ToLowerInvariant();
             return low.Contains("registry") || low.Contains("exchange") || low.Contains("chandlery") ||
                    low.Contains("commissary") || low.Contains("victualling") || low.Contains("clearing") ||
-                   low.Contains("dockmaster") || low.Contains("harbourmaster") || low.Contains("service");
+                   low.Contains("dockmaster") || low.Contains("harbourmaster") || low.Contains("service") ||
+                   TacSimShops.CountersIn(roomId).Count > 0;
         }
 
-        private void AttachServiceDeskInteractable(GameObject counterGo, string roomId)
+        /// <summary>Builds the counter of a room: one box, or for several uses as many boxes end to end, which together have its size.</summary>
+        private void BuildCounter(string name, string roomId, Vector3 mid, Vector3 size, Material mat, float atlasX, float atlasY)
         {
+            _roomCounters[roomId] = new StationCounterFootprint(roomId, atlasX, atlasY, size.x * 0.5f, size.z * 0.5f, mid.y + size.y * 0.5f);
+            var uses = UsesOfCounter(roomId);
+            int count = Mathf.Max(1, uses.Count);
+            var parts = new List<(string Shop, float CenterAtlasX)>();
+            float width = size.x / count;
+            for (int i = 0; i < count; i++)
+            {
+                float fromMid = (i + 0.5f) * width - size.x * 0.5f;
+                var box = CreateBox(transform, count == 1 ? name : $"{name}_{i + 1}", mid + new Vector3(fromMid, 0f, 0f), new Vector3(width, size.y, size.z), mat, true);
+                if (uses.Count == 0) continue;
+                parts.Add((uses[i].Shop, atlasX + fromMid));
+                AttachServiceDeskInteractable(box, roomId, atlasX + fromMid, uses[i]);
+            }
+            if (parts.Count > 1) _counterParts[roomId] = parts;
+        }
+
+        /// <summary>The uses of a room's counter from west to east: the desk of the room itself, and then its shops.</summary>
+        private List<(string Title, string Subtitle, string Command, string Shop)> UsesOfCounter(string roomId)
+        {
+            var uses = new List<(string Title, string Subtitle, string Command, string Shop)>();
+            var shops = TacSimShops.CountersIn(roomId);
             string title = null;
             string subtitle = null;
             string cmd = null;
@@ -1821,16 +2101,16 @@ namespace TacSim.World
             if (low.Contains("registry"))
             {
                 title = "Registry & Co-op Desk";
-                subtitle = "Charter terms, prospecting licences (+licence), or hull enrolment";
+                subtitle = "Charter terms, prospecting licenses (+license) or enrollment";
                 cmd = "desk:coop";
             }
-            else if (low.Contains("exchange") || low.Contains("receiving"))
+            else if (shops.Count == 0 && (low.Contains("exchange") || low.Contains("receiving")))
             {
                 title = $"{Pack.Name} Commodity Exchange";
                 subtitle = "Browse live volatiles, concentrate, ore & alloy lots";
                 cmd = "desk:exchange";
             }
-            else if (low.Contains("chandlery") || low.Contains("commissary") || low.Contains("victualling"))
+            else if (shops.Count == 0 && (low.Contains("chandlery") || low.Contains("commissary") || low.Contains("victualling")))
             {
                 title = "Stores, Chandlery & Bunkering";
                 subtitle = "Provisions (crew-days) & reaction mass schedule";
@@ -1855,12 +2135,19 @@ namespace TacSim.World
                 cmd = "desk:refit";
             }
 
-            if (title == null) return;
+            if (title != null) uses.Add((title, subtitle, cmd, null));
+            foreach (var (id, name, goods) in shops) uses.Add((name, goods, TacSimShops.Desk + id, id));
+            return uses;
+        }
+
+        private void AttachServiceDeskInteractable(GameObject counterGo, string roomId, float atlasX, (string Title, string Subtitle, string Command, string Shop) use)
+        {
             var wi = counterGo.AddComponent<WorldInteractable>();
+            _desks.Add((roomId, use.Shop, wi));
             wi.kind = InteractableKind.StationServiceDesk;
-            wi.promptTitle = title;
-            wi.promptSubtitle = subtitle;
-            wi.commandOrKey = cmd;
+            wi.promptTitle = use.Title;
+            wi.promptSubtitle = use.Subtitle;
+            wi.commandOrKey = use.Command;
             wi.maxInteractDistance = 4.2f;
             if (!string.IsNullOrEmpty(roomId) &&
                 _roomCounters.TryGetValue(roomId, out var cf) &&
@@ -1873,9 +2160,42 @@ namespace TacSim.World
                     room.MinY + 0.9f,
                     room.MaxY - 0.9f);
                 wi.hasCustomTargetRingWorldPos = true;
-                wi.customTargetRingWorldPos = AtlasToUnity(cf.CenterAtlasX, elev, ringAtlasY);
+                wi.customTargetRingWorldPos = AtlasToUnity(atlasX, elev, ringAtlasY);
             }
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
+        }
+
+        /// <summary>
+        /// Hangs an amber ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
+        /// and no letter, because the font of the signs has no such letter. Of a counter with several uses it is over the shop that
+        /// trades <paramref name="good"/>, and over the room's own desk when the quest is there for no good.
+        /// </summary>
+        public void MarkQuestDesk(string roomEntryId, string good = "")
+        {
+            _questDeskRoom = roomEntryId;
+            _questDeskGood = good ?? string.Empty;
+            if (_questDeskMark != null)
+            {
+                if (Application.isPlaying) Destroy(_questDeskMark);
+                else DestroyImmediate(_questDeskMark);
+                _questDeskMark = null;
+            }
+            if (!TryGetRoomCounterFootprint(roomEntryId, out var desk)) return;
+            _questDeskMark = new GameObject("QuestDeskMark");
+            _questDeskMark.transform.SetParent(transform, false);
+            string shop = _questDeskGood.Length > 0 ? TacSimShops.CounterFor(roomEntryId, good) : null;
+            float atlasX = desk.CenterAtlasX;
+            if (_counterParts.TryGetValue(roomEntryId, out var parts) && (shop != null || _questDeskGood.Length == 0))
+            {
+                int part = parts.FindIndex(one => one.Shop == shop);
+                if (part >= 0) atlasX = parts[part].CenterAtlasX;
+            }
+            _questDeskMark.transform.position = AtlasToUnity(atlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
+            _questDeskMark.AddComponent<WorldBillboard>();
+            Color amber = TacSim.UI.TacSimPalette.Amber;
+            Material lit = UrpMaterialFactory.GetEmissive("QuestDeskMark", TacSim.UI.TacSimPalette.Mix(amber, 0.6f, Color.black), amber * 1.4f);
+            var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), lit, false);
+            plate.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
         private void BuildOocSimulatorCentreProps()
@@ -1899,7 +2219,7 @@ namespace TacSim.World
                 CreateBox(selDesk.transform, "SelectorDeskBody", selPos + Vector3.up * 0.58f, new Vector3(3.4f, 1.16f, 1.4f), consoleMat, true);
                 CreateBox(selDesk.transform, "RedTeamBeacon", selPos + new Vector3(-0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), redGlow, false);
                 CreateBox(selDesk.transform, "BlueTeamBeacon", selPos + new Vector3(0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), blueGlow, false);
-                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f));
+                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f), standsFree: true);
                 var selCol = selDesk.AddComponent<BoxCollider>();
                 selCol.center = new Vector3(0f, 0.58f, 0f);
                 selCol.size = new Vector3(3.4f, 1.16f, 1.4f);
@@ -1920,7 +2240,7 @@ namespace TacSim.World
                 icStand.transform.localScale = Vector3.one;
                 CreateBox(icStand.transform, "IcKioskBody", icPos + Vector3.up * 0.9f, new Vector3(1.2f, 1.8f, 0.6f),
                     UrpMaterialFactory.GetEmissive("IcGate", new Color(0.12f, 0.42f, 0.34f), new Color(0.20f, 0.90f, 0.65f) * 1.3f), true);
-                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f));
+                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f), standsFree: true);
                 var icCol = icStand.AddComponent<BoxCollider>();
                 icCol.center = new Vector3(0f, 0.9f, 0f);
                 icCol.size = new Vector3(1.2f, 1.8f, 0.6f);
@@ -1967,7 +2287,7 @@ namespace TacSim.World
                 podGo.transform.localScale = Vector3.one;
                 CreateBox(podGo.transform, "PodShell", podPos + Vector3.up * 1.35f, new Vector3(2.1f, 2.7f, 2.3f), podShell, true);
                 CreateBox(podGo.transform, "TeamChevron", podPos + new Vector3(0f, 2.45f, 1.18f), new Vector3(1.65f, 0.28f, 0.08f), stripeMat, false);
-                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol);
+                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol, standsFree: true);
                 var podCol = podGo.AddComponent<BoxCollider>();
                 podCol.center = new Vector3(0f, 1.35f, 0f);
                 podCol.size = new Vector3(2.1f, 2.7f, 2.3f);
@@ -2004,20 +2324,10 @@ namespace TacSim.World
             Material darkCradleMat = UrpMaterialFactory.GetOpaque("UnlitSquadronTruss", new Color(0.06f, 0.08f, 0.11f), 0.25f, 0.6f);
             Material hullMat = UrpMaterialFactory.GetOpaque("DrayHullPlate", new Color(0.48f, 0.46f, 0.42f), 0.38f, 0.55f);
             Material beaconRed = UrpMaterialFactory.GetEmissive("BerthNavLight", new Color(0.9f, 0.2f, 0.15f), new Color(1f, 0.25f, 0.18f) * 2.2f);
-            Material starMat = UrpMaterialFactory.GetEmissive("BerthBackdropStar", Color.white, new Color(0.85f, 0.92f, 1.0f) * 2.4f);
 
             // Backdrop starfield pinpoints beyond the cradles so the window clearly opens onto deep space
-            var starsRoot = new GameObject("ExteriorVacuumStarfield").transform;
-            starsRoot.SetParent(berthsRoot, false);
-            var rng = new System.Random(2350);
-            for (int s = 0; s < 65; s++)
-            {
-                float sx = Mathf.Lerp(galleryMinX - 35f, galleryMaxX + 35f, (float)rng.NextDouble());
-                float sy = galleryElev - 6f + (float)rng.NextDouble() * 24f;
-                float sz = galleryMinY - 42f - (float)rng.NextDouble() * 55f;
-                float r = 0.09f + (float)rng.NextDouble() * 0.14f;
-                CreateBox(starsRoot, $"Star_{s}", AtlasToUnity(sx, sy, sz), Vector3.one * r, starMat, false);
-            }
+            BuildStars(berthsRoot, 1f, (rx, ry, rz) => AtlasToUnity(
+                Mathf.Lerp(galleryMinX - 35f, galleryMaxX + 35f, rx), galleryElev - 6f + ry * 24f, galleryMinY - 42f - rz * 55f));
 
             string[] defaultNames = { "CRADLE 01 — SLACK WATER", "CRADLE 02 — COLD COMFORT", "CRADLE 03 — NINTH LEDGER", "CRADLE 04 — PATIENCE WEN", "CRADLE 05 — TALLY HO" };
             Material boomSteel = UrpMaterialFactory.GetOpaque("MooringBoomSteel", new Color(0.16f, 0.19f, 0.23f), 0.35f, 0.72f);
@@ -2026,17 +2336,7 @@ namespace TacSim.World
             {
                 float cx = Mathf.Lerp(galleryMinX + 12f, galleryMaxX - 16f, i / (float)(cradleCount - 1));
                 Vector3 cPos = AtlasToUnity(cx, galleryElev + 1.8f, galleryMinY - 22.0f);
-                if (Catalog != null && Catalog.shipyardCradlePrefab != null)
-                {
-                    PrefabFittingHelper.SpawnCentered(Catalog.shipyardCradlePrefab, berthsRoot, $"ShipyardCradle_{i}", cPos, Quaternion.identity, 26f, keepColliders: false);
-                }
-                else
-                {
-                    // Open skeletal mooring cradle frame when commercial shipyard prefabs are absent
-                    CreateBox(berthsRoot, $"CradleKeel_{i}", cPos + new Vector3(0f, -4.2f, 0f), new Vector3(1.2f, 0.6f, 22f), cradleMat, false);
-                    CreateBox(berthsRoot, $"CradleRibFore_{i}", cPos + new Vector3(0f, -1.2f, 7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false);
-                    CreateBox(berthsRoot, $"CradleRibAft_{i}", cPos + new Vector3(0f, -1.2f, -7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false);
-                }
+                SpawnCradle(berthsRoot, i, cPos, Quaternion.identity);
 
                 // Sleek dark-steel docking collar boom connecting station exterior bulkhead to cradle bow (no giant orange blocks!)
                 Vector3 stationAnchor = AtlasToUnity(cx, galleryElev + 0.8f, galleryMinY - 5.2f);
@@ -2184,6 +2484,13 @@ namespace TacSim.World
                 sh.Root.position = AtlasToUnity(curX, curY, sh.BaseZ);
             }
 
+            // Seen from Phobos, Mars turns once in 11 hours of the game: 0.22 degrees a second at the live clock of 24 to 1.
+            for (int i = 0; i < _viewPlanets.Count; i++)
+            {
+                if (_viewPlanets[i] != null)
+                    _viewPlanets[i].Rotate(Vector3.up, Time.deltaTime * 0.22f, UnityEngine.Space.Self);
+            }
+
             float dt = Mathf.Max(0.001f, Time.deltaTime);
             foreach (var kv in _spawnedActors)
             {
@@ -2192,13 +2499,18 @@ namespace TacSim.World
                     continue;
 
                 Vector3 curPos = actorGo.transform.position;
+                if (_actorVia.TryGetValue(kv.Key, out Vector3 door))
+                {
+                    if ((door - curPos).magnitude > 0.02f) targetPos = door;
+                    else _actorVia.Remove(kv.Key);
+                }
                 Vector3 delta = targetPos - curPos;
                 float dist = delta.magnitude;
                 _actorSpawners.TryGetValue(kv.Key, out var spawner);
 
                 if (dist > 0.02f)
                 {
-                    float stepSpeed = 3.4f;
+                    float stepSpeed = Gait.PaceOver(dist);
                     actorGo.transform.position = Vector3.MoveTowards(curPos, targetPos, stepSpeed * dt);
                     Vector3 flat = new Vector3(delta.x, 0f, delta.z);
                     if (flat.sqrMagnitude > 0.001f)
@@ -2230,20 +2542,6 @@ namespace TacSim.World
                             actorGo.transform.rotation = Quaternion.Euler(0f, nextBodyYaw, 0f);
                     }
                     spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, npcLookYaw, 0f, npcLookPitch);
-                }
-            }
-
-            if (_actorQuestMarkers.Count > 0)
-            {
-                int idx = 0;
-                foreach (var kv in _actorQuestMarkers)
-                {
-                    if (kv.Value != null)
-                    {
-                        float bob = Mathf.Sin(Time.time * 3.0f + idx * 0.9f) * 0.08f;
-                        kv.Value.transform.localPosition = new Vector3(0f, 0.78f + bob, 0f);
-                    }
-                    idx++;
                 }
             }
         }
@@ -2328,8 +2626,8 @@ namespace TacSim.World
             ActiveRoomEntryId = roomEntryId;
             foreach (var kv in _roomLights)
             {
-                bool active = kv.Key == ActiveRoomEntryId;
-                kv.Value.intensity = active ? 4.4f : 2.1f;
+                float lamp = kv.Key == ActiveRoomEntryId ? InteriorLighting.ActiveRoomLamp : InteriorLighting.OtherRoomLamp;
+                foreach (var light in kv.Value) light.intensity = lamp;
             }
         }
 
@@ -2350,203 +2648,64 @@ namespace TacSim.World
                         : $"{rv.TacSim.OwnHullName} (Not Cradled Here)";
                     _airlockBoardInteractable.promptSubtitle = rv.TacSim.OwnHullDockedHere
                         ? $"Cradled at {rv.TacSim.PortEntry} — Press [E] to cycle airlock (+ship/board)"
-                        : "Enrol or recall your hull at the Co-op Desk";
+                        : "Enroll or recall your ship at the Co-op Desk";
                 }
                 if (_dockedShipVisual != null)
                     _dockedShipVisual.gameObject.SetActive(rv.TacSim.DockedCount > 0 || rv.TacSim.OwnHullDockedHere);
             }
 
             // Sync visible NPCs & remote players in the room `rv` actually describes (filtering out disabled/dormant placeholders)
-            SyncRoomOccupants(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
-            ApplyQuestMarkers(rv.QuestMarkers, _step6RigRecoveryBlocked);
+            SyncPeople(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
         }
 
-        public void RefreshQuestMarkersForRecoveryState(bool step6RigRecoveryBlocked)
+        /// <summary>The figures of the people in the room `entry`, and nothing else of the view.</summary>
+        public void SyncPeople(MushRoomView rv, string selfActorId, string entry)
         {
-            if (_step6RigRecoveryBlocked == step6RigRecoveryBlocked) return;
-            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
-            if (_lastQuestMarkers != null)
-                ApplyQuestMarkers(_lastQuestMarkers, step6RigRecoveryBlocked);
+            SyncRoomOccupants(rv, selfActorId, entry);
+            LinkPeopleToDesks();
+            // The people are new; the marks over them come in a frame of their own.
+            ApplyQuestMarkers(_lastQuestMarkers);
         }
 
         /// <summary>
-        /// Renders or clears floating WoW-style 3D overhead quest markers above live NPCs:
-        /// Gold '!' (available), Gold '?' (ready for turn-in), Silver '?' (in progress),
-        /// or Coral '!' (Step 6 rig recovery required before turn-in).
-        /// Prioritizes `turn_in` -> `available` -> `in_progress` (and guided tour steps ahead of optional
-        /// quests at equal urgency) when an NPC has multiple quests.
-        /// Also updates the NPC's `[E]` interaction banner prompt so players immediately see quest actions.
+        /// Takes the marks of the people in the room. One who has several gets the most urgent: a quest to hand in, then one to take,
+        /// then one that is in hand, and of two alike the step of the tour. The HUD draws them over the heads
+        /// (<see cref="TacSim.UI.TacSimPeopleMarks"/>).
         /// </summary>
-        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers, bool step6RigRecoveryBlocked = false)
+        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers)
         {
             _lastQuestMarkers = markers;
-            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
             var incoming = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
-            var keysById = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var keysByName = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             if (markers != null)
             {
-                for (int i = 0; i < markers.Count; i++)
+                foreach (var m in markers)
                 {
-                    var m = markers[i];
-                    if (m == null) continue;
-                    string qKey = !string.IsNullOrEmpty(m.QuestKey) ? m.QuestKey : $"{m.Marker}:{m.QuestTitle}";
-                    if (!string.IsNullOrEmpty(m.NpcId))
-                    {
-                        if (!incoming.TryGetValue(m.NpcId, out var existing) || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(m, existing) < 0)
-                            incoming[m.NpcId] = m;
-                        if (!keysById.TryGetValue(m.NpcId, out var idSet))
-                        {
-                            idSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            keysById[m.NpcId] = idSet;
-                        }
-                        idSet.Add(qKey);
-                    }
-                    if (!string.IsNullOrEmpty(m.NpcName))
-                    {
-                        if (!keysByName.TryGetValue(m.NpcName, out var nameSet))
-                        {
-                            nameSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            keysByName[m.NpcName] = nameSet;
-                        }
-                        nameSet.Add(qKey);
-                    }
+                    if (m == null || string.IsNullOrEmpty(m.NpcId)) continue;
+                    if (!incoming.TryGetValue(m.NpcId, out var existing) || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(m, existing) < 0)
+                        incoming[m.NpcId] = m;
                 }
             }
 
-            foreach (var kv in _spawnedActors)
+            foreach (var (actorId, actorGo) in _spawnedActors)
             {
-                string actorId = kv.Key;
-                GameObject actorGo = kv.Value;
                 if (actorGo == null) continue;
-
                 incoming.TryGetValue(actorId, out var marker);
                 string dispName = _actorDisplayNames.TryGetValue(actorId, out string dn) ? dn : string.Empty;
                 if (marker == null && markers != null && !string.IsNullOrEmpty(dispName))
                 {
-                    for (int i = 0; i < markers.Count; i++)
+                    foreach (var candidate in markers)
                     {
-                        var candidate = markers[i];
                         if (candidate != null &&
                             string.Equals(candidate.NpcName, dispName, StringComparison.OrdinalIgnoreCase) &&
                             (marker == null || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(candidate, marker) < 0))
-                        {
                             marker = candidate;
-                        }
                     }
                 }
-
-                var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (keysById.TryGetValue(actorId, out var idKeys))
-                    distinctKeys.UnionWith(idKeys);
-                if (!string.IsNullOrEmpty(dispName) && keysByName.TryGetValue(dispName, out var nameKeys))
-                    distinctKeys.UnionWith(nameKeys);
-                // The server sends one marker per NPC and carries the total in `quest_count`.
-                int reportedQuests = marker != null ? marker.QuestCount : 0;
-                int extraQuests = Math.Max(0, Math.Max(distinctKeys.Count, reportedQuests) - 1);
-
+                // Somebody in a next room has no mark, whatever the name.
                 var wi = actorGo.GetComponent<WorldInteractable>();
-                string rawActorName = dispName;
-                string safeActorName = MushProtocol.EscapeUnityRichText(rawActorName);
-
-                if (marker != null && !string.IsNullOrEmpty(marker.Symbol))
-                {
-                    _actorQuestMarkerStates[actorId] = marker;
-                    int stepNo = TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
-                    bool isRecoverRig = step6RigRecoveryBlocked &&
-                                        string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
-                                        (string.IsNullOrEmpty(marker.QuestKey) ||
-                                         marker.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                         stepNo == 6);
-                    if (_actorBillboards.TryGetValue(actorId, out var bb) && bb != null)
-                    {
-                        if (!_actorQuestMarkers.TryGetValue(actorId, out var tmp) || tmp == null)
-                        {
-                            tmp = CreateTmp3D(bb.transform, "QuestMarker", new Vector3(0f, 0.78f, 0f), marker.Symbol, 3.2f, Color.yellow, allowRichText: false);
-                            tmp.fontStyle = FontStyles.Bold;
-                            tmp.rectTransform.sizeDelta = new Vector2(1.4f, 1.4f);
-                            _actorQuestMarkers[actorId] = tmp;
-                        }
-                        if (isRecoverRig)
-                        {
-                            tmp.text = "!";
-                            tmp.color = new Color(1.0f, 0.47f, 0.40f, 1f);
-                        }
-                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
-                        {
-                            tmp.text = "$";
-                            tmp.color = new Color(0.28f, 0.96f, 0.56f, 1f);
-                        }
-                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
-                        {
-                            tmp.text = "#";
-                            tmp.color = new Color(0.32f, 0.88f, 1.0f, 1f);
-                        }
-                        else
-                        {
-                            bool isGold = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase) ||
-                                          string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                            tmp.text = marker.Symbol;
-                            tmp.color = isGold ? new Color(1.0f, 0.84f, 0.16f, 1f) : new Color(0.74f, 0.82f, 0.90f, 1f);
-                        }
-                        tmp.gameObject.SetActive(true);
-                    }
-
-                    if (wi != null)
-                    {
-                        string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
-                        string moreSuffix = extraQuests > 0 ? $" (+{extraQuests} more)" : string.Empty;
-                        if (isRecoverRig)
-                        {
-                            wi.promptTitle = $"[!] {safeActorName} — Recover Rig First{stepSuffix}";
-                            wi.promptSubtitle = $"Stow mined ore (+tv/1 recover go) before turning in{moreSuffix}";
-                        }
-                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
-                        {
-                            wi.promptTitle = $"[$] {safeActorName} — Seeking Passage";
-                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
-                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
-                                : "Wants to pay for passage — talk to negotiate";
-                        }
-                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
-                        {
-                            wi.promptTitle = $"[#] {safeActorName} — Crew for Hire";
-                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
-                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
-                                : "Available for crew hire (+sortie/crew)";
-                        }
-                        else
-                        {
-                            string roleTag = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
-                                ? "Turn In Quest"
-                                : string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase)
-                                    ? "Quest Available"
-                                    : "Quest In Progress";
-                            wi.promptTitle = $"[{marker.Symbol}] {safeActorName} — {roleTag}{stepSuffix}";
-                            if (!string.IsNullOrEmpty(marker.QuestTitle))
-                                wi.promptSubtitle = $"{MushProtocol.EscapeUnityRichText(marker.QuestTitle)}{moreSuffix}";
-                            else if (extraQuests > 0)
-                                wi.promptSubtitle = $"{roleTag}{moreSuffix}";
-                        }
-                    }
-                }
-                else
-                {
-                    bool hadMarker = _actorQuestMarkerStates.Remove(actorId);
-                    if (_actorQuestMarkers.TryGetValue(actorId, out var oldTmp))
-                    {
-                        if (oldTmp != null)
-                        {
-                            if (Application.isPlaying) Destroy(oldTmp.gameObject);
-                            else DestroyImmediate(oldTmp.gameObject);
-                        }
-                        _actorQuestMarkers.Remove(actorId);
-                    }
-                    if (hadMarker && wi != null && !string.IsNullOrEmpty(safeActorName))
-                    {
-                        wi.promptTitle = $"Talk to {safeActorName}";
-                    }
-                }
+                if (wi != null && !wi.enabled) marker = null;
+                if (marker != null && !string.IsNullOrEmpty(marker.Symbol)) _actorQuestMarkerStates[actorId] = marker;
+                else _actorQuestMarkerStates.Remove(actorId);
             }
         }
 
@@ -2555,8 +2714,7 @@ namespace TacSim.World
             ClearAllSpawnedActors();
             ClearRemoteAvatars();
             _lastQuestMarkers = null;
-            _step6RigRecoveryBlocked = false;
-            _spawnedActorsRoomEntry = null;
+            NextPeople = Array.Empty<MushRoomView>();
             _lastBerthTradeHulls.Clear();
             _hasAuthoritativeBerthHulls = false;
             _roomBoardLines.Clear();
@@ -2772,6 +2930,8 @@ namespace TacSim.World
         public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
         {
             if (string.IsNullOrWhiteSpace(actorId)) return;
+            // The server says "no look" again with each step. To build the same figure anew is a flash.
+            if (profile == null && !_remotePlayerAvatars.ContainsKey(actorId)) return;
             if (profile != null)
                 _remotePlayerAvatars[actorId] = profile.Clone();
             else
@@ -2864,9 +3024,30 @@ namespace TacSim.World
             _actorSpawners.Clear();
             _actorDisplayNames.Clear();
             _actorTargetPositions.Clear();
+            _actorRooms.Clear();
+            _actorVia.Clear();
             _actorBillboards.Clear();
-            _actorQuestMarkers.Clear();
             _actorQuestMarkerStates.Clear();
+        }
+
+        /// <summary>The middle of the door that joins two rooms, at the floor.</summary>
+        private bool TryGetDoorBetween(string a, string b, out Vector3 door)
+        {
+            bool Joins(AtlasExitDef exit) => (exit.FromRoom == a && exit.ToRoom == b) || (exit.FromRoom == b && exit.ToRoom == a);
+            foreach (var (floor, yWall, centerX, exit) in _builtHorizontalDoors)
+            {
+                if (!Joins(exit)) continue;
+                door = AtlasToUnity(centerX, Pack.GetFloorElevationY(floor), yWall);
+                return true;
+            }
+            foreach (var (floor, xWall, centerY, exit) in _builtVerticalDoors)
+            {
+                if (!Joins(exit)) continue;
+                door = AtlasToUnity(xWall, Pack.GetFloorElevationY(floor), centerY);
+                return true;
+            }
+            door = default;
+            return false;
         }
 
         private void SyncRoomOccupants(MushRoomView rv, string selfActorId, string targetRoomEntry)
@@ -2882,17 +3063,11 @@ namespace TacSim.World
                 }
             }
 
-            if (!string.Equals(_spawnedActorsRoomEntry, lookupEntry, StringComparison.Ordinal))
-            {
-                ClearAllSpawnedActors();
-                _spawnedActorsRoomEntry = lookupEntry;
-            }
-
             bool isBerthGallery = lookupEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                   (rv.TacSim != null && rv.TacSim.Mode == "berth_gallery");
 
             var dockedHullIds = new HashSet<string>(StringComparer.Ordinal);
-            var dockedHullNames = ExtractBerthBoardHullNames(rv);
+            var dockedHullNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var mooredLabelsForCradles = new List<string>();
 
             if (rv.TacSim != null)
@@ -2937,124 +3112,175 @@ namespace TacSim.World
             }
 
             bool hasAuthoritativeThingTyping = rv.ThingIds.Count > 0 || rv.PlayerIds.Count > 0;
-            float elev = Pack.GetFloorElevationY(room.FloorIndex);
             var seenActorIds = new HashSet<string>(StringComparer.Ordinal);
-            int actorIdx = 0;
-            for (int i = 0; i < rv.Contents.Count; i++)
+            int nextActors = 0;
+
+            // The people of one room. The spot of each goes by the order of the list, so it is the same when the player
+            // comes into the room.
+            void Draw(MushRoomView view, AtlasRoomDef there, bool own)
             {
-                var item = rv.Contents[i];
-                if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId)
-                    continue;
-
-                if (rv.DormantNpcIds.Contains(item.Id))
-                    continue;
-
-                var seedNpc = Pack.FindSeedNpcByName(item.Name);
-                if (seedNpc != null && !seedNpc.Enabled)
-                    continue;
-
-                bool isNpc = rv.NpcIds.Contains(item.Id) || (seedNpc != null && seedNpc.Enabled);
-                bool isExplicitThing = rv.ThingIds.Contains(item.Id);
-                bool isExplicitPlayer = rv.PlayerIds.Contains(item.Id);
-                bool isDockedShip = !isNpc && !isExplicitPlayer && (
-                    dockedHullIds.Contains(item.Id) ||
-                    dockedHullNames.Contains(item.Name) ||
-                    (rv.TacSim != null && !string.IsNullOrEmpty(rv.TacSim.OwnHull) && item.Id == rv.TacSim.OwnHull) ||
-                    LooksLikeShipOrVehicleThing(item.Name));
-
-                if (isDockedShip)
+                float elev = Pack.GetFloorElevationY(there.FloorIndex);
+                int actorIdx = 0;
+                int ownActors = 0;
+                // A keeper stands at their own part of the counter, and nobody else there.
+                var keepers = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+                foreach (var one in view.Contents)
                 {
-                    if (isBerthGallery && mooredLabelsForCradles.Count < MaxMooredCradleHulls)
-                    {
-                        string upper = MushProtocol.EscapeUnityRichText((item.Name ?? string.Empty).ToUpperInvariant());
-                        bool alreadyAdded = false;
-                        for (int m = 0; m < mooredLabelsForCradles.Count; m++)
-                        {
-                            if (mooredLabelsForCradles[m].IndexOf(upper, StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                alreadyAdded = true;
-                                break;
-                            }
-                        }
-                        if (!alreadyAdded)
-                            mooredLabelsForCradles.Add($"CRADLE {mooredLabelsForCradles.Count + 1:D2} — {upper}");
-                    }
-                    continue;
+                    if (!view.PlayerIds.Contains(one.Id) && !view.DormantNpcIds.Contains(one.Id) && TryGetKeeperSpot(there, elev, one.Name, out var spot)) keepers[one.Id] = spot;
                 }
+                var taken = new List<Vector3>(keepers.Values);
+                bool IsTaken(Vector3 at) => taken.Exists(spot => (spot - at).sqrMagnitude < 0.64f);
+                for (int i = 0; i < view.Contents.Count; i++)
+                {
+                    var item = view.Contents[i];
+                    if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId)
+                        continue;
+                    if (!own && (seenActorIds.Contains(item.Id) || !(view.NpcIds.Contains(item.Id) || view.PlayerIds.Contains(item.Id))))
+                        continue;
 
-                // Never spawn inanimate Things (sim pods, selector consoles, hulls, plaques) as humanoid avatars!
-                if (isExplicitThing)
-                    continue;
-                if (!isNpc && !isExplicitPlayer && (hasAuthoritativeThingTyping || isBerthGallery || LooksLikeStaticRoomThing(item.Name, room)))
-                    continue;
+                    if (view.DormantNpcIds.Contains(item.Id))
+                        continue;
 
-                if (actorIdx >= MaxSpawnedRoomActors)
-                    break;
+                    var seedNpc = Pack.FindSeedNpcByName(item.Name);
+                    if (seedNpc != null && !seedNpc.Enabled)
+                        continue;
 
-                seenActorIds.Add(item.Id);
-                Vector3 pos = ComputeNpcStandSpot(room, elev, actorIdx);
-                actorIdx++;
-                _actorTargetPositions[item.Id] = pos;
+                    bool isNpc = view.NpcIds.Contains(item.Id) || (seedNpc != null && seedNpc.Enabled);
+                    bool isExplicitThing = view.ThingIds.Contains(item.Id);
+                    bool isExplicitPlayer = view.PlayerIds.Contains(item.Id);
+                    bool isDockedShip = !isNpc && !isExplicitPlayer && (
+                        dockedHullIds.Contains(item.Id) ||
+                        dockedHullNames.Contains(item.Name) ||
+                        (view.TacSim != null && !string.IsNullOrEmpty(view.TacSim.OwnHull) && item.Id == view.TacSim.OwnHull) ||
+                        LooksLikeShipOrVehicleThing(item.Name));
 
-                // Reuse existing GameObject when still present in this room so `look` / `RoomView` updates
-                // never destroy/recreate characters, flash T-poses, or drop active speech bubbles!
-                if (_spawnedActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
-                    continue;
+                    if (isDockedShip)
+                    {
+                        if (isBerthGallery && mooredLabelsForCradles.Count < MaxMooredCradleHulls)
+                        {
+                            string upper = MushProtocol.EscapeUnityRichText((item.Name ?? string.Empty).ToUpperInvariant());
+                            bool alreadyAdded = false;
+                            for (int m = 0; m < mooredLabelsForCradles.Count; m++)
+                            {
+                                if (mooredLabelsForCradles[m].IndexOf(upper, StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    alreadyAdded = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyAdded)
+                                mooredLabelsForCradles.Add($"CRADLE {mooredLabelsForCradles.Count + 1:D2} — {upper}");
+                        }
+                        continue;
+                    }
 
-                var npcGo = new GameObject($"Actor_{item.Id}_{item.Name}");
-                npcGo.transform.SetParent(_actorsContainer, false);
-                npcGo.transform.position = pos;
-                npcGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                    // Never spawn inanimate Things (sim pods, selector consoles, hulls, plaques) as humanoid avatars!
+                    if (isExplicitThing)
+                        continue;
+                    if (!isNpc && !isExplicitPlayer && (hasAuthoritativeThingTyping || isBerthGallery || LooksLikeStaticRoomThing(item.Name, there)))
+                        continue;
 
-                var cap = npcGo.AddComponent<CapsuleCollider>();
-                cap.height = 1.8f;
-                cap.radius = 0.38f;
-                cap.center = new Vector3(0f, 0.9f, 0f);
+                    if (own ? ownActors >= MaxSpawnedRoomActors : nextActors >= MaxNextRoomActors)
+                        break;
+                    if (own) ownActors++;
+                    else nextActors++;
 
-                var spawner = npcGo.AddComponent<CharacterVisualSpawner>();
-                bool isMale = seedNpc != null ? seedNpc.IsMale : TacSimContentLoader.InferIsMale(item.Name, null);
-                TacSimAvatarProfile remoteAvatar = null;
-                if (!isNpc && !string.IsNullOrEmpty(item.Id))
-                    _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
-                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
+                    seenActorIds.Add(item.Id);
+                    if (!keepers.TryGetValue(item.Id, out Vector3 pos))
+                    {
+                        // In a crowd the spots run out, and then two stand close.
+                        int tries = 0;
+                        do pos = ComputeNpcStandSpot(there, elev, actorIdx++);
+                        while (keepers.Count > 0 && ++tries < 8 && IsTaken(pos));
+                        taken.Add(pos);
+                    }
+                    _actorTargetPositions[item.Id] = pos;
 
-                var bbGo = new GameObject("Billboard");
-                bbGo.transform.SetParent(npcGo.transform, false);
-                bbGo.transform.localPosition = new Vector3(0f, 2.08f, 0f);
-                var bb = bbGo.AddComponent<WorldBillboard>();
-                bb.AnchorLocalY = 2.08f;
-                Vector3 roomMinW = AtlasToUnity(room.MinX, elev, room.MinY);
-                Vector3 roomMaxW = AtlasToUnity(room.MaxX, elev, room.MaxY);
-                bb.SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
+                    Vector3 roomMinW = AtlasToUnity(there.MinX, elev, there.MinY);
+                    Vector3 roomMaxW = AtlasToUnity(there.MaxX, elev, there.MaxY);
 
-                string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                bb.NameplateText = CreateTmp3D(bbGo.transform, "Nameplate", Vector3.zero, isNpc ? $"{safeActorName}\n<size=68%><color=#88CCFF>[NPC]</color></size>" : safeActorName, 1.32f, Color.white, allowRichText: isNpc);
-                bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.60f, 0.58f);
+                    // Reuse the existing GameObject of whoever is still in view, so `look` / `RoomView` updates
+                    // never destroy/recreate characters, flash T-poses, or drop active speech bubbles!
+                    if (_spawnedActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
+                    {
+                        existingGo.GetComponent<WorldInteractable>().enabled = own;
+                        string from = _actorRooms[item.Id];
+                        if (from == there.EntryId) continue;
+                        _actorRooms[item.Id] = there.EntryId;
+                        _actorBillboards[item.Id].SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
+                        if (TryGetDoorBetween(from, there.EntryId, out Vector3 door))
+                        {
+                            _actorVia[item.Id] = door;
+                        }
+                        else
+                        {
+                            _actorVia.Remove(item.Id);
+                            existingGo.transform.position = pos;
+                        }
+                        continue;
+                    }
 
-                // Bottom-anchored compact speech bubble so multi-line dialogue grows UPWARD above the nameplate without clipping into walls!
-                bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.34f, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
-                bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
-                bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.50f, 2.20f);
-                bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
-                bb.SpeechBubbleText.gameObject.SetActive(false);
+                    var npcGo = new GameObject($"Actor_{item.Id}_{item.Name}");
+                    npcGo.transform.SetParent(_actorsContainer, false);
+                    npcGo.transform.position = pos;
+                    npcGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
 
-                var wi = npcGo.AddComponent<WorldInteractable>();
-                wi.kind = InteractableKind.NpcActor;
-                wi.isRemotePlayer = !isNpc;
-                wi.actorId = item.Id ?? string.Empty;
-                wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
-                wi.promptSubtitle = isNpc
-                    ? (!string.IsNullOrEmpty(seedNpc?.ShortDesc) ? seedNpc.ShortDesc : "Speak in-character or ask about the port")
-                    : "Greet pilot";
-                wi.detailBody = seedNpc?.ShortDesc ?? string.Empty;
-                wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeNpcName) ? safeNpcName : string.Empty;
-                wi.maxInteractDistance = 4.2f;
-                wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
+                    var cap = npcGo.AddComponent<CapsuleCollider>();
+                    cap.height = 1.8f;
+                    cap.radius = 0.38f;
+                    cap.center = new Vector3(0f, 0.9f, 0f);
 
-                _spawnedActors[item.Id] = npcGo;
-                _actorSpawners[item.Id] = spawner;
-                _actorDisplayNames[item.Id] = item.Name ?? string.Empty;
-                _actorBillboards[item.Id] = bb;
+                    var spawner = npcGo.AddComponent<CharacterVisualSpawner>();
+                    bool isMale = seedNpc != null ? seedNpc.IsMale : TacSimContentLoader.InferIsMale(item.Name, null);
+                    TacSimAvatarProfile remoteAvatar = null;
+                    if (!isNpc && !string.IsNullOrEmpty(item.Id))
+                        _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
+                    spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
+
+                    var bbGo = new GameObject("Billboard");
+                    bbGo.transform.SetParent(npcGo.transform, false);
+                    bbGo.transform.localPosition = new Vector3(0f, 2.08f, 0f);
+                    var bb = bbGo.AddComponent<WorldBillboard>();
+                    bb.AnchorLocalY = 2.08f;
+                    bb.SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
+
+                    // It grows upward from above the name, which the HUD draws (TacSimPeopleMarks).
+                    bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, SpeechOverHeadM, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
+                    bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.50f, 2.20f);
+                    bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
+                    bb.SpeechBubbleText.gameObject.SetActive(false);
+
+                    var wi = npcGo.AddComponent<WorldInteractable>();
+                    wi.kind = InteractableKind.NpcActor;
+                    wi.isRemotePlayer = !isNpc;
+                    wi.actorId = item.Id ?? string.Empty;
+                    wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
+                    wi.promptSubtitle = isNpc
+                        ? (!string.IsNullOrEmpty(seedNpc?.ShortDesc) ? seedNpc.ShortDesc : "Speak in-character or ask about the port")
+                        : "Greet pilot";
+                    wi.detailBody = seedNpc?.ShortDesc ?? string.Empty;
+                    wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeNpcName) ? safeNpcName : string.Empty;
+                    wi.maxInteractDistance = 4.2f;
+                    wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
+                    // Focus, click, Tab and [E] pass over it until the player is in the room.
+                    wi.enabled = own;
+
+                    _spawnedActors[item.Id] = npcGo;
+                    _actorRooms[item.Id] = there.EntryId;
+                    _actorSpawners[item.Id] = spawner;
+                    _actorDisplayNames[item.Id] = item.Name ?? string.Empty;
+                    _actorBillboards[item.Id] = bb;
+                }
+            }
+
+            Draw(rv, room, own: true);
+            foreach (var next in NextPeople)
+            {
+                if (string.Equals(next.Atlas?.Pack, LoadedPackId, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(next.Atlas.Entry) &&
+                    Pack.Rooms.TryGetValue(next.Atlas.Entry, out var beside) && beside != room)
+                    Draw(next, beside, own: false);
             }
 
             if (_spawnedActors.Count > seenActorIds.Count)
@@ -3077,8 +3303,9 @@ namespace TacSim.World
                     _actorSpawners.Remove(depId);
                     _actorDisplayNames.Remove(depId);
                     _actorTargetPositions.Remove(depId);
+                    _actorRooms.Remove(depId);
+                    _actorVia.Remove(depId);
                     _actorBillboards.Remove(depId);
-                    _actorQuestMarkers.Remove(depId);
                     _actorQuestMarkerStates.Remove(depId);
                 }
             }
@@ -3088,6 +3315,16 @@ namespace TacSim.World
             {
                 ApplyCradleLabels(mooredLabelsForCradles);
             }
+        }
+
+        /// <summary>How far over the head the words of a person begin, so that their name has its place under them.</summary>
+        internal const float SpeechOverHeadM = 0.95f;
+
+        /// <summary>Adds the people of the player's own room.</summary>
+        internal void AddPeople(List<WorldInteractable> to)
+        {
+            foreach (var actor in _spawnedActors.Values)
+                if (actor != null && actor.activeInHierarchy && actor.GetComponent<WorldInteractable>() is { isActiveAndEnabled: true } who) to.Add(who);
         }
 
         /// <summary>
@@ -3117,40 +3354,6 @@ namespace TacSim.World
                 }
             }
             return result;
-        }
-
-        private static HashSet<string> ExtractBerthBoardHullNames(MushRoomView rv)
-        {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (rv == null || string.IsNullOrEmpty(rv.Desc)) return names;
-
-            string[] lines = rv.Desc.Split('\n');
-            bool inBoard = false;
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string ln = lines[i].Trim();
-                if (ln.StartsWith("Berth board:", StringComparison.OrdinalIgnoreCase) ||
-                    ln.StartsWith("Departures board:", StringComparison.OrdinalIgnoreCase))
-                {
-                    inBoard = true;
-                    continue;
-                }
-                if (inBoard)
-                {
-                    int slash = ln.IndexOf('/');
-                    if (slash > 0)
-                    {
-                        string hullName = ln.Substring(0, slash).Trim();
-                        if (!string.IsNullOrEmpty(hullName))
-                            names.Add(hullName);
-                    }
-                    else if (string.IsNullOrEmpty(ln))
-                    {
-                        inBoard = false;
-                    }
-                }
-            }
-            return names;
         }
 
         private static bool LooksLikeShipOrVehicleThing(string name)
@@ -3192,26 +3395,7 @@ namespace TacSim.World
                 float spanHalf = Mathf.Max(0.45f, counter.HalfWidthX - 0.85f);
                 float[] offsets = { 0.52f, -0.52f, 0.0f, 0.82f, -0.82f };
                 float frac = idx < offsets.Length ? offsets[idx] : ((((idx * 37) % 100) / 50f) - 1f) * 0.85f;
-                float cx = Mathf.Clamp(counter.CenterAtlasX + frac * spanHalf, safeMinX, safeMaxX);
-
-                // Stand >= HalfDepthY + 0.78m away from counter center so capsule (r=0.38m) clears counter edge with margin.
-                float minClearDist = counter.HalfDepthY + 0.78f;
-                float northY = counter.CenterAtlasY + minClearDist;
-                float southY = counter.CenterAtlasY - minClearDist;
-                bool preferNorth = counter.CenterAtlasY >= room.Center2D.y;
-
-                bool northFits = northY <= safeMaxY &&
-                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, northY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
-                bool southFits = southY >= safeMinY &&
-                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, southY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
-
-                float standY;
-                if (preferNorth)
-                    standY = northFits ? northY : (southFits ? southY : (northY <= room.MaxY - 0.65f ? northY : southY));
-                else
-                    standY = southFits ? southY : (northFits ? northY : (southY >= room.MinY + 0.65f ? southY : northY));
-
-                return AtlasToUnity(cx, elev, standY);
+                return ComputeStandSpotAt(room, elev, counter, counter.CenterAtlasX + frac * spanHalf);
             }
 
             Vector2 c = room.Center2D;
@@ -3219,6 +3403,45 @@ namespace TacSim.World
             float rx = safeMinX < safeMaxX ? Mathf.Clamp(c.x + Mathf.Cos(angle) * 2.8f, safeMinX, safeMaxX) : c.x;
             float ry = safeMinY < safeMaxY ? Mathf.Clamp(c.y + Mathf.Sin(angle) * 2.2f, safeMinY, safeMaxY) : c.y;
             return AtlasToUnity(rx, elev, ry);
+        }
+
+        /// <summary>Where the keeper of a shop stands, when the counter of the room has several uses.</summary>
+        private bool TryGetKeeperSpot(AtlasRoomDef room, float elev, string name, out Vector3 spot)
+        {
+            spot = default;
+            if (!_counterParts.TryGetValue(room.EntryId, out var parts)) return false;
+            string shop = TacSimShops.CounterOf(room.EntryId, name);
+            int part = shop != null ? parts.FindIndex(one => one.Shop == shop) : -1;
+            if (part < 0) return false;
+            spot = ComputeStandSpotAt(room, elev, _roomCounters[room.EntryId], parts[part].CenterAtlasX);
+            return true;
+        }
+
+        /// <summary>The place at a counter for one who stands at this part of its length.</summary>
+        private Vector3 ComputeStandSpotAt(AtlasRoomDef room, float elev, StationCounterFootprint counter, float atlasX)
+        {
+            float safeMinY = room.MinY + 1.10f;
+            float safeMaxY = room.MaxY - 1.10f;
+            float cx = Mathf.Clamp(atlasX, room.MinX + 1.45f, room.MaxX - 1.45f);
+
+            // Stand >= HalfDepthY + 0.78m away from counter center so capsule (r=0.38m) clears counter edge with margin.
+            float minClearDist = counter.HalfDepthY + 0.78f;
+            float northY = counter.CenterAtlasY + minClearDist;
+            float southY = counter.CenterAtlasY - minClearDist;
+            bool preferNorth = counter.CenterAtlasY >= room.Center2D.y;
+
+            bool northFits = northY <= safeMaxY &&
+                             IsPointClearOfRoomDoors(room.FloorIndex, cx, northY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+            bool southFits = southY >= safeMinY &&
+                             IsPointClearOfRoomDoors(room.FloorIndex, cx, southY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+
+            float standY;
+            if (preferNorth)
+                standY = northFits ? northY : (southFits ? southY : (northY <= room.MaxY - 0.65f ? northY : southY));
+            else
+                standY = southFits ? southY : (northFits ? northY : (southY >= room.MinY + 0.65f ? southY : northY));
+
+            return AtlasToUnity(cx, elev, standY);
         }
 
         private Material GetWallMaterialForSpan(string entryId, Color wallTint, float spanM, float heightM, bool isRockCut)
@@ -3304,7 +3527,7 @@ namespace TacSim.World
             switch (entryId)
             {
                 case "room.c01_berth_gallery": return new Color(0.75f, 0.88f, 1.0f);
-                case "room.c03_arrivals":      return new Color(1.0f, 0.92f, 0.76f);
+                case "room.c03_arrivals":      return new Color(1.0f, 0.86f, 0.62f);
                 case "room.c10_slack_line":    return new Color(1.0f, 0.72f, 0.48f);
                 case "room.c14_dockmaster":    return new Color(1.0f, 0.68f, 0.32f);
                 default:                       return new Color(0.86f, 0.93f, 1.0f);
@@ -3521,7 +3744,8 @@ namespace TacSim.World
             return false;
         }
 
-        private static GameObject SpawnWallAlignedConsoleProp(
+        /// <summary>Stands a console so that its screen looks along <paramref name="inwardYawDeg"/>, at a station and aboard a ship.</summary>
+        internal static GameObject SpawnWallAlignedConsoleProp(
             GameObject prefab,
             Transform parent,
             string instanceName,
@@ -3580,7 +3804,7 @@ namespace TacSim.World
             return tmp;
         }
 
-        private void CreateDetailPlaque(Transform parent, string keyword, string textBody, Vector3 floorPos, float inwardYawDeg = 0f)
+        private void CreateDetailPlaque(Transform parent, string keyword, string textBody, Vector3 floorPos, float inwardYawDeg = 0f, bool atGlass = false)
         {
             var plaqueRoot = new GameObject($"Plaque_{keyword}");
             plaqueRoot.transform.SetParent(parent, false);
@@ -3589,8 +3813,14 @@ namespace TacSim.World
             var bc = plaqueRoot.AddComponent<BoxCollider>();
             bc.size = new Vector3(0.95f, 1.35f, 0.75f);
             bc.center = new Vector3(0f, 0.68f, 0f);
+            bc.isTrigger = atGlass; // nothing stands there, so nobody bumps into it
 
-            if (Catalog != null && Catalog.stationConsoleProp != null)
+            if (atGlass)
+            {
+                bc.size = new Vector3(0.95f, 2.0f, 0.75f);
+                bc.center = new Vector3(0f, 1.0f, 0f);
+            }
+            else if (Catalog != null && Catalog.stationConsoleProp != null)
             {
                 SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, plaqueRoot.transform, "ObservationConsole", floorPos, inwardYawDeg, targetHeightM: 1.12f, maxDimensionM: 1.25f);
             }
@@ -3687,12 +3917,14 @@ namespace TacSim.World
             return go;
         }
 
-        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color)
+        /// <summary>A sign that <paramref name="standsFree"/> has no wall behind it and turns to the reader. From behind its words would be mirrored.</summary>
+        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color, bool standsFree = false)
         {
             string safeLabel = MushProtocol.EscapeUnityRichText(label);
             var tmp = CreateTmp3D(parent, "Sign_" + safeLabel, Vector3.zero, safeLabel, fontSize, color, allowRichText: false);
             tmp.transform.position = worldPos;
             tmp.transform.rotation = rot;
+            if (standsFree) tmp.gameObject.AddComponent<WorldBillboard>();
         }
 
         private static TextMeshPro CreateTmp3D(Transform parent, string name, Vector3 localPos, string text, float fontSize, Color color, bool allowRichText = false)

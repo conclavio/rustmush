@@ -298,8 +298,11 @@ pub(crate) fn core_leg(w: &World, hull: ObjId, seller: ObjId) -> Option<Result<C
 ///
 /// # Errors
 /// The refusal line: laden, or unreadable.
-pub(crate) fn core_leg_hold_empty(ctx: &Ctx<'_>, hull: ObjId) -> Result<(), String> {
-    let w: &World = ctx.w;
+pub(crate) fn core_leg_hold_empty(
+    ctx: &impl crate::port_tick::Reads,
+    hull: ObjId,
+) -> Result<(), String> {
+    let w = ctx.world();
     let name = w.get(hull).map(|o| o.name.to_string()).unwrap_or_default();
     let line = |text: &str| text.replace("{name}", &name);
     let hold = crate::port::ship::hull_view(w, hull)

@@ -139,7 +139,7 @@ export function buildFleetBalanceReport(
     if (med > 0 && r.totalArmor > med * 2.2) {
       anomalies.push(`Armor ${(r.totalArmor / med).toFixed(1)}x class median`);
     }
-    if (!r.isShip && r.weaponCount === 0 && !/target|tender|prospector|wrecker|crawler/i.test(r.unitId)) {
+    if (!r.isShip && r.weaponCount === 0 && !isUnarmedByDesign(r)) {
       anomalies.push("Combat unit has 0 mounted weapons");
     }
     if (r.isShip && r.interiorRoomCount === 0 && !/relay/i.test(r.unitId)) {
@@ -220,8 +220,6 @@ export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
   }
   return lines.join("\n");
 }
-
-export type FleetClassBalanceGrade = "A" | "B" | "C" | "D";
 export type ActiveDraftTierVerdict = "within_band" | "overtuned" | "undertuned" | "unique_in_class";
 
 export interface FleetClassTierSummary {
@@ -235,7 +233,6 @@ export interface FleetClassTierSummary {
   spreadRatio: number;
   overtunedIds: string[];
   undertunedIds: string[];
-  balanceGrade: FleetClassBalanceGrade;
 }
 
 export interface FleetClassTierAuditReport {
@@ -303,18 +300,6 @@ export function auditFleetClassTiers(report: FleetBalanceReport): FleetClassTier
     totalOvertuned += overtunedIds.length;
     totalUndertuned += undertunedIds.length;
 
-    const outliers = overtunedIds.length + undertunedIds.length;
-    const balanceGrade: FleetClassBalanceGrade =
-      members.length <= 1
-        ? "A"
-        : outliers === 0 && spreadRatio <= 1.8
-          ? "A"
-          : outliers <= 1 && spreadRatio <= 2.4
-            ? "B"
-            : spreadRatio <= 3.2
-              ? "C"
-              : "D";
-
     classes.push({
       unitClass: cls,
       unitCount: members.length,
@@ -326,7 +311,6 @@ export function auditFleetClassTiers(report: FleetBalanceReport): FleetClassTier
       spreadRatio,
       overtunedIds,
       undertunedIds,
-      balanceGrade,
     });
   }
 
@@ -589,7 +573,6 @@ export interface FleetRosterCoverageReport {
   errorCount: number;
   warnCount: number;
   score: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyForCampaign: boolean;
   summary: string;
 }
@@ -600,14 +583,6 @@ function cmpOrdinalFleet(a: string, b: string): number {
 
 function round1AwayFleet(v: number): number {
   return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
-}
-
-function gradeFromFleetScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 interface FleetRoleDef {
@@ -663,8 +638,14 @@ const CANONICAL_FLEET_ROLES: ReadonlyArray<FleetRoleDef> = [
   },
 ];
 
-const UTILITY_GROUND_UNIT_RE = /(target|tender|prospector|wrecker|crawler)/i;
+const UTILITY_GROUND_UNIT_RE = /(target|tender|prospector|wrecker|crawler|conduct)/i;
 const RELAY_SHIP_RE = /relay/i;
+
+/** Stations, drones and the utility and proving rigs carry no guns. */
+function isUnarmedByDesign(row: { unitId: string; unitClass: string }): boolean {
+  const unitClass = row.unitClass.toLowerCase();
+  return unitClass === "station" || unitClass === "drone" || UTILITY_GROUND_UNIT_RE.test(row.unitId);
+}
 
 /**
  * Audit campaign fleet roster coverage across the 6 canonical spacecraft and ground
@@ -733,7 +714,9 @@ export function auditFleetRosterCoverage(
     const isUtilityGround = UTILITY_GROUND_UNIT_RE.test(r.unitId);
     const isRelayShip = RELAY_SHIP_RE.test(r.unitId);
 
-    if (r.dryMassT <= 0) {
+    // The mass is part of the logistics block, which only ships and vehicles must have
+    // (`UnitSpec::check` in crates/tacsim/src/definitions/unit.rs). The server sends 0 for the rest.
+    if (r.dryMassT <= 0 && (r.isShip || r.unitClass.toLowerCase() === "vehicle")) {
       findings.push({
         code: "ZERO_MASS_UNIT",
         severity: "error",
@@ -743,7 +726,7 @@ export function auditFleetRosterCoverage(
         message: `Unit '${r.unitId}' has non-positive dry mass (${r.dryMassT} t).`,
       });
     }
-    if (!r.isShip && r.weaponCount === 0 && !isUtilityGround) {
+    if (!r.isShip && r.weaponCount === 0 && !isUnarmedByDesign(r)) {
       findings.push({
         code: "UNARMED_COMBAT_UNIT",
         severity: "error",
@@ -785,11 +768,10 @@ export function auditFleetRosterCoverage(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const score = Math.max(0, Math.min(100, 100 - errorCount * 15 - warnCount * 8));
-  const grade = gradeFromFleetScore(score);
   const readyForCampaign = errorCount === 0 && coveredRoleCount === totalRoleCount;
   const avgShipDryMassT = shipCount > 0 ? round1AwayFleet(shipMassSum / shipCount) : 0;
   const avgGroundEhp = groundUnitCount > 0 ? roundIntAwayFleet(groundEhpSum / groundUnitCount) : 0;
-  const summary = `Fleet Coverage ${grade} (${score}%) · ${coveredRoleCount}/${totalRoleCount} roles (${roleCoveragePct}%) · ${shipCount} ships / ${groundUnitCount} ground · ${errorCount}e/${warnCount}w`;
+  const summary = `Fleet Coverage: advice score ${score}% · ${coveredRoleCount}/${totalRoleCount} roles (${roleCoveragePct}%) · ${shipCount} ships / ${groundUnitCount} ground · ${errorCount}e/${warnCount}w`;
 
   return {
     totalUnitCount: rows.length,
@@ -807,7 +789,6 @@ export function auditFleetRosterCoverage(
     errorCount,
     warnCount,
     score,
-    grade,
     readyForCampaign,
     summary,
   };

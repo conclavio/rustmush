@@ -186,6 +186,8 @@ struct Rig {
     /// The typed-state documents the seeded pools wrote (`(ns, key)` → value),
     /// hydrated into the engine after a reboot as the server's boot does.
     typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+    /// The number that `panel.changed` last gave each player for `port.finance/coop`.
+    coop_heard: BTreeMap<ObjId, u64>,
 }
 
 fn no_refused_writes(tw: &TestWorld) {
@@ -212,6 +214,7 @@ fn boot_unsettled(roster: Roster) -> Rig {
         roster,
         store: HashMap::new(),
         typed: BTreeMap::new(),
+        coop_heard: BTreeMap::new(),
     }
 }
 
@@ -276,6 +279,7 @@ fn reboot_with(
         roster,
         store,
         typed,
+        coop_heard: BTreeMap::new(),
     }
 }
 
@@ -737,6 +741,8 @@ fn load_cells(indent: &str) -> Vec<String> {
         format!("{indent}space torpedoes, canistered: 0 t · 0.0 m³"),
         format!("{indent}spinal gun rounds: 0 t · 0.0 m³"),
         format!("{indent}point-defense rounds, boxed: 0 t · 0.0 m³"),
+        // Doc 53 unit CL.13b: the decoy canister.
+        format!("{indent}decoy canister, crated: 0 t · 0.0 m³"),
         format!("{indent}TOTAL: 100 t · 120.0 m³"),
         format!("{indent}LIMIT: 100 t · 120 m³"),
         format!("{indent}FULL: mass and packed volume"),
@@ -2999,6 +3005,33 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             })
             .expect("port.trade reply panel")
     };
+    // The sample is a page of the board as the clients' own tests know it, without the bids for the
+    // goods of the lode test: those are counted in cases, or are finds, and they alone would fill the page.
+    let goods = store(&rig.tw).goods().expect("the goods table").clone();
+    let in_cases = |good: &str| {
+        goods
+            .goods
+            .iter()
+            .any(|row| row.id.as_str() == good && (row.ledger_unit == "case" || row.is_find))
+    };
+    let cases: Vec<_> = ceres_map(&rig.tw)
+        .vendors
+        .values()
+        .flat_map(|vendor| vendor.bids.clone())
+        .filter(|(good, _)| {
+            goods
+                .good(good)
+                .is_some_and(|good| good.ledger_unit == "case" || good.is_find)
+        })
+        .map(|(_, bid)| mush_market::ListingId(bid.listing))
+        .collect();
+    assert_eq!(cases.len(), 22);
+    for listing in cases {
+        crate::support::with_ctx(&mut rig.tw, |ctx| {
+            mush_market::withdraw_listing(ctx, listing)
+        })
+        .expect("the bid is withdrawn");
+    }
     let first = query_trade(&mut rig.tw, who);
     let ask_id = first["listings"]
         .as_array()
@@ -3015,6 +3048,9 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
     let quoted = run(&mut rig.tw, who, &format!("+market/quote #{ask_id}=2"));
     assert!(quoted.contains("Quote #"), "the quote stands: {quoted}");
     let mut frame = query_trade(&mut rig.tw, who);
+    if let Some(prices) = frame["market_bulletins"]["by_good"].as_object_mut() {
+        prices.retain(|good, _| !in_cases(good));
+    }
     assert!(
         frame["open_quotes"]
             .as_array()
@@ -3040,6 +3076,9 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             "unit": "t",
             "stowage": "stow.bulk",
             "qty": 3,
+            "movable_qty": 3,
+            "bid_here": null,
+            "handing_over_qty": 0,
             "unit_mass_kg": 1000,
             "unit_volume_l": 400,
             "total_mass_kg": 3000,
@@ -3365,4 +3404,505 @@ fn review_b57_port_trade_open_locker_branch_projects_vault_items_and_daily_rent(
             .any(|it| it["good"].as_str() == Some("metals") && it["qty"].as_u64() == Some(3)),
         "open locker branch projects stored metals lot: {open_stocked}"
     );
+
+    // B-432: while the goods do not read, nothing is said of the locker, as of the hold. It is not
+    // shown as empty, with no rent.
+    use crate::in3_order_contract::{families, read_through};
+    let (_, dark) = families(&crate::driving_rig::stocked());
+    let (industry, _) = families(&rig);
+    read_through(&mut rig, &industry, &dark);
+    let unread = query_trade(&mut rig.tw, owner);
+    assert_eq!(unread["ship"]["stowage"], serde_json::Value::Null);
+    assert_eq!(unread["locker"], serde_json::Value::Null, "{unread}");
+}
+
+fn finance(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        serde_json::json!({ "sections": ["coop", "obligations", "contracts"] }),
+    )
+}
+
+/// Open a one-time debt of `minor` from `who` to the Trust, as a rig lease's charge is.
+fn charge(rig: &mut Rig, who: ObjId, minor: i64) -> u64 {
+    charge_due_in(rig, who, minor, 28 * 86_400)
+}
+
+/// [`charge`], due `ic_secs` from now.
+fn charge_due_in(rig: &mut Rig, who: ObjId, minor: i64, ic_secs: i64) -> u64 {
+    let own = own_account(&rig.tw, who).expect("the pilot's account");
+    let trusts = trust_account(&rig.tw);
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        let namespace = tacsim::surface::retrieval::DEBT_NAMESPACE;
+        let amount = mush_economy::Amount::from_minor(minor);
+        let due = ctx.w.world_ic_now().at + ic_secs;
+        mush_economy::create_debt_due(ctx, (own, trusts), amount, namespace, due)
+    })
+    .expect("the debt")
+    .0
+}
+
+/// **B-497: a debt row carries no account number its reader may not view.** The pilot owes the
+/// Trust a charge. `@obligation/show` names the pilot's own account and prints "an account" for
+/// the Trust's, and `port.finance` sends the one number and a null.
+#[test]
+fn b497_a_debt_names_only_the_accounts_its_reader_may_view() {
+    let (mut rig, who) = enrolled();
+    let own = own_account(&rig.tw, who).expect("the pilot's account");
+    let debt = charge(&mut rig, who, 12_500);
+    let shown = run(&mut rig.tw, who, &format!("@obligation/show {debt}"));
+    assert!(shown.contains("an account"), "{shown}");
+
+    let frame = finance(&mut rig, who);
+    let row = &frame["obligations"]["rows"][0];
+    assert_eq!(row["id"], debt, "{frame}");
+    assert_eq!(row["role"], "debtor");
+    assert_eq!(row["debit_account_id"], own.0);
+    assert_eq!(
+        row["credit_account_id"],
+        serde_json::Value::Null,
+        "the Trust's account #{} is not the pilot's to read",
+        trust_account(&rig.tw).0
+    );
+}
+
+/// **B-495, B-502: the debts of `port.finance` are those of `+debts`.** The charter's placeholder
+/// rent is in neither. A charge is in both with its creditor, and the feed says of each debt what
+/// `+debts/pay` does with it.
+#[test]
+fn b495_the_debts_are_those_that_the_debts_command_lists_and_pays() {
+    let (mut rig, who) = enrolled();
+    let lease = lease_of(&rig.tw, who);
+    let rent = ObligationCause::Contract(lease);
+    let snapshot = economy(&rig.tw).snapshot();
+    assert!(snapshot.obligations().any(|o| o.cause == rent));
+    let out = run(&mut rig.tw, who, "+debts");
+    assert!(out.contains(tacsim::surface::retrieval::NO_DEBTS), "{out}");
+    let frame = finance(&mut rig, who);
+    assert_eq!(frame["obligations"]["total"], 0, "{frame}");
+    assert_eq!(frame["contracts"]["rows"][0]["is_personal"], true);
+
+    let small = charge(&mut rig, who, 12_500);
+    let large = charge(&mut rig, who, 9_000_000_000);
+    let listed = run(&mut rig.tw, who, "+debts");
+    let frame = finance(&mut rig, who);
+    let rows = frame["obligations"]["rows"].as_array().expect("the debts");
+    assert_eq!(rows.len(), 2, "{frame}");
+    let rows: Vec<serde_json::Value> = [small, large]
+        .iter()
+        .map(|id| rows.iter().find(|row| row["id"] == *id).cloned())
+        .map(|row| row.unwrap_or_else(|| panic!("both charges: {frame}")))
+        .collect();
+    for row in &rows {
+        let creditor = row["counterparty"]["name"].as_str().expect("the creditor");
+        let line = format!(
+            "#{}  {} to {creditor}",
+            row["id"],
+            row["amount_text"].as_str().expect("the amount")
+        );
+        assert!(listed.contains(&line), "{line} in {listed}");
+        assert_eq!(row["cause"], "charge");
+        assert_eq!(row["due"]["clock"], "ic");
+        assert_eq!(row["repeats"], false);
+    }
+    let blocked = rows[1]["pay_blocked_text"].as_str().expect("a reason");
+    assert_eq!(rows[1]["can_pay"], false);
+    let out = run(&mut rig.tw, who, &format!("+debts/pay {large}"));
+    assert!(out.contains(blocked), "{blocked}: {out}");
+    assert_eq!(rows[0]["can_pay"], true, "{}", rows[0]);
+    assert_eq!(rows[0]["pay_blocked_text"], serde_json::Value::Null);
+    let out = run(&mut rig.tw, who, &format!("+debts/pay {small}"));
+    assert!(out.contains(&format!("Debt #{small} paid")), "{out}");
+    assert_eq!(finance(&mut rig, who)["obligations"]["total"], 1);
+}
+
+/// **B-495: a charge whose date passes while it is suspended is still a debt.** It has no next
+/// date then, as the charter's placeholder rent has none, but once staff put it back `+debts` lists
+/// it and `+debts/pay` takes it, and so the feed says.
+#[test]
+fn b495_a_charge_that_was_suspended_past_its_date_is_still_a_debt() {
+    let (mut rig, who) = enrolled();
+    let debt = charge_due_in(&mut rig, who, 12_500, 60);
+    let told = |rig: &mut Rig| {
+        let frame = finance(rig, who);
+        assert_eq!(frame["obligations"]["total"], 1);
+        let row = &frame["obligations"]["rows"][0];
+        assert_eq!(row["id"], debt, "{frame}");
+        assert_eq!(row["missed_total"], 0, "{frame}");
+        let due = row["due"].is_null();
+        (row["status"].clone(), due, row["can_pay"].clone())
+    };
+    let out = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@obligation/suspend {debt}=a check"),
+    );
+    assert!(out.contains("suspended"), "{out}");
+    let suspended = (serde_json::json!("suspended"), true, false.into());
+    assert_eq!(told(&mut rig), suspended);
+    sweep(&mut rig.tw, 120);
+    assert_eq!(told(&mut rig), suspended);
+
+    let _ = run(&mut rig.tw, GOD, &format!("@obligation/resume {debt}"));
+    let listed = run(&mut rig.tw, who, "+debts");
+    assert!(listed.contains(&format!("#{debt}  ")), "{listed}");
+    let owed = (serde_json::json!("active"), true, true.into());
+    assert_eq!(told(&mut rig), owed);
+    let out = run(&mut rig.tw, who, &format!("+debts/pay {debt}"));
+    assert!(out.contains(&format!("Debt #{debt} paid")), "{out}");
+    assert_eq!(finance(&mut rig, who)["obligations"]["total"], 0);
+}
+
+/// **B-496: an organization's debt is not called its officer's own.** `+debts` does not list it,
+/// `+debts/pay` refuses it, and the feed says whose it is and puts the officer's own first.
+#[test]
+fn b496_an_organizations_debt_says_which_organizations_it_is() {
+    let (mut rig, who) = enrolled();
+    for line in [
+        "@org/create Brask".to_owned(),
+        format!("@account/open org:Brask={}", tacsim::CREDIT),
+        format!("@org/grant #{}=Brask economy.account.post", who.0),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Permission denied"), "{line}: {out}");
+    }
+    let own = charge(&mut rig, who, 100);
+    let (org, account) = economy(&rig.tw)
+        .snapshot()
+        .accounts()
+        .filter_map(|a| match a.owner {
+            PrincipalId::Organization(org) => Some((org, a.id)),
+            _ => None,
+        })
+        .last()
+        .expect("the organization's account");
+    let trusts = trust_account(&rig.tw);
+    let line = format!("@obligation/create {account}={trusts} 4000000 every=ic:86400 start=86400");
+    let out = run(&mut rig.tw, GOD, &line);
+    assert!(out.contains("created"), "{out}");
+
+    let frame = finance(&mut rig, who);
+    let rows = &frame["obligations"]["rows"];
+    assert_eq!(rows[0]["id"], own, "{frame}");
+    assert_eq!(rows[0]["is_personal"], true);
+    let theirs = &rows[1];
+    assert_eq!(theirs["is_personal"], false, "{frame}");
+    assert_eq!(theirs["organization_id"], org.0);
+    assert_eq!(theirs["organization_name"], "Brask");
+    // Staff made it by hand, and `@obligation/show` tells the officer only of "an account".
+    assert_eq!(theirs["counterparty"], serde_json::Value::Null);
+    assert_eq!(theirs["repeat_ic_secs"], 86_400);
+    assert_eq!(theirs["can_pay"], false);
+    let blocked = theirs["pay_blocked_text"].as_str().expect("a reason");
+    let out = run(&mut rig.tw, who, &format!("+debts/pay {}", theirs["id"]));
+    assert!(out.contains(blocked), "{blocked}: {out}");
+}
+
+/// **B-499: the buyout gap is there while the pilot can buy her, and at no other time.** It is
+/// null once the buyout is filed, when she is theirs, and after the charter has ended.
+#[test]
+fn b499_the_buyout_gap_is_only_there_while_she_can_be_bought() {
+    let gap = |rig: &mut Rig, who| {
+        let coop = finance(rig, who)["coop"].clone();
+        assert_eq!(
+            coop["buyout_gap_text"].is_null(),
+            coop["buyout_gap_minor"].is_null()
+        );
+        (coop["status"].clone(), coop["buyout_gap_minor"].clone())
+    };
+    let status = |word: &str| serde_json::json!(word);
+    let null = serde_json::Value::Null;
+
+    let (mut rig, who) = enrolled();
+    let buyout = store(&rig.tw).enrolment_of(who).expect("hers").buyout_minor;
+    let account = own_account(&rig.tw, who).expect("the pilot's account");
+    let missing = buyout - balance(&rig.tw, account);
+    assert!(missing > 0);
+    assert_eq!(gap(&mut rig, who), (status("active"), missing.into()));
+    let treasury = ceres_map(&rig.tw).treasury.expect("a treasury");
+    let mint = format!("@econ/mint {treasury}={} {buyout}", account.0);
+    let _ = run(&mut rig.tw, GOD, &mint);
+    assert_eq!(gap(&mut rig, who), (status("active"), 0.into()));
+    let out = run(&mut rig.tw, who, "+coop/buyout");
+    assert!(
+        out.contains("The Registry writes the title transfer"),
+        "{out}"
+    );
+    assert_eq!(gap(&mut rig, who), (status("buyout_pending"), null.clone()));
+    sweep(&mut rig.tw, 31);
+    assert_eq!(gap(&mut rig, who), (status("graduated"), null.clone()));
+
+    let (mut rig, who) = enrolled();
+    let lease = lease_of(&rig.tw, who);
+    let _ = rig.tw.run(GOD, &format!("@contract/cancel #{}", lease.0));
+    assert_eq!(gap(&mut rig, who), (status("revoked"), null));
+}
+
+/// **B-491: the order book is whole at a shipped port.** Ceres prices 27 goods and the list stopped
+/// at 24, so water ice, then the last by its code, never had a row. The last is now wire gold.
+#[test]
+fn b491_the_order_book_has_every_good_ceres_prices() {
+    let (mut rig, who) = enrolled();
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        serde_json::json!({ "sections": ["order_depth"] }),
+    );
+    let book = &frame["order_depth"];
+    let rows = book["rows"].as_array().expect("the order book");
+    let last = rows.last().map(|row| &row["good_label"]);
+    assert_eq!(last, Some(&serde_json::json!("wire gold")), "{book}");
+    assert!(rows.iter().any(|row| row["good_label"] == "water ice"));
+    assert_eq!(book["total"], serde_json::json!(rows.len()));
+    assert_eq!(book["truncated"], false);
+}
+
+/// The gates of the Co-op's desk in `port.finance`: the section, the act and the command.
+const COOP_GATES: [(&str, &str, &str); 3] = [
+    ("coop", "buy_out", "+coop/buyout"),
+    ("coop", "release", "+coop/release"),
+    ("coop_offer", "enroll", "+coop/enroll Night Ferry"),
+];
+
+/// What `who` reads of the Co-op: their statement and what it offers. **Every act that the feed says
+/// no to is refused with the text beside it**, and none of the refusals changes the feed.
+fn coop_agrees(rig: &mut Rig, who: ObjId) -> (serde_json::Value, serde_json::Value) {
+    let read = |rig: &mut Rig| {
+        let asked = serde_json::json!({ "sections": ["coop", "coop_offer"] });
+        let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+        let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+        (frame["coop"].clone(), frame["coop_offer"].clone())
+    };
+    let shown = read(rig);
+    for (section, act, command) in COOP_GATES {
+        let row = if section == "coop" {
+            &shown.0
+        } else {
+            &shown.1
+        };
+        if row.is_null() {
+            continue;
+        }
+        let blocked = row[format!("{act}_blocked_text")].as_str();
+        assert_eq!(row[format!("can_{act}")], blocked.is_none(), "{act}: {row}");
+        if let Some(blocked) = blocked {
+            assert_eq!(run(&mut rig.tw, who, command).trim(), blocked, "{command}");
+        }
+    }
+    assert_eq!(read(rig), shown, "a refusal changed something");
+    shown
+}
+
+/// The refusal of `act`, which the feed must refuse.
+fn coop_refusal<'a>(row: &'a serde_json::Value, act: &str) -> &'a str {
+    let blocked = row[format!("{act}_blocked_text")].as_str();
+    blocked.unwrap_or_else(|| panic!("{act} is open: {row}"))
+}
+
+/// Who is told that their `coop` changed since the last time.
+fn told_of_coop(rig: &mut Rig) -> Vec<ObjId> {
+    let now = rig.tw.world().now().saturating_add(2);
+    rig.tw.set_now(now);
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    let numbers = out.events().iter().filter_map(|(audience, event)| {
+        let (Audience::Actor(who), OutputEvent::Panel { feed, data, .. }) = (audience, event)
+        else {
+            return None;
+        };
+        let number = data["revisions"]["port.finance/coop"].as_u64();
+        number
+            .filter(|_| feed == "panel.changed")
+            .map(|n| (*who, n))
+    });
+    let heard = rig.coop_heard.clone();
+    rig.coop_heard.extend(numbers);
+    let news = rig.coop_heard.iter();
+    news.filter(|(who, n)| heard.get(who) != Some(n))
+        .map(|(who, _)| *who)
+        .collect()
+}
+
+/// **Every gate of the Co-op's desk is the answer of its command** (doc 53c CL.28b), from the terms to
+/// a second charter, and the offer has the figures that `+coop` quotes. A change of the books is told
+/// to the captain whose they are and to nobody else.
+#[test]
+fn the_coops_desk_answers_as_its_gates_say() {
+    let mut rig = boot(Roster::bare());
+    let who = pilot(&mut rig, "Pilot", 1);
+    let desk = c05(&rig.tw);
+    let gallery = c01(&rig.tw);
+    let nobody = rig.tw.spawn_player("Nobody");
+    teleport(&mut rig.tw, nobody, desk);
+    let _ = told_of_coop(&mut rig);
+
+    // ---- One who never signed ----
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert!(statement.is_null(), "{statement}");
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    assert_eq!(offer["pays_stake"], true);
+    assert_eq!(offer["ship_class"], "Dray");
+    assert_eq!(offer["cargo_limit_kg"], 100_000);
+    assert_eq!(offer["port"], "ceres_port");
+    assert_eq!(offer["dormancy_utc_secs"], 7 * 24 * 60 * 60);
+    let terms = run(&mut rig.tw, who, "+coop");
+    let word = |key: &str| offer[key].as_str().expect("a word").to_owned();
+    for quoted in [
+        format!("Terms: a {} stake", word("stake_text")),
+        format!("; {}‰ of trading margin", offer["share_permille"]),
+        format!("and {} of your trading margin", word("share_words")),
+        "Go a real week without a departure".to_owned(),
+        format!("buyout {}, fixed at signing", word("buyout_text")),
+        format!(
+            "Drays free: {} of {}.",
+            offer["free_ship_count"], offer["ship_count"]
+        ),
+        format!(
+            "Enroll at the {} in {}",
+            word("office_name"),
+            word("port_name")
+        ),
+    ] {
+        assert!(terms.contains(&quoted), "{quoted}: {terms}");
+    }
+    let (_, offer) = coop_agrees(&mut rig, nobody);
+    assert_eq!(coop_refusal(&offer, "enroll"), NO_ACCOUNT_MATCH);
+    teleport(&mut rig.tw, who, gallery);
+    let (_, offer) = coop_agrees(&mut rig, who);
+    assert!(coop_refusal(&offer, "enroll").contains("is signed at the"));
+    teleport(&mut rig.tw, who, desk);
+    assert_eq!(told_of_coop(&mut rig), [], "nobody signed");
+
+    // ---- The charter ----
+    let out = enrol(&mut rig, who, "Salt Moth");
+    assert!(out.contains("now the Salt Moth"), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let row = ceres_map(&rig.tw).hulls[0].clone();
+    let hold = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, hold, "propellant", 53, LotId(1));
+    seed_pool(&mut rig, hold, "provisions", 19, LotId(2));
+    let (statement, signed) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["stake_minor"], offer["stake_minor"]);
+    assert_eq!(statement["buyout_minor"], offer["buyout_minor"]);
+    assert_eq!(statement["share_permille"], offer["share_permille"]);
+    assert_eq!(statement["in_force"], true, "{statement}");
+    assert_eq!(statement["title_is_own"], false);
+    assert!(coop_refusal(&statement, "buy_out").starts_with("The buyout is 90000.00cr"));
+    assert_eq!(statement["can_release"], true);
+    let forfeits = serde_json::json!({ "reaction_mass_t": 53, "crew_days": 19 });
+    assert_eq!(statement["release_forfeits"], forfeits);
+    assert_eq!(coop_refusal(&signed, "enroll"), ENROLLED_ONCE);
+    assert_eq!(signed["free_ship_count"], 7);
+    assert_eq!(signed["pays_stake"], false);
+    // Another character of the account reads no statement, and may not sign.
+    let alt = pilot_on(&mut rig, "Alt", account("PilotAcct", 1));
+    let (statement, offer) = coop_agrees(&mut rig, alt);
+    assert!(statement.is_null(), "{statement}");
+    assert_eq!(coop_refusal(&offer, "enroll"), ENROLLED_ONCE);
+    assert_eq!(offer["pays_stake"], false);
+    teleport(&mut rig.tw, who, gallery);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    let refused = coop_refusal(&statement, "release");
+    assert!(
+        refused.starts_with("A charter is handed back at"),
+        "{refused}"
+    );
+
+    // ---- Handed back ----
+    teleport(&mut rig.tw, who, desk);
+    let out = run(&mut rig.tw, who, "+coop/release");
+    let left = "The 53 t of reaction mass and 19 crew-days aboard stay with her.";
+    assert!(out.contains(left), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "revoked");
+    assert_eq!(statement["in_force"], false);
+    // Her hold is the Trust's now.
+    assert_eq!(statement["release_forfeits"], serde_json::Value::Null);
+    assert_eq!(statement["can_buy_out"], false);
+    assert_eq!(statement["can_release"], false);
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    assert_eq!(offer["pays_stake"], false);
+
+    // ---- The other character signs, and the first one's statement is gone ----
+    let out = enrol(&mut rig, alt, "Second Wind");
+    assert!(out.contains("No second stake"), "{out}");
+    let mut told = told_of_coop(&mut rig);
+    told.sort_unstable();
+    assert_eq!(told, [who, alt]);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert!(statement.is_null(), "{statement}");
+    seed_pool(&mut rig, hold, "metals", 5, LotId(3));
+    let (statement, _) = coop_agrees(&mut rig, alt);
+    let refused = coop_refusal(&statement, "release");
+    assert!(refused.contains("still carries cargo"), "{refused}");
+}
+
+/// **A captain who can pay may buy her out, once** (doc 53c CL.28b): the feed says so while the lease
+/// stands and she lies at Ceres, and whose she is after it. While a lease is disputed nobody may buy
+/// or release, and the captain is told of it though the books stay as they were.
+#[test]
+fn a_captain_who_can_pay_is_offered_the_buyout_once() {
+    let (mut rig, who) = enrolled();
+    let _ = told_of_coop(&mut rig);
+    let purse = own_account(&rig.tw, who).expect("the pilot's account");
+    let treasury = ceres_map(&rig.tw).treasury.expect("a treasury");
+    let mint = format!("@econ/mint {treasury}={} 9000000", purse.0);
+    let _ = run(&mut rig.tw, GOD, &mint);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["can_buy_out"], true, "{statement}");
+    let out = run(&mut rig.tw, who, "+coop/buyout");
+    assert!(out.contains("writes the title transfer"), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "buyout_pending");
+    assert_eq!(statement["title_is_own"], false);
+    assert_eq!(coop_refusal(&offer, "enroll"), ENROLLED_ONCE);
+    sweep(&mut rig.tw, 31);
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "graduated");
+    assert_eq!(statement["title_is_own"], true, "{statement}");
+    let hers = tacsim::port::buyout::ALREADY_GRADUATED
+        .replace("{name}", "Salt Moth")
+        .replace("{mark}", "FPC-D-0401");
+    for act in ["buy_out", "release"] {
+        assert_eq!(coop_refusal(&statement, act), hers);
+    }
+    let graduated = tacsim::port::coop::GRADUATED_ONCE;
+    assert_eq!(coop_refusal(&offer, "enroll"), graduated);
+
+    let (mut rig, who) = enrolled();
+    let _ = told_of_coop(&mut rig);
+    let lease = lease_of(&rig.tw, who);
+    let _ = run(&mut rig.tw, who, &format!("@contract/dispute #{}", lease.0));
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "active");
+    assert_eq!(statement["in_force"], false);
+    let dark = CHARTER_NOT_IN_FORCE
+        .replace("{name}", "Salt Moth")
+        .replace("{mark}", "FPC-D-0401");
+    for act in ["buy_out", "release"] {
+        assert_eq!(coop_refusal(&statement, act), dark);
+    }
+}
+
+/// **The desk signs no captain who is behind with a debt** (Q-41-13), and `can_enroll` says so with the
+/// line that `+coop/enroll` gives.
+#[test]
+fn a_captain_behind_with_a_debt_is_not_offered_a_charter() {
+    let (mut rig, who) = enrolled();
+    let _ = run(&mut rig.tw, who, "+coop/release");
+    let (_, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    let _ = charge_due_in(&mut rig, who, 9_000_000_000, 60);
+    sweep(&mut rig.tw, 120);
+    let (_, offer) = coop_agrees(&mut rig, who);
+    let refused = coop_refusal(&offer, "enroll");
+    assert!(refused.contains("in delinquent debts"), "{refused}");
 }

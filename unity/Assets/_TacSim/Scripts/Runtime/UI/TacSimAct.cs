@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TacSim.Net;
+
+namespace TacSim.UI
+{
+    /// <summary>What an act is for. One that spends is a normal one with a price.</summary>
+    internal enum TacSimKitKind { Normal, Destructive, Quest }
+
+    /// <summary>A button of a row, with the command that it sends.</summary>
+    internal sealed class TacSimAct
+    {
+        public string Label;
+        /// <summary>False when the act is not for this player: then there is no button.</summary>
+        public bool Offered = true;
+        /// <summary>Why the button is off, or null. Plain text.</summary>
+        public string Reason;
+        /// <summary>Null while the button is off.</summary>
+        public string Command;
+        /// <summary>
+        /// What an act does that ends or spends something. It takes a second press and goes out once. Null for another.
+        /// </summary>
+        public string Names;
+        /// <summary>For a button of the window alone, which sends nothing.</summary>
+        public Action Local;
+
+        // ---- For the buttons of the kit (TacSimKitButton) ----
+
+        /// <summary>What the first press belongs to beside the command and what it names, such as the number of an offer.</summary>
+        public string Id;
+        /// <summary>What it costs, in a part of the button of its own, or null.</summary>
+        public string Price;
+        /// <summary>What goes out in all, where that is more than the price. It stands there while the button waits for the second press.</summary>
+        public string Total;
+        public TacSimKitKind Kind;
+        /// <summary>The label while the button waits for the second press, and the one while the act is on its way.</summary>
+        public string Asks = "Confirm", OutWords = "Sent";
+        /// <summary>
+        /// The button says that the act is on its way also after one press. One with <see cref="Names"/> that sends a line always
+        /// does. One that can be sent again and again, such as a look at a person, never does.
+        /// </summary>
+        public bool GoesOnce;
+        /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
+        public bool IsUnknown;
+
+        public bool IsOn => Command != null || Local != null;
+
+        public static TacSimAct From(string label, PortGateButton gate, string command, string names = null)
+        {
+            string reason = gate.Reason;
+            if (gate.Interactable && string.IsNullOrEmpty(command)) reason = "The server did not say which one it is.";
+            bool on = gate.Interactable && !string.IsNullOrEmpty(command);
+            return new TacSimAct { Label = label, Offered = gate.Offered, Reason = reason, Command = on ? command : null, Names = names, IsUnknown = gate.IsUnknown };
+        }
+
+        /// <summary>One that has no gate: the server answers it.</summary>
+        public static TacSimAct Free(string label, string command) => string.IsNullOrEmpty(command)
+            ? Off(label, "The server did not say which one it is.")
+            : new TacSimAct { Label = label, Command = command };
+
+        public static TacSimAct Off(string label, string reason) => new TacSimAct { Label = label, Reason = reason };
+
+        /// <summary>An act of a desk.</summary>
+        public static TacSimAct Of(TacSimBayAct act) => From(act.Label.ToUpperInvariant(), act.Gate, act.Command, act.Twice ? act.Names : null);
+    }
+
+    /// <summary>A row of a list: its words, which are rich text, and its buttons.</summary>
+    internal sealed class TacSimActCard
+    {
+        public string Text;
+        public readonly List<TacSimAct> Acts = new List<TacSimAct>();
+        /// <summary>Buttons of the window that belong to it and stand somewhere else. Their reasons stand here too.</summary>
+        public readonly List<TacSimAct> Elsewhere = new List<TacSimAct>();
+
+        public TacSimActCard(string text, params TacSimAct[] acts)
+        {
+            Text = text;
+            Acts.AddRange(acts.Where(act => act.Offered));
+        }
+
+        /// <summary>Why buttons are off, each reason once, after the names of its buttons. Plain text.</summary>
+        public List<string> WhyOff() => Acts.Concat(Elsewhere)
+            .Where(act => act.Offered && !act.IsOn && !string.IsNullOrEmpty(act.Reason))
+            .GroupBy(act => act.Reason)
+            .Select(same => $"{string.Join(", ", same.Select(act => act.Label).Distinct())}: {same.Key}")
+            .ToList();
+    }
+}

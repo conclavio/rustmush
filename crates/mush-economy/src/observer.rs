@@ -28,12 +28,19 @@
 //! dropped with a loud log — events are notifications, never authority, so dropping
 //! one costs a chronicle line and never money.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mush_core::Ctx;
+use mush_core::{Ctx, World};
+use mush_org::PrincipalId;
 
+use crate::contract::EconomicContract;
+use crate::ids::TransactionId;
 use crate::module::EconomyStore;
-use crate::record::EconomicEvent;
+use crate::obligation::Obligation;
+use crate::record::{
+    Account, ApprovalRequest, EconomicAsset, EconomicEvent, Hold, HoldPurpose, Vault,
+};
 
 /// How deep a chain of observer-driven economy events may run before the emission
 /// is dropped and logged. Four is well past every legitimate chain (a settlement
@@ -50,6 +57,148 @@ pub trait EconomyObserver: Send + Sync + std::fmt::Debug {
     /// Handle one event. **Never panics** (the sweep drives the same emissions from
     /// a tick handler) and never assumes the event is the whole story.
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, ev: &EconomicEvent);
+
+    /// Hear of **every write of a record**, also of one that an event is too much for: a charge
+    /// that is taken once more, an acceptance, a balance. It is for whoever tells a reader that
+    /// what they see has changed. It gets no `Ctx`, so nothing can be posted from it.
+    fn on_written(&self, w: &mut World, record: Written<'_>) {
+        let _ = (w, record);
+    }
+}
+
+/// One record of the economy as it was just written.
+#[derive(Clone, Copy, Debug)]
+pub enum Written<'a> {
+    /// An account: its balance, what is held on it, its status or its rule.
+    Account(&'a Account),
+    /// A hold.
+    Hold(&'a Hold),
+    /// A debt.
+    Obligation {
+        /// The debt as it is now.
+        debt: &'a Obligation,
+        /// Its two sides before.
+        before: &'a [PrincipalId],
+    },
+    /// A contract.
+    Contract {
+        /// The contract as it is now.
+        contract: &'a EconomicContract,
+        /// Its parties before.
+        before: &'a [PrincipalId],
+    },
+    /// A request for an approval.
+    Approval(&'a ApprovalRequest),
+    /// An asset: its title, its assignment, a claim on it, a theft report, whether it is frozen. A
+    /// reader is told only when what they may read of it changed, so it comes with how it was.
+    Asset {
+        /// The asset as it is now.
+        asset: &'a EconomicAsset,
+        /// As it was before, `None` for a new one.
+        before: Option<&'a EconomicAsset>,
+    },
+    /// A vault: that it was made, its status, its owner or its name, or the things that lie in it. The
+    /// goods in it are the inventory's to tell of.
+    Vault {
+        /// The vault as it is now.
+        vault: &'a Vault,
+        /// As it was before it changed hands.
+        before: Option<&'a Vault>,
+    },
+}
+
+/// Tell every wired observer of one write.
+pub(crate) fn written(w: &mut World, record: Written<'_>) {
+    let observers = w
+        .module_state::<EconomyStore>()
+        .map(EconomyStore::observers);
+    for observer in observers.iter().flat_map(|table| table.iter()) {
+        observer.on_written(w, record);
+    }
+}
+
+/// Tell of each asset that a post changed and nobody was told of yet.
+pub(crate) fn tell_assets(w: &mut World) {
+    let store = w.module_state_mut::<EconomyStore>();
+    let changed = store.map(|store| store.snapshot.take_untold_assets());
+    for (object, before) in changed.unwrap_or_default() {
+        let store = w.module_state::<EconomyStore>();
+        let asset = store.and_then(|store| store.snapshot().asset(object).cloned());
+        if let Some(asset) = &asset {
+            let before = before.as_ref();
+            written(w, Written::Asset { asset, before });
+        }
+    }
+}
+
+/// Tell of the records of every transaction that nobody was told of yet: those of a closed action
+/// (a purchase of a mind's license, a core fitted), whose commit installs its money itself. A
+/// contract is told of when the transaction moves its escrow, and a hold that went with its ship by the
+/// install itself, which leaves word of it (`EconomyStore::untold_vaults`).
+pub(crate) fn tell_posts(w: &mut World) {
+    let Some(store) = w.module_state_mut::<EconomyStore>() else {
+        return;
+    };
+    let from = std::mem::replace(&mut store.next_untold, store.next_transaction);
+    if from == store.next_transaction {
+        return;
+    }
+    let sold = std::mem::take(&mut store.untold_vaults);
+    let mut accounts = BTreeSet::new();
+    let mut holds = BTreeSet::new();
+    let mut contracts = BTreeSet::new();
+    let mut approvals = BTreeSet::new();
+    for (_, post) in store.transactions.range(TransactionId(from)..) {
+        accounts.extend(post.lines.iter().map(|line| line.account));
+        for effect in &post.hold_effects {
+            accounts.insert(effect.hold.account);
+            holds.insert(effect.hold.id);
+            if let HoldPurpose::Escrow { contract } = effect.hold.purpose {
+                contracts.insert(contract);
+            }
+        }
+        approvals.extend(post.consumed_approval);
+    }
+    let now = store.snapshot();
+    let accounts: Vec<_> = accounts
+        .iter()
+        .filter_map(|id| now.account(*id))
+        .cloned()
+        .collect();
+    let holds: Vec<_> = holds
+        .iter()
+        .filter_map(|id| now.hold(*id))
+        .cloned()
+        .collect();
+    let contracts: Vec<_> = contracts
+        .iter()
+        .filter_map(|id| now.contract(*id))
+        .cloned()
+        .collect();
+    let approvals: Vec<_> = approvals
+        .iter()
+        .filter_map(|id| now.approval(*id))
+        .cloned()
+        .collect();
+    let sold: Vec<_> = sold
+        .into_iter()
+        .filter_map(|before| Some((now.vault(before.id)?.clone(), before)))
+        .collect();
+    let contracts = contracts.iter().map(|contract| Written::Contract {
+        contract,
+        before: &[],
+    });
+    let sold = sold.iter().map(|(vault, before)| Written::Vault {
+        vault,
+        before: Some(before),
+    });
+    let records = accounts.iter().map(Written::Account);
+    let records = records.chain(holds.iter().map(Written::Hold));
+    let records = records.chain(approvals.iter().map(Written::Approval));
+    for record in records.chain(contracts).chain(sold) {
+        written(w, record);
+    }
+    tell_assets(w);
 }
 
 /// The wiring-frozen observer table.

@@ -11,7 +11,8 @@
 //! a keyframe could clear would freeze a pane for the rest of the session.
 //! At most [`MAX_TUI_FEEDS`] feeds are kept, each at most
 //! `MAX_VIEW_DATA_BYTES` serialized; an unknown feed is stored, bounded and
-//! never painted.
+//! never painted. A port feed is kept whatever else is held. The windows that
+//! read one by section use [`super::port_feeds`] and not this store.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -24,7 +25,7 @@ use serde_json::Value;
 use super::app::TuiManifest;
 
 /// The most feeds the store keeps.
-pub const MAX_TUI_FEEDS: usize = 32;
+pub const MAX_TUI_FEEDS: usize = 64;
 /// The most `.roll` frames the rolls ring keeps.
 pub const ROLLS_RING: usize = 100;
 /// The most messages kept per channel.
@@ -201,6 +202,8 @@ pub struct PanelStore {
     cockpit_notices_for: Option<i64>,
     /// **The quarry screen's view** (doc 20 cut SM.9; decision D12).
     quarry: QuarryView,
+    /// The client's clock, Unix seconds, for what counts on from a frame.
+    now: i64,
 }
 
 impl PanelStore {
@@ -221,10 +224,36 @@ impl PanelStore {
         self.quarry = view;
     }
 
+    /// Set the client's clock (Unix seconds).
+    pub fn set_now(&mut self, now: i64) {
+        self.now = now;
+    }
+
+    /// **The seconds that the match in `cockpit` still has**, counted on from when the last
+    /// cockpit frame came: a tank that stands still is sent none. `None` where the frame states no
+    /// time limit.
+    #[must_use]
+    pub fn match_seconds_left(&self, cockpit: &Value) -> Option<i64> {
+        let left_ms = cockpit.get("time_left_ms")?.as_i64()?;
+        let held_s = self
+            .state(COCKPIT_FEED)
+            .map_or(0, |state| self.now.saturating_sub(state.updated_at).max(0));
+        Some(
+            (left_ms.saturating_add(999) / 1_000)
+                .saturating_sub(held_s)
+                .max(0),
+        )
+    }
+
     /// The latest data of `feed`.
     #[must_use]
     pub fn get(&self, feed: &str) -> Option<&Value> {
         self.feeds.get(feed).map(|p| &p.data)
+    }
+
+    /// Read-only iterator over every held panel feed name and its latest JSON value.
+    pub(crate) fn iter_feeds(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.feeds.iter().map(|(k, v)| (k.as_str(), &v.data))
     }
 
     /// The latest state of `feed`.
@@ -583,6 +612,11 @@ impl PanelStore {
                     }
                 }
                 self.resync_pending.remove(feed);
+                // A scene that is over is pushed again with each late vote, but no answer has it. The last
+                // push stays to be read until another scene begins.
+                if data.is_null() && self.holds_ended_scene(feed) {
+                    return PanelOutcome::Stored;
+                }
                 self.store(feed, data.clone(), now)
             }
             PanelFrameKind::Delta if feed.ends_with(".sheet") => {
@@ -746,6 +780,20 @@ impl PanelStore {
         self.resync_pending.contains_key(feed)
     }
 
+    fn holds_ended_scene(&self, feed: &str) -> bool {
+        feed == "scenes"
+            && self
+                .get(feed)
+                .is_some_and(|held| held["status"] == "closed")
+    }
+
+    /// Another character may have come: the scene that the last one saw end is not theirs.
+    pub fn forget_ended_scene(&mut self) {
+        if self.holds_ended_scene("scenes") {
+            self.feeds.remove("scenes");
+        }
+    }
+
     fn store(&mut self, feed: &SmolStr, data: Value, now: i64) -> PanelOutcome {
         if let Some(st) = self.feeds.get_mut(feed) {
             st.data = data;
@@ -754,6 +802,7 @@ impl PanelStore {
             return PanelOutcome::Stored;
         }
         if self.feeds.len() >= MAX_TUI_FEEDS {
+            tracing::warn!(%feed, "the terminal holds {MAX_TUI_FEEDS} feeds and drops this one");
             return PanelOutcome::Ignored;
         }
         self.feeds.insert(

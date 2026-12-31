@@ -1,10 +1,13 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -92,7 +95,6 @@ namespace TacSim.Tests
             Assert.AreEqual("stage2", metalPipe.BestStage);
             Assert.AreEqual(322000L, metalPipe.Stage2DeltaVsRawMinor);
             Assert.AreEqual("+works/quote metals 5", metalPipe.Stage1QuoteCommand);
-            Assert.AreEqual("+works/order metals 5", metalPipe.Stage1OrderCommand);
             Assert.AreEqual("+works/quote structural_alloys 4", metalPipe.Stage2QuoteCommand);
 
             var fittingsPipe = pipes.Find(p => p.Id == "metals_fittings_chain");
@@ -111,7 +113,6 @@ namespace TacSim.Tests
             Assert.AreEqual(159000L, prospector.EstimatedShortfallCostMinor);
             Assert.IsTrue(prospector.Affordable);
             Assert.AreEqual("+yard/quote tv_prospector", prospector.QuoteRecipeCommand);
-            Assert.AreEqual("+yard/order tv_prospector", prospector.OrderRecipeCommand);
             var alloyIng = prospector.Ingredients.Find(x => x.GoodId == "structural_alloys");
             Assert.IsNotNull(alloyIng);
             Assert.AreEqual(3, alloyIng.ShortfallQty);
@@ -126,7 +127,6 @@ namespace TacSim.Tests
             Assert.IsFalse(laser.Affordable);
             Assert.AreEqual(41000L, laser.CreditShortfallMinor);
             Assert.AreEqual("+works/quote mount_laser 2", laser.QuoteRecipeCommand);
-            Assert.AreEqual("+works/order mount_laser 2", laser.OrderRecipeCommand);
 
             var ranked = TacSimEconomyParsers.RankProcurementReadyRecipes(trade, "all", 5);
             Assert.AreEqual(5, ranked.Count);
@@ -135,8 +135,17 @@ namespace TacSim.Tests
             Assert.AreEqual(100, ranked[0].ReadinessPct);
         }
 
+        /// <summary>No card of the profit advisor has a button that orders: an order is booked with its price on the works desk.</summary>
+        internal static void NoCardBooks(GameObject root)
+        {
+            var buttons = root.GetComponentsInChildren<Button>(true).Where(button => button.gameObject.activeSelf);
+            var cards = buttons.Where(button => Regex.IsMatch(button.transform.parent.name, "^(RefiningMargin|OrePipeline|BomProcurement)Card_")).Select(button => button.GetComponentInChildren<Text>(true).text).ToArray();
+            Assert.IsNotEmpty(cards);
+            foreach (string label in cards) StringAssert.DoesNotContain("ORD", label);
+        }
+
         [Test]
-        public void EconomyPanels_DispatchesOrePipelineAndBomProcurementActionsWithConfirmation()
+        public void EconomyPanels_DispatchesOrePipelineAndBomProcurementActions()
         {
             var root = new GameObject("WaveORRoot");
             try
@@ -146,6 +155,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -157,11 +167,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pipe_s1_quote", "metal_ore_chain"));
                 Assert.AreEqual("+works/quote metals 5", emitted[emitted.Count - 1]);
 
-                int beforePipeOrd = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pipe_s1_order", "metal_ore_chain"));
-                Assert.AreEqual(beforePipeOrd, emitted.Count);
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pipe_s1_order", "metal_ore_chain"));
-                Assert.AreEqual("+works/order metals 5", emitted[emitted.Count - 1]);
+                NoCardBooks(root);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pipe_s2_quote", "metal_ore_chain"));
                 Assert.AreEqual("+works/quote structural_alloys 4", emitted[emitted.Count - 1]);
@@ -171,12 +177,6 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bom_quote_recipe", string.Empty));
                 Assert.AreEqual("+yard/quote tv_prospector", emitted[emitted.Count - 1]);
-
-                int beforeBomOrd = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bom_order_recipe", string.Empty));
-                Assert.AreEqual(beforeBomOrd, emitted.Count);
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bom_order_recipe", string.Empty));
-                Assert.AreEqual("+yard/order tv_prospector", emitted[emitted.Count - 1]);
 
                 panels.SetBomProcurementSelectionForTests("mount_laser", 2);
                 Assert.AreEqual("mount_laser", panels.LatestBomProcurementPlan.RecipeId);

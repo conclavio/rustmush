@@ -8,14 +8,16 @@
 //! check it meets.
 //!
 //! For the eleven `+minds` forms that is exactly the line's rule: the line
-//! runs no workshop gate either. `@mind/publish` and `@mind/withdraw` are
+//! runs no workshop gate either. `@mind/publish` and `@mind/withdraw`, and
+//! since doc 53 unit CL.23 `@mind/attest` and `@mind/fork`, are
 //! `@mind` switches, and the line's `WorkshopCommands::dispatch` runs the
 //! workshop's principal gate (`WorkshopCommands::principal`: an account,
 //! then an author session from the executor) before every `@mind/<switch>`
-//! that reaches C2. So for those two the surfaces differ, a recorded
+//! that reaches C2. So for those four the surfaces differ, a recorded
 //! difference: where that gate refuses (an actor without an account, a
 //! stopped executor, the author sessions at capacity) the line prints the
-//! workshop's sentence while the typed `Publish` and `Withdraw` run C2's
+//! workshop's sentence while the typed `Publish`, `Withdraw`, `Attest` and
+//! `Fork` run C2's
 //! checks and answer C2's words (an actor without an account reads the
 //! refusal its selection meets first, as the
 //! `typed_refusals_are_the_line_refusals_byte_for_byte` server test pins).
@@ -48,7 +50,7 @@
 //! the line.
 
 use mush_core::Ctx;
-use mush_proto::{MarketAction, MarketListingForm, MindResponse};
+use mush_proto::{MarketAction, MarketListingForm, MindRequest, MindResponse};
 
 use super::market::{BuySelection, PublishArguments, Settle};
 use super::renew::{Renew, RenewSelection};
@@ -81,6 +83,10 @@ pub(super) enum Selection {
     Publish(PublishArguments),
     /// `@mind/withdraw <filed>`.
     Withdraw(u64),
+    /// `@mind/attest <filed> [org=<org>]` (doc 53 unit CL.23).
+    Attest { filed: u64, org: Option<String> },
+    /// `@mind/fork <licence>=<name>` (doc 53 unit CL.23), the name canonical.
+    Fork { licence: u64, name: String },
 }
 
 /// 17g C3a: one typed market action, answered: its selection, its run, and
@@ -91,6 +97,40 @@ pub(crate) fn submit(ctx: &mut Ctx<'_>, action: &MarketAction) -> MindResponse {
     response(select(action).and_then(|selection| run(ctx, selection)))
 }
 
+/// Doc 53 unit CL.23: one typed request of the author's that the line takes as a
+/// `@mind` switch (`Rate`, `File`, `Update`, `Claim`), answered as a market
+/// action is: what it submits, its refusals and its words are the line's. The
+/// workshop's principal gate has admitted the actor, as it admits the line.
+pub(crate) fn author(ctx: &mut Ctx<'_>, request: &MindRequest) -> MindResponse {
+    use super::author::{self as line, Named};
+    response(match request {
+        MindRequest::Rate { name, revision } => Named::typed(name, revision, line::USAGE_RATE_FILE)
+            .and_then(|named| line::run_rate(ctx, &named)),
+        MindRequest::File {
+            name,
+            revision,
+            charter_name,
+        } => Named::typed(name, revision, line::USAGE_RATE_FILE)
+            .and_then(|named| line::typed_file(ctx, &named, charter_name.as_deref())),
+        MindRequest::Update {
+            filed,
+            name,
+            revision,
+        } => Named::typed(name, revision, line::USAGE_FILED)
+            .and_then(|named| line::run_update(ctx, *filed, &named)),
+        MindRequest::Claim { hulls, text } => {
+            crate::minds::registry_inspection::claims::typed(ctx, hulls, text)
+                .map(|()| Outcome::Staged(super::words::CLAIM_HANDED.to_owned()))
+        }
+        _ => Err(Refusal::not_open()),
+    })
+}
+
+/// The line's `org=` for an organization that a typed action names by number.
+fn org(organization: Option<u64>) -> Option<String> {
+    organization.map(|number| number.to_string())
+}
+
 /// 17g C3a: the selection the line parser builds for the equivalent line.
 /// The numbers pass as typed (a zero reaches the own-record read and refuses
 /// as a missing number does); the player name is trimmed, as the line trims
@@ -99,15 +139,15 @@ pub(crate) fn submit(ctx: &mut Ctx<'_>, action: &MarketAction) -> MindResponse {
 /// follow `publish_arguments`' rules (`None` royalty is 0, a sealed listing
 /// takes 0, `None` transfer is transferable).
 pub(super) fn select(action: &MarketAction) -> Result<Selection, Refusal> {
-    let buy = |code: &mush_proto::ListingCode| BuySelection {
+    let buy = |code: &mush_proto::ListingCode, organization| BuySelection {
         code: code.as_str().to_owned(),
-        org: None,
+        org: org(organization),
     };
-    let renew = |licence: u64, which: Renew| {
+    let renew = |licence: u64, organization, which: Renew| {
         Selection::Renew(RenewSelection {
             licence,
             which,
-            org: None,
+            org: org(organization),
         })
     };
     let offer = |subject: u64, player: &str, price: &str| -> Result<TradeArguments, Refusal> {
@@ -126,13 +166,24 @@ pub(super) fn select(action: &MarketAction) -> Result<Selection, Refusal> {
         })
     };
     Ok(match action {
-        MarketAction::Quote { code } => Selection::Quote(buy(code)),
-        MarketAction::Pay { code } => Selection::Pay(buy(code)),
-        MarketAction::Complete { code } => Selection::Complete(buy(code)),
-        MarketAction::Refund { code } => Selection::Refund(buy(code)),
-        MarketAction::Renew { licence } => renew(*licence, Renew::Status),
-        MarketAction::RenewPay { licence } => renew(*licence, Renew::Pay),
-        MarketAction::RenewDecline { licence } => renew(*licence, Renew::Decline),
+        MarketAction::Quote { code, organization } => Selection::Quote(buy(code, *organization)),
+        MarketAction::Pay { code, organization } => Selection::Pay(buy(code, *organization)),
+        MarketAction::Complete { code, organization } => {
+            Selection::Complete(buy(code, *organization))
+        }
+        MarketAction::Refund { code, organization } => Selection::Refund(buy(code, *organization)),
+        MarketAction::Renew {
+            licence,
+            organization,
+        } => renew(*licence, *organization, Renew::Status),
+        MarketAction::RenewPay {
+            licence,
+            organization,
+        } => renew(*licence, *organization, Renew::Pay),
+        MarketAction::RenewDecline {
+            licence,
+            organization,
+        } => renew(*licence, *organization, Renew::Decline),
         MarketAction::Resell {
             licence,
             player,
@@ -156,6 +207,18 @@ pub(super) fn select(action: &MarketAction) -> Result<Selection, Refusal> {
             transfer,
         } => Selection::Publish(publish(*filed, *form, *royalty, *transfer)?),
         MarketAction::Withdraw { filed } => Selection::Withdraw(*filed),
+        MarketAction::Attest {
+            filed,
+            organization,
+        } => Selection::Attest {
+            filed: *filed,
+            org: org(*organization),
+        },
+        MarketAction::Fork { licence, name } => Selection::Fork {
+            licence: *licence,
+            name: mush_roll::canonical_name(name.trim())
+                .map_err(|_| Refusal::usage(super::author::USAGE_FORK))?,
+        },
     })
 }
 
@@ -204,6 +267,8 @@ pub(super) fn run(ctx: &mut Ctx<'_>, selection: Selection) -> Result<Outcome, Re
         Selection::CharterAccept(args) => super::trade::run_accept(ctx, &args, Named::Charter),
         Selection::Publish(args) => super::market::run_publish(ctx, &args),
         Selection::Withdraw(filed) => super::author::run_withdraw(ctx, filed),
+        Selection::Attest { filed, org } => super::author::run_attest(ctx, filed, org.as_deref()),
+        Selection::Fork { licence, name } => super::author::run_fork(ctx, licence, &name),
     }
 }
 

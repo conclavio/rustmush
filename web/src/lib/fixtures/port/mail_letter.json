@@ -1,0 +1,78 @@
+{
+  "entries": [
+    {
+      "delivery": "#3: delivered; #4: delivered",
+      "from": {
+        "id": "#2",
+        "name": "Alice"
+      },
+      "id": 2,
+      "index": 1,
+      "reply_to": 1,
+      "sent_at": 1700000000,
+      "status": "read",
+      "subject": "Re: Lunch"
+    },
+    {
+      "delivery": "#3: delivered",
+      "from": {
+        "id": "#2",
+        "name": "Alice"
+      },
+      "id": 3,
+      "index": 2,
+      "reply_to": null,
+      "sent_at": 1700000000,
+      "status": "read",
+      "subject": "Ore"
+    }
+  ],
+  "folder": "sent",
+  "folders": [
+    {
+      "count": 1,
+      "name": "inbox",
+      "unread": 1
+    },
+    {
+      "count": 2,
+      "name": "sent",
+      "unread": 0
+    },
+    {
+      "count": 0,
+      "name": "archive",
+      "unread": 0
+    }
+  ],
+  "has_more": false,
+  "limit": 50,
+  "message": {
+    "body": "At noon, by the gate.\nAlice",
+    "delivery_text": "#3: delivered; #4: delivered",
+    "from": {
+      "id": "#2",
+      "name": "Alice"
+    },
+    "id": 2,
+    "reply_to": 1,
+    "sent_utc": 1700000000,
+    "subject": "Re: Lunch",
+    "to": [
+      {
+        "id": "#3",
+        "name": "Bob"
+      },
+      {
+        "id": "#4",
+        "name": "Carol"
+      }
+    ]
+  },
+  "offset": 0,
+  "quota": {
+    "max": 300,
+    "used": 3
+  },
+  "total": 2
+}

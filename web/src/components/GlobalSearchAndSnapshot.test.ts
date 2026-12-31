@@ -3,6 +3,7 @@ import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import GlobalSearchModal from "./GlobalSearchModal.svelte";
 import { emptyCatalog } from "$lib/content/store";
+import type { JsonValue } from "$lib/proto";
 
 describe("GlobalSearchModal", () => {
   it("searches catalog entities, displays reverse-reference usages, and jumps to selected pack", async () => {
@@ -220,5 +221,44 @@ describe("GlobalSearchModal", () => {
     expect(updates).toHaveLength(1);
     expect(updates[0].id).toBe("region.vesta_test");
     expect(summary).toContain("Verdict Safe");
+  });
+
+  it("B-159: a Blocked verdict cannot be applied, and says why", async () => {
+    const file = (id: string, repoPath: string, entries: JsonValue) => {
+      const doc: JsonValue = { manifest: { id, version: 1, kind: "campaign_seed" }, entries };
+      return {
+        id, repoPath, baselineDoc: doc, currentDoc: doc, checked: true, digest: "d", refusals: [],
+        cascade: false, latchedVersion: null, preserveHistorical: false,
+      };
+    };
+    const onApplyRefactor = vi.fn();
+    const { getByTestId, getByLabelText } = render(GlobalSearchModal, {
+      catalog: emptyCatalog(),
+      stagedFiles: [
+        file("neighborhood.vesta", "atlas/neighborhood.vesta.json", {
+          "room.berth": { kind: "room", def: { name: "Berth", zone: "public" } },
+        }),
+        file("tacsim.cast.vesta", "cast/vesta.json", {
+          "npc.vale": {
+            kind: "npc",
+            def: { name: "Vale", tier: "minor", room_pack: "neighborhood.vesta", room: "room.berth", profile: {} },
+          },
+        }),
+      ],
+      onJump: vi.fn(),
+      onApplyRefactor,
+      onClose: vi.fn(),
+    });
+    await fireEvent.click(getByTestId("toggle-refactor-mode-btn"));
+    await fireEvent.input(getByLabelText("Refactor find text"), { target: { value: "room.berth" } });
+    await fireEvent.input(getByLabelText("Refactor replace text"), { target: { value: "room.quay" } });
+    await fireEvent.input(getByLabelText("Refactor file filter"), { target: { value: "neighborhood" } });
+
+    expect(getByTestId("refactor-safety-banner").textContent).toContain("Verdict Blocked");
+    expect(getByTestId("refactor-blocked-reason").textContent).toContain("breaks 1 reference(s) between packs");
+    const apply = getByTestId("apply-refactor-btn") as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    await fireEvent.click(apply);
+    expect(onApplyRefactor).not.toHaveBeenCalled();
   });
 });

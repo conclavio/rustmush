@@ -871,7 +871,6 @@ mod orders;
 mod sensors_spots;
 mod weapons_fire;
 
-pub(crate) use self::frames::terrain_rows;
 #[allow(unused_imports)]
 use self::frames::*;
 pub use self::frames::{
@@ -881,6 +880,7 @@ pub use self::frames::{
     map_frame_window, map_frame_window_bounded, map_unseated, mind_json, status_frame,
     status_frame_held, view_frame, view_frame_held, view_window, window_centered_on,
 };
+pub(crate) use self::frames::{objective_json, terrain_rows};
 #[allow(unused_imports)]
 use self::notices::*;
 pub use self::notices::{
@@ -895,7 +895,7 @@ pub use self::notices::{
 };
 pub(crate) use self::notices::{
     consequence_words, eject_all, eject_all_at_boot, eject_pilot, hand_seat_back, miss_words,
-    tell_hatch_open,
+    tell_hatch_open, time_left_ms,
 };
 #[allow(unused_imports)]
 use self::orders::*;

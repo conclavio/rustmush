@@ -67,7 +67,8 @@ version: number,
  */
 refusals: Array<string>,
 /**
- * Summary line (`Applied ...: N created, M updated` or `Fieldable after restart`).
+ * Summary line. It starts with the outcome (Q-53-22): `Applied to the world`,
+ * `Live until restart`, `Stored for the next build` or `Refused`.
  */
 summary: string,
 /**

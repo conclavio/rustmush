@@ -141,7 +141,10 @@ async fn cf4_one_picture_of_the_site_in_both_layers_and_what_a_party_remembers()
     let words = surface["site"]["lines"].to_string();
     assert_eq!(site_glyph(&surface, (98, 116)), Some('&'), "{words}");
     assert!(words.contains("Also on this map: & crate."), "{words}");
-    assert!(words.contains("a crate of 2 metal_ore"), "{words}");
+    assert!(
+        words.contains("a crate with 2 of metal ore, run-of-mine"),
+        "{words}"
+    );
     // Every other flight on the ground (doc 32 §15, the review's CF-2): A's and B's armed hulls,
     // which are no lane rigs, in sight, and D's rig to the east beyond it.
     assert!(
@@ -192,6 +195,11 @@ async fn cf4_one_picture_of_the_site_in_both_layers_and_what_a_party_remembers()
         "A's cockpit frame carries the campaign layer"
     );
     let frame_a = cockpit(&mut rig, a);
+    assert_eq!(
+        frame_a.get("time_left_ms"),
+        None,
+        "a field has no time limit to show"
+    );
     let campaign = &frame_a["campaign"];
     assert_eq!(campaign["field"], json!(1), "{campaign}");
     assert_eq!(campaign["site"], json!("Ahuna Flank"));
@@ -411,6 +419,27 @@ async fn p2_3_the_cockpit_hears_a_loud_sounding_as_the_site_map_does() {
         .await,
         "the field's task opens"
     );
+    // The mark that opened the field is A's to read in `port.operations`, with the letter that B has in
+    // it (doc 53c unit CL.26d). B's own list says nothing of it.
+    let marks = |rig: &mut Rig, who: ObjId| {
+        let frame = crate::operations_gates::pull(&mut rig.tw, who, json!({}));
+        let rows = frame["active_fields"]["rows"][0]["parties"].as_array();
+        let rows = rows.expect("the parties").iter();
+        rows.filter(|row| !row["mark"].is_null())
+            .map(|row| json!([row["party"], row["mark"], row["is_hostile_by_stance"]]))
+            .collect::<Vec<_>>()
+    };
+    let live = tacsim::field::live_on(
+        rig.tw.world(),
+        &crate::driving_rig::cid(crate::driving_rig::AHUNA),
+    );
+    let live = live.expect("the live record");
+    let of_b = live.party_of(hull_b).expect("B's party").letter();
+    assert_eq!(
+        marks(&mut rig, a),
+        [json!([of_b.to_string(), "hostile", false])]
+    );
+    assert_eq!(marks(&mut rig, b), Vec::<serde_json::Value>::new());
     assert!(
         until(&mut rig, &mut rx, &mut lines, 20, |rig, _| {
             cockpit(rig, a).get("campaign").is_some()

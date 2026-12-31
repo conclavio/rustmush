@@ -856,7 +856,7 @@ async fn made(server: &Running, name: &str) -> TestResult<ObjId> {
     Ok(ObjId(u32::try_from(created(&lines, "(#")?)?))
 }
 /// One `@org/create`d organization.
-async fn organization(server: &Running, name: &str) -> TestResult<OrgId> {
+pub(super) async fn organization(server: &Running, name: &str) -> TestResult<OrgId> {
     let lines = acknowledged(server, format!("@org/create {name}"), "Created org #").await?;
     Ok(OrgId(created(&lines, "Created org #")?))
 }

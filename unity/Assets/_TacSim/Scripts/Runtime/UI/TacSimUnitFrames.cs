@@ -1,4 +1,6 @@
 using System;
+using TacSim.Net;
+using TacSim.Space;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -43,10 +45,18 @@ namespace TacSim.UI
                 _root.SetActive(!hidden);
         }
 
+        /// <summary>The frame of the player alone. It is written all the same while it is off.</summary>
+        internal void ShowPlayer(bool shown)
+        {
+            if (_playerRoot != null && _playerRoot.activeSelf != shown)
+                _playerRoot.SetActive(shown);
+        }
+
         private Font _font;
         private GameObject _root;
 
         // Player / Ship Unit Frame
+        private GameObject _playerRoot;
         private Image _playerCrestBg;
         private Text _playerCrestText;
         private Text _playerTitle;
@@ -77,7 +87,7 @@ namespace TacSim.UI
 
         public void BuildFrames(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             if (_root != null)
             {
                 if (Application.isPlaying) Destroy(_root);
@@ -89,6 +99,7 @@ namespace TacSim.UI
 
             // 1. Player / Hull Unit Frame (286 x 86)
             var pCard = CreatePanel(_root.transform, "PlayerUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(286f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.90f));
+            _playerRoot = pCard;
 
             var pCrest = CreatePanel(pCard.transform, "StageCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(6f, -34f), new Vector2(52f, -6f), new Color(0.14f, 0.42f, 0.56f, 0.96f));
             _playerCrestBg = pCrest.GetComponent<Image>();
@@ -125,9 +136,15 @@ namespace TacSim.UI
             SetRect(_targetCrestText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _targetTitle = CreateText(_targetRoot.transform, "NO TARGET", 13, FontStyle.Bold, TextAnchor.UpperLeft, new Color(1f, 0.92f, 0.78f));
+            _targetTitle.resizeTextForBestFit = true;
+            _targetTitle.resizeTextMinSize = 9;
+            _targetTitle.resizeTextMaxSize = 13;
             SetRect(_targetTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(62f, -22f), new Vector2(-8f, -4f));
 
             _targetSubtitle = CreateText(_targetRoot.transform, "", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.86f, 0.94f));
+            _targetSubtitle.resizeTextForBestFit = true;
+            _targetSubtitle.resizeTextMinSize = 7;
+            _targetSubtitle.resizeTextMaxSize = 10;
             SetRect(_targetSubtitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(62f, -36f), new Vector2(-8f, -21f));
 
             BuildResourceBar(_targetRoot.transform, "TargetBar", -54f, -39f, new Color(0.84f, 0.34f, 0.26f, 0.95f), out _targetBarFill, out _targetBarText);
@@ -207,9 +224,21 @@ namespace TacSim.UI
             ConfigureTargetActionPill(_targetAct3Btn, _targetAct3Label, show3, action3Label, (show1 ? 1 : 0) + (show2 ? 1 : 0), visCount, action3Interactable);
         }
 
+        /// <summary>
+        /// Draws the actions of the card from the rows of their orders (Q-53-1), in the order of the actions. `also` is
+        /// false when the order would change nothing.
+        /// </summary>
+        public void ShowTargetOrders(SpaceFlightController space, params (PortGateButton gate, bool also)[] orders)
+        {
+            var buttons = new[] { _targetAct1Btn, _targetAct2Btn, _targetAct3Btn };
+            for (int i = 0; i < orders.Length; i++)
+                TacSimOrderButton.Show(buttons[i], space, orders[i].gate, orders[i].also, keepPlace: true);
+        }
+
         private static void ConfigureTargetActionPill(Button btn, Text lbl, bool visible, string text, int slotIdx, int totalVisible, bool interactable)
         {
             if (btn == null) return;
+            TacSimOrderButton.Clear(btn);
             btn.gameObject.SetActive(visible);
             btn.interactable = visible && interactable;
             if (!visible) return;
@@ -279,15 +308,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

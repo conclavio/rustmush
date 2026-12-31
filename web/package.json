@@ -8,6 +8,7 @@
     "dev": "vite",
     "wasm": "node scripts/build-wasm.mjs",
     "build": "node scripts/build-wasm.mjs && svelte-check --tsconfig ./tsconfig.json && vite build && node scripts/stamp-commit.mjs",
+    "size": "node scripts/login-size.mjs",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "pretest": "node scripts/build-wasm.mjs",
@@ -35,6 +36,7 @@
     "@codemirror/lint": "6.9.7",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.14",
+    "@lezer/highlight": "1.2.5",
     "codemirror": "6.0.2",
     "markdown-it": "14.1.0",
     "three": "^0.187.0"

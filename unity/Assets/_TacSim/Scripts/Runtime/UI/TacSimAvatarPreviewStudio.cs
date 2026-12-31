@@ -20,10 +20,12 @@ namespace TacSim.UI
         private CharacterVisualSpawner _spawner;
         private Camera _camera;
         private RenderTexture _renderTexture;
-        private float _yawDeg = 180f;
+        private float _yawDeg;
         private bool _portraitZoom;
         private bool _isActive;
 
+        internal const int TextureWidth = 512;
+        internal const int TextureHeight = 640;
         public RenderTexture PreviewTexture => _renderTexture;
         public bool IsPortraitZoom => _portraitZoom;
         public float CurrentYawDeg => _yawDeg;
@@ -75,9 +77,9 @@ namespace TacSim.UI
             _spawner = ttGo.AddComponent<CharacterVisualSpawner>();
 
             // 3-point studio lights
-            CreateStudioLight(_studioRoot.transform, "KeyLight", new Vector3(1.6f, 2.5f, 2.2f), Quaternion.Euler(28f, 215f, 0f), new Color(1.0f, 0.96f, 0.92f), 2.1f);
-            CreateStudioLight(_studioRoot.transform, "RimLight", new Vector3(-1.8f, 2.1f, -1.6f), Quaternion.Euler(20f, 45f, 0f), new Color(0.32f, 0.84f, 1.0f), 1.6f);
-            CreateStudioLight(_studioRoot.transform, "FillLight", new Vector3(-1.5f, 1.3f, 2.0f), Quaternion.Euler(10f, 145f, 0f), new Color(0.68f, 0.80f, 0.98f), 0.9f);
+            CreateStudioLight(_studioRoot.transform, "KeyLight", new Vector3(1.6f, 2.5f, 2.2f), Quaternion.Euler(28f, 215f, 0f), new Color(1.0f, 0.96f, 0.92f), 9f);
+            CreateStudioLight(_studioRoot.transform, "RimLight", new Vector3(-1.8f, 2.1f, -1.6f), Quaternion.Euler(20f, 45f, 0f), new Color(0.32f, 0.84f, 1.0f), 4f);
+            CreateStudioLight(_studioRoot.transform, "FillLight", new Vector3(-1.5f, 1.3f, 2.0f), Quaternion.Euler(10f, 145f, 0f), new Color(0.68f, 0.80f, 0.98f), 5f);
 
             var camGo = new GameObject("StudioCamera");
             camGo.transform.SetParent(_studioRoot.transform, false);
@@ -91,7 +93,7 @@ namespace TacSim.UI
 
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
             {
-                _renderTexture = new RenderTexture(512, 640, 24, RenderTextureFormat.ARGB32)
+                _renderTexture = new RenderTexture(TextureWidth, TextureHeight, 24, RenderTextureFormat.ARGB32)
                 {
                     name = "TacSimAvatarPreviewRT",
                     antiAliasing = 2
@@ -130,7 +132,7 @@ namespace TacSim.UI
 
         public void ResetPose()
         {
-            _yawDeg = 180f;
+            _yawDeg = 0f;
             if (_turntable != null)
                 _turntable.localRotation = Quaternion.Euler(0f, _yawDeg, 0f);
         }
@@ -157,7 +159,7 @@ namespace TacSim.UI
             }
             else
             {
-                _camera.transform.localPosition = new Vector3(0f, 1.04f, 3.05f);
+                _camera.transform.localPosition = new Vector3(0f, 1.04f, 3.95f);
                 _camera.transform.localRotation = Quaternion.LookRotation(new Vector3(0f, 0.96f, 0f) - _camera.transform.localPosition, Vector3.up);
             }
         }

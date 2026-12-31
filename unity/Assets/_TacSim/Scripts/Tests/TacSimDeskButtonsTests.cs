@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// The buttons and lists of the trade desks (review 53a, unit T-2). The words come from the server's own source,
+    /// so a sentence that changes there fails here. The web's twins are in `web/src/lib/tacsim/boardsAndDesks.test.ts`
+    /// and `web/src/components/TacsimPortModals.test.ts`.
+    /// </summary>
+    public sealed class TacSimDeskButtonsTests
+    {
+        private GameObject _root;
+        private readonly List<string> _sent = new List<string>();
+        private TacSimHudController _hud;
+
+        [SetUp]
+        public void Rest()
+        {
+            TacSimSecondPress.DropWaiting();
+            _sent.Clear();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            TacSimSecondPress.DropWaiting();
+            if (_root != null) Object.DestroyImmediate(_root);
+        }
+
+        private static string One(string path, string pattern)
+        {
+            var found = Regex.Match(ShippedLane.Rust(path), pattern);
+            Assert.IsTrue(found.Success, $"the server no longer says {pattern}");
+            return found.Groups[1].Value;
+        }
+
+        private TacSimEconomyPanels Open(TradeTerminalTab tab, TacSimTradeAndShipState trade, params string[] lines)
+        {
+            _root = new GameObject("DeskButtonsRoot");
+            _hud = _root.AddComponent<TacSimHudController>();
+            _hud.BuildHud();
+            _hud.ShowLoginOverlay(false);
+            _hud.OnCommandSubmitted += _sent.Add;
+            _hud.BindTradeState(trade);
+            _hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _hud.SwitchTradeTerminalTab(tab, autoQuery: false);
+            _hud.EconomyPanels.ShowTabLog(tab, lines);
+            _sent.Clear();
+            return _hud.EconomyPanels;
+        }
+
+        private Button Find(string label) =>
+            _root.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.GetComponentInChildren<Text>(true)?.text == label);
+
+        private void Press(string label)
+        {
+            var button = Find(label);
+            Assert.IsNotNull(button, $"no button '{label}'");
+            Assert.IsTrue(button.interactable, label);
+            button.onClick.Invoke();
+        }
+
+        private bool Shows(string text) => _root.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains(text));
+
+        private static TacSimTradeAndShipState Trade(string venue = "ceres", string more = "", string listings = "")
+        {
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(Feed(venue, more, listings));
+            return trade;
+        }
+
+        private static JsonNode Feed(string venue, string more = "", string listings = "", string items = "") => JsonNode.Parse($@"{{
+            ""enabled"": true, ""venue"": ""{venue}"", ""credits_minor"": 10000000, ""balance_text"": ""100,000.00cr"" {more},
+            ""listings"": [{listings}],
+            ""ship"": {{ ""hull_id"": ""#77"", ""hull_name"": ""Lark"", ""docked"": true, ""port"": ""{ShippedLane.Ports[venue].Entry}"",
+                ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [{items}] }} }}
+        }}");
+
+        [Test]
+        public void TheQuestFilter_AsksTheChosenBoard()
+        {
+            var panels = Open(TradeTerminalTab.Jobs, Trade());
+            string done = string.Join(",", new[]
+            {
+                "guide_01_coop_enroll", "guide_02_provisions_fuel", "guide_03_metals_delivery", "guide_04_return_haul",
+                "guide_05_refit_prospector", "guide_06_surface_mining", "guide_07_sell_mined_ore"
+            }.Select(q => $@"{{ ""key"": ""tacsim.quests.guided_onboarding/quest.{q}"", ""title"": ""S"" }}"));
+            _hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                $@"{{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [{done}] }}")));
+            Assert.IsTrue(panels.SetJobsVenueForTests("stickney"));
+            _sent.Clear();
+            Assert.IsTrue(panels.TriggerJobsQuestFilterForTests());
+            Assert.AreEqual(@"{""venue"":""stickney"",""kind"":""haul""}", panels.BoardAskedForTests, "B-265");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void TheIndustryCards_FollowTheTradeFeed()
+        {
+            string Asks(int id) => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 80,
+                ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }}";
+            var trade = Trade(listings: Asks(1401));
+            var panels = Open(TradeTerminalTab.Industry, trade, "The works here: 3 slots, 1 free.");
+            int drawn = panels.IndustryDrawCount;
+            trade.ApplyPortTradeFeed(Feed("ceres", listings: Asks(1401)));
+            Assert.AreEqual(drawn, panels.IndustryDrawCount, "an equal feed changes no card");
+            trade.ApplyPortTradeFeed(Feed("ceres", listings: Asks(1402)));
+            Assert.AreEqual(drawn + 1, panels.IndustryDrawCount, "B-266");
+            _hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
+            drawn = panels.IndustryDrawCount;
+            trade.ApplyPortTradeFeed(Feed("ceres", listings: Asks(1403)));
+            Assert.AreEqual(drawn, panels.IndustryDrawCount, "nobody sees the tab");
+        }
+
+        /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
+        private static readonly string[] AskAgain =
+        {
+            @"""WITHDRAW""", @"""CANCEL""", @"""FORGET"""
+        };
+
+        [Test]
+        public void ACardThatSpendsOrEnds_AsksAgain()
+        {
+            string source = File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"));
+            foreach (string label in AskAgain)
+            {
+                Assert.IsTrue(Regex.IsMatch(source, $@"\bCreateConfirmButton\([\w.]+, {Regex.Escape(label)},"), $"no card has {label}");
+                Assert.IsFalse(Regex.IsMatch(source, $@"\bCreateButton\([\w.]+, {Regex.Escape(label)},"), $"{label} acts on one press");
+            }
+        }
+
+        /// <summary>The same for the commands: whatever its label, no card of the bay and the works takes an order on one press.</summary>
+        [Test]
+        public void NoCardOfTheBayTakesAnOrderOnOnePress()
+        {
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(Feed("stickney", items: @"{ ""good"": ""tacsim.part.sensor.thermal_mk1"", ""label"": ""Thermal sight"", ""qty"": 1, ""unit"": ""each"", ""mass_kg"": 1200 }"));
+            var panels = Open(TradeTerminalTab.Industry, trade);
+            BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty,
+                TacSimBayRows.Job("armor:hull", 500), TacSimBayRows.Job("replace:thermal_sensor", 900, @"""fits"":{""rows"":[{""selector"":""thermal_sensor lot#0000000000000009"",""condition"":""intact"",""can_fit"":true}]}")))));
+            panels.SetProfitAdvisorOpen(true);
+            _sent.Clear();
+            var cards = Find("ORDER").transform.parent.parent.GetComponentsInChildren<Button>(true);
+            var labels = cards.Select(b => b.GetComponentInChildren<Text>(true)?.text).ToArray();
+            CollectionAssert.IsSubsetOf(new[] { "ORDER", "FIT" }, labels);
+            foreach (var card in cards)
+            {
+                TacSimSecondPress.DropWaiting();
+                if (card.interactable) card.onClick.Invoke();
+            }
+            CollectionAssert.IsNotEmpty(_sent);
+            CollectionAssert.IsEmpty(_sent.Where(c => Regex.IsMatch(c, @"^\+bay/(order|fit) |^\+(works|yard)/(order|buy) |\sgo$")), "B-267");
+        }
+
+        [Test]
+        public void AVolumeAndADayCount_HaveTheirDecimal()
+        {
+            // A digit from 1 to 9 in a format is printed as it stands: 32.4 days read 321d.
+            string runtime = Path.Combine(Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUnitDesignerView.cs")), "..");
+            foreach (string file in Directory.GetFiles(runtime, "*.cs", SearchOption.AllDirectories))
+                Assert.IsFalse(Regex.IsMatch(File.ReadAllText(file), @":[#0,]*\.[#0]*[1-9]\d*\}"), $"B-269: {Path.GetFileName(file)}");
+        }
+
+        [Test]
+        public void ADepartureTooFarAway_IsNoDeparture()
+        {
+            Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartAtToken("+99999999999h", out _), "B-274");
+            Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartUntilToken("+99999999999h", out _), "B-274");
+            Assert.IsTrue(TacSimEconomyParsers.TryNormalizeDepartAtToken("+5h", out _));
+        }
+
+        [Test]
+        public void TheCustomsCard_ReadsTheLicense()
+        {
+            var trade = Trade();
+            CharterFeed.Give(trade);
+            var panels = Open(TradeTerminalTab.Industry, trade);
+            panels.SetProfitAdvisorOpen(true);
+            Assert.AreEqual(true, panels.LatestPolityCustomsDuty.LicenseValid, "B-275");
+            Assert.AreEqual(true, panels.LatestSurfaceMiningSites.LicenseValid, "B-275");
+        }
+
+        [Test]
+        public void ACardNamesThePortHere()
+        {
+            Assert.AreEqual("Ceres Freeport", Trade(more: @", ""port_name"": ""Ceres Freeport""").PortHereName, "B-277");
+            Assert.AreEqual("Occator Pad", Trade(more: @", ""port_name"": ""Occator Pad""").PortHereName, "the server's own name comes first");
+            Assert.AreEqual("Ceres Freeport", Trade().PortHereName, "an older server names no port");
+            string source = File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs"));
+            Assert.IsFalse(Regex.IsMatch(source, @"\b(?:origin|local)Port(?:Name)? = [^;]*\b(?:ActiveVenue|ShipDockedPort)\b"), "a card shows the port's id");
+        }
+
+        [Test]
+        public void NumbersHaveADecimalPoint_OnAGermanComputer()
+        {
+            var own = CultureInfo.CurrentCulture;
+            var ofThreads = CultureInfo.DefaultThreadCurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+                Assert.AreEqual("1,2x Yard", $"{1.2:0.##}x Yard");
+                typeof(TacSimGameCoordinator).GetMethod("WriteNumbersOneWay", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+                Assert.AreEqual("1.2x Yard", $"{1.2:0.##}x Yard", "B-278");
+                Assert.AreSame(CultureInfo.InvariantCulture, CultureInfo.DefaultThreadCurrentCulture);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = own;
+                CultureInfo.DefaultThreadCurrentCulture = ofThreads;
+            }
+        }
+    }
+}

@@ -55,7 +55,7 @@ namespace TacSim.Tests
             var trade = BuildWavePLTradeFixture();
             var smelt = TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(trade);
 
-            Assert.AreEqual("smelt_saves", smelt.Status);
+            Assert.AreEqual("ask_fee", smelt.Status);
             Assert.AreEqual(8, smelt.Rows.Count);
             Assert.IsNotNull(smelt.BestProspectorRow);
             var prosp = smelt.BestProspectorRow;
@@ -67,21 +67,18 @@ namespace TacSim.Tests
             Assert.AreEqual(5, prosp.ProspectorTripsToMine);
             Assert.AreEqual(329000L, prosp.BuyFinishedBomMinor);
             Assert.AreEqual(144000L, prosp.BuyRawOreSmeltMinor);
-            Assert.AreEqual(185000L, prosp.SelfSmeltSavingsMinor);
-            Assert.AreEqual(56, prosp.SavingsPct);
             Assert.AreEqual("+yard/quote tv_prospector", prosp.YardQuoteCommand);
             Assert.AreEqual("+works/quote metals 4", prosp.SmeltMetalsCommand);
-            Assert.AreEqual("dray", smelt.BestSavingsHull.HullId);
         }
 
         [Test]
-        public void BuildWorkshopThroughputOptimizer_RanksAllTwelveWorksRecipesByCreditsPerWorkUnit()
+        public void BuildWorkshopThroughputOptimizer_RanksAllThirteenWorksRecipesByCreditsPerWorkUnit()
         {
             var trade = BuildWavePLTradeFixture();
             var wt = TacSimEconomyParsers.BuildWorkshopThroughputOptimizer(trade);
 
-            Assert.AreEqual("profitable_ready", wt.Status);
-            Assert.AreEqual(12, wt.Rows.Count);
+            Assert.AreEqual("inputs_ready", wt.Status);
+            Assert.AreEqual(13, wt.Rows.Count);
             Assert.IsNotNull(wt.TopCraftableNow);
             Assert.AreEqual("metals", wt.TopCraftableNow.RecipeId);
             Assert.AreEqual(3, wt.TopCraftableNow.StowedCraftableBatches);
@@ -101,15 +98,16 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestHullSelfSmelt);
-                Assert.AreEqual("smelt_saves", panels.LatestHullSelfSmelt.Status);
+                Assert.AreEqual("ask_fee", panels.LatestHullSelfSmelt.Status);
                 Assert.IsNotNull(panels.LatestWorkshopThroughput);
-                Assert.AreEqual("profitable_ready", panels.LatestWorkshopThroughput.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestWorkshopThroughput.Status);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hull_smelt_yard", string.Empty));
                 Assert.AreEqual("+yard/quote tv_prospector", emitted[emitted.Count - 1]);

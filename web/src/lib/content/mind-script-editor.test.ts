@@ -19,6 +19,25 @@ describe("mind-script-editor", () => {
     expect(analysis.warnings).toEqual([]);
   });
 
+  it("flags a host call with the wrong number of arguments, which the engine cannot find", () => {
+    const res = analyzeMindScript(
+      [
+        "fn think(v, c) {",
+        "    let foe = best_hostile(v);",
+        "    fall_back_to_waypoint();",
+        "    goto([1, 2]);",
+        "    trace(\"a, b\");",
+        "    lock(clamp(1, (2 + 3), 4));",
+        "}",
+      ].join("\n"),
+    );
+    expect(res.unknownCalls).toEqual([
+      "best_hostile with 1 argument(s), it takes 9",
+      "fall_back_to_waypoint with 0 argument(s), it takes 4",
+    ]);
+    expect(res.warnings).toHaveLength(1);
+  });
+
   it("flags missing think function and unbounded loops", () => {
     const bad = "loop { let x = 1; }";
     const analysis = analyzeMindScript(bad);
@@ -140,7 +159,7 @@ describe("mind-script-editor", () => {
   it("audits call-graph reachability, dead functions, memory hygiene, recursion, and prunes dead helpers", () => {
     const dirtySrc = [
       "fn helper_live(v) {",
-      "    return best_hostile(v);",
+      "    return contact(v, 1);",
       "}",
       "",
       "fn dead_legacy_scan(v) {",

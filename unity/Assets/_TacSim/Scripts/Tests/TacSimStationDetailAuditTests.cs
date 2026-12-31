@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimStationDetailAuditTests
     {
         [Test]
-        public void StationDetailAuditFlagsEmptyRoomsAndSeedsStarterDetails()
+        public void StationDetailAuditFlagsEmptyRoomsAndBlankKeywords()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.sample_port"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -26,16 +26,7 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EMPTY_ROOM_DETAILS"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "STOREFRONT_MISSING_DETAIL"));
 
-            var seeded = TacSimStationDetailAuditModel.SeedMissingDetails(doc, bp, out int seededRooms, out int addedDetails);
-            Assert.AreEqual(1, seededRooms);
-            Assert.AreEqual(2, addedDetails);
-
-            var after = TacSimStationDetailAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(seeded));
-            Assert.AreEqual(0, after.EmptyRoomCount);
-            Assert.AreEqual(100, after.CoveragePct);
-            Assert.AreEqual(2, after.TotalDetails);
-
-            // Canonical mush-atlas markers, byte caps, self-loop/empty exit checks, blank detail key, and workshop detail parity
+            // Canonical mush-atlas markers, byte caps, self-loop/empty exit checks and a blank detail key
             var badAtlas = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.bad_atlas"", ""version"": 1, ""kind"": ""neighborhood"" },
                 ""entries"": {
@@ -74,16 +65,10 @@ namespace TacSim.Tests
             Assert.IsTrue(layoutIssues.Exists(i => i.Code == "self_loop_exit"));
             Assert.IsTrue(layoutIssues.Exists(i => i.Code == "empty_exit_names"));
             Assert.IsTrue(TacSimStationDetailAuditModel.Audit(badBp).Findings.Exists(f => f.Code == "EMPTY_DETAIL_KEYWORD"));
-
-            var seededShop = TacSimStationDetailAuditModel.SeedMissingDetails(badAtlas, badBp, out int sCount, out _);
-            Assert.AreEqual(1, sCount);
-            Assert.IsTrue(seededShop["entries"]["room.shop"]["def"]["details"].ContainsKey("work bench"));
-            Assert.AreEqual(2, TacSimStationDetailAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(seededShop)).Rooms.Count);
-            Assert.AreEqual("standard", after.Rooms[0].Tier);
         }
 
         [Test]
-        public void StationLayoutView_DetailReadinessAndPolishHealer_WorksEndToEnd()
+        public void HealDetails_DropsABlankKeywordAndCutsALongTextAndWritesNoWords()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.view_detail"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -108,51 +93,25 @@ namespace TacSim.Tests
                 }
             }");
 
-            var host = new GameObject("StationDetailHealViewHost");
-            JsonNode committedDoc = null;
-            string committedMsg = null;
-            try
-            {
-                var view = new TacSimStationLayoutView(
-                    host.transform,
-                    null,
-                    (next, msg) =>
-                    {
-                        committedDoc = next;
-                        committedMsg = msg;
-                    },
-                    null);
-                view.Refresh(doc, ContentStudioCatalog.Empty());
+            // The server counts the bytes of the text as written, up to 2048 for one detail.
+            var details = doc["entries"]["room.concourse"]["def"]["details"];
+            details["ledger"] = JsonNode.FromString(new string('\u00e9', 1025));
+            details["padded"] = JsonNode.FromString(new string('p', 2040) + new string(' ', 9));
+            details["longest"] = JsonNode.FromString(new string('l', 2048));
+            Assert.AreEqual(2, TacSimStationDetailAuditModel.AnalyzeReadiness(TacSimStationLayoutModel.ParseBlueprint(doc)).OverflowDetailCount);
+            var healed = TacSimStationDetailAuditModel.HealDetails(doc, out var res);
+            Assert.AreEqual("1 1 2 3", $"{res.RoomsTouched} {res.BlankKeywordsDropped} {res.LongDetailsClamped} {res.TotalFixes}");
+            var mended = healed["entries"]["room.concourse"]["def"]["details"];
+            Assert.AreEqual(new string('\u00e9', 1022) + "...", mended.Str("ledger", string.Empty));
+            Assert.AreEqual(new string('p', 2040), mended.Str("padded", string.Empty));
+            Assert.AreEqual(new string('l', 2048), mended.Str("longest", string.Empty));
 
-                Assert.IsNotNull(view.LastDetailReadinessReport);
-                Assert.IsTrue(view.LastDetailReadinessReport.NeedsHealing);
-                Assert.AreEqual(1, view.LastDetailReadinessReport.MissingRoomProseCount);
-                Assert.AreEqual(1, view.LastDetailReadinessReport.EmptyKeywordCount);
-                Assert.AreEqual(1, view.LastDetailReadinessReport.ShortProseCount);
-                Assert.AreEqual(1, view.LastDetailReadinessReport.EmptyRoomCount);
-
-                var res = view.TriggerHealStationDetails();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(2, res.RoomsTouched);
-                Assert.AreEqual(1, res.RoomProseFilled);
-                Assert.AreEqual(1, res.BlankKeywordsDropped);
-                Assert.AreEqual(1, res.ShortDetailsExpanded);
-                Assert.AreEqual(1, res.EmptyRoomsSeeded);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Polished station details", committedMsg);
-
-                view.Refresh(committedDoc, ContentStudioCatalog.Empty());
-                Assert.IsFalse(view.LastDetailReadinessReport.NeedsHealing);
-                Assert.AreEqual(100, view.LastDetailReadinessReport.ReadinessScore);
-                Assert.AreEqual("A", view.LastDetailReadinessReport.ReadinessGrade);
-
-                var second = view.TriggerHealStationDetails();
-                Assert.IsFalse(second.Healed);
-            }
-            finally
-            {
-                Object.DestroyImmediate(host);
-            }
+            // B-055: the missing short description, the stub and the room without details stay, for the author to write.
+            var left = TacSimStationDetailAuditModel.AnalyzeReadiness(TacSimStationLayoutModel.ParseBlueprint(healed));
+            Assert.AreEqual(1, left.MissingRoomProseCount);
+            Assert.AreEqual(1, left.ShortProseCount);
+            Assert.AreEqual(1, left.EmptyRoomCount);
+            Assert.AreSame(healed, TacSimStationDetailAuditModel.HealDetails(healed, out _));
         }
 
         [Test]
@@ -198,7 +157,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.FlagshipCount);
                 Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.HollowCount);
                 Assert.AreEqual(50, view.LastCatalogAtmosphereBenchmark.MeanAtmosphereScore);
-                Assert.AreEqual("D", view.LastCatalogAtmosphereBenchmark.OverallGrade);
                 Assert.AreEqual("neighborhood.ceres_freeport", view.LastCatalogAtmosphereBenchmark.TopStationPackId);
                 Assert.AreEqual("neighborhood.empty_depot", view.LastCatalogAtmosphereBenchmark.WeakestStationPackId);
             }

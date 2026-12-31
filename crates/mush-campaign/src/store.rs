@@ -589,20 +589,28 @@ impl CampaignStore {
             .any(|(_, grant)| !grant.state.is_terminal())
     }
 
+    /// The operations that may be forgotten, oldest first.
+    fn evictable_operations(&self) -> impl Iterator<Item = u64> {
+        self.ops
+            .iter()
+            .filter(|(id, doc)| {
+                doc.runtime.state.is_terminal() && !self.has_live_seat_grant(OperationId(**id))
+            })
+            .map(|(id, _)| *id)
+    }
+
+    /// Whether [`Self::mint_operation_with_pruning`] has room for one more.
+    pub(crate) fn has_room_for_an_operation(&self) -> bool {
+        self.ops.len() < MAX_OPERATIONS || self.evictable_operations().next().is_some()
+    }
+
     /// Prune the oldest evictable terminal operations (`Resolved` or `Aborted`
     /// with no remaining live seat grants) past `max_retained`, returning the
     /// persisted keys to delete (including associated seat offers, seat grants,
     /// and muster reports). Never lowers `next_operation`, so evicted ids are
     /// never reused (HIGH-30).
     pub(crate) fn prune_terminal_operations(&mut self, max_retained: usize) -> Vec<SmolStr> {
-        let evictable: Vec<u64> = self
-            .ops
-            .iter()
-            .filter(|(id, doc)| {
-                doc.runtime.state.is_terminal() && !self.has_live_seat_grant(OperationId(**id))
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let evictable: Vec<u64> = self.evictable_operations().collect();
         let excess = evictable.len().saturating_sub(max_retained);
         if excess == 0 {
             return Vec::new();
@@ -652,15 +660,8 @@ impl CampaignStore {
     /// operations can never permanently brick the global allocator (HIGH-30).
     pub(crate) fn mint_operation_with_pruning(&mut self) -> (Option<OperationId>, Vec<SmolStr>) {
         let evicted = if self.ops.len() >= MAX_OPERATIONS {
-            let non_terminal = self
-                .ops
-                .values()
-                .filter(|doc| !doc.runtime.state.is_terminal())
-                .count();
-            let target_terminal = MAX_OPERATIONS
-                .saturating_sub(1)
-                .saturating_sub(non_terminal);
-            self.prune_terminal_operations(target_terminal)
+            let kept = self.evictable_operations().count().saturating_sub(1);
+            self.prune_terminal_operations(kept)
         } else {
             Vec::new()
         };
@@ -669,13 +670,10 @@ impl CampaignStore {
 
     /// Check whether a non-staff issuer is still within
     /// [`MAX_DECLARATIONS_PER_ISSUER_WINDOW`] inside [`DECLARATION_WINDOW_SECS`].
-    pub(crate) fn check_declaration_rate(&mut self, issuer: &str, now: i64) -> Result<(), usize> {
+    pub(crate) fn check_declaration_rate(&self, issuer: &str, now: i64) -> Result<(), usize> {
         let cutoff = now.saturating_sub(DECLARATION_WINDOW_SECS);
-        self.declaration_log.retain(|_, times| {
-            times.retain(|t| *t > cutoff);
-            !times.is_empty()
-        });
-        let recent = self.declaration_log.get(issuer).map_or(0, Vec::len);
+        let times = self.declaration_log.get(issuer);
+        let recent = times.map_or(0, |times| times.iter().filter(|t| **t > cutoff).count());
         if recent >= MAX_DECLARATIONS_PER_ISSUER_WINDOW {
             Err(recent)
         } else {
@@ -686,8 +684,11 @@ impl CampaignStore {
     /// Record one non-staff declaration timestamp for `issuer` (HIGH-30).
     pub(crate) fn record_declaration(&mut self, issuer: SmolStr, now: i64) {
         let cutoff = now.saturating_sub(DECLARATION_WINDOW_SECS);
+        self.declaration_log.retain(|_, times| {
+            times.retain(|t| *t > cutoff);
+            !times.is_empty()
+        });
         let entry = self.declaration_log.entry(issuer).or_default();
-        entry.retain(|t| *t > cutoff);
         entry.push(now);
         if entry.len() > MAX_DECLARATIONS_PER_ISSUER_WINDOW {
             let excess = entry.len() - MAX_DECLARATIONS_PER_ISSUER_WINDOW;
@@ -991,9 +992,12 @@ pub(crate) fn put_operation(ctx: &mut Ctx<'_>, doc: OperationDoc) -> bool {
     let key = operation_key(doc.id());
     let terminal = doc.runtime.state.is_terminal();
     let value = serde_json::to_value(&doc).unwrap_or(serde_json::Value::Null);
+    let store = ctx.w.module_state::<CampaignStore>();
+    let old = store.and_then(|s| s.operation(doc.id()).cloned());
+    let seats = crate::panel::seats_read(ctx.w, doc.id());
     let evicted = match ctx.w.module_state_mut::<CampaignStore>() {
         Some(store) => {
-            store.install_operation(doc);
+            store.install_operation(doc.clone());
             if terminal {
                 store.prune_terminal_operations(MAX_RETAINED_TERMINAL_OPERATIONS)
             } else {
@@ -1006,6 +1010,8 @@ pub(crate) fn put_operation(ctx: &mut Ctx<'_>, doc: OperationDoc) -> bool {
     for doomed in evicted {
         push(ctx.out, ModuleWrite::Del { key: doomed });
     }
+    crate::panel::mark_changed(ctx.w, old.as_ref(), &doc);
+    crate::panel::mark_seats(ctx.w, doc.id(), &seats);
     true
 }
 
@@ -1047,12 +1053,15 @@ pub(crate) fn put_seat_offer(ctx: &mut Ctx<'_>, offer: SeatOffer) -> bool {
     if offer.check().is_err() {
         return false;
     }
-    let key = seat_offer_key(offer.operation, offer.id);
+    let operation = offer.operation;
+    let seats = crate::panel::seats_read(ctx.w, operation);
+    let key = seat_offer_key(operation, offer.id);
     let value = serde_json::to_value(&offer).unwrap_or(serde_json::Value::Null);
     if let Some(store) = ctx.w.module_state_mut::<CampaignStore>() {
         store.install_seat_offer(offer);
     }
     push(ctx.out, ModuleWrite::JsonSet { key, value });
+    crate::panel::mark_seats(ctx.w, operation, &seats);
     true
 }
 
@@ -1064,6 +1073,18 @@ pub(crate) fn put_seat_offer(ctx: &mut Ctx<'_>, offer: SeatOffer) -> bool {
 /// exactly the "documentation only" shape cut 9's fold struck. A NEW grant past
 /// the cap is refused here, at the one write path.
 pub(crate) fn put_seat_grant(ctx: &mut Ctx<'_>, grant: SeatGrant) -> bool {
+    let seats = crate::panel::seats_read(ctx.w, grant.operation);
+    put_seat_grant_since(ctx, grant, &seats)
+}
+
+/// [`put_seat_grant`] at the end of a longer act: `seats` is what was read before its first write.
+/// **Whoever stands a seat down reads them first**, because without the focus the row of a driven
+/// seat is gone already when the grant is written.
+pub(crate) fn put_seat_grant_since(
+    ctx: &mut Ctx<'_>,
+    grant: SeatGrant,
+    seats: &crate::panel::SeatRows,
+) -> bool {
     if grant.check().is_err() {
         return false;
     }
@@ -1073,12 +1094,14 @@ pub(crate) fn put_seat_grant(ctx: &mut Ctx<'_>, grant: SeatGrant) -> bool {
     {
         return false;
     }
-    let key = seat_grant_key(grant.operation, grant.offer);
+    let operation = grant.operation;
+    let key = seat_grant_key(operation, grant.offer);
     let value = serde_json::to_value(&grant).unwrap_or(serde_json::Value::Null);
     if let Some(store) = ctx.w.module_state_mut::<CampaignStore>() {
         store.install_seat_grant(grant);
     }
     push(ctx.out, ModuleWrite::JsonSet { key, value });
+    crate::panel::mark_seats(ctx.w, operation, seats);
     true
 }
 
@@ -1105,6 +1128,7 @@ pub(crate) fn put_muster(ctx: &mut Ctx<'_>, report: MusterReport) -> bool {
         return false;
     }
     let operation = report.operation;
+    let seats = crate::panel::seats_read(ctx.w, operation);
     let key = muster_key(report.operation, report.cycle);
     let value = serde_json::to_value(&report).unwrap_or(serde_json::Value::Null);
     let evicted = match ctx.w.module_state_mut::<CampaignStore>() {
@@ -1123,6 +1147,7 @@ pub(crate) fn put_muster(ctx: &mut Ctx<'_>, report: MusterReport) -> bool {
             },
         );
     }
+    crate::panel::mark_seats(ctx.w, operation, &seats);
     true
 }
 
@@ -1416,6 +1441,42 @@ mod tests {
         // past every one of them — including the ones the list could not carry.
         assert_eq!(store.operations().count(), 0);
         assert_eq!(store.mint_operation(), Some(OperationId(68)));
+    }
+
+    /// **CL.45a. What the panel says of the room is what the mint does**, and one that a live seat
+    /// keeps does not stand in the way of another that can go.
+    #[test]
+    fn the_room_for_an_operation_is_what_the_mint_finds() {
+        let mut store = CampaignStore::default();
+        for n in 1..=MAX_OPERATIONS as u64 {
+            store.install_operation(doc(OperationId(n)));
+        }
+        assert!(!store.has_room_for_an_operation());
+        assert_eq!(store.mint_operation_with_pruning(), (None, Vec::new()));
+
+        let over = |store: &mut CampaignStore, n: u64| {
+            let mut d = doc(OperationId(n));
+            d.runtime.state = crate::record::OperationState::Aborted;
+            store.install_operation(d);
+        };
+        over(&mut store, 3);
+        store.install_seat_grant(SeatGrant {
+            operation: OperationId(3),
+            offer: SeatOfferId(1),
+            actor: UnitRef(mush_core::ObjId(7)),
+            driver: crate::seat::DriverToken("driver".into()),
+            accepted_at: doc(OperationId(3)).terms.notice,
+            consent_hash: [0; 32],
+            state: crate::seat::GrantState::Dormant,
+        });
+        assert!(!store.has_room_for_an_operation());
+        assert_eq!(store.mint_operation_with_pruning().0, None);
+
+        over(&mut store, 4);
+        assert!(store.has_room_for_an_operation());
+        let (id, evicted) = store.mint_operation_with_pruning();
+        assert_eq!(id, Some(OperationId(MAX_OPERATIONS as u64 + 1)));
+        assert_eq!(evicted, ["op:4"]);
     }
 
     /// **B8. The per-issuer count is over live operations only.**

@@ -15,8 +15,9 @@ use std::sync::Arc;
 use mush_core::output::display_name;
 use mush_core::{
     ArgShape, CmdError, CommandSpec, Ctx, ModError, ModuleOp, ModuleWrite, ObjId, ObjKind,
-    Registrar, Registry, Role, World, match_object, perm,
+    Registrar, Registry, Role, World, match_object, obj_ref, perm,
 };
+use mush_proto::{ObjRef, OutputEvent, PLAYER_TEXT_TAG, RichText, Span};
 use smol_str::SmolStr;
 
 use crate::api::{JobsApi, OpenJob, add_comment, job_doc, note_doc, open_job, queue_spec};
@@ -214,7 +215,7 @@ fn update_job(ctx: &mut Ctx<'_>, id: u64, mutate: impl FnOnce(&mut Job)) -> Resu
 
 /// Notify the opener of job `id` (tag `"jobs"`) if they are connected and
 /// not the acting player.
-fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: String) {
+fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: RichText) {
     notify(ctx, opener, id, msg);
 }
 
@@ -223,10 +224,20 @@ fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: String) {
 /// the producer §3.11 promised and look-back I11-C24 found missing — a
 /// `Notice` in the `jobs` category whose one action prefills `+job <id>`, so
 /// the web tray and the TUI's unseen count carry it and a tap opens the job.
-fn notify(ctx: &mut Ctx<'_>, who: ObjId, id: u64, msg: String) {
+/// `msg` marks the title and any comment as their writers' words.
+fn notify(ctx: &mut Ctx<'_>, who: ObjId, id: u64, msg: RichText) {
     if who != ctx.actor && ctx.w.is_connected(who) {
-        ctx.out.sys_to_actor(who, "jobs", msg.clone());
-        ctx.notice_info(who, "jobs", msg, Some(("Open", &format!("+job {id}"))));
+        // On that surface only the marks of a person's words are kept.
+        let plain: RichText = msg
+            .spans()
+            .iter()
+            .map(|span| match span.tag.as_deref() {
+                Some(PLAYER_TEXT_TAG) => span.clone(),
+                _ => Span::plain(&span.text),
+            })
+            .collect();
+        ctx.out.to_actor(who, OutputEvent::Sys(msg));
+        ctx.notice_info(who, "jobs", plain, Some(("Open", &format!("+job {id}"))));
     }
 }
 
@@ -286,7 +297,8 @@ fn cmd_request(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             id: 0,
             severity: mush_proto::NoticeSeverity::Info,
             category: mush_proto::SmolStr::new("request"),
-            text: mush_proto::RichText::plain(format!("+request #{id} from {opener}: {title}")),
+            text: RichText::plain(format!("+request #{id} from {opener}: "))
+                .span(Span::player_text(&title, Some(obj_ref(ctx.w, ctx.actor)))),
             action: Some(mush_proto::NoticeAction {
                 label: "Open".into(),
                 prefill: format!("+job {id}"),
@@ -370,7 +382,8 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     let start = page.saturating_sub(1).saturating_mul(JOBS_LIST_PAGE_SIZE);
-    let rows: Vec<String> = visible
+    // Each row in three parts: the title is the opener's words, marked as such.
+    let rows: Vec<(String, String, String, ObjRef)> = visible
         .into_iter()
         .skip(start)
         .take(JOBS_LIST_PAGE_SIZE)
@@ -378,14 +391,11 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             let assignee = j
                 .assignee
                 .map_or_else(|| "-".to_string(), |a| display_name(ctx.w, a));
-            format!(
-                "{:>4}  {:<8} {:<12} {:<30} {} / {}",
-                j.id,
-                j.queue,
-                j.status,
-                j.title,
-                display_name(ctx.w, j.opener),
-                assignee
+            (
+                format!("{:>4}  {:<8} {:<12} ", j.id, j.queue, j.status),
+                format!("{:<30}", j.title),
+                format!(" {} / {}", display_name(ctx.w, j.opener), assignee),
+                obj_ref(ctx.w, j.opener),
             )
         })
         .collect();
@@ -397,8 +407,9 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Job", "Queue", "Status", "Title", "Opener / Assignee"
         ),
     );
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, title, after, opener) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &title, &after, Some(opener));
     }
     if total > JOBS_LIST_PAGE_SIZE || page > 1 {
         let end = start.saturating_add(shown);
@@ -442,9 +453,13 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let assignee = job
         .assignee
         .map_or_else(|| "(none)".to_string(), |a| display_name(ctx.w, a));
-    ctx.out.info(
+    ctx.out.player_text_to_actor(
         ctx.actor,
-        format!("Job {} [{}] -- {}", job.id, job.queue, job.title),
+        "system",
+        &format!("Job {} [{}] -- ", job.id, job.queue),
+        &job.title,
+        "",
+        Some(obj_ref(ctx.w, job.opener)),
     );
     ctx.out.info(
         ctx.actor,
@@ -478,22 +493,16 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.out.info(ctx.actor, "No comments.");
     } else {
         ctx.out.info(ctx.actor, "Comments:");
-        let lines: Vec<String> = job
-            .comments
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                format!(
-                    "  {}. {} ({} ago): {}",
-                    i + 1,
-                    display_name(ctx.w, c.who),
-                    fmt_ago(now, c.ts),
-                    c.text
-                )
-            })
-            .collect();
-        for line in lines {
-            ctx.out.info(ctx.actor, line);
+        for (i, c) in job.comments.iter().enumerate() {
+            let before = format!(
+                "  {}. {} ({} ago): ",
+                i + 1,
+                display_name(ctx.w, c.who),
+                fmt_ago(now, c.ts)
+            );
+            let author = Some(obj_ref(ctx.w, c.who));
+            ctx.out
+                .player_text_to_actor(ctx.actor, "system", &before, &c.text, "", author);
         }
     }
     Ok(())
@@ -518,11 +527,10 @@ fn job_comment(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     add_comment(ctx, id, who, &text).map_err(CmdError::msg)?;
     ctx.out
         .info(ctx.actor, format!("Comment added to job {id}."));
-    let msg = format!(
-        "{} commented on job {id} ({}): {text}",
-        display_name(ctx.w, ctx.actor),
-        job.title
-    );
+    let who = display_name(ctx.w, ctx.actor);
+    let before = format!("{who} commented on job {id} (");
+    let msg = RichText::with_player_text("jobs", &before, &job.title, "): ", None)
+        .span(Span::player_text(text, Some(obj_ref(ctx.w, ctx.actor))));
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -559,12 +567,16 @@ fn job_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let staffer_name = display_name(ctx.w, staffer);
     ctx.out
         .info(ctx.actor, format!("Job {id} assigned to {staffer_name}."));
-    let msg = format!(
-        "Job {id} ({}) has been assigned to {staffer_name}.",
-        job.title
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Job {id} ("),
+        &job.title,
+        &format!(") has been assigned to {staffer_name}."),
+        None,
     );
     notify_opener(ctx, job.opener, id, msg);
-    let msg = format!("You have been assigned job {id} ({}).", job.title);
+    let before = format!("You have been assigned job {id} (");
+    let msg = RichText::with_player_text("jobs", &before, &job.title, ").", None);
     notify(ctx, staffer, id, msg);
     Ok(())
 }
@@ -635,13 +647,17 @@ fn job_approve(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // carrying them is acknowledged.
     ctx.gate_on_durable_ack();
     ctx.out.info(ctx.actor, format!("Job {id} approved."));
-    let mut msg = format!(
-        "Your job {id} ({}) has been approved by {}.",
-        job.title,
-        display_name(ctx.w, ctx.actor)
+    let who = display_name(ctx.w, ctx.actor);
+    let mut msg = RichText::with_player_text(
+        "jobs",
+        &format!("Your job {id} ("),
+        &job.title,
+        &format!(") has been approved by {who}."),
+        None,
     );
     if let Some(text) = comment {
-        msg.push_str(&format!(" {text}"));
+        let author = Some(obj_ref(ctx.w, ctx.actor));
+        msg = msg.span(Span::player_text(format!(" {text}"), author));
     }
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -682,11 +698,15 @@ fn job_deny(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     })?;
     crate::api::notify_status(ctx, &job, previous);
     ctx.out.info(ctx.actor, format!("Job {id} denied."));
-    let msg = format!(
-        "Your job {id} ({}) has been denied by {}: {reason}",
-        job.title,
-        display_name(ctx.w, ctx.actor)
-    );
+    let who = display_name(ctx.w, ctx.actor);
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Your job {id} ("),
+        &job.title,
+        &format!(") has been denied by {who}: "),
+        None,
+    )
+    .span(Span::player_text(reason, Some(obj_ref(ctx.w, ctx.actor))));
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -741,10 +761,13 @@ fn job_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     crate::api::notify_status(ctx, &job, previous);
     ctx.out
         .info(ctx.actor, format!("Job {id} status set to {status}."));
-    let msg = format!(
-        "Job {id} ({}) status changed to {status} by {}.",
-        job.title,
-        display_name(ctx.w, ctx.actor)
+    let who = display_name(ctx.w, ctx.actor);
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Job {id} ("),
+        &job.title,
+        &format!(") status changed to {status} by {who}."),
+        None,
     );
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -894,6 +917,33 @@ enum StaffFlag {
     Clear,
 }
 
+/// Which of the notes `cat` on `who` a write or a deletion is for: true for the staff-only one.
+/// `staff` says whether the writer is.
+fn written_note(
+    st: &JobsState,
+    staff: bool,
+    who: ObjId,
+    target_name: &str,
+    cat: &SmolStr,
+    flag: StaffFlag,
+) -> Result<bool, String> {
+    if !staff {
+        // Strictly the public partition, so that private moderator notes can
+        // neither be deleted nor inferred (EXT-P3-1).
+        return Ok(false);
+    }
+    let there = |staff_only| st.notes.contains_key(&(who, staff_only, cat.clone()));
+    match flag {
+        StaffFlag::Set => Ok(true),
+        StaffFlag::Clear => Ok(false),
+        StaffFlag::Keep if there(false) && there(true) => Err(format!(
+            "Both a public and a staff-only '{cat}' note exist on {target_name}; use \
+             +note/public or +note/staff."
+        )),
+        StaffFlag::Keep => Ok(there(true)),
+    }
+}
+
 fn note_write(
     ctx: &mut Ctx<'_>,
     who: ObjId,
@@ -914,32 +964,11 @@ fn note_write(
             .w
             .module_state_mut::<JobsState>()
             .ok_or_else(|| CmdError::msg("The jobs module is not loaded."))?;
-        let has_public = st.notes.contains_key(&(who, false, cat.clone()));
-        let has_staff = st.notes.contains_key(&(who, true, cat.clone()));
+        let target = written_note(st, staff, who, &target_name, &cat, flag).map_err(CmdError::msg);
 
         if deleted {
             // Deletion: `+note <char>/<category>=` (or `/staff` / `/public` for staff).
-            // Non-staff operates strictly on the public partition so private
-            // moderator notes can neither be deleted nor inferred (EXT-P3-1).
-            let target_staff_only = if !staff {
-                false
-            } else {
-                match flag {
-                    StaffFlag::Set => true,
-                    StaffFlag::Clear => false,
-                    StaffFlag::Keep => match (has_public, has_staff) {
-                        (true, true) => {
-                            return Err(CmdError::msg(format!(
-                                "Both a public and a staff-only '{cat}' note exist on \
-                                 {target_name}; use +note/public or +note/staff."
-                            )));
-                        }
-                        (false, true) => true,
-                        (true, false) => false,
-                        (false, false) => return Err(CmdError::msg("No such note.")),
-                    },
-                }
-            };
+            let target_staff_only = target?;
             if st
                 .notes
                 .remove(&(who, target_staff_only, cat.clone()))
@@ -960,24 +989,7 @@ fn note_write(
             }
         } else {
             validate_note_text(&text).map_err(CmdError::msg)?;
-            let target_staff_only = if !staff {
-                false
-            } else {
-                match flag {
-                    StaffFlag::Set => true,
-                    StaffFlag::Clear => false,
-                    StaffFlag::Keep => match (has_public, has_staff) {
-                        (true, true) => {
-                            return Err(CmdError::msg(format!(
-                                "Both a public and a staff-only '{cat}' note exist on \
-                                 {target_name}; use +note/public or +note/staff."
-                            )));
-                        }
-                        (false, true) => true,
-                        (true, false) | (false, false) => false,
-                    },
-                }
-            };
+            let target_staff_only = target?;
             let is_new = !st
                 .notes
                 .contains_key(&(who, target_staff_only, cat.clone()));
@@ -1070,6 +1082,7 @@ fn note_read(ctx: &mut Ctx<'_>, who: ObjId, cat: &SmolStr) -> Result<(), CmdErro
         return Err(CmdError::msg("No such note."));
     }
     for note in visible {
+        let author = Some(obj_ref(ctx.w, note.author));
         ctx.out.info(
             ctx.actor,
             format!(
@@ -1082,7 +1095,8 @@ fn note_read(ctx: &mut Ctx<'_>, who: ObjId, cat: &SmolStr) -> Result<(), CmdErro
                 })
             ),
         );
-        ctx.out.info(ctx.actor, note.text);
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", "", &note.text, "", author);
     }
     Ok(())
 }
@@ -1101,8 +1115,9 @@ fn note_list(ctx: &mut Ctx<'_>, who: ObjId) -> Result<(), CmdError> {
     }
     ctx.out
         .info(ctx.actor, format!("Notes on {}:", display_name(ctx.w, who)));
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, text) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "", None);
     }
     Ok(())
 }
@@ -1114,39 +1129,77 @@ fn cmd_notes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     ctx.out.info(ctx.actor, "Your notes:");
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, text) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "", None);
     }
     Ok(())
 }
 
-/// Render the note-list rows for `who` that `viewer` may see.
-fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<String> {
+/// The notes on `who` that `viewer` may see, by category.
+fn visible_notes(w: &World, viewer: ObjId, who: ObjId) -> Vec<&Note> {
     let Some(st) = w.module_state::<JobsState>() else {
         return Vec::new();
     };
-    let mut rows: Vec<(&SmolStr, bool, String)> = st
+    let mut notes: Vec<&Note> = st
         .notes
         .range((who, false, SmolStr::default())..)
         .take_while(|((owner, _, _), _)| *owner == who)
-        .filter(|(_, n)| may_see_note(w, viewer, n))
-        .map(|((_, staff_only, cat), n)| {
-            let mut markers = String::new();
-            if n.staff_only {
-                markers.push_str(" [staff-only]");
-            }
-            if n.approved.is_some() {
-                markers.push_str(" [approved]");
-            } else {
-                markers.push_str(" [unapproved]");
-            }
-            (
-                cat,
-                *staff_only,
-                format!("  {cat:<16}{markers}  {}", n.text),
-            )
-        })
+        .map(|(_, note)| note)
+        .filter(|note| may_see_note(w, viewer, note))
         .collect();
-    rows.sort_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
-    rows.into_iter().map(|(_, _, line)| line).collect()
+    notes.sort_by(|a, b| (&a.category, a.staff_only).cmp(&(&b.category, b.staff_only)));
+    notes
+}
+
+/// One of a character's own notes, as [`own_notes`] gives it.
+#[derive(Clone, Debug)]
+pub struct OwnNote<'w> {
+    /// The note.
+    pub note: &'w Note,
+    /// The line with which `+note me/<category>=` refuses to rewrite or to delete it, if it does.
+    /// The command asks the same for both.
+    pub blocked: Option<String>,
+}
+
+/// `who`'s own notes that they may read, by category, as `+notes` prints them. A staff-only note is
+/// never among them: not for a player, who may not know of it, and not for staff either, whom
+/// `+notes` shows their own.
+#[must_use]
+pub fn own_notes(w: &World, who: ObjId) -> Vec<OwnNote<'_>> {
+    let Some(st) = w.module_state::<JobsState>() else {
+        return Vec::new();
+    };
+    let staff = is_notes_staff(w, who);
+    let name = display_name(w, who);
+    let check = |note: &Note| {
+        let cat = validate_note_category(&note.category)?;
+        written_note(st, staff, who, &name, &cat, StaffFlag::Keep)
+    };
+    visible_notes(w, who, who)
+        .into_iter()
+        .filter(|note| !note.staff_only)
+        .map(|note| OwnNote {
+            note,
+            blocked: check(note).err(),
+        })
+        .collect()
+}
+
+/// The note-list rows for `who` that `viewer` may see: the game's words, then
+/// the note's own text.
+fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<(String, String)> {
+    let row = |n: &Note| {
+        let mut markers = String::new();
+        if n.staff_only {
+            markers.push_str(" [staff-only]");
+        }
+        if n.approved.is_some() {
+            markers.push_str(" [approved]");
+        } else {
+            markers.push_str(" [unapproved]");
+        }
+        (format!("  {:<16}{markers}  ", n.category), n.text.clone())
+    };
+    visible_notes(w, viewer, who).into_iter().map(row).collect()
 }

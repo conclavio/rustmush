@@ -25,7 +25,7 @@
 
 use std::sync::Arc;
 
-use mush_core::{Ctx, Flags, MAX_CONTAINMENT_DEPTH, ObjId, ObjKind, World, perm};
+use mush_core::{Ctx, Flags, HookReadContext, MAX_CONTAINMENT_DEPTH, ObjId, ObjKind, World, perm};
 use mush_org::PrincipalId;
 
 use crate::engine::CustodyEval;
@@ -76,10 +76,23 @@ pub trait CustodyProvider: Send + Sync + std::fmt::Debug {
     /// Everything the backing holds, transitively, depth-capped at
     /// [`MAX_CONTAINMENT_DEPTH`] — a container deposited whole is not a
     /// laundering primitive: its contents stay visible and individually
-    /// withdrawable.
+    /// withdrawable. A person is no content, nor is what they carry.
     fn contents(&self, w: &World, backing: &CustodyRef) -> Option<Vec<ObjId>>;
     /// Whether the backing (transitively) holds `obj`.
     fn holds(&self, w: &World, backing: &CustodyRef, obj: ObjId) -> Option<bool>;
+    /// Whether [`Self::move_into`] would put `obj` into the backing for `actor`, for one who only
+    /// asks. The move asks the same.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the move.
+    fn check_move_into(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+    ) -> Result<(), CustodyError>;
     /// Move `obj` into the backing. **Validate first; never half-apply.**
     fn move_into(
         &self,
@@ -87,6 +100,20 @@ pub trait CustodyProvider: Send + Sync + std::fmt::Debug {
         actor: ObjId,
         obj: ObjId,
         backing: &CustodyRef,
+    ) -> Result<(), CustodyError>;
+    /// Whether [`Self::move_out`] would take `obj` out of the backing to `to` for `actor`, for one
+    /// who only asks. The move asks the same.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the move.
+    fn check_move_out(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+        to: ObjId,
     ) -> Result<(), CustodyError>;
     /// Move `obj` out of the backing to `to`. **Validate first; never half-apply.**
     fn move_out(
@@ -173,6 +200,18 @@ impl CustodyProvider for ContainerProvider {
     fn holds(&self, w: &World, backing: &CustodyRef, obj: ObjId) -> Option<bool> {
         self.contents(w, backing).map(|v| v.contains(&obj))
     }
+    fn check_move_into(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        let CustodyRef::Container(dest) = backing else {
+            return Err(CustodyError::NoProvider);
+        };
+        check_container_move(read, actor, obj, *dest)
+    }
     fn move_into(
         &self,
         ctx: &mut Ctx<'_>,
@@ -184,6 +223,19 @@ impl CustodyProvider for ContainerProvider {
             return Err(CustodyError::NoProvider);
         };
         container_move(ctx, actor, obj, *dest)
+    }
+    fn check_move_out(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+        to: ObjId,
+    ) -> Result<(), CustodyError> {
+        if !self.handles(backing) {
+            return Err(CustodyError::NoProvider);
+        }
+        check_container_move(read, actor, obj, to)
     }
     fn move_out(
         &self,
@@ -208,7 +260,21 @@ fn container_move(
     obj: ObjId,
     dest: ObjId,
 ) -> Result<(), CustodyError> {
-    if !live(ctx.w, obj) {
+    check_container_move(&ctx.hook_read_context(crate::NS), actor, obj, dest)?;
+    ctx.w
+        .move_to(obj, dest)
+        .map_err(|e| CustodyError::Refused(e.to_string()))
+}
+
+/// Every precondition of [`container_move`].
+fn check_container_move(
+    read: &HookReadContext<'_>,
+    actor: ObjId,
+    obj: ObjId,
+    dest: ObjId,
+) -> Result<(), CustodyError> {
+    let w = read.world();
+    if !live(w, obj) {
         return Err(CustodyError::Refused(format!(
             "#{} is not available to move.",
             obj.0
@@ -220,33 +286,29 @@ fn container_move(
     // `holds`/`contents`, unwithdrawable, let `@vault/close` close an "empty" vault
     // that still held it, and boot as a custody mismatch. Refuse every kind
     // `move_to` would not file into `contents`.
-    if !custody_movable(ctx.w, obj) {
+    if !custody_movable(w, obj) {
         return Err(CustodyError::Refused(format!(
             "#{} is not a thing custody can hold.",
             obj.0
         )));
     }
-    if !live(ctx.w, dest) {
+    if !live(w, dest) {
         return Err(CustodyError::Refused(format!(
             "#{} cannot hold anything.",
             dest.0
         )));
     }
-    ctx.w
-        .can_move_to(obj, dest)
+    w.can_move_to(obj, dest)
         .map_err(|e| CustodyError::Refused(e.to_string()))?;
-    if resulting_depth(ctx.w, obj, dest) > MAX_CONTAINMENT_DEPTH {
+    if resulting_depth(w, obj, dest) > MAX_CONTAINMENT_DEPTH {
         return Err(CustodyError::Refused(
             "That would nest containers too deeply.".to_string(),
         ));
     }
     // The only thing that makes a registered `CarryAttempt` gate (sim placement,
     // a ruleset's no-take rule) see a vault move at all.
-    ctx.check_carry_attempt(actor, obj, dest)
-        .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))?;
-    ctx.w
-        .move_to(obj, dest)
-        .map_err(|e| CustodyError::Refused(e.to_string()))
+    read.check_carry_attempt(actor, obj, dest)
+        .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))
 }
 
 fn live(w: &World, o: ObjId) -> bool {
@@ -264,6 +326,9 @@ fn custody_movable(w: &World, o: ObjId) -> bool {
 
 /// Everything under `root`, transitively, capped at [`MAX_CONTAINMENT_DEPTH`]
 /// levels (so a cyclic or absurdly deep world cannot make this unbounded).
+///
+/// It stops at a person: neither they nor what they carry is in a vault whose backing they stand in,
+/// as in `mush-sim`'s interiors. The backing can be a room that people walk through.
 fn transitive_contents(w: &World, root: ObjId) -> Vec<ObjId> {
     let mut out: Vec<ObjId> = Vec::new();
     let mut frontier: Vec<ObjId> = vec![root];
@@ -271,6 +336,9 @@ fn transitive_contents(w: &World, root: ObjId) -> Vec<ObjId> {
         let mut next: Vec<ObjId> = Vec::new();
         for id in frontier.drain(..) {
             for &c in w.contents_of(id) {
+                if w.get(c).is_some_and(|o| o.kind.is_actor()) {
+                    continue;
+                }
                 if !out.contains(&c) {
                     out.push(c);
                     next.push(c);
@@ -423,6 +491,25 @@ impl CustodyEval for WorldCustody<'_> {
         false
     }
 }
+
+// ---- what else keeps a vault open (doc 53c §3.19) -------------------------
+
+/// **Why a vault may not be closed yet, as another module knows it** (doc 53c §3.19), asked by
+/// `@vault/close`: [`mush_org::ScopeUseProvider`]'s shape. The economy sees the world objects in
+/// a vault and the contracts over it. Goods are `mush-inventory`'s records, and a hold or a
+/// locker is the game's, so each of those modules answers for its own. The table is frozen at
+/// wiring ([`crate::EconomyModule::with_vault_uses`]).
+pub trait VaultUse: Send + Sync + std::fmt::Debug {
+    /// The module whose typed state the answer is read from.
+    fn module(&self) -> &'static str;
+    /// Why `vault` may not be closed now and what to do about it, in the sentence its closer
+    /// reads; `None` when nothing of this module's stands in the way. A record that does not
+    /// read is a reason, never `None`. `staff` is whether staff are closing it.
+    fn in_use(&self, read: &HookReadContext<'_>, vault: &Vault, staff: bool) -> Option<String>;
+}
+
+/// The wiring-frozen table, in the order it is asked.
+pub(crate) type VaultUseTable = Arc<Vec<Arc<dyn VaultUse>>>;
 
 // ---- E7c2: the quantity-endpoint state seam (10b §3.2, OPEN 1) ------------
 

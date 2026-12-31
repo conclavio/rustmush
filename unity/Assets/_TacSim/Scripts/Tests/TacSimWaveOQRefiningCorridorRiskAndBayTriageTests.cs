@@ -54,19 +54,19 @@ namespace TacSim.Tests
                     ""published_ic_day"": 40,
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 40, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 40, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 22000, ""bid_qty"": 25, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 22000, ""best_bid_qty"": 25, ""is_current_port"": false }
                         ]
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
-        public void Analyzers_ComputeRefiningMarginsCorridorRisksAndBayTriagePresets()
+        public void Analyzers_ComputeRefiningMarginsCorridorRisksAndBayTriage()
         {
             var trade = BuildTradeFixture();
 
@@ -74,10 +74,9 @@ namespace TacSim.Tests
             var metalsRow = margins.Find(r => r.RecipeId == "metals");
             Assert.IsNotNull(metalsRow);
             Assert.AreEqual(3, metalsRow.StowedBatches);
-            Assert.AreEqual("smelt", metalsRow.Verdict);
+            Assert.AreEqual("ask_fee", metalsRow.Verdict);
             Assert.AreEqual(30000L, metalsRow.SmeltVsRawDeltaMinor);
             Assert.AreEqual("+works/quote metals 3", metalsRow.QuoteCommand);
-            Assert.AreEqual("+works/order metals 3", metalsRow.OrderCommand);
 
             var opps = TacSimEconomyParsers.RankCorridorTradeOpportunities(trade, 6);
             Assert.GreaterOrEqual(opps.Count, 1);
@@ -89,31 +88,10 @@ namespace TacSim.Tests
             Assert.AreEqual("@corridor/rules ceres_stickney", opps[0].InspectCorridorCommand);
             Assert.AreEqual("+ship/plan stickney", opps[0].PlotRouteCommand);
 
-            var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Phoenix (#77) stands in a workshop.",
-                "Condition: damaged.",
-                "armor hull  400.00cr  2h00",
-                "mend reactor  650.00cr  3h30",
-                "unjam autocannon  150.00cr  0h30",
-                "rearm pdc  200.00cr  1h00",
-                "replace sight  500.00cr  2h00",
-                "No sight in the workshop's stores."
-            });
-            var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
-            Assert.AreEqual(2, triage.FlightReady.JobCount);
-            Assert.AreEqual(105000L, triage.FlightReady.EstimatedCostMinor);
-            Assert.IsFalse(triage.FlightReady.Affordable);
-            Assert.AreEqual(5000L, triage.FlightReady.ShortfallMinor);
-            Assert.AreEqual("5h30", triage.FlightReady.EstimatedTimeText);
-            Assert.AreEqual(3, triage.CombatReady.JobCount);
-            Assert.AreEqual(1, triage.CombatReady.MissingStorePartsCount);
-            Assert.AreEqual(5, triage.FullOverhaul.JobCount);
-            Assert.AreEqual("+bay/order #77=hull,reactor", triage.Selected.OrderCommand);
         }
 
         [Test]
-        public void EconomyPanels_AppliesBayTriagePresetsAndDispatchesRefiningAndCorridorActions()
+        public void EconomyPanels_DispatchesRefiningAndCorridorActions()
         {
             var root = new GameObject("WaveOQRoot");
             try
@@ -123,23 +101,10 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "Phoenix (#77) stands in a workshop.",
-                    "Condition: damaged.",
-                    "armor hull  400.00cr  2h00",
-                    "mend reactor  650.00cr  3h30",
-                    "unjam autocannon  150.00cr  0h30"
-                });
-
-                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("flight_ready"));
-                Assert.IsTrue(panels.BayTriageBudgetSnapshot.Contains("2 job(s)"));
-                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("order_selected"));
-                Assert.AreEqual("+bay/order #77=hull,reactor", emitted[emitted.Count - 1]);
-
                 panels.SetProfitAdvisorOpen(true);
                 Assert.IsTrue(panels.IsProfitAdvisorOpen);
                 Assert.GreaterOrEqual(panels.LatestRefiningMargins.Count, 5);
@@ -148,11 +113,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_quote", "metals"));
                 Assert.AreEqual("+works/quote metals 3", emitted[emitted.Count - 1]);
 
-                int beforeOrd = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_order", "metals"));
-                Assert.AreEqual(beforeOrd, emitted.Count);
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_order", "metals"));
-                Assert.AreEqual("+works/order metals 3", emitted[emitted.Count - 1]);
+                // An order is booked on the desk that shows its price, and on no card (doc 53 unit CL.36).
+                TacSimWaveOROrePipelineAndBomProcurementTests.NoCardBooks(root);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_rules", "metals:stickney"));
                 Assert.AreEqual("@corridor/rules ceres_stickney", emitted[emitted.Count - 1]);

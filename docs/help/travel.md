@@ -44,6 +44,12 @@ it again.
 
 `+intercept` tells you nothing about where a traveler is going or which way it
 is coming: you learn only that it is here, when it is.
+You go on waiting until you release the traveler, wait for another one, leave the
+room or leave the game. Nothing tells you when they arrive somewhere else.
+
+A hold by `+intercept` ends by itself after 10 minutes, on the road and at a
+stop. A hold by a stake-out has no such end: it lasts as long as somebody stays
+at the checkpoint.
 
 ## Vehicles
 
@@ -76,22 +82,22 @@ leaves port with `+ship/undock` or its sailing plan (see "help ships" and
 "help orders"), and `+travel/status` aboard says where it has got to. The
 lane's passage time is computed by the planner when the ship departs — from
 the load aboard and the sky at that moment — and frozen on its ticket for the
-whole passage, at the throttle the departure names. When the passage will not
-fit the tank or the locker at that throttle even with both full, `+ship/plan`
-adds a Throttle: line naming the highest throttle that would (see "help
-ships"); the departure itself refuses a short tank or locker as it always has.
+whole passage, at the throttle, the arrival and the fuel that the departure
+names. When the passage will not fit the tank or the locker, `+ship/plan` adds a
+line that names what would, and so does `+ship/undock` when it refuses for a
+short tank or locker (see "help ships").
 A corridor the atlas draws between ports is a picture of the bodies at the
 campaign epoch, not the passage's length.
 
 ## The mining sites
 
-Six of the lane's destinations are mining sites rather than ports: Registry pads
-on open ground with nothing built but the pad. Five are a short hop from Ceres
+Seven of the lane's destinations are mining sites rather than ports: Registry pads
+on open ground with nothing built but the pad. Six are a short hop from Ceres
 Freeport on Ceres itself — Freeport Commons, Kerwan Floor, Ahuna Flank, Juling
-Shadow and Occator Rim, an hour empty and about an hour and a half out with a
+Shadow, Occator Rim and Urvara Reach, an hour empty and about an hour and a half out with a
 full tank, two hours with a full hold — and Rheasilvia Commons is a passage of
 days away on Vesta. `+ship/plan <site>` and `+ship/undock <site>`
 fly to them as to any port, a ship settles on the pad instead of docking, and
 `+ship/lift ceres` brings her home ("help ships"). `+chart` lists each site with
-its Registry survey and its tenure. Mining the ground arrives in later cuts; for
-now a site is somewhere to land and leave.
+its Registry survey and its tenure. `help mining` is what you do there, and
+`help travel-places` says what each port and site is and why you would go there.

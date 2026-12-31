@@ -57,6 +57,7 @@ use crate::heightfield::Terrain;
 #[cfg(feature = "encode")]
 use crate::kitty::{self, Placement};
 use crate::look::{Facing, Material};
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{
     self, BORDER, FRIEND, GONE, HEALTH_PIPS, HOSTILE, Health, LOCK, PANEL, TEXT, ground_rgb,
@@ -1317,6 +1318,8 @@ fn pick_iso_size(look: usize, proj: IsoProj, screen_y: i32, vp_h: usize) -> u8 {
 /// Stateful 2.5D tactical producer and retained Kitty graphics compositor.
 #[derive(Debug)]
 pub struct Iso25DPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     match_id: Option<MapStamp>,
     map: Map,
     terrain: Option<Terrain>,
@@ -1381,6 +1384,7 @@ impl Iso25DPicture {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            marks: ContactMarks::default(),
             match_id: None,
             map: Map::new(512, 512, 1000),
             terrain: None,
@@ -1722,6 +1726,7 @@ impl Iso25DPicture {
         };
         self.contact_tracker.step_frame(frame, base_x_m, base_y_m);
 
+        let mut drawn = Vec::new();
         for (ci, c) in contacts.iter().enumerate() {
             let Some(bearing_deg) = c.get("bearing_deg").and_then(Value::as_f64) else {
                 continue;
@@ -1793,6 +1798,17 @@ impl Iso25DPicture {
                 live_range_m
             };
 
+            let size_idx = pick_iso_size(look, proj, sy, vp_h);
+            if let Some(name) = desig
+                && let Some(f) =
+                    iso_size(look, size_idx).and_then(|sized| sized.frame(facing, pose_col))
+            {
+                // The baked frame's own box, where its anchor puts it.
+                let left = sx - i32::from(f.anchor.0) + i32::from(f.x);
+                let top = sy - i32::from(f.anchor.1) + i32::from(f.y);
+                let area = (left.into(), top.into(), f.w.into(), f.h.into());
+                drawn.push(((kind != SpriteKind::Wreck, sy), name, area));
+            }
             units.push(Unit25D {
                 placement_id: pid,
                 contact_id: id.map(str::to_owned),
@@ -1805,13 +1821,18 @@ impl Iso25DPicture {
                 kind,
                 facing,
                 pose_col,
-                size_idx: pick_iso_size(look, proj, sy, vp_h),
+                size_idx,
                 screen_x: sx,
                 screen_y: sy,
                 locked,
             });
         }
 
+        // Drawn over the wrecks, and the nearer over the farther.
+        drawn.sort_by_key(|(order, _, _)| *order);
+        for (_, name, area) in drawn {
+            self.marks.contact(name, area);
+        }
         units
     }
 
@@ -2159,6 +2180,7 @@ impl Iso25DPicture {
         cell: Option<CellSize>,
         step_down: bool,
     ) -> (Viewport25D, Vec<u8>) {
+        self.marks.clear();
         let vp = viewport_25d(area_cols, area_rows, cell, step_down);
         let mut ops = Vec::new();
 
@@ -2599,6 +2621,7 @@ impl Iso25DPicture {
         width: usize,
         height: usize,
     ) -> Frame {
+        self.marks.clear();
         let mut out = Frame::new(width, height);
         let width = out.width();
         let height = out.height();

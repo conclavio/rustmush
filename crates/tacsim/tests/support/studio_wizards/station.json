@@ -1,0 +1,547 @@
+{
+  "wizard": "station",
+  "cases": [
+    {
+      "name": "orbital_hub",
+      "files": [
+        {
+          "id": "region.vesta_outpost",
+          "repo_path": "atlas/region.vesta_outpost.json",
+          "doc": {
+            "manifest": {
+              "id": "region.vesta_outpost",
+              "version": 1,
+              "kind": "region",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "region.vesta_outpost": {
+                "kind": "region",
+                "def": {
+                  "name": "Vesta Outpost",
+                  "kind": "orbital",
+                  "body": "sol",
+                  "extent": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      400,
+                      400
+                    ]
+                  ],
+                  "datum_m": 0,
+                  "background": {
+                    "surface": "rock",
+                    "mix": [],
+                    "relief_cm": 0,
+                    "relief_period_cm": 1000,
+                    "seed": 2350
+                  },
+                  "ground_resolution_cm": 1000,
+                  "theme": {
+                    "name": "TacSim 2350",
+                    "banned": [
+                      "warp",
+                      "hyperspace",
+                      "FTL",
+                      "teleport",
+                      "alien",
+                      "android",
+                      "gravity plating",
+                      "you see"
+                    ],
+                    "desc_length": "medium",
+                    "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                  }
+                }
+              },
+              "locality.vesta_outpost": {
+                "kind": "locality",
+                "def": {
+                  "region": "region.vesta_outpost",
+                  "name": "Vesta Outpost",
+                  "kind": "port",
+                  "footprint": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      400,
+                      0
+                    ],
+                    [
+                      400,
+                      400
+                    ],
+                    [
+                      0,
+                      400
+                    ]
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "neighborhood.vesta_outpost",
+          "repo_path": "atlas/neighborhood.vesta_outpost.json",
+          "doc": {
+            "manifest": {
+              "id": "neighborhood.vesta_outpost",
+              "version": 1,
+              "kind": "neighborhood",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": [
+                {
+                  "id": "region.vesta_outpost",
+                  "version": 1
+                }
+              ]
+            },
+            "entries": {
+              "neighborhood": {
+                "kind": "neighborhood",
+                "def": {
+                  "name": "Vesta Outpost",
+                  "locality": "locality.vesta_outpost",
+                  "region": "region.vesta_outpost",
+                  "setting": "station",
+                  "representation": "authored",
+                  "resolution_cm": 100,
+                  "footprint": [
+                    [
+                      90,
+                      90
+                    ],
+                    [
+                      215,
+                      90
+                    ],
+                    [
+                      215,
+                      135
+                    ],
+                    [
+                      90,
+                      135
+                    ]
+                  ],
+                  "hydration": {
+                    "enabled": false,
+                    "max_player_sites": 0
+                  },
+                  "room_budget": {
+                    "target": 5,
+                    "maximum": 9
+                  }
+                }
+              },
+              "site.main": {
+                "kind": "site",
+                "def": {
+                  "name": "Vesta Outpost",
+                  "site_kind": "site.transit",
+                  "footprint": [
+                    [
+                      90,
+                      90
+                    ],
+                    [
+                      215,
+                      90
+                    ],
+                    [
+                      215,
+                      135
+                    ],
+                    [
+                      90,
+                      135
+                    ]
+                  ]
+                }
+              },
+              "structure.vesta_outpost_hub": {
+                "kind": "structure",
+                "def": {
+                  "site": "site.main",
+                  "footprint": [
+                    [
+                      90,
+                      90
+                    ],
+                    [
+                      215,
+                      90
+                    ],
+                    [
+                      215,
+                      135
+                    ],
+                    [
+                      90,
+                      135
+                    ]
+                  ],
+                  "floors": [
+                    {
+                      "index": 0,
+                      "name": "Docking Concourse",
+                      "z_offset_m": 0,
+                      "height_m": 4.5
+                    },
+                    {
+                      "index": 1,
+                      "name": "Public Exchange Deck",
+                      "z_offset_m": 5,
+                      "height_m": 4.5
+                    }
+                  ]
+                }
+              },
+              "room.vesta_outpost_berth": {
+                "kind": "room",
+                "def": {
+                  "name": "Vesta Outpost Berth",
+                  "kind": "circulation",
+                  "site": "site.main",
+                  "access": "public",
+                  "surface": {
+                    "floor": [
+                      "structure.vesta_outpost_hub",
+                      0
+                    ]
+                  },
+                  "footprint": {
+                    "rect": [
+                      [
+                        100,
+                        100
+                      ],
+                      [
+                        135,
+                        125
+                      ]
+                    ]
+                  },
+                  "short_desc": "Vesta Outpost Berth aboard Vesta Outpost.",
+                  "desc": "Vesta Outpost Berth occupies Docking Concourse of Vesta Outpost. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+                  "details": {
+                    "berth manifest": "Stamped cargo chits, seal indicators, and berth clearance slips posted beside the Vesta Outpost lock."
+                  },
+                  "markers": [
+                    "port.dock"
+                  ]
+                }
+              },
+              "room.vesta_outpost_concourse": {
+                "kind": "room",
+                "def": {
+                  "name": "Vesta Outpost Concourse",
+                  "kind": "circulation",
+                  "site": "site.main",
+                  "access": "public",
+                  "surface": {
+                    "floor": [
+                      "structure.vesta_outpost_hub",
+                      0
+                    ]
+                  },
+                  "footprint": {
+                    "rect": [
+                      [
+                        135,
+                        100
+                      ],
+                      [
+                        170,
+                        125
+                      ]
+                    ]
+                  },
+                  "short_desc": "Vesta Outpost Concourse aboard Vesta Outpost.",
+                  "desc": "Vesta Outpost Concourse occupies Docking Concourse of Vesta Outpost. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+                  "details": {
+                    "status board": "Backlit transit schedule and corridor arrival board bolted along the central bulkhead of Vesta Outpost."
+                  }
+                }
+              },
+              "exit.vesta_outpost_berth_to_concourse": {
+                "kind": "exit",
+                "def": {
+                  "from": "room.vesta_outpost_berth",
+                  "to": "room.vesta_outpost_concourse",
+                  "names": [
+                    "East <E>;e;east",
+                    "West <W>;w;west"
+                  ],
+                  "portal": {
+                    "mode": "door"
+                  }
+                }
+              },
+              "room.vesta_outpost_exchange": {
+                "kind": "room",
+                "def": {
+                  "name": "Vesta Outpost Storefront",
+                  "kind": "indoor",
+                  "site": "site.main",
+                  "access": "public",
+                  "surface": {
+                    "floor": [
+                      "structure.vesta_outpost_hub",
+                      0
+                    ]
+                  },
+                  "footprint": {
+                    "rect": [
+                      [
+                        170,
+                        100
+                      ],
+                      [
+                        205,
+                        125
+                      ]
+                    ]
+                  },
+                  "short_desc": "Vesta Outpost Storefront aboard Vesta Outpost.",
+                  "desc": "Vesta Outpost Storefront occupies Docking Concourse of Vesta Outpost. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+                  "details": {
+                    "trade counter": "Brass-edged ledger counter and spot commodity ticker serving active brokers at Vesta Outpost."
+                  }
+                }
+              },
+              "exit.vesta_outpost_concourse_to_exchange": {
+                "kind": "exit",
+                "def": {
+                  "from": "room.vesta_outpost_concourse",
+                  "to": "room.vesta_outpost_exchange",
+                  "names": [
+                    "East <E>;e;east",
+                    "West <W>;w;west"
+                  ],
+                  "portal": {
+                    "mode": "door"
+                  }
+                }
+              },
+              "room.vesta_outpost_gallery": {
+                "kind": "room",
+                "def": {
+                  "name": "Upper Gallery",
+                  "kind": "circulation",
+                  "site": "site.main",
+                  "access": "public",
+                  "surface": {
+                    "floor": [
+                      "structure.vesta_outpost_hub",
+                      1
+                    ]
+                  },
+                  "footprint": {
+                    "rect": [
+                      [
+                        135,
+                        100
+                      ],
+                      [
+                        170,
+                        125
+                      ]
+                    ]
+                  },
+                  "short_desc": "Upper Gallery aboard Vesta Outpost.",
+                  "desc": "Upper Gallery occupies Public Exchange Deck of Vesta Outpost. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+                  "details": {
+                    "deck directory": "Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for Vesta Outpost."
+                  }
+                }
+              },
+              "room.vesta_outpost_registry": {
+                "kind": "room",
+                "def": {
+                  "name": "Registry & Dispatch",
+                  "kind": "indoor",
+                  "site": "site.main",
+                  "access": "public",
+                  "surface": {
+                    "floor": [
+                      "structure.vesta_outpost_hub",
+                      1
+                    ]
+                  },
+                  "footprint": {
+                    "rect": [
+                      [
+                        170,
+                        100
+                      ],
+                      [
+                        205,
+                        125
+                      ]
+                    ]
+                  },
+                  "short_desc": "Registry & Dispatch aboard Vesta Outpost.",
+                  "desc": "Registry & Dispatch occupies Public Exchange Deck of Vesta Outpost. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+                  "details": {
+                    "registry terminal": "Sealed charter printer and customs clearance ledger bolted to the Vesta Outpost dispatch counter."
+                  }
+                }
+              },
+              "exit.vesta_outpost_gallery_to_registry": {
+                "kind": "exit",
+                "def": {
+                  "from": "room.vesta_outpost_gallery",
+                  "to": "room.vesta_outpost_registry",
+                  "names": [
+                    "East <E>;e;east",
+                    "West <W>;w;west"
+                  ],
+                  "portal": {
+                    "mode": "door"
+                  }
+                }
+              },
+              "exit.lift_0_to_1": {
+                "kind": "exit",
+                "def": {
+                  "from": "room.vesta_outpost_concourse",
+                  "to": "room.vesta_outpost_gallery",
+                  "names": [
+                    "Upper Deck <U>;u;up;lift",
+                    "Lower Deck <D>;d;down;lift"
+                  ],
+                  "portal": {
+                    "mode": "ladder",
+                    "dz_m": 5,
+                    "at": [
+                      [
+                        152.5,
+                        112.5,
+                        0
+                      ],
+                      [
+                        152.5,
+                        112.5,
+                        5
+                      ]
+                    ]
+                  }
+                }
+              },
+              "item.vesta_outpost_manifold": {
+                "kind": "item",
+                "def": {
+                  "name": "Vesta Outpost Exchange Manifold",
+                  "room": "room.vesta_outpost_exchange",
+                  "desc": "Public trade terminal and manifest printer serving Vesta Outpost."
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "tacsim.cast.vesta_outpost",
+          "repo_path": "cast/vesta_outpost.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.cast.vesta_outpost",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": [
+                {
+                  "id": "neighborhood.vesta_outpost",
+                  "version": 1
+                }
+              ]
+            },
+            "entries": {
+              "npc.vesta_outpost_dockmaster": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Outpost Dockmaster",
+                  "tier": "major",
+                  "room_pack": "neighborhood.vesta_outpost",
+                  "room": "room.vesta_outpost_berth",
+                  "tags": [
+                    "corridor_trade",
+                    "port_vesta_outpost"
+                  ],
+                  "profile": {
+                    "persona": "Calm, exacting berthing officer keeping traffic orderly at Vesta Outpost.",
+                    "background": "Has overseen docking manifests and berth clearances at Vesta Outpost for a decade.",
+                    "speech_style": "Crisp, practical, and attentive to mass and clearance schedules.",
+                    "goals": [
+                      "Keep berths clear and manifests accurate."
+                    ],
+                    "knows": [
+                      "Vesta Outpost berth traffic, deck layout, and corridor routes."
+                    ],
+                    "does_not_know": [
+                      "Sealed military fleet movement orders."
+                    ],
+                    "fallback": [
+                      "Berth log is open on my slate; give me a moment."
+                    ],
+                    "interfaces": [
+                      "quest",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+ship",
+                      "+quest"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_outpost_factor": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Outpost Trade Factor",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.vesta_outpost",
+                  "room": "room.vesta_outpost_exchange",
+                  "tags": [
+                    "corridor_trade",
+                    "port_vesta_outpost"
+                  ],
+                  "profile": {
+                    "persona": "Straight-dealing commodity broker managing the storefront terminal at Vesta Outpost.",
+                    "background": "Tracks spot asks, bids, and freight rates across the solar corridor.",
+                    "speech_style": "Direct and numbers-focused.",
+                    "goals": [
+                      "Quote fair spot prices and settle cargo tallies promptly."
+                    ],
+                    "knows": [
+                      "Vesta Outpost storefront bids, asks, and local stock."
+                    ],
+                    "does_not_know": [
+                      "Private syndicate ledgers."
+                    ],
+                    "fallback": [
+                      "Check the board for live quotes; I settle in credits only."
+                    ],
+                    "interfaces": [
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+market"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

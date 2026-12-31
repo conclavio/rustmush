@@ -1119,6 +1119,8 @@ fn request(
         expires_at: NOW - 10 + APPROVAL_TTL_SECS,
         status: ApprovalStatus::Pending,
         revision: 1,
+        debits: Vec::new(),
+        payees: Vec::new(),
     }
 }
 

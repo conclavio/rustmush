@@ -1,0 +1,688 @@
+{
+  "wizard": "arena",
+  "cases": [
+    {
+      "name": "crossroads_skirmish",
+      "files": [
+        {
+          "id": "tacsim.pack.dust_basin",
+          "repo_path": "arenas/dust_basin.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.pack.dust_basin",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "tacsim.arena.dust_basin": {
+                "kind": "arena",
+                "def": {
+                  "label": "Dust Basin",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 0,
+                      "y0": 0,
+                      "x1": 15,
+                      "y1": 255
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 240,
+                      "y0": 0,
+                      "x1": 255,
+                      "y1": 255
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "West Ford",
+                      "x": 64,
+                      "y": 97
+                    },
+                    {
+                      "name": "Central Crossroads",
+                      "x": 129,
+                      "y": 97
+                    },
+                    {
+                      "name": "East Road",
+                      "x": 200,
+                      "y": 97
+                    },
+                    {
+                      "name": "North Road",
+                      "x": 129,
+                      "y": 192
+                    },
+                    {
+                      "name": "South Road",
+                      "x": 129,
+                      "y": 32
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 8,
+                        "y": 97
+                      },
+                      {
+                        "id": "west_ford",
+                        "x": 64,
+                        "y": 97
+                      },
+                      {
+                        "id": "xroads",
+                        "x": 129,
+                        "y": 97
+                      },
+                      {
+                        "id": "east_road",
+                        "x": 200,
+                        "y": 97
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 248,
+                        "y": 97
+                      },
+                      {
+                        "id": "north_road",
+                        "x": 129,
+                        "y": 192
+                      },
+                      {
+                        "id": "south_road",
+                        "x": 129,
+                        "y": 32
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "west_ford"
+                      ],
+                      [
+                        "west_ford",
+                        "xroads"
+                      ],
+                      [
+                        "xroads",
+                        "east_road"
+                      ],
+                      [
+                        "east_road",
+                        "muster_blue"
+                      ],
+                      [
+                        "xroads",
+                        "north_road"
+                      ],
+                      [
+                        "xroads",
+                        "south_road"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Central Crossroads",
+                      "radius_cells": 6,
+                      "hold_ms": 120000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Tank 1",
+                      "team": "red",
+                      "x": 6,
+                      "y": 97,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Tank 2",
+                      "team": "red",
+                      "x": 6,
+                      "y": 95,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_3",
+                      "name": "Red Tank 3",
+                      "team": "red",
+                      "x": 6,
+                      "y": 99,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_4",
+                      "name": "Red Tank 4",
+                      "team": "red",
+                      "x": 6,
+                      "y": 93,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Tank 1",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 97,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Tank 2",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 95,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_3",
+                      "name": "Blue Tank 3",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 99,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_4",
+                      "name": "Blue Tank 4",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 93,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    }
+                  ],
+                  "note": "Created via Content Studio Arena Wizard on the Proving Ground (crossroads_skirmish, 256x256, 4v4)."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "twin_ridge_assault",
+      "files": [
+        {
+          "id": "tacsim.pack.dust_basin_2",
+          "repo_path": "arenas/dust_basin_2.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.pack.dust_basin_2",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "tacsim.arena.dust_basin_2": {
+                "kind": "arena",
+                "def": {
+                  "label": "Dust Basin",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 0,
+                      "y0": 0,
+                      "x1": 15,
+                      "y1": 255
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 240,
+                      "y0": 0,
+                      "x1": 255,
+                      "y1": 255
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "West Ford",
+                      "x": 64,
+                      "y": 97
+                    },
+                    {
+                      "name": "Central Crossroads",
+                      "x": 129,
+                      "y": 97
+                    },
+                    {
+                      "name": "East Road",
+                      "x": 200,
+                      "y": 97
+                    },
+                    {
+                      "name": "North Road",
+                      "x": 129,
+                      "y": 192
+                    },
+                    {
+                      "name": "South Road",
+                      "x": 129,
+                      "y": 32
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 8,
+                        "y": 97
+                      },
+                      {
+                        "id": "west_ford",
+                        "x": 64,
+                        "y": 97
+                      },
+                      {
+                        "id": "xroads",
+                        "x": 129,
+                        "y": 97
+                      },
+                      {
+                        "id": "east_road",
+                        "x": 200,
+                        "y": 97
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 248,
+                        "y": 97
+                      },
+                      {
+                        "id": "north_road",
+                        "x": 129,
+                        "y": 192
+                      },
+                      {
+                        "id": "south_road",
+                        "x": 129,
+                        "y": 32
+                      },
+                      {
+                        "id": "north_barn",
+                        "x": 106,
+                        "y": 194
+                      },
+                      {
+                        "id": "east_compound",
+                        "x": 208,
+                        "y": 148
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "west_ford"
+                      ],
+                      [
+                        "west_ford",
+                        "xroads"
+                      ],
+                      [
+                        "xroads",
+                        "east_road"
+                      ],
+                      [
+                        "east_road",
+                        "muster_blue"
+                      ],
+                      [
+                        "xroads",
+                        "north_road"
+                      ],
+                      [
+                        "xroads",
+                        "south_road"
+                      ],
+                      [
+                        "north_road",
+                        "north_barn"
+                      ],
+                      [
+                        "east_road",
+                        "east_compound"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Central Crossroads",
+                      "radius_cells": 8,
+                      "hold_ms": 120000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Tank 1",
+                      "team": "red",
+                      "x": 6,
+                      "y": 97,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Tank 2",
+                      "team": "red",
+                      "x": 6,
+                      "y": 95,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_3",
+                      "name": "Red Tank 3",
+                      "team": "red",
+                      "x": 6,
+                      "y": 99,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_4",
+                      "name": "Red Tank 4",
+                      "team": "red",
+                      "x": 6,
+                      "y": 93,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_5",
+                      "name": "Red Tank 5",
+                      "team": "red",
+                      "x": 6,
+                      "y": 101,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_6",
+                      "name": "Red Tank 6",
+                      "team": "red",
+                      "x": 4,
+                      "y": 94,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Tank 1",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 97,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Tank 2",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 95,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_3",
+                      "name": "Blue Tank 3",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 99,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_4",
+                      "name": "Blue Tank 4",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 93,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_5",
+                      "name": "Blue Tank 5",
+                      "team": "blue",
+                      "x": 249,
+                      "y": 101,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_6",
+                      "name": "Blue Tank 6",
+                      "team": "blue",
+                      "x": 251,
+                      "y": 94,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    }
+                  ],
+                  "note": "Created via Content Studio Arena Wizard on the Proving Ground (twin_ridge_assault, 256x256, 6v6)."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "proving_duel_ground",
+      "files": [
+        {
+          "id": "tacsim.pack.dust_basin_3",
+          "repo_path": "arenas/dust_basin_3.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.pack.dust_basin_3",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "tacsim.arena.dust_basin_3": {
+                "kind": "arena",
+                "def": {
+                  "label": "Dust Basin",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 128,
+                  "rows": 128,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 0,
+                      "y0": 0,
+                      "x1": 15,
+                      "y1": 127
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 112,
+                      "y0": 0,
+                      "x1": 127,
+                      "y1": 127
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "West Bank",
+                      "x": 32,
+                      "y": 97
+                    },
+                    {
+                      "name": "Central Ford",
+                      "x": 64,
+                      "y": 97
+                    },
+                    {
+                      "name": "East Bank",
+                      "x": 96,
+                      "y": 97
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 8,
+                        "y": 97
+                      },
+                      {
+                        "id": "west_bank",
+                        "x": 32,
+                        "y": 97
+                      },
+                      {
+                        "id": "ford",
+                        "x": 64,
+                        "y": 97
+                      },
+                      {
+                        "id": "east_bank",
+                        "x": 96,
+                        "y": 97
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 120,
+                        "y": 97
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "west_bank"
+                      ],
+                      [
+                        "west_bank",
+                        "ford"
+                      ],
+                      [
+                        "ford",
+                        "east_bank"
+                      ],
+                      [
+                        "east_bank",
+                        "muster_blue"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Central Ford",
+                      "radius_cells": 5,
+                      "hold_ms": 120000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Tank 1",
+                      "team": "red",
+                      "x": 6,
+                      "y": 97,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Tank 2",
+                      "team": "red",
+                      "x": 4,
+                      "y": 97,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Tank 1",
+                      "team": "blue",
+                      "x": 121,
+                      "y": 97,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Tank 2",
+                      "team": "blue",
+                      "x": 123,
+                      "y": 97,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    }
+                  ],
+                  "note": "Created via Content Studio Arena Wizard on the Proving Ground (proving_duel_ground, 128x128, 2v2)."
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 //! Authenticated quest commands commit exact ordered receipts through typed state.
 use super::evidence::SurveyEvidenceBook;
 use super::model::{
-    CheckEvidence, ClosedQuest, ClosureKind, MAX_QUESTS, MAX_REVISION, Prerequisite, QuestIndex,
-    QuestIndexKey, QuestKey, QuestRecord, Stamp,
+    CheckEvidence, ClosedQuest, ClosureKind, MAX_QUESTS, MAX_REVISION, QuestIndex, QuestIndexKey,
+    QuestKey, QuestRecord, Stamp,
 };
 pub use super::model::{MAX_INDEX_BYTES, MAX_RECORD_BYTES};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingIndex, BookingKey};
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::surface::act::{offer_draft_with_revisions, parameter, self_query};
 use crate::surface::survey::{SurveyKey, SurveyRecord};
 use mush_core::mechanics::OwnerId;
@@ -36,6 +36,7 @@ struct Projection {
     actors: BTreeSet<ObjId>,
     rows: Vec<QuestRecord>,
     commissions: Option<Vec<SurveyRecord>>,
+    survey_books: BTreeMap<ObjId, SurveyEvidenceBook>,
     /// RAM cache of quest keys whose completion reward has already been recorded
     /// in `mush_npc` (`P2-TSW-42`), avoiding per-5s canonical re-hashing.
     rewarded: BTreeSet<QuestKey>,
@@ -59,14 +60,14 @@ struct Order {
 #[derive(Clone, Default)]
 struct Orders(BTreeMap<ObjId, Order>);
 
-pub fn get(ctx: &Ctx<'_>, key: &QuestKey) -> Result<Option<QuestRecord>, String> {
+pub fn get(ctx: &impl Reads, key: &QuestKey) -> Result<Option<QuestRecord>, String> {
     key.check()?;
     let handles = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("quest service unavailable")?;
     let row = ctx
-        .action_state(&handles.families.quests, key)
+        .record(&handles.families.quests, key)
         .map_err(|_| "quest receipt unreadable")?
         .cloned();
     if let Some(row) = &row {
@@ -77,13 +78,13 @@ pub fn get(ctx: &Ctx<'_>, key: &QuestKey) -> Result<Option<QuestRecord>, String>
     }
     Ok(row)
 }
-fn index(ctx: &Ctx<'_>, key: QuestIndexKey) -> Result<Option<QuestIndex>, String> {
+fn index(ctx: &impl Reads, key: QuestIndexKey) -> Result<Option<QuestIndex>, String> {
     let handles = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("quest service unavailable")?;
     let index = ctx
-        .action_state(&handles.families.quest_index, &key)
+        .record(&handles.families.quest_index, &key)
         .map_err(|_| "quest index unreadable")?
         .cloned();
     if let Some(index) = &index {
@@ -94,7 +95,7 @@ fn index(ctx: &Ctx<'_>, key: QuestIndexKey) -> Result<Option<QuestIndex>, String
 pub fn list(ctx: &Ctx<'_>) -> Result<Vec<QuestRecord>, String> {
     list_for(ctx, ctx.actor)
 }
-fn list_scope(ctx: &Ctx<'_>, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, String> {
+fn list_scope(ctx: &impl Reads, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, String> {
     index(ctx, scope)?
         .unwrap_or_default()
         .keys
@@ -103,19 +104,45 @@ fn list_scope(ctx: &Ctx<'_>, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, S
         .collect()
 }
 /// Owner reads used by the tick; open quest indices remain scoped to one character.
-pub fn list_for(ctx: &Ctx<'_>, actor: ObjId) -> Result<Vec<QuestRecord>, String> {
+pub fn list_for(ctx: &impl Reads, actor: ObjId) -> Result<Vec<QuestRecord>, String> {
     let mut rows = list_scope(ctx, QuestIndexKey::Legacy)?;
     rows.extend(list_scope(ctx, QuestIndexKey::Actor(actor))?);
     Ok(rows)
 }
 /// Display only. Failed typed reads invalidate their scope rather than imply no quest.
 pub fn refresh(ctx: &mut Ctx<'_>) -> Result<Vec<QuestRecord>, String> {
+    let actor = ctx.actor;
     let commissions = crate::port::survey::records(ctx).ok();
-    let result = refresh_for(ctx, ctx.actor);
+    let book = survey_book(ctx, actor).ok().flatten();
+    let result = refresh_for(ctx, actor);
     if let Some(projection) = ctx.w.module_state_mut::<Projection>() {
         projection.commissions = commissions;
+        projection.survey_books.remove(&actor);
+        projection
+            .survey_books
+            .extend(book.map(|book| (actor, book)));
     }
     result
+}
+/// What the character's own instruments have done, from the owner's record.
+pub(crate) fn survey_book(
+    ctx: &Ctx<'_>,
+    actor: ObjId,
+) -> Result<Option<SurveyEvidenceBook>, String> {
+    let handles = ctx
+        .w
+        .module_state::<PortHandles>()
+        .ok_or("quest service unavailable")?;
+    ctx.action_state(&handles.families.quest_survey_evidence, &actor)
+        .map(|book| book.cloned())
+        .map_err(|_| "survey evidence unreadable".into())
+}
+/// Display only, for a reader that the owner's record refuses, such as a conversation.
+pub(crate) fn survey_book_world(w: &World, actor: ObjId) -> Option<SurveyEvidenceBook> {
+    w.module_state::<Projection>()?
+        .survey_books
+        .get(&actor)
+        .cloned()
 }
 /// Advisory conversation reads must distinguish an unreadable board from free slots.
 pub(crate) fn commission_rows_world(w: &World) -> Option<&[SurveyRecord]> {
@@ -146,6 +173,34 @@ pub(crate) fn actor_needs_surface_mine(engine: &Engine, actor: ObjId) -> bool {
         }
     }
     false
+}
+/// **The one ore that `actor`'s active quests still ask to be mined**; `None` with none or with
+/// several. Read from the RAM projection, as every display is.
+pub(crate) fn wanted_ore(w: &World, actor: ObjId) -> Option<crate::surface::geology::OreFamily> {
+    let mut wanted: Vec<_> = w
+        .module_state::<Projection>()?
+        .rows
+        .iter()
+        .filter(|row| row.actor == actor && row.is_active())
+        .flat_map(|row| {
+            row.definition
+                .checkpoints
+                .iter()
+                .filter(|cp| !row.checks.iter().any(|check| check.checkpoint == cp.id))
+        })
+        .filter_map(|cp| match &cp.objective {
+            super::model::Objective::SurfaceMine { commodity, .. } => {
+                crate::surface::geology::family_of_word(commodity)
+            }
+            _ => None,
+        })
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    match wanted.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
 }
 fn project_scope(
     projection: &mut Projection,
@@ -217,6 +272,10 @@ pub(crate) fn refresh_tick(
     }
     rows.sort_by(|a, b| a.key.cmp(&b.key));
     rows.dedup_by(|a, b| a.key == b.key);
+    let survey_books = targets
+        .iter()
+        .filter_map(|actor| Some((*actor, survey_book(ctx, *actor).ok()??)))
+        .collect();
     {
         let projection = ctx
             .w
@@ -226,6 +285,7 @@ pub(crate) fn refresh_tick(
         projection.actors = readable.clone();
         projection.rows = rows.clone();
         projection.commissions = commissions;
+        projection.survey_books = survey_books;
     }
     prune_orders(ctx, &rows);
     Ok((rows, readable))
@@ -284,6 +344,15 @@ pub fn list_world(w: &World) -> Vec<QuestRecord> {
         .unwrap_or_default()
 }
 
+/// The checks that `next` records after those of `before`; `None` when it adds none, or changes one.
+pub(crate) fn added_checks<'n>(
+    before: &QuestRecord,
+    next: &'n QuestRecord,
+) -> Option<&'n [CheckEvidence]> {
+    let added = next.checks.strip_prefix(before.checks.as_slice())?;
+    (!added.is_empty()).then_some(added)
+}
+
 /// Pure invariants also checked during prepare; world predicates are additional.
 pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -> bool {
     if next.check().is_err() {
@@ -299,7 +368,8 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
                 .as_ref()
                 .is_none_or(|closed| closed.kind == ClosureKind::Declined);
     };
-    if before.check().is_err() || before.revision.checked_add(1) != Some(next.revision) {
+    let steps = added_checks(before, next).map_or(1, <[CheckEvidence]>::len) as u64;
+    if before.check().is_err() || before.revision.checked_add(steps) != Some(next.revision) {
         return false;
     }
     if before.is_restartable_abandoned() && next.is_active() {
@@ -310,6 +380,11 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
         fixed.checks.clone_from(&before.checks);
         fixed.completed.clone_from(&before.completed);
         fixed.closed.clone_from(&before.closed);
+        // Its giver may have new terms since: a new start is on those, as a first one is.
+        fixed.definition.clone_from(&before.definition);
+        fixed
+            .prerequisite_receipt
+            .clone_from(&before.prerequisite_receipt);
         return fixed == *before
             && next.restart_count == before.restart_count.saturating_add(1)
             && next.checks.is_empty()
@@ -334,7 +409,7 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
     } else if next.completed.is_some() {
         next.checks == before.checks && before.checks.len() == before.definition.checkpoints.len()
     } else {
-        next.checks.len() == before.checks.len() + 1 && next.checks.starts_with(&before.checks)
+        added_checks(before, next).is_some()
     }
 }
 fn abandoning(order: &Order) -> bool {
@@ -439,6 +514,25 @@ fn objective_passages_current(
             return Err("quest passage evidence changed".into());
         }
     }
+    // A booking proves a meeting while it stands. Once recorded, the meeting is history.
+    let recorded = order.before.as_ref().map_or(0, |row| row.checks.len());
+    for check in order.next.checks.iter().skip(recorded) {
+        if let Some(
+            proof @ super::evidence::ObjectiveProof::Passenger {
+                npc,
+                booking: Some(id),
+                ..
+            },
+        ) = &check.proof
+        {
+            let booking = read(*id)?;
+            if super::evidence::booked_proof(booking.as_slice(), order.next.actor, *npc).as_ref()
+                != Some(proof)
+            {
+                return Err("quest passage evidence changed".into());
+            }
+        }
+    }
     Ok(())
 }
 fn needs_commission_board(order: &Order) -> bool {
@@ -530,12 +624,10 @@ struct Gates {
     choices_hash: Option<String>,
 }
 fn prerequisite_valid(next: &QuestRecord, prerequisite: &QuestRecord) -> bool {
-    let Prerequisite::Completed { quest } = &next.definition.prerequisite else {
-        return false;
-    };
+    let follows = next.definition.prerequisite.follows();
     prerequisite.check().is_ok()
         && next.prerequisite_receipt.as_ref() == Some(&prerequisite.key)
-        && prerequisite.key.source == *quest
+        && follows.contains(&prerequisite.key.source)
         && prerequisite.actor == next.actor
         && prerequisite.closed.is_none()
         && prerequisite.completed.as_ref().is_some_and(|completed| {
@@ -688,20 +780,16 @@ pub fn stage_accept(ctx: &mut Ctx<'_>, mut row: QuestRecord) -> Result<(), Strin
     }
     if let Some(existing) = get(ctx, &row.key)? {
         if existing.is_restartable_abandoned() {
-            let mut next = existing.clone();
-            next.revision = existing
+            row.revision = existing
                 .revision
                 .checked_add(1)
                 .ok_or("quest revision exhausted")?;
-            next.restart_count = existing
+            row.restart_count = existing
                 .restart_count
                 .checked_add(1)
                 .ok_or("quest restarts exhausted")?;
-            next.accepted = Stamp::now(ctx.w);
-            next.checks.clear();
-            next.completed = None;
-            next.closed = None;
-            return stage(ctx, &existing, next);
+            row.accepted = Stamp::now(ctx.w);
+            return stage(ctx, &existing, row);
         }
         return Err("this quest already has a receipt".into());
     }
@@ -756,18 +844,23 @@ fn stage(ctx: &mut Ctx<'_>, before: &QuestRecord, next: QuestRecord) -> Result<(
         gates(&order, current.as_ref(), |key| get(ctx, key))?.prerequisite_hash;
     submit(ctx, order)
 }
+/// Records `evidence`, each a step of its own in the revision.
 pub fn stage_check(
     ctx: &mut Ctx<'_>,
     before: &QuestRecord,
-    mut evidence: CheckEvidence,
+    evidence: Vec<CheckEvidence>,
 ) -> Result<(), String> {
     let mut next = before.clone();
-    evidence.at = Stamp::now(ctx.w);
-    next.checks.push(evidence);
+    let at = Stamp::now(ctx.w);
     next.revision = next
         .revision
-        .checked_add(1)
+        .checked_add(evidence.len() as u64)
         .ok_or("quest revision exhausted")?;
+    next.checks
+        .extend(evidence.into_iter().map(|check| CheckEvidence {
+            at: at.clone(),
+            ..check
+        }));
     stage(ctx, before, next)
 }
 pub fn stage_finish(ctx: &mut Ctx<'_>, before: &QuestRecord) -> Result<(), String> {
@@ -843,32 +936,26 @@ fn generation(
     .map_err(|_| error("quest revision invalid"))
 }
 fn proof_current(order: &Order, survey: Option<&SurveyEvidenceBook>) -> bool {
-    let before_len = order.before.as_ref().map_or(0, |row| row.checks.len());
-    if order.next.checks.len() != before_len + 1 {
-        return true;
-    }
-    order
-        .next
-        .checks
-        .last()
-        .and_then(|check| check.proof.as_ref())
-        .is_none_or(|proof| super::evidence::proof_current(survey, order.next.actor, proof))
+    new_checks(order)
+        .iter()
+        .filter_map(|check| check.proof.as_ref())
+        .all(|proof| super::evidence::proof_current(survey, order.next.actor, proof))
+}
+/// What `order` records.
+fn new_checks(order: &Order) -> &[CheckEvidence] {
+    let before = order.before.as_ref();
+    before
+        .and_then(|before| added_checks(before, &order.next))
+        .unwrap_or_default()
 }
 fn needs_survey(order: &Order) -> bool {
-    let before_len = order.before.as_ref().map_or(0, |row| row.checks.len());
-    order.next.checks.len() == before_len + 1
-        && order
-            .next
-            .definition
-            .checkpoints
-            .get(before_len)
-            .is_some_and(|checkpoint| {
-                matches!(
-                    checkpoint.objective,
-                    super::model::Objective::Survey { .. }
-                        | super::model::Objective::SurfaceMine { .. }
-                )
-            })
+    use super::evidence::ObjectiveProof;
+    new_checks(order).iter().any(|check| {
+        matches!(
+            check.proof,
+            Some(ObjectiveProof::Survey { .. } | ObjectiveProof::SurfaceMine { .. })
+        )
+    })
 }
 fn revisions(actor: ObjId, generation: u64) -> Result<RevisionSet, ActionError> {
     RevisionSet::from_stamps([RevisionStamp {
@@ -1364,7 +1451,7 @@ impl ActionProvider for Provider {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::{detail_hash, tests::record};
+    use super::super::model::{Prerequisite, detail_hash, tests::record};
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -1394,6 +1481,21 @@ mod tests {
         });
         finished.revision += 1;
         check!(progress_valid(Some(&checked), &finished));
+        // A check of two steps is two revisions, and no fewer.
+        let mut two = before.clone();
+        let mut bench = two.definition.checkpoints[0].clone();
+        bench.id = "second_bench".into();
+        two.definition.checkpoints.push(bench);
+        let first_two = two.clone();
+        two.checks.clone_from(&checked.checks);
+        two.checks.push(CheckEvidence {
+            checkpoint: "second_bench".into(),
+            ..checked.checks[0].clone()
+        });
+        two.revision += 2;
+        check!(progress_valid(Some(&first_two), &two));
+        two.revision -= 1;
+        check!(!progress_valid(Some(&first_two), &two));
         check!(!progress_valid(Some(&before), &finished));
         check!(!progress_valid(Some(&finished), &finished));
         let mut altered = checked.clone();
@@ -1448,7 +1550,7 @@ mod tests {
         row.key.booking = None;
         row.key.actor = Some(row.actor);
         row.passage = None;
-        row.definition.prerequisite = super::super::model::Prerequisite::Open;
+        row.definition.prerequisite = Prerequisite::Open;
         row.check()?;
         let order = Order {
             before: None,
@@ -1504,7 +1606,7 @@ mod tests {
     fn unreadable_character_scope_does_not_hide_healthy_connected_journals() -> TestResult {
         let legacy = record();
         let mut first = legacy.clone();
-        first.definition.prerequisite = super::super::model::Prerequisite::Open;
+        first.definition.prerequisite = Prerequisite::Open;
         first.key.booking = None;
         first.key.actor = Some(first.actor);
         first.passage = None;
@@ -1824,6 +1926,33 @@ mod tests {
         check!(gates(&same_path, Some(&index), |_| Ok(None)).is_err());
         // A separately resolved acceptance cannot use its previous empty-index CAS.
         check!(index_hash(Some(&index))? != order.index_hash);
+        Ok(())
+    }
+
+    /// A guided quest abandoned before its text changed starts again on the text of today. Nothing
+    /// else may differ.
+    #[test]
+    fn a_restart_takes_the_terms_of_today() -> TestResult {
+        let mut abandoned = record();
+        abandoned.definition.allow_restart = true;
+        abandoned.closed = Some(ClosedQuest {
+            kind: ClosureKind::Abandoned,
+            at: abandoned.accepted.clone(),
+        });
+        abandoned.revision += 1;
+        let mut again = abandoned.clone();
+        again.closed = None;
+        again.revision += 1;
+        again.restart_count = 1;
+        check!(progress_valid(Some(&abandoned), &again));
+        again.definition.title = "Terms of today".into();
+        check!(progress_valid(Some(&abandoned), &again));
+        let mut other = again.clone();
+        other.npc = ObjId(other.npc.0 + 1);
+        check!(!progress_valid(Some(&abandoned), &other));
+        let mut skipped = again;
+        skipped.restart_count = 2;
+        check!(!progress_valid(Some(&abandoned), &skipped));
         Ok(())
     }
 

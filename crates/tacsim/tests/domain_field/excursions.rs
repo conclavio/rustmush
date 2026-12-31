@@ -311,6 +311,8 @@ pub(crate) struct Rig {
     /// Doc 17h cut M8g G1: how the next reboot prepares the launch, if the world is the
     /// combined M8 world.
     pub(crate) launch: Option<LaunchFactory>,
+    /// Whether what lands is announced, as the world task does it.
+    pub(crate) announces: bool,
 }
 
 pub(crate) fn no_refused_writes(tw: &TestWorld) {
@@ -363,6 +365,7 @@ fn stocked_with(fitted: bool) -> Rig {
         commerce: None,
         fitted,
         launch: None,
+        announces: false,
     };
     sweep(&mut rig.tw, 120);
     stock(&mut rig);
@@ -380,6 +383,7 @@ fn reboot(rig: Rig) -> Rig {
         commerce,
         fitted,
         launch,
+        announces,
     } = rig;
     fold_module_ops_into(&mut store, tw.take_module_ops());
     let roster = Roster {
@@ -446,6 +450,7 @@ fn reboot(rig: Rig) -> Rig {
         commerce,
         fitted,
         launch,
+        announces,
     }
 }
 
@@ -791,6 +796,17 @@ pub(crate) fn land_receipt(
     land_both(rig, submit).map(|(receipt, _, _)| receipt)
 }
 
+/// [`land_receipt`], announced as the world task's commit pipeline announces it
+/// (`install_composed_action_announcing`), for a story of what listens to it.
+pub(crate) fn land_announced(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<Option<String>, String> {
+    let token = next_token();
+    let key = IdempotencyKey::Request(RequestUid::from_bytes(token));
+    land_keyed(rig, submit, key, true).map(|(receipt, _, _)| receipt)
+}
+
 /// **[`land_receipt`]'s outcome, with the act's commit token** (doc 17h cut M8g G1): what names a
 /// listing, a quote or a funded purchase to the step after it.
 pub(crate) fn land_commit(
@@ -804,7 +820,13 @@ pub(crate) fn land_commit(
 /// rating steps, the author service's save — the launch story's `install_submit`): the
 /// idempotency key is the caller's, as the world task lands an observed submission.
 pub(crate) fn land_service(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
-    land_keyed(rig, submit, IdempotencyKey::Caller(submit.key.clone())).map(|_| ())
+    land_keyed(
+        rig,
+        submit,
+        IdempotencyKey::Caller(submit.key.clone()),
+        false,
+    )
+    .map(|_| ())
 }
 
 fn land_both(
@@ -816,6 +838,7 @@ fn land_both(
         rig,
         submit,
         IdempotencyKey::Request(RequestUid::from_bytes(token)),
+        false,
     )
 }
 
@@ -823,6 +846,7 @@ fn land_keyed(
     rig: &mut Rig,
     submit: &AuthoritativeSubmit,
     key: IdempotencyKey,
+    announce: bool,
 ) -> Result<(Option<String>, serde_json::Value, CommitToken), String> {
     let token = match &key {
         IdempotencyKey::Request(request) => *request.as_bytes(),
@@ -901,9 +925,13 @@ fn land_keyed(
         .and_then(|projected| projected.map(|result| result.summary().to_owned()));
     let outcome = output.outcome().data().clone();
     let (writes, install) = prepared.into_parts();
-    tw.engine_mut()
-        .install_composed_action(install)
-        .map_err(|error| format!("{error:?}"))?;
+    if announce || rig.announces {
+        let _ = tw.install_composed_action_announcing(install);
+    } else {
+        tw.engine_mut()
+            .install_composed_action(install)
+            .map_err(|error| format!("{error:?}"))?;
+    }
     keep_composed(rig, writes);
     Ok((receipt, outcome, CommitToken::from_bytes(token)))
 }
@@ -2134,7 +2162,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
     assert_eq!(out.trim(), launching);
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(launching.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(launching.as_str()), "{plan}");
     assert!(voyage(&rig.tw, hull).and_then(|v| v.pending).is_none());
     let _ = finish(&mut rig, tv, pilot);
     let out_line = TV_OUT
@@ -2142,7 +2170,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
         .replace("{site}", "Ahuna Flank")
         .replace("{name}", "Salt Moth");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(out_line.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(out_line.as_str()), "{plan}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     // Doc 32 cut CF.5 (Q-H10): a live departure names the confirmation it needs.
     assert_eq!(
@@ -2220,7 +2248,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
         .replace("{t}", "3")
         .replace("{name}", "Salt Moth");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(loaded.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(loaded.as_str()), "{plan}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     assert_eq!(out.trim(), loaded);
     assert!(queued.is_empty());
@@ -2454,6 +2482,7 @@ fn stocked_keyed() -> Rig {
         commerce: None,
         fitted: false,
         launch: None,
+        announces: false,
     };
     sweep(&mut rig.tw, 120);
     stock(&mut rig);
@@ -3753,7 +3782,7 @@ fn sm3b_a_rig_still_logged_out_holds_the_return_and_the_hull_at_a_port() {
     );
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
-    assert_eq!(plan.lines().nth(1), Some(away.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(away.as_str()), "{plan}");
     // No site can be named: the rig on Ceres's own ground, no excursion open.
     let mut idle = logged.clone();
     idle.excursion = None;
@@ -4324,6 +4353,7 @@ fn sm7_a_drilling_rig_holds_the_return_and_the_repossession() {
     drilling.ordinal = 1;
     drilling.run = Some(Run {
         side: 256,
+        core_from_t: None,
         ordinal: 1,
         operator: other,
         hull: hull_o,

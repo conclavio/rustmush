@@ -1,9 +1,9 @@
 //! **The port's typed families** (doc 18 cut IC5; §4.2 "the ticket", §4.3
 //! "Finite seeded stock", §4.8 "the seams", D-18-11, D-18-33, D-18-46).
 //!
-//! Nine production families, all registered unconditionally (a family is a fact
-//! about the composition, and hydrating a later cut's records must never depend
-//! on a flag):
+//! Every family is registered unconditionally (a family is a fact about the
+//! composition, and hydrating a later cut's records must never depend on a flag).
+//! The first of them, and [`PortFamilies`] names them all:
 //!
 //! - **`tacsim.port_stock`** — one [`StockReceipt`] per stock mint, keyed by its
 //!   [`StockIssueId`] (§4.3: *the durable replay guard of one mint; idempotency
@@ -76,8 +76,9 @@ use serde_json::{Value, json};
 pub const PORT_STOCK_FAMILY: &str = "tacsim.port_stock";
 /// The departure-ticket family (D-18-11, D-18-46; lead ruling L5).
 pub const TICKET_FAMILY: &str = "tacsim.ticket";
-/// Most distinct goods one manifest records (the slice carries six).
-pub const MAX_MANIFEST_GOODS: usize = 16;
+/// Most distinct goods one manifest records: a hold that comes home from the lode test carries
+/// four ores and up to 22 sorted goods beside its trade cargo.
+pub const MAX_MANIFEST_GOODS: usize = 48;
 /// Most occupants one ticket records. The burn refuses with no pilot aboard
 /// (§4.4 "Failure handling"), so the floor is one.
 pub const MAX_TICKET_OCCUPANTS: u32 = 16;
@@ -112,6 +113,22 @@ pub struct LegPlan {
     /// (T1), so the burn's prepare recomputes the same tonnes from the ticket.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub ascent_mps: u32,
+    /// **Doc 54 unit DP.2** — the seconds of the leg with the drive off, between a burn and a brake of
+    /// one length. 0 for a leg that burns all the way, and then absent on the wire.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub coast_s: u32,
+}
+
+/// **Doc 54 unit DP.2** — what the captain asked of a passage: one of the two at least.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskedPassage {
+    /// The IC second to be there at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrive_ic: Option<i64>,
+    /// The most that she may burn, tonnes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuel_t: Option<u64>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -149,6 +166,9 @@ pub struct PassagePlan {
     /// `crew_days`; 0 for every other passage, and then absent on the wire.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub landed_crew_days: u32,
+    /// The arrival or the fuel that the captain named; `None` for the soonest arrival.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<AskedPassage>,
 }
 
 /// The throttle a plan without one was flown at: full thrust.
@@ -186,6 +206,9 @@ impl PassagePlan {
             }
             if leg.t0.checked_add(i64::from(leg.secs)) != Some(leg.t1) {
                 return Err("a leg of a passage plan ends secs after it begins".to_owned());
+            }
+            if leg.coast_s >= leg.secs || (leg.coast_s > 0 && leg.dist_km == 0) {
+                return Err("a leg of a passage plan coasts for a part of its way".to_owned());
             }
         }
         for pair in self.legs.windows(2) {
@@ -495,7 +518,7 @@ impl StockReceipt {
 
 // ---- the families and the handles ------------------------------------------
 
-/// The port's nine production family handles.
+/// The port's production family handles.
 #[derive(Clone, Debug)]
 pub struct PortFamilies {
     /// Conserved private relay production receipts, one bounded book per foundry.
@@ -646,12 +669,8 @@ pub(crate) fn family_descriptor(
     .map_err(|error| ModError::msg(error.to_string()))
 }
 
-/// Register the nine production families (doc 18 cut IC5; doc 20 cut SM.3b's
-/// `tacsim.excursion`; doc 20 cut SM.4a's `tacsim.chart`; doc 20 cut SM.6's
-/// `tacsim.pockets`; doc 20 cut SM.10's `tacsim.claims`; relay cut R9a's
-/// `tacsim.relay_fabrications`; doc 20 cut SM.12a's `tacsim.port_mill`; doc 20 cut SM.12b's
-/// `tacsim.dispatch`; doc 23 cut S.2's `tacsim.ship_epoch`; doc 32 cut CF.1's `tacsim.field`),
-/// unconditionally.
+/// Register the production families of [`PortFamilies`] (doc 18 cut IC5, and each later cut's
+/// own), unconditionally.
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<PortFamilies, ModError> {
     let port_stock = reg.state_family::<StockIssueId, StockReceipt, _, _, _, _>(
         family_descriptor(
@@ -1066,6 +1085,7 @@ mod tests {
             t0,
             t1: t0 + i64::from(secs),
             ascent_mps: 0,
+            coast_s: 0,
         }
     }
 
@@ -1101,6 +1121,7 @@ mod tests {
                 crew_days: 21,
                 throttle_permille: 1_000,
                 landed_crew_days: 0,
+                asked: None,
             },
             order: Some(9),
             attempt: 1,
@@ -1129,6 +1150,24 @@ mod tests {
             serde_json::from_value::<Ticket>(wire.clone()).unwrap(),
             good
         );
+        // Doc 54 unit DP.2: a passage that burns all the way writes what it always did.
+        assert!(wire["plan"].get("asked").is_none());
+        assert!(wire["plan"]["legs"][0].get("coast_s").is_none());
+        let mut coasting = good.clone();
+        coasting.plan.legs[1].coast_s = 500_000;
+        coasting.plan.asked = Some(AskedPassage {
+            arrive_ic: Some(coasting.plan.legs[1].t1),
+            fuel_t: None,
+        });
+        coasting.check().unwrap();
+        let sent = serde_json::to_value(&coasting).unwrap();
+        assert_eq!(serde_json::from_value::<Ticket>(sent).unwrap(), coasting);
+        let mut t = coasting.clone();
+        t.plan.legs[1].coast_s = t.plan.legs[1].secs;
+        refused(&t, "a leg that never burns");
+        let mut t = coasting;
+        t.plan.legs[1].dist_km = 0;
+        refused(&t, "a hop that coasts");
         // Doc 18 cut IC9: `launched` is no longer a field of the wire.
         let mut stale = wire.clone();
         stale
@@ -1202,8 +1241,10 @@ mod tests {
         t.manifest.cargo.insert(id("water"), 0);
         refused(&t, "a zero cargo quantity");
         let mut t = ticket();
-        t.manifest.cargo = (0..17).map(|n| (id(&format!("good_{n}")), 1)).collect();
-        refused(&t, "17 goods");
+        t.manifest.cargo = (0..=MAX_MANIFEST_GOODS)
+            .map(|n| (id(&format!("good_{n}")), 1))
+            .collect();
+        refused(&t, "49 goods");
         let mut t = ticket();
         t.manifest.tank = 40;
         refused(&t, "a burn above the tank");

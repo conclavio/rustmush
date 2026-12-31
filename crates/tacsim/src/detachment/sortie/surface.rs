@@ -5,7 +5,7 @@ use super::{
     facts,
     model::*,
     prepare,
-    runtime::{Read, SortieHandles},
+    runtime::{Read, SortieHandles, Through},
 };
 use mush_core::{ObjId, ObjKind, World};
 use mush_tactics::detachment::planning::PlannedController;
@@ -20,6 +20,13 @@ pub struct SurfaceCrew {
     pub operator: ObjId,
     /// Existing lease/contract principal, independently of the field leader.
     pub principal: ObjId,
+}
+impl SurfaceCrew {
+    /// Whether this link has `operator` working the rig for its lessee `principal`. Another lessee's
+    /// crew, and a link left from an earlier lease, do not count.
+    pub(crate) fn works_for(&self, operator: ObjId, principal: ObjId) -> bool {
+        self.operator == operator && self.principal == principal
+    }
 }
 pub(super) struct Selection {
     pub crew: SurfaceCrew,
@@ -234,8 +241,12 @@ pub(crate) fn rig_in(
 ) -> Option<crate::surface::act::RigAt> {
     own_rig(&engine.world, &mut &*engine, actor, None)
 }
-pub(crate) fn rig(ctx: &mush_core::Ctx<'_>) -> Option<crate::surface::act::RigAt> {
-    own_rig(ctx.w, &mut &*ctx, ctx.actor, None)
+/// The rig that `actor` flies on a sortie now. A command asks it, and a panel feed.
+pub(crate) fn rig(
+    ctx: &impl crate::port_tick::Reads,
+    actor: ObjId,
+) -> Option<crate::surface::act::RigAt> {
+    own_rig(ctx.world(), &mut Through(ctx), actor, None)
 }
 /// [`rig`] for a unit the caller already knows (the NPC walk's flight).
 pub(super) fn rig_of(ctx: &mush_core::Ctx<'_>, unit: ObjId) -> Option<crate::surface::act::RigAt> {

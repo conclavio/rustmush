@@ -100,7 +100,20 @@ fn governed_orgs(w: &World, who: ObjId) -> Vec<mush_org::OrgId> {
     let mut orgs = Vec::new();
     let staff = crate::commands::is_staff(w, who);
     if let Some(economy) = w.module_state::<mush_economy::EconomyStore>() {
-        for hull in crate::port::owned::ships(w) {
+        // Those that may be theirs to take out, and those that they left port with. They may have
+        // lost the right since.
+        let store = w.module_state::<crate::store::TacsimStore>();
+        let flown = store.into_iter().flat_map(|store| store.voyages());
+        let flown = flown.filter(|voyage| {
+            voyage.pending.as_ref().map(|passage| passage.pilot) == Some(who)
+                || voyage.departed.as_ref().map(|passage| passage.pilot) == Some(who)
+        });
+        let ships: std::collections::BTreeSet<ObjId> = flown
+            .map(|voyage| voyage.hull)
+            .filter(|hull| crate::port::owned::ship_row(w, *hull).is_some())
+            .chain(crate::port::owned::ships_in_reach(w, who))
+            .collect();
+        for hull in ships {
             let Some(asset) = economy.snapshot().asset(hull) else {
                 continue;
             };

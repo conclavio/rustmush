@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "site": "ahuna_port",
+  "core": {"secs":720,"tonnes":[2,3],"room_t":3,"cases":10},
+  "echo": {"strong_pm":380,"heavy_pm":333,"odd_pm":40,"shallow_max_t":6,"deep_min_t":12},
+  "odd": {"find_pm":100,"nest_pm":150,"slab_pm":750,"depth_t":[2,6]},
+  "quality_pm": {
+    "faint": {"plain":600,"mixed":300,"veined":60,"lode":40},
+    "strong": {"plain":420,"mixed":320,"veined":120,"lode":140}
+  },
+  "grade_pm": {
+    "plain": [1000,0,0,0],
+    "mixed": [450,500,50,0],
+    "veined": [40,470,480,10],
+    "lode": [0,400,500,100]
+  },
+  "one_grade_better_pm": {"from_2t":1000,"from_5t":400},
+  "cases_by_rank": {
+    "dull": [[8,2,0,0,0],[7,3,0,0,0],[6,4,0,0,0],[9,1,0,0,0],[8,1,1,0,0],[9,0,1,0,0]],
+    "fair": [[3,5,2,0,0],[4,4,2,0,0],[2,7,1,0,0],[2,5,3,0,0]],
+    "good": [[0,3,4,3,0],[0,4,3,3,0],[0,2,5,3,0],[0,4,2,4,0]],
+    "rich": [[0,2,3,4,1],[0,1,4,4,1],[0,3,2,4,1],[0,1,3,5,1]]
+  },
+  "best_case_pm": {"metallic":750,"heavy":400,"briny":630,"dark":500},
+  "heat": [
+    {"from_t":0,"word":"cool","crush_pm":0},
+    {"from_t":2,"word":"warm","crush_pm":530},
+    {"from_t":5,"word":"hot","crush_pm":820},
+    {"from_t":8,"word":"very hot","crush_pm":920}
+  ],
+  "find_pm": {"from_0t":38,"from_5t":58},
+  "sign": {"tell_pm":700,"ring_find_pm":700,"ring_other_pm":30},
+  "groups": {
+    "metallic": ["rust_cake_ore","star_iron_ore","penny_copper_ore","cobalt_bloom_ore","sky_silver_ore"],
+    "heavy": ["rust_cake_ore","star_iron_ore","magnet_sand_ore","wire_gold_ore","iridium_shot_ore"],
+    "briny": ["soda_streak_ore","smelling_salt_ore","bluewater_ice_ore","lithium_rime_ore","ice_opal_ore"],
+    "dark": ["boot_clay_ore","lamp_shale_ore","amber_tar_ore","bone_phosphate_ore","black_diamond_ore"]
+  },
+  "texts": {
+    "richer": "Richer below, if the core holds: {n} in 100 come up crushed.",
+    "same": "About the same below, if the core holds: {n} in 100 come up crushed.",
+    "leaner": "Leaner below, and {n} in 100 come up crushed.",
+    "none": "No clear sign from below. {n} in 100 full cores come up crushed here.",
+    "ring": "Something hard rings on the bit. {n} in 100 cores come up crushed here, but a find never is.",
+    "odd_below": "Whatever made that echo is still below you.",
+    "slab": "A slab of black rock. That was your echo.",
+    "nest": "The ground turns bright under the bit. That was your echo.",
+    "crushed": "crushed. It was {grade} ground: {lost}, ground to {cheapest}.",
+    "first": "You may also leave: the ore counts for your job. At Ceres, Matthias Kalu at the Registry & Co-op Desk buys the cases."
+  },
+  "finds": [
+    {
+      "id": "survey_rover",
+      "title": "LOST SURVEY ROVER",
+      "share_pm": 400,
+      "great": false,
+      "stories": [
+        [
+          "Six wheels, no bigger than a dog, its number painted over twice.",
+          "On the lid, in grease pencil: NOT LOST. PARKED."
+        ],
+        [
+          "One order is left in its memory: WAIT HERE.",
+          "The counter beside it gave up at 99 years."
+        ],
+        [
+          "Somebody knitted the mast a red wool sleeve. It has gone stiff as wire.",
+          "There is a name tag sewn inside: BISCUIT."
+        ],
+        [
+          "The wheels on the left are worn to the hub. The wheels on the right are like new.",
+          "It drove in a circle until it stopped, and you have drilled the middle of the circle."
+        ],
+        [
+          "A second rover's arm is bolted to its back, with a neat row of welds.",
+          "The arm still holds the wrench."
+        ],
+        [
+          "The sample tray holds eleven gray stones and one glass marble, each in its own slot.",
+          "All twelve have catalog numbers."
+        ],
+        [
+          "A strip of tape down its side: IF FOUND, IT KNOWS THE WAY HOME.",
+          "The battery holds a charge for nine seconds. It uses them to turn and face north."
+        ],
+        [
+          "Its log has one line a day. DAY 2,190: NO CHANGE. DAY 2,191: NO CHANGE.",
+          "DAY 2,192: OH. The camera card is missing."
+        ],
+        [
+          "Its horn still works. It plays the first four notes of a birthday song.",
+          "It has been waiting for somebody to sing the rest."
+        ],
+        [
+          "A paper crown is taped to its mast: EMPLOYEE OF THE MONTH.",
+          "The month has been crossed out and written in again, nineteen times."
+        ],
+        [
+          "Small boot prints are painted along its back, heel to toe.",
+          "Somebody stood on it to reach things so often that somebody else marked the spot."
+        ],
+        [
+          "It flies the flag of no country: a potato on a blue field.",
+          "The hole in its front wheel has been darned with wire."
+        ]
+      ]
+    },
+    {
+      "id": "sealed_crate",
+      "title": "SEALED CRATE",
+      "share_pm": 400,
+      "great": false,
+      "stories": [
+        [
+          "The stencil says: SEEDS. DO NOT OPEN BEFORE PLANTING."
+        ],
+        [
+          "The stencil says: PROPERTY OF THE NIGHT SHIFT.",
+          "Under it, in another hand: the day shift knows."
+        ],
+        [
+          "The stencil says: FOR THE SECOND CREW.",
+          "There was no second crew."
+        ],
+        [
+          "The stencil says THIS SIDE UP. It says so on all six sides."
+        ],
+        [
+          "A packing list under yellow tape: 40 blankets, 40 cups, 1 piano string.",
+          "Only the piano string has been ticked off."
+        ],
+        [
+          "RETURN TO SENDER, and an address under it.",
+          "You check the numbers twice. The address is this hole."
+        ],
+        [
+          "Painted by hand across the lid: HAPPY BIRTHDAY, WHOEVER IS STILL HERE.",
+          "Something slides when you tilt it."
+        ],
+        [
+          "A customs seal from 2163, unbroken, with a note wired to it.",
+          "\"We shook it. We think it is cake.\""
+        ],
+        [
+          "The stencil says: SPARE PARTS FOR THE SPARE PARTS."
+        ],
+        [
+          "Somebody has scratched a tally into the lid, in fives, up to 61.",
+          "The last mark is a small sun."
+        ],
+        [
+          "The stencil says: LIGHT BULBS, 1,000. It rattles like gravel.",
+          "Under it, in pencil: sorry."
+        ],
+        [
+          "The label says: DO NOT STACK.",
+          "It was under a mountain."
+        ],
+        [
+          "One corner has been chewed.",
+          "Nothing on Ceres chews."
+        ],
+        [
+          "The stencil says: ONE BAND, COMPLETE.",
+          "When you set it down, it hums a low note for a while."
+        ],
+        [
+          "The seal is wax, with a thumb pressed in it where a stamp should be.",
+          "The address says only: YOU WILL KNOW."
+        ],
+        [
+          "A tag from a passenger ship: NOT WANTED ON VOYAGE.",
+          "Somebody has written on the back: wanted here."
+        ]
+      ]
+    },
+    {
+      "id": "flight_recorder",
+      "title": "FLIGHT RECORDER",
+      "share_pm": 120,
+      "great": true,
+      "stories": [
+        [
+          "Tender Long Tuesday, 2171. The last entry:",
+          "\"Day 61. Two of us, and air for one and a half. We flipped a coin. It landed on its edge in the dust,",
+          "and we laughed until the alarm stopped. We are both walking to the beacon.\""
+        ],
+        [
+          "Survey hull Margin of Error, 2188. The last entry:",
+          "\"To whoever drills this up: the claim is good. I measured it four times.",
+          "Tell my sister I was right about the mountain.\""
+        ],
+        [
+          "Name withheld, 2203. Ten minutes of a man reading a shopping list to a child.",
+          "Then: \"That is all of it. Now you say it back.\""
+        ],
+        [
+          "A lander with no name, 2169. The last entry:",
+          "\"Both tanks dry. Ahuna in sight. We can see the bright salt from here. Tell them it is beautiful.\""
+        ],
+        [
+          "Ore tug Second Helping, 2158. The last entry:",
+          "\"We are down, we are whole, and the radio is not. Nobody hears this until somebody digs.",
+          "So: good morning. What is it like there?\""
+        ],
+        [
+          "Survey hull Patient Margaret, 2194. Forty hours of two people not speaking.",
+          "Then: \"Is there any coffee?\" A long pause. \"Half each.\""
+        ],
+        [
+          "Supply lander Plain Sailing, 2177. The last entry:",
+          "\"For the record, the cat was never on the manifest. If anyone asks, the cat got off first.\""
+        ],
+        [
+          "Tender Ordinary Mercy, 2201. The last entry:",
+          "\"Engine out at nine thousand meters. That is four minutes, and nothing left to do in them.",
+          "I always talked through the view. I am going to look at it now.\""
+        ],
+        [
+          "Ice hauler Slow Applause, 2152. The last entry:",
+          "\"Day 9 on the ground. We voted on who tells the company. It was a tie, so we made the rover captain.",
+          "The rover is telling them.\""
+        ],
+        [
+          "Survey hull Small Hours, 2183. A full day of somebody humming over the checklists.",
+          "Then: \"Is this on? How long has this been on?\""
+        ],
+        [
+          "Tender Borrowed Ladder, 2165. The last entry:",
+          "\"If you found us: the stove works, the left bunk is the warm one, and we took the good spoons.",
+          "The other ship came. We left the light on for you.\""
+        ],
+        [
+          "Lander Second Opinion, 2198. The last entry:",
+          "\"The navigator says we missed the pad by nine hundred meters. I say the pad missed us.",
+          "Put both in the report.\""
+        ]
+      ]
+    },
+    {
+      "id": "star_window",
+      "title": "STAR WINDOW",
+      "share_pm": 80,
+      "great": true,
+      "stories": [
+        [
+          "A slice of iron with green glass in it.",
+          "Hold it to a light and it is a church."
+        ],
+        [
+          "The heart of a small world that broke before Earth had rain: iron, and green crystal in the iron.",
+          "Put a lamp behind it and the whole bridge turns to summer."
+        ],
+        [
+          "The bit went through it clean. Two halves, the same picture left and right, like wings.",
+          "You close them and open them again. You do it for longer than you mean to."
+        ],
+        [
+          "One face is already polished, and there is a thumbprint in old grease at the corner.",
+          "Somebody found this before you. They looked at it, and they put it back."
+        ],
+        [
+          "The green runs through it in one long curl, like a wave that somebody stopped.",
+          "Nobody on the channel speaks for a while. Then somebody asks you to turn it again."
+        ],
+        [
+          "Crossed lines in the iron, each as fine as a hair. It cooled by a few degrees in a million years.",
+          "Your glove leaves a mark on it. The mark is gone in a minute."
+        ],
+        [
+          "You hold it up, and the Sun comes through in forty pieces.",
+          "One of them lands on your hand. It is green, and it is almost warm."
+        ],
+        [
+          "Two stones met inside it once, and you can see the line where neither gave way.",
+          "It is the brightest part."
+        ]
+      ]
+    }
+  ]
+}

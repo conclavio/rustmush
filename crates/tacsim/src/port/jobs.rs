@@ -4,7 +4,7 @@
 //! Occator's survey commissions at the programme port. Nothing is stored here.
 
 use mush_core::World;
-use mush_market::{MAX_SERVICES_SHOWN, MarketId, Service, ServiceBoard};
+use mush_market::{MarketId, Service, ServiceBoard};
 
 /// The composition's board.
 #[derive(Clone, Copy, Debug, Default)]
@@ -20,7 +20,6 @@ impl ServiceBoard for PortJobs {
         // Doc 48 cut EX.6: the hauls and the escorts.
         out.extend(crate::services::haul::services(w, venue));
         out.extend(crate::services::escort::services(w, venue));
-        out.truncate(MAX_SERVICES_SHOWN + 1);
         out
     }
 }

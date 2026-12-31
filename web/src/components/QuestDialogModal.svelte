@@ -1,28 +1,34 @@
 <script lang="ts">
   // WoW-style NPC Quest Dialog & Full Quest Log Modal (Active / Available Here / Completed).
   // Every button dispatches a server-signed `+quest/...` command via `onCmd`.
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     GUIDED_TOUR_KEYS,
     buildGuidedTourRoadmap,
     evaluateCheckpointLiveBadge,
-    evaluateSailingPreflightReadiness,
+    departureCheck,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
+    isQuestSettling,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
     type ActiveQuestView,
     type AvailableQuestView,
+    tourStep,
+    windowOf,
   } from "$lib/stores/quests.svelte";
-  import {
-    estimateDestinationCargoPayout,
-    formatRealTransitDuration,
-  } from "$lib/tacsim/trade";
+  import { type Passage, passageFor, showPassages } from "$lib/tacsim/passage";
+  import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
+  import PassageCheck from "./PassageCheck.svelte";
+  import { questShop, shopsKeptBy } from "$lib/tacsim/shops";
+  import { PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
 
   function guidedStepNum(key: string): number | null {
@@ -32,8 +38,9 @@
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
-  let confirmAbandonKey = $state<string | null>(null);
-  let confirmDeclineKey = $state<string | null>(null);
+  const twice = secondPress(() => app);
+  const abandonNames = (title: string): string => `abandons "${title}"`;
+  const declineNames = (title: string): string => `declines "${title}" for good`;
 
   const q = $derived(app.quests);
   const tour = $derived(q.guidedTourProgress);
@@ -59,9 +66,12 @@
   );
   const nextOffer = $derived(q.nextGuidedOffer);
   const nextOfferDest = $derived(resolveNextGuidedOfferDestination(nextOffer, currentPort));
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const passageOf = (dest: { portId: string } | null): Passage => passageFor(app.portFeeds, atBerth && dest ? { to: dest.portId } : null);
   const nextOfferPreflight = $derived(
     nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
-      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      ? departureCheck(nextOfferDest, null, liveStowage, passageOf(nextOfferDest))
       : null,
   );
   const aboardDockingActive = $derived(
@@ -76,7 +86,8 @@
   const aboardUnderWay = $derived(
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
-  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const onPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay || onPad);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   function isBlockedDialogCmd(rawCmd: string | null | undefined): boolean {
     if (!rawCmd) return false;
@@ -101,8 +112,8 @@
     return false;
   }
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
-      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer, passageOf(nextOfferDest))
       : null,
   );
 
@@ -111,29 +122,24 @@
     return formatQuestHoldReadinessSummary(item, liveStowage)?.tag === "[RECOVER RIG FIRST]";
   }
 
-  function resolveQuestRouteTelemetry(destPortId: string | null | undefined) {
-    if (!destPortId) return null;
-    const targetLow = destPortId.toLowerCase();
-    const routes = app.chart?.frame?.chart?.routes ?? [];
-    const matched = routes.find(
-      (r) =>
-        r.venue.toLowerCase() === targetLow ||
-        r.body.toLowerCase() === targetLow ||
-        r.to.toLowerCase().includes(targetLow),
-    );
-    if (!matched) return null;
-    const passage = matched.loaded ?? matched.empty ?? null;
-    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
-    const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-    const transitDays = passage && passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null;
-    const cargoPayout = liveStowage ? estimateDestinationCargoPayout(destPortId, liveStowage) : null;
-    return { needFuelT, needStoresD, realEta, transitDays, cargoPayout };
-  }
+  const payoutAt = (portId: string): number | null =>
+    (liveStowage && estimateDestinationCargoPayout(portId, liveStowage, app.tacsim?.trade?.marketBulletins)?.estGrossMinor) || null;
+
+  // One request for each port, however many quests go there.
+  const portsAsked = $derived(
+    atBerth
+      ? [
+          nextOfferDest?.portId,
+          ...q.active.map((item) => resolveQuestPreflightDestination(item, currentPort, Boolean(app.tacsim?.ambient?.settledPad))?.portId),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "",
+  );
+  $effect(() => showPassages(app.portFeeds, portsAsked.split(" ")));
 
   function prefillAndClose(cmd: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.closeModals();
     app.focusComposer?.(cmd);
   }
@@ -141,6 +147,20 @@
   const npcMarker = $derived(
     q.dialogNpcId ? q.roomMarkers.find((m) => m.npcId === q.dialogNpcId) ?? null : null,
   );
+
+  // A keeper with a quest opens this dialog and not the talk window, so their shop has a button here. The shops come
+  // with the listings of the port.
+  $effect(() => (q.dialogOpen && q.dialogNpcId ? app.portFeeds?.show?.(PORT_TRADE_FEED, ["listings"]) : undefined));
+  const keptShops = $derived(
+    q.dialogNpcId && app.tacsim?.trade?.shops
+      ? shopsKeptBy(app.tacsim.trade.shops, q.dialogNpcId, questShop(q.activeTradeNeed, app.tacsim.trade, app.tacsim.trade.venueId)?.shop)
+      : [],
+  );
+  function openShop(id: string): void {
+    twice.disarm();
+    q.closeModals();
+    app.tacsim.openModal("trade", id);
+  }
 
   const npcActiveQuests = $derived(
     q.dialogNpcId
@@ -202,20 +222,17 @@
   );
 
   function selectDialogQuest(key: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.dialogQuestKey = key;
   }
 
   function switchLogTab(tab: "active" | "available" | "completed"): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.logTab = tab;
   }
 
   function runAndReset(cmd: string, closeDialog = false, preserveChain = false): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     onCmd(cmd);
     if (closeDialog) {
       q.closeModals(preserveChain);
@@ -234,8 +251,7 @@
   function handleBackdropKey(ev: KeyboardEvent): void {
     if (ev.key === "Escape") {
       ev.stopPropagation();
-      confirmAbandonKey = null;
-      confirmDeclineKey = null;
+      twice.disarm();
       q.closeModals();
     }
   }
@@ -293,6 +309,14 @@
         <button type="button" class="qclose" onclick={() => q.closeModals()} aria-label="Close quest dialog">✕</button>
       </header>
 
+      {#if keptShops.length > 0}
+        <div class="qpicker" role="group" aria-label="Shops of this person">
+          {#each keptShops as shop (shop.id)}
+            <button type="button" class="qpick" onclick={() => openShop(shop.id)}>Open shop: {shop.name}</button>
+          {/each}
+        </div>
+      {/if}
+
       {#if npcActiveQuests.length + npcAvailableQuests.length > 1}
         <div class="qpicker" role="tablist" aria-label="Quests with this NPC">
           {#each npcActiveQuests as item (item.key)}
@@ -338,7 +362,7 @@
               <span class="cat-pill">Optional Quest</span>
             {/if}
             {#if offerStepNo !== null}
-              <span class="step-pill">Step {offerStepNo}/7</span>
+              <span class="step-pill">Step {tourStep(offerStepNo)}</span>
             {/if}
           </div>
           <p class="prose">{selectedOffer.introduction}</p>
@@ -366,6 +390,7 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button
             type="button"
@@ -376,23 +401,15 @@
           </button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Not Now</button>
           {#if !selectedOffer.allowRestart}
-            {#if confirmDeclineKey === selectedOffer.key}
-              <button
-                type="button"
-                class="btn danger"
-                onclick={() => runAndReset(selectedOffer.declineCmd, true)}
-              >
-                Confirm Permanent Decline
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="btn ghost-danger"
-                onclick={() => (confirmDeclineKey = selectedOffer.key)}
-              >
-                Decline Permanently
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "danger" : "ghost-danger"}"
+              onclick={() => {
+                if (twice.press(selectedOffer.declineCmd, declineNames(selectedOffer.title))) runAndReset(selectedOffer.declineCmd, true);
+              }}
+            >
+              {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+            </button>
           {/if}
         </footer>
       {:else if selectedActive}
@@ -412,14 +429,16 @@
         {@const activePreflight =
           activeRecoverRig
             ? null
-            : evaluateSailingPreflightReadiness(
+            : departureCheck(
                 activeDest,
                 extractActiveTradeNeed([selectedActive], selectedActive.key),
                 liveStowage,
+                passageOf(activeDest),
+                q.rigs,
               )}
         {@const activeRestock =
-          activePreflight && !activePreflight.ready && !aboardAshoreBlocked
-            ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort)
+          activePreflight && !activePreflight.stocked && !aboardAshoreBlocked
+            ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort, null, passageOf(activeDest))
             : null}
         <div class="qbody">
           <div class="row-tags">
@@ -429,7 +448,7 @@
               <span class="cat-pill">Optional Quest</span>
             {/if}
             {#if activeStepNo !== null}
-              <span class="step-pill">Step {activeStepNo}/7</span>
+              <span class="step-pill">Step {tourStep(activeStepNo)}</span>
             {/if}
             {#if activeRecoverRig}
               <span class="cat-pill recover">Recover Rig First</span>
@@ -444,14 +463,14 @@
           <h3>Objectives</h3>
           <ul class="steps">
             {#each selectedActive.checkpoints as cp (cp.id)}
-              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
               <li
                 class="step"
                 class:done={cp.checked}
-                class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                class:ready={!cp.checked && cp.liveReady}
               >
                 <div class="step-head">
-                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
                   <strong>{cp.title}</strong>
                   {#if liveBadge}
                     <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -468,36 +487,31 @@
           </ul>
 
           {#if activeHoldSummary?.kind === "refit" && activeHoldSummary.refit}
-            <div class="prep-strip" class:ready={activeHoldSummary.ready} aria-label="refit hold readiness">
+            <div class="prep-strip" aria-label="refit hold readiness">
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.refit.cargoEmpty}>
+              <span>
                 {activeHoldSummary.refit.cargoEmpty
-                  ? "✓ Cargo empty"
+                  ? "Cargo empty"
                   : `✗ Cargo ${(activeHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
               </span>
-              <span class:ok={activeHoldSummary.refit.provisionsEmpty}>
-                {activeHoldSummary.refit.provisionsEmpty
-                  ? "✓ Stores empty"
-                  : `✗ Stores ${activeHoldSummary.refit.provisionsCrewDays}d`}
-              </span>
+              <span class="muted">Stores {activeHoldSummary.refit.provisionsCrewDays}d OK</span>
               <span class="muted">Tank {activeHoldSummary.refit.propellantTonnes}t OK</span>
             </div>
           {:else if activeHoldSummary?.kind === "trade" && activeHoldSummary.primary}
             <div
               class="prep-strip"
-              class:ready={activeHoldSummary.ready}
               class:recover={activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
               aria-label="quest hold progress"
             >
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.primary.ready}>
-                {activeHoldSummary.primary.ready ? "✓" : "○"} {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
+              <span>
+                {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
               </span>
               {#if activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
-                <span class="muted">· recover rig (+tv/1 recover go)</span>
+                <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
               {/if}
               {#each activeHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                <span class="muted" class:ok={extra.ready}>
+                <span class="muted">
                   | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                 </span>
               {/each}
@@ -509,52 +523,8 @@
             </div>
           {/if}
           {#if activePreflight && activeDest}
-            {@const activeRoute = resolveQuestRouteTelemetry(activeDest.portId)}
-            {@const activeFuelOk =
-              activeRoute && activeRoute.needFuelT > 0
-                ? activePreflight.propellantTonnes >= activeRoute.needFuelT
-                : activePreflight.propellantOk}
-            {@const activeProvOk =
-              activeRoute && activeRoute.needStoresD > 0
-                ? activePreflight.provisionsDays >= activeRoute.needStoresD
-                : activePreflight.provisionsOk}
-            {@const activeReady = activePreflight.ready && activeFuelOk && activeProvOk}
-            <div class="prep-strip" class:ready={activeReady} aria-label="quest sailing preflight">
-              <span class="prep-tag">
-                {activeReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
-              </span>
-              <span class:ok={activeFuelOk}>
-                {#if activeRoute && activeRoute.needFuelT > 0}
-                  {activeFuelOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t`
-                    : `✗ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t (+${activeRoute.needFuelT - activePreflight.propellantTonnes}t)`}
-                {:else}
-                  {activePreflight.propellantOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}t`
-                    : "✗ Propellant 0t"}
-                {/if}
-              </span>
-              <span class:ok={activeProvOk}>
-                {#if activeRoute && activeRoute.needStoresD > 0}
-                  {activeProvOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d`
-                    : `✗ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d (+${activeRoute.needStoresD - activePreflight.provisionsDays}d)`}
-                {:else}
-                  {activePreflight.provisionsOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}d`
-                    : "✗ Provisions 0d"}
-                {/if}
-              </span>
-              {#if activePreflight.cargoRequired}
-                <span class:ok={activePreflight.cargoOk}>
-                  {activePreflight.cargoOk
-                    ? `✓ ${activePreflight.cargoLabel} ${activePreflight.cargoQty}/${activePreflight.cargoTarget}`
-                    : `✗ ${activePreflight.cargoLabel} ${activePreflight.cargoQty}/${activePreflight.cargoTarget}`}
-                </span>
-              {/if}
-              <span class="muted">
-                → {activeDest.portLabel}{#if activeRoute?.realEta}{" "}· {activeRoute.realEta}{#if activeRoute.transitDays}{" "}(~{activeRoute.transitDays}d){/if}{/if}{#if activeRoute?.cargoPayout}{" "}· <span class="ok">Cargo ~{Math.floor(activeRoute.cargoPayout.estGrossMinor / 100)}cr</span>{/if}{#if activeRestock}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${activeRestock.roomName}` : `Restock ${activeRestock.commoditySlug} at ${activeRestock.roomName}`}{/if}
-              </span>
+            <div class="prep-strip" aria-label="quest sailing preflight">
+              <PassageCheck check={activePreflight} dest={activeDest.portLabel} payoutMinor={payoutAt(activeDest.portId)} restock={activeRestock} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
             </div>
           {/if}
           {#if miningPrep.length > 0}
@@ -581,15 +551,13 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           {#if selectedActive.canFinishNow && !activeRecoverRig}
             <button
               type="button"
               class="btn complete"
-              onclick={() => {
-                q.armNextStepChain(selectedActive.key, q.dialogNpcId || selectedActive.turnInId);
-                runAndReset(selectedActive.finishCmd, true, true);
-              }}
+              onclick={() => runAndReset(selectedActive.finishCmd, true, true)}
             >
               Complete Quest
             </button>
@@ -602,7 +570,7 @@
                 runAndReset(selectedActive.checkCmd, false);
               }}
             >
-              Verify &amp; Turn In
+              {selectedActive.turnInHere ? "Verify & Turn In" : "Verify Step"}
             </button>
           {:else}
             {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
@@ -612,7 +580,13 @@
                 class="btn primary"
                 class:recover={activeRecoverRig}
                 title={`Prefill ${suggested.command}`}
-                onclick={() => prefillAndClose(suggested.command)}
+                {...app.quests.rigOrder(suggested.command)}
+                onclick={() => {
+                  const window = windowOf(suggested);
+                  if (!window) return prefillAndClose(suggested.command);
+                  q.closeModals();
+                  app.tacsim.executeUiOrMushAction(window);
+                }}
               >
                 {suggested.label}
               </button>
@@ -628,23 +602,15 @@
           >
             {q.trackedQuest?.key === selectedActive.key ? "Tracked" : "Track Quest"}
           </button>
-          {#if confirmAbandonKey === selectedActive.key}
-            <button
-              type="button"
-              class="btn danger"
-              onclick={() => runAndReset(selectedActive.abandonCmd, true)}
-            >
-              Confirm Abandon
-            </button>
-          {:else}
-            <button
-              type="button"
-              class="btn ghost-danger"
-              onclick={() => (confirmAbandonKey = selectedActive.key)}
-            >
-              Abandon Quest
-            </button>
-          {/if}
+          <button
+            type="button"
+            class="btn {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "danger" : "ghost-danger"}"
+            onclick={() => {
+              if (twice.press(selectedActive.abandonCmd, abandonNames(selectedActive.title))) runAndReset(selectedActive.abandonCmd, true);
+            }}
+          >
+            {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "Confirm Abandon" : "Abandon Quest"}
+          </button>
         </footer>
       {:else}
         <div class="qbody">
@@ -656,6 +622,7 @@
             {/if}
           </p>
         </div>
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button type="button" class="btn" onclick={() => q.openLog()}>Open Quest Log</button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Close</button>
@@ -722,7 +689,7 @@
                     : step.status === "available"
                       ? "!"
                       : "○"}
-              {@const tip = `Step ${step.step}/7 · ${step.shortLabel} · ${step.giverLabel} (${step.locationLabel})`}
+              {@const tip = `Step ${tourStep(step.step)} · ${step.shortLabel} · ${step.giverLabel} (${step.locationLabel})`}
               {#if clickable}
                 <button
                   type="button"
@@ -774,6 +741,7 @@
         </button>
       </div>
 
+      <SecondPressLine {twice} />
       <div class="qbody">
         {#if q.logTab === "active"}
           {#if q.active.length === 0}
@@ -782,10 +750,10 @@
                 <div class="qcard-top">
                   <strong>
                     <span class="mini-sym" data-marker="available">!</span>{" "}
-                    Next Guided Step ({nextOffer.step}/7): {nextOffer.shortLabel}
+                    Next Guided Step ({tourStep(nextOffer.step)}): {nextOffer.shortLabel}
                   </strong>
                   <span class="qcard-meta">
-                    <span class="step-pill">Step {nextOffer.step}/7</span>
+                    <span class="step-pill">Step {tourStep(nextOffer.step)}</span>
                     <span class="room-tag">{nextOffer.giverRoomName}</span>
                   </span>
                 </div>
@@ -795,12 +763,9 @@
                 {#if nextOfferPreflight && nextOfferDest}
                   <div
                     class="hold-box"
-                    class:ready={nextOfferPreflight.ready}
                     aria-label="next guided sailing preflight"
                   >
-                    <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                    {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                    {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                    <PassageCheck check={nextOfferPreflight} dest={nextOfferDest.portLabel} payoutMinor={payoutAt(nextOfferDest.portId)} restock={nextOfferRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
                   </div>
                 {/if}
                 {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
@@ -847,7 +812,7 @@
                   </span>
                 </div>
                 <p class="next-line">
-                  All 7 guided onboarding steps complete. Take corridor haulage, survey commissions, or optional NPC contracts next.
+                  All {tour.total} guided onboarding steps complete. Take corridor haulage, survey commissions, or optional NPC contracts next.
                 </p>
                 <div class="qcard-actions">
                   <button
@@ -906,14 +871,15 @@
               {@const itemPreflight =
                 itemRecoverRig
                   ? null
-                  : evaluateSailingPreflightReadiness(
+                  : departureCheck(
                       itemDest,
                       extractActiveTradeNeed([item], item.key),
                       liveStowage,
+                      passageOf(itemDest),
                     )}
               {@const itemRestock =
-                itemPreflight && !itemPreflight.ready && !aboardAshoreBlocked
-                  ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort)
+                itemPreflight && !itemPreflight.stocked && !aboardAshoreBlocked
+                  ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort, null, passageOf(itemDest))
                   : null}
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
                 <div class="qcard-top">
@@ -927,57 +893,52 @@
                   </strong>
                   <span class="qcard-meta">
                     {#if activeLogStepNo !== null}
-                      <span class="step-pill">Step {activeLogStepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(activeLogStepNo)}</span>
                     {/if}
                     <span class="cat-pill" class:guided={item.category === "guided"}>
                       {item.category === "guided" ? "Guided" : "Optional"}{item.allowRestart ? " · Restartable" : ""}
                     </span>
                   </span>
                 </div>
-                <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName} · <em>{item.nextRoomName}</em>{/if}</p>
+                <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName && !item.nextStep.includes(item.nextRoomName) && !isQuestSettling(item)} · <em>{item.nextRoomName}</em>{/if}</p>
                 <div class="qcard-steps">
                   {#each item.checkpoints as cp (cp.id)}
-                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
                     <span
                       class="mini-step"
                       class:done={cp.checked}
-                      class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                      class:ready={!cp.checked && cp.liveReady}
                     >
-                      {cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
+                      {cp.checked ? "✓" : cp.liveReady ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
                     </span>
                   {/each}
                 </div>
                 {#if itemHoldSummary?.kind === "refit" && itemHoldSummary.refit}
-                  <div class="prep-strip" class:ready={itemHoldSummary.ready} aria-label="refit hold readiness">
+                  <div class="prep-strip" aria-label="refit hold readiness">
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.refit.cargoEmpty}>
+                    <span>
                       {itemHoldSummary.refit.cargoEmpty
-                        ? "✓ Cargo empty"
+                        ? "Cargo empty"
                         : `✗ Cargo ${(itemHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
                     </span>
-                    <span class:ok={itemHoldSummary.refit.provisionsEmpty}>
-                      {itemHoldSummary.refit.provisionsEmpty
-                        ? "✓ Stores empty"
-                        : `✗ Stores ${itemHoldSummary.refit.provisionsCrewDays}d`}
-                    </span>
+                    <span class="muted">Stores {itemHoldSummary.refit.provisionsCrewDays}d OK</span>
                     <span class="muted">Tank {itemHoldSummary.refit.propellantTonnes}t OK</span>
                   </div>
                 {:else if itemHoldSummary?.kind === "trade" && itemHoldSummary.primary}
                   <div
                     class="prep-strip"
-                    class:ready={itemHoldSummary.ready}
                     class:recover={itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
                     aria-label="quest hold progress"
                   >
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.primary.ready}>
-                      {itemHoldSummary.primary.ready ? "✓" : "○"} {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
+                    <span>
+                      {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
                     </span>
                     {#if itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
-                      <span class="muted">· recover rig (+tv/1 recover go)</span>
+                      <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
                     {/if}
                     {#each itemHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                      <span class="muted" class:ok={extra.ready}>
+                      <span class="muted">
                         | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                       </span>
                     {/each}
@@ -989,52 +950,8 @@
                   </div>
                 {/if}
                 {#if itemPreflight && itemDest}
-                  {@const itemRoute = resolveQuestRouteTelemetry(itemDest.portId)}
-                  {@const itemFuelOk =
-                    itemRoute && itemRoute.needFuelT > 0
-                      ? itemPreflight.propellantTonnes >= itemRoute.needFuelT
-                      : itemPreflight.propellantOk}
-                  {@const itemProvOk =
-                    itemRoute && itemRoute.needStoresD > 0
-                      ? itemPreflight.provisionsDays >= itemRoute.needStoresD
-                      : itemPreflight.provisionsOk}
-                  {@const itemReady = itemPreflight.ready && itemFuelOk && itemProvOk}
-                  <div class="prep-strip" class:ready={itemReady} aria-label="quest sailing preflight">
-                    <span class="prep-tag">
-                      {itemReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
-                    </span>
-                    <span class:ok={itemFuelOk}>
-                      {#if itemRoute && itemRoute.needFuelT > 0}
-                        {itemFuelOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t`
-                          : `✗ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t (+${itemRoute.needFuelT - itemPreflight.propellantTonnes}t)`}
-                      {:else}
-                        {itemPreflight.propellantOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}t`
-                          : "✗ Propellant 0t"}
-                      {/if}
-                    </span>
-                    <span class:ok={itemProvOk}>
-                      {#if itemRoute && itemRoute.needStoresD > 0}
-                        {itemProvOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d`
-                          : `✗ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d (+${itemRoute.needStoresD - itemPreflight.provisionsDays}d)`}
-                      {:else}
-                        {itemPreflight.provisionsOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}d`
-                          : "✗ Provisions 0d"}
-                      {/if}
-                    </span>
-                    {#if itemPreflight.cargoRequired}
-                      <span class:ok={itemPreflight.cargoOk}>
-                        {itemPreflight.cargoOk
-                          ? `✓ ${itemPreflight.cargoLabel} ${itemPreflight.cargoQty}/${itemPreflight.cargoTarget}`
-                          : `✗ ${itemPreflight.cargoLabel} ${itemPreflight.cargoQty}/${itemPreflight.cargoTarget}`}
-                      </span>
-                    {/if}
-                    <span class="muted">
-                      → {itemDest.portLabel}{#if itemRoute?.realEta}{" "}· {itemRoute.realEta}{#if itemRoute.transitDays}{" "}(~{itemRoute.transitDays}d){/if}{/if}{#if itemRoute?.cargoPayout}{" "}· <span class="ok">Cargo ~{Math.floor(itemRoute.cargoPayout.estGrossMinor / 100)}cr</span>{/if}{#if itemRestock}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${itemRestock.roomName}` : `Restock ${itemRestock.commoditySlug} at ${itemRestock.roomName}`}{/if}
-                    </span>
+                  <div class="prep-strip" aria-label="quest sailing preflight">
+                    <PassageCheck check={itemPreflight} dest={itemDest.portLabel} payoutMinor={payoutAt(itemDest.portId)} restock={itemRestock} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
                   </div>
                 {/if}
                 <div class="qcard-actions">
@@ -1057,11 +974,15 @@
                   <button type="button" class="btn sm" onclick={() => q.track(item.key)}>
                     {q.trackedQuest?.key === item.key ? "Tracked" : "Track"}
                   </button>
-                  {#if confirmAbandonKey === item.key}
-                    <button type="button" class="btn sm danger" onclick={() => runAndReset(item.abandonCmd, false)}>Confirm Abandon</button>
-                  {:else}
-                    <button type="button" class="btn sm ghost-danger" onclick={() => (confirmAbandonKey = item.key)}>Abandon</button>
-                  {/if}
+                  <button
+                    type="button"
+                    class="btn sm {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "danger" : "ghost-danger"}"
+                    onclick={() => {
+                      if (twice.press(item.abandonCmd, abandonNames(item.title))) runAndReset(item.abandonCmd, false);
+                    }}
+                  >
+                    {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "Confirm Abandon" : "Abandon"}
+                  </button>
                 </div>
               </article>
             {/each}
@@ -1077,7 +998,7 @@
                   <strong><span class="mini-sym" data-marker="available">!</span> {offer.title}</strong>
                   <span class="qcard-meta">
                     {#if availStepNo !== null}
-                      <span class="step-pill">Step {availStepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(availStepNo)}</span>
                     {/if}
                     {#if offer.allowRestart}
                       <span class="cat-pill guided">Optional · Restartable</span>
@@ -1091,23 +1012,15 @@
                   <button type="button" class="btn sm primary" onclick={() => runAndReset(offer.acceptCmd, false)}>Accept</button>
                   <button type="button" class="btn sm" onclick={() => q.openQuestDialog(offer.key)}>Read Full Offer</button>
                   {#if !offer.allowRestart && offer.declineCmd}
-                    {#if confirmDeclineKey === offer.key}
-                      <button
-                        type="button"
-                        class="btn sm danger"
-                        onclick={() => runAndReset(offer.declineCmd, false)}
-                      >
-                        Confirm Permanent Decline
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="btn sm ghost-danger"
-                        onclick={() => (confirmDeclineKey = offer.key)}
-                      >
-                        Decline Permanently
-                      </button>
-                    {/if}
+                    <button
+                      type="button"
+                      class="btn sm {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "danger" : "ghost-danger"}"
+                      onclick={() => {
+                        if (twice.press(offer.declineCmd, declineNames(offer.title))) runAndReset(offer.declineCmd, false);
+                      }}
+                    >
+                      {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+                    </button>
                   {/if}
                 </div>
               </article>
@@ -1116,7 +1029,7 @@
         {:else}
           {#if tour?.allDone}
             <div class="tour-complete-banner" role="status" aria-label="Guided corridor tour complete">
-              <span>★ Guided Corridor Tour Complete (7/7) — Corridor Captain ★</span>
+              <span>★ Guided Corridor Tour Complete ({tourStep(GUIDED_TOUR_KEYS.length)}) — Corridor Captain ★</span>
               <button
                 type="button"
                 class="btn sm primary"
@@ -1125,15 +1038,15 @@
                 Jobs Board (+market/jobs)
               </button>
             </div>
-          {:else if nextOffer && q.active.length === 0}
+          {:else if nextOffer}
             <article class="qcard" aria-label="Next guided step from completed log">
               <div class="qcard-top">
                 <strong>
                   <span class="mini-sym" data-marker="available">!</span>{" "}
-                  Next Guided Step ({nextOffer.step}/7): {nextOffer.shortLabel}
+                  Next Guided Step ({tourStep(nextOffer.step)}): {nextOffer.shortLabel}
                 </strong>
                 <span class="qcard-meta">
-                  <span class="step-pill">Step {nextOffer.step}/7</span>
+                  <span class="step-pill">Step {tourStep(nextOffer.step)}</span>
                   <span class="room-tag">{nextOffer.giverRoomName}</span>
                 </span>
               </div>
@@ -1143,12 +1056,9 @@
               {#if nextOfferPreflight && nextOfferDest}
                 <div
                   class="hold-box"
-                  class:ready={nextOfferPreflight.ready}
                   aria-label="next guided sailing preflight"
                 >
-                  <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                  {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                  {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                  <PassageCheck check={nextOfferPreflight} dest={nextOfferDest.portLabel} payoutMinor={payoutAt(nextOfferDest.portId)} restock={nextOfferRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
                 </div>
               {/if}
               {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
@@ -1194,7 +1104,7 @@
                   <strong>✓ {done.title}</strong>
                   <span class="qcard-meta">
                     {#if stepNo !== null}
-                      <span class="step-pill">Step {stepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(stepNo)}</span>
                     {/if}
                     <span class="room-tag">{done.turnInName}</span>
                   </span>
@@ -1660,11 +1570,6 @@
     font-size: 0.76rem;
     color: #fde68a;
   }
-  .prep-strip.ready {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.42);
-    color: #a7f3d0;
-  }
   .prep-strip.recover {
     border-color: rgba(248, 113, 113, 0.72);
     background: rgba(127, 29, 29, 0.44);
@@ -1674,10 +1579,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .prep-strip.ready .prep-tag,
-  .prep-strip .ok {
-    color: #6ee7b7;
   }
   .prep-strip.recover .prep-tag {
     color: #f87171;
@@ -1723,11 +1624,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

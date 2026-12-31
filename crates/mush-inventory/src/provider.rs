@@ -175,6 +175,21 @@ pub trait MovePolicy: Send + Sync + std::fmt::Debug {
         from: EndpointRef,
         to: EndpointRef,
     ) -> Result<(), String>;
+
+    /// Whether `actor` may bring a lot out of `from`, a vault of a lost carrier, into `to`
+    /// (`@salvage/recover`; doc 53c, Q-53-37). It is asked as [`Self::admit`] is: before the
+    /// command submits, and never for staff.
+    ///
+    /// # Errors
+    ///
+    /// The sentence the player hears.
+    fn admit_recovery(
+        &self,
+        w: &mush_core::World,
+        actor: mush_core::ObjId,
+        from: EndpointRef,
+        to: EndpointRef,
+    ) -> Result<(), String>;
 }
 
 /// A pool [`PoolCapacity::check`] asked for could not be read.
@@ -1434,6 +1449,16 @@ mod tests {
             } else {
                 Err("blocked by move policy".to_owned())
             }
+        }
+
+        fn admit_recovery(
+            &self,
+            w: &mush_core::World,
+            actor: ObjId,
+            from: EndpointRef,
+            to: EndpointRef,
+        ) -> std::result::Result<(), String> {
+            self.admit(w, actor, from, to)
         }
     }
 

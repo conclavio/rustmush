@@ -33,12 +33,12 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{CanonicalId, CmdError, Ctx, ObjId};
+use mush_core::{CanonicalId, CmdError, Ctx, ObjId, World};
 use mush_org::PrincipalId;
 use serde::{Deserialize, Serialize};
 
 use crate::surface::excursion::{cells_apart, site_cell};
-use crate::surface::site_record::{GroundKind, KnownItem, KnownWhat, SiteRecord};
+use crate::surface::site_record::{GroundKind, KnownItem, KnownWhat, SiteRecord, object_words};
 
 /// **A scan's salvage reach**, cells (Q-36-23): the presence picture's visual range
 /// ([`crate::surface::presence::SIGHT_CELLS`]). Provisional.
@@ -203,26 +203,23 @@ pub(crate) fn hold(record: &mut SiteRecord, custody: SalvageCustody) -> Result<(
 /// **The custody record over `hull`**, read from every lane site's record (Q-S14): `None` when
 /// nobody holds it, or when it is a lease rig written off since (Q-36-29: Occator's alone).
 #[must_use]
-pub fn custody_of(ctx: &Ctx<'_>, hull: ObjId) -> Option<SalvageCustody> {
-    if crate::port::tv::written_off(ctx.w, hull) {
+pub fn custody_of(ctx: &impl crate::port_tick::Reads, hull: ObjId) -> Option<SalvageCustody> {
+    let w = ctx.world();
+    if crate::port::tv::written_off(w, hull) {
         return None;
     }
-    if let Some(space_row) = ctx
-        .w
+    if let Some(space_row) = w
         .module_state::<crate::space::tick::SpaceBubbleBook>()
         .and_then(|b| b.space_custody.get(&hull).cloned())
     {
         return Some(space_row);
     }
-    let handles = ctx.w.module_state::<crate::port::families::PortHandles>()?;
-    crate::surface::chart::lane_sites(ctx.w)
+    let handles = w.module_state::<crate::port::families::PortHandles>()?;
+    crate::surface::chart::lane_sites(w)
         .into_iter()
         .find_map(|site| {
             let key = crate::surface::site_record::SiteKey(site.entry);
-            let record = ctx
-                .action_state(&handles.families.sites, &key)
-                .ok()
-                .flatten()?;
+            let record = ctx.record(&handles.families.sites, &key).ok().flatten()?;
             record.custody.iter().find(|row| row.hull == hull).cloned()
         })
 }
@@ -463,12 +460,15 @@ fn lawful(ctx: &Ctx<'_>, site: &CanonicalId, cell: (i64, i64), from: Option<ObjI
     }
 }
 
-/// The crate's words: `a crate of 2 metal_ore`.
-fn crate_words(manifest: &BTreeMap<CanonicalId, u64>) -> String {
-    crate::surface::site_record::object_words(&GroundKind::Cargo {
-        manifest: manifest.clone(),
-        from: None,
-    })
+/// The crate's words, as [`object_words`] has them.
+fn crate_words(w: &World, manifest: &BTreeMap<CanonicalId, u64>) -> String {
+    object_words(
+        w,
+        &GroundKind::Cargo {
+            manifest: manifest.clone(),
+            from: None,
+        },
+    )
 }
 
 /// **`+tv/<n> pickup [n] [go]`** (this module's head).
@@ -529,7 +529,7 @@ pub(crate) fn pickup_cmd(
     if !held {
         return Err(CmdError::msg(CRATE_EMPTY.replace("{n}", &n)));
     }
-    let what = crate_words(manifest);
+    let what = crate_words(ctx.w, manifest);
     // Doc 36a P2-2: the hopper's room, at the command and again at the prepare.
     let (limits, figures) = match hopper_room(ctx, rig.tv, manifest) {
         None => return Err(CmdError::msg(NO_HOPPER.replace("{n}", &n))),
@@ -568,7 +568,7 @@ pub(crate) fn pickup_cmd(
         figures,
     };
     let actor = ctx.actor;
-    if !crate::surface::tow::submit(
+    crate::surface::tow::submit(
         ctx,
         actor,
         rig.tv,
@@ -576,9 +576,8 @@ pub(crate) fn pickup_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         actor,
         "tacsim.tow",

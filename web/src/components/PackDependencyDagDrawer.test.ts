@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
@@ -56,6 +56,12 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     await fireEvent.click(
       getByRole("button", { name: /Sync Drifted Requires Pins/i }),
     );
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+    expect(getByRole("group", { name: "Changes this heal would make" }).textContent).toContain("requires");
+    await fireEvent.click(getByRole("button", { name: "Cancel" }));
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+    await fireEvent.click(getByRole("button", { name: /Sync Drifted Requires Pins/i }));
+    await fireEvent.click(getByRole("button", { name: "Accept these changes" }));
     expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
     const [updates] = onApplyBatchEdits.mock.calls[0]!;
     expect(updates).toHaveLength(1);
@@ -94,11 +100,12 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     await fireEvent.click(getByRole("button", { name: "Clear Focus" }));
     expect(queryByRole("region", { name: "Pack impact inspector" })).toBeNull();
 
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
     await fireEvent.click(getByRole("button", { name: "Copy Graph Summary" }));
-    expect(getByText(/Copied graph summary|Clipboard unavailable/)).toBeTruthy();
+    await waitFor(() => expect(getByText(/Copied graph summary/)).toBeTruthy());
   });
 
-  it("displays release-wave readiness bar and breaks cycles and conflicts in one click", async () => {
+  it("displays release-wave readiness bar, and leaves a cycle to the author", async () => {
     const onApplyBatchEdits = vi.fn();
     const stagedFiles: StagedWorkspaceFile[] = [
       makeStagedFile("pack.alpha", "packs/alpha.json", 2, []),
@@ -112,7 +119,7 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
       ]),
     ];
 
-    const { getByRole, getByTestId, getByText } = render(WorkspacePrDrawer, {
+    const { getByRole, getByTestId, getByText, queryByRole } = render(WorkspacePrDrawer, {
       props: {
         stagedFiles,
         onCheckAll: vi.fn().mockResolvedValue(undefined),
@@ -128,11 +135,7 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     expect(getByText(/1 diamond conflict\(s\)/i)).toBeTruthy();
     expect(getByText(/1 cycle back-edge\(s\)/i)).toBeTruthy();
 
-    await fireEvent.click(getByTestId("pack-heal-release-btn"));
-    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
-    const [updates, summary] = onApplyBatchEdits.mock.calls[0]!;
-    expect(updates.length).toBeGreaterThanOrEqual(2);
-    expect(summary).toContain("Healed release graph");
+    expect(queryByRole("button", { name: /Heal Release Graph/i })).toBeNull();
   });
 
   it("displays Blast-Radius Risk bar and focuses top-risk upstream pack in 1 click (PR 247)", async () => {

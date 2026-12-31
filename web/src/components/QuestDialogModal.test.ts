@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, screen } from "@testing-library/svelte";
+
+import { render } from "$lib/fixtures/passages";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,24 +11,23 @@ import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 
 describe("QuestDialogModal guided corridor tour roadmap", () => {
-  it("renders all 7 labeled roadmap steps and opens quest dialog when clicking an active or available step", async () => {
+  it("renders all 8 labeled roadmap steps and opens quest dialog when clicking an active or available step", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       room_id: "#15",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       completed: [
         { key: GUIDED_TOUR_KEYS[0], title: "First Papers at the Registry" },
       ],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           introduction: "Buy 10 provisions and 5t propellant.",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_name: "Ilse Oduya-Brandt",
-          reward_summary: "Guided Tour Step 2/7",
+          reward_summary: "Guided Tour Step 6/8",
           next_step: "Buy 10 provisions",
           checkpoints: [
             {
@@ -43,12 +44,12 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       ],
       available: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           introduction: "Haul 5t metals to Stickney.",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_name: "Jonas Achterberg-Nkemelu",
-          reward_summary: "Guided Tour Step 3/7",
+          reward_summary: "Guided Tour Step 7/8",
           accept_cmd: "+quest/accept #18 tok3",
           checkpoints: [],
         },
@@ -65,23 +66,23 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     render(QuestDialogModal, { app, onCmd: vi.fn() });
 
     const step1 = screen.getByText("1. Co-op Charter").closest(".tour-step");
-    const step2Btn = screen.getByRole("button", { name: /2\. Locker & Tanks/ });
-    const step3Btn = screen.getByRole("button", { name: /3\. Metals Haul/ });
-    const step7 = screen.getByText("7. Sell Mined Ore").closest(".tour-step");
+    const step5Btn = screen.getByRole("button", { name: /6\. Locker & Tanks/ });
+    const step6Btn = screen.getByRole("button", { name: /7\. Metals Haul/ });
+    const step7 = screen.getByText("8. Return Load").closest(".tour-step");
 
     expect(step1?.classList.contains("done")).toBe(true);
-    expect(step2Btn.classList.contains("current")).toBe(true);
-    expect(step3Btn.classList.contains("avail")).toBe(true);
+    expect(step5Btn.classList.contains("current")).toBe(true);
+    expect(step6Btn.classList.contains("avail")).toBe(true);
     expect(step7?.classList.contains("upcoming")).toBe(true);
 
     // Clicking an available step opens its quest dialog directly
-    await fireEvent.click(step3Btn);
+    await fireEvent.click(step6Btn);
     expect(quests.dialogOpen).toBe(true);
-    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[2]);
+    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[6]);
     expect(screen.getByRole("dialog", { name: "Quest dialog" })).toBeTruthy();
   });
 
-  it("displays live hold progress and Step 5 refit hold check inside Quest Log and NPC Quest Dialog", () => {
+  it("displays live hold progress and Step 2 refit hold check inside Quest Log and NPC Quest Dialog", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -89,7 +90,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_name: "Jonas Achterberg-Nkemelu",
@@ -105,7 +106,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_name: "Rosalind Qureshi-Mbeki",
@@ -148,20 +149,20 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByText(/Stores 8d/i)).toBeTruthy();
     first.unmount();
 
-    // Open NPC Quest Dialog for Step 3 with 5/5 metals loaded -> shows [HOLD READY]
+    // Open NPC Quest Dialog for Step 6 with 5/5 metals loaded -> shows [HOLD READY]
     (app.tacsim as unknown as { trade: { hullId: string; stowage: Record<string, unknown> } }).trade.stowage = {
       cargoKg: 5000,
       propellantKg: 10000,
       provisionsCrewDays: 8,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
     };
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     render(QuestDialogModal, { app, onCmd: vi.fn() });
     expect(screen.getByText(/\[HOLD READY\]/i)).toBeTruthy();
     expect(screen.getByText(/METALS: 5\/5 u/i)).toBeTruthy();
   });
 
-  it("shows Optional · Restartable indicator, switches to Completed tab from done roadmap step, and celebrates 7/7 completion", async () => {
+  it("shows Optional · Restartable indicator, switches to Completed tab from done roadmap step, and celebrates 8/8 completion", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -175,7 +176,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           giver_name: "Maren Halvorsen",
           turn_in_name: "Ilse Oduya-Brandt",
           allow_restart: true,
-          reward_summary: "Guided Tour Step 1/7",
+          reward_summary: "Guided Tour Step 1/8",
           next_step: "Enroll with Ilse",
           checkpoints: [],
         },
@@ -183,11 +184,11 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       available: [],
       completed: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           turn_in_name: "Ilse Oduya-Brandt",
           completion: "Tanks topped and galley stocked.",
-          reward_summary: "Guided Tour Step 2/7",
+          reward_summary: "Guided Tour Step 6/8",
         },
       ],
     });
@@ -197,11 +198,11 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     const first = render(QuestDialogModal, { app, onCmd: vi.fn() });
     expect(screen.getByText(/Guided · Restartable/i)).toBeTruthy();
     // Clicking a completed roadmap pill switches Quest Log to Completed tab
-    const donePill = screen.getByRole("button", { name: /2\. Locker & Tanks/ });
+    const donePill = screen.getByRole("button", { name: /6\. Locker & Tanks/ });
     await fireEvent.click(donePill);
     expect(quests.logTab).toBe("completed");
-    expect(screen.getByText("Step 2/7")).toBeTruthy();
-    expect(screen.getByText(/Reward: Guided Tour Step 2\/7/)).toBeTruthy();
+    expect(screen.getByText("Step 6/8")).toBeTruthy();
+    expect(screen.getByText(/Reward: Guided Tour Step 6\/8/)).toBeTruthy();
     first.unmount();
 
     // Active quest dialog also shows Optional · Restartable footnote
@@ -210,7 +211,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByText(/Optional · Restartable/i)).toBeTruthy();
     second.unmount();
 
-    // All 7/7 completed -> Completed tab shows Corridor Captain celebration banner
+    // All 8/8 completed -> Completed tab shows Corridor Captain celebration banner
     quests.applyFrame({
       schema: 1,
       active: [],
@@ -226,10 +227,10 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openLog("completed");
     render(QuestDialogModal, { app, onCmd: vi.fn() });
     const banner = screen.getByRole("status", { name: "Guided corridor tour complete" });
-    expect(banner.textContent).toContain("Guided Corridor Tour Complete (7/7) — Corridor Captain");
+    expect(banner.textContent).toContain("Guided Corridor Tour Complete (8/8) — Corridor Captain");
   });
 
-  it("advances Step 2 dual-item hold readiness past loaded provisions and shows secondary OK status", () => {
+  it("advances Step 5 dual-item hold readiness past loaded provisions and shows secondary OK status", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -237,7 +238,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           giver_name: "Ilse Oduya-Brandt",
           turn_in_name: "Ilse Oduya-Brandt",
@@ -263,7 +264,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       available: [],
       completed: [],
     });
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
 
     const app = {
       quests,
@@ -305,21 +306,20 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("updates header crest and resets abandon confirmation when switching multi-quest NPC tabs, and supports permanent decline in Quest Log Available tab", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       active: [
         {
           key: "side.in_progress",
@@ -363,7 +363,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           checkpoints: [],
         },
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
@@ -373,7 +373,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           accept_cmd: "+quest/accept #18 tok_g2",
           decline_cmd: "",
           introduction: "Guided step 2.",
-          reward_summary: "Guided Step 2/7",
+          reward_summary: "Guided Step 6/8",
           checkpoints: [],
         },
       ],
@@ -414,7 +414,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(sent).toContain("+quest/decline #18 tok_side");
   });
 
-  it("sorts ready turn-ins first in Active tab, prioritizes guided offers first in Available tab, and renders Step n/7 badges across Dialog and Log", () => {
+  it("sorts ready turn-ins first in Active tab, prioritizes guided offers first in Available tab, and renders Step n/8 badges across Dialog and Log", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -435,7 +435,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           checkpoints: [],
         },
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           category: "guided",
           giver_id: "#18",
@@ -462,7 +462,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           checkpoints: [],
         },
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           category: "guided",
           giver_id: "#18",
@@ -478,28 +478,28 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
     const app = { quests, tacsim: { trade: null }, focusComposer: vi.fn() } as unknown as GameApp;
 
-    // 1. Active tab sorts ready turn-in Step 2/7 first and shows Step 2/7 pill
+    // 1. Active tab sorts ready turn-in Step 6/8 first and shows Step 6/8 pill
     quests.openLog("active");
     const activeView = render(QuestDialogModal, { app, onCmd: vi.fn() });
     const activeCards = [...activeView.container.querySelectorAll("article.qcard")];
     expect(activeCards).toHaveLength(2);
     expect(activeCards[0]!.textContent).toContain("Stock the Locker and Tanks");
-    expect(activeCards[0]!.textContent).toContain("Step 2/7");
+    expect(activeCards[0]!.textContent).toContain("Step 6/8");
     activeView.unmount();
 
-    // 2. Available tab sorts Guided Step 3/7 ahead of optional audit and shows Step 3/7 pill
+    // 2. Available tab sorts Guided Step 7/8 ahead of optional audit and shows Step 7/8 pill
     quests.openLog("available");
     const availView = render(QuestDialogModal, { app, onCmd: vi.fn() });
     const availCards = [...availView.container.querySelectorAll("article.qcard")];
     expect(availCards).toHaveLength(2);
     expect(availCards[0]!.textContent).toContain("Metals Down the Corridor");
-    expect(availCards[0]!.textContent).toContain("Step 3/7");
+    expect(availCards[0]!.textContent).toContain("Step 7/8");
     availView.unmount();
 
-    // 3. NPC Dialog for Step 3 offer also shows Step 3/7 pill
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    // 3. NPC Dialog for Step 6 offer also shows Step 7/8 pill
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     render(QuestDialogModal, { app, onCmd: vi.fn() });
-    expect(screen.getByText("Step 3/7")).toBeTruthy();
+    expect(screen.getByText("Step 7/8")).toBeTruthy();
   });
 
   it("shows 1-click off-port Sail button for between-steps Next Guided offer and View Offers shortcut in empty Active tab", async () => {
@@ -509,9 +509,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_id: "#15",
       room_name: "Ceres Registry",
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "S1" },
-        { key: GUIDED_TOUR_KEYS[1], title: "S2" },
-        { key: GUIDED_TOUR_KEYS[2], title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -561,7 +559,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(quests.logTab).toBe("available");
   });
 
-  it("shows Corridor Captain (7/7) mastery card with post-tour shortcuts in empty Active tab once all 7 guided steps finish", async () => {
+  it("shows Corridor Captain (8/8) mastery card with post-tour shortcuts in empty Active tab once all 8 guided steps finish", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -581,7 +579,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     render(QuestDialogModal, { app, onCmd });
 
     const card = screen.getByLabelText("guided tour mastery");
-    expect(card.textContent).toContain("Corridor Captain — Guided Tour Complete (7/7)");
+    expect(card.textContent).toContain("Corridor Captain — Guided Tour Complete (8/8)");
+    expect(card.textContent).toContain("All 8 guided onboarding steps complete.");
     expect(card.textContent).not.toContain("Maren Halvorsen");
 
     await fireEvent.click(screen.getByRole("button", { name: /Jobs Board \(\+market\/jobs\)/i }));
@@ -589,7 +588,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(quests.logOpen).toBe(false);
   });
 
-  it("displays Step 6 live ore hold readiness and Step 7 cross-port pre-flight checks in Quest Dialog and Log", () => {
+  it("displays Step 3 live ore hold readiness and Step 4 cross-port pre-flight checks in Quest Dialog and Log", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -597,7 +596,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           category: "guided",
           giver_id: "#31",
@@ -612,7 +611,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Deliver Your Mined Ore to Market",
           category: "guided",
           giver_id: "#31",
@@ -651,36 +650,34 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       focusComposer: vi.fn(),
     } as unknown as GameApp;
 
-    // 1. Quest Log Active tab shows Step 6 [ORE HOLD READY] and Step 7 [CHECK BEFORE UNDOCK]
+    // 1. Quest Log Active tab shows Step 3 [ORE HOLD READY] and Step 4 [CHECK BEFORE UNDOCK]
     quests.openLog("active");
     const logView = render(QuestDialogModal, { app, onCmd: vi.fn() });
     expect(logView.container.textContent).toContain("[ORE HOLD READY]");
     expect(logView.container.textContent).toContain("CARBON ORE: 2/1 t");
     const preflightLog = screen.getByLabelText("quest sailing preflight");
-    expect(preflightLog.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(preflightLog.textContent).toContain("✓ Propellant 12t");
-    expect(preflightLog.textContent).toContain("✗ Provisions 0d");
+    expect(preflightLog.textContent).toContain("[PROVISIONS SHORT]");
+    expect(preflightLog.textContent).toContain("Fuel 12/1 t");
+    expect(preflightLog.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(preflightLog.textContent).toContain("→ Stickney Yards");
     logView.unmount();
 
-    // 2. Quest Dialog for Step 7 also shows live pre-flight fuel & stores strip
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
+    // 2. Quest Dialog for Step 4 also shows live pre-flight fuel & stores strip
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
     render(QuestDialogModal, { app, onCmd: vi.fn() });
     const preflightDlg = screen.getByLabelText("quest sailing preflight");
-    expect(preflightDlg.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(preflightDlg.textContent).toContain("✗ Provisions 0d");
+    expect(preflightDlg.textContent).toContain("[PROVISIONS SHORT]");
+    expect(preflightDlg.textContent).toContain("Provisions 0/1 d (1 d short)");
   });
 
-  it("shows Next Guided Step continuation (1-6/7) and Corridor Captain Jobs Board handoff (7/7) in Completed tab", async () => {
+  it("shows Next Guided Step continuation (1-7/8) and Corridor Captain Jobs Board handoff (8/8) in Completed tab", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       room_id: "#15",
       room_name: "Ceres Registry",
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "First Papers at the Registry", turn_in_name: "Ilse" },
-        { key: GUIDED_TOUR_KEYS[1], title: "Stock the Locker and Tanks", turn_in_name: "Ilse" },
-        { key: GUIDED_TOUR_KEYS[2], title: "Metals Down the Corridor", turn_in_name: "Jonas" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -696,18 +693,18 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // 1. Mid-tour Completed tab (3/7 done, 0 active, standing at Ceres -> Next Step 4/7 at Stickney)
+    // 1. Mid-tour Completed tab (7/8 done, 0 active, standing at Ceres -> Next Step 8/8 at Stickney)
     quests.openLog("completed");
     const midView = render(QuestDialogModal, { app, onCmd: vi.fn() });
     const nextCard = screen.getByLabelText("Next guided step from completed log");
-    expect(nextCard.textContent).toContain("Next Guided Step (4/7)");
+    expect(nextCard.textContent).toContain("Next Guided Step (8/8)");
     expect(nextCard.textContent).toContain("Jonas Achterberg-Nkemelu");
     await fireEvent.click(screen.getByRole("button", { name: /Sail → Stickney Yards \(\+ship\/plan stickney\)/i }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     expect(quests.logOpen).toBe(false);
     midView.unmount();
 
-    // 2. Full 7/7 completion -> Corridor Captain banner offers 1-click Jobs Board (+market/jobs)
+    // 2. Full 8/8 completion -> Corridor Captain banner offers 1-click Jobs Board (+market/jobs)
     quests.applyFrame({
       schema: 1,
       room_id: "#25",
@@ -729,7 +726,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(quests.logOpen).toBe(false);
   });
 
-  it("annotates individual Step 2 and Step 5 checkpoints with live [STOWED], partial progress, [CLEAR HOLD], and [HOLD CLEAR] badges", () => {
+  it("annotates individual Step 5 and Step 2 checkpoints with live [STOWED], partial progress, [CLEAR HOLD], and [HOLD CLEAR] badges", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -737,7 +734,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_name: "Co-op Chandlery",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           category: "guided",
           giver_id: "#18",
@@ -764,7 +761,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           category: "guided",
           giver_id: "#18",
@@ -787,7 +784,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       completed: [],
     });
 
-    // 1. 10d provisions stowed + 2t propellant (partial) + 2t cargo -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
+    // 1. 10d provisions stowed + 2t propellant (partial) + 2t cargo -> Step 5 shows [STOWED] and [2/5t]; Step 2 shows [CLEAR HOLD]
     const app1 = {
       quests,
       tacsim: {
@@ -804,7 +801,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       focusComposer: vi.fn(),
     } as unknown as GameApp;
 
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg1 = render(QuestDialogModal, { app: app1, onCmd: vi.fn() });
     expect(dlg1.container.textContent).toContain("[STOWED]");
     expect(dlg1.container.textContent).toContain("[2/5t]");
@@ -817,7 +814,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(log1.container.textContent).toContain("[CLEAR HOLD]");
     log1.unmount();
 
-    // 2. Clear cargo (provisions & propellant stay aboard) -> Step 5 checkpoint flips to [HOLD CLEAR]
+    // 2. Clear cargo (provisions & propellant stay aboard) -> Step 2 checkpoint flips to [HOLD CLEAR]
     const app2 = {
       quests,
       tacsim: {
@@ -833,22 +830,23 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       },
       focusComposer: vi.fn(),
     } as unknown as GameApp;
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
     const dlg2 = render(QuestDialogModal, { app: app2, onCmd: vi.fn() });
     expect(dlg2.container.textContent).toContain("[HOLD CLEAR]");
     expect(dlg2.container.textContent).not.toContain("[CLEAR HOLD]");
     dlg2.unmount();
   });
 
-  it("adapts suggested quest commands to live stowage on Steps 3, 5, and 6 (Buy Cargo -> Plan, Clear Hold -> Refit, Recover -> Plan Ceres)", async () => {
+  it("adapts suggested quest commands to live stowage on Steps 2, 3, and 6 (Buy Cargo -> Plan, Clear Hold -> Refit, Recover -> Plan Ceres)", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#18",
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           checkpoints: [
@@ -862,7 +860,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           next_room_entry: "room.c05_registry",
           checkpoints: [
@@ -876,7 +874,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -903,8 +901,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
         focusComposer,
       }) as unknown as GameApp;
 
-    // 1. Step 3 with 0t metals -> suggests Buy Cargo (+market/list); with 5t metals -> Plan Stickney Yards
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    // 1. Step 6 with 0t metals -> suggests Buy Cargo (+market/list); with 5t metals -> Plan Stickney Yards
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     const r3Empty = render(QuestDialogModal, {
       app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 10, cargoLines: [] }),
       onCmd: vi.fn(),
@@ -913,7 +911,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
     r3Empty.unmount();
 
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     const r3Loaded = render(QuestDialogModal, {
       app: makeAppWith({
         cargoKg: 5000,
@@ -927,8 +925,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+ship/plan stickney");
     r3Loaded.unmount();
 
-    // 2. Step 5 with 2t cargo -> Clear Hold (+market/list); empty cargo (8d provisions OK) -> Refit Dray-P
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
+    // 2. Step 2 with 2t cargo -> Clear Hold (+market/list); empty cargo (8d provisions OK) -> Refit Dray-P
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
     const r5Blocked = render(QuestDialogModal, {
       app: makeAppWith({
         cargoKg: 2000,
@@ -942,7 +940,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+market/list");
     r5Blocked.unmount();
 
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
     const r5Clear = render(QuestDialogModal, {
       app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 8, cargoLines: [] }),
       onCmd: vi.fn(),
@@ -951,8 +949,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+coop/refit prospector");
     r5Clear.unmount();
 
-    // 3. Step 6 post-mine with 0t in hold -> Recover Rig; with 1t carbon_ore stowed -> Plan Ceres Freeport
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    // 3. Step 3 post-mine with 0t in hold -> Recover Rig; with 1t carbon_ore stowed -> Plan Ceres Freeport
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const r6Hopper = render(QuestDialogModal, {
       app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 10, cargoLines: [] }),
       onCmd: vi.fn(),
@@ -961,7 +959,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+tv/1 recover go");
     r6Hopper.unmount();
 
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     render(QuestDialogModal, {
       app: makeAppWith({
         cargoKg: 1000,
@@ -975,15 +973,16 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+ship/plan ceres");
   });
 
-  it("surfaces cargo shortfall in sailing preflight, shows Step 6 recover-rig hint, and hides redundant Recover Rig prep once ore is stowed", () => {
+  it("surfaces cargo shortfall in sailing preflight, shows Step 3 recover-rig hint, and hides redundant Recover Rig prep once ore is stowed", () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#18",
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           checkpoints: [
@@ -997,7 +996,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -1028,16 +1027,16 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
         focusComposer: vi.fn(),
       }) as unknown as GameApp;
 
-    // 1. Step 3 with 0t metals -> preflight explicitly explains cargo shortfall (✗ metals 0/5) in Dialog and Log
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    // 1. Step 6 with 0t metals -> preflight explicitly explains cargo shortfall (✗ metals 0/5) in Dialog and Log
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     const dlg3Empty = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const pf3Empty = screen.getByLabelText("quest sailing preflight");
-    expect(pf3Empty.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf3Empty.textContent).toContain("[CARGO MISSING]");
     expect(pf3Empty.textContent).toContain("✗ metals 0/5");
     dlg3Empty.unmount();
 
-    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [PRE-FLIGHT OK], keeps Recover Rig prep chip
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    // 2. Step 3 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [READY TO LEAVE], keeps Recover Rig prep chip
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const dlg6Recover = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const hold6Recover = screen.getByLabelText("quest hold progress");
     expect(hold6Recover.textContent).toContain("[RECOVER RIG FIRST]");
@@ -1048,24 +1047,25 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByLabelText("surface prospecting quick commands")).toBeTruthy();
     dlg6Recover.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [PRE-FLIGHT OK] -> Ceres Freeport, hides redundant Recover Rig prep strip
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    // 3. Step 3 post-mine with 1t carbon_ore stowed -> [ORE HOLD READY] + updated Ship Hold, shows [READY TO LEAVE] -> Ceres Freeport, hides redundant Recover Rig prep strip
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const dlg6Stowed = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
       onCmd: vi.fn(),
     });
     const hold6Ok = screen.getByLabelText("quest hold progress");
     expect(hold6Ok.textContent).toContain("[ORE HOLD READY]");
-    expect(hold6Ok.classList.contains("ready")).toBe(true);
+    expect(hold6Ok.classList.contains("ready")).toBe(false);
     expect(hold6Ok.classList.contains("recover")).toBe(false);
     expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 1.0t cargo · 10t propellant · 12d provisions");
     const pf6Ready = screen.getByLabelText("quest sailing preflight");
-    expect(pf6Ready.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pf6Ready.textContent).toContain("[READY TO LEAVE]");
+    expect(pf6Ready.classList.contains("ready")).toBe(false);
     expect(pf6Ready.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("surface prospecting quick commands")).toBeNull();
     dlg6Stowed.unmount();
 
-    // 4. Active Log tab mirrors cargo shortfall on Step 3, crimson [RECOVER RIG FIRST] on Step 6, and live Ship Hold telemetry
+    // 4. Active Log tab mirrors cargo shortfall on Step 6, crimson [RECOVER RIG FIRST] on Step 3, and live Ship Hold telemetry
     quests.openLog("active");
     const logView = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const preflights = screen.getAllByLabelText("quest sailing preflight");
@@ -1079,15 +1079,16 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     logView.unmount();
   });
 
-  it("guards Quest Dialog, Quest Log Active cards, and 7-step Roadmap against premature Step 6 Complete while 0t ore is stowed", async () => {
+  it("guards Quest Dialog, Quest Log Active cards, and 8-step Roadmap against premature Step 3 Complete while 0t ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           giver_id: "#31",
           giver_name: "Rosalind Qureshi-Mbeki",
@@ -1096,7 +1097,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
@@ -1128,8 +1129,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
         focusComposer,
       }) as unknown as GameApp;
 
-    // 1. Dialog with can_finish_now=true & 0t ore -> crimson ! crest, Recover Rig First pill, crimson Recover Rig CTA (NO Complete Quest)
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    // 1. Dialog with the giver elsewhere & 0t ore -> crimson ! crest, Recover Rig First pill, crimson Recover Rig CTA (NO Complete Quest)
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const dlgBlocked = render(QuestDialogModal, { app: makeApp([]), onCmd });
     expect(dlgBlocked.container.querySelector(".qbadge")?.getAttribute("data-marker")).toBe("recover");
     expect(dlgBlocked.container.querySelector(".qbadge")?.textContent).toBe("!");
@@ -1143,20 +1144,21 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(onCmd).not.toHaveBeenCalled();
     dlgBlocked.unmount();
 
-    // 2. Quest Log Active tab & 7-step roadmap with 0t ore -> crimson ! step 6 pill & Recover Rig CTA (NO Complete)
+    // 2. Quest Log Active tab & 8-step roadmap with 0t ore -> crimson ! step 3 pill & Recover Rig CTA (NO Complete)
     quests.openLog("active");
     const logBlocked = render(QuestDialogModal, { app: makeApp([]), onCmd });
     const step6Pill = logBlocked.container.querySelector(".tour-step.recover");
     expect(step6Pill).toBeTruthy();
-    expect(step6Pill?.textContent).toContain("6. Surface Mining");
+    expect(step6Pill?.textContent).toContain("4. Surface Mining");
     expect(step6Pill?.querySelector(".tour-step-badge")?.textContent).toBe("!");
     expect(logBlocked.container.querySelector('.mini-sym[data-marker="recover"]')).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Recover Rig$/ }).classList.contains("recover")).toBe(true);
     logBlocked.unmount();
 
-    // 3. Once 1t carbon_ore is stowed -> Dialog Complete Quest & gold ? resume
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    // 3. Once 1t carbon_ore is stowed and the player stands with the giver -> Dialog Complete Quest & gold ? resume
+    quests.active[0]!.canFinishNow = true;
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const dlgReady = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
       onCmd,
@@ -1174,7 +1176,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       active: [],
       available: [],
-      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `Step ${i + 1}` })),
     });
     const focusComposer = vi.fn();
     const makeApp = (storesDays: number, aboard: boolean) =>
@@ -1201,7 +1203,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openLog("active");
     const vActive = render(QuestDialogModal, { app: makeApp(0, true), onCmd: vi.fn() });
     const pfActive = screen.getByLabelText("next guided sailing preflight");
-    expect(pfActive.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfActive.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfActive.textContent).toContain("→ Stickney Yards");
     expect(pfActive.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
@@ -1212,15 +1214,47 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openLog("completed");
     const vDone = render(QuestDialogModal, { app: makeApp(0, false), onCmd: vi.fn() });
     const pfDone = screen.getByLabelText("next guided sailing preflight");
-    expect(pfDone.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfDone.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfDone.textContent).toContain("Restock provisions at Co-op Chandlery");
     vDone.unmount();
+  });
+
+  it("names the turn-in on the check only beside the person who takes the quest in", () => {
+    for (const [here, name] of [
+      [false, "Verify Step"],
+      [true, "Verify & Turn In"],
+    ] as const) {
+      const quests = new QuestsStore();
+      quests.applyFrame({
+        schema: 1,
+        active: [
+          {
+            key: GUIDED_TOUR_KEYS[5]!,
+            title: "Stock the Locker and Tanks",
+            category: "guided",
+            giver_id: "#55",
+            turn_in_id: "#55",
+            turn_in_here: here,
+            can_check_now: true,
+            check_cmd: "+quest/check #55=tok1",
+            checkpoints: [{ id: "buy_propellant", title: "Buy propellant", checked: false, live_ready: true }],
+          },
+        ],
+        available: [],
+        completed: [],
+      });
+      quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+      const app = { quests, tacsim: { ambient: {} }, focusComposer: vi.fn() } as unknown as GameApp;
+      const view = render(QuestDialogModal, { app, onCmd: vi.fn() });
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+      view.unmount();
+    }
   });
 
   it("Wave 162: 1-click Verify & Turn In chains +quest/check to +quest/finish and auto-reopens same-NPC follow-up", async () => {
     const quests = new QuestsStore();
     const step1 = GUIDED_TOUR_KEYS[0]!;
-    const step2 = GUIDED_TOUR_KEYS[1]!;
+    const step2 = GUIDED_TOUR_KEYS[5]!;
     quests.applyFrame({
       schema: 1,
       room_id: "#15",
@@ -1289,7 +1323,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(cmds).toEqual(["+quest/check #55=tok1", "+quest/finish #55=tok1"]);
     expect(quests.dialogOpen).toBe(false);
 
-    // 3. Server confirms Step 1 done and Step 2 unlocked on Ilse (#55) -> dialog reopens onto Step 2 offer!
+    // 3. Server confirms Step 1 done and Step 5 unlocked on Ilse (#55) -> dialog reopens onto Step 5 offer!
     quests.applyFrame({
       schema: 1,
       room_id: "#15",
@@ -1326,7 +1360,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           checkpoints: [
@@ -1381,27 +1415,28 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       }) as unknown as GameApp;
 
     // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] with deficits, real ETA, & cargo payout
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     const lowView = render(QuestDialogModal, { app: makeApp(10_000, 2), onCmd: vi.fn() });
     const pfLow = screen.getByLabelText("quest sailing preflight");
     expect(pfLow.classList.contains("ready")).toBe(false);
-    expect(pfLow.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfLow.textContent).toContain("✗ Propellant 10/50t (+40t)");
-    expect(pfLow.textContent).toContain("✗ Provisions 2/5d (+3d)");
-    expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    expect(pfLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pfLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfLow.textContent).toContain("Provisions 2/5 d (3 d short)");
+    expect(pfLow.textContent).toContain("4.1 IC days, ~4h 08m real");
+    expect(pfLow.textContent).toContain("Cargo ~10400cr");
     lowView.unmount();
 
-    // 2. Refueled to 55t & 10d -> emerald [PRE-FLIGHT OK] with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    // 2. Refueled to 55t & 10d -> [READY TO LEAVE], never green, with 55/50t, 10/5d, real ETA, & Cargo ~10400cr
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
     const pfOk = screen.getByLabelText("quest sailing preflight");
-    expect(pfOk.classList.contains("ready")).toBe(true);
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
-    expect(pfOk.textContent).toContain("✓ Propellant 55/50t");
-    expect(pfOk.textContent).toContain("✓ Provisions 10/5d");
-    expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    expect(pfOk.classList.contains("ready")).toBe(false);
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
+    expect(pfOk.textContent).toContain("Fuel 55/50 t");
+    expect(pfOk.textContent).toContain("Provisions 10/5 d");
+    expect(pfOk.textContent).toContain("4.1 IC days, ~4h 08m real");
+    expect(pfOk.textContent).toContain("Cargo ~10400cr");
     okView.unmount();
   });
 
@@ -1411,13 +1446,10 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
-        { key: GUIDED_TOUR_KEYS[0]!, title: "Step 1" },
-        { key: GUIDED_TOUR_KEYS[1]!, title: "Step 2" },
-        { key: GUIDED_TOUR_KEYS[2]!, title: "Step 3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
     });
 
@@ -1492,10 +1524,9 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1]!,
+          key: GUIDED_TOUR_KEYS[5]!,
           title: "Stock the Locker and Tanks",
           category: "guided",
           next_room_entry: "room.c07_exchange",
@@ -1541,14 +1572,14 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       }) as unknown as GameApp;
 
     // Healthy docked baseline shows suggested +market/list button in Quest Dialog & Log
-    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const okDlg = render(QuestDialogModal, { app: makeDialogApp({}), onCmd: vi.fn() });
     expect(screen.queryByRole("button", { name: /\+market\/list|Market|Stock/i })).not.toBeNull();
     okDlg.unmount();
 
     // Wrecked, docking, and departing voyage hide +market/list button in Quest Dialog & Log
     for (const opts of [{ hullPct: 0 }, { docking: true }, { underway: true }]) {
-      quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+      quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
       const dlg = render(QuestDialogModal, { app: makeDialogApp(opts), onCmd: vi.fn() });
       expect(screen.queryByRole("button", { name: /\+market\/list|Market|Stock/i })).toBeNull();
       dlg.unmount();

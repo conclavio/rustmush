@@ -429,6 +429,9 @@ pub trait TickHandler: Send + Sync {
     fn tick(&self, ctx: &mut Ctx<'_>, tag: &str, scene: Option<SceneId>);
 }
 
+/// What a module runs before each step of a skip ([`Registrar::before_skip_step`]).
+pub(crate) type SkipGuard = Arc<dyn Fn(&mut Ctx<'_>) + Send + Sync>;
+
 impl<F> TickHandler for F
 where
     F: Fn(&mut Ctx<'_>, &str, Option<SceneId>) + Send + Sync,
@@ -462,6 +465,10 @@ pub enum HookPoint {
     /// banners). Fires wherever a room render is shown: `look`, movement
     /// arrival, `@teleport`.
     LookRendered,
+    /// Say what a player character looks like, in one line of the game's own
+    /// words. `look` shows it above the description the player wrote. See
+    /// [`appearance_line`].
+    Appearance,
     /// Contribute structured ambience to a rendered room view — the
     /// `RoomView.ambient` map a client's room band or status line reads
     /// (interface plan I1, D-I-4). Fires wherever `LookRendered` does; each
@@ -655,6 +662,52 @@ impl<'a> HookReadContext<'a> {
         can_perceive(reg, self.world, observer, subject, self.typed_state.lens())
     }
 
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it
+    /// (`false` when no registry is attached).
+    #[must_use]
+    pub fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        let lens = self.typed_state.lens();
+        self.registry.is_some_and(|reg| {
+            crate::commands::look::look_shows(reg, self.world, looker, holder, item, lens)
+        })
+    }
+
+    /// The same view for `module`, whose hook or whose answer is asked for next, as
+    /// [`Ctx::hook_read_context`] gives a command.
+    #[must_use]
+    pub fn for_owner(&self, module: &str) -> Self {
+        Self {
+            registry: self.registry,
+            read_caller: self.read_caller.clone(),
+            ..Self::for_module(self.world, self.typed_state.lens(), module)
+        }
+    }
+
+    /// What the custody veto chain says of `mover` carrying `obj` into `dest`, as
+    /// [`Ctx::check_carry_attempt`] has it.
+    ///
+    /// # Errors
+    ///
+    /// The first veto. A context with no registry refuses, for it cannot ask.
+    pub fn check_carry_attempt(
+        &self,
+        mover: ObjId,
+        obj: ObjId,
+        dest: ObjId,
+    ) -> Result<(), RichText> {
+        let Some(reg) = self.registry else {
+            return Err(RichText::plain("That cannot be checked right now."));
+        };
+        check_carry_attempt(reg, self.world, mover, obj, dest, self.typed_state.lens())
+    }
+
+    /// Whether a prepared action owns the typed store, as
+    /// [`Ctx::authoritative_commit_pending`] has it.
+    #[must_use]
+    pub fn authoritative_commit_pending(&self) -> bool {
+        self.typed_state.commit_pending()
+    }
+
     #[must_use]
     pub const fn typed_state_available(&self) -> bool {
         self.typed_state.is_available()
@@ -740,6 +793,14 @@ pub trait EventHook: Send + Sync {
         Vec::new()
     }
 
+    /// What `subject` looks like, or `None` when this module holds nothing
+    /// about it. Asked for each time someone looks, after `look` has settled
+    /// that they may, so it is never old and takes no looker. The game writes
+    /// the line, so it holds no words of a player's.
+    fn appearance(&self, ctx: &HookReadContext<'_>, subject: ObjId) -> Option<String> {
+        None
+    }
+
     /// Structured ambience for a room render: `(key, value)` pairs merged
     /// into `RoomView.ambient` under [`HookPoint::RoomAmbient`]'s rules
     /// (first writer per key; bounded). A module contributes its own shape
@@ -788,6 +849,22 @@ pub trait EventHook: Send + Sync {
     /// channel notices or their weather line a second time. A module that holds
     /// authority across the gap (the arena's cockpit seat) overrides it.
     fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
+    /// A held session of `actor` was attached again after a restart
+    /// ([`Engine::reattach`](crate::Engine::reattach)). Fires on
+    /// [`HookPoint::Connected`]'s registrations, after the room is shown, and
+    /// defaults to nothing. The client never lost its link, so it still shows
+    /// the last frame from before the restart: a module whose state moved on
+    /// at boot sends its frame again here. Send only; write nothing.
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
+    /// Another connection of `actor` came up beside one that is still live: a
+    /// second client, or a client that is back before its old socket was given
+    /// up. Fires on [`HookPoint::Connected`]'s registrations, and defaults to
+    /// nothing. The new client can lack the frames that the first one had: a
+    /// module that only pushes its state sends it again here. Send only; write
+    /// nothing.
+    fn joined(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
 
     /// An actor's last connection dropped uncleanly and the grace is running
     /// (16b cut K.2, K4). The actor is still `connected` world-side; see
@@ -1329,6 +1406,13 @@ pub trait InterfaceAbilityProvider: Send + Sync {
     /// an interface in a profile alone does not establish business authority.
     fn npc_context(&self, _world: &World, _npc: ObjId) -> Option<String> {
         None
+    }
+
+    /// Whether another part of the game gave this NPC the service, beside what
+    /// the NPC's own source authors. A quest pack does that to the giver that it
+    /// names. A new text of the NPC then leaves the service with it.
+    fn serves_through(&self, _world: &World, _npc: ObjId) -> bool {
+        false
     }
 
     /// Invoke `name` with `input` for `call`.
@@ -2440,7 +2524,12 @@ pub struct ModuleTables {
     /// separate from periodic/scene `ticks` so `module_ticks()` only reports
     /// recurring schedules.
     wake_handlers: HashMap<(SmolStr, SmolStr), Arc<dyn TickHandler>>,
+    /// Module owner -> what it runs before each step of a skip of the world's clock.
+    skip_guards: Vec<(SmolStr, SkipGuard)>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
+    panel_sections: Vec<(SmolStr, SmolStr)>,
+    /// Module owner -> a source of the offers that stand for a player.
+    offer_sources: Vec<(SmolStr, crate::panel_offers::OfferSource)>,
     query_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn QueryHandler>)>,
     invoke_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn InvokeHandler>)>,
     /// Canonical module owner -> its read-only recovery diagnostics.
@@ -2958,10 +3047,27 @@ impl Registry {
         &self.mods.ticks
     }
 
+    /// What runs before each step of a skip, with its owning module.
+    pub(crate) fn skip_guards(&self) -> &[(SmolStr, SkipGuard)] {
+        &self.mods.skip_guards
+    }
+
     /// All registered panel feed ids with their owning modules.
     #[must_use]
     pub fn panel_feeds(&self) -> &[(SmolStr, SmolStr)] {
         &self.mods.panel_feeds
+    }
+
+    /// Every panel section whose changes are counted, with its owning module.
+    #[must_use]
+    pub fn panel_sections(&self) -> &[(SmolStr, SmolStr)] {
+        &self.mods.panel_sections
+    }
+
+    /// Every source of offers, with its owning module.
+    #[must_use]
+    pub(crate) fn offer_sources(&self) -> &[(SmolStr, crate::panel_offers::OfferSource)] {
+        &self.mods.offer_sources
     }
 
     /// Resolve the module owner of a closed request family.
@@ -4948,6 +5054,15 @@ impl<'a> Registrar<'a> {
         Ok(())
     }
 
+    /// Run `guard` before each step that a skip moves the world's clock by, with `#1` as the actor.
+    /// What may not go on in a skip ends it there with [`Ctx::stop_world_time_skip`], and the step is
+    /// not taken. A tick would come after the step.
+    pub fn before_skip_step(&mut self, guard: impl Fn(&mut Ctx<'_>) + Send + Sync + 'static) {
+        let module = self.module.clone();
+        let guards = &mut self.reg.tables_mut().skip_guards;
+        guards.push((module, Arc::new(guard)));
+    }
+
     /// Register a tick. `Coarse`/`Fast` ticks are armed at engine
     /// construction and re-armed after every fire; `Scene` ticks are
     /// started per scene via [`Ctx::scene_tick_start`]. Tags are unique
@@ -5151,6 +5266,50 @@ impl<'a> Registrar<'a> {
             .panel_feeds
             .push((feed.clone(), self.module.clone()));
         Ok(PanelFeedHandle { feed })
+    }
+
+    /// Register one section of a panel feed, by the feed's name, a slash and its own, as
+    /// `port.fleet/hulls`, and get the handle that counts its changes for `panel.changed`
+    /// ([`panel_changes`](crate::panel_changes)).
+    pub fn panel_section(
+        &mut self,
+        name: &str,
+    ) -> Result<crate::panel_changes::PanelSectionHandle, ModError> {
+        if let Some((n, owner)) = self
+            .reg
+            .panel_sections()
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            return Err(ModError::Conflict {
+                module: self.module.clone(),
+                what: "panel section",
+                name: n.clone(),
+                owner: owner.clone(),
+            });
+        }
+        let section = SmolStr::new(name);
+        self.reg
+            .tables_mut()
+            .panel_sections
+            .push((section.clone(), self.module.clone()));
+        Ok(crate::panel_changes::PanelSectionHandle::new(section))
+    }
+
+    /// Register a source of `panel.offers`: which offers of one kind stand for a player now
+    /// ([`panel_offers`](crate::panel_offers)).
+    pub fn panel_offers(
+        &mut self,
+        source: impl Fn(&HookReadContext<'_>, ObjId) -> Vec<crate::panel_offers::PanelOffer>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        let module = self.module.clone();
+        self.reg
+            .tables_mut()
+            .offer_sources
+            .push((module, Arc::new(source)));
     }
 
     /// Register a handler for the finite typed request family: one of the
@@ -5814,6 +5973,24 @@ pub fn look_rendered_lines(
     lines
 }
 
+/// The line the game writes about how a player character looks, from the first
+/// `Appearance` hook that has one. `None` for anything but a player.
+#[must_use]
+pub fn appearance_line(
+    reg: &Registry,
+    w: &World,
+    subject: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> Option<String> {
+    if w.get(subject)?.kind != ObjKind::Player {
+        return None;
+    }
+    reg.hooks(HookPoint::Appearance).iter().find_map(|h| {
+        let ctx = HookReadContext::for_module(w, lens, &h.module);
+        h.hook.appearance(&ctx, subject)
+    })
+}
+
 /// Maximum keys in one `RoomView.ambient` map (interface plan I1 §7).
 pub const MAX_AMBIENT_KEYS: usize = 8;
 /// Maximum serialized bytes of one `RoomView.ambient` map (I1 §7).
@@ -6213,6 +6390,10 @@ pub enum ConnTransition {
     Connected,
     /// A session became live again inside the linkdead grace.
     Revived,
+    /// A session held through a restart was attached again.
+    Reattached,
+    /// Another connection came up beside a live one.
+    Joined,
     /// The last connection dropped uncleanly; the grace is running.
     Linkdead,
     /// The session ended (a clean quit, or the grace expiring).
@@ -6225,7 +6406,10 @@ impl ConnTransition {
     pub const fn point(self) -> HookPoint {
         match self {
             // A revival is a connect to everyone who registered for one.
-            ConnTransition::Connected | ConnTransition::Revived => HookPoint::Connected,
+            ConnTransition::Connected
+            | ConnTransition::Revived
+            | ConnTransition::Reattached
+            | ConnTransition::Joined => HookPoint::Connected,
             ConnTransition::Linkdead => HookPoint::Linkdead,
             ConnTransition::Disconnected => HookPoint::Disconnected,
         }
@@ -6258,6 +6442,8 @@ pub fn fire_conn_hook(
         match transition {
             ConnTransition::Connected => h.hook.connected(&mut ctx, actor),
             ConnTransition::Revived => h.hook.revived(&mut ctx, actor),
+            ConnTransition::Reattached => h.hook.reattached(&mut ctx, actor),
+            ConnTransition::Joined => h.hook.joined(&mut ctx, actor),
             ConnTransition::Linkdead => h.hook.linkdead(&mut ctx, actor),
             ConnTransition::Disconnected => h.hook.disconnected(&mut ctx, actor),
         }
@@ -6403,6 +6589,13 @@ impl Ctx<'_> {
             subject,
             self.typed_state.lens(),
         )
+    }
+
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it.
+    #[must_use]
+    pub fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        let lens = self.typed_state.lens();
+        crate::commands::look::look_shows(self.reg, self.w, looker, holder, item, lens)
     }
 
     /// Resolve ruleset-agnostic concealment with this command's live typed state.
@@ -6753,7 +6946,7 @@ impl Ctx<'_> {
         actor: ObjId,
         severity: mush_proto::NoticeSeverity,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         let now_ms = self.w.now().saturating_mul(1000);
@@ -6766,7 +6959,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6783,7 +6976,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6800,7 +6993,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(

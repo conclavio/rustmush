@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Visual Unit Look, Interactive 24x16 Damage Paper-Doll Painter, Baked Model
-  // Catalog Picker, and Unit Coverage Inspector (Content Studio PR 13).
+  // The one editor of look files (doc 53, Q-53-24): Interactive 24x16 Damage Paper-Doll Painter, Baked
+  // Model Catalog Picker with its picture, and Unit Coverage Inspector.
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData, ModelCatalogEntry } from "$lib/content/store";
   import SpriteSheetEditor from "./SpriteSheetEditor.svelte";
+  import LookPicture from "./LookPicture.svelte";
   import {
     analyzeDollCoverage,
     applyUnitLookToDoc,
@@ -38,9 +39,9 @@
     analyzeLookVisualReadiness,
     auditLookSilhouette,
     autoCenterLookFrames,
-    healLookVisualQuality,
     syncLookSizeToModel,
   } from "$lib/content/look-silhouette-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -398,29 +399,13 @@
           <div class="panel-head" data-testid="look-visual-readiness-bar">
             <span>
               <strong>
-                Visual Readiness Grade {visualReadiness.grade} ({visualReadiness.readinessScore}%)
+                Look advice score {visualReadiness.readinessScore}%
               </strong>
-              · {visualReadiness.readyForRelease ? "Release Ready" : visualReadiness.nextPriorityAction}
+              · {visualReadiness.readyForRelease ? "no error found here" : visualReadiness.nextPriorityAction}
               {#if visualReadiness.missingRequiredFacings.length > 0}
                 · Missing facings: {visualReadiness.missingRequiredFacings.join(", ")}
               {/if}
             </span>
-            {#if documentJson && visualReadiness.autoFixableCount > 0}
-              <button
-                type="button"
-                data-testid="look-heal-visual-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = healLookVisualQuality(documentJson, catalog.models);
-                  if (res.changed) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
-              >
-                Heal Look Visuals ({visualReadiness.autoFixableCount})
-              </button>
-            {/if}
           </div>
         {/if}
         <div class="panel-head">
@@ -434,34 +419,22 @@
             {/if}
           </strong>
           {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "OFF_CENTER_DOLL" || f.code === "OFF_CENTER_SPRITE")}
-            <button
-              type="button"
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: centered, fixedCount } = autoCenterLookFrames(documentJson);
-                if (fixedCount > 0) {
-                  onChange(centered);
-                  onStatus?.(`Auto-centered ${fixedCount} frame(s).`);
-                }
-              }}
+            <HealButton
+              doc={documentJson}
+              heal={() => autoCenterLookFrames(documentJson).doc}
+              onAccept={onChange}
             >
               Auto-Center Frames
-            </button>
+            </HealButton>
           {/if}
           {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "MODEL_SIZE_MISMATCH")}
-            <button
-              type="button"
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: snapped, changed } = syncLookSizeToModel(documentJson, catalog.models);
-                if (changed) {
-                  onChange(snapped);
-                  onStatus?.("Snapped look size_cm to assigned baked model dimensions.");
-                }
-              }}
+            <HealButton
+              doc={documentJson}
+              heal={() => syncLookSizeToModel(documentJson, catalog.models).doc}
+              onAccept={onChange}
             >
               Match Model Size
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#each silhouetteAudit.findings as f, idx (`${f.code}-${idx}`)}
@@ -480,19 +453,17 @@
             · Bound Units {unitBindingAudit.boundUnitsMatched}/{unitBindingAudit.totalBoundUnits}
             · Sections Covered {unitBindingAudit.coveredSections.length}/{unitBindingAudit.coveredSections.length + unitBindingAudit.missingSections.length}
           </strong>
-          {#if look && unitBindingAudit.findings.length > 0 && unitBindingAudit.boundUnitsMatched > 0}
-            <button
-              type="button"
-              onclick={() => {
-                if (!look) return;
-                const { look: synced, fixedCount } = syncLookToBoundUnits(look, catalog.units);
-                if (fixedCount > 0) {
-                  commit(synced, `Synced paper-doll legend & weapon badges to bound unit(s) (${fixedCount} fix(es)).`);
-                }
+          {#if documentJson && look && unitBindingAudit.findings.length > 0 && unitBindingAudit.boundUnitsMatched > 0}
+            <HealButton
+              doc={documentJson}
+              heal={() => applyUnitLookToDoc(documentJson, syncLookToBoundUnits(look!, catalog!.units).look)}
+              onAccept={() => {
+                const { look: synced, fixedCount } = syncLookToBoundUnits(look!, catalog!.units);
+                commit(synced, `Synced paper-doll legend & weapon badges to bound unit(s) (${fixedCount} fix(es)).`);
               }}
             >
               Sync Doll &amp; Weapons to Unit
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#each unitBindingAudit.findings as bf, idx (`${bf.code}-${idx}`)}
@@ -820,6 +791,7 @@
               {/if}
             </svg>
           </div>
+          <LookPicture look={documentJson} units={catalog.units} />
           <input
             type="text"
             class="filter-in"

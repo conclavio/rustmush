@@ -18,21 +18,29 @@ import {
   HOLDINGS_FEED,
   LOST,
   MARKET_FEED,
+  NOT_FORKABLE,
   NOT_LISTABLE,
   NOT_OFFERABLE,
   NOT_RENEWABLE,
   NOT_WITHDRAWABLE,
+  NO_FORK_NAME,
   NO_NUMBER,
+  NO_ORGANIZATION,
   NO_PAGE,
+  NO_QUOTE,
+  NO_RENEWAL_PRICE,
   NO_ROW,
   LAST_PAGE,
   PENDING,
   UNEXPECTED,
   WAITING,
+  YOURS_ALONE,
   decodeHoldingsView,
   decodeMarketView,
   holdingNumber,
   marketActionError,
+  renewalOfferText,
+  RENEW_NOTE,
   type HoldingRow,
   type HoldingsView,
   type MarketView,
@@ -55,7 +63,7 @@ export type BuyStep = (typeof BUY_STEPS)[number];
 export const RENEW_STEPS = ["request", "pay", "decline"] as const;
 export type RenewStep = (typeof RENEW_STEPS)[number];
 /** What an offer or an accept names: a paid licence or a filed mind's charter. */
-export const OFFER_KINDS = ["licence", "filed"] as const;
+export const OFFER_KINDS = ["license", "filed"] as const;
 export type OfferKind = (typeof OFFER_KINDS)[number];
 /** The listing's three forms: the wire word and the word the screen shows. */
 export const LISTING_FORMS: readonly { value: MarketListingForm; label: string }[] = [
@@ -67,10 +75,16 @@ export const LISTING_FORMS: readonly { value: MarketListingForm; label: string }
 /** The one open form (the TUI's `Form`, field for field). */
 export type MarketForm =
   /** `b`: the four purchase steps of one listing. */
-  | { kind: "buy"; code: string; name: string; step: BuyStep; confirm: string[] }
+  | { kind: "buy"; code: string; name: string; step: BuyStep; confirm: string[]; quoted: boolean }
   /** `k`: the three renewal steps of one paid licence. */
-  | { kind: "renew"; licence: number; name: string; step: RenewStep }
-  /** `t`: a resale offer (`licence`) or a charter offer (`filed`). */
+  | { kind: "renew"; licence: number; name: string; step: RenewStep; note: string; priced: boolean }
+  /** `k` on a filed mind: the renewal of its owner's license. */
+  | { kind: "attest"; filed: number; name: string }
+  /** `f`: a working copy of a mind that the player holds an Open license for. */
+  | { kind: "fork"; licence: number; name: string; copy: string }
+  /** `o`: for whom the screen acts. */
+  | { kind: "organization"; number: string }
+  /** `t`: a resale offer (`license`) or a charter offer (`filed`). */
   | { kind: "offer"; target: OfferKind; number: number; name: string; player: string; price: string }
   /** `a`: accept an offer, or list the offers that name you with an empty price. */
   | { kind: "accept"; target: OfferKind; number: string; price: string; shown: string[] }
@@ -88,10 +102,16 @@ export function formTitle(form: MarketForm): string {
       // A code the own strip names, off this page, has no name.
       return form.name === "" ? `Buy listing ${form.code}` : `Buy listing ${form.code}: ${form.name}`;
     case "renew":
-      return `Renew licence ${form.licence}: ${form.name}`;
+      return `Renew license ${form.licence}: ${form.name}`;
+    case "attest":
+      return `Renew the owner's license of filed mind ${form.filed}: ${form.name}`;
+    case "fork":
+      return `Fork license ${form.licence}: ${form.name}`;
+    case "organization":
+      return "Act for an organization";
     case "offer":
-      return form.target === "licence"
-        ? `Offer licence ${form.number}: ${form.name}`
+      return form.target === "license"
+        ? `Offer license ${form.number}: ${form.name}`
         : `Offer filed mind ${form.number} and its charter: ${form.name}`;
     case "accept":
       return "Accept an offer";
@@ -137,6 +157,8 @@ export class MarketStore {
   selected = $state<string | null>(null);
   /** The highlighted holding's number (a filed number or a licence number). */
   selectedHolding = $state<number | null>(null);
+  /** The organization that the player acts for, by number, and null for themself. */
+  organization = $state<number | null>(null);
   /** The pane `]` and `[` page. */
   focus = $state<MarketPane>("listings");
   /** The screen's status sentence: the server's `line`, `message` or first
@@ -182,6 +204,8 @@ export class MarketStore {
   apply(feed: string, data: unknown): boolean {
     if (feed === MARKET_FEED) {
       const view = decodeMarketView(data);
+      // An answer for whom the screen no longer acts.
+      if (view !== null && view.organization !== this.organization) return true;
       this.market = view;
       this.marketBad = view === null;
       if (view !== null) {
@@ -194,6 +218,7 @@ export class MarketStore {
     }
     if (feed === HOLDINGS_FEED) {
       const view = decodeHoldingsView(data);
+      if (view !== null && view.organization !== this.organization) return true;
       this.holdingsBad = view === null;
       if (view !== null) {
         this.holdings = { ...this.holdings, [view.section]: view };
@@ -234,14 +259,19 @@ export class MarketStore {
     }
   }
 
+  /** The `organization` of a request, which is not there for the player alone. */
+  get #whose(): { organization?: number } {
+    return this.organization === null ? {} : { organization: this.organization };
+  }
+
   /** The listings page the screen is on. */
-  listingsAsk(): MindMarketRequest {
-    return { kind: "listings", after: this.listingsAt };
+  listingsAsk(after = this.listingsAt): MindMarketRequest {
+    return { kind: "listings", after, ...this.#whose };
   }
 
   /** The holdings page the screen is on. */
-  holdingsAsk(): MindMarketRequest {
-    return { kind: "holdings", section: this.section, after: this.holdingsAt[this.section] };
+  holdingsAsk(after = this.holdingsAt[this.section]): MindMarketRequest {
+    return { kind: "holdings", section: this.section, after, ...this.#whose };
   }
 
   /** `h`: the other section, from its first page. The focus stays where it was (the TUI's
@@ -257,19 +287,17 @@ export class MarketStore {
     if (this.focus === "listings") {
       if (this.market === null) return this.#say(NO_PAGE);
       if (this.market.after === null) return this.#say(LAST_PAGE);
-      return { kind: "listings", after: this.market.after };
+      return this.listingsAsk(this.market.after);
     }
     const view = this.shownHoldings;
     if (view === null) return this.#say(NO_PAGE);
     if (view.after === null) return this.#say(LAST_PAGE);
-    return { kind: "holdings", section: this.section, after: view.after };
+    return this.holdingsAsk(view.after);
   }
 
   /** `[`: the focused pane's first page. */
   pageFirst(): MindMarketRequest {
-    return this.focus === "listings"
-      ? { kind: "listings", after: null }
-      : { kind: "holdings", section: this.section, after: null };
+    return this.focus === "listings" ? this.listingsAsk(null) : this.holdingsAsk(null);
   }
 
   #say(sentence: string): null {
@@ -324,6 +352,7 @@ export class MarketStore {
     }
     const step: BuyStep = waiting ? "complete" : quote !== undefined && !quote.expired ? "pay" : "quote";
     const confirm = row ? [clean(row.termsLine), clean(row.splitLine)] : [];
+    const quoted = quote !== undefined && !quote.expired;
     if (quote !== undefined) {
       confirm.push(
         quote.expired
@@ -331,15 +360,23 @@ export class MarketStore {
           : `Your quote: ${clean(quote.priceText)}, ${quote.expiresInSeconds}s left.`,
       );
     }
-    this.#open({ kind: "buy", code, name: row ? clean(row.name) : "", step, confirm });
+    if (this.organization !== null) {
+      confirm.push(`Organization ${this.organization} buys it, and its treasury pays.`);
+    }
+    this.#open({ kind: "buy", code, name: row ? clean(row.name) : "", step, confirm, quoted });
   }
 
-  /** `k`: the renewal form over the selected paid licence (`offered` → pay). */
+  /** `k`: the renewal form over the selected paid licence (`offered` → pay), or over the owner's license of a
+   * filed mind. */
   openRenew(): void {
     if (!this.#free()) return;
     const row = this.#holding();
     if (typeof row === "string") {
       this.notice = row;
+      return;
+    }
+    if (row.kind === "owner" && row.actions.includes("attest")) {
+      this.#open({ kind: "attest", filed: row.filed, name: clean(row.name) });
       return;
     }
     if (row.kind !== "paid" || !row.actions.some((a) => a === "renew" || a === "renew_pay" || a === "renew_decline")) {
@@ -351,6 +388,8 @@ export class MarketStore {
       licence: row.licence,
       name: clean(row.name),
       step: row.renewal === "offered" ? "pay" : "request",
+      note: row.renewalOffer === null ? RENEW_NOTE : clean(renewalOfferText(row.renewalOffer)),
+      priced: row.renewalOffer !== null,
     });
   }
 
@@ -365,20 +404,75 @@ export class MarketStore {
     }
     let target: OfferKind;
     if (row.kind === "paid" && row.actions.includes("resell")) {
-      target = "licence";
+      target = "license";
     } else if (row.kind === "owner" && row.actions.includes("charter")) {
       target = "filed";
     } else {
-      this.notice = NOT_OFFERABLE;
+      this.notice = this.organization === null ? NOT_OFFERABLE : YOURS_ALONE;
       return;
     }
     this.#open({ kind: "offer", target, number: holdingNumber(row), name: clean(row.name), player: "", price: "" });
   }
 
-  /** `a`: accept an offer by the number the seller named. */
+  /** `a`: accept an offer by the number the seller named. The first that names the player stands in the form. */
   openAccept(): void {
     if (!this.#free()) return;
-    this.#open({ kind: "accept", target: "licence", number: "", price: "", shown: [] });
+    if (this.organization !== null) {
+      this.notice = YOURS_ALONE;
+      return;
+    }
+    const number = String(this.holdings.paid?.offers?.[0]?.licence ?? "");
+    this.#open({ kind: "accept", target: "license", number, price: "", shown: [] });
+  }
+
+  /** `f`: a working copy of the selected license's mind. */
+  openFork(): void {
+    if (!this.#free()) return;
+    const row = this.#holding();
+    if (typeof row === "string") {
+      this.notice = row;
+      return;
+    }
+    if (this.organization !== null) {
+      this.notice = YOURS_ALONE;
+      return;
+    }
+    if (row.kind !== "paid" || row.house || row.revoked || !row.form.startsWith("open")) {
+      this.notice = NOT_FORKABLE;
+      return;
+    }
+    this.#open({ kind: "fork", licence: row.licence, name: clean(row.name), copy: "" });
+  }
+
+  /** `o`: choose for whom the screen acts. */
+  openOrganization(): void {
+    if (!this.#free()) return;
+    this.#open({ kind: "organization", number: String(this.organization ?? "") });
+  }
+
+  /**
+   * Submit in the form that {@link openOrganization} opened: from now on the screen reads and acts for that
+   * organization, or for the player alone, and the caller asks for both pages anew. Or the sentence that refuses the
+   * number.
+   */
+  chooseOrganization(): string | null {
+    if (this.form?.kind !== "organization") return null;
+    const typed = this.form.number.trim().replace(/^#/, "");
+    if (typed !== "" && !(/^[0-9]{1,16}$/.test(typed) && Number.isSafeInteger(Number(typed)))) {
+      return NO_ORGANIZATION;
+    }
+    this.organization = typed === "" ? null : Number(typed);
+    this.market = null;
+    this.marketBad = false;
+    this.holdings = { owner: null, paid: null };
+    this.holdingsBad = false;
+    this.listingsAt = null;
+    this.holdingsAt = { owner: null, paid: null };
+    this.selected = null;
+    this.selectedHolding = null;
+    this.form = null;
+    this.notice = "";
+    return null;
   }
 
   /** `l`: list the selected filed mind. */
@@ -390,7 +484,7 @@ export class MarketStore {
       return;
     }
     if (row.kind !== "owner" || !row.actions.includes("publish")) {
-      this.notice = NOT_LISTABLE;
+      this.notice = this.organization === null ? NOT_LISTABLE : YOURS_ALONE;
       return;
     }
     this.#open({ kind: "publish", filed: row.filed, name: clean(row.name), form: "sealed", royalty: "", transfer: true });
@@ -405,7 +499,7 @@ export class MarketStore {
       return;
     }
     if (row.kind !== "owner" || !row.actions.includes("withdraw")) {
-      this.notice = NOT_WITHDRAWABLE;
+      this.notice = this.organization === null ? NOT_WITHDRAWABLE : YOURS_ALONE;
       return;
     }
     this.#open({ kind: "withdraw", filed: row.filed, name: clean(row.name) });
@@ -418,39 +512,44 @@ export class MarketStore {
 
   /**
    * The open form's one typed action, or the sentence that refuses it (the
-   * TUI's `enter`). A notice has no action: `null` closes it.
+   * TUI's `enter`). A notice has no action: `null` closes it. The choice of an
+   * organization has none either: {@link chooseOrganization} takes it.
    */
   build(): MarketAction | string | null {
     const form = this.form;
-    if (form === null || form.kind === "notice") {
+    if (form === null || form.kind === "notice" || form.kind === "organization") {
       this.form = null;
       return null;
     }
     let action: MarketAction;
     switch (form.kind) {
       case "buy":
-        action =
-          form.step === "pay"
-            ? { act: "pay", code: form.code }
-            : form.step === "complete"
-              ? { act: "complete", code: form.code }
-              : form.step === "refund"
-                ? { act: "refund", code: form.code }
-                : { act: "quote", code: form.code };
+        // The player sees what they pay before the press (Q-53-7).
+        if (form.step === "pay" && !form.quoted) return NO_QUOTE;
+        action = { act: form.step, code: form.code, ...this.#whose };
         break;
       case "renew":
-        action =
-          form.step === "pay"
-            ? { act: "renew_pay", licence: form.licence }
-            : form.step === "decline"
-              ? { act: "renew_decline", licence: form.licence }
-              : { act: "renew", licence: form.licence };
+        if (form.step === "pay" && !form.priced) return NO_RENEWAL_PRICE;
+        action = {
+          act: form.step === "pay" ? "renew_pay" : form.step === "decline" ? "renew_decline" : "renew",
+          licence: form.licence,
+          ...this.#whose,
+        };
         break;
+      case "attest":
+        action = { act: "attest", filed: form.filed, ...this.#whose };
+        break;
+      case "fork": {
+        const name = form.copy.trim();
+        if (name === "") return NO_FORK_NAME;
+        action = { act: "fork", licence: form.licence, name };
+        break;
+      }
       case "offer": {
         const player = form.player.trim();
         const price = form.price.trim();
         action =
-          form.target === "licence"
+          form.target === "license"
             ? { act: "resell", licence: form.number, player, price }
             : { act: "charter", filed: form.number, player, price };
         break;
@@ -520,7 +619,7 @@ export class MarketStore {
         this.notice = clean(response.line);
         this.#closeMarketForm();
         if (sent !== null && (sent.act === "resell" || sent.act === "charter")) {
-          const kind: OfferKind = sent.act === "resell" ? "licence" : "filed";
+          const kind: OfferKind = sent.act === "resell" ? "license" : "filed";
           const number = sent.act === "resell" ? sent.licence : sent.filed;
           this.#open({ kind: "notice", title: "Offer sent", lines: [offerClosing(kind, number, sent.price)] });
         }
@@ -586,6 +685,7 @@ export class MarketStore {
     this.section = "owner";
     this.selected = null;
     this.selectedHolding = null;
+    this.organization = null;
     this.focus = "listings";
     this.form = null;
     this.pending = false;

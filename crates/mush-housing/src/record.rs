@@ -929,22 +929,31 @@ impl Tenancy {
     /// letting somebody add a guest to it would be a standing invitation to a home
     /// they no longer hold.
     pub fn add_guest(&self, who: ObjId) -> Result<Tenancy, HousingError> {
-        if self.status.is_ended() {
-            return Err(HousingError::AlreadyEnded(self.id));
+        if !self.status.is_ended() {
+            // Somebody who is let in already takes no new place.
+            if self.guests.contains(&who) {
+                return Ok(self.clone());
+            }
+            if self.is_tenant(who) {
+                return Err(HousingError::Invalid("a tenant is not their own guest"));
+            }
         }
-        if self.guests.contains(&who) {
-            return Ok(self.clone());
-        }
-        if self.is_tenant(who) {
-            return Err(HousingError::Invalid("a tenant is not their own guest"));
-        }
-        if self.guests.len() >= MAX_GUESTS {
-            return Err(HousingError::TooLarge("guests per tenancy"));
-        }
+        self.guest_gate()?;
         let mut next = self.clone();
         next.guests.insert(who);
         next.revision = next.revision.saturating_add(1);
         Ok(next)
+    }
+
+    /// Whether one more guest could be let in, whoever it is.
+    pub(crate) fn guest_gate(&self) -> Result<(), HousingError> {
+        if self.status.is_ended() {
+            return Err(HousingError::AlreadyEnded(self.id));
+        }
+        if self.guests.len() >= MAX_GUESTS {
+            return Err(HousingError::TooLarge("guests per tenancy"));
+        }
+        Ok(())
     }
 
     /// Remove a guest. Always allowed, in every status — revoking access is never

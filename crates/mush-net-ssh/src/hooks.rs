@@ -286,8 +286,10 @@ pub trait SshHooks: Send + Sync {
     /// binary forwards `name` and `args` to the engine's query handler of
     /// that name and routes the reply back through the same output queue as
     /// an [`OutputEvent`] (interface plan I1, D-I-3: any registered feed or
-    /// query name, with arguments). The default is a no-op, so a binary
-    /// without query support simply serves no widget data.
+    /// query name, with arguments). A query with an id other than 0 is
+    /// answered or refused under that id; one with 0 may be dropped without a
+    /// word. The default is a no-op, so a binary without query support simply
+    /// serves no widget data.
     fn query(
         &self,
         _conn: u64,
@@ -403,9 +405,10 @@ pub trait SshHooks: Send + Sync {
         PixelConfig::default()
     }
 
-    /// Live panel manifest advertised by the world server, seeded into
-    /// [`crate::tui::TuiManifest::panels`] when a connection enters `@tui`
-    /// without having received an in-band `OutputEvent::Hello`. Default: empty.
+    /// Live panel manifest advertised by the world server, copied into
+    /// [`crate::tui::TuiManifest::panels`] each time a connection enters `@tui`:
+    /// a world restarted behind the gateway sends an SSH connection no
+    /// `OutputEvent::Hello`. Default: empty, which changes nothing.
     fn manifest_panels(&self) -> Vec<String> {
         Vec::new()
     }

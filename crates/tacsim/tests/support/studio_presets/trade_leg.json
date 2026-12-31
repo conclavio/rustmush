@@ -1,0 +1,94 @@
+{
+  "tool": "trade_leg",
+  "cases": [
+    {
+      "name": "first_vendors",
+      "files": [
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/vendors/0/stock/-",
+              "value": {
+                "good": "carbon_feedstock",
+                "qty": 100,
+                "grade": 50,
+                "issue": 1
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/0/asks/-",
+              "value": {
+                "good": "carbon_feedstock",
+                "price_major": 10
+              }
+            },
+            {
+              "at": "/entries/stickney_port/def/vendors/0/bids/-",
+              "value": {
+                "good": "carbon_feedstock",
+                "price_major": 14,
+                "intake": 80
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "named_vendors",
+      "files": [
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/vendors/2/stock/-",
+              "value": {
+                "good": "metals",
+                "qty": 100,
+                "grade": 50,
+                "issue": 1
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/2/asks/-",
+              "value": {
+                "good": "metals",
+                "price_major": 210
+              }
+            },
+            {
+              "at": "/entries/stickney_port/def/vendors/1/bids/-",
+              "value": {
+                "good": "metals",
+                "price_major": 285,
+                "intake": 80
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lines_that_are_there",
+      "files": [
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/vendors/0/asks/0/price_major",
+              "value": 181
+            },
+            {
+              "at": "/entries/stickney_port/def/vendors/0/bids/0/price_major",
+              "value": 243
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -294,7 +294,7 @@ impl InvokeHandler for DesignService {
             return error("invalid", "Invalid or oversized structured request.");
         }
         if !crate::commands::is_staff(ctx.w, ctx.actor) {
-            return error("staff", "The unit designer is for staff.");
+            return error("staff", "Unit designs are for staff.");
         }
         match request {
             UnitDesignRequest::Check { id, version, rules } => {
@@ -323,8 +323,8 @@ impl InvokeHandler for DesignService {
 
 /// **Publish a design** (doc 31 cut UD.3, D-31-9): refused when the version
 /// is already published — as a design, or as a pack this world's ledger
-/// carries under the same id and version — or when the check refuses it;
-/// else its registry row is written. The refusals, empty when it was
+/// carries under the same id and version — or when the check refuses it, or
+/// when no client could draw it with its look; else its registry row is written. The refusals, empty when it was
 /// published.
 fn publish(ctx: &mut Ctx<'_>, id: &str, version: u32, rules: &Value, look: &Value) -> Vec<String> {
     if !id.starts_with(DESIGN_UNIT_PREFIX) || id.len() == DESIGN_UNIT_PREFIX.len() {
@@ -360,6 +360,20 @@ fn publish(ctx: &mut Ctx<'_>, id: &str, version: u32, rules: &Value, look: &Valu
     let Some(pack) = found.pack else {
         return found.refusals;
     };
+    // A client drops a look that it cannot read, and the unit then has none.
+    let read = crate::content_studio::guarded(id, || {
+        crate::content_studio::read_look(id, &look.to_string())
+    });
+    match read {
+        Err(refusals) => return refusals,
+        Ok(read) if !read.units.iter().any(|unit| unit == id) => {
+            return vec![format!(
+                "{id}: its look draws {:?}, and not {id}",
+                read.units
+            )];
+        }
+        Ok(_) => {}
+    }
     crate::store::put_design(
         ctx,
         DesignRecord {
@@ -378,8 +392,10 @@ const DESIGN_HELP: &str = "@design/list                        (staff) every pub
 its id, version, and whether it is withdrawn.\n\
 @design/show <id>[@<version>]       (staff) one design: its pack, digest, requires and model.\n\
 @design/withdraw <id>[@<version>]   (staff) withdraw a design (every version, or one): it stays \
-loaded, so a hull built on it still resolves, but is no longer offered to a new match. Designs \
-are published from the web unit designer (doc 31); one becomes fieldable after the next restart.";
+loaded, so a hull built on it still resolves, but is no longer offered to a new match.\n\
+A design is made in the web Content Studio (doc 31): open a unit in Ships & Units and press New \
+Design from This Unit, then Publish Design to World Registry. The game fields it after the next \
+restart.";
 
 /// `@design` — the registry from the line client (doc 31 cut UD.3).
 fn design_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {

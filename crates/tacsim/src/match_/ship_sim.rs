@@ -77,7 +77,7 @@ pub const VIRTUAL_SIM_UNIT_BIT: u32 = 0x8000_0000;
 pub const SHIP_SIM_MATCH_ID_BASE: u64 = 1_u64 << 48;
 
 /// Default gunnery skill used for onboard simulator pilots and AI fill.
-const DEFAULT_GUNNERY: u8 = 4;
+pub(crate) const DEFAULT_GUNNERY: u8 = 4;
 
 /// Fallback light delay (IC seconds) shown when under way without sky ephemeris data.
 const NOMINAL_BELT_DELAY_S: u64 = 222;
@@ -2451,15 +2451,28 @@ fn cmd_concede(ctx: &mut Ctx<'_>) -> Result<(), SimError> {
     Ok(())
 }
 
+/// The finished runs that the bay aboard `hull` keeps, newest first.
+fn runs_of(w: &World, hull: ObjId) -> impl Iterator<Item = &ShipSimHistoryRow> {
+    w.module_state::<crate::match_::MatchBook>()
+        .and_then(|book| book.ship_sims().bay(hull))
+        .into_iter()
+        .flat_map(|bay| &bay.recent)
+}
+
+/// The finished runs of the bay that `actor` is in, newest first, as `SIM HISTORY` tells them
+/// there. None for somebody in no bay.
+pub(crate) fn recent_runs(
+    w: &World,
+    actor: ObjId,
+) -> Option<impl Iterator<Item = &ShipSimHistoryRow>> {
+    let (hull, ..) = resolve_bay_context(w, actor).ok()?;
+    Some(runs_of(w, hull))
+}
+
 fn cmd_history(ctx: &mut Ctx<'_>) -> Result<(), SimError> {
     let actor = ctx.actor;
     let (hull, _, hull_name, _, spec) = resolve_bay_context(ctx.w, actor)?;
-    let rows: Vec<ShipSimHistoryRow> = ctx
-        .w
-        .module_state::<crate::match_::MatchBook>()
-        .and_then(|book| book.ship_sims().bay(hull))
-        .map(|bay| bay.recent.iter().cloned().collect())
-        .unwrap_or_default();
+    let rows: Vec<&ShipSimHistoryRow> = runs_of(ctx.w, hull).collect();
     if rows.is_empty() {
         ctx.out.sys_to_actor(
             actor,
@@ -2658,7 +2671,7 @@ pub fn on_ended(
 
     let mut recorded_score: Option<u32> = None;
     let mut recorded_debrief: Option<ShipSimDebrief> = None;
-    let mut debrief_lines: Vec<String> = Vec::new();
+    let mut debrief_lines: Vec<String> = lobby::time_is_up(ctx.w, end).into_iter().collect();
     let mut history_label = "Custom Skirmish".to_owned();
     let mut outcome_word = outcome_label(end.reason).to_owned();
     let finished_at_s = ctx.w.now();

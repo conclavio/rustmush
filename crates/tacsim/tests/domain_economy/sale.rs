@@ -856,7 +856,9 @@ fn docked_at_stickney(rig: &mut Rig, cargo: &[(&str, u64)]) -> (ObjId, HullRow) 
 ///
 /// Doc 48 cut EX.3: with the shipped org roles kept, so Kasei still takes a quote.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut serde_json::Value)) -> String {
-    let shipped: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let shipped: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+            .expect("the lane is JSON");
     let mut doc = shipped.clone();
     crate::support::lane_chain::strip_industry(&mut doc);
     crate::support::lane_chain::keep_roles(&mut doc, &shipped);
@@ -1573,7 +1575,7 @@ fn ic10_refusals_before_any_contract() {
         &mut rig,
         pilot,
         &format!("+market/sell {metals}=1"),
-        "You have 0 of that there to sell, not 1, so nothing was sold.",
+        &mush_market::SELL_HANDED_OVER.replace("{qty}", "20"),
     );
 
     // An unfunded house.
@@ -1675,7 +1677,13 @@ fn ic10_undock_waits_for_the_hand_over() {
     let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     teleport(&mut rig.tw, pilot, gallery);
     let _ = run(&mut rig.tw, pilot, "+ship/board");
-    let out = run(&mut rig.tw, pilot, "+ship/undock ceres");
+    let events = rig.tw.run(pilot, "+ship/undock ceres");
+    let out = said(&rig.tw, &events, pilot);
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [format!("+market/accept {}", q.id)],
+        "the refusal marks the command that puts it right"
+    );
     assert!(
         out.contains(
             &GOODS_LEAVING

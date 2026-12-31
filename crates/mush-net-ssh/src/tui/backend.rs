@@ -16,11 +16,35 @@
 
 use std::io;
 
+use base64::Engine as _;
 use mush_proto::{Color as MushColor, ColorDepth};
 use ratatui::backend::{Backend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 use ratatui::style::{Color, Modifier};
+
+/// The most bytes of a text that OSC 52 copies: the escape stays well below what a terminal and an SSH packet take.
+const OSC52_MAX_BYTES: usize = 48 * 1024;
+
+/// Encode `text` as an OSC 52 terminal clipboard copy escape sequence
+/// (`ESC ] 52 ; c ; <base64> BEL`) supported by Kitty, WezTerm, Ghostty,
+/// Alacritty, Foot, iTerm2, and Windows Terminal.
+#[must_use]
+pub fn osc52_copy_bytes(text: &str) -> Vec<u8> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut end = text.len().min(OSC52_MAX_BYTES);
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&text.as_bytes()[..end]);
+    let mut out = Vec::with_capacity(encoded.len() + 10);
+    out.extend_from_slice(b"\x1b]52;c;");
+    out.extend_from_slice(encoded.as_bytes());
+    out.push(0x07);
+    out
+}
 
 /// Enter the alternate screen and hide the cursor. Emitted on `@tui`.
 /// Mouse tracking is opt-in via `/mouse` so plain terminal drag-select works by default (B-145).
@@ -417,6 +441,17 @@ impl Backend for SshBackend {
 mod tests {
     use super::*;
     use ratatui::style::Style;
+
+    #[test]
+    fn osc52_encodes_clipboard_payload() {
+        let bytes = osc52_copy_bytes("AAR summary");
+        assert!(bytes.starts_with(b"\x1b]52;c;"));
+        assert!(bytes.ends_with(b"\x07"));
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&bytes[7..bytes.len() - 1])
+            .unwrap();
+        assert_eq!(decoded, b"AAR summary");
+    }
 
     fn cell(sym: &str) -> Cell {
         let mut c = Cell::EMPTY;

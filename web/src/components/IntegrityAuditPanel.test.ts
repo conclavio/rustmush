@@ -116,10 +116,15 @@ describe("IntegrityAuditPanel.svelte", () => {
     });
 
     const box = screen.getByTestId("catalog-12domain-coverage");
-    expect(box.textContent).toContain("12-Domain Coverage Grade F (0%)");
+    expect(box.textContent).toContain("12-Domain Coverage: advice score 0%");
     expect(box.textContent).toContain("Next: station wizard");
 
     await fireEvent.click(screen.getByTestId("launch-next-domain-wizard-btn"));
     expect(onLaunchWizard).toHaveBeenCalledWith("station");
+
+    // B-019: the corridor row shows its gap and opens no wizard.
+    expect(screen.getByTestId("domain-gap-corridor")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open corridor Wizard" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open cast Wizard" })).toBeTruthy();
   });
 });

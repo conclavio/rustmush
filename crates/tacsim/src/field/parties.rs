@@ -417,33 +417,109 @@ pub(crate) fn roster_leader(record: &crate::detachment::sortie::OperationRecord)
     }
 }
 
+/// **Where the leader rules read an operation's record**: a command's context, or the context a
+/// panel feed is pulled with. One rule ([`current_leader`]) answers both, so a panel and `+field`
+/// name the same leader.
+pub(crate) trait OperationReads {
+    /// The operation's record; `None` when there is none or it will not read.
+    fn operation(
+        &self,
+        id: &crate::detachment::sortie::OperationId,
+    ) -> Option<&crate::detachment::sortie::OperationRecord>;
+}
+
+impl<R: crate::port_tick::Reads> OperationReads for R {
+    fn operation(
+        &self,
+        id: &crate::detachment::sortie::OperationId,
+    ) -> Option<&crate::detachment::sortie::OperationRecord> {
+        let handles = self
+            .world()
+            .module_state::<crate::detachment::sortie::SortieHandles>()?;
+        self.record(&handles.operations, id).ok().flatten()
+    }
+}
+
 /// **Who leads `party` now** (doc 36a §11 row 6): a roster party's leader is its operation's
 /// current command roster, read at command time as [`entrants`] reads it at admission, so a
 /// succession (doc 26) moves the mark with it — the successor marks, the deposed leader does
 /// not. A party of one, or a fixture raider's, keeps the leader its row names. An operation
 /// record that will not read keeps the row's leader too.
 #[must_use]
-pub(crate) fn current_leader(ctx: &Ctx<'_>, party: &FieldParty) -> Option<ObjId> {
+pub(crate) fn current_leader(reads: &impl OperationReads, party: &FieldParty) -> Option<ObjId> {
     match party.key {
-        PartyKey::Operation { operation } => ctx
-            .w
-            .module_state::<crate::detachment::sortie::SortieHandles>()
-            .and_then(|handles| {
-                ctx.action_state(&handles.operations, &operation)
-                    .ok()
-                    .flatten()
-            })
+        PartyKey::Operation { operation } => reads
+            .operation(&operation)
             .map_or(party.leader, roster_leader),
         PartyKey::Unit { .. } | PartyKey::Fixture { .. } => party.leader,
     }
 }
 
+/// **Whether every operation in `live` reads**: for a feed that must not take a party it cannot
+/// tell the crew of for one the reader has no part in. One without its record reads, as nobody's.
+#[must_use]
+pub(crate) fn operations_read(
+    hook: Option<&mush_core::HookReadContext<'_>>,
+    live: &super::FieldLive,
+) -> bool {
+    live.parties.iter().all(|party| match party.key {
+        PartyKey::Operation { operation } => hook.is_some_and(|hook| {
+            hook.world()
+                .module_state::<crate::detachment::sortie::SortieHandles>()
+                .is_some_and(|handles| {
+                    hook.action_state(&handles.operations, &operation)
+                        .inspect_err(|error| {
+                            tracing::warn!(%error, "tacsim: an operation cannot be read");
+                        })
+                        .is_ok()
+                })
+        }),
+        PartyKey::Unit { .. } | PartyKey::Fixture { .. } => true,
+    })
+}
+
+/// **Whether `who` holds a slot of an operation now**, read as [`roster_leader`] reads it: its
+/// command roster once reconciled, its planned slots before.
+fn roster_names(record: &crate::detachment::sortie::OperationRecord, who: ObjId) -> bool {
+    match record.command.as_deref() {
+        Some(saved) => mush_tactics::detachment::roster::DetachmentRoster::restore(saved)
+            .is_ok_and(|roster| {
+                roster
+                    .members()
+                    .iter()
+                    .any(|member| member.controller.character() == Some(who))
+            }),
+        None => record
+            .roster
+            .plan
+            .slots
+            .iter()
+            .any(|slot| slot.controller.character() == Some(who)),
+    }
+}
+
+/// **Whether `who` holds a slot of `party`'s operation now** ([`roster_names`]). A party of one has
+/// no roster, and an operation that will not read names nobody.
+#[must_use]
+pub(crate) fn on_roster(reads: &impl OperationReads, party: &FieldParty, who: ObjId) -> bool {
+    match party.key {
+        PartyKey::Operation { operation } => reads
+            .operation(&operation)
+            .is_some_and(|record| roster_names(record, who)),
+        PartyKey::Unit { .. } | PartyKey::Fixture { .. } => false,
+    }
+}
+
 /// **The party `actor` leads in `live` now** ([`current_leader`] over the record's parties).
 #[must_use]
-pub(crate) fn led_now(ctx: &Ctx<'_>, live: &super::FieldLive, actor: ObjId) -> Option<PartyId> {
+pub(crate) fn led_now(
+    reads: &impl OperationReads,
+    live: &super::FieldLive,
+    actor: ObjId,
+) -> Option<PartyId> {
     live.parties
         .iter()
-        .find(|party| current_leader(ctx, party) == Some(actor))
+        .find(|party| current_leader(reads, party) == Some(actor))
         .map(|party| party.party)
 }
 
@@ -451,10 +527,14 @@ pub(crate) fn led_now(ctx: &Ctx<'_>, live: &super::FieldLive, actor: ObjId) -> O
 /// letter order; the 38b review's F-08): a commander may lead a carrier's party of one and the
 /// operation it launched into the field at once.
 #[must_use]
-pub(crate) fn led_all(ctx: &Ctx<'_>, live: &super::FieldLive, actor: ObjId) -> Vec<PartyId> {
+pub(crate) fn led_all(
+    reads: &impl OperationReads,
+    live: &super::FieldLive,
+    actor: ObjId,
+) -> Vec<PartyId> {
     live.parties
         .iter()
-        .filter(|party| current_leader(ctx, party) == Some(actor))
+        .filter(|party| current_leader(reads, party) == Some(actor))
         .map(|party| party.party)
         .collect()
 }
@@ -1439,6 +1519,8 @@ mod tests {
 
         // Pre-reconciliation (`command: None`): falls back to slot-0's planned controller.
         assert_eq!(roster_leader(&record), Some(slot0_pilot));
+        assert!(roster_names(&record, slot0_pilot) && roster_names(&record, slot1_pilot));
+        assert!(!roster_names(&record, organizer), "no slot of theirs");
 
         let mut roster = DetachmentRoster::new(
             DetachmentId(1),
@@ -1523,5 +1605,24 @@ mod tests {
             None,
             "reconciled leaderless operation must never reinstate deposed slot-0 controller"
         );
+        assert!(roster_names(&record, slot0_pilot), "deposed, still a slot");
+
+        // A slot the command roster no longer has is nobody's, whatever the plan said.
+        let one = DetachmentRoster::new(
+            DetachmentId(1),
+            2,
+            vec![Member {
+                slot: slot2,
+                unit: unit1,
+                controller: RosterController::Player {
+                    character: slot1_pilot,
+                },
+            }],
+            None,
+            LeadershipPolicy::default(),
+        )
+        .expect("roster of one");
+        record.command = Some(Box::new(one.checkpoint()));
+        assert!(roster_names(&record, slot1_pilot) && !roster_names(&record, slot0_pilot));
     }
 }

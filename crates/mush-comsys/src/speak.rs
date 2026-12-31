@@ -23,9 +23,9 @@ use mush_core::lock::MAX_LOCK_DEPTH;
 use mush_core::output::obj_ref;
 use mush_core::{
     AliasOutcome, AliasStage, Audience, Ctx, ModuleWrite, ObjId, Outbox, RelayRefusal,
-    RelaySpeaker, Role, World, eval_lock, is_ignoring, perm,
+    RelaySpeaker, Role, World, eval_lock, is_ignoring, perm, spoken,
 };
-use mush_proto::{NarrativeKind, OutputEvent, RichText};
+use mush_proto::{NarrativeKind, OutputEvent, RichText, Span};
 use smol_str::SmolStr;
 
 use crate::data::{ChanMsg, ChannelId, ComsysState, chan_key, hist_key, member_key, push_op};
@@ -318,7 +318,7 @@ pub(crate) fn channel_speak(
         actor: actor_ref.clone(),
         title: title.clone(),
         kind,
-        text: RichText::plain(text),
+        text: spoken(w, actor, text),
         ts: now_ms,
     };
     // Programme D4: a relay-flagged channel publishes the line to its named
@@ -345,7 +345,8 @@ pub(crate) fn channel_speak(
                     p,
                     now_ms,
                     "mention",
-                    format!("{} on {alias}: {text}", actor_ref.name),
+                    RichText::plain(format!("{} on {alias}: ", actor_ref.name))
+                        .span(Span::player_text(text, Some(actor_ref.clone()))),
                     Some(("Reply", &format!("{alias} "))),
                 );
             }

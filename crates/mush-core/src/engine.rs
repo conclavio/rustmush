@@ -819,6 +819,14 @@ pub struct Engine {
 /// downstream is still one.
 pub const AUTHORITATIVE_SUBMIT_QUEUE_MAX: usize = 64;
 
+/// The back-pressure refusal: the actor already has a submission in flight, and
+/// nothing was staged for this one. A module that asks
+/// [`Ctx::authoritative_pending`](crate::cmd::Ctx::authoritative_pending) before
+/// it submits answers a typed line with the same sentence, so a player's client
+/// and the bot know to type the line again.
+pub const EARLIER_ACTION_COMMITTING: &str =
+    "Your earlier action is still committing; try again in a moment.";
+
 impl Engine {
     /// Wrap a world and a fully registered command table. The caller
     /// registers commands first (typically
@@ -4126,6 +4134,13 @@ impl Engine {
         outcome
     }
 
+    /// Send the `panel.offers` frames that are due ([`crate::panel_offers`]). The tick does it, and
+    /// the world loop while the world's clock is frozen.
+    pub fn send_panel_offers(&mut self, out: &mut Outbox) {
+        let lens = crate::action_state::TypedStateLens::Live(&self.action_state);
+        crate::panel_offers::send_due(&mut self.world, &self.registry, lens, out);
+    }
+
     /// Fire one bounded slice of scheduled entries due at `now_ms` (unix
     /// milliseconds):
     /// `WaitCmd` dispatches its line as its actor; module ticks run their
@@ -4142,6 +4157,22 @@ impl Engine {
         // back-pressure refusal ([`Outbox::authoritative_pending`]). The note
         // is cleared after the one drain below.
         out.note_pending_authoritative(self.authoritative_submits.keys().copied());
+        // A skip steps here and nowhere else, so what came due in a step fires in it, and the clock
+        // stands while no tick may run. What may not go on in a skip ends it before the step.
+        if self.world.world_timeline().skip().is_some() {
+            for (module, guard) in self.registry.skip_guards().to_vec() {
+                self.act_as(&module, out, |ctx| guard(ctx));
+            }
+        }
+        if self.world.step_world_clock_skip() {
+            match crate::clock::world_timeline_state_op(self.world.world_timeline()) {
+                Ok(op) => out.defer(Deferred::Persist(op)),
+                Err(error) => tracing::error!(%error, "the end of the skip was not encoded"),
+            }
+            crate::panel_changes::mark_all(&mut self.world, &self.registry);
+        } else if self.world.world_timeline().skip().is_some() {
+            crate::panel_changes::mark_all_in_skip(&mut self.world, &self.registry);
+        }
         let mut actor_wait_fires: HashMap<ObjId, usize> = HashMap::new();
         let mut deferred_waits: Vec<ScheduledKind> = Vec::new();
         for kind in self.sched.pop_due(now_ms) {
@@ -4263,6 +4294,25 @@ impl Engine {
         out.note_pending_authoritative([]);
     }
 
+    /// Run what `module` does by itself and at nobody's command, as `#1`.
+    fn act_as(&mut self, module: &SmolStr, out: &mut Outbox, act: impl FnOnce(&mut Ctx<'_>)) {
+        let typed_state = crate::action_state::ModuleActionState::for_dispatch(
+            crate::action_state::TypedStateLens::Live(&self.action_state),
+            Some(module.as_str()),
+            GOD,
+        );
+        act(&mut Ctx {
+            w: &mut self.world,
+            actor: GOD,
+            switches: SwitchSet::default(),
+            args: ParsedArgs::default(),
+            out,
+            reg: &self.registry,
+            module: Some(module.clone()),
+            typed_state,
+        });
+    }
+
     /// One periodic (`Coarse`/`Fast`) module tick: run the handler, re-arm
     /// one period from the fire time.
     fn fire_module_tick(&mut self, module: SmolStr, tag: SmolStr, now_ms: i64, out: &mut Outbox) {
@@ -4278,24 +4328,7 @@ impl Engine {
             tracing::debug!(%module, %tag, "Scene-cadence tick fired as periodic; dropped");
             return;
         };
-        {
-            let typed_state = crate::action_state::ModuleActionState::for_dispatch(
-                crate::action_state::TypedStateLens::Live(&self.action_state),
-                Some(module.as_str()),
-                GOD,
-            );
-            let mut ctx = Ctx {
-                w: &mut self.world,
-                actor: GOD,
-                switches: SwitchSet::default(),
-                args: ParsedArgs::default(),
-                out,
-                reg: &self.registry,
-                module: Some(module.clone()),
-                typed_state,
-            };
-            handler.tick(&mut ctx, &tag, None);
-        }
+        self.act_as(&module, out, |ctx| handler.tick(ctx, &tag, None));
         let period = crate::module::duration_ms(d);
         self.sched.insert(
             now_ms.saturating_add(period),
@@ -4355,24 +4388,7 @@ impl Engine {
             self.scene_ticks.remove(&key);
             return;
         };
-        {
-            let typed_state = crate::action_state::ModuleActionState::for_dispatch(
-                crate::action_state::TypedStateLens::Live(&self.action_state),
-                Some(module.as_str()),
-                GOD,
-            );
-            let mut ctx = Ctx {
-                w: &mut self.world,
-                actor: GOD,
-                switches: SwitchSet::default(),
-                args: ParsedArgs::default(),
-                out,
-                reg: &self.registry,
-                module: Some(module.clone()),
-                typed_state,
-            };
-            handler.tick(&mut ctx, &tag, Some(scene));
-        }
+        self.act_as(&module, out, |ctx| handler.tick(ctx, &tag, Some(scene)));
         let timer = self.sched.insert(
             now_ms.saturating_add(info.every_ms),
             ScheduledKind::SceneTick { module, tag, scene },
@@ -4430,6 +4446,11 @@ impl Engine {
             return false;
         }
         self.world.bind_connection(conn, actor);
+        // Not only for the first one: a new client has to learn where the counts of
+        // `panel.changed` stand, and a frame sent while a gateway was away is lost.
+        let now = self.world.now();
+        self.world.panel_changes.arrive(actor, now);
+        self.world.panel_offers.arrive(actor);
         let prev = self.conns.insert(
             conn,
             ConnInfo {
@@ -4521,6 +4542,14 @@ impl Engine {
             }
         } else if announce {
             announce_room(&self.world, actor, " has reconnected.", out);
+            module::fire_conn_hook(
+                &self.registry,
+                &mut self.world,
+                out,
+                actor,
+                module::ConnTransition::Joined,
+                crate::action_state::TypedStateLens::Live(&self.action_state),
+            );
             if let Some(notice) = self.world.world_clock_freeze_notice(self.world.now()) {
                 out.to_actor(actor, OutputEvent::Sys(RichText::tag("system", notice)));
             }
@@ -4548,7 +4577,8 @@ impl Engine {
     /// so an exit carrying that alias could otherwise turn transport reattach
     /// into movement during an integrity freeze. The render addresses the actor,
     /// so a multi-connected session renders once and the gateway fans it out to
-    /// every held connection.
+    /// every held connection. After it, the modules send the frames that the
+    /// restart made old ([`EventHook::reattached`](crate::EventHook::reattached)).
     ///
     /// It touches no `OUTPUTPREFIX`/`OUTPUTSUFFIX` row (16b cut AP.4): the
     /// brackets are World state, and `ReAttachRec` carries a connection, its
@@ -4576,6 +4606,14 @@ impl Engine {
                     crate::action_state::TypedStateLens::Live(&self.action_state),
                 );
             }
+            module::fire_conn_hook(
+                &self.registry,
+                &mut self.world,
+                out,
+                actor,
+                module::ConnTransition::Reattached,
+                crate::action_state::TypedStateLens::Live(&self.action_state),
+            );
             if let Some(notice) = self.world.world_clock_freeze_notice(self.world.now()) {
                 out.to_actor(actor, OutputEvent::Sys(RichText::tag("system", notice)));
             }
@@ -5370,10 +5408,7 @@ impl Engine {
         if self.authoritative_submits.contains_key(&actor) {
             // Back-pressure, not a buffer — and it names nobody
             // else's activity.
-            out.best_effort_error(
-                actor,
-                "Your earlier action is still committing; try again in a moment.",
-            );
+            out.best_effort_error(actor, EARLIER_ACTION_COMMITTING);
             return;
         }
         if self.authoritative_submits.len() >= AUTHORITATIVE_SUBMIT_QUEUE_MAX {

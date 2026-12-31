@@ -35,7 +35,9 @@ namespace TacSim.Tests
 
             Assert.IsNotNull(view.LastProseLintReport);
             Assert.AreEqual(1, view.LastProseLintReport.RoomsChecked);
-            Assert.Less(view.LastProseLintReport.ProseScore, 70);
+            // The server's Check only warns of a banned term (`policy.banned_word`).
+            Assert.AreEqual(100 - 4 * 6, view.LastProseLintReport.ProseScore);
+            Assert.IsFalse(view.LastProseLintReport.Findings.Exists(f => f.IsError));
             Assert.GreaterOrEqual(view.LastProseLintReport.Findings.Count, 3);
             Assert.AreEqual(0, TacSimStationProseLinterModel.FindBannedTermsInText("Hull beams warped under thrust.").Count);
             Object.DestroyImmediate(host);
@@ -63,7 +65,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void RegionBiomeAuditAndCorridorView_DetectAndNormalizeInvalidBiomeBounds()
+        public void RegionBiomeAuditAndCorridorView_DetectInvalidBiomeBounds()
         {
             var brokenDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""region.broken_ridge"", ""kind"": ""region"", ""version"": 1 },
@@ -84,29 +86,18 @@ namespace TacSim.Tests
                 }
             }");
 
-            JsonNode committed = null;
             var host = new GameObject("HostRegionBiome");
-            var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+            var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
             view.Refresh(brokenDoc, string.Empty, ContentStudioCatalog.Empty());
 
             Assert.IsNotNull(view.LastRegionBiomeAudit);
             Assert.GreaterOrEqual(view.LastRegionBiomeAudit.ErrorCount, 2);
             Assert.Less(view.LastRegionBiomeAudit.BiomeScore, 50);
 
-            int fixedCount = view.TriggerNormalizeRegionBiome();
-            Assert.GreaterOrEqual(fixedCount, 6);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastRegionBiomeAudit.ErrorCount);
-            Assert.AreEqual(0, view.LastRegionBiomeAudit.WarningCount);
-            Assert.AreEqual(100, view.LastRegionBiomeAudit.BiomeScore);
-            Assert.AreEqual(40, view.LastRegionBiomeAudit.GridCols);
-            Assert.AreEqual(40, view.LastRegionBiomeAudit.GridRows);
             Assert.IsNotNull(view.LastRegionAtlas);
             Assert.AreEqual(1, view.LastRegionAtlas.TotalPacks);
             Assert.AreEqual(1, view.LastRegionAtlas.DistinctBodies.Count);
-            Assert.IsTrue(view.TelemetryText.Contains("Region Atlas Grade"));
+            Assert.IsTrue(view.TelemetryText.Contains("Region Atlas advice"));
 
             Object.DestroyImmediate(host);
 
@@ -114,7 +105,13 @@ namespace TacSim.Tests
             var basaltDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""basalt"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
             Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(basaltDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
             var sandDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""mars"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""sand"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
-            Assert.IsFalse(TacSimStationProseLinterModel.AuditRegionBiome(sandDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
+            // B-381: a wall and a door are terrain classes of the atlas too.
+            foreach (string surface in new[] { "sand", "wall", "door" })
+            {
+                sandDef["background"]["surface"] = JsonNode.FromString(surface);
+                Assert.IsFalse(TacSimStationProseLinterModel.AuditRegionBiome(sandDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"), surface);
+            }
+            Assert.AreEqual(18, TacSimStationProseLinterModel.ValidRegionSurfaces.Length);
 
             // mush-atlas byte limit checks for short_desc (>256B) and desc (>8192B)
             var longDoc = JsonNode.Parse(@"{
@@ -137,12 +134,9 @@ namespace TacSim.Tests
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "short_desc"));
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "desc"));
 
-            // Non-aligned grid extent is snapped up cleanly to multiples of ground_resolution_cm
+            // An extent that is no multiple of ground_resolution_cm
             var unaligned = JsonNode.Parse(@"{""name"":""U"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[123,255]],""ground_resolution_cm"":1000,""background"":{""surface"":""regolith"",""relief_cm"":20,""relief_period_cm"":1000},""theme"":{""name"":""TacSim 2350"",""banned"":[""you see""],""pov_rules"":""Present tense.""}}");
             Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(unaligned).Findings.Exists(f => f.Code == "NON_ALIGNED_GRID"));
-            var normUnaligned = TacSimStationProseLinterModel.NormalizeRegionBiomeBounds(unaligned, out int alignFixes);
-            Assert.AreEqual(1, alignFixes);
-            Assert.AreEqual(0, TacSimStationProseLinterModel.AuditRegionBiome(normUnaligned).Findings.Count);
         }
     }
 }

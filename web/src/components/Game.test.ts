@@ -7,10 +7,15 @@
 // so every fact below is what a connected client would draw.
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Game from "./Game.svelte";
+// Fetched when they first open: here they are loaded with the file.
+import "./MindWorkshop.svelte";
+import "./TacsimPortModals.svelte";
 import { COCKPIT_FEED, NOT_IN_A_COCKPIT } from "$lib/cockpit";
 import { GameApp } from "$lib/game.svelte";
 import { REPLAY_FEED, WAITING_FOR_THE_REPLAY } from "$lib/replay";
@@ -55,7 +60,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 /** A connected app past its hello. */
-async function mountGame(): Promise<{ app: GameApp; ws: FakeSocket }> {
+async function mountGame(panels: string[] = PANELS): Promise<{ app: GameApp; ws: FakeSocket }> {
   let ws: FakeSocket | null = null;
   const app = new GameApp({
     url: "ws://test/ws",
@@ -67,7 +72,7 @@ async function mountGame(): Promise<{ app: GameApp; ws: FakeSocket }> {
   socket.readyState = 1;
   socket.onopen?.();
   socket.deliver(
-    { t: "hello", d: { proto: 1, server: "test", features: [], panels: PANELS } } as OutputEvent,
+    { t: "hello", d: { proto: 1, server: "test", features: [], panels } } as OutputEvent,
     0,
   );
   render(Game, { props: { app } });
@@ -124,6 +129,66 @@ describe("the shell's one command box (16b cut B.1, `B-08`)", () => {
     await tick();
     expect(commandBox()).not.toBeNull();
     expect(app.composer).not.toBeNull();
+  });
+});
+
+describe("the first words of a command go into the input line (`fillComposer`)", () => {
+  const lines = (ws: FakeSocket): string[] =>
+    ws.sent
+      .map((raw) => JSON.parse(raw) as { t: string; d?: unknown })
+      .filter((msg) => msg.t === "line")
+      .map((msg) => msg.d as string);
+  const box = () => commandBox() as HTMLTextAreaElement;
+  async function fill(app: GameApp): Promise<void> {
+    app.fillComposer("page Hand=");
+    await tick();
+    await tick();
+  }
+
+  it("waits in the focused box, and the line that was there is one ArrowUp away, as it would have been sent", async () => {
+    const { app, ws } = await mountGame();
+    await fireEvent.click(screen.getByRole("radio", { name: "say" }));
+    await fireEvent.input(box(), { target: { value: "hold on a moment" } });
+    ws.sent.length = 0;
+    await fill(app);
+    await fill(app);
+    expect(document.activeElement).toBe(box());
+    expect(box().value).toBe("page Hand=");
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("say hold on a moment");
+    await fireEvent.keyDown(box(), { key: "ArrowDown" });
+    expect(lines(ws)).toEqual([]);
+    // The sticky mode is off, or the command would be spoken aloud.
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    expect(lines(ws)).toEqual(["page Hand="]);
+  });
+
+  it("keeps a line that ArrowUp had set aside", async () => {
+    const { app } = await mountGame();
+    await fireEvent.input(box(), { target: { value: "look" } });
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    await fireEvent.input(box(), { target: { value: "hold on" } });
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("look");
+    await fill(app);
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("hold on");
+  });
+
+  it("leaves a hidden prompt alone, and no offer near the chat answers it", async () => {
+    const { app, ws } = await mountGame();
+    const data = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/port/panel_offers.json"), "utf8")) as unknown;
+    ws.deliver({ t: "panel", d: { feed: "panel.offers", kind: "keyframe", data } } as OutputEvent, 1);
+    ws.deliver({ t: "prompt", d: { mode: "masked", text: null } } as OutputEvent, 2);
+    await tick();
+    const hidden = screen.getByLabelText<HTMLInputElement>("command input (hidden)");
+    await fireEvent.input(hidden, { target: { value: "hunter2" } });
+    ws.sent.length = 0;
+    await fill(app);
+    await fireEvent.click(screen.getByRole("button", { name: /Accept Passage/ }));
+    expect(hidden.value).toBe("hunter2");
+    expect(lines(ws)).toEqual([]);
   });
 });
 
@@ -242,8 +307,8 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
     expect(sentLines(ws)).toEqual(["help goto"]);
   });
 
-  it("shell top-bar quests badge shows crimson quest-recover (!) until Step 6 mined ore is stowed, then flips to quest-turnin (?)", async () => {
-    const { ws } = await mountGame();
+  it("shell top-bar quests badge shows crimson quest-recover (!) until Step 3 mined ore is stowed, then flips to quest-turnin (?)", async () => {
+    const { app, ws } = await mountGame();
     ws.deliver(
       {
         t: "panel",
@@ -271,7 +336,8 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       } as OutputEvent,
       1,
     );
-    ws.deliver(
+    const quests = (here: boolean, seq: number) =>
+      ws.deliver(
       {
         t: "panel",
         d: {
@@ -281,17 +347,6 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
             schema: 1,
             room_id: "#19",
             room_name: "Exchange Hall",
-            room_markers: [
-              {
-                npc_id: "#31",
-                npc_name: "Rosalind Qureshi-Mbeki",
-                marker: "turn_in",
-                symbol: "?",
-                quest_key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                quest_title: "Scan, Sound, and Mine a Landing Site",
-                category: "guided",
-              },
-            ],
             active: [
               {
                 key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -299,7 +354,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
                 turn_in_name: "Rosalind Qureshi-Mbeki",
                 next_room_entry: "room.c07_exchange",
                 ready_to_finish: true,
-                can_finish_now: true,
+                can_finish_now: here,
                 finish_cmd: "+quest/finish #31=tok6",
                 checkpoints: [
                   { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
@@ -313,8 +368,10 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
           },
         },
       } as OutputEvent,
-      2,
+      seq,
     );
+    quests(false, 2);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     await tick();
 
     const blockedBtn = screen.getByRole("button", { name: /^quests\s*\(!\)$/ });
@@ -350,10 +407,54 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       } as OutputEvent,
       3,
     );
+    quests(true, 4);
     await tick();
 
     const readyBtn = screen.getByRole("button", { name: /^quests\s*\(\?\)$/ });
     expect(readyBtn.classList.contains("quest-turnin")).toBe(true);
     expect(readyBtn.classList.contains("quest-recover")).toBe(false);
+  });
+});
+
+describe("a window whose code is fetched when it first opens (doc 53 unit CL.15)", () => {
+  it("draws the cargo desk after its button, and keeps it through a close", async () => {
+    const { app } = await mountGame([...PANELS, "port.trade"]);
+    // `find` waits on the real clock.
+    vi.useRealTimers();
+    expect(document.querySelector(".tac-backdrop")).toBeNull();
+    await fireEvent.click(screen.getByTitle("Open Cargo Hold & Inventory Manifest [I]"));
+    expect(screen.getByRole("dialog", { name: "this window" }).textContent).toContain("Loading this window…");
+    expect(await screen.findByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "this window" })).toBeNull();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(app.tacsim.activeModal).toBeNull();
+    // Now it is there at once.
+    app.tacsim.openInventoryModal();
+    await tick();
+    expect(screen.getByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+  });
+
+  it("takes the first press of the cargo key, and says so while the desk loads", async () => {
+    const { app } = await mountGame([...PANELS, "port.trade"]);
+    vi.useRealTimers();
+    await fireEvent.keyDown(window, { key: "I", shiftKey: true });
+    expect(app.tacsim.activeModal).toBe("inventory");
+    expect(screen.getByRole("dialog", { name: "this window" }).textContent).toContain("Loading this window…");
+    expect(await screen.findByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+    expect(app.tacsim.activeModal, "the desk that the key asked for").toBe("inventory");
+  });
+
+  it("draws the mind workshop after F10, and the scene behind it takes no keys", async () => {
+    const { app } = await mountGame([...PANELS, "arena.mind", "port.trade"]);
+    vi.useRealTimers();
+    await fireEvent.keyDown(window, { key: "F10" });
+    expect(app.minds.open).toBe(true);
+    const workshop = await screen.findByRole("dialog", { name: "Mind workshop" });
+    expect((workshop as HTMLDialogElement).open).toBe(true);
+    const close = within(workshop).getByRole("button", { name: "Close" });
+    await fireEvent.keyDown(close, { key: "i" });
+    expect(app.tacsim.activeModal).toBeNull();
+    await fireEvent.click(close);
+    expect(app.minds.open).toBe(false);
   });
 });

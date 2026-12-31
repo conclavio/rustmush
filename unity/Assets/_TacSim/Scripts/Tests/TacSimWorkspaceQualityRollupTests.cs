@@ -15,7 +15,7 @@ namespace TacSim.Tests
                 {
                     Id = "neighborhood.broken_hub",
                     RepoPath = "atlas/neighborhood.broken_hub.json",
-                    CurrentDoc = JsonNode.Parse(@"{
+                    CurrentDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                         ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
                         ""entries"": {
                             ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -38,7 +38,7 @@ namespace TacSim.Tests
                                 }
                             }
                         }
-                    }"),
+                    }")),
                 },
                 new StagedContentFile
                 {
@@ -85,11 +85,11 @@ namespace TacSim.Tests
                             ""burst_units"": 1, ""standard_delay_s"": 600, ""deferred_min_s"": 300,
                             ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600, ""aging_s"": 0
                         },
-                        ""scandal_title"": """", ""scandal_summary"": """",
+                        ""scandal_title"": ""Delays"", ""scandal_summary"": ""Traffic waits."",
                         ""retail"": { ""version"": 1, ""standard_minor"": 500, ""priority_minor"": 100, ""quote_secs"": 0, ""reservation_secs"": 60 },
                         ""billing"": {
                             ""tariff"": { ""version"": 1, ""period_secs"": 86400, ""standard_minor"": 5000, ""priority_minor"": 2000, ""sovereign_minor"": 1000, ""quote_secs"": 0 },
-                            ""governments"": []
+                            ""governments"": [{ ""port"": ""ceres_port"", ""institution"": ""registry"", ""government"": ""Freeport"" }]
                         }
                     }"),
                 },
@@ -137,29 +137,35 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AggregatesRollupAndHealsAllStagedPacksIdempotently()
+        public void AggregatesRollupAndHealsThePacksWhoseHealerKeepsTheRuleOnce()
         {
             var files = MakeMixedBrokenWorkspace();
+            files.Add(new StagedContentFile
+            {
+                Id = "tacsim.quests.chain", RepoPath = "quests/chain.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.chain"" }, ""entries"": {
+                    ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""prerequisite"": ""open"", ""checkpoints"": [] } },
+                    ""quest.b"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""B"", ""prerequisite"": { ""completed"": { ""quest"": ""quest.a"" } }, ""checkpoints"": [] } } } }"),
+            });
             var before = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null);
-            Assert.AreEqual(5, before.TotalFiles);
-            Assert.AreEqual(4, before.AuditedFiles);
+            Assert.AreEqual(6, before.TotalFiles);
+            Assert.AreEqual(5, before.AuditedFiles);
             Assert.AreEqual(1, before.UnsupportedFiles);
-            Assert.AreEqual(4, before.BlockedFiles);
+            Assert.AreEqual(5, before.BlockedFiles);
             Assert.AreEqual(0, before.PassingFiles);
-            Assert.AreEqual(4, before.HealableFiles);
+            // The healers of the other three would also change legal fields, so Heal All leaves those packs alone.
+            Assert.AreEqual(2, before.HealableFiles);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.That(before.MarkdownSummary, Does.Contain("## Workspace Content Quality Rollup"));
 
             var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, null);
             Assert.IsTrue(healed.Healed);
-            Assert.AreEqual(4, healed.HealedFilesCount);
-            Assert.Greater(healed.TotalActions, 10);
-            Assert.AreEqual(0, healed.ReportAfter.BlockedFiles);
-            Assert.AreEqual(4, healed.ReportAfter.PassingFiles);
-            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.OverallGrade);
-            Assert.GreaterOrEqual(healed.ReportAfter.OverallScore, 90);
+            CollectionAssert.AreEqual(new[] { "tacsim.quests.chain", "tacsim.relays.service" }, healed.HealedFiles.ConvertAll(f => f.Id));
+            Assert.AreEqual(6, healed.TotalActions);
+            Assert.AreEqual("tacsim.quests.chain/quest.a",
+                healed.HealedFiles[0].NextDoc["entries"]["quest.b"]["def"]["prerequisite"]["completed"].Str("quest"));
+            Assert.AreEqual(1, healed.ReportAfter.PassingFiles);
+            StringAssert.DoesNotMatch("Grade|[Rr]eady|Blocked", healed.Summary + healed.ReportAfter.MarkdownSummary);
 
             var updatedById = new Dictionary<string, JsonNode>();
             for (int i = 0; i < healed.HealedFiles.Count; i++)
@@ -181,7 +187,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomains_Idempotently()
+        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomainsAndLeavesBothAlone()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
@@ -240,31 +246,34 @@ namespace TacSim.Tests
             Assert.IsFalse(before.ReadyForRelease);
 
             var heal = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, cat);
-            Assert.IsTrue(heal.Healed);
-            Assert.AreEqual(2, heal.HealedFilesCount);
-            Assert.IsTrue(heal.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", heal.ReportAfter.OverallGrade);
-            Assert.AreEqual(0, heal.ReportAfter.TotalErrors);
-
-            var nextMap = new Dictionary<string, JsonNode>(System.StringComparer.Ordinal);
-            for (int i = 0; i < heal.HealedFiles.Count; i++)
-                nextMap[heal.HealedFiles[i].Id] = heal.HealedFiles[i].NextDoc;
-            var nextFiles = new List<StagedContentFile>(files.Count);
-            for (int i = 0; i < files.Count; i++)
-            {
-                var f = files[i];
-                nextFiles.Add(new StagedContentFile
-                {
-                    Id = f.Id,
-                    RepoPath = f.RepoPath,
-                    CurrentDoc = nextMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
-                });
-            }
-            Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(nextFiles, cat).Healed);
+            Assert.IsFalse(heal.Healed);
+            Assert.AreEqual(0, before.HealableFiles);
         }
 
         [Test]
-        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_EliminatesRegressionsPrunesAndEmbedsPrBody()
+        public void ARowWithErrorsAndNothingToHeal_NamesItsFirstError()
+        {
+            var lane = JsonNode.Parse(System.IO.File.ReadAllText(TacSimStudioHealersTests.ContentPath("lane/ceres_phobos.json")));
+            var files = new[] { new StagedContentFile { Id = "tacsim.lane", RepoPath = "lane/ceres_phobos.json", CurrentDoc = lane } };
+            Assert.AreEqual(0, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null).Rows[0].ErrorCount);
+            lane["entries"]["ceres_aitken"]["def"]["to"] = JsonNode.FromString("nowhere");
+            var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null).Rows[0];
+            Assert.Greater(row.ErrorCount, 0);
+            Assert.AreEqual("Route 'ceres_aitken' destination 'nowhere' not found.", row.NextAction);
+
+            var quest = new[]
+            {
+                new StagedContentFile
+                {
+                    Id = "tacsim.quests.a", RepoPath = "quests/a.json",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.a"" }, ""entries"": { ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""prerequisite"": ""open"", ""checkpoints"": [] } } } }"),
+                },
+            };
+            Assert.AreEqual("Quest 'A' has 0 checkpoints.", TacSimWorkspaceQualityRollupModel.AnalyzeRollup(quest, null).Rows[0].NextAction);
+        }
+
+        [Test]
+        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_PrunesAndEmbedsPrBodyAndHealsNothing()
         {
             string cleanDrillJson = @"{
                 ""version"": 1,
@@ -310,13 +319,10 @@ namespace TacSim.Tests
             Assert.IsTrue(pipe.Changed);
             Assert.AreEqual(1, pipe.PrunedIds.Count);
             Assert.AreEqual("tacsim.tool.unchanged", pipe.PrunedIds[0]);
-            Assert.AreEqual(1, pipe.HealedFileIds.Count);
-            Assert.AreEqual("tacsim.tool.drill_core_mk1", pipe.HealedFileIds[0]);
             Assert.AreEqual(1, pipe.RegressionsBefore);
-            Assert.AreEqual(0, pipe.RegressionsAfter);
-            Assert.IsTrue(pipe.ReadyForPr);
-            StringAssert.Contains("### Content Studio Quality Gate (30 Domains)", pipe.ComposedPrBody);
-            StringAssert.Contains("Quality Delta vs. Baseline:", pipe.ComposedPrBody);
+            Assert.AreEqual(1, pipe.RegressionsAfter);
+            StringAssert.Contains("### Content Studio advice (30 domains)", pipe.ComposedPrBody);
+            StringAssert.Contains("Change since the baseline:", pipe.ComposedPrBody);
 
             var second = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(pipe.Files, null, null);
             Assert.IsFalse(second.Changed);
@@ -358,7 +364,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, exec.EvaluatedDomainCount);
             Assert.AreEqual(3, exec.TotalStagedFiles);
             Assert.AreEqual("CONDITIONAL", exec.Verdict);
-            Assert.AreEqual("A", exec.Grade);
             Assert.GreaterOrEqual(exec.ExecutiveScore, 90);
             Assert.AreEqual(0, exec.TotalErrors);
             Assert.Greater(exec.TotalWarnings, 0);
@@ -377,7 +382,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, empty.EvaluatedDomainCount);
             Assert.AreEqual(0, empty.RemediationPlan.Count);
             Assert.AreEqual("NO_MATRIX_DOMAINS", empty.Verdict);
-            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(0, empty.ExecutiveScore);
         }
 
         [Test]
@@ -427,6 +432,59 @@ namespace TacSim.Tests
             string md = modal.ExportWorkspaceExecutiveDeltaMarkdown();
             StringAssert.Contains("## Cross-Domain Executive Matrix Regression Gate", md);
             StringAssert.Contains("Surface Mining & Field-Ops Suite", md);
+        }
+
+        // B-196: the rollup checks a picket's pin against the doctrine that the workspace holds.
+        [Test]
+        public void Rollup_ReportsAndHealsAPicketPinThatAStagedDoctrineLeftBehind()
+        {
+            JsonNode cast = TacSimEncounterStudioTests.Shipped("space", "picket_cast.json");
+            string source = TacSimContentWizardGoldenTests.ReadText("content", "minds", "belt_raider.rhai");
+            JsonNode Script(string text)
+            {
+                var doc = JsonNode.NewObject();
+                doc["kind"] = JsonNode.FromString("mind_script");
+                doc["repo_path"] = JsonNode.FromString("minds/belt_raider.rhai");
+                doc["source"] = JsonNode.FromString(text);
+                return doc;
+            }
+            var castFile = new StagedContentFile
+            {
+                Id = "cast", RepoPath = "space/picket_cast.json", BaselinePrettyJson = cast.ToPrettyJson(), CurrentDoc = cast,
+            };
+            var staged = new List<StagedContentFile>
+            {
+                castFile,
+                new StagedContentFile
+                {
+                    Id = "mind", RepoPath = "minds/belt_raider.rhai",
+                    BaselinePrettyJson = Script(source).ToPrettyJson(), CurrentDoc = Script(source + "\n// later\n"),
+                },
+            };
+
+            var alone = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(new[] { castFile }).Rows[0];
+            Assert.AreEqual(0, alone.ErrorCount);
+            Assert.AreEqual("Doctrine digest not checked: its script is not staged", alone.NextAction);
+
+            var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(staged).Rows.Find(r => r.Id == "cast");
+            Assert.AreEqual(1, row.ErrorCount);
+            Assert.AreEqual(1, row.AutoFixableCount);
+            Assert.IsFalse(row.ReadyForRelease);
+            CollectionAssert.AreEqual(new[] { "cast" }, TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(staged).RegressedFileIds);
+            var matrixRow = TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(staged).Rows
+                .Find(r => r.DomainId == "encounters_proving");
+            Assert.AreEqual("regressed", matrixRow.Trend);
+
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(staged);
+            Assert.AreEqual(1, healed.HealedFilesCount);
+            Assert.AreEqual(1, healed.TotalActions);
+            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
+
+            // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
+            var beside = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
+                new[] { castFile }, null, new[] { staged[1] });
+            Assert.AreEqual(1, beside.HealedFilesCount);
+            Assert.AreEqual(0, beside.ReportAfter.TotalErrors);
         }
     }
 }

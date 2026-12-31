@@ -230,6 +230,7 @@ export type OccupancyMoveReason =
 export interface OccupancyRelocationMove {
   npcEntryId: string;
   npcName: string;
+  npcTier: string;
   fromRoomId: string;
   toRoomId: string;
   reason: OccupancyMoveReason;
@@ -266,6 +267,7 @@ function isCrowdedState(count: number, areaM2: number): boolean {
 /**
  * Plan deterministic non-code-bound NPC relocations to rescue orphaned NPCs,
  * staff unstaffed storefronts, relieve overcrowded rooms, and populate empty decks.
+ * Only NPCs of the station's own cast pack move, and never into or out of a restricted room.
  */
 export function planOccupancyRebalance(
   blueprint: StationBlueprint | null,
@@ -310,6 +312,10 @@ export function planOccupancyRebalance(
     return raw;
   };
 
+  const restricted = new Set(
+    blueprint.rooms.filter((r) => r.access === "restricted").map((r) => r.id),
+  );
+
   interface SimRoom {
     roomId: string;
     deckIndex: number;
@@ -335,6 +341,8 @@ export function planOccupancyRebalance(
   interface SimNpc {
     entryId: string;
     name: string;
+    tier: string;
+    owned: boolean;
     roomId: string;
     isOrphan: boolean;
     codeBound: boolean;
@@ -346,6 +354,8 @@ export function planOccupancyRebalance(
       return {
         entryId: n.entryId,
         name: n.name || n.entryId,
+        tier: n.tier,
+        owned: n.packId === overlays?.castPackId,
         roomId: norm,
         isOrphan: !roomIds.has(norm),
         codeBound: Boolean(n.codeBound),
@@ -383,21 +393,23 @@ export function planOccupancyRebalance(
     moves.push({
       npcEntryId: npc.entryId,
       npcName: npc.name,
+      npcTier: npc.tier,
       fromRoomId,
       toRoomId,
       reason,
     });
   };
 
+  const mayMove = (n: SimNpc): boolean => !n.moved && !n.codeBound && n.owned;
   const pickMovableInRoom = (roomId: string): SimNpc | null => {
-    return (
-      simNpcs.find((n) => !n.moved && !n.codeBound && !n.isOrphan && n.roomId === roomId) ?? null
-    );
+    if (restricted.has(roomId)) return null;
+    return simNpcs.find((n) => mayMove(n) && !n.isOrphan && n.roomId === roomId) ?? null;
   };
 
   const pickBestReceiver = (srcRoomId: string | null, preferredDeck: number | null): SimRoom | null => {
     const candidates = [...simRooms.values()].filter(
-      (r) => r.roomId !== srcRoomId && !isCrowdedState(r.npcCount + 1, r.areaM2),
+      (r) =>
+        r.roomId !== srcRoomId && !restricted.has(r.roomId) && !isCrowdedState(r.npcCount + 1, r.areaM2),
     );
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => {
@@ -424,7 +436,13 @@ export function planOccupancyRebalance(
 
   // Pass A: Staff unstaffed storefronts (orphan -> crowded -> lively surplus)
   const unstaffedTargets = [...simRooms.values()]
-    .filter((r) => r.storefrontCount > 0 && r.npcCount === 0 && !isCrowdedState(1, r.areaM2))
+    .filter(
+      (r) =>
+        r.storefrontCount > 0 &&
+        r.npcCount === 0 &&
+        !restricted.has(r.roomId) &&
+        !isCrowdedState(1, r.areaM2),
+    )
     .sort(
       (a, b) =>
         b.storefrontCount - a.storefrontCount ||
@@ -433,7 +451,7 @@ export function planOccupancyRebalance(
     );
 
   for (const target of unstaffedTargets) {
-    const orphan = simNpcs.find((n) => !n.moved && !n.codeBound && n.isOrphan);
+    const orphan = simNpcs.find((n) => mayMove(n) && n.isOrphan);
     if (orphan) {
       executeMove(orphan, target.roomId, "staff_storefront_from_orphan");
       continue;
@@ -474,7 +492,7 @@ export function planOccupancyRebalance(
 
   // Pass B1: Rescue any remaining movable orphan NPCs
   for (const orphan of simNpcs) {
-    if (orphan.moved || orphan.codeBound || !orphan.isOrphan) continue;
+    if (!mayMove(orphan) || !orphan.isOrphan) continue;
     const dst = pickBestReceiver(null, null);
     if (dst) executeMove(orphan, dst.roomId, "rescue_orphan");
   }
@@ -504,7 +522,12 @@ export function planOccupancyRebalance(
     const dNpcCnt = deckNpcCounts.get(deck.index) ?? 0;
     if (dRoomCnt < 2 || dNpcCnt > 0) continue;
     const deckTargets = [...simRooms.values()]
-      .filter((r) => r.deckIndex === deck.index && !isCrowdedState(r.npcCount + 1, r.areaM2))
+      .filter(
+        (r) =>
+          r.deckIndex === deck.index &&
+          !restricted.has(r.roomId) &&
+          !isCrowdedState(r.npcCount + 1, r.areaM2),
+      )
       .sort(
         (a, b) =>
           b.areaM2 - a.areaM2 || (a.roomId < b.roomId ? -1 : a.roomId > b.roomId ? 1 : 0),

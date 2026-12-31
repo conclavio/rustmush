@@ -1,78 +1,133 @@
 <script lang="ts">
-  // Wave P: Visual Squad & Log Desk — Party/Squadron Management (+party),
-  // Hull Black Box Flight Recorder (+hull/box), Customs & Law Receipts (+law),
-  // and Captain's Character Notes (+notes / +note).
+  // The Squad window. The relay board, the orders and reports and the receipts of private sales come from
+  // `port.network`, the notes, the fields, the rigs and the billets from `port.operations`, the parties from
+  // `party`, the homes from `home`, the journey, the watch and what is held from `atlas.travel`, the seats and the
+  // muster from `campaign`, and the relay foundry and the relief cruiser from `port.network` (doc 53 units CL.40, CL.38a,
+  // CL.56, CL.57a, CL.58 and CL.59). A hull's black box (+hull/box) and the relay receipts are only read, so the
+  // server's words show below the window.
 
+  import { untrack } from "svelte";
+  import PortSection from "./PortSection.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import type { Shown } from "$lib/stores/portFeeds.svelte";
+  import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { SENT, type SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
+    type Act,
+    admittedGuests,
+    bayLine,
+    billetCards,
+    createdParties,
+    createParty,
+    DISBAND_PARTY,
+    fieldCards,
+    givenRoles,
+    guestPlaces,
+    HOME_FEED,
+    type HomeCard,
+    homeCards,
+    invitationCards,
+    invitationTimes,
+    invitedPeople,
+    LEAVE_PARTY,
+    leaseOffers,
+    noContactAct,
+    noRowsLine,
+    openFieldNames,
+    PARTY_FEED,
+    type PartyCard,
+    partyCards,
+    quietAct,
+    removeNames,
+    rigCards,
+    rigTermTimes,
+    unreadLine,
+    voidCard,
+    whyOff,
+  } from "$lib/tacsim/squadFeeds";
+  import {
+    CAMPAIGN_FEED,
+    FLEET_FEED,
+    type MusterCard,
+    musterCard,
+    operationCards,
+    seatCards,
+    seatTimes,
+  } from "$lib/tacsim/campaignFeeds";
+  import { nextExpiry } from "$lib/tacsim/tradeFeeds";
+  import {
+    buildBlackBoxCommand,
     buildLawReportCommand,
-    prepareLawReportPreview,
     buildNoteDeleteCommand,
     buildNoteWriteCommand,
-    buildPartyAcceptCommand,
     buildPartyCreateCommand,
-    buildPartyDeclineCommand,
-    buildPartyDisbandCommand,
     buildPartyInviteCommand,
-    buildPartyKickCommand,
-    buildPartyLeaveCommand,
     buildPartyRoleCommand,
-    buildPartyUninviteCommand,
   } from "$lib/tacsim/squadAndLog";
+  import { buildGuestAddCommand } from "$lib/tacsim/quartersAndRelay";
   import {
-    buildFocusCommand,
-    buildGuestAddCommand,
-    buildGuestRemoveCommand,
-    buildHomeLeaveCommand,
-    buildReleaseFocusCommand,
-  } from "$lib/tacsim/quartersAndRelay";
+    interceptedBy,
+    isBusy,
+    journeyCard,
+    lookoutCards,
+    secondsSince,
+    stopCards,
+    TRAVEL_FEED,
+    type TravelCard,
+    watchingCard,
+  } from "$lib/tacsim/travelFeeds";
   import {
     buildInterceptCommand,
-    buildInterceptReleaseCommand,
     buildOrderAckCommand,
     buildOrderIssueCommand,
-    buildSeatAcceptCommand,
-    buildSeatActivateCommand,
-    buildSeatDeclineCommand,
-    buildSeatLeaveCommand,
-    buildStakeoutEndCommand,
-    buildStakeoutStartCommand,
-    buildTravelCancelCommand,
-    buildTravelDepartCommand,
-    canAcknowledgeEnvelope,
   } from "$lib/tacsim/travelSeatsOrders";
   import {
-    buildMusterCommand,
-    buildRelayFleetConsentCommand,
-    buildRelayFleetFundCommand,
-    buildRelayFleetRefitCommand,
-    buildRelayFleetRemoveCommand,
-    buildRelayPairCargoCommand,
-    buildRelayPairCollectCommand,
-    buildRelayPairDiscoverCommand,
-    buildRelayPairStockCommand,
-  } from "$lib/tacsim/relayFoundryAndMuster";
+    fleetCard,
+    FOUNDRY_SECTIONS,
+    type FoundryCard,
+    foundryCard,
+    mountCards,
+    pairCards,
+    refitCards,
+  } from "$lib/tacsim/foundryFeeds";
   import {
     buildFieldFireContactCommand,
     buildFieldMarkContactCommand,
-    buildFieldMarkPartyCommand,
-    buildFieldVoidCommand,
     buildTvBayCommand,
-    buildTvBoardCommand,
-    buildTvLeaseCommand,
-    buildTvPlanClearCommand,
-    buildTvPostureCommand,
-    buildTvQuietCommand,
-    buildTvReturnCommand,
   } from "$lib/tacsim/fieldAndRigs";
+  import {
+    asRow,
+    cutLine,
+    emptyLine,
+    envelopeCards,
+    EVERY_ENVELOPE,
+    listOf,
+    NETWORK_FEED,
+    noteCards,
+    OPERATIONS_FEED,
+    relayCards,
+    relayPairs,
+    saleCards,
+    savedNote,
+    sentOrders,
+    speaksForLine,
+    tariffLine,
+    type NoteCard,
+    type SaleCard,
+  } from "$lib/tacsim/worldFeeds";
 
   let {
     app,
     onCmd,
+    opensOn = null,
     onClose,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
+    /** The tab that whoever opened the window points to. */
+    opensOn?: "field" | "law" | null;
     onClose: () => void;
   } = $props();
 
@@ -87,15 +142,14 @@
     | "blackbox"
     | "law"
     | "notes";
-  let activeTab = $state<SquadTab>("party");
+  // An open void offer lasts seconds, so the desk opens on the tab that takes it.
+  let activeTab = $state<SquadTab>(untrack(() => (app.voidOffer.open ? "field" : (opensOn ?? "party"))));
 
   const FIELD_BEARINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
   const FIELD_BANDS = ["", "close", "near", "far", "distant"] as const;
-  const FIELD_PARTY_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
   let fieldBearing = $state<string>("n");
   let fieldBand = $state<string>("");
-  let fieldPartyLetter = $state<string>("B");
 
   let newPartyName = $state("");
   let inviteDraft = $state("");
@@ -107,213 +161,442 @@
   let interceptDraft = $state("");
   let orderRecipientDraft = $state("");
   let orderBodyDraft = $state("");
-  let relayCargoDraft = $state("");
-  let relayRefitWoDraft = $state("");
-  let musterOpDraft = $state("");
-  let armedLockMusterOp = $state("");
-  let armedLeaveTenancyId = $state("");
-  let armedPartyAction = $state("");
-  // Review B-206: 2-click safety confirmation for lethal `+field/fire`.
-  let armedFieldFire = $state(false);
+  /** The operation whose muster shows. */
+  let musterOf = $state<number | null>(null);
+  const twice = secondPress(() => app);
   let actionHint = $state("");
 
-  const squad = $derived(app.tacsim.squadAndLog);
-  const qr = $derived(app.tacsim.quartersAndRelay);
-  const tso = $derived(app.tacsim.travelSeatsOrders);
-  const rfm = $derived(app.tacsim.relayFoundryAndMuster);
-  const fr = $derived(app.tacsim.fieldAndRigs);
-  const pendingAckCount = $derived(
-    tso.envelopes.filter((e) => canAcknowledgeEnvelope(e)).length,
+  /** What a tab reads from the feeds. */
+  const TAB_SECTIONS: Partial<Record<SquadTab, readonly Shown[]>> = {
+    party: [[PARTY_FEED, ["parties", "invitations"]]],
+    quarters: [[HOME_FEED, ["homes", "guest_of"]]],
+    billets: [[OPERATIONS_FEED, ["stations"]]],
+    field: [[OPERATIONS_FEED, ["active_fields", "open_fields", "rigs"]]],
+    relay: [[NETWORK_FEED, ["relays", ...FOUNDRY_SECTIONS]]],
+    travel: [[TRAVEL_FEED, ["journey", "watch"]]],
+    command: [
+      [CAMPAIGN_FEED, ["operations", "seats"]],
+      [FLEET_FEED, ["hulls"]],
+      [NETWORK_FEED, ["envelopes"], EVERY_ENVELOPE],
+    ],
+    law: [[NETWORK_FEED, ["law_receipts"]]],
+    notes: [[OPERATIONS_FEED, ["notes"]]],
+  };
+  $effect(() => app.portFeeds.showAll(TAB_SECTIONS[activeTab] ?? []));
+  const refreshFeeds = (): void => {
+    app.portFeeds.refreshAll(TAB_SECTIONS[activeTab] ?? []);
+    // It has no hint.
+    if (activeTab === "command") app.portFeeds.refresh(CAMPAIGN_FEED, ["muster"]);
+  };
+  const relayView = $derived(app.portFeeds.view(NETWORK_FEED, "relays"));
+  const relayCount = $derived(relayView.state === "data" ? relayCards(relayView.data).length : 0);
+  const foundryView = $derived(app.portFeeds.view(NETWORK_FEED, "relay_foundry"));
+  const fleetView = $derived(app.portFeeds.view(NETWORK_FEED, "relay_fleet"));
+  const envelopeView = $derived(app.portFeeds.view(NETWORK_FEED, "envelopes", EVERY_ENVELOPE));
+  const envelopes = $derived(
+    envelopeView.state === "data" ? envelopeCards(envelopeView.data, envelopeView.frame) : [],
   );
+  const pendingAckCount = $derived(envelopes.filter((e) => e.acknowledge?.disabled === false).length);
+  const standingCount = $derived(envelopes.filter((e) => e.standing).length);
+  const salesView = $derived(app.portFeeds.view(NETWORK_FEED, "law_receipts"));
+  const sales = $derived(salesView.state === "data" ? saleCards(salesView.data, salesView.frame) : []);
+  const notesView = $derived(app.portFeeds.view(OPERATIONS_FEED, "notes"));
+  const notes = $derived(notesView.state === "data" ? noteCards(notesView.data) : []);
+  const partiesView = $derived(app.portFeeds.view(PARTY_FEED, "parties"));
+  const parties = $derived(partiesView.state === "data" ? partyCards(partiesView.data, partiesView.frame) : []);
+  const invitationsView = $derived(app.portFeeds.view(PARTY_FEED, "invitations"));
+  const invitations = $derived(
+    invitationsView.state === "data" ? invitationCards(invitationsView.data, invitationsView.frame) : [],
+  );
+  const makeParty = $derived(partiesView.state === "data" ? createParty(partiesView.frame) : null);
+  // An invitation that runs out on the screen is asked for again, once: a hint comes only a minute later.
+  askWhenPast(
+    () => app.portFeeds,
+    PARTY_FEED,
+    ["parties", "invitations"],
+    () => activeTab === "party",
+    (now, parties, invitations) => nextExpiry(invitationTimes(parties!["parties"], invitations!["invitations"]), now),
+  );
+  const seatsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "seats"));
+  const seats = $derived(seatsView.state === "data" ? seatCards(seatsView.data, seatsView.frame) : []);
+  // No hint says that the offer of a seat has run out.
+  askWhenPast(
+    () => app.portFeeds,
+    CAMPAIGN_FEED,
+    ["seats"],
+    () => activeTab === "command",
+    (now, seats) => nextExpiry(seatTimes(seats!["seats"], now), now),
+  );
+  const operationsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "operations"));
+  const hullsView = $derived(app.portFeeds.view(FLEET_FEED, "hulls"));
+  const operations = $derived(
+    operationsView.state === "data"
+      ? operationCards(operationsView.data, hullsView.state === "data" ? hullsView.data : null, operationsView.frame)
+      : [],
+  );
+  const musterShown = $derived(operations.some((operation) => operation.id === musterOf) ? musterOf : null);
+  const musterParams = $derived(musterShown === null ? null : { operation: musterShown });
+  $effect(() => {
+    if (activeTab === "command" && musterParams) return app.portFeeds.show(CAMPAIGN_FEED, ["muster"], musterParams);
+  });
+  const homesView = $derived(app.portFeeds.view(HOME_FEED, "homes"));
+  const homes = $derived(homesView.state === "data" ? homeCards(homesView.data) : []);
+  const placesView = $derived(app.portFeeds.view(HOME_FEED, "guest_of"));
+  const places = $derived(placesView.state === "data" ? guestPlaces(placesView.data) : []);
+  const journeyView = $derived(app.portFeeds.view(TRAVEL_FEED, "journey"));
+  const watchView = $derived(app.portFeeds.view(TRAVEL_FEED, "watch"));
+  // The times of a journey and of a hold count down between two answers.
+  let nowMs = $state(Date.now());
+  $effect(() => {
+    if (activeTab !== "travel") return;
+    nowMs = Date.now();
+    const timer = setInterval(() => (nowMs = Date.now()), 1_000);
+    return () => clearInterval(timer);
+  });
+  const billetsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "stations"));
+  const billets = $derived(billetsView.state === "data" ? billetCards(billetsView.data) : []);
+  const fieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "active_fields"));
+  const fields = $derived(fieldCards(fieldsView));
+  const openFieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "open_fields"));
+  const contactOff = $derived(noContactAct(fieldsView));
+  const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));
+  const rigsFrame = $derived(rigsView.state === "data" ? rigsView.frame : null);
+  /** The answer that was held when the term of a rig ended. */
+  let termEndedIn = $state.raw<unknown>(null);
+  const termEnded = $derived(rigsFrame !== null && termEndedIn === rigsFrame);
+  const rigs = $derived(rigsView.state === "data" ? rigCards(rigsView.data, termEnded) : []);
+  const offers = $derived(rigsView.state === "data" ? leaseOffers(rigsView.data, termEnded) : null);
+  // No hint says that the term of a rig has ended. Whoever hands back or leases one then pays for the next term too, so
+  // both are off until the list has been read again. It is asked for once, whether or not that read fails.
+  $effect(() => {
+    const frame = rigsFrame;
+    if (frame === null) return;
+    const left = nextExpiry(rigTermTimes(frame["rigs"], frame), frame);
+    if (left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min(Math.max(0, left - secondsSince(frame, Date.now())) * 1_000, 2 ** 31 - 1_001);
+    const timers = [
+      setTimeout(() => (termEndedIn = frame), wait),
+      setTimeout(() => app.portFeeds.refresh(OPERATIONS_FEED, ["rigs"]), wait + 1_000),
+    ];
+    return () => timers.forEach(clearTimeout);
+  });
+  /** All that Hand Back and Lease say and send. When it changes, a first press asks again. */
+  const rigTerms = $derived(
+    JSON.stringify([rigs.map((rig) => [rig.handBack, rig.handBackNames]), offers?.map((offer) => [offer.lease, offer.names])]),
+  );
+  $effect(() => {
+    void rigTerms;
+    return () => twice.disarm();
+  });
+
+  // What the player may do here goes by where they stand, and no hint says that they came to another place.
+  const BY_PLACE: Partial<Record<SquadTab, Shown>> = {
+    law: [NETWORK_FEED, ["law_receipts"]],
+    relay: [NETWORK_FEED, FOUNDRY_SECTIONS],
+    billets: [OPERATIONS_FEED, ["stations"]],
+    field: [OPERATIONS_FEED, ["rigs"]],
+  };
+  const placeId = $derived(app.roomView?.id);
+  $effect(() => {
+    void placeId;
+    const shown = BY_PLACE[activeTab];
+    if (shown) app.portFeeds.refresh(shown[0], shown[1]);
+  });
+
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
 
-  function refreshCurrentTab(tab: SquadTab, force = false): void {
-    if (tab === "quarters" || tab === "billets" || tab === "relay") {
-      app.tacsim.refreshQuartersAndRelay(tab, force);
-    } else if (tab === "travel" || tab === "command") {
-      app.tacsim.refreshTravelSeatsOrders(tab, force);
-    } else if (tab === "field") {
-      app.tacsim.refreshFieldAndRigs(force);
-    } else {
-      app.tacsim.refreshSquadAndLog(tab, force);
-    }
+  /** Asks for something that is only read. The answer shows below the window, as it came. */
+  function read(cmd: string | null): void {
+    if (!cmd) return;
+    twice.disarm();
+    app.tacsim.logRead(cmd);
+    onCmd(cmd);
   }
 
   function handleInterceptSubmit(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildInterceptCommand(interceptDraft);
+    const whom = interceptDraft.trim();
+    const cmd = buildInterceptCommand(whom);
+    if (intercepting.out) return;
     if (!cmd) {
       actionHint = "Enter a traveler or standing vehicle name to intercept.";
       return;
     }
-    interceptDraft = "";
-    runAndRefresh(cmd, "travel", "");
+    act(cmd, TRAVEL_FEED, "watch");
+    intercepting.send(whom, () => {
+      if (interceptDraft.trim() === whom) interceptDraft = "";
+    });
   }
+  // The name is typed by hand, so a refusal is likely.
+  const intercepting = sentWords(() => watchView, interceptedBy);
 
   function handleIssueOrder(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildOrderIssueCommand(orderRecipientDraft, orderBodyDraft);
+    const body = orderBodyDraft;
+    const cmd = buildOrderIssueCommand(orderRecipientDraft, body);
+    if (order.out) return;
     if (!cmd) {
       actionHint = "Enter both a recipient and an order instruction.";
       return;
     }
-    orderBodyDraft = "";
-    runAndRefresh(cmd, "command", "");
+    act(cmd, NETWORK_FEED, "envelopes");
+    order.send(wordsOf(cmd), () => {
+      if (orderBodyDraft === body) orderBodyDraft = "";
+    });
   }
+  // The recipient is typed by hand, so a refusal is likely.
+  const order = sentWords(() => envelopeView, sentOrders);
 
-  function handleInspectMuster(ev: SubmitEvent): void {
-    ev.preventDefault();
-    const cmd = buildMusterCommand(musterOpDraft, false);
-    if (!cmd) {
-      actionHint = "Enter a valid operation id (e.g. op12).";
-      return;
-    }
-    armedLockMusterOp = "";
+  /** Sends the player's own act, and asks again for what it changes. */
+  function act(cmd: string | null, feed: string, ...sections: string[]): void {
+    if (!cmd) return;
     actionHint = "";
-    app.tacsim.inspectOperationMuster(musterOpDraft);
+    onCmd(cmd);
+    app.portFeeds.refresh(feed, sections);
   }
 
-  function handleLockMuster(opId: string): void {
-    if (armedLockMusterOp !== opId) {
-      armedLockMusterOp = opId;
-      actionHint = `Locking roster for ${opId} is permanent. Click Confirm Lock Roster to proceed.`;
-      return;
-    }
-    armedLockMusterOp = "";
-    runAndRefresh(buildMusterCommand(opId, true), "command", "Invalid operation id.");
+  /** The section that an act waits for, and what else it changes. */
+  interface Ending {
+    feed: string;
+    section: string;
+    also?: readonly string[];
+    sent: SentWords;
   }
+  /** The acts that end or spend something. Each goes out once, and waits for its list to be read again. */
+  const endings = {
+    [PARTY_FEED]: { feed: PARTY_FEED, section: "parties", sent: sentWords(() => partiesView, () => []) },
+    [HOME_FEED]: { feed: HOME_FEED, section: "homes", sent: sentWords(() => homesView, () => []) },
+    rigs: { feed: OPERATIONS_FEED, section: "rigs", sent: sentWords(() => rigsView, () => []) },
+    stations: { feed: OPERATIONS_FEED, section: "stations", sent: sentWords(() => billetsView, () => []) },
+    // Each of them changes the muster too.
+    [CAMPAIGN_FEED]: { feed: CAMPAIGN_FEED, section: "seats", also: ["muster"], sent: sentWords(() => seatsView, () => []) },
+    foundry: {
+      feed: NETWORK_FEED,
+      section: FOUNDRY_SECTIONS[0],
+      also: FOUNDRY_SECTIONS.slice(1),
+      sent: sentWords(() => foundryView, () => []),
+    },
+  };
+  function sendEnding(of: keyof typeof endings, ends: Act, names: string): void {
+    const { feed, section, also = [], sent }: Ending = endings[of];
+    if (!ends.command || sent.out || !twice.press(ends.command, names)) return;
+    act(ends.command, feed, section, ...also);
+    sent.send(ends.command, () => {});
+    if (ends.command.endsWith("/permissions go")) askForLoans();
+  }
+
+  /** The loans of a rig land a moment after the command, and nothing tells of it. */
+  let loansLand: ReturnType<typeof setTimeout> | undefined;
+  function askForLoans(): void {
+    clearTimeout(loansLand);
+    loansLand = setTimeout(() => app.portFeeds.refresh(OPERATIONS_FEED, ["rigs"]), 2_000);
+  }
+  $effect(() => () => clearTimeout(loansLand));
+
+  function fileReport(sale: SaleCard): void {
+    const cmd = buildLawReportCommand(sale.id);
+    if (cmd && twice.press(cmd, sale.names)) act(cmd, NETWORK_FEED, "law_receipts");
+  }
+
+  function lockRoster(muster: MusterCard): void {
+    if (muster.lock?.command && twice.press(muster.lock.command, muster.lockNames)) {
+      act(muster.lock.command, CAMPAIGN_FEED, "seats", "muster");
+    }
+  }
+
+  /** The desk's two-press buttons: what each sends, and what it names. */
+  const fieldFireCmd = $derived(buildFieldFireContactCommand(fieldBearing, fieldBand || null));
+  const fieldRow = $derived(`bearing ${fieldBearing.toUpperCase()}${fieldBand ? `, ${fieldBand} band` : ", any band"}`);
+  const fieldFireNames = $derived(`opens fire on ${fieldRow}; it can cost faction standing`);
+  const fieldMarkCmd = $derived(buildFieldMarkContactCommand(fieldBearing, fieldBand || null));
+  const fieldMarkNames = $derived(`opens a field and marks the contact hostile: ${fieldRow}`);
 
   function selectTab(tab: SquadTab): void {
     activeTab = tab;
     actionHint = "";
-    armedLeaveTenancyId = "";
-    armedPartyAction = "";
-    armedFieldFire = false;
-    refreshCurrentTab(tab, false);
+    twice.disarm();
   }
 
-  function handleFieldOpenFire(): void {
-    const cmd = buildFieldFireContactCommand(fieldBearing, fieldBand || null);
-    if (!cmd) {
-      actionHint = "Pick a bearing.";
-      return;
-    }
-    if (!armedFieldFire) {
-      armedFieldFire = true;
-      actionHint = `Opening fire on bearing ${fieldBearing} risks faction standing. Click Confirm Fire to proceed.`;
-      return;
-    }
-    armedFieldFire = false;
+  /** Both open a field, in which the shot of a friend can come. */
+  function openField(cmd: string | null, names: string): void {
     actionHint = "";
-    // Review B-162: Never follow `+field/fire` with an automatic `+field`/`+tv` refresh;
-    // the server pushes `FIELD_OPENED`/`VOID_OFFERED` unsolicited and expires a friendly-fire
-    // void offer on the very next command.
-    onCmd(cmd);
+    if (cmd && contactOff === null && twice.press(cmd, names)) act(cmd, OPERATIONS_FEED, "active_fields");
   }
 
-  function handleLeaveParty(partyId: string): void {
-    const key = `leave:${partyId}`;
-    if (armedPartyAction !== key) {
-      armedPartyAction = key;
-      actionHint = `Leaving party #${partyId}. Click Confirm Leave to proceed.`;
-      return;
-    }
-    armedPartyAction = "";
-    runAndRefresh(buildPartyLeaveCommand(partyId), "party", "Could not leave party.");
-  }
-
-  function handleDisbandParty(partyId: string): void {
-    const key = `disband:${partyId}`;
-    if (armedPartyAction !== key) {
-      armedPartyAction = key;
-      actionHint = `Disbanding party #${partyId} is permanent. Click Confirm Disband to proceed.`;
-      return;
-    }
-    armedPartyAction = "";
-    runAndRefresh(buildPartyDisbandCommand(partyId), "party", "Could not disband party.");
-  }
-
-  function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
+  function handleAdmit(home: HomeCard): void {
+    const whom = guestDraft.trim();
+    const cmd = buildGuestAddCommand(whom, home.id);
+    if (admitting.out) return;
     if (!cmd) {
-      actionHint = errMsg;
+      actionHint = "Enter a valid character name or dbref to let into your home.";
       return;
     }
-    actionHint = "";
-    onCmd(cmd);
-    setTimeout(() => refreshCurrentTab(scope, true), 350);
+    act(cmd, HOME_FEED, "homes");
+    admitting.send(`${home.id} ${whom}`, () => {
+      if (guestDraft.trim() === whom) guestDraft = "";
+    });
   }
-
-  function handleAddGuest(tenancyId: string): void {
-    const cmd = buildGuestAddCommand(guestDraft, tenancyId);
-    if (!cmd) {
-      actionHint = "Enter a valid character name or dbref to invite into your quarters.";
-      return;
-    }
-    guestDraft = "";
-    runAndRefresh(cmd, "quarters", "");
-  }
-
-  function handleLeaveHome(tenancyId: string): void {
-    if (armedLeaveTenancyId !== tenancyId) {
-      armedLeaveTenancyId = tenancyId;
-      actionHint = `Moving out of tenancy #${tenancyId} is permanent. Click Confirm Move Out to proceed.`;
-      return;
-    }
-    armedLeaveTenancyId = "";
-    runAndRefresh(buildHomeLeaveCommand(tenancyId), "quarters", "");
-  }
+  // The server can refuse somebody who is not found, or who lives there.
+  const admitting = sentWords(() => homesView, admittedGuests);
 
   function handleCreateParty(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildPartyCreateCommand(newPartyName);
+    const name = newPartyName.trim();
+    const cmd = buildPartyCreateCommand(name);
+    if (creating.out || makeParty?.disabled !== false) return;
     if (!cmd) {
       actionHint = "Enter a short party name using letters, numbers, or spaces.";
       return;
     }
-    newPartyName = "";
-    runAndRefresh(cmd, "party", "");
+    act(cmd, PARTY_FEED, "parties");
+    creating.send(name, () => {
+      if (newPartyName.trim() === name) newPartyName = "";
+    });
   }
+  // The server can refuse a name, and somebody who is not found.
+  const creating = sentWords(() => partiesView, createdParties);
 
-  function handleInvite(partyId: string): void {
-    const cmd = buildPartyInviteCommand(inviteDraft, partyId);
+  function handleInvite(party: PartyCard): void {
+    const whom = inviteDraft.trim();
+    const cmd = buildPartyInviteCommand(whom, party.id);
+    if (inviting.out) return;
     if (!cmd) {
       actionHint = "Enter a valid pilot name or dbref to invite.";
       return;
     }
-    inviteDraft = "";
-    runAndRefresh(cmd, "party", "");
+    act(cmd, PARTY_FEED, "parties");
+    inviting.send(cmd.slice("+party/invite ".length), () => {
+      if (inviteDraft.trim() === whom) inviteDraft = "";
+    });
   }
+  const inviting = sentWords(() => partiesView, invitedPeople);
 
-  function handleSetRole(partyId: string): void {
-    const cmd = buildPartyRoleCommand(roleMemberDraft, roleLabelDraft, partyId);
+  function handleSetRole(party: PartyCard): void {
+    const [whom, role] = [roleMemberDraft, roleLabelDraft];
+    const cmd = buildPartyRoleCommand(whom, role, party.id);
+    if (naming.out) return;
     if (!cmd) {
       actionHint = "Enter a member name and a simple role label.";
       return;
     }
-    roleMemberDraft = "";
-    roleLabelDraft = "";
-    runAndRefresh(cmd, "party", "");
+    act(cmd, PARTY_FEED, "parties");
+    naming.send(cmd.slice("+party/role ".length), () => {
+      if (roleMemberDraft !== whom || roleLabelDraft !== role) return;
+      roleMemberDraft = "";
+      roleLabelDraft = "";
+    });
   }
+  const naming = sentWords(() => partiesView, givenRoles, true);
 
   function handleSaveNote(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildNoteWriteCommand("me", noteCatDraft, noteBodyDraft);
+    const [category, body] = [noteCatDraft, noteBodyDraft];
+    const cmd = buildNoteWriteCommand(category, body);
+    if (saving.out) return;
     if (!cmd) {
-      actionHint = "Enter a single-word category (letters/numbers/underscore) and note text.";
+      actionHint = "Enter a category of letters, digits, '-', '_' and '.', and the text of the note.";
       return;
     }
-    noteCatDraft = "";
-    noteBodyDraft = "";
-    runAndRefresh(cmd, "notes", "");
+    act(cmd, OPERATIONS_FEED, "notes");
+    saving.send(cmd.slice("+note me/".length), () => {
+      if (noteCatDraft !== category || noteBodyDraft !== body) return;
+      noteCatDraft = "";
+      noteBodyDraft = "";
+    });
   }
+  // The server can refuse a note that is too long, or one more than it keeps.
+  const saving = sentWords(() => notesView, savedNote, true);
 
-  function editNote(category: string, text: string): void {
-    noteCatDraft = category;
-    noteBodyDraft = text;
+  function editNote(note: NoteCard): void {
+    noteCatDraft = note.category;
+    // The box is one line, and takes the line breaks out without a space.
+    noteBodyDraft = note.text.replace(/[\r\n]+/g, " ");
     actionHint = "";
   }
+
+  const eraseNames = (note: NoteCard): string => `deletes your note ${note.category} for good`;
+
+  function eraseNote(note: NoteCard): void {
+    const cmd = buildNoteDeleteCommand(note.category);
+    if (cmd && twice.press(cmd, eraseNames(note))) act(cmd, OPERATIONS_FEED, "notes");
+  }
 </script>
+
+{#snippet cut(list: unknown)}
+  {#if cutLine(list)}<div class="sq-sub">{cutLine(list)}</div>{/if}
+{/snippet}
+
+{#snippet unread(list: unknown)}
+  {#if unreadLine(list)}<div class="sq-sub">{unreadLine(list)}</div>{/if}
+{/snippet}
+
+{#snippet reasons(lines: readonly string[])}
+  {#each lines as line (line)}<div class="sq-sub">{line}</div>{/each}
+{/snippet}
+
+{#snippet actButton(it: Act, feed: string, sections: string | string[], tone = "")}
+  <button type="button" class={["sq-btn", tone]} disabled={it.disabled} onclick={() => act(it.command, feed, ...[sections].flat())}>
+    {it.label}
+  </button>
+{/snippet}
+
+{#snippet travelCard(card: TravelCard, section: string, tone = "")}
+  <div class="sq-card">
+    <div class="sq-card-row">
+      <div>
+        <div class="sq-card-name">{card.title}</div>
+        {#each card.lines as line (line)}<div class="sq-sub">{line}</div>{/each}
+      </div>
+      {#if card.act}{@render actButton(card.act, TRAVEL_FEED, section, tone)}{/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet foundryCards(cards: readonly FoundryCard[])}
+  <div class="sq-list">
+    {#each cards as card, i (i)}
+      <div class="sq-card">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-card-name">
+              {card.title}
+              <span class={["sq-badge", card.tone]}>{card.state}</span>
+            </div>
+            {#each card.lines as line, li (li)}<div class="sq-sub">{line}</div>{/each}
+          </div>
+          <div class="sq-actions">
+            {#each card.acts as it (it.label)}
+              {#if it.names}
+                {@render endButton("foundry", it, it.names)}
+              {:else}
+                {@render actButton(it, NETWORK_FEED, [...FOUNDRY_SECTIONS], "accent")}
+              {/if}
+            {/each}
+          </div>
+        </div>
+        {@render reasons(whyOff(card.acts))}
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet endButton(of: keyof typeof endings, it: Act, names: string, title?: string)}
+  <button
+    type="button"
+    class="sq-btn danger"
+    disabled={it.disabled || endings[of].sent.out}
+    title={title}
+    onclick={() => sendEnding(of, it, names)}
+  >
+    {#if it.command !== null && endings[of].sent.words === it.command}
+      {SENT}
+    {:else}
+      {twice.armed(it.command, names) ? `Confirm ${it.label}` : it.label}
+    {/if}
+  </button>
+{/snippet}
 
 <div class="sq-shell" role="dialog" aria-modal="true" aria-label="Squad and Captain's Log Desk">
   <header class="sq-header">
@@ -325,11 +608,10 @@
       <button
         type="button"
         class="sq-btn"
+        disabled={activeTab === "blackbox"}
         onclick={() => {
-          armedPartyAction = "";
-          armedLeaveTenancyId = "";
-          armedFieldFire = false;
-          refreshCurrentTab(activeTab, true);
+          twice.disarm();
+          refreshFeeds();
         }}
       >
         Refresh
@@ -346,10 +628,10 @@
       onclick={() => selectTab("party")}
     >
       Party &amp; Squadron
-      {#if squad.invitations.length > 0}
-        <span class="sq-pill alert">{squad.invitations.length} inv</span>
-      {:else if squad.parties.length > 0}
-        <span class="sq-pill">{squad.parties.length}</span>
+      {#if invitations.length > 0}
+        <span class="sq-pill alert">{invitations.length} inv</span>
+      {:else if parties.length > 0}
+        <span class="sq-pill">{parties.length}</span>
       {/if}
     </button>
     <button
@@ -359,8 +641,8 @@
       onclick={() => selectTab("quarters")}
     >
       Quarters
-      {#if qr.tenancies.length > 0}
-        <span class="sq-pill">{qr.tenancies.length}</span>
+      {#if homes.length + places.length > 0}
+        <span class="sq-pill">{homes.length + places.length}</span>
       {/if}
     </button>
     <button
@@ -370,8 +652,8 @@
       onclick={() => selectTab("billets")}
     >
       Billets
-      {#if qr.billets.length > 0}
-        <span class="sq-pill">{qr.billets.length}</span>
+      {#if billets.length > 0}
+        <span class="sq-pill">{billets.length}</span>
       {/if}
     </button>
     <button
@@ -381,8 +663,8 @@
       onclick={() => selectTab("relay")}
     >
       Relay Net
-      {#if qr.relayLinks.length > 0}
-        <span class="sq-pill">{qr.relayLinks.length}</span>
+      {#if relayCount > 0}
+        <span class="sq-pill">{relayCount}</span>
       {/if}
     </button>
     <button
@@ -392,10 +674,8 @@
       onclick={() => selectTab("travel")}
     >
       Travel &amp; Watch
-      {#if tso.isTraveling || tso.activeWatchCheckpoint}
+      {#if isBusy(journeyView.state === "data" && journeyView.data, watchView.state === "data" && watchView.data)}
         <span class="sq-pill warn">Active</span>
-      {:else if tso.routes.length > 0}
-        <span class="sq-pill">{tso.routes.length}</span>
       {/if}
     </button>
     <button
@@ -407,10 +687,10 @@
       Seats &amp; Orders
       {#if pendingAckCount > 0}
         <span class="sq-pill alert">{pendingAckCount} ack</span>
-      {:else if tso.activeSeatId}
+      {:else if seats.some((seat) => seat.act?.label === "Leave Seat")}
         <span class="sq-pill warn">Seat</span>
-      {:else if tso.seats.length > 0 || tso.standingOrders.length > 0}
-        <span class="sq-pill">{tso.seats.length + tso.standingOrders.length}</span>
+      {:else if seats.length + standingCount > 0}
+        <span class="sq-pill">{seats.length + standingCount}</span>
       {/if}
     </button>
     <button
@@ -420,12 +700,12 @@
       onclick={() => selectTab("field")}
     >
       Field &amp; Rigs
-      {#if fr.friendlyFireVoidPending}
+      {#if app.voidOffer.open}
         <span class="sq-pill alert">Void FF</span>
-      {:else if fr.inField}
+      {:else if fields.length > 0}
         <span class="sq-pill warn">Field</span>
-      {:else if fr.rigs.some((r) => !r.isEmpty)}
-        <span class="sq-pill">{fr.rigs.filter((r) => !r.isEmpty).length}</span>
+      {:else if rigs.length > 0}
+        <span class="sq-pill">{rigs.length}</span>
       {/if}
     </button>
     <button
@@ -435,9 +715,6 @@
       onclick={() => selectTab("blackbox")}
     >
       Hull Black Box
-      {#if squad.blackBoxTrips.length > 0}
-        <span class="sq-pill">{squad.blackBoxTrips.length}</span>
-      {/if}
     </button>
     <button
       type="button"
@@ -446,8 +723,8 @@
       onclick={() => selectTab("law")}
     >
       Customs &amp; Law
-      {#if squad.lawReceipts.length > 0}
-        <span class="sq-pill warn">{squad.lawReceipts.length}</span>
+      {#if sales.length > 0}
+        <span class="sq-pill warn">{sales.length}</span>
       {/if}
     </button>
     <button
@@ -457,8 +734,8 @@
       onclick={() => selectTab("notes")}
     >
       Captain's Notes
-      {#if squad.notes.length > 0}
-        <span class="sq-pill">{squad.notes.length}</span>
+      {#if notes.length > 0}
+        <span class="sq-pill">{notes.length}</span>
       {/if}
     </button>
   </nav>
@@ -466,6 +743,7 @@
   {#if actionHint}
     <div class="sq-hint">{actionHint}</div>
   {/if}
+  <SecondPressLine {twice} />
 
   <div class="sq-body">
     {#if activeTab === "party"}
@@ -478,137 +756,92 @@
           bind:value={newPartyName}
           maxlength="48"
         />
-        <button type="submit" class="sq-btn accent">Form Party</button>
+        <button type="submit" class="sq-btn accent" disabled={makeParty?.disabled !== false || creating.out}>Form Party</button>
       </form>
+      {#if makeParty?.reason}<div class="sq-sub">{makeParty.reason}</div>{/if}
 
-      {#if squad.invitations.length > 0}
+      {#if invitationsView.state !== "data" || invitations.length > 0 || emptyLine(invitationsView.data, "")}
         <section class="sq-section">
           <div class="sq-section-title">Pending Invitations</div>
-          <div class="sq-list">
-            {#each squad.invitations as inv (inv.partyId)}
-              <div class="sq-card invite">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">#{inv.partyId} {inv.partyName}</div>
-                    <div class="sq-sub">Invited by {inv.fromLeader}</div>
+          <PortSection view={invitationsView} onRefresh={refreshFeeds}>
+            {#snippet children(list)}
+              {#if emptyLine(list, "")}<div class="sq-empty">{emptyLine(list, "")}</div>{/if}
+              <div class="sq-list">
+                {#each invitations as inv, i (i)}
+                  <div class="sq-card invite">
+                    <div class="sq-card-row">
+                      <div>
+                        <div class="sq-card-name">{inv.title}</div>
+                        <div class="sq-sub">{inv.detail}</div>
+                      </div>
+                      <div class="sq-actions">
+                        {#each inv.acts as it (it.label)}
+                          {#if it.offered}
+                            {@render actButton(it, PARTY_FEED, "invitations", it.label === "Accept" ? "accent" : "danger")}
+                          {/if}
+                        {/each}
+                      </div>
+                    </div>
+                    {@render reasons(whyOff(inv.acts))}
                   </div>
-                  <div class="sq-actions">
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() =>
-                        runAndRefresh(buildPartyAcceptCommand(inv.partyId), "party", "Invalid party id.")}
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() =>
-                        runAndRefresh(buildPartyDeclineCommand(inv.partyId), "party", "Invalid party id.")}
-                    >
-                      Decline
-                    </button>
-                  </div>
-                </div>
+                {/each}
               </div>
-            {/each}
-          </div>
+              {@render cut(list)}
+            {/snippet}
+          </PortSection>
         </section>
       {/if}
 
       <section class="sq-section">
         <div class="sq-section-title">Active Parties</div>
-        {#if squad.parties.length === 0}
-          <div class="sq-empty">
-            {squad.partyNotice || "You are not currently in any party. Form one above or wait for an invitation."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each squad.parties as party (party.id)}
-              <div class="sq-card" class:locked={party.isLocked}>
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      #{party.id} {party.name}
-                      <span class="sq-badge" class:warn={party.isLocked}>{party.status}</span>
+        <PortSection view={partiesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if parties.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You are not in a party.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each parties as party, i (i)}
+                <div class="sq-card" class:locked={party.isLocked}>
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        #{party.id} {party.name}
+                        <span class="sq-badge" class:warn={party.isLocked}>{party.state}</span>
+                      </div>
+                      <div class="sq-sub">Leader: {party.leader}</div>
                     </div>
-                    <div class="sq-sub">Leader: {party.leader}</div>
-                  </div>
-                  {#if !party.isLocked}
                     <div class="sq-actions">
-                      <button
-                        type="button"
-                        class="sq-btn"
-                        class:danger={armedPartyAction === `leave:${party.id}`}
-                        onclick={() => handleLeaveParty(party.id)}
-                      >
-                        {armedPartyAction === `leave:${party.id}` ? "Confirm Leave" : "Leave"}
-                      </button>
-                      <button
-                        type="button"
-                        class="sq-btn danger"
-                        onclick={() => handleDisbandParty(party.id)}
-                      >
-                        {armedPartyAction === `disband:${party.id}` ? "Confirm Disband" : "Disband"}
-                      </button>
+                      {@render endButton(PARTY_FEED, party.leave, LEAVE_PARTY)}
+                      {@render endButton(PARTY_FEED, party.disband, DISBAND_PARTY)}
                     </div>
-                  {/if}
-                </div>
+                  </div>
 
-                <div class="sq-chip-row">
-                  {#each party.members as mem (mem.name)}
-                    <div class="sq-chip">
-                      <span>{mem.name}</span>
-                      {#if mem.role}
-                        <span class="sq-role">{mem.role}</span>
-                      {/if}
-                      {#if !party.isLocked && mem.name.toLowerCase() !== party.leader.toLowerCase()}
-                        <button
-                          type="button"
-                          class="sq-chip-x"
-                          title={`Remove ${mem.name}`}
-                          onclick={() =>
-                            runAndRefresh(
-                              buildPartyKickCommand(mem.name, party.id),
-                              "party",
-                              "Could not remove member.",
-                            )}
-                        >
-                          ×
-                        </button>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-
-                {#if party.invited.length > 0}
-                  <div class="sq-sub">
-                    Pending invites:
-                    {#each party.invited as invName (invName)}
-                      <span class="sq-inv-chip">
-                        {invName}
-                        {#if !party.isLocked}
-                          <button
-                            type="button"
-                            class="sq-chip-x"
-                            title={`Cancel invitation for ${invName}`}
-                            onclick={() =>
-                              runAndRefresh(
-                                buildPartyUninviteCommand(invName, party.id),
-                                "party",
-                                "Could not cancel invitation.",
-                              )}
-                          >
-                            ×
-                          </button>
+                  <div class="sq-chip-row">
+                    {#if party.members === null}<span class="sq-sub">Members: unknown</span>{/if}
+                    {#each party.members ?? [] as who, wi (wi)}
+                      <div class="sq-chip">
+                        <span>{who.name}</span>
+                        {#if who.note}<span class="sq-role">{who.note}</span>{/if}
+                        {#if who.out.offered}
+                          {@render endButton(PARTY_FEED, who.out, removeNames(who), `Remove ${who.name}`)}
                         {/if}
-                      </span>
+                      </div>
                     {/each}
                   </div>
-                {/if}
 
-                {#if !party.isLocked}
+                  {#if party.invited === null}<div class="sq-sub">Pending invites: unknown</div>{/if}
+                  {#if party.invited?.length}
+                    <div class="sq-sub">
+                      Pending invites:
+                      {#each party.invited as who, wi (wi)}
+                        <span class="sq-inv-chip">
+                          {who.name}, {who.note}
+                          {#if who.out.offered}{@render actButton(who.out, PARTY_FEED, "parties")}{/if}
+                        </span>
+                      {/each}
+                    </div>
+                  {/if}
+
                   <div class="sq-inline-controls">
                     <div class="sq-inline-group">
                       <input
@@ -621,7 +854,8 @@
                       <button
                         type="button"
                         class="sq-btn accent"
-                        onclick={() => handleInvite(party.id)}
+                        disabled={party.invite.disabled || inviting.out}
+                        onclick={() => handleInvite(party)}
                       >
                         Invite
                       </button>
@@ -644,104 +878,91 @@
                       <button
                         type="button"
                         class="sq-btn"
-                        onclick={() => handleSetRole(party.id)}
+                        disabled={party.setRole.disabled || naming.out}
+                        onclick={() => handleSetRole(party)}
                       >
                         Set Role
                       </button>
                     </div>
                   </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
+                  {@render reasons(party.reasons)}
+                </div>
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "quarters"}
       <section class="sq-section">
-        <div class="sq-section-title">Residence &amp; Guest Access</div>
-        {#if qr.tenancies.length === 0}
-          <div class="sq-empty">
-            {qr.homeNotice || "You have no home and no standing guest invitation."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.tenancies as home, idx (`${home.tenancyId}-${home.propertyName}-${idx}`)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {home.propertyName}
-                      {#if home.isGuestOnly}
-                        <span class="sq-badge">Guest Access</span>
-                      {:else}
-                        <span class="sq-badge accent">Tenancy #{home.tenancyId} · {home.status}</span>
-                      {/if}
+        <div class="sq-section-title">Your Homes</div>
+        <PortSection view={homesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if homes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no home.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each homes as home, i (i)}
+                <div class="sq-card">
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        {home.property} (#{home.id})
+                        <span class="sq-badge accent">{home.status}</span>
+                      </div>
+                      {#each home.lines as line (line)}<div class="sq-sub">{line}</div>{/each}
                     </div>
-                    {#if !home.isGuestOnly && home.tenants.length > 0}
-                      <div class="sq-sub">Tenants: {home.tenants.join(", ")}</div>
-                    {/if}
+                    {#if home.leave}{@render endButton(HOME_FEED, home.leave, home.leaveNames)}{/if}
                   </div>
-                  {#if !home.isGuestOnly}
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() => handleLeaveHome(home.tenancyId)}
-                    >
-                      {armedLeaveTenancyId === home.tenancyId ? "Confirm Move Out" : "Move Out"}
-                    </button>
-                  {/if}
-                </div>
-
-                {#if home.pendingNotice}
-                  <div class="sq-prose">Notice: {home.pendingNotice}</div>
-                {/if}
-
-                {#if !home.isGuestOnly}
-                  <div class="sq-chip-row">
-                    {#if home.guests.length === 0}
-                      <span class="sq-sub">No guests admitted.</span>
-                    {:else}
-                      {#each home.guests as guestName (guestName)}
+                  {#if home.guestsLine}<div class="sq-sub">{home.guestsLine}</div>{/if}
+                  {#if home.guests.length > 0}
+                    <div class="sq-chip-row">
+                      {#each home.guests as guest, gi (gi)}
                         <span class="sq-chip">
-                          {guestName}
-                          <button
-                            type="button"
-                            class="sq-chip-x"
-                            title={`Remove guest ${guestName}`}
-                            onclick={() =>
-                              runAndRefresh(
-                                buildGuestRemoveCommand(guestName, home.tenancyId),
-                                "quarters",
-                                "Invalid guest name.",
-                              )}
-                          >
-                            ×
-                          </button>
+                          {guest.name}
+                          {@render actButton(guest.sendAway, HOME_FEED, "homes")}
                         </span>
                       {/each}
-                    {/if}
-                  </div>
-                  <div class="sq-inline-group">
-                    <input
-                      type="text"
-                      class="sq-input compact"
-                      aria-label={`Admit guest to tenancy ${home.tenancyId}`}
-                      placeholder="Admit guest by name..."
-                      bind:value={guestDraft}
-                    />
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() => handleAddGuest(home.tenancyId)}
-                    >
-                      Admit Guest
-                    </button>
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
+                    </div>
+                  {/if}
+                  {#if home.admit}
+                    <div class="sq-inline-group">
+                      <input
+                        type="text"
+                        class="sq-input compact"
+                        aria-label={`Admit a guest to home ${home.id}`}
+                        placeholder="Admit guest by name..."
+                        bind:value={guestDraft}
+                      />
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        disabled={home.admit.disabled || admitting.out}
+                        onclick={() => handleAdmit(home)}
+                      >
+                        {home.admit.label}
+                      </button>
+                    </div>
+                  {/if}
+                  {@render reasons(home.reasons)}
+                </div>
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
+      </section>
+      <section class="sq-section">
+        <div class="sq-section-title">Guest Access</div>
+        <PortSection view={placesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if places.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no standing invitation.")}</div>
+            {/if}
+            {#each places as place, i (i)}<div class="sq-sub">{place}: you are a guest here.</div>{/each}
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "billets"}
       <section class="sq-section">
@@ -749,585 +970,203 @@
         <div class="sq-sub">
           Switch foreground control between ships, rigs, or assigned proxy stations with one click.
         </div>
-        {#if qr.billets.length === 0}
-          <div class="sq-empty">
-            {qr.billetsNotice || "You hold no active control billets."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.billets as billet, idx (`${billet.unitName}-${billet.stationId}-${idx}`)}
-              <div class="sq-card" class:invite={billet.isFocused}>
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {billet.unitName} · {billet.stationId}
-                      {#if billet.isFocused}
-                        <span class="sq-badge accent">Focused</span>
-                      {/if}
-                      {#if billet.isProxySeat}
-                        <span class="sq-badge warn">Proxy Seat</span>
-                      {/if}
+        <PortSection view={billetsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if billets.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You hold no billets.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each billets as billet, i (i)}
+                <div class="sq-card" class:invite={billet.isFocused}>
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        {billet.title}
+                        {#if billet.isFocused}<span class="sq-badge accent">Focused</span>{/if}
+                      </div>
+                      <div class="sq-sub">{billet.detail}</div>
                     </div>
-                    <div class="sq-sub">Role: {billet.role}</div>
+                    <div class="sq-actions">
+                      {#each billet.acts as it (it.label)}{@render actButton(it, OPERATIONS_FEED, "stations", "accent")}{/each}
+                      {#if billet.giveUp}{@render endButton("stations", billet.giveUp, billet.giveUpNames)}{/if}
+                    </div>
                   </div>
-                  <div class="sq-actions">
-                    {#if billet.isFocused}
-                      <button
-                        type="button"
-                        class="sq-btn warn"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildReleaseFocusCommand(billet.isProxySeat),
-                            "billets",
-                            "Could not release focus.",
-                          )}
-                      >
-                        {billet.isProxySeat ? "Leave Seat" : "Release Focus"}
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="sq-btn accent"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildFocusCommand(billet.unitName, billet.stationId),
-                            "billets",
-                            "Invalid unit or station billet.",
-                          )}
-                      >
-                        Take Control
-                      </button>
-                    {/if}
-                  </div>
+                  {@render reasons(billet.reasons)}
                 </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "relay"}
       <section class="sq-section">
         <div class="sq-section-title">Corridor Relay Board &amp; Light-Speed Tariffs</div>
-        {#if qr.relayBoardHeader}
-          <div class="sq-prose">{qr.relayBoardHeader}</div>
-        {/if}
-        {#if qr.relayTariffLine}
-          <div class="sq-sub">{qr.relayTariffLine}</div>
-        {/if}
-
-        {#if qr.relayLinks.length === 0}
-          <div class="sq-empty">
-            {qr.relayNotice || "No discoverable relay links reported yet."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.relayLinks as link, idx (idx)}
-              {@const svc = link.serviceState.toLowerCase()}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {link.scheduleDetail}
-                  </div>
-                  <div class="sq-actions">
-                    <span class="sq-badge">{link.userClass}</span>
-                    <span
-                      class="sq-badge"
-                      class:accent={svc === "served"}
-                      class:warn={svc === "throttled"}
-                      class:danger={svc === "suspended"}
-                    >
-                      {link.serviceState}
-                    </span>
-                  </div>
-                </div>
-                <div class="sq-sub">Link state: {link.pairState}</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="sq-section-title">Arrived Relay Receipts</div>
-        {#if qr.relayReceipts.length === 0}
-          <div class="sq-empty">No arrived relay traffic receipts on record.</div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.relayReceipts as rec, idx (idx)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {rec.pair} · {rec.kind}
-                    <span class="sq-badge">{rec.trafficClass}</span>
-                  </div>
-                  <span class="sq-sub">{rec.units} units</span>
-                </div>
-                <div class="sq-sub">{rec.timing}</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Lunar Relay Foundry &amp; Mobile Relay Fleet</div>
-            <div class="sq-sub">
-              Manufacture commercial relay pairs at Luna and track the Concord relief hull commissioning.
-            </div>
-          </div>
-          <div class="sq-actions">
-            <button
-              type="button"
-              class="sq-btn"
-              onclick={() => runAndRefresh(buildRelayPairStockCommand(), "relay", "")}
-            >
-              Issue Stock
-            </button>
-            <button
-              type="button"
-              class="sq-btn accent"
-              onclick={() => runAndRefresh(buildRelayFleetFundCommand(), "relay", "")}
-            >
-              Fund Fleet
-            </button>
-            <button
-              type="button"
-              class="sq-btn warn"
-              onclick={() => runAndRefresh(buildRelayFleetConsentCommand(), "relay", "")}
-            >
-              Postmaster Consent
-            </button>
-          </div>
-        </div>
-
-        {#if rfm.hasFleetData}
-          <div class="sq-card invite">
-            <div class="sq-card-row">
-              <div class="sq-card-name">
-                A Half Afloat · Hull #{rfm.fleetHullId}
-                <span class="sq-badge accent">{rfm.fleetProgress} / {rfm.fleetProgressMax}</span>
-                <span class="sq-badge">Treasury {rfm.treasuryPayments}/{rfm.treasuryPaymentsMax}</span>
-              </div>
-              <div class="sq-actions">
-                <span class="sq-badge" class:accent={rfm.postmasterConsent}>
-                  {rfm.postmasterConsent ? "Consent Recorded" : "Needs Consent"}
-                </span>
-                <span class="sq-badge" class:accent={rfm.refitDone}>
-                  {rfm.refitDone ? "Refitted" : "Awaiting Refit"}
-                </span>
-                <span class="sq-badge" class:accent={rfm.mounted}>
-                  {rfm.mounted ? "Mounted" : "Unmounted"}
-                </span>
-              </div>
-            </div>
-            <div class="sq-create-bar">
-              <input
-                type="text"
-                class="sq-input"
-                aria-label="Mobile fleet refit work order hex"
-                placeholder="Work order hex (16 chars) for fleet refit..."
-                bind:value={relayRefitWoDraft}
-                maxlength="24"
-              />
-              <button
-                type="button"
-                class="sq-btn accent"
-                disabled={!relayRefitWoDraft.trim()}
-                onclick={() => {
-                  const wo = relayRefitWoDraft;
-                  relayRefitWoDraft = "";
-                  runAndRefresh(buildRelayFleetRefitCommand(wo), "relay", "Enter a 16-char hex work order.");
-                }}
-              >
-                Refit Fleet
-              </button>
-              <button
-                type="button"
-                class="sq-btn danger"
-                onclick={() => runAndRefresh(buildRelayFleetRemoveCommand(), "relay", "")}
-              >
-                Remove Pair
-              </button>
-            </div>
-          </div>
-        {:else if rfm.fleetNotice}
-          <div class="sq-sub">{rfm.fleetNotice}</div>
-        {/if}
-
-        {#if rfm.hasFoundryData}
-          <div class="sq-card">
-            <div class="sq-card-row">
-              <div class="sq-card-name">
-                Lunar Relay Foundry #{rfm.facilityId} (Org {rfm.ownerOrg})
-              </div>
-              <div class="sq-actions">
-                <span class="sq-badge">Blanks {rfm.blanksIssued}/{rfm.installableLimit}</span>
-                <span class="sq-badge accent">Receipts {rfm.receiptsCount}/{rfm.installableLimit}</span>
-              </div>
-            </div>
-            <div class="sq-sub">
-              Vault {rfm.vaultId} · Blanks received: {rfm.blanksReceived} · Original stock: {rfm.originalStockIssued ? "Issued" : "Pending"}
-            </div>
-            {#if rfm.receipts.length > 0}
+        <PortSection view={relayView} onRefresh={refreshFeeds}>
+          {#snippet children(relays)}
+            {@const links = relayCards(relays)}
+            <div class="sq-sub">{tariffLine(relays)}</div>
+            {#if speaksForLine(relays)}<div class="sq-sub">{speaksForLine(relays)}</div>{/if}
+            {#if links.length === 0}
+              <div class="sq-empty">{emptyLine(relayPairs(relays), "No public relay service.")}</div>
+            {:else}
               <div class="sq-list">
-                {#each rfm.receipts as rec (rec.workOrderHex)}
-                  <div class="sq-card-row">
-                    <div class="sq-sub">
-                      WO <code>{rec.workOrderHex}</code> · Lot {rec.consumedLot} · {rec.collected ? "Collected" : "Ready"}
+                {#each links as link, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div class="sq-card-name">{link.title}</div>
+                      <div class="sq-actions">
+                        <span class="sq-badge">{link.serviceClass}</span>
+                        <span
+                          class="sq-badge"
+                          class:accent={link.service === "Served"}
+                          class:warn={link.service === "Throttled"}
+                          class:danger={link.service === "Suspended"}
+                        >
+                          {link.service}
+                        </span>
+                      </div>
                     </div>
-                    {#if !rec.collected}
-                      <button
-                        type="button"
-                        class="sq-btn accent"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildRelayPairCollectCommand(rec.workOrderHex),
-                            "relay",
-                            "Invalid work order.",
-                          )}
-                      >
-                        Collect Pair
-                      </button>
-                    {/if}
+                    <div class="sq-sub">Link state: {link.state}</div>
+                    {#each link.notes as note, ni (ni)}<div class="sq-sub">{note}</div>{/each}
                   </div>
                 {/each}
               </div>
+              {@render cut(relayPairs(relays))}
             {/if}
-            <div class="sq-create-bar">
-              <input
-                type="text"
-                class="sq-input"
-                aria-label="Relay cargo half dbref"
-                placeholder="Relay cargo half #id (load, unload, or discover)..."
-                bind:value={relayCargoDraft}
-                maxlength="20"
-              />
-              <button
-                type="button"
-                class="sq-btn accent"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairCargoCommand(true, id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Load
-              </button>
-              <button
-                type="button"
-                class="sq-btn warn"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairCargoCommand(false, id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Unload
-              </button>
-              <button
-                type="button"
-                class="sq-btn"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairDiscoverCommand(id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Discover
-              </button>
-            </div>
-          </div>
-        {:else if rfm.foundryNotice}
-          <div class="sq-sub">{rfm.foundryNotice}</div>
+          {/snippet}
+        </PortSection>
+
+        <div class="sq-card-row">
+          <div class="sq-section-title">Arrived Relay Receipts</div>
+          <button type="button" class="sq-btn accent" onclick={() => read("+relay/receipts")}>Read Receipts</button>
+        </div>
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-section-title">Lunar Relay Foundry</div>
+        <PortSection view={foundryView} onRefresh={refreshFeeds}>
+          {#snippet children(foundry)}
+            {@const { pairs, mounts_here } = asRow(foundry)}
+            {@render foundryCards([foundryCard(foundry)])}
+            <div class="sq-section-title">Your Relay Pairs</div>
+            {@render foundryCards(pairCards(foundry))}
+            {#if !listOf(pairs)?.length}<div class="sq-empty">{noRowsLine(pairs, "You have no relay pair.")}</div>{/if}
+            {@render unread(pairs)}
+            {@render cut(pairs)}
+            <div class="sq-section-title">Installed Here</div>
+            {@render foundryCards(mountCards(foundry))}
+            {#if !listOf(mounts_here)?.length}
+              <div class="sq-empty">{emptyLine(mounts_here, "You see no installed relay half here.")}</div>
+            {/if}
+            {@render cut(mounts_here)}
+          {/snippet}
+        </PortSection>
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-section-title">The Relief Cruiser</div>
+        {#if fleetView.state === "not_here"}
+          <div class="sq-empty">There is no relief program.</div>
+        {:else}
+          <PortSection view={fleetView} onRefresh={refreshFeeds}>
+            {#snippet children(fleet, frame)}
+              {@const { refits } = asRow(fleet)}
+              {@render foundryCards([fleetCard(fleet, frame), ...refitCards(fleet)])}
+              {#if listOf(refits) === null}<div class="sq-empty">Your whole relay pairs: unknown</div>{/if}
+              {@render cut(refits)}
+            {/snippet}
+          </PortSection>
         {/if}
       </section>
     {:else if activeTab === "travel"}
       <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Journey Status &amp; Routes</div>
-            <div class="sq-sub">
-              {tso.travelStatusText || "Checking active road journeys and carrier passages..."}
-            </div>
-          </div>
-          {#if tso.isTraveling && !tso.isAboardCarrier}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildTravelCancelCommand(), "travel", "")}
-            >
-              Turn Back / Stop
-            </button>
-          {/if}
-        </div>
-
-        {#if tso.standingVehicle}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">
-              Standing vehicle here: <strong>{tso.standingVehicle}</strong> — board it to travel, or hold its doors below.
-            </div>
-            <button
-              type="button"
-              class="sq-btn warn"
-              onclick={() =>
-                runAndRefresh(
-                  buildInterceptCommand(tso.standingVehicle),
-                  "travel",
-                  "Invalid vehicle name.",
-                )}
-            >
-              Hold Vehicle
-            </button>
-          </div>
-        {/if}
-
-        {#if tso.routes.length === 0}
-          <div class="sq-empty">
-            {tso.travelNotice || "No road routes listed from this location."}
-          </div>
+        <div class="sq-section-title">Your Journey</div>
+        {#if journeyView.state === "not_here"}
+          <div class="sq-empty">You are not traveling.</div>
         {:else}
-          <div class="sq-list">
-            {#each tso.routes as route, idx (`${route.place}-${route.mode}-${idx}`)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {route.place}
-                      <span class="sq-badge accent">{route.mode}</span>
-                      <span class="sq-badge">{route.eta}</span>
-                    </div>
-                    <div class="sq-sub">
-                      Via {route.way}{route.leavesFrom ? ` · Leaves from ${route.leavesFrom}` : ""}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    class="sq-btn accent"
-                    disabled={tso.isTraveling}
-                    onclick={() =>
-                      runAndRefresh(
-                        buildTravelDepartCommand(
-                          route.place,
-                          route.isStrandedEnd ? null : route.mode,
-                        ),
-                        "travel",
-                        "Invalid route.",
-                      )}
-                  >
-                    Depart
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
+          <PortSection view={journeyView} onRefresh={refreshFeeds}>
+            {#snippet children(journey, frame)}
+              {@const card = journeyCard(journey, frame, secondsSince(frame, nowMs))}
+              {@render travelCard(card, "journey", "danger")}
+              {@render reasons(whyOff(card.act ? [card.act] : []))}
+            {/snippet}
+          </PortSection>
         {/if}
       </section>
 
       <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Checkpoint Watch &amp; Interception</div>
-            <div class="sq-sub">
-              {#if tso.activeWatchCheckpoint}
-                Watching <strong>{tso.activeWatchCheckpoint}</strong> along the {tso.activeWatchWay}.
-              {:else}
-                Stake out a road checkpoint or intercept an arriving traveler or standing vehicle.
-              {/if}
+        <div class="sq-section-title">Checkpoint Watch &amp; Interception</div>
+        <PortSection view={watchView} onRefresh={refreshFeeds}>
+          {#snippet children(watch, frame)}
+            {@const lookouts = lookoutCards(watch)}
+            {@const { checkpoints, holding } = asRow(watch)}
+            {@render travelCard(watchingCard(watch), "watch", "danger")}
+            {#if lookouts.length === 0}
+              <div class="sq-empty">{emptyLine(checkpoints, "No road out of here has a checkpoint you could watch.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each lookouts as lookout, i (i)}{@render travelCard(lookout, "watch", "warn")}{/each}
             </div>
-          </div>
-          {#if tso.activeWatchCheckpoint}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildStakeoutEndCommand(), "travel", "")}
-            >
-              End Watch
-            </button>
-          {/if}
-        </div>
-
-        {#if tso.checkpoints.length === 0}
-          <div class="sq-empty">
-            {tso.watchNotice || "No watchable checkpoints on roads out of this location."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each tso.checkpoints as cp (cp.name)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">{cp.name}</div>
-                    <div class="sq-sub">On the {cp.way}</div>
-                  </div>
-                  <button
-                    type="button"
-                    class="sq-btn warn"
-                    disabled={tso.isTraveling}
-                    onclick={() =>
-                      runAndRefresh(
-                        buildStakeoutStartCommand(cp.name),
-                        "travel",
-                        "Invalid checkpoint.",
-                      )}
-                  >
-                    Watch Checkpoint
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-
+            {@render cut(checkpoints)}
+            {@render reasons(whyOff(lookouts.flatMap((lookout) => lookout.act ?? [])))}
+            <div class="sq-list">
+              {#each stopCards(watch, frame, secondsSince(frame, nowMs)) as card, i (i)}
+                {@render travelCard(card, "watch", "warn")}
+                {@render reasons(whyOff(card.act ? [card.act] : []))}
+              {/each}
+            </div>
+            {#if !listOf(holding)?.length}<div class="sq-empty">{emptyLine(holding, "You hold nobody.")}</div>{/if}
+            {@render cut(holding)}
+          {/snippet}
+        </PortSection>
         <form class="sq-create-bar" onsubmit={handleInterceptSubmit}>
           <input
             type="text"
             class="sq-input"
             aria-label="Traveler or vehicle to intercept"
-            placeholder="Traveler or standing vehicle name..."
+            placeholder="The whole name of a traveler, or a vehicle..."
             bind:value={interceptDraft}
             maxlength="64"
           />
-          <button type="submit" class="sq-btn warn">Intercept / Hold</button>
-          <button
-            type="button"
-            class="sq-btn"
-            disabled={!interceptDraft.trim()}
-            onclick={() => {
-              const target = interceptDraft;
-              interceptDraft = "";
-              runAndRefresh(buildInterceptReleaseCommand(target), "travel", "Enter a target name.");
-            }}
-          >
-            Release
-          </button>
+          <button type="submit" class="sq-btn warn" disabled={intercepting.out}>Intercept</button>
         </form>
-
-        {#if tso.heldTarget || tso.pendingInterceptTarget}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">
-              {#if tso.heldTarget}
-                Holding <strong>{tso.heldTarget}</strong> here.
-              {:else}
-                Waiting to intercept <strong>{tso.pendingInterceptTarget}</strong>.
-              {/if}
-            </div>
-            <button
-              type="button"
-              class="sq-btn"
-              onclick={() =>
-                runAndRefresh(
-                  buildInterceptReleaseCommand(tso.heldTarget || tso.pendingInterceptTarget),
-                  "travel",
-                  "No active target.",
-                )}
-            >
-              Release {tso.heldTarget || tso.pendingInterceptTarget}
-            </button>
-          </div>
-        {:else if tso.interceptNotice}
-          <div class="sq-sub">{tso.interceptNotice}</div>
-        {/if}
       </section>
     {:else if activeTab === "command"}
       <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Proxy Seats &amp; Crew Call</div>
-            <div class="sq-sub">
-              Accept an offered crew-call seat, then activate it when ready to drive the NPC station.
-            </div>
-          </div>
-          {#if tso.activeSeatId}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildSeatLeaveCommand(), "command", "")}
-            >
-              Leave Seat ({tso.activeSeatId})
-            </button>
-          {/if}
+        <div class="sq-section-title">Proxy Seats &amp; Crew Call</div>
+        <div class="sq-sub">
+          In a seat you direct an NPC at a station of a unit. Accept it first, and activate it when you are ready to drive.
         </div>
-
-        {#if tso.activeSeatId}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">
-              Driving seat <strong>{tso.activeSeatId}</strong> — directing <strong>{tso.activeSeatNpc}</strong>
-              at <code>{tso.activeSeatStation}</code>.
-            </div>
-          </div>
-        {/if}
-
-        {#if tso.seats.length === 0}
-          <div class="sq-empty">
-            {tso.seatsNotice || "No proxy seats are currently offered to you."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each tso.seats as seat (`${seat.operationId}-${seat.seatId}`)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {seat.seatId} · {seat.operationId}
-                      <span class="sq-badge accent">{seat.station}</span>
-                      {#if seat.isAcceptedByMe}
-                        <span class="sq-badge warn">Dormant</span>
-                      {:else if seat.isTaken}
-                        <span class="sq-badge">Taken</span>
-                      {:else}
-                        <span class="sq-badge accent">Open</span>
-                      {/if}
+        <PortSection view={seatsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if seats.length === 0}
+              <div class="sq-empty">{emptyLine(list, "No seats are offered to you.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each seats as seat, i (i)}
+                <div class="sq-card">
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        {seat.title}
+                        <span class={["sq-badge", seat.tone]}>{seat.state}</span>
+                      </div>
+                      {#each seat.lines as line, li (li)}<div class="sq-sub">{line}</div>{/each}
                     </div>
-                  </div>
-                  <div class="sq-actions">
-                    {#if !seat.isTaken}
-                      <button
-                        type="button"
-                        class="sq-btn accent"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildSeatAcceptCommand(seat.operationId, seat.seatId),
-                            "command",
-                            "Invalid seat reference.",
-                          )}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        class="sq-btn danger"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildSeatDeclineCommand(seat.operationId, seat.seatId),
-                            "command",
-                            "Invalid seat reference.",
-                          )}
-                      >
-                        Decline
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="sq-btn warn"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildSeatActivateCommand(seat.operationId, seat.seatId),
-                            "command",
-                            "Invalid seat reference.",
-                          )}
-                      >
-                        Activate
-                      </button>
+                    {#if seat.act && seat.names}
+                      {@render endButton(CAMPAIGN_FEED, seat.act, seat.names)}
+                    {:else if seat.act}
+                      {@render actButton(seat.act, CAMPAIGN_FEED, ["seats", "muster"], "accent")}
                     {/if}
                   </div>
+                  {@render reasons(whyOff(seat.act ? [seat.act] : []))}
                 </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
 
       <section class="sq-section">
@@ -1349,170 +1188,202 @@
             bind:value={orderBodyDraft}
             maxlength="300"
           />
-          <button type="submit" class="sq-btn accent">Issue Order</button>
+          <button type="submit" class="sq-btn accent" disabled={order.out}>Issue Order</button>
         </form>
 
-        {#if tso.ordersNotice}
-          <div class="sq-sub">{tso.ordersNotice}</div>
-        {/if}
-
-        {#if tso.standingOrders.length > 0}
-          <div class="sq-list">
-            {#each tso.standingOrders as ord, idx (`${ord.source}-${ord.revision}-${idx}`)}
-              <div class="sq-card invite">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">Standing Order · Rev {ord.revision}</div>
-                  <span class="sq-badge accent">From {ord.source}</span>
-                </div>
-                <div class="sq-sub">"{ord.payload}"</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        {#if tso.envelopes.length === 0 && tso.standingOrders.length === 0}
-          <div class="sq-empty">
-            {tso.ordersNotice || "No issued or received command envelopes yet."}
-          </div>
-        {:else if tso.envelopes.length > 0}
-          <div class="sq-list">
-            {#each tso.envelopes as env (env.id)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {env.isOutbound ? "Out" : "In"} #{env.id} · Rev {env.revision}
-                      <span
-                        class="sq-badge"
-                        class:accent={env.state === "Acknowledged"}
-                        class:warn={env.state === "Delivered" || env.state === "Transmitted"}
-                        class:danger={env.state === "Expired"}
-                      >
-                        {env.state}
-                      </span>
-                    </div>
-                    <div class="sq-sub">
-                      From {env.source} · Age {env.age}{env.hops ? ` · Hops ${env.hops}` : ""}
-                    </div>
-                    <div class="sq-sub">"{env.payload}"</div>
-                  </div>
-                  {#if canAcknowledgeEnvelope(env)}
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() =>
-                        runAndRefresh(
-                          buildOrderAckCommand(env.id),
-                          "command",
-                          "Invalid envelope id.",
-                        )}
-                    >
-                      Acknowledge
-                    </button>
-                  {/if}
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Operation Muster &amp; Roster Lock</div>
-            <div class="sq-sub">
-              Inspect human, NPC, and vacant station assignments for an operation, or lock its roster before launch.
-            </div>
-          </div>
-          {#if rfm.hasMusterData && rfm.musterOperationId && !rfm.rosterLocked}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => handleLockMuster(rfm.musterOperationId)}
-            >
-              {armedLockMusterOp === rfm.musterOperationId
-                ? `Confirm Lock (${rfm.musterOperationId})`
-                : `Lock Roster (${rfm.musterOperationId})`}
-            </button>
-          {/if}
-        </div>
-
-        <form class="sq-create-bar" onsubmit={handleInspectMuster}>
-          <input
-            type="text"
-            class="sq-input"
-            aria-label="Operation id for muster inspection"
-            placeholder="Operation id (e.g. op12)..."
-            bind:value={musterOpDraft}
-            maxlength="24"
-          />
-          <button type="submit" class="sq-btn accent">Check Muster</button>
-        </form>
-
-        {#if rfm.hasMusterData}
-          <div class="sq-card">
-            <div class="sq-card-row">
-              <div class="sq-card-name">
-                Operation {rfm.musterOperationId}
-                <span class="sq-badge" class:warn={rfm.rosterLocked} class:accent={!rfm.rosterLocked}>
-                  {rfm.rosterLocked ? "Roster Locked" : "Roster Open"}
-                </span>
-              </div>
-              <span class="sq-badge" class:danger={rfm.vacancies > 0}>
-                {rfm.vacancies} {rfm.vacancies === 1 ? "Vacancy" : "Vacancies"}
-              </span>
-            </div>
-            {#if rfm.musterSlots.length === 0}
-              <div class="sq-sub">{rfm.musterNotice || "No committed units on this operation."}</div>
+        <PortSection view={envelopeView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if envelopes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "No traffic.")}</div>
             {:else}
               <div class="sq-list">
-                {#each rfm.musterSlots as slot, idx (`${slot.unitName}-${slot.station}-${idx}`)}
-                  <div class="sq-card-row">
-                    <div class="sq-sub">
-                      <strong>{slot.unitName}</strong> · <code>{slot.station}</code>
+                {#each envelopes as env, i (i)}
+                  <div class="sq-card" class:invite={env.standing}>
+                    <div class="sq-card-row">
+                      <div>
+                        <div class="sq-card-name">
+                          {env.title}
+                          <span
+                            class="sq-badge"
+                            class:accent={env.state === "Acknowledged"}
+                            class:warn={env.state === "Delivered" || env.state === "Transmitted"}
+                            class:danger={env.state === "Expired"}
+                          >
+                            {env.state}
+                          </span>
+                        </div>
+                        <div class="sq-sub">From {env.from}{env.to ? ` to ${env.to}` : ""} · Age {env.age}</div>
+                        <div class="sq-sub">{env.words}</div>
+                      </div>
+                      {#if env.acknowledge?.offered}
+                        <div class="sq-actions">
+                          {#if env.acknowledge.reason}<span class="sq-sub">{env.acknowledge.reason}</span>{/if}
+                          <button
+                            type="button"
+                            class="sq-btn accent"
+                            disabled={env.acknowledge.disabled}
+                            onclick={() => act(buildOrderAckCommand(env.id), NETWORK_FEED, "envelopes")}
+                          >
+                            Acknowledge
+                          </button>
+                        </div>
+                      {/if}
                     </div>
-                    <span class="sq-badge" class:danger={slot.isVacant} class:accent={!slot.isVacant}>
-                      {slot.fillLabel}
-                    </span>
                   </div>
                 {/each}
               </div>
+              {@render cut(list)}
             {/if}
-          </div>
-        {/if}
+          {/snippet}
+        </PortSection>
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-section-title">Operation Muster &amp; Roster Lock</div>
+        <div class="sq-sub">
+          Who crews your units in an operation, and which stations are vacant. Its declarer can lock the roster before it begins.
+        </div>
+        <PortSection view={operationsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if operations.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You take part in no operation.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each operations as operation, i (i)}
+                {@const isShown = operation.id !== null && operation.id === musterShown}
+                <div class="sq-card" class:invite={isShown}>
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        {operation.title}
+                        <span class="sq-badge">{operation.state}</span>
+                      </div>
+                      {#each operation.lines as line, li (li)}<div class="sq-sub">{line}</div>{/each}
+                    </div>
+                    <div class="sq-actions">
+                      {#if operation.commit?.offered}
+                        {@render actButton(operation.commit, CAMPAIGN_FEED, ["operations", "muster"])}
+                      {/if}
+                      {#if !isShown}
+                        <button
+                          type="button"
+                          class="sq-btn accent"
+                          disabled={operation.id === null}
+                          onclick={() => {
+                            twice.disarm();
+                            musterOf = operation.id;
+                          }}
+                        >
+                          Show Muster
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                  {@render reasons(whyOff(operation.commit ? [operation.commit] : []))}
+                  {#if isShown && musterParams}
+                    <PortSection view={app.portFeeds.view(CAMPAIGN_FEED, "muster", musterParams)} onRefresh={refreshFeeds}>
+                      {#snippet children(data)}
+                        {@const muster = musterCard(data, operation)}
+                        <div class="sq-card-row">
+                          <div>
+                            <span class={["sq-badge", muster.isLocked ? "warn" : "accent"]}>{muster.roster}</span>
+                            <span class="sq-badge">{muster.vacancies}</span>
+                          </div>
+                          {#if muster.lock?.offered}
+                            <button
+                              type="button"
+                              class="sq-btn danger"
+                              disabled={muster.lock.disabled}
+                              onclick={() => lockRoster(muster)}
+                            >
+                              {twice.armed(muster.lock.command, muster.lockNames) ? "Confirm Lock Roster" : "Lock Roster"}
+                            </button>
+                          {/if}
+                        </div>
+                        {#each muster.slots as slot, si (si)}
+                          <div class="sq-card-row">
+                            <div class="sq-sub">{slot.title}</div>
+                            <span class={["sq-badge", slot.isVacant ? "danger" : "accent"]}>{slot.filledBy}</span>
+                          </div>
+                        {/each}
+                        {#if muster.slotsLine}<div class="sq-sub">{muster.slotsLine}</div>{/if}
+                        {@render reasons(whyOff(muster.lock ? [muster.lock] : []))}
+                        <div class="sq-sub">Nothing says when somebody sits down or leaves. Refresh looks again.</div>
+                      {/snippet}
+                    </PortSection>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "field"}
       <section class="sq-section">
         <div class="sq-card-row">
           <div>
             <div class="sq-section-title">Tactical Ground Field &amp; ROE</div>
-            <div class="sq-sub">
-              {#if fr.inField}
-                Field #{fr.fieldOrdinal} open on <strong>{fr.fieldSite}</strong>
-                {fr.myPartyLetter ? ` · Party ${fr.myPartyLetter}` : ""}
-                {fr.partiesCount > 0 ? ` · ${fr.partiesCount} parties on ground` : ""}
-              {:else}
-                {fr.fieldNotice || "No active ground field holds a party of yours."}
-              {/if}
-            </div>
           </div>
-          {#if fr.friendlyFireVoidPending}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildFieldVoidCommand(), "field", "")}
-            >
-              Void Friendly Fire
-            </button>
-          {/if}
         </div>
 
-        {#if fr.friendlyFireVoidPending}
+        {#if app.voidOffer.offer}
+          {@const offer = voidCard(app.voidOffer.offer)}
           <div class="sq-preview-banner">
-            <div class="sq-preview-text">{fr.friendlyFireAlert}</div>
+            <div class="sq-preview-text">
+              {#each offer.lines as line, i (i)}<div>{line}</div>{/each}
+              {@render reasons(whyOff([offer.act]))}
+            </div>
+            {#if offer.act.offered}{@render actButton(offer.act, OPERATIONS_FEED, "active_fields", "danger")}{/if}
           </div>
         {/if}
+
+        <PortSection view={fieldsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if fields.length === 0 && noRowsLine(list, "x")}
+              <div class="sq-empty">{noRowsLine(list, "No field holds a party of yours.")}</div>
+            {/if}
+            {#each fields as field, i (i)}
+              <div class="sq-card">
+                <div class="sq-card-name">{field.title}</div>
+                <div class="sq-sub">{field.detail}</div>
+                <div class="sq-sub">{field.units.join(" · ")}</div>
+                {#if field.partiesLine}<div class="sq-sub">{field.partiesLine}</div>{/if}
+                {#each field.parties ?? [] as party, pi (pi)}
+                  <div class="sq-card-row">
+                    <div>
+                      Party {party.letter}
+                      <span
+                        class="sq-badge"
+                        class:danger={party.tone === "hostile"}
+                        class:accent={party.tone === "friendly"}
+                      >
+                        {party.mark}
+                      </span>
+                    </div>
+                    <div class="sq-actions">
+                      {#each party.acts as it (it.label)}
+                        {#if it.offered}{@render actButton(it, OPERATIONS_FEED, "active_fields")}{/if}
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+                {@render reasons(field.reasons)}
+              </div>
+            {/each}
+            {@render unread(list)}
+          {/snippet}
+        </PortSection>
+
+        <PortSection view={openFieldsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {@const names = openFieldNames(list)}
+            <div class="sq-sub">
+              {names.length > 0 ? `Open fields: ${names.join(", ")}` : noRowsLine(list, "No field is open anywhere.")}
+            </div>
+            {@render unread(list)}
+          {/snippet}
+        </PortSection>
 
         <div class="sq-card">
           <div class="sq-card-name">Surface Contact Engagement (Bearing &amp; Range Band)</div>
@@ -1542,89 +1413,23 @@
             <button
               type="button"
               class="sq-btn warn"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldMarkContactCommand(fieldBearing, fieldBand || null),
-                  "field",
-                  "Pick a bearing.",
-                )}
+              disabled={contactOff !== null}
+              onclick={() => openField(fieldMarkCmd, fieldMarkNames)}
             >
-              Mark Hostile
+              {twice.armed(fieldMarkCmd, fieldMarkNames) ? "Confirm Hostile?" : "Mark Hostile"}
             </button>
             <button
               type="button"
               class="sq-btn danger"
-              onclick={handleFieldOpenFire}
+              disabled={contactOff !== null}
+              onclick={() => openField(fieldFireCmd, fieldFireNames)}
             >
-              {armedFieldFire ? "Confirm Fire?" : "Open Fire"}
+              {twice.armed(fieldFireCmd, fieldFireNames) ? "Confirm Fire?" : "Open Fire"}
             </button>
           </div>
+          {#if contactOff}<div class="sq-sub">{contactOff}</div>{/if}
         </div>
 
-        <div class="sq-card">
-          <div class="sq-card-name">In-Field Party ROE Marks</div>
-          <div class="sq-actions">
-            {#each FIELD_PARTY_LETTERS as letter (letter)}
-              <button
-                type="button"
-                class="sq-btn"
-                class:accent={fieldPartyLetter === letter}
-                onclick={() => (fieldPartyLetter = letter)}
-              >
-                Party {letter}
-              </button>
-            {/each}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldMarkPartyCommand(fieldPartyLetter, "hostile"),
-                  "field",
-                  "Invalid party.",
-                )}
-            >
-              Hostile
-            </button>
-            <button
-              type="button"
-              class="sq-btn accent"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldMarkPartyCommand(fieldPartyLetter, "friendly"),
-                  "field",
-                  "Invalid party.",
-                )}
-            >
-              Friendly
-            </button>
-            <button
-              type="button"
-              class="sq-btn"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldMarkPartyCommand(fieldPartyLetter, "clear"),
-                  "field",
-                  "Invalid party.",
-                )}
-            >
-              Clear Mark
-            </button>
-          </div>
-          {#if fr.partyMarks.length > 0}
-            <div class="sq-actions">
-              {#each fr.partyMarks as pm (pm.partyLetter)}
-                <span
-                  class="sq-badge"
-                  class:danger={pm.mark.toLowerCase() === "hostile"}
-                  class:accent={pm.mark.toLowerCase() === "friendly"}
-                >
-                  Party {pm.partyLetter}: {pm.mark}
-                </span>
-              {/each}
-            </div>
-          {/if}
-        </div>
       </section>
 
       <section class="sq-section">
@@ -1639,171 +1444,73 @@
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildTvBayCommand(true), "field", "")}
+              onclick={() => act(buildTvBayCommand(true), OPERATIONS_FEED, "rigs")}
             >
               Enter Bay
             </button>
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildTvBayCommand(false), "field", "")}
+              onclick={() => act(buildTvBayCommand(false), OPERATIONS_FEED, "rigs")}
             >
               Exit Bay
             </button>
-            <button
-              type="button"
-              class="sq-btn"
-              class:warn={fr.quietSoundings}
-              onclick={() => runAndRefresh(buildTvQuietCommand(!fr.quietSoundings), "field", "")}
-            >
-              {fr.quietSoundings ? "Soundings Muted" : "Mute Soundings"}
-            </button>
           </div>
         </div>
 
-        <div class="sq-actions">
-          <button
-            type="button"
-            class="sq-btn accent"
-            onclick={() => runAndRefresh(buildTvLeaseCommand(false, false), "field", "")}
-          >
-            Preview Prospector Lease
-          </button>
-          <button
-            type="button"
-            class="sq-btn warn"
-            onclick={() => runAndRefresh(buildTvLeaseCommand(true, false), "field", "")}
-          >
-            Preview Escort Tank Lease
-          </button>
-        </div>
+        <PortSection view={rigsView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {@const quiet = quietAct(list)}
+            <div class="sq-card-row">
+              <div class="sq-sub">{bayLine(list)}</div>
+              <div class="sq-actions">{@render actButton(quiet, OPERATIONS_FEED, "rigs")}</div>
+            </div>
+            {@render reasons(whyOff([quiet]))}
 
-        {#if fr.pendingLeasePreviewCmd}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">{fr.pendingLeasePreviewText}</div>
-            <button
-              type="button"
-              class="sq-btn accent"
-              onclick={() => runAndRefresh(fr.pendingLeasePreviewCmd, "field", "")}
-            >
-              Sign Lease
-            </button>
-          </div>
-        {/if}
-
-        {#if fr.pendingReturnSlot > 0}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">{fr.pendingReturnPreviewText}</div>
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() =>
-                runAndRefresh(
-                  buildTvReturnCommand(fr.pendingReturnSlot, true),
-                  "field",
-                  "Invalid slot.",
-                )}
-            >
-              Confirm Return Rig {fr.pendingReturnSlot}
-            </button>
-          </div>
-        {/if}
-
-        {#if fr.rigs.length === 0}
-          <div class="sq-empty">
-            {fr.rigsNotice || "No Dray-P terrain rigs detected. Dock a Dray-P or click Refresh."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each fr.rigs as rig (rig.slot)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      Rig {rig.slot}: {rig.isEmpty ? "Empty Slot" : rig.mark}
-                      {#if !rig.isEmpty}
-                        <span class="sq-badge accent">{rig.chargePct}% Charge</span>
-                        <span
-                          class="sq-badge"
-                          class:accent={rig.leaseStatus === "active"}
-                          class:warn={rig.leaseStatus === "past_term"}
-                          class:danger={rig.leaseStatus === "forfeit" || rig.leaseStatus === "ended"}
-                        >
-                          {rig.leaseStatus.replace("_", " ")}
-                        </span>
-                      {/if}
-                    </div>
-                    <div class="sq-sub">
-                      {#if rig.isEmpty}
-                        {rig.leaseDetail || "Free bay slot ready for Occator lease."}
-                      {:else}
-                        {rig.where} · {rig.leaseDetail} · Hopper: {rig.hopper}
-                      {/if}
-                    </div>
+            {#if rigs.length === 0 && noRowsLine(list, "x")}
+              <div class="sq-empty">{noRowsLine(list, "You have no rig.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each rigs as rig, i (i)}
+                <div class="sq-card">
+                  <div class="sq-card-name">
+                    {rig.title}
+                    {#if rig.charge}<span class="sq-badge accent">{rig.charge}</span>{/if}
+                    <span
+                      class="sq-badge"
+                      class:accent={rig.tone === "good"}
+                      class:warn={rig.tone === "late"}
+                      class:danger={rig.tone === "over"}
+                    >
+                      {rig.lease}
+                    </span>
                   </div>
-                </div>
-
-                {#if !rig.isEmpty}
+                  <div class="sq-sub">{rig.detail}</div>
                   <div class="sq-actions">
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() => runAndRefresh(buildTvBoardCommand(rig.slot, true), "field", "")}
-                    >
-                      Board Cab
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() => runAndRefresh(buildTvBoardCommand(rig.slot, false), "field", "")}
-                    >
-                      Leave Cab
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() =>
-                        runAndRefresh(buildTvPostureCommand(rig.slot, "return"), "field", "")}
-                    >
-                      Posture: Return
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn warn"
-                      onclick={() =>
-                        runAndRefresh(buildTvPostureCommand(rig.slot, "guard"), "field", "")}
-                    >
-                      Posture: Guard
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() =>
-                        runAndRefresh(buildTvPostureCommand(rig.slot, "hold"), "field", "")}
-                    >
-                      Posture: Hold
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() => runAndRefresh(buildTvPlanClearCommand(rig.slot), "field", "")}
-                    >
-                      Clear Plan
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() =>
-                        runAndRefresh(buildTvReturnCommand(rig.slot, false), "field", "")}
-                    >
-                      Return Rig
-                    </button>
+                    {#each rig.acts as it (it.label)}{@render actButton(it, OPERATIONS_FEED, "rigs")}{/each}
+                    {#if rig.sign.offered}{@render endButton("rigs", rig.sign, rig.signNames)}{/if}
+                    {#if rig.handBack.offered}{@render endButton("rigs", rig.handBack, rig.handBackNames)}{/if}
                   </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
+                  {@render reasons(rig.reasons)}
+                </div>
+              {/each}
+            </div>
+            {@render cut(list)}
+            {@render unread(list)}
+
+            <div class="sq-card">
+              <div class="sq-card-name">Occator's Leases</div>
+              {#if offers === null}<div class="sq-sub">What Occator leases is unknown.</div>{/if}
+              {#each offers ?? [] as offer, i (i)}
+                <div class="sq-card-row">
+                  <div class="sq-sub"><strong>{offer.title}</strong>: {offer.price}</div>
+                  {#if offer.lease.offered}{@render endButton("rigs", offer.lease, offer.names, `Lease ${offer.title}`)}{/if}
+                </div>
+              {/each}
+              {@render reasons(whyOff((offers ?? []).map((offer) => offer.lease)))}
+            </div>
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "blackbox"}
       <section class="sq-section">
@@ -1816,7 +1523,7 @@
             type="button"
             class="sq-btn accent"
             disabled={!hullId}
-            onclick={() => app.tacsim.refreshSquadAndLog("blackbox")}
+            onclick={() => read(buildBlackBoxCommand(hullId, 24))}
           >
             Read Recorder
           </button>
@@ -1824,109 +1531,54 @@
 
         {#if !hullId}
           <div class="sq-empty">No titled or leased hull detected yet. Open Ship Trade or board a hull first.</div>
-        {:else if squad.blackBoxTrips.length === 0}
-          <div class="sq-empty">
-            {squad.blackBoxNotice || "No readable black box entries yet for this hull."}
-          </div>
-        {:else}
-          <div class="sq-timeline">
-            {#each squad.blackBoxTrips as trip, idx (idx)}
-              <div class="sq-trip" class:out={trip.direction === "out"} class:in={trip.direction === "in"}>
-                <div class="sq-card-row">
-                  <div class="sq-trip-head">
-                    <span class="sq-badge" class:accent={trip.direction === "out"}>
-                      {trip.direction === "out" ? "Departure" : "Recovery"}
-                    </span>
-                    <span class="sq-trip-ts">{trip.timestamp}</span>
-                    <span class="sq-trip-line">{trip.headline}</span>
-                  </div>
-                  {#if trip.hasNoSeal}
-                    <span class="sq-badge warn">No Seal</span>
-                  {:else if trip.ungoverned}
-                    <span class="sq-badge danger">Ungoverned</span>
-                  {/if}
-                </div>
-                {#if trip.sealDetail}
-                  <div class="sq-seal-line">{trip.sealDetail}</div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-          {#if squad.blackBoxFooter}
-            <div class="sq-footer-note">{squad.blackBoxFooter}</div>
-          {/if}
         {/if}
       </section>
     {:else if activeTab === "law"}
       <section class="sq-section">
         <div class="sq-section-title">Restricted-Goods Private Sale Receipts</div>
         <div class="sq-sub">
-          Private sales of restricted goods issue a receipt valid for one IC day. You may preview and file a confidential report if the counterparty lacked papers.
+          Each side of a private sale of restricted goods gets a receipt. For one IC day you can report the other side
+          at that port, if they lacked the papers. They are not told who reported.
         </div>
-
-        {#if squad.pendingReportPreviewQuote}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">{squad.pendingReportPreviewText}</div>
-            <div class="sq-actions">
-              <button
-                type="button"
-                class="sq-btn danger"
-                onclick={() =>
-                  runAndRefresh(
-                    buildLawReportCommand(squad.pendingReportPreviewQuote, true),
-                    "law",
-                    "Invalid receipt quote.",
-                  )}
-              >
-                Confirm File Report (#{squad.pendingReportPreviewQuote})
-              </button>
-            </div>
-          </div>
-        {/if}
-
-        {#if squad.lawReceipts.length === 0}
-          <div class="sq-empty">
-            {squad.lawNotice || "You hold no receipts of private sales of restricted goods."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each squad.lawReceipts as rec (rec.quoteId)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      Sale #{rec.quoteId} — {rec.side === "bought" ? "Bought" : "Sold"} {rec.units} {rec.good}
-                    </div>
-                    <div class="sq-sub">Venue: {rec.venue}</div>
-                  </div>
-                  <div class="sq-actions">
-                    {#if rec.reported}
-                      <span class="sq-badge">Reported</span>
-                    {:else}
-                      <button
-                        type="button"
-                        class="sq-btn warn"
-                        onclick={() => {
-                          app.tacsim.squadAndLog = prepareLawReportPreview(
-                            app.tacsim.squadAndLog,
-                            rec.quoteId,
-                          );
-                          runAndRefresh(
-                            buildLawReportCommand(rec.quoteId, false),
-                            "law",
-                            "Invalid quote id.",
-                          );
-                        }}
-                      >
-                        Preview Report
-                      </button>
-                    {/if}
-                  </div>
-                </div>
+        <PortSection view={salesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if sales.length === 0}
+              <div class="sq-empty">
+                {emptyLine(list, "You hold no receipts of private sales of restricted goods.")}
               </div>
-            {/each}
-          </div>
-        {/if}
+            {:else}
+              <div class="sq-list">
+                {#each sales as sale, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div>
+                        <div class="sq-card-name">
+                          {sale.title}
+                          {#if sale.isReported}<span class="sq-badge">Reported</span>{/if}
+                        </div>
+                        <div class="sq-sub">{sale.detail}</div>
+                      </div>
+                      {#if sale.report.offered}
+                        <div class="sq-actions">
+                          {#if sale.report.reason}<span class="sq-sub">{sale.report.reason}</span>{/if}
+                          <button
+                            type="button"
+                            class="sq-btn warn"
+                            disabled={sale.report.disabled}
+                            onclick={() => fileReport(sale)}
+                          >
+                            {twice.armed(buildLawReportCommand(sale.id), sale.names) ? "Confirm Report" : "File Report"}
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              {@render cut(list)}
+            {/if}
+          {/snippet}
+        </PortSection>
       </section>
     {:else}
       <section class="sq-section">
@@ -1938,7 +1590,7 @@
             aria-label="Note category"
             placeholder="Category (e.g. route)"
             bind:value={noteCatDraft}
-            maxlength="24"
+            maxlength="64"
           />
           <input
             type="text"
@@ -1946,56 +1598,52 @@
             aria-label="Note content"
             placeholder="Write a personal dossier or operational note..."
             bind:value={noteBodyDraft}
-            maxlength="400"
           />
-          <button type="submit" class="sq-btn accent">Save Note</button>
+          <button type="submit" class="sq-btn accent" disabled={saving.out}>Save Note</button>
         </form>
 
-        {#if squad.notes.length === 0}
-          <div class="sq-empty">
-            {squad.notesNotice || "You have no saved character notes yet."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each squad.notes as note (note.category)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {note.category}
-                    <span class="sq-badge" class:accent={note.approved}>
-                      {note.approved ? "Approved" : "Unapproved"}
-                    </span>
-                    {#if note.staffOnly}
-                      <span class="sq-badge warn">Staff Only</span>
-                    {/if}
+        <PortSection view={notesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if notes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no notes.")}</div>
+            {:else}
+              <div class="sq-list">
+                {#each notes as note, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div class="sq-card-name">
+                        {note.category}
+                        <span class="sq-badge" class:accent={note.approval === "Approved"}>{note.approval}</span>
+                      </div>
+                      <div class="sq-actions">
+                        {#each new Set([note.edit.reason, note.erase.reason]) as reason (reason)}
+                          {#if reason}<span class="sq-sub">{reason}</span>{/if}
+                        {/each}
+                        {#if note.edit.offered}
+                          <button type="button" class="sq-btn" disabled={note.edit.disabled} onclick={() => editNote(note)}>
+                            Edit
+                          </button>
+                        {/if}
+                        {#if note.erase.offered}
+                          <button
+                            type="button"
+                            class="sq-btn danger"
+                            disabled={note.erase.disabled}
+                            onclick={() => eraseNote(note)}
+                          >
+                            {twice.armed(buildNoteDeleteCommand(note.category), eraseNames(note)) ? "Confirm Delete" : "Delete"}
+                          </button>
+                        {/if}
+                      </div>
+                    </div>
+                    <div class="sq-prose">{note.text}</div>
                   </div>
-                  <div class="sq-actions">
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() => editNote(note.category, note.text)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() =>
-                        runAndRefresh(
-                          buildNoteDeleteCommand("me", note.category),
-                          "notes",
-                          "Invalid note category.",
-                        )}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-                <div class="sq-prose">{note.text}</div>
+                {/each}
               </div>
-            {/each}
-          </div>
-        {/if}
+              {@render cut(list)}
+            {/if}
+          {/snippet}
+        </PortSection>
       </section>
     {/if}
   </div>
@@ -2156,15 +1804,13 @@
     font-size: 0.79rem;
   }
 
-  .sq-list,
-  .sq-timeline {
+  .sq-list {
     display: flex;
     flex-direction: column;
     gap: 9px;
   }
 
-  .sq-card,
-  .sq-trip {
+  .sq-card {
     background: rgba(15, 29, 46, 0.8);
     border: 1px solid rgba(112, 174, 216, 0.22);
     border-radius: 8px;
@@ -2181,14 +1827,6 @@
 
   .sq-card.locked {
     border-color: rgba(242, 174, 62, 0.48);
-  }
-
-  .sq-trip.out {
-    border-left: 3px solid #56dff0;
-  }
-
-  .sq-trip.in {
-    border-left: 3px solid #5ee59e;
   }
 
   .sq-card-row {
@@ -2276,16 +1914,6 @@
     color: #7eece2;
   }
 
-  .sq-chip-x {
-    border: none;
-    background: transparent;
-    color: #ff98a0;
-    font-weight: 800;
-    cursor: pointer;
-    padding: 0 2px;
-    line-height: 1;
-  }
-
   .sq-inline-controls {
     display: flex;
     flex-direction: column;
@@ -2298,38 +1926,6 @@
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
-  }
-
-  .sq-trip-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .sq-trip-ts {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.77rem;
-    color: #88d8e8;
-  }
-
-  .sq-trip-line {
-    font-size: 0.84rem;
-    color: #eef7ff;
-    font-weight: 600;
-  }
-
-  .sq-seal-line {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.76rem;
-    color: #9ec5dd;
-    padding-left: 6px;
-  }
-
-  .sq-footer-note {
-    font-size: 0.78rem;
-    color: #9bb8cf;
-    font-style: italic;
   }
 
   .sq-preview-banner {

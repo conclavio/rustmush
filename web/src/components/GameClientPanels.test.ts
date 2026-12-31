@@ -90,6 +90,7 @@ describe("Review T-26: Web Game Client panel coverage (NotificationTray, WhoRail
           {
             rowId: 1,
             index: 1,
+            id: 42,
             status: "urgent",
             from: { name: "Harbor Master" },
             subject: "Berth 4 clearance",
@@ -109,11 +110,13 @@ describe("Review T-26: Web Game Client panel coverage (NotificationTray, WhoRail
     expect(screen.getByText(/Berth 4 clearance/)).toBeTruthy();
     expect(screen.getByText("quota 3/50")).toBeTruthy();
 
+    // B-457: a line would enter a letter that the player composes, and drop an open void offer.
+    expect(mailSwitchFolder).not.toHaveBeenCalled();
     await fireEvent.change(screen.getByLabelText("mail folder"), { target: { value: "sent" } });
     expect(mailSwitchFolder).toHaveBeenCalledWith("sent");
 
-    await fireEvent.click(screen.getByTitle("@mail 1"));
-    expect(mailOpen).toHaveBeenCalledWith(1);
+    await fireEvent.click(screen.getByTitle("@mail id:42"));
+    expect(mailOpen).toHaveBeenCalledWith(42);
 
     await fireEvent.click(screen.getByRole("button", { name: "Compose" }));
     expect(screen.getByRole("form", { name: "compose mail" })).toBeTruthy();

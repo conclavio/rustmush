@@ -94,7 +94,8 @@ fn lane() -> RulesPack {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -797,11 +798,37 @@ fn at_counter(tw: &TestWorld, template: &str) -> String {
         .replace("{port}", "Ceres Freeport")
 }
 
+/// `+coop/refit <word>` where `pilot` is. The `refit` of the ship that they command in `port.fleet`
+/// says before it what the yard then answers (doc 53 unit CL.22b).
+fn refit_here(rig: &mut Rig, pilot: ObjId, word: &str) -> String {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, pilot, feed, asked);
+    let out = run(&mut rig.tw, pilot, &format!("+coop/refit {word}"));
+    let ships = frame["hulls"]["rows"].as_array().expect("the ships");
+    // Who commands none now, as while a buyout is entered, has no row to be told in.
+    let Some(ship) = ships.iter().find(|ship| ship["is_commanded"] == true) else {
+        return out;
+    };
+    let mut choices = ship["refit"].as_array().expect("the refits").iter();
+    let Some(choice) = choices.find(|choice| choice["to"] == word) else {
+        assert_eq!(out.trim(), REFIT_NOT_OFFERED);
+        return out;
+    };
+    let why = choice["refit_blocked_text"].as_str();
+    assert_eq!(choice["can_refit"], why.is_none(), "{choice}");
+    match why {
+        Some(why) => assert_eq!(out.trim(), why),
+        None => assert!(out.contains("yard refits the"), "{choice}: {out}"),
+    }
+    out
+}
+
 /// `+coop/refit <word>` at the desk.
 fn refit(rig: &mut Rig, pilot: ObjId, word: &str) -> String {
     let desk = desk(&rig.tw);
     teleport(&mut rig.tw, pilot, desk);
-    run(&mut rig.tw, pilot, &format!("+coop/refit {word}"))
+    refit_here(rig, pilot, word)
 }
 
 /// A chartered pilot whose hull the yard has made a Dray-P.
@@ -1744,13 +1771,17 @@ fn rounds_g2_a_refit_keeps_her_magazines_and_refuses_a_hull_that_needs_repair() 
 /// **The refit checks** (A5): refuses away from the desk, with cargo, with a rig
 /// in the bay and under way — each with its exact line, and nothing written (the unit
 /// unchanged) — while permitting provisions and propellant to stay aboard across a refit.
+/// `port.fleet` says each of these before the command does, to the pilot who commands her. Staff may
+/// see her and are told nothing of it, because the yard would not take her from them.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_from_the_desk() {
     let mut rig = stocked();
     // Away from the desk.
     let (a, row_a) = chartered(&mut rig, "Ann", 1, "Salt Moth");
-    let out = at_occator(&mut rig, a, "+coop/refit prospector");
+    let counter = counter(&rig.tw);
+    teleport(&mut rig.tw, a, counter);
+    let out = refit_here(&mut rig, a, "prospector");
     let want = REFIT_WHERE
         .replace("{office}", &name_of(&rig.tw, desk(&rig.tw)))
         .replace("{port}", "Ceres Freeport");
@@ -1795,12 +1826,18 @@ fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_f
         "{out}"
     );
     assert_eq!(unit_id(&rig.tw, ObjId(row_d.hull)), DRAY_P);
+    let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": format!("#{}", row_d.hull) });
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let staff = support::pull_feed(&mut rig.tw, GOD, feed, asked);
+    let row = &staff["hulls"]["rows"][0];
+    assert_eq!(row["hull_name"], "Dry Moth", "{staff}");
+    assert_eq!(row.get("refit"), Some(&Value::Null), "{row}");
     // Under way, bound for Ahuna Flank.
     let (e, row_e) = chartered(&mut rig, "Eve", 5, "Even Moth");
     load(&mut rig, &row_e, 0, 20, 20, 9_400);
     board(&mut rig, e);
     let _ = file_and_launch(&mut rig, e, ObjId(row_e.hull), "+ship/undock ahuna");
-    let out = run(&mut rig.tw, e, "+coop/refit prospector");
+    let out = refit_here(&mut rig, e, "prospector");
     let want = REFIT_UNDER_WAY
         .replace("{name}", "Even Moth")
         .replace("{port}", "Ceres Freeport");
@@ -1809,7 +1846,7 @@ fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_f
     // And settled elsewhere.
     let t = ticket(&mut rig.tw, ObjId(row_e.hull), 1).expect("the ticket");
     let _ = to_ic(&mut rig, arrival_of(&t));
-    let out = run(&mut rig.tw, e, "+coop/refit prospector");
+    let out = refit_here(&mut rig, e, "prospector");
     let want = REFIT_NOT_HERE
         .replace("{name}", "Even Moth")
         .replace("{port}", "Ceres Freeport");
@@ -3836,6 +3873,13 @@ fn sm3a_a_held_unit_record_reads_dark() {
         .replace("{name}", "Salt Moth")
         .replace(tacsim::port::voyage::NOTHING_BURNED, "");
     assert_eq!(out.trim(), dark);
+    // The sky chart has a full hold then, and is not empty (doc 54 unit DP.1).
+    let chart = support::pull_feed(&mut rig.tw, pilot, "sky.chart", serde_json::json!({}));
+    assert_eq!(chart["chart"]["vantage"]["load"], "full", "{chart}");
+    let routes = chart["chart"]["routes"].as_array().expect("the routes");
+    let stickney = routes.iter().find(|route| route["venue"] == "stickney");
+    let stickney = stickney.expect("the Stickney route");
+    assert!(stickney["loaded"]["burn_t"].is_u64(), "{stickney}");
     // The refit's bay check (step 7) comes before its held check: a held record never
     // hides a rig from the yard.
     let out = refit(&mut rig, pilot, "standard");
@@ -4366,7 +4410,7 @@ fn sm12b_a_yard_rig_reads_a_stored_lease_first() {
 
 /// **The site plan prices the leg home with a full hold** (doc 20b RK-1; SM.8's owed planner
 /// cargo mass): a Dray-P with a full tank and locker plans Rheasilvia and reads, beside the leg
-/// home the filing holds back (37 t), the leg home with its 86 t of ore room aboard (49 t): the
+/// home the filing holds back (40 t), the leg home with its 86 t of ore room aboard (52 t): the
 /// propellant a captain who means to fill the hold there bunkers for. On Ceres, Ahuna's laden
 /// leg home costs what the empty one does.
 #[test]
@@ -4386,8 +4430,8 @@ fn rk1_the_site_plan_prices_the_leg_home_with_a_full_hold() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let lines: Vec<&str> = plan.lines().collect();
     for want in [
-        line("Rheasilvia Commons", SITE_HOME, 37, 9, 365),
-        line("Rheasilvia Commons", SITE_HOME_LADEN, 49, 9, 487),
+        line("Rheasilvia Commons", SITE_HOME, 40, 9, 400),
+        line("Rheasilvia Commons", SITE_HOME_LADEN, 52, 9, 523),
     ] {
         assert!(
             lines.contains(&want.as_str()),
@@ -4650,5 +4694,32 @@ fn rounds_g11_a_check_in_with_no_marker_keeps_the_bubble_damage() {
         armour(&rig.tw) < before,
         "the scrape is written to her unit: {before} -> {}",
         armour(&rig.tw)
+    );
+}
+
+/// **A `fill` before a departure for a site needs what `+ship/plan` says she is short of**, with a rig
+/// in the bay: it weighs on the leg home too.
+#[test]
+fn a_fill_for_a_site_weighs_the_rig_on_the_leg_home() {
+    let mut rig = stocked();
+    let (pilot, row) = prospector(&mut rig, "Ann", 1, "Salt Moth");
+    let _ = lease_one(&mut rig, pilot);
+    load(&mut rig, &row, 0, 5, 120, 9_500);
+    board(&mut rig, pilot);
+    for order in ["buy propellant fill", "depart rheasilvia"] {
+        let _ = run(&mut rig.tw, pilot, &format!("+ship/order {order}"));
+    }
+    let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
+    let figure = |before: &str| -> u64 {
+        let rest = plan.split_once(before).expect(&plan).1;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().expect(&plan)
+    };
+    let short = figure("(tank 5 t; ");
+    assert!(plan.contains(" t short with the leg home, "), "{plan}");
+    assert_eq!(
+        figure("would leave the passage to Rheasilvia Commons short; it needs "),
+        5 + short,
+        "{plan}"
     );
 }

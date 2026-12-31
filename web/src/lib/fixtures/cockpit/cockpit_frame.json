@@ -641,6 +641,12 @@
     "version": 10
   },
   "scope": "hostile",
+  "score": {
+    "hits": 2,
+    "kills": 0,
+    "shots": 3,
+    "text": "2/3 shots hit (66%), 0 kills"
+  },
   "sections": [
     {
       "condition": "intact",

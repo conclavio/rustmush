@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   buildWorkspaceReleaseDossier,
   compareReleaseDossiers,
@@ -6,7 +7,7 @@ import {
   parseReleaseDossierManifest,
   RELEASE_DOSSIER_SCHEMA,
 } from "./release-dossier";
-import type { StagedWorkspaceFile } from "./workspace-pr";
+import { ContentWorkspace, type StagedWorkspaceFile } from "./workspace-pr";
 
 describe("release-dossier", () => {
   it("computes deterministic UTF-8 FNV-1a 32-bit hex digests", () => {
@@ -14,7 +15,7 @@ describe("release-dossier", () => {
     expect(computeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok")).toBe("135d3bcb");
   });
 
-  it("exports unified Audit Manifest JSON, Release Notes Markdown, and checksum-verified offline apply script with historical snapshots", () => {
+  it("exports unified Audit Manifest JSON and Release Notes Markdown with checksums and historical snapshots", () => {
     const baseRegion = {
       manifest: { id: "region.vesta_ridge", kind: "atlas_region", version: 2, requires: [] },
       entries: {
@@ -63,7 +64,7 @@ describe("release-dossier", () => {
     });
 
     expect(dossier.schema).toBe(RELEASE_DOSSIER_SCHEMA);
-    expect(dossier.releaseGrade).toBe("A");
+    expect(dossier.releaseScore).toBeGreaterThanOrEqual(90);
     expect(dossier.payloadFilesCount).toBe(2);
     expect(dossier.historicalSnapshotsCount).toBe(1);
     expect(dossier.blockerReasons).toHaveLength(0);
@@ -77,8 +78,6 @@ describe("release-dossier", () => {
     expect(manifest.files).toHaveLength(2);
     expect(dossier.releaseNotesMarkdown).toContain("Payload Checksums (FNV-1a 32-bit)");
     expect(dossier.releaseNotesMarkdown).toContain(dossier.files[0]!.fnv1a32);
-    expect(dossier.offlineApplyScript).toContain("apply-content-dossier.mjs");
-    expect(dossier.offlineApplyScript).toContain(dossier.files[1]!.fnv1a32);
   });
 
   it("blocks release dossier when 31-domain errors or empty workspace exist", () => {
@@ -167,6 +166,9 @@ describe("release-dossier", () => {
         },
       ],
       null,
+      {
+        preflight: { ok: true, base_branch: "main", base_sha: "abc", has_conflicts: false, has_errors: false, files: [], studio_branches: [] },
+      },
     );
 
     const parsedBase = parseReleaseDossierManifest(brokenDossier.auditManifestJson);
@@ -179,8 +181,44 @@ describe("release-dossier", () => {
     expect(diff.modifiedFilesCount).toBe(1);
     expect(diff.markdownChangelog).toContain("### Release Dossier Revision Diff (Improved)");
 
+    // The copied manifest does not call content ready (Q-53-20). A baseline saved before that is still read.
+    expect(cleanDossier.overallVerdict).toBe("ready");
+    expect(JSON.parse(cleanDossier.auditManifestJson).verdict).toBe("clear");
+    expect(cleanDossier.auditManifestJson).not.toMatch(/"ready"/i);
+    const saved = cleanDossier.auditManifestJson.replace('"clear"', '"ready"');
+    for (const text of [cleanDossier.auditManifestJson, saved]) {
+      expect(compareReleaseDossiers(parseReleaseDossierManifest(text)!, cleanDossier).verdictTransition).toBe("unchanged");
+    }
+
     const selfDiff = compareReleaseDossiers(cleanDossier, cleanDossier);
     expect(selfDiff.hasChanges).toBe(false);
     expect(selfDiff.revisionVerdict).toBe("neutral");
+  });
+
+  it("B-397: marks the kept copies as old snapshots, whatever the files are called", () => {
+    const file = (repoPath: string, preserveHistorical: boolean): StagedWorkspaceFile => ({
+      id: repoPath,
+      repoPath,
+      baselineDoc: { manifest: { id: repoPath, version: 1 }, entries: {} },
+      currentDoc: { manifest: { id: repoPath, version: 2 }, entries: {} },
+      checked: true,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: 1,
+      preserveHistorical,
+    });
+    const snapshots = (f: StagedWorkspaceFile): string[] =>
+      buildWorkspaceReleaseDossier([f]).files.filter((x) => x.isHistoricalSnapshot).map((x) => x.path);
+    expect(snapshots(file("industry/recipes-v2.json", false))).toEqual([]);
+    expect(snapshots(file("passengers/stickney.json", true))).toEqual(["crates/tacsim/content/passengers/stickney_v1.json"]);
+  });
+
+  it("B-418: small decimals have the checksum that Unity gives them", () => {
+    const doc = JSON.parse('{"manifest":{"id":"p","version":1},"entries":{"n":[0.000062695,10.0,-1.5e-7,2e22]}}') as JsonValue;
+    const ws = new ContentWorkspace();
+    ws.stageEdit("p", "lane/p.json", null, doc);
+    // The same document and figure are in `B418_SmallDecimalsHaveTheChecksumThatTheWebGivesThem`.
+    expect(buildWorkspaceReleaseDossier(ws.list()).files[0]!.fnv1a32).toBe("d4148ca5");
   });
 });

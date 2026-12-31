@@ -1,0 +1,170 @@
+{
+  "arena": "fixture_yard",
+  "arena_digest": "53356e9382bea2be91e7342f5c725d7c251afcf1b4f4b4079d0034bf64634dd5",
+  "best_unit": 0,
+  "cell_cm": 1000,
+  "cut": [
+    "shots"
+  ],
+  "destroyed": [
+    [
+      7000,
+      3,
+      null
+    ]
+  ],
+  "end_ms": 10000,
+  "height": 64,
+  "keyframes": [
+    [
+      0,
+      [
+        [
+          4,
+          4,
+          90
+        ],
+        [
+          2,
+          7,
+          90
+        ],
+        [
+          40,
+          14,
+          270
+        ],
+        [
+          16,
+          7,
+          270
+        ]
+      ]
+    ],
+    [
+      5000,
+      [
+        [
+          6,
+          4,
+          90
+        ],
+        [
+          2,
+          9,
+          0
+        ],
+        [
+          36,
+          14,
+          270
+        ],
+        [
+          14,
+          7,
+          225
+        ]
+      ]
+    ],
+    [
+      10000,
+      [
+        [
+          9,
+          4,
+          90
+        ],
+        [
+          2,
+          11,
+          0
+        ],
+        [
+          33,
+          14,
+          270
+        ],
+        [
+          14,
+          7,
+          225
+        ]
+      ]
+    ]
+  ],
+  "match": 7,
+  "mode": "hold",
+  "outcome": "red",
+  "reason": "elimination",
+  "record": "tacsim.replay",
+  "record_version": 2,
+  "roster": [
+    {
+      "callsign": "RA",
+      "team": "red"
+    },
+    {
+      "callsign": "RB",
+      "team": "red"
+    },
+    {
+      "callsign": "BA",
+      "team": "blue"
+    },
+    {
+      "callsign": "BB",
+      "team": "blue"
+    }
+  ],
+  "score": [
+    [
+      9,
+      5,
+      1
+    ],
+    [
+      2,
+      1,
+      1
+    ],
+    [
+      4,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ]
+  ],
+  "score_text": {
+    "best": "Top Gun: RA, 5/9 shots hit (55%), 1 kill",
+    "blue": "Blue: 1/4 shots hit (25%), 0 kills",
+    "red": "Red: 6/11 shots hit (54%), 2 kills",
+    "report": "Match 7 [hold]: red won (blue eliminated). Red, 2 of 2 left: 6/11 shots hit (54%), 2 kills. Blue, 1 of 2 left: 1/4 shots hit (25%), 0 kills. Top Gun: RA, 5/9 shots hit (55%), 1 kill.",
+    "units": [
+      "5/9 shots hit (55%), 1 kill",
+      "1/2 shots hit (50%), 1 kill",
+      "1/4 shots hit (25%), 0 kills",
+      "no shots"
+    ]
+  },
+  "shots": [
+    [
+      6000,
+      0,
+      2,
+      "hit"
+    ],
+    [
+      8000,
+      2,
+      0,
+      "miss"
+    ]
+  ],
+  "summary_ms": 5000,
+  "truncated": true,
+  "width": 96
+}

@@ -46,22 +46,23 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
-        public void BuildExportFaucetDemandSinkAdvisor_TracksAllEightSinksAndMatchesStowedCargo()
+        public void BuildExportFaucetDemandSinkAdvisor_TracksEachSinkAndMatchesStowedCargo()
         {
             var trade = BuildWavePUTradeFixture();
             var sinks = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(trade);
 
-            Assert.AreEqual(8, sinks.Rows.Count);
-            Assert.AreEqual(7313000L, sinks.TotalSystemFaucetMinorPerDay);
+            // Luna's board uses provisions too, but posts no bid for them.
+            Assert.IsFalse(sinks.Rows.Exists(row => row.GoodSlug == "provisions"));
+            Assert.AreEqual(7297000L, sinks.TotalSystemFaucetMinorPerDay);
             Assert.AreEqual("stowed_sink_match", sinks.Status);
             Assert.IsNotNull(sinks.MatchedStowedSink);
             Assert.AreEqual("titan", sinks.MatchedStowedSink.PortId);
             Assert.AreEqual(1520000L, sinks.MatchedStowedSink.StowedSinkValueMinor);
-            Assert.AreEqual("+ship/plan titan", sinks.TopPlanCommand);
+            Assert.IsEmpty(sinks.TopPlanCommand, "Ceres clears no ship for Titan.");
             Assert.IsNotNull(sinks.TopFaucetSink);
             Assert.AreEqual("deimos", sinks.TopFaucetSink.PortId);
             Assert.AreEqual("instrument_boards", sinks.TopFaucetSink.GoodSlug);
@@ -109,6 +110,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -121,14 +123,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("faucet_sink_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("faucet_sink_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("faucet_sink_plan", string.Empty));
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("faucet_sink_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("landing_twr_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("landing_twr_ceres", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("landing_twr_eco", string.Empty));
 
                 Assert.Contains("+market", emitted);
                 Assert.Contains("+chart", emitted);
-                Assert.Contains("+ship/plan titan", emitted);
                 Assert.Contains("+ship/plan ahuna throttle=672", emitted);
                 Assert.Contains("+ship/plan stickney throttle=250", emitted);
 

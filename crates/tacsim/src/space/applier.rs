@@ -57,16 +57,18 @@
 //!
 //! # What is still Rust's
 //!
-//! One reflex, the same for every seat that may fire: a hull over [`BLOWDOWN_HEAT_PERMILLE`]
-//! vents coolant before she shoots. No intent names it.
+//! Two reflexes, which no intent names. A hull over [`BLOWDOWN_HEAT_PERMILLE`] vents coolant
+//! before she shoots, in every seat that may fire. And a think asks damage control to patch each
+//! of her critical hits that has no patch in hand (doc 53 Q-53-12), as `+helm/repair` does and
+//! under the same rules, in every seat whose mind has the ship ([`Seat::damage_control`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::bubble::{
     BubbleInputCommand, BubbleInputTape, EmconPosture, HullStatus, LocalSpaceBubble,
-    SpaceCombatEvent, SpaceShipState,
+    SpaceCombatEvent, SpaceShipState, SubsystemCrit,
 };
-use super::view::{drive_mmps2, helm_direction};
+use super::view::{drive_mmps2, held_lock, helm_direction};
 use super::weapons::isqrt_i128;
 use crate::arena::intents::{IntentKind, MotorGoal};
 use crate::arena::state::ContactId;
@@ -185,6 +187,9 @@ pub struct Seat {
     /// Whether its mind may work a rock with a collector (doc 44 unit MW.12). No seat but a
     /// drone's carries one.
     pub work: bool,
+    /// Whether a think has damage control patch her critical hits (doc 53 Q-53-12). A crew that
+    /// is at its stations asks for its own patches, and a drone has nobody aboard.
+    pub damage_control: bool,
 }
 
 impl Seat {
@@ -196,6 +201,7 @@ impl Seat {
         into_reserve: false,
         quietest: EmconPosture::Standard,
         work: false,
+        damage_control: true,
     };
 
     /// A raider: free to fire, burns what it has, and runs dark when it falls silent.
@@ -206,6 +212,7 @@ impl Seat {
         into_reserve: true,
         quietest: EmconPosture::Ghost,
         work: false,
+        damage_control: true,
     };
 
     /// A hull flown for a crew with no link (doc 35 §11 `B-4`): it never locks or shoots, it
@@ -219,6 +226,19 @@ impl Seat {
         into_reserve: true,
         quietest: EmconPosture::Standard,
         work: false,
+        damage_control: true,
+    };
+
+    /// A crew's own guidance order (doc 53 Q-53-15; [`super::guidance`]): it burns inside her
+    /// return reserve, and neither locks nor shoots.
+    pub const GUIDANCE: Seat = Seat {
+        fire: FireRule::Never,
+        lock: false,
+        burn: BurnRule::Free,
+        into_reserve: false,
+        quietest: EmconPosture::Standard,
+        work: false,
+        damage_control: false,
     };
 
     /// A collector drone (doc 44 unit MW.12; Q-44-27): it locks what it flies to, burns
@@ -231,6 +251,7 @@ impl Seat {
         into_reserve: true,
         quietest: EmconPosture::Standard,
         work: true,
+        damage_control: false,
     };
 }
 
@@ -456,6 +477,22 @@ pub fn apply_intents_answering(
         );
     }
 
+    if seat.damage_control {
+        let unpatched: Vec<SubsystemCrit> = bubble.ships.get(ship_id).map_or_else(Vec::new, |s| {
+            let crits = s.crits.iter().copied();
+            crits.filter(|crit| !s.patch_in_hand(*crit)).collect()
+        });
+        for crit in unpatched {
+            command(
+                bubble,
+                BubbleInputCommand::RepairCrit {
+                    ship_id: ship_id.to_owned(),
+                    crit,
+                },
+            );
+        }
+    }
+
     let mut heading: Option<u32> = None;
     let mut strength: Option<i32> = None;
     let mut shots: Vec<Shot> = Vec::new();
@@ -542,25 +579,13 @@ pub fn apply_intents_answering(
         } else {
             let direction = match heading {
                 Some(word) => Some(helm_direction(word, 1_000_000)),
-                None => ship
-                    .locked_target_id
-                    .as_deref()
-                    .and_then(|locked| bubble.ships.get(locked))
-                    .filter(|target| {
-                        target.id != ship.id
-                            && super::commands::is_bubble_ship_detected(
-                                ship,
-                                target,
-                                bubble.ic_timestamp_s,
-                            )
-                    })
-                    .map(|target| {
-                        [
-                            target.pos_m[0].saturating_sub(ship.pos_m[0]),
-                            target.pos_m[1].saturating_sub(ship.pos_m[1]),
-                            target.pos_m[2].saturating_sub(ship.pos_m[2]),
-                        ]
-                    }),
+                None => held_lock(bubble, ship).map(|target| {
+                    [
+                        target.pos_m[0].saturating_sub(ship.pos_m[0]),
+                        target.pos_m[1].saturating_sub(ship.pos_m[1]),
+                        target.pos_m[2].saturating_sub(ship.pos_m[2]),
+                    ]
+                }),
             };
             direction
                 .and_then(|direction| burn_along(direction, cms2, drive_mmps2(ship)))
@@ -917,6 +942,37 @@ mod tests {
             .filter(|e| matches!(e, SpaceCombatEvent::LaserHit { .. }))
             .count();
         assert_eq!(hits, 1, "{events:?}");
+    }
+
+    /// **Q-53-12: a ship's mind has her critical hits patched**, by the order and the 30 s of
+    /// `+helm/repair`. The crew's own guidance order leaves damage control to the crew.
+    #[test]
+    fn q53_12_a_think_puts_a_patch_in_hand_for_each_crit_once() {
+        let (mut bubble, mut tape, contacts) = field();
+        let crits = [SubsystemCrit::DriveDegraded, SubsystemCrit::SensorDegraded];
+        bubble.ships.get_mut("patrol").expect("the patrol").crits = crits.to_vec();
+        let mut events = Vec::new();
+        let mut think = |bubble: &mut LocalSpaceBubble, tape: &mut BubbleInputTape, seat| {
+            let _ = apply_intents(bubble, tape, "patrol", seat, &contacts, &[], &mut events);
+            let patches = &bubble.ships["patrol"].patches;
+            patches.iter().map(|patch| patch.crit).collect::<Vec<_>>()
+        };
+        for crewed in [Seat::GUIDANCE, Seat::DRONE] {
+            assert!(think(&mut bubble, &mut tape, crewed).is_empty());
+        }
+        assert_eq!(think(&mut bubble, &mut tape, Seat::PATROL), crits);
+        let asked = tape.entries.len();
+        assert_eq!(think(&mut bubble, &mut tape, Seat::ABSENT), crits);
+        assert_eq!(
+            tape.entries.len(),
+            asked,
+            "a patch in hand is not asked for"
+        );
+        let _ = bubble.step_wall_ms_at(super::super::bubble::PATCH_WORK_MS, 1_000);
+        assert_eq!(
+            bubble.ships["patrol"].crits,
+            [SubsystemCrit::SensorDegraded]
+        );
     }
 
     #[test]

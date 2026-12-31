@@ -60,11 +60,13 @@ namespace TacSim.World
     public sealed class AtlasFeatureDef
     {
         public string EntryId;
-        public string FeatureKind; // "wall" | "counter"
+        public string FeatureKind; // "wall" | "counter" | "window"
         public string RoomId;
         public int FloorIndex;
         public Vector2 PointA;
         public Vector2 PointB;
+        /// <summary>How far above the deck it starts.</summary>
+        public float BottomM;
         public float HeightM;
         public bool BlocksMovement;
     }
@@ -153,6 +155,15 @@ namespace TacSim.World
                 if (ex.Hidden) continue;
                 sb.Append(ex.EntryId).Append(':').Append(ex.FromRoom).Append('>').Append(ex.ToRoom)
                   .Append(':').Append(ex.Locked ? 'L' : 'O').Append(';');
+            }
+            for (int i = 0; i < Features.Count; i++)
+            {
+                var f = Features[i];
+                if (f.FeatureKind != "window") continue;
+                sb.Append(f.EntryId).Append(':').Append(f.RoomId).Append(':')
+                  .Append(f.PointA.x.ToString("F2")).Append(',').Append(f.PointA.y.ToString("F2")).Append(',')
+                  .Append(f.PointB.x.ToString("F2")).Append(',').Append(f.PointB.y.ToString("F2")).Append(':')
+                  .Append(f.BottomM.ToString("F2")).Append(',').Append(f.HeightM.ToString("F2")).Append(';');
             }
             return sb.ToString();
         }
@@ -1148,6 +1159,7 @@ namespace TacSim.World
                         FloorIndex = floorIdx,
                         PointA = new Vector2(poly[0][0].AsFloat(), poly[0][1].AsFloat()),
                         PointB = new Vector2(poly[1][0].AsFloat(), poly[1][1].AsFloat()),
+                        BottomM = zRange != null && zRange.Count >= 2 ? zRange[0].AsFloat(0f) : 0f,
                         HeightM = Mathf.Max(0.5f, h),
                         BlocksMovement = def["blocks"].Bool("movement", false)
                     });

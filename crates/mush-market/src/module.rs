@@ -224,14 +224,54 @@ pub trait VenueGate: Send + Sync + std::fmt::Debug {
     ) -> bool;
     /// The name of the person who signs for `seller` at `market`, when the gate
     /// knows one (doc 18 cut IC14 row 52; §4.3; Q-18-47): `+market/accept`'s success
-    /// line names them. Default: nobody, so every gate that does not answer keeps
-    /// the line unchanged.
+    /// line names them. A house may have one person for one `good` and another for the rest.
+    /// Default: nobody, so every gate that does not answer keeps the line unchanged.
     fn signatory(
         &self,
         _w: &mush_core::World,
         _market: &crate::MarketId,
         _seller: &PrincipalId,
+        _good: &mush_economy::CatalogRef,
     ) -> Option<String> {
+        None
+    }
+    /// **Whether the shop `shop` of `venue` deals in `good`**: what `+market/list shop=<id>`
+    /// shows. A shop is a view over the venue's board, and refuses no trade. Default: no, so a
+    /// composition without shops has none to list.
+    fn shop_takes(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _shop: &str,
+        _good: &mush_economy::CatalogRef,
+    ) -> bool {
+        false
+    }
+    /// **Whether `venue` lists `good` in its own shop only** (`+market/list shop=<id>`), and not on
+    /// the whole board: many small rows that would push the others off its pages. It is a matter of
+    /// where a row is printed. Every other read and every trade of it is as before. Default: no.
+    fn own_list(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _good: &mush_economy::CatalogRef,
+    ) -> bool {
+        false
+    }
+    /// The line that names the shops of `venue`, which ends `+market/list`. Default: none.
+    fn shops_line(&self, _w: &mush_core::World, _venue: &crate::MarketId) -> Option<String> {
+        None
+    }
+    /// **What anyone may read of `venue`'s board from elsewhere** (Q-53-10), as the lines to
+    /// print, of one `good` when it is named: the one remote view, which `+market/list`,
+    /// `+market/show` and `+market/depth` give in place of the live board. Default: `None`, so a
+    /// composition whose gate does not answer shows the live board everywhere.
+    fn remote_board(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
         None
     }
     /// **Whether `commodity` is indivisible here** (doc 39 cut IN.11): held and sold as its lots,
@@ -446,6 +486,8 @@ pub struct SettledPurchase<'a> {
     pub quantity: u64,
     /// Unit price paid.
     pub price: mush_economy::Amount,
+    /// The real second of the deal: the goods landed after it.
+    pub accepted_at: i64,
 }
 
 /// **A private sale of a lot, settled** (doc 50 unit LW.3; Q-50-66): what the policy's
@@ -508,9 +550,9 @@ pub trait ProceedsPolicy: Send + Sync + std::fmt::Debug {
     /// settled sale on a private listing, from the same ear as [`Self::settled`]. Default:
     /// nothing.
     fn private_sale(&self, _ctx: &mut Ctx<'_>, _sale: &PrivateSale<'_>) {}
-    /// **May `seller` post a personal ask from `source`?** (doc 48 cut EX.1b): asked once at
-    /// posting, after the venue gate, reading `w` only. Default: yes, so a composition whose
-    /// policy does not answer is unchanged.
+    /// **May `seller` post a personal ask from `source`?** (doc 48 cut EX.1b): asked at
+    /// posting, after it is known that the actor may take from `source`, reading `w` only.
+    /// Default: yes, so a composition whose policy does not answer is unchanged.
     ///
     /// # Errors
     /// The policy's own refusal line; nothing is listed.
@@ -578,6 +620,22 @@ pub(crate) fn law_of_trade(
     }
 }
 
+/// **Who is told that a person's or an organization's own business on the market changed** (doc 53
+/// unit CL.28a). The one write path of a listing and of a quote calls it after its write, in the
+/// same step. Composition-frozen ([`MarketModule::with_watch`]); unwired, nobody is told.
+pub trait MarketWatch: Send + Sync + std::fmt::Debug {
+    /// `seller`'s own listings are not what they were: one was posted, sold from or taken down. A
+    /// house's are not told of.
+    fn listings_changed(&self, w: &mut mush_core::World, seller: &PrincipalId);
+    /// `bid` was posted, sold into or taken down, a house's too.
+    fn bid_changed(&self, w: &mut mush_core::World, bid: &crate::Listing);
+    /// `buyer`'s orders are not what they were: one was quoted, paid, settled or dropped, or what an
+    /// open one was quoted on changed.
+    fn orders_changed(&self, w: &mut mush_core::World, buyer: &PrincipalId);
+    /// `seller`'s sales into bids are not what they were: one was made, settled or dropped.
+    fn sales_changed(&self, w: &mut mush_core::World, seller: &PrincipalId);
+}
+
 /// The market [`GameModule`].
 ///
 /// Boots **after** `mush-economy` (it validates listings against real accounts,
@@ -596,6 +654,8 @@ struct MarketModuleState {
     venue_fees: Option<Arc<dyn crate::fees::VenueFees>>,
     /// Doc 48 cut EX.5: the job board's hosts. `None` = no services listed.
     service_board: Option<Arc<dyn crate::services::ServiceBoard>>,
+    /// Doc 53 unit CL.28a: who hears of a change. `None` = nobody.
+    watch: Option<Arc<dyn MarketWatch>>,
     catalogs: Vec<Arc<dyn CatalogSource>>,
     availability: Vec<Arc<dyn AvailabilityProvider>>,
     delivery: Vec<Arc<dyn DeliveryProvider>>,
@@ -792,6 +852,13 @@ impl MarketModule {
         self
     }
 
+    /// **Doc 53 unit CL.28a**: install the ear on changed listings and orders ([`MarketWatch`]).
+    #[must_use]
+    pub fn with_watch(mut self, watch: Arc<dyn MarketWatch>) -> MarketModule {
+        self.state.watch = Some(watch);
+        self
+    }
+
     /// Freeze the **asset-sale seam** (doc 48 cut EX.2, Q-48-52): the game's answer about a
     /// titled object a person lists. **Unwired, no person lists a titled object.** The one
     /// implementor is tacsim's `port::hull_sale::HullSale`.
@@ -846,6 +913,8 @@ pub(crate) struct MarketTables {
     pub(crate) venue_fees: Option<Arc<dyn crate::fees::VenueFees>>,
     /// Doc 48 cut EX.5: the job board, when the composition installed one.
     pub(crate) service_board: Option<Arc<dyn crate::services::ServiceBoard>>,
+    /// Doc 53 unit CL.28a: the ear on changes, when the composition installed one.
+    pub(crate) watch: Option<Arc<dyn MarketWatch>>,
 }
 
 /// The draw-receipt family's handle type (doc 18 cut IC7 item 6).
@@ -911,6 +980,7 @@ impl GameModule for MarketModule {
                 asset_sale: self.state.asset_sale.clone(),
                 venue_fees: self.state.venue_fees.clone(),
                 service_board: self.state.service_board.clone(),
+                watch: self.state.watch.clone(),
             },
             ..MarketStore::default()
         });
@@ -1149,7 +1219,8 @@ impl GameModule for MarketModule {
         // 17g C2c (C2 plan §2.4): the `+minds` commands' bounded read of the
         // entitlement listings, granted to TacSim. 17g C2g: registered after
         // the paid-resale families, which its `ResaleOffers` kind reads when
-        // the market composes paid resale.
+        // the market composes paid resale. Doc 53 unit CL.23: and after the
+        // renewals', which its `RenewalOffers` kind reads.
         if let (Some(config), Some(families)) = (
             &self.state.mind_entitlements,
             &self.state.entitlement_families,
@@ -1163,6 +1234,10 @@ impl GameModule for MarketModule {
                 reg,
                 families.clone(),
                 self.state.paid_resale_families.clone(),
+                crate::mind_commands::RenewalFamilies {
+                    personal: self.state.renewal_families.clone(),
+                    house: self.state.house_renewal_families.clone(),
+                },
                 config,
                 gate,
             )?;

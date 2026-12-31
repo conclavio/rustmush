@@ -14,9 +14,9 @@ use std::collections::BTreeSet;
 use mush_core::{BehaviorId, Ctx, Flags, ObjId, Outbox, World};
 
 use crate::data::{
-    DomainId, DomainStatus, InteriorSpaceRecord, PlacementRecord, RECOVERY_LOG, SpaceAnchor,
-    SpatialCounterError, SpatialParent, SpatialState, UnplacedInfo, checked_placement_revision,
-    persist_domain, persist_placement, persist_space, push_op,
+    DomainId, DomainStatus, InteriorSpaceRecord, PlacementRecord, RECOVERY_LOG, SlotId,
+    SpaceAnchor, SpatialCounterError, SpatialParent, SpatialState, UnplacedInfo,
+    checked_placement_revision, persist_domain, persist_placement, persist_space, push_op,
 };
 use crate::graph::{ancestors, project, rebuild};
 
@@ -361,6 +361,44 @@ fn projections_for(
     Ok(())
 }
 
+/// **Whether the compartment `slot` of `space` takes `obj`**: it is there, and it has room beside
+/// what is in it. A placement asks this, and a caller can ask it before one.
+///
+/// # Errors
+///
+/// [`SpatialError::NoSuchSpace`], [`SpatialError::NoSuchSlot`] or [`SpatialError::Full`].
+pub fn compartment_takes(
+    st: &SpatialState,
+    obj: ObjId,
+    space: ObjId,
+    slot: &SlotId,
+) -> Result<(), SpatialError> {
+    let cap = st
+        .spaces
+        .get(&space)
+        .ok_or(SpatialError::NoSuchSpace(space))?
+        .compartments
+        .get(slot)
+        .ok_or_else(|| SpatialError::NoSuchSlot {
+            space,
+            slot: slot.to_string(),
+        })?;
+    if let Some(max) = cap.maximum_items {
+        let mut n = st.occupants(space, Some(slot));
+        if matches!(st.parent_of(obj), SpatialParent::Interior { space: sp, slot: ref sl, .. } if sp == space && sl.as_ref() == Some(slot))
+        {
+            n = n.saturating_sub(1); // re-placing into the same slot
+        }
+        if n as u32 >= max {
+            return Err(SpatialError::Full {
+                what: format!("{space} compartment `{slot}`"),
+                max,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Plan `t` against `st`/`w`. Pure: nothing is mutated.
 /// Resolve the structural parent OBJECT a [`SpatialParent`] names, running every
 /// existence, liveness and capacity check that placing `obj` there requires.
@@ -386,32 +424,12 @@ fn resolve_parent(
         }
         SpatialParent::Interior { space, slot } => {
             live(w, *space)?;
-            let s = st
-                .spaces
-                .get(space)
-                .ok_or(SpatialError::NoSuchSpace(*space))?;
+            if !st.spaces.contains_key(space) {
+                return Err(SpatialError::NoSuchSpace(*space));
+            }
             needs(w, *space, "sim.interior")?;
             if let Some(slot) = slot {
-                let cap = s
-                    .compartments
-                    .get(slot)
-                    .ok_or_else(|| SpatialError::NoSuchSlot {
-                        space: *space,
-                        slot: slot.to_string(),
-                    })?;
-                if let Some(max) = cap.maximum_items {
-                    let mut n = st.occupants(*space, Some(slot));
-                    if matches!(st.parent_of(obj), SpatialParent::Interior { space: sp, slot: ref sl, .. } if sp == *space && sl.as_ref() == Some(slot))
-                    {
-                        n = n.saturating_sub(1); // re-placing into the same slot
-                    }
-                    if n as u32 >= max {
-                        return Err(SpatialError::Full {
-                            what: format!("{space} compartment `{slot}`"),
-                            max,
-                        });
-                    }
-                }
+                compartment_takes(st, obj, *space, slot)?;
             }
             Ok(*space)
         }

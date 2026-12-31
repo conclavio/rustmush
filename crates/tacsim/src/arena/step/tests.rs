@@ -1499,6 +1499,81 @@ fn ae2_a_miss_on_a_target_the_gunner_does_not_hold_carries_no_reason() {
     ));
 }
 
+/// **The running score says no more than the gunner's own notices** (doc 53 unit CL.16;
+/// `crate::arena::score`): a round on a friend is left out only while the gunner's platform
+/// reads that friend as one. On a return not told apart, or not held at all, it counts as
+/// `Hit.` and `Target destroyed.` do, so the score is no way to ask whose side a blip is on.
+#[test]
+fn cl16_the_running_score_gives_no_friend_away() {
+    use crate::arena::score::Score;
+    let friend = Classification::Classified {
+        party: PartyId::RED,
+    };
+    let foe = Classification::Classified {
+        party: PartyId::BLUE,
+    };
+    for (class, counts) in [
+        (Some(foe), true),
+        (Some(friend), false),
+        (Some(Classification::Unknown), true),
+        (None, true),
+    ] {
+        let mut arena = watching_gunner();
+        let hash = state_hash(&arena);
+        let id = arena.contacts.id_of(A, ObjId(9)).expect("the contact");
+        match class {
+            Some(class) => arena.contacts.get_mut(A, id).expect("held").class = class,
+            None => drop(arena.contacts.remove(A, id)),
+        }
+        let mut in_flight = None;
+        let impact = EventKind::Impact {
+            shot_seq: 1,
+            unit: A,
+            target: ObjId(9),
+        };
+        let score = |shots, hits, kills| Score { shots, hits, kills };
+        let landed = u32::from(counts);
+        arena.stage_pilot_notice(0, &impact, &mut in_flight, None);
+        arena.stage_pilot_notice(0, &hit(1, "hull"), &mut in_flight, None);
+        assert_eq!(
+            arena.unit(A).expect("A").score,
+            score(1, landed, 0),
+            "{class:?}"
+        );
+        let dead = EventKind::UnitDestroyed {
+            unit: ObjId(9),
+            by: Some(A),
+        };
+        arena.stage_pilot_notice(0, &dead, &mut in_flight, None);
+        arena.stage_pilot_notice(0, &impact, &mut in_flight, None);
+        let miss = EventKind::Miss {
+            shot_seq: 1,
+            reason: SmolStr::new("dispersion"),
+        };
+        arena.stage_pilot_notice(0, &miss, &mut in_flight, None);
+        let counted = score(2, landed, landed);
+        let frame = arena.frame_for(A, Tempo::Engaged).expect("a frame");
+        assert_eq!(frame.score, counted, "{class:?}");
+        // A count that moves is reason enough to send the frame.
+        let mut before = frame.clone();
+        before.score = Score::default();
+        assert!(!frame.same_as(&before, 1_000));
+        // The victim's own frame says nothing of it.
+        let victims = arena.frame_for(ObjId(9), Tempo::Engaged).expect("a frame");
+        assert!(victims.score.is_empty());
+
+        // The count is carried to the frame alone: it is in no hash, and a resumed match has it.
+        let mut bare = watching_gunner();
+        bare.unit_mut(A).expect("A").score = counted;
+        assert_eq!(state_hash(&bare), hash);
+        let snapshot = crate::arena::snapshot::Snapshot::encode(&bare).expect("encodes");
+        let state: serde_json::Value = serde_json::from_slice(snapshot.bytes()).expect("a state");
+        let unit: crate::arena::UnitState =
+            serde_json::from_value(state["units"][0].clone()).expect("a unit");
+        assert_eq!(unit.score, counted);
+    }
+}
+
 // -----------------------------------------------------------------------
 // 16b cut M.2 — the duration bound, the substep count and the drain
 // -----------------------------------------------------------------------

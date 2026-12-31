@@ -141,7 +141,7 @@ describe("ship-interior-audit", () => {
     expect(healShipInterior(drayP).fixedCount).toBe(0);
   });
 
-  it("flags duplicate exit pairs, non-walkable exits, alias collisions, bad gauges/bays, and heals interior cleanly", () => {
+  it("flags duplicate exit pairs, non-walkable exits, alias collisions, bad gauges/bays, and mends only what has one answer", () => {
     const broken: JsonValue = {
       manifest: { id: "tacsim.pack.broken_ship", version: 1, kind: "rules_definition" },
       entries: {
@@ -193,7 +193,7 @@ describe("ship-interior-audit", () => {
     expect(codes.has("UNREACHABLE_COMPARTMENT")).toBe(true);
 
     const healed = healShipInterior(broken);
-    expect(healed.fixedCount).toBeGreaterThanOrEqual(5);
+    expect(healed.fixedCount).toBe(3); // the berths, the two halves of one hatch, and its second name
     const healedExits = (
       healed.doc as {
         entries: Record<string, { def: { interior: { exits: Array<{ from: string; to: string; names: string[] }> } } }>;
@@ -202,12 +202,16 @@ describe("ship-interior-audit", () => {
     // Merging opposite 1-way exits must preserve both authored names ("Bridge;up" + "Airlock;down")
     expect(healedExits[0]?.names).toEqual(["Bridge;up", "Airlock;down"]);
     const after = analyzeShipInterior(healed.doc);
-    expect(after.errorCount).toBe(0);
-    expect(after.warningCount).toBe(0);
-    expect(after.readinessScore).toBe(100);
+    expect(healedExits[1]).toEqual({ from: "bridge", to: "stowage", names: ["Stow;st", "Back;bk"] });
+    expect(after.findings.map((f) => f.code)).toEqual([
+      "EXIT_TOUCHES_NON_WALKABLE",
+      "UNREACHABLE_COMPARTMENT",
+      "GAUGE_NON_WALKABLE_ROOM",
+      "GAUGE_UNKNOWN_STOWAGE",
+    ]);
   });
 
-  it("heals missing airlock reference and bridges a 2-room disconnected island with one single hatch", () => {
+  it("leaves a missing airlock and an island of rooms to the author", () => {
     const islandShip: JsonValue = {
       manifest: { id: "tacsim.pack.island_ship", version: 1 },
       entries: {
@@ -229,12 +233,23 @@ describe("ship-interior-audit", () => {
         },
       },
     };
-    const { doc: healed, fixedCount } = healShipInterior(islandShip);
-    expect(fixedCount).toBe(2); // 1 missing airlock repaired + 1 bridge hatch to the 2-room island
-    const after = analyzeShipInterior(healed);
-    expect(after.airlockRoomId).toBe("airlock");
-    expect(after.errorCount).toBe(0);
-    expect(after.readinessScore).toBe(100);
+    expect(healShipInterior(islandShip).doc).toBe(islandShip);
+    expect(analyzeShipInteriorResilience(islandShip).needsHealing).toBe(false);
+    expect(healShipInteriorFull(islandShip).doc).toBe(islandShip);
+  });
+
+  it("leaves two hatches between the same rooms when their names differ", () => {
+    const doc = makeCorvetteDoc() as {
+      entries: Record<string, { def: { logistics: { berths: number }; interior: { exits: unknown[] } } }>;
+    };
+    const { def } = doc.entries["tacsim.unit.corvette"]!;
+    def.logistics.berths = 2;
+    const hatch = { from: "airlock", to: "bridge", names: ["Bridge", "Airlock"] };
+    def.interior.exits = [hatch, { from: "bridge", to: "airlock", names: ["Lock", "Ladder"] }];
+    expect(healShipInterior(doc as unknown as JsonValue).fixedCount).toBe(0);
+    def.interior.exits = [hatch, { from: "bridge", to: "airlock", names: ["Airlock", "Bridge"] }];
+    const healed = healShipInterior(doc as unknown as JsonValue).doc as unknown as typeof doc;
+    expect(healed.entries["tacsim.unit.corvette"]!.def.interior.exits).toEqual([hatch]);
   });
 
   it("audits shipped corvette.json at 100% with zero traps or asymmetric hatches (B-73)", () => {
@@ -253,7 +268,7 @@ describe("ship-interior-audit", () => {
     expect(healShipInterior(corvetteDoc).fixedCount).toBe(0);
   });
 
-  it("reports zero choke points on ring bulkheads, creates missing store rooms, drops excess bays, and heals idempotently", () => {
+  it("reports zero choke points on ring bulkheads, leaves a lost store and lost bays, and mends a bay's figures once", () => {
     const ringShip: JsonValue = {
       manifest: { id: "tacsim.pack.ring_ship", version: 1 },
       entries: {
@@ -277,7 +292,7 @@ describe("ship-interior-audit", () => {
                 { from: "stbd", to: "airlock", names: ["Airlock;a", "Stbd;s"] },
               ],
               bays: [
-                { room: "bay1", slot: { id: "b1", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
+                { room: "bay1", slot: { id: "b1", maximum_items: 9 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
                 { room: "bay1", slot: { id: "b2", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
                 { room: "ghost_bay", slot: { id: "b3", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
               ],
@@ -296,14 +311,14 @@ describe("ship-interior-audit", () => {
 
     const res = healShipInteriorFull(ringShip);
     expect(res.healed).toBe(true);
-    expect(res.storeRoomFixed).toBe(1);
-    expect(res.baysFixed).toBe(2);
-
-    const after = analyzeShipInteriorResilience(res.doc);
-    expect(after.needsHealing).toBe(false);
-    expect(after.resilienceScore).toBe(100);
-    expect(after.resilienceGrade).toBe("A");
-    expect(after.audit.storeRoomId).toBe("missing_hold");
+    expect([res.baysFixed, res.totalFixes]).toEqual([1, 1]);
+    const { interior } = (res.doc as typeof ringShip & { entries: Record<string, { def: { interior: JsonValue } }> })
+      .entries["tacsim.unit.ring_ship"]!.def;
+    const authored = (ringShip as unknown as { entries: Record<string, { def: { interior: { bays: object[] } } }> })
+      .entries["tacsim.unit.ring_ship"]!.def.interior;
+    const [bay, ...others] = authored.bays;
+    expect(interior).toEqual({ ...authored, bays: [{ ...bay, slot: { id: "b1", maximum_items: 4 } }, ...others] });
+    expect(analyzeShipInteriorResilience(res.doc).needsHealing).toBe(false);
 
     const second = healShipInteriorFull(res.doc);
     expect(second.healed).toBe(false);

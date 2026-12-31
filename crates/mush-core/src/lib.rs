@@ -93,9 +93,13 @@ mod object_read;
 pub mod offer;
 pub mod onboarding;
 pub mod output;
+pub mod panel_changes;
+pub mod panel_offers;
+pub mod panel_wire;
 pub mod participant;
 pub mod perm;
 pub mod physical_transition;
+pub mod read_count;
 pub mod read_service;
 pub mod request;
 pub mod reserved_shell;
@@ -184,12 +188,13 @@ pub use behavior::{
 };
 pub use clock::{
     CivilDate, ClockArithmeticError, ClockMismatch, ClockRef, ClockStamp, GameClock,
-    MAX_WORLD_TIME_RATE, MAX_WORLD_TIMELINE_EPOCHS, MIN_WORLD_TIME_RATE, Season, TimeOfDay,
-    WORLD_TIMELINE_EPOCH_PREFIX, WORLD_TIMELINE_HEAD_KEY, WORLD_TIMELINE_NAMESPACE,
-    WORLD_TIMELINE_STATE_KEY, WorldClockCheckpoint, WorldClockFreeze, WorldClockFreezeKind,
-    WorldClockReanchor, WorldTimeline, WorldTimelineChangeError, WorldTimelineEpoch,
-    WorldTimelineError, WorldTimelineHead, WorldTimelinePersistenceError, WorldTimelineState,
-    world_timeline_epoch_key, world_timeline_persistence_ops, world_timeline_state_op,
+    MAX_SKIP_IC_SECS, MAX_WORLD_TIME_RATE, MAX_WORLD_TIMELINE_EPOCHS, MIN_WORLD_TIME_RATE,
+    SKIP_IC_SECS_PER_STEP, Season, TimeOfDay, WORLD_TIMELINE_EPOCH_PREFIX, WORLD_TIMELINE_HEAD_KEY,
+    WORLD_TIMELINE_NAMESPACE, WORLD_TIMELINE_STATE_KEY, WorldClockCheckpoint, WorldClockFreeze,
+    WorldClockFreezeKind, WorldClockReanchor, WorldClockSkip, WorldTimeline,
+    WorldTimelineChangeError, WorldTimelineEpoch, WorldTimelineError, WorldTimelineHead,
+    WorldTimelinePersistenceError, WorldTimelineState, world_timeline_epoch_key,
+    world_timeline_persistence_ops, world_timeline_state_op,
 };
 pub use clock_provider::{
     ClockProvider, ClockProviderContext, ClockProviderFailure, ClockProviderKey, ClockProviderKind,
@@ -337,8 +342,10 @@ pub use offer::{
 pub use onboarding::OnboardingConfig;
 pub use output::{
     Audience, ConnId, DeliveryClass, DeliveryOutcome, OUTPUT_PREFIX_TAG, OUTPUT_SUFFIX_TAG, Outbox,
-    name_span, obj_ref, room_view,
+    contents_shown, exits_shown, name_span, obj_ref, room_view, spoken,
 };
+pub use panel_changes::PanelSectionHandle;
+pub use panel_offers::{OfferBody, OfferEnd, OfferVerb, PanelOffer};
 pub use resolution::{
     MAX_RESOLUTION_DEFINITIONS, MAX_RESOLUTION_DRAWS, MAX_RESOLUTION_SECRET_VERSIONS,
     MAX_RESOLUTION_STREAMS, MAX_RNG_REJECTION_ATTEMPTS, PrepareContextError, PrepareCtx,

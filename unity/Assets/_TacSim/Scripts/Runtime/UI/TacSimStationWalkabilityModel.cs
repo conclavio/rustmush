@@ -692,7 +692,7 @@ namespace TacSim.UI
                     overlapDecks.Add(rep.OverlappingPairs[i].FloorIndex);
                 foreach (int deckIdx in overlapDecks)
                 {
-                    curDoc = TacSimStationAutoLayoutModel.AutoArrangeDeck(curDoc, deckIdx, out int moved, 0f, 5f);
+                    curDoc = TacSimStationAutoLayoutModel.AutoArrangeDeck(curDoc, deckIdx, out int moved, out _, 0f, 5f);
                     fixedCount += moved;
                 }
             }
@@ -785,7 +785,6 @@ namespace TacSim.UI
             public int BottleneckTrafficCount;
             public double BottleneckSharePct;
             public int SafetyScore = 100;
-            public string SafetyGrade = "A";
             public readonly List<StudioEvacuationRoomRow> Rooms = new List<StudioEvacuationRoomRow>();
         }
 
@@ -1012,7 +1011,6 @@ namespace TacSim.UI
             else if (rep.MaxEvacuationS > 60.0) penalty += 10;
             if (rep.BottleneckSharePct >= 75.0 && rep.BottleneckTrafficCount >= 3) penalty += 10;
             rep.SafetyScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.SafetyGrade = rep.SafetyScore >= 90 ? "A" : rep.SafetyScore >= 75 ? "B" : rep.SafetyScore >= 60 ? "C" : rep.SafetyScore >= 40 ? "D" : "F";
 
             for (int i = 0; i < publicRooms.Count; i++)
             {
@@ -1058,17 +1056,19 @@ namespace TacSim.UI
                 for (int i = 0; i < bp.Rooms.Count; i++)
                     if (string.Equals(bp.Rooms[i].Id, evac.PriorityFixRoomId, StringComparison.Ordinal)) { srcRoom = bp.Rooms[i]; break; }
             }
-            if (srcRoom == null || evac.EgressRoomIds.Count == 0 || evac.EgressRoomIds.Contains(srcRoom.Id))
+            // A hatch into a restricted room would need a lock, and a locked hatch lets nobody out.
+            var openEgressIds = evac.EgressRoomIds.FindAll(id => !bp.Rooms.Exists(r => r.Id == id && r.Access == "restricted"));
+            if (srcRoom == null || openEgressIds.Count == 0 || evac.EgressRoomIds.Contains(srcRoom.Id))
                 return doc;
 
             double sx = (srcRoom.X0 + srcRoom.X1) * 0.5;
             double sy = (srcRoom.Y0 + srcRoom.Y1) * 0.5;
-            string bestEgressId = evac.EgressRoomIds[0];
+            string bestEgressId = openEgressIds[0];
             bool bestSameDeck = false;
             double bestDist = double.PositiveInfinity;
-            for (int i = 0; i < evac.EgressRoomIds.Count; i++)
+            for (int i = 0; i < openEgressIds.Count; i++)
             {
-                string eid = evac.EgressRoomIds[i];
+                string eid = openEgressIds[i];
                 StationRoomInfo er = null;
                 for (int j = 0; j < bp.Rooms.Count; j++)
                     if (string.Equals(bp.Rooms[j].Id, eid, StringComparison.Ordinal)) { er = bp.Rooms[j]; break; }
@@ -1138,7 +1138,6 @@ namespace TacSim.UI
             public int RedundantRoomCount;
             public double RedundancyPct = 100.0;
             public int ResilienceScore = 100;
-            public string ResilienceGrade = "A";
             public StudioStationBypassRecommendation RecommendedBypass;
         }
 
@@ -1440,7 +1439,6 @@ namespace TacSim.UI
                 Math.Min(30, rep.BridgeCorridors.Count * 8) +
                 (rep.SingleEgressRisk ? 10 : 0);
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ResilienceGrade = rep.ResilienceScore >= 90 ? "A" : rep.ResilienceScore >= 75 ? "B" : rep.ResilienceScore >= 60 ? "C" : rep.ResilienceScore >= 40 ? "D" : "F";
             return rep;
         }
 

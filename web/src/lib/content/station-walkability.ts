@@ -751,8 +751,6 @@ export interface StationEvacuationRoomRow {
   transitTrafficCount: number;
 }
 
-export type StationEvacuationGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface StationEvacuationReport {
   egressRoomIds: string[];
   publicRoomCount: number;
@@ -766,7 +764,6 @@ export interface StationEvacuationReport {
   bottleneckTrafficCount: number;
   bottleneckSharePct: number;
   safetyScore: number;
-  safetyGrade: StationEvacuationGrade;
   rooms: StationEvacuationRoomRow[];
 }
 
@@ -809,7 +806,6 @@ export function analyzeStationEvacuation(
     bottleneckTrafficCount: 0,
     bottleneckSharePct: 0,
     safetyScore: 100,
-    safetyGrade: "A",
     rooms: [],
   };
   if (!blueprint || blueprint.rooms.length === 0) return empty;
@@ -1026,8 +1022,6 @@ export function analyzeStationEvacuation(
   else if (maxEvacuationS > 60) penalty += 10;
   if (bottleneckSharePct >= 75 && bottleneckTrafficCount >= 3) penalty += 10;
   const safetyScore = Math.max(0, Math.min(100, 100 - penalty));
-  const safetyGrade: StationEvacuationGrade =
-    safetyScore >= 90 ? "A" : safetyScore >= 75 ? "B" : safetyScore >= 60 ? "C" : safetyScore >= 40 ? "D" : "F";
 
   const rooms: StationEvacuationRoomRow[] = publicRooms.map((r) => {
     const d = dist.get(r.id);
@@ -1057,7 +1051,6 @@ export function analyzeStationEvacuation(
     bottleneckTrafficCount,
     bottleneckSharePct,
     safetyScore,
-    safetyGrade,
     rooms,
   };
 }
@@ -1074,7 +1067,11 @@ export function addEmergencyBulkheadEscape(
   if (!bp) return { doc, exitId: "", fromRoomId: "", toEgressId: "" };
   const evac = analyzeStationEvacuation(bp);
   const srcId = fromRoomId && bp.rooms.some((r) => r.id === fromRoomId) ? fromRoomId : evac.priorityFixRoomId;
-  if (!srcId || evac.egressRoomIds.length === 0 || evac.egressRoomIds.includes(srcId)) {
+  // A hatch into a restricted room would need a lock, and a locked hatch lets nobody out.
+  const openEgressIds = evac.egressRoomIds.filter(
+    (id) => bp.rooms.find((r) => r.id === id)?.access !== "restricted",
+  );
+  if (!srcId || openEgressIds.length === 0 || evac.egressRoomIds.includes(srcId)) {
     return { doc, exitId: "", fromRoomId: srcId || "", toEgressId: "" };
   }
   const srcRoom = bp.rooms.find((r) => r.id === srcId);
@@ -1082,10 +1079,10 @@ export function addEmergencyBulkheadEscape(
 
   const sx = (srcRoom.rect[0] + srcRoom.rect[2]) / 2;
   const sy = (srcRoom.rect[1] + srcRoom.rect[3]) / 2;
-  let bestEgressId = evac.egressRoomIds[0]!;
+  let bestEgressId = openEgressIds[0]!;
   let bestSameDeck = false;
   let bestDist = Number.POSITIVE_INFINITY;
-  for (const eid of evac.egressRoomIds) {
+  for (const eid of openEgressIds) {
     const er = bp.rooms.find((r) => r.id === eid);
     if (!er) continue;
     const sameDeck = er.floorIndex === srcRoom.floorIndex;
@@ -1151,7 +1148,6 @@ export interface StationStructuralResilienceReport {
   redundantRoomCount: number;
   redundancyPct: number;
   resilienceScore: number;
-  resilienceGrade: StationEvacuationGrade;
   recommendedBypass: StationBypassRecommendation | null;
 }
 
@@ -1231,7 +1227,6 @@ export function analyzeStationStructuralResilience(
     redundantRoomCount: 0,
     redundancyPct: 100,
     resilienceScore: 100,
-    resilienceGrade: "A",
     recommendedBypass: null,
   };
   if (!blueprint || blueprint.rooms.length === 0) return empty;
@@ -1417,16 +1412,6 @@ export function analyzeStationStructuralResilience(
     Math.min(30, bridgeCorridors.length * 8) +
     (singleEgressRisk ? 10 : 0);
   const resilienceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const resilienceGrade: StationEvacuationGrade =
-    resilienceScore >= 90
-      ? "A"
-      : resilienceScore >= 75
-        ? "B"
-        : resilienceScore >= 60
-          ? "C"
-          : resilienceScore >= 40
-            ? "D"
-            : "F";
 
   return {
     egressRoomIds,
@@ -1439,7 +1424,6 @@ export function analyzeStationStructuralResilience(
     redundantRoomCount,
     redundancyPct,
     resilienceScore,
-    resilienceGrade,
     recommendedBypass,
   };
 }

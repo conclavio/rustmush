@@ -79,7 +79,8 @@ fn lane() -> RulesPack {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -1730,7 +1731,8 @@ fn sm5_a_refused_intake_never_stalls_the_others() {
     assert!(!out.contains("Usage"), "{out}");
     rig.tw.set_now(at);
     let mut renewed = ice.clone();
-    for _ in 0..12 {
+    // The lode test: with 22 more bids at Ceres, all due at once, the turn of one comes later.
+    for _ in 0..40 {
         fire_quietly(&mut rig);
         renewed = bid_row(&rig.tw, "occator", "ice_ore");
         if renewed.listing != ice.listing {
@@ -1766,7 +1768,7 @@ fn sm5_a_refused_intake_never_stalls_the_others() {
     let out = run(&mut rig.tw, GOD, &format!("@org/status #{org}=active"));
     assert!(!out.contains("Usage"), "{out}");
     past_next_boundary(&mut rig, 60);
-    for _ in 0..8 {
+    for _ in 0..40 {
         fire_quietly(&mut rig);
     }
     for (good, per) in [("metal_ore", 40), ("carbon_ore", 20), ("strategic_ore", 2)] {
@@ -2162,7 +2164,7 @@ fn sm5_an_untouched_intake_renews_before_the_market_ttl() {
     let mut lapsed = renewed.clone();
     // Doc 36 cut GC.7: the clerk relists every lapsed ask before the drip re-posts the bid,
     // and Ceres asks four more (the munitions), so the bound grows with the port's rows.
-    for _ in 0..16 {
+    for _ in 0..60 {
         fire_quietly(&mut rig);
         lapsed = bid_row(&rig.tw, "freeport_exchange", "metal_ore");
         if lapsed.listing != renewed.listing {
@@ -2197,7 +2199,7 @@ fn sm5_an_untouched_intake_renews_before_the_market_ttl() {
     assert_eq!(bid_row(&rig.tw, "freeport_exchange", "metal_ore"), lapsed);
     rig.tw.set_now(lapsed.expires + 60);
     let mut back = lapsed.clone();
-    for _ in 0..8 {
+    for _ in 0..60 {
         fire_quietly(&mut rig);
         back = bid_row(&rig.tw, "freeport_exchange", "metal_ore");
         if back.listing != lapsed.listing {
@@ -2423,7 +2425,11 @@ fn sm5_occators_capital_rises_by_a_tranche_on_a_kept_world() {
     );
     assert!(!apply.contains(&format!("Applied {LANE_PACK}@")), "{apply}");
     assert_eq!(
-        store(&rig.tw).applied_in(rig.tw.world(), &lane_id()),
+        rig.tw
+            .world()
+            .module_state::<mush_content::ContentState>()
+            .and_then(|content| content.latches.applied(&lane_id()))
+            .map(mush_content::Applied::version),
         Some(LANE_VERSION)
     );
     assert_eq!(
@@ -2596,6 +2602,7 @@ fn sm5_only_ceres_bids_ore() {
         programme
             .reference_minor
             .iter()
+            .filter(|(good, _)| ORE_GOODS.contains(&good.as_str()))
             .map(|(good, minor)| (good.to_string(), *minor))
             .collect::<Vec<_>>(),
         vec![
@@ -2603,6 +2610,32 @@ fn sm5_only_ceres_bids_ore() {
             ("metal_ore".to_owned(), 3_500),
         ]
     );
+    // The lode test: each of its 22 goods has one bid at Ceres and half of it as its reference.
+    let ceres = port_def("ceres_port");
+    let goods = tacsim::definitions::goods::goods_table().expect("the goods table");
+    let mut cases = 0;
+    for good in goods
+        .goods
+        .iter()
+        .filter(|good| good.ledger_unit == "case" || good.is_find)
+    {
+        let bids: Vec<_> = ceres
+            .vendors
+            .iter()
+            .flat_map(|vendor| &vendor.bids)
+            .filter(|bid| bid.good == good.id)
+            .collect();
+        assert_eq!(bids.len(), 1, "{}", good.id);
+        assert_eq!(bids[0].price_major, good.reference_major, "{}", good.id);
+        assert_eq!(
+            programme.reference_minor.get(&good.id),
+            Some(&(good.reference_major * 50)),
+            "{}",
+            good.id
+        );
+        cases += 1;
+    }
+    assert_eq!(cases, 22);
     // Doc 39 cut IN.11: strategic ore's reference is Freeport Works' ask now.
     assert_eq!(
         programme

@@ -1,0 +1,426 @@
+{
+  "aboard_docked_port_name": "Ceres Freeport",
+  "ask_again_utc": null,
+  "destinations": [
+    {
+      "about": {
+        "about": "The lower slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain of its kind on Ceres. It was built by salty slush in place of lava, and bright salt still streaks its sides.",
+        "kind": "Mining ground, ice volcano",
+        "why": "Open ground where what came up from deep below lies within reach of a drill."
+      },
+      "is_site": true,
+      "port": "ahuna_port",
+      "port_name": "Ahuna Flank",
+      "venue": "ahuna",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone with a license may dig, and everyone has: much of the ore is gone.",
+        "kind": "Mining ground, Freeport",
+        "why": "Close, open to all and never claimed: good ground to learn on."
+      },
+      "is_site": true,
+      "port": "commons_port",
+      "port_name": "Freeport Commons",
+      "venue": "commons",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The foot of a crater wall far in the south, where the sun hangs low and bare ice survives in the shadow. In winter there is more of it.",
+        "kind": "Mining ground, Ceres",
+        "why": "The coldest open ground on the Registry's books, where ice lies at the surface."
+      },
+      "is_site": true,
+      "port": "juling_port",
+      "port_name": "Juling Shadow",
+      "venue": "juling",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The floor of Kerwan, the largest crater on Ceres, almost 300 kilometers wide. A thin gray dust lies over ground so hard that it rings under the drill.",
+        "kind": "Mining ground, Ceres",
+        "why": "Stony, open ground with room to stake a claim."
+      },
+      "is_site": true,
+      "port": "kerwan_port",
+      "port_name": "Kerwan Floor",
+      "venue": "kerwan",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The Concord's port in low orbit over the Moon, named for the South Pole-Aitken basin below, the largest and oldest known there. A loaded Dray could never lift off from the ground, so nothing lands: the port is as close as you get.",
+        "kind": "Orbital port over the Moon",
+        "why": "The Moon buys the Belt's ice and metal and sells alloy and instrument boards. There is no direct way back to Ceres: the way home is by Deimos and Stickney."
+      },
+      "is_site": false,
+      "port": "luna_port",
+      "port_name": "Aitken Highport",
+      "venue": "luna",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The northern rim of Occator crater, high above the Freeport. Occator Water & Propellant holds the middle; the ground around it is for whoever stakes it.",
+        "kind": "Mining ground, Ceres",
+        "why": "Richer than the crater floor, and people know it: expect neighbors."
+      },
+      "is_site": true,
+      "port": "occator_port",
+      "port_name": "Occator Rim",
+      "venue": "occator",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The floor of a crater almost as wide as Vesta itself. The mountain in its middle is one of the tallest known in the solar system. Nothing is built here but the pad.",
+        "kind": "Mining ground, Vesta",
+        "why": "Metal ground that is never surveyed below fair, open to all. It is days away, and nothing is sold there: carry everything you need."
+      },
+      "is_site": true,
+      "port": "rheasilvia_port",
+      "port_name": "Rheasilvia Commons",
+      "venue": "rheasilvia",
+      "via_options": []
+    },
+    {
+      "about": {
+        "about": "The Republic of Mars builds its ships here, in the rim of the largest crater on Phobos. Down is only a painted line: the moon holds almost nothing to the floor.",
+        "kind": "Shipyard on Phobos, Mars",
+        "why": "Kasei Metals buys water ice and metal concentrate and sells structural alloy. The yard sells fittings."
+      },
+      "is_site": false,
+      "port": "stickney_port",
+      "port_name": "Stickney Yards",
+      "venue": "stickney",
+      "via_options": [
+        {
+          "via": "kirkwood_depot",
+          "via_label": "Kirkwood Depot"
+        }
+      ]
+    },
+    {
+      "about": {
+        "about": "A great crater in the far south with a ridge at its heart: benches of dark rock that step down to a plain of ice. The survey here covers twice the width of any other.",
+        "kind": "Mining frontier, Ceres",
+        "why": "Far more ground than anywhere else, and room to be alone with it."
+      },
+      "is_site": true,
+      "port": "urvara_port",
+      "port_name": "Urvara Reach",
+      "venue": "urvara",
+      "via_options": []
+    }
+  ],
+  "enabled": true,
+  "from": {
+    "about": {
+      "about": "The Belt's great freight port, on the floor of Occator crater, whose bright spots are salt left behind by brine from below. Rich, busy and unarmed.",
+      "kind": "Belt trading port, Ceres",
+      "why": "Buy water ice and metal concentrate, sell what you mine, and pick up work from the Co-op."
+    },
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "venue": "ceres"
+  },
+  "hull_id": "#412",
+  "hull_name": "Salt Moth",
+  "ic_rate": 24,
+  "now_ic": 486,
+  "now_utc": 394,
+  "params": {
+    "arrive": "+8h",
+    "to": "stickney"
+  },
+  "passage": {
+    "arrival_ic": 691686,
+    "arrivals": [
+      {
+        "arrival_ic": 283033,
+        "arrive": null,
+        "burn_t": 36,
+        "coast_ic_secs": 36614,
+        "crew_days": 4,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 31,
+        "total_ic_secs": 282547
+      },
+      {
+        "arrival_ic": 346086,
+        "arrive": "+4h",
+        "burn_t": 21,
+        "coast_ic_secs": 209942,
+        "crew_days": 4,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 16,
+        "total_ic_secs": 345600
+      },
+      {
+        "arrival_ic": 518886,
+        "arrive": "+6h",
+        "burn_t": 12,
+        "coast_ic_secs": 441873,
+        "crew_days": 6,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 7,
+        "total_ic_secs": 518400
+      },
+      {
+        "arrival_ic": 691686,
+        "arrive": "+8h",
+        "burn_t": 9,
+        "coast_ic_secs": 636314,
+        "crew_days": 8,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 4,
+        "total_ic_secs": 691200
+      },
+      {
+        "arrival_ic": 864486,
+        "arrive": "+10h",
+        "burn_t": 7,
+        "coast_ic_secs": 821006,
+        "crew_days": 10,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 2,
+        "total_ic_secs": 864000
+      },
+      {
+        "arrival_ic": 1117926,
+        "arrive": "+776m",
+        "burn_t": 5,
+        "coast_ic_secs": 1084732,
+        "crew_days": 13,
+        "fits": true,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 0,
+        "total_ic_secs": 1117440
+      }
+    ],
+    "asked": {
+      "arrive_ic": 691686,
+      "fuel_t": null,
+      "is_met": true
+    },
+    "burn_t": 9,
+    "can_depart": false,
+    "coast_ic_secs": 636314,
+    "crew_days": 8,
+    "depart_blocked_text": "To be at Stickney Yards by 08:06 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.\nArrival: fuel=5 fits what is aboard: there in 12.9 IC days, about 13:01 UTC today, on 5 t and 13 crew-days.",
+    "duty_estimate_minor": null,
+    "duty_estimate_text": null,
+    "home_leg": null,
+    "max_payload_kg": 181000,
+    "payload_kg": 105340,
+    "plan_blocked_text": null,
+    "room": [
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "ammo_ap_30",
+        "good_label": "30 mm AP rounds",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "ammo_ball_762",
+        "good_label": "7.62 mm ball, boxed",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "ammo_he_105",
+        "good_label": "105 mm HE rounds",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "ammo_missile",
+        "good_label": "anti-armor missiles, canistered",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "decoy_canister",
+        "good_label": "decoy canister, crated",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "industrial_parts",
+        "good_label": "yard fittings, crated",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "instrument_boards",
+        "good_label": "instrument boards, crated",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "pd_box",
+        "good_label": "point-defense rounds, boxed",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "propellant",
+        "good_label": "reaction mass",
+        "units": 75
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "provisions",
+        "good_label": "voyage provisions",
+        "units": 60
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "spinal_round",
+        "good_label": "spinal gun rounds",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.plant.hauler_mk1",
+        "good_label": "hauler power plant",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.plant.light_mk1",
+        "good_label": "light power plant",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.plant.vehicle_mk1",
+        "good_label": "vehicle power plant",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.plant.walker_mk1",
+        "good_label": "walker power plant",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.sensor.eccm_mk1",
+        "good_label": "counter-jamming pod, mark 1",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.sensor.ecm_mk1",
+        "good_label": "jamming pod, mark 1",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.sensor.thermal_mk1",
+        "good_label": "thermal sight, mark 1",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.sensor.visual_mk1",
+        "good_label": "visual sight, mark 1",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.weapon.autocannon_30",
+        "good_label": "30 mm autocannon mount",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.weapon.cannon_105",
+        "good_label": "105 mm cannon mount",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.weapon.laser_mk1",
+        "good_label": "laser mount, mark 1",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.weapon.mg_coax",
+        "good_label": "coaxial machine gun",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "tacsim.part.weapon.missile_lr",
+        "good_label": "long-range missile rack",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "torpedo",
+        "good_label": "space torpedoes, canistered",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "volatiles",
+        "good_label": "water ice",
+        "units": 0
+      }
+    ],
+    "route": "ceres_stickney_direct",
+    "soonest": {
+      "burn_t": 36,
+      "total_ic_secs": 282547
+    },
+    "stores_crew_days": 60,
+    "stores_needed_crew_days": 8,
+    "stores_short_crew_days": 0,
+    "tank_needed_t": 9,
+    "tank_short_t": 4,
+    "tank_t": 5,
+    "throttle_permille": 1000,
+    "throttle_that_fits": null,
+    "to": {
+      "port": "stickney_port",
+      "port_name": "Stickney Yards",
+      "venue": "stickney"
+    },
+    "total_ic_secs": 691200,
+    "waypoints": []
+  },
+  "port": null,
+  "port_name": null,
+  "refused_text": null,
+  "revisions": {},
+  "schema": {
+    "id": "port.passage",
+    "version": 1
+  },
+  "started_utc": 390,
+  "venue": null
+}

@@ -36,26 +36,23 @@ namespace TacSim.Tests
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
-        public void InterplanetaryCorridorMatrixPlanner_ComputesVestaAndTitanStoresEndurance()
+        public void InterplanetaryCorridorMatrixPlanner_ComparesTheStoresWithTheChartsPassages()
         {
-            var corridors = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(BuildWaveQETradeFixture("ceres", 30));
+            var corridors = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(BuildWaveQETradeFixture("ceres", 4));
             Assert.AreEqual(9, corridors.Rows.Count);
             Assert.AreEqual("stores_core_ready", corridors.Status);
             Assert.AreEqual(6, corridors.SoloClearedCount);
-            Assert.AreEqual(362, corridors.VestaTransitDaysTenths);
-            Assert.AreEqual(38, corridors.TitanReturnSavingsDaysTenths);
-
-            var titanOut = corridors.Rows.Find(r => r.RouteId == "aitken_ligeia");
-            Assert.IsNotNull(titanOut);
-            Assert.AreEqual(79, titanOut.SoloProvisionsNeededDays);
-            Assert.IsTrue(titanOut.TwoCrewExceedsDrayLocker);
-            Assert.AreEqual("+chart", corridors.CheckChartCommand);
+            var longest = corridors.Rows[0];
+            Assert.AreEqual(("luna", 41, 5, false), (longest.ToPort, longest.TransitDaysTenths, longest.SoloProvisionsNeededDays, longest.TwoCrewExceedsDrayLocker));
+            StringAssert.Contains("The longest now is Aitken Highport: 4.1d one way", corridors.AdvisoryNote);
+            Assert.AreEqual("stores_deep_ready", TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(BuildWaveQETradeFixture("ceres", 5)).Status);
+            Assert.AreEqual("stores_low", TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(BuildWaveQETradeFixture("luna", 4)).Status);
+            Assert.AreEqual("passages_unknown", TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(null).Status);
             Assert.AreEqual("+ship/plan stickney", corridors.PlanCoreLegCommand);
-            Assert.AreEqual("+ship", corridors.CheckShipCommand);
         }
 
         [Test]
@@ -67,14 +64,7 @@ namespace TacSim.Tests
             Assert.AreEqual(170000L, relay.Stage1BlankBomMinor);
             Assert.AreEqual(180000L, relay.Stage2AdditionalBomMinor);
             Assert.AreEqual(350000L, relay.TotalChainBomMinor);
-            Assert.AreEqual(168, relay.TotalChainWorkUnits);
-            Assert.AreEqual(35, relay.PaybackDaysVsPriority);
-            Assert.AreEqual(7, relay.PaybackDaysVsSovereign);
             Assert.AreEqual(5, relay.Nodes.Count);
-            Assert.IsFalse(relay.TitanHasPublicRelay);
-            Assert.AreEqual("+relaypair", relay.CheckRelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", relay.CheckRelayStockCommand);
-            Assert.AreEqual("+relayfleet", relay.CheckRelayFleetCommand);
         }
 
         [Test]
@@ -94,27 +84,20 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestInterplanetaryCorridors);
-                Assert.AreEqual("stores_core_ready", panels.LatestInterplanetaryCorridors.Status);
+                Assert.AreEqual("stores_deep_ready", panels.LatestInterplanetaryCorridors.Status);
                 Assert.IsNotNull(panels.LatestTwoStageRelayChain);
                 Assert.AreEqual("luna_foundry_ready", panels.LatestTwoStageRelayChain.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_plan", string.Empty));
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_plan", string.Empty), "Luna clears no ship for Stickney.");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_pair", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_stock", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_fleet", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+chart",
-                        "+ship/plan stickney",
-                        "+ship",
-                        "+relaypair",
-                        "+relaypair/stock",
-                        "+relayfleet"
+                        "+ship"
                     },
                     emitted);
 

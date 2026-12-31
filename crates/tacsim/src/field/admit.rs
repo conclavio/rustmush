@@ -580,6 +580,8 @@ fn admit(ctx: &mut Ctx<'_>, site: &CanonicalId, record: &SiteRecord) -> Result<(
         carried: Vec::new(),
     };
     let field_seed = custody.seed;
+    let marks = custody.host.marks.iter();
+    let marks = marks.map(|(by, of, mark)| ((*by, *of), *mark)).collect();
     if let Some(book) = ctx.w.module_state_mut::<FieldBook>() {
         book.live.insert(
             site.clone(),
@@ -590,6 +592,7 @@ fn admit(ctx: &mut Ctx<'_>, site: &CanonicalId, record: &SiteRecord) -> Result<(
         );
         book.set_seed(site.clone(), field_seed);
         book.tally.remove(site);
+        book.marks.insert(site.clone(), marks);
     }
     let opened = crate::arena_bridge::open_field_task(
         ctx,
@@ -604,6 +607,7 @@ fn admit(ctx: &mut Ctx<'_>, site: &CanonicalId, record: &SiteRecord) -> Result<(
         if let Some(book) = ctx.w.module_state_mut::<FieldBook>() {
             book.live.remove(site);
             book.seeds.remove(site);
+            book.marks.remove(site);
         }
         for back in out {
             let _ = mush_tactics::custody::check_in(ctx, back, None);

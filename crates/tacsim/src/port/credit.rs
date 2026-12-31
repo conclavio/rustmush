@@ -26,6 +26,9 @@ pub const CREDIT_HELP: &str = "+credit  --  Your credit account: what is posted 
 /// No account in the actor's name.
 pub const NO_ACCOUNT: &str = "No credit account is open in your name.";
 
+/// The economy is stopped, as after an audit at the boot that failed.
+pub const MONEY_STOPPED: &str = "No money changes hands anywhere right now; try again later.";
+
 /// An account whose available balance overflows.
 pub const UNREADABLE: &str = "Your account's balance cannot be read right now.";
 
@@ -39,15 +42,37 @@ pub fn credit_line(posted: &str, held: &str, available: &str) -> String {
 /// principal, in `tacsim.credit`, unscoped; the lowest id if several.
 #[must_use]
 pub fn own_account(w: &World, actor: ObjId) -> Option<&Account> {
-    let instrument = InstrumentId::new(CREDIT)?;
     let owner = PrincipalId::Object(actor);
     w.module_state::<EconomyStore>()?
         .snapshot()
         .accounts_of(&owner)
-        .filter(|a| {
-            a.status == AccountStatus::Active && a.instrument == instrument && a.scope.is_none()
-        })
+        .filter(|a| a.status == AccountStatus::Active && is_credit(a))
         .min_by_key(|a| a.id)
+}
+
+/// **Whether money can change hands now**: every payment is refused while the economy is frozen.
+///
+/// # Errors
+///
+/// [`MONEY_STOPPED`].
+pub(crate) fn money_moves(w: &World) -> Result<(), &'static str> {
+    let frozen = w
+        .module_state::<EconomyStore>()
+        .is_none_or(EconomyStore::is_frozen);
+    if frozen { Err(MONEY_STOPPED) } else { Ok(()) }
+}
+
+fn is_credit(account: &Account) -> bool {
+    account.instrument.as_str() == CREDIT && account.scope.is_none()
+}
+
+/// The person whose [`own_account`] `account` is, or was until this change of its status.
+pub(crate) fn own_account_of(w: &World, account: &Account) -> Option<ObjId> {
+    let PrincipalId::Object(owner) = account.owner else {
+        return None;
+    };
+    let is_own = is_credit(account) && own_account(w, owner).is_none_or(|own| account.id <= own.id);
+    is_own.then_some(owner)
 }
 
 /// The handler.

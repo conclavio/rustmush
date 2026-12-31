@@ -33,6 +33,7 @@ import {
   narrativeClasses,
   narrativeLine,
   plainText,
+  PLAYER_TEXT_TAG,
   renderRich,
   roomLines,
 } from "./render";
@@ -44,6 +45,7 @@ import {
   isMindSwitchCoolingDown,
   isNoticeSentence,
 } from "./cockpit";
+import { PEOPLE_FEED, nextRoomsLine, withPeople } from "./people";
 import { SKY_CHART_FEED } from "./chart";
 import { ChartStore } from "./stores/chart.svelte";
 import { PictureStore } from "./stores/picture.svelte";
@@ -52,7 +54,7 @@ import {
   SPACE_DOCKING_FEED,
   SPACE_HOLOTANK_FEED,
 } from "./picture";
-import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, rigPrefill, siteParams } from "./quarry";
+import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, drillOrder, groundParams, oreWanted, parseSiteFrame, rigPrefill, siteParams } from "./quarry";
 import { QuarryStore } from "./stores/quarry.svelte";
 import { HOLDINGS_FEED, MARKET_FEED, OFFLINE, PENDING, marketActionError } from "./market";
 import { MarketStore } from "./stores/market.svelte";
@@ -60,11 +62,6 @@ import { OBSERVER_FEED, REPLAY_FEED, decodeReplayGrid } from "./replay";
 import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
-import {
-  isBackgroundUiQuery,
-  sanitizeChatOfferProse,
-  shouldAlwaysShowSysInScrollback,
-} from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
 import {
   paletteEntries,
@@ -82,18 +79,12 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
-  spaceSeatHasChannel,
-  summarizeBeamReadiness,
-  summarizeSpinalInventory,
-  summarizeTorpedoInventory,
 } from "./tacsim/space-fire";
-import {
-  CORRIDOR_DESTINATIONS,
-  estimateDestinationCargoPayout,
-  formatRealTransitDuration,
-  formatVoyageRealCountdown,
-} from "./tacsim/trade";
+import { destinationsOf, type Passage, passageFor, passageShown, nextPort, showPassages } from "./tacsim/passage";
+import { portRef } from "./tacsim/reference";
+import { estimateDestinationCargoPayout } from "./tacsim/trade";
+import { isAwayOrCleared, passageOf, voyageLine } from "./tacsim/voyageStrip";
+import { OPERATIONS_FEED } from "./tacsim/worldFeeds";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
 import { ChannelsStore } from "./stores/channels.svelte";
 import { CockpitStore, MAP_ASK_MS } from "./stores/cockpit.svelte";
@@ -105,6 +96,8 @@ import { RequestStore } from "./stores/requests.svelte";
 import { NotificationStore } from "./stores/notifications.svelte";
 import { LlmDashboardStore } from "./stores/llm.svelte";
 import { MailStore } from "./stores/mail.svelte";
+import { PLAN_FEED, PlanDraftStore } from "./stores/planDraft.svelte";
+import { PANEL_CHANGED_FEED, PASSAGE_FEED, PortFeedStore, WHOLE } from "./stores/portFeeds.svelte";
 import { PresenceStore } from "./stores/presence.svelte";
 import { RollsStore } from "./stores/rolls.svelte";
 import {
@@ -144,14 +137,20 @@ import { WsClient, type EnvelopeOf, type WebSocketLike } from "./ws";
 import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
+import { readFind } from "./tacsim/lode";
+import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
+import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
+import { OFFERS_FEED, type OfferButton, OfferStore } from "./tacsim/offers.svelte";
+import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
   GUIDED_TOUR_KEYS,
+  MARKS_FEED,
   QUESTS_FEED,
   QuestsStore,
   type QuestMilestone,
-  evaluateSailingPreflightReadiness,
+  departureCheck,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
   extractActiveTradeNeed,
@@ -160,17 +159,20 @@ import {
   inferStationPortFromRoomEntry,
   needsOriginPortProcurement,
   needsSurfaceExpeditionBoarding,
+  questPadStep,
   resolveNextGuidedOfferDestination,
   resolveOriginPortRestockNeed,
   resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
-  resolveStowageObjectiveRoom,
+  questRoom,
+  tourStep,
 } from "./stores/quests.svelte";
 import {
   computeNextQuestExitBreadcrumb,
   computeShipQuestBreadcrumb,
   normalizePortVenueTarget,
   resolveLocalStationQuestTarget,
+  roomsAway,
 } from "./tacsim/spatial";
 
 /** Doc 31 cut UD.3b: the pulled feed of published unit designs' looks. */
@@ -220,9 +222,11 @@ type PendingReq =
   // character switch on this socket) belongs to the store that was reset, never this one.
   | { kind: "mind.market"; gen: number }
   | { kind: "mind.holdings"; gen: number }
-  | { kind: "port.trade" }
+  // Doc 53 unit CL.20a: a request of `portFeeds`, by the store's own number.
+  | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
   | { kind: "tacsim.quests" }
+  | { kind: "tacsim.marks" }
   | { kind: "tacsim.avatar" };
 
 const HELP_LINES = [
@@ -243,8 +247,8 @@ const HELP_LINES = [
 
 /** What the composer offers the shell (registered by `Game.svelte`). */
 export interface ComposerHandle {
-  /** Focus the box, optionally replacing its text. */
-  focus(prefill?: string): void;
+  /** Focus the box, optionally replacing its text; `keep` puts the old text in the history. */
+  focus(prefill?: string, keep?: boolean): void;
   blur(): void;
   cycleMode(): void;
   text(): string;
@@ -321,6 +325,9 @@ export function hydrationQueries(
   if (session.hasPanel(QUESTS_FEED)) {
     out.push({ pending: { kind: "tacsim.quests" }, q: { t: "panel_subscribe", d: { feed: QUESTS_FEED } } });
   }
+  if (session.hasPanel(MARKS_FEED)) {
+    out.push({ pending: { kind: "tacsim.marks" }, q: { t: "panel_subscribe", d: { feed: MARKS_FEED } } });
+  }
   if (session.hasPanel(AVATAR_FEED)) {
     out.push({ pending: { kind: "tacsim.avatar" }, q: { t: "panel_subscribe", d: { feed: AVATAR_FEED } } });
   }
@@ -392,10 +399,10 @@ export class GameApp {
       this.#req(
         {
           kind:
-            feed === PORT_TRADE_FEED
-              ? "port.trade"
-              : feed === AVATAR_FEED
-                ? "tacsim.avatar"
+            feed === AVATAR_FEED
+              ? "tacsim.avatar"
+              : feed === SKY_CHART_FEED
+                ? "chart"
                 : "tacsim.content",
         },
         {
@@ -403,23 +410,34 @@ export class GameApp {
           d: params ? { feed, params: params as never } : { feed },
         },
       ),
-    sendCommand: (line) => this.submit(line),
-    sendSilentQuery: (line) => this.submitUiQuery(line),
+    refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
+    portFeeds: () => this.portFeeds,
+    sendCommand: (line) => this.press(line),
     selfCharacterId: () => this.session.character?.id ?? null,
-    selfCharacterName: () => this.session.character?.name ?? null,
+    notice: (text) => this.#localNotice(text),
   });
-  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
+  /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
+  portFeeds = new PortFeedStore((ask, feed, params) => {
+    this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
+  });
+  /** The run of sailing orders that the player is about to file whole (unit CL.34). */
+  planDraft = new PlanDraftStore((command) => this.submit(command));
+  /** The void that the server offers after friendly fire, until the next command. */
+  voidOffer = new VoidOffer(this.portFeeds);
+  /** What is offered to the player, for the buttons near the chat (`panel.offers`). */
+  offers = new OfferStore(this.portFeeds);
+  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`, `tacsim.marks`). */
   quests = new QuestsStore();
 
   screen = $state<Screen>("login");
-  /** The latest `scenes` keyframe (the scene screen's glance rides in
-   * `ambient.scene`; this is the full record for a future scene screen). */
-  sceneFrame = $state<unknown>(null);
   /** The latest `ground.draft.v1` frame answered on `arena.map` (`D-30-8`). */
   groundDraftFrame = $state<Record<string, unknown> | null>(null);
   /** The palette's current rows and highlight. */
   paletteEntries = $state<PaletteEntry[]>([]);
   paletteSelected = $state(0);
+  /** The ports whose passages the rows name. */
+  palettePorts = $state("");
+  #paletteText = "";
   /** The shell's composer; `null` on the channel screen, which has its own
    * box (16b cut B.1), and before the shell mounts. */
   composer: ComposerHandle | null = null;
@@ -429,6 +447,8 @@ export class GameApp {
   characters = $state<CharSummary[]>([]);
   activeCharKey = $state<number | null>(null);
   roomView = $state<RoomView | null>(null);
+  /** The last `tacsim.people` frame. */
+  #peopleFrame = $state.raw<unknown>(null);
   toasts = $state<Toast[]>([]);
   /** Server-initiated disconnect (boot/QUIT/shutdown) → modal. */
   disconnectReason = $state<string | null>(null);
@@ -460,13 +480,16 @@ export class GameApp {
       caps: () => this.#caps(),
       onStatus: (s) => {
         this.session.status = s;
+        // Ids from a previous socket never resolve. Not on `hello`: a request can go out on the
+        // new socket before it, and its answer still comes.
+        if (s === "connected") this.#pending.clear();
         if (s !== "connected") this.#clearMinds();
         // The picture is drawn here from the feeds (doc 21 cut G.8), so a
         // reconnect asks the gateway for nothing; the space feeds the old
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.batchDispatcher.clear();
+          this.tacsim.batch.stop("The connection was lost.");
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -526,7 +549,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.batchDispatcher.clear();
+        this.tacsim.batch.stop("The session started again.");
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -588,6 +611,11 @@ export class GameApp {
   }
 
   /** The last character this browser played, when it is still on the list. */
+  /** Who is in the rooms beside this one, or null. */
+  get nextRoomsLine(): string | null {
+    return nextRoomsLine(this.#peopleFrame, this.roomView?.id);
+  }
+
   get lastCharKey(): number | null {
     const raw = storageGet(LAST_CHAR_KEY);
     const key = raw === null ? NaN : Number(raw);
@@ -688,11 +716,16 @@ export class GameApp {
     // Review B-166: Clear session BEFORE tacsim so tacsim.clear() never reloads the prior character's avatar.
     this.session.clear();
     this.tacsim.clear();
+    this.portFeeds.clear();
+    this.planDraft.forget();
+    this.voidOffer.clear();
+    this.offers.clear();
+    this.#dropEndedOffer();
     this.quests.reset();
-    this.sceneFrame = null;
     this.paletteEntries = [];
     this.paletteSelected = 0;
     this.roomView = null;
+    this.#peopleFrame = null;
     this.disconnectReason = null;
     this.#pending.clear();
   }
@@ -701,6 +734,11 @@ export class GameApp {
 
   #wire(): void {
     const c = this.client;
+    c.onAny((env) => {
+      this.quests.clock.hear(env.ts);
+      const event = env.t === "reply" ? env.d.event : env;
+      if (event.t === "panel") this.quests.clock.readFrame(event.d.data, env.ts);
+    });
     c.on("hello", (env) => {
       this.#clearMinds();
       this.session.applyHello(env.d);
@@ -723,6 +761,8 @@ export class GameApp {
       // runs before this handler and resets there.
       if (env.d.replayed) {
         this.vitals.resetWatermarks();
+        // What was asked for on the last socket is never answered on this one.
+        this.portFeeds.connected();
       }
     });
     c.on("room", (env) => {
@@ -733,24 +773,19 @@ export class GameApp {
       this.tacsim.observeComposing(env.d);
     });
     c.on("narrative", (env) => {
-      // Capture 1-click offers on the raw payload first, then strip raw HMAC tokens from prose.
       this.tacsim.observeNarrative(env.d);
       const actor = env.d.actor ?? null;
-      const rawPlain = plainText(env.d.text);
-      const cleanPlain = sanitizeChatOfferProse(rawPlain);
-      const displayText: RichText =
-        cleanPlain !== rawPlain ? [{ text: cleanPlain }] : env.d.text;
       // Speech and action group under a speaker header (I5); emits, OOC
       // and the one-line roll narration stand alone.
       const roll = env.d.kind === "emit" && isRollNarration(env.d.text);
       const groupable = actor !== null && groupsBySpeaker(env.d.kind);
       this.scrollback.push(
         narrativeClasses(env.d.kind, roll),
-        [narrativeLine(env.d.kind, actor, displayText)],
+        [narrativeLine(env.d.kind, actor, env.d.text)],
         env.ts,
         {
           speaker: actor ? { id: actor.id, name: actor.name } : null,
-          body: groupable ? [narrativeBody(env.d.kind, displayText)] : null,
+          body: groupable ? [narrativeBody(env.d.kind, env.d.text)] : null,
           groupable,
           seq: env.seq,
         },
@@ -758,20 +793,8 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(plain, isErrorSys);
-      // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
-      // suppressing unrelated arrival notices or flood refusals via a blind time window).
-      const suppressScrollback =
-        obs.consumedBySilentQuery && !shouldAlwaysShowSysInScrollback(plain);
-      if (!suppressScrollback) {
-        const cleanPlain = sanitizeChatOfferProse(plain);
-        if (cleanPlain !== plain) {
-          this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
-        } else {
-          this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
-        }
-      }
+      this.tacsim.showLine(plain, env.d.some((span) => span.tag === PLAYER_TEXT_TAG));
+      this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,
       // where the scrollback is not mounted. Every `Sys` line but one kind —
@@ -830,7 +853,14 @@ export class GameApp {
     });
     c.on("session_info", (env) => {
       const charChanged = this.session.character?.id !== env.d.character.id;
-      if (charChanged) this.#clearMinds();
+      if (charChanged) {
+        this.#clearMinds();
+        this.portFeeds.clear();
+        this.planDraft.forget();
+        this.voidOffer.clear();
+      }
+      this.offers.plays(env.d.character.id);
+      this.#dropEndedOffer();
       this.session.character = env.d.character;
       this.session.account = env.d.account;
       this.session.connections = env.d.connections;
@@ -891,7 +921,9 @@ export class GameApp {
    * scenes feed — each gated on the hello's panel manifest — plus legal
    * actions through its own resync guard. */
   #hydrate(): void {
-    this.#pending.clear(); // ids from a previous socket never resolve
+    this.portFeeds.connected();
+    this.offers.connected();
+    this.#dropEndedOffer();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
     // unit feed's coalesced resync (I8) — a request armed on a previous
@@ -1010,9 +1042,16 @@ export class GameApp {
     this.screens.exits = exitKeys(view);
     this.scrollback.push("ev-room", roomLines(view), ts);
     this.tacsim.observeRoom(view);
+    const icTime = view.ambient?.["ic_time"] as { unix?: unknown } | undefined;
+    if (typeof icTime?.unix === "number") this.quests.clock.read(icTime.unix, ts);
     this.quests.observeRoom(view);
+    const { isAboardShip, ambient } = this.tacsim;
+    if (isAboardShip || ambient.atlasEntry) this.quests.observeShip(isAboardShip, ambient);
+    if (this.quests.needsPadMap) this.#askPadMap();
     this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
+      // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+      this.portFeeds.refresh(PASSAGE_FEED, [WHOLE]);
       const amb =
         typeof view.ambient === "object" && view.ambient !== null && !Array.isArray(view.ambient)
           ? (view.ambient as Record<string, unknown>)
@@ -1037,16 +1076,8 @@ export class GameApp {
         this.tacsim.ambient?.port ??
         this.tacsim.trade?.hullPort ??
         null;
-      const objRoom =
-        resolveStowageObjectiveRoom(
-          this.quests.active,
-          this.quests.trackedKey,
-          liveStowage,
-          currentPort,
-        ) ||
-        tracked?.nextRoomEntry ||
-        tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-        "";
+      // Many rooms can serve the step, and only its own rings the bell.
+      const objRoom = questRoom(this.quests.active, this.quests.trackedKey, liveStowage, currentPort, null) ?? "";
       const localTarget = tracked
         ? resolveLocalStationQuestTarget(
             this.tacsim.stationPack,
@@ -1069,7 +1100,7 @@ export class GameApp {
           ts,
           undefined,
           isBoarding,
-          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding },
+          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding ? this.quests.recoverRigCommand : null },
         );
         tacsimAudio.play("ui_chime");
       } else if (
@@ -1077,11 +1108,12 @@ export class GameApp {
         tracked &&
         this.tacsim.isAboardShip &&
         needsRigRecovery &&
+        !this.quests.rigBusy(this.quests.recoverRigCommand) &&
         this.tacsim.serverShipCompartment === "bay"
       ) {
         this.notifications.fromQuestArrival(view.name, false, ts, undefined, false, {
           step: trackedStep,
-          recoverRig: true,
+          recoverRig: this.quests.recoverRigCommand,
         });
         tacsimAudio.play("ui_chime");
       } else if (atlasEntry && !tracked) {
@@ -1107,6 +1139,17 @@ export class GameApp {
     if ((pending?.kind === "mind.market" || pending?.kind === "mind.holdings") && pending.gen !== this.market.generation) {
       // 17g cut C3c: a market page asked before the store's last reset (a character switch
       // on this socket): the previous character's quotes and holdings, never painted here.
+      return;
+    }
+    if (pending?.kind === "port.feed") {
+      const taken = this.portFeeds.answer(pending.ask, event);
+      this.#dropEndedOffer();
+      if (taken) {
+        this.voidOffer.read();
+        this.tacsim.batch.read();
+      }
+      // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
+      if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
     }
     if (pending?.kind === "sheet") {
@@ -1218,9 +1261,9 @@ export class GameApp {
           return;
         }
         if (
-          pending?.kind === "port.trade" ||
           pending?.kind === "tacsim.content" ||
           pending?.kind === "tacsim.quests" ||
+          pending?.kind === "tacsim.marks" ||
           pending?.kind === "tacsim.avatar"
         ) {
           return;
@@ -1361,6 +1404,7 @@ export class GameApp {
       // The sky chart (doc 19 cut A.3b): every frame is a whole keyframe.
       if (d.kind === "keyframe") {
         this.chart.applyKeyframe(d.data);
+        if (this.chart.frame) this.tacsim.observeSkyChart(this.chart.frame);
       }
     } else if (d.feed === SPACE_HOLOTANK_FEED) {
       if (d.kind === "keyframe") {
@@ -1380,7 +1424,15 @@ export class GameApp {
       // SM.10 (SM.9's lead round, inherited): a reason frame that cleared the pick is re-asked once
       // while the quarry is the screen, so it is not held until the next push or `r`.
       if (d.kind === "keyframe") {
-        const cleared = this.quarry.applySite(d.data, Date.now());
+        const site = parseSiteFrame(d.data)?.site ?? null;
+        for (const rig of site?.rigs ?? []) {
+          this.#tellLode(this.quarry.news.find(rig.mark, rig.slot, rig.find));
+          this.#tellLode(this.quarry.news.prize(rig.mark, rig.slot, rig.contents));
+        }
+        // The quarry keeps the ore that the player picked: a map of the quest's own is then for the quest alone.
+        const forQuest = site !== null && site.family_word === this.quests.padFamily && this.#quarryShowsOther(site.family_word);
+        const cleared = !forQuest && this.quarry.applySite(d.data, Date.now());
+        this.quests.observeSite(site);
         if (cleared && this.screens.active === QUARRY_SCREEN.def.id) {
           this.refreshQuarrySite();
         }
@@ -1391,9 +1443,14 @@ export class GameApp {
       }
     } else if (d.feed === TV_STATUS_FEED) {
       // A rig's projection changed (doc 20 cut SM.9, decision D13): the quarry, when it is
-      // the screen, pulls the site map again; anywhere else the cue is dropped.
-      if (d.kind === "keyframe" && this.screens.active === QUARRY_SCREEN.def.id) {
-        this.refreshQuarrySite();
+      // the screen, pulls the site map again. The quests read where the rig is and what it does. The next act on a pad goes
+      // by the ground, which has not changed while the rig still works.
+      if (d.kind === "keyframe") {
+        this.quests.observeRigStatus(d.data);
+        this.#tellFind(d.data);
+        const shown = this.screens.active === QUARRY_SCREEN.def.id;
+        if (shown) this.refreshQuarrySite();
+        if (this.quests.padStep?.command && (!shown || this.#quarryShowsOther(this.quests.padFamily))) this.#askPadMap();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -1419,12 +1476,24 @@ export class GameApp {
     } else if (d.feed.endsWith(".vitals")) {
       this.vitals.apply(d.feed, d.data, Date.now());
     } else if (d.feed === "scenes") {
-      this.sceneFrame = d.data;
+      this.portFeeds.pushed("scenes", d.data);
     } else if (d.feed === "npc.thinking") {
       this.presence.applyThinking(d.data, Date.now());
+    } else if (d.feed === PANEL_CHANGED_FEED) {
+      this.portFeeds.changed(d.data);
+    } else if (d.feed === OFFERS_FEED) {
+      this.offers.observe(d.data);
+      this.#dropEndedOffer();
+    } else if (d.feed === PLAN_FEED) {
+      this.planDraft.observe(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
+        const { hasCreditBalance, creditsMinor } = this.tacsim.trade;
         this.tacsim.observePortTrade(d.data);
+        // Whether the player may buy a license goes by their account too, and no hint of the license tells of that.
+        if (hasCreditBalance && this.tacsim.trade.creditsMinor !== creditsMinor) this.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
+        if (this.tacsim.isAboardShip) this.quests.observeBerth(this.tacsim.ambient);
+        if (this.quests.needsPadMap) this.#askPadMap();
         this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
       }
     } else if (d.feed === TACSIM_CONTENT_FEED) {
@@ -1433,9 +1502,22 @@ export class GameApp {
       }
     } else if (d.feed === QUESTS_FEED) {
       if (d.kind === "keyframe") {
+        this.offers.observeQuests(d.data);
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
+        if (this.quests.needsPadMap) this.#askPadMap();
       }
+    } else if (d.feed === PEOPLE_FEED) {
+      // Kept before the view of its room is there: the frame of a step can come first.
+      if (d.kind === "keyframe") this.#peopleFrame = d.data;
+      const view = d.kind === "keyframe" ? withPeople(this.roomView, d.data) : null;
+      if (view) {
+        this.roomView = view;
+        const gone = this.tacsim.observePeople(view);
+        if (gone) this.scrollback.push("ev-sys ev-demoted", [renderRich([{ text: `${gone} is no longer here.` }])]);
+      }
+    } else if (d.feed === MARKS_FEED) {
+      if (d.kind === "keyframe") this.quests.applyMarks(d.data);
     } else if (d.feed === AVATAR_FEED) {
       this.tacsim.observeAvatarPanel(d.data);
     } else if (isViewFeed(d.feed)) {
@@ -1863,6 +1945,17 @@ export class GameApp {
     queueMicrotask(() => this.composer?.focus(prefill));
   }
 
+  /** Put the first words of a command in the box and send nothing. What was typed there goes
+   * to the history. A hidden prompt keeps its box: its text must not reach the history. */
+  fillComposer(command: string): void {
+    if (this.session.masked) {
+      this.#localNotice("Answer the prompt first.");
+      this.focusComposer();
+      return;
+    }
+    queueMicrotask(() => this.composer?.focus(command, true));
+  }
+
   /** **Switch to the screen `id`** (a tab's click), pulling what it reads where it pulls on
    * entry (doc 20 cut SM.9: the quarry asks for both frames). */
   switchScreen(id: string): boolean {
@@ -1899,7 +1992,11 @@ export class GameApp {
       case "prefillRig":
         // Doc 20 cut SM.9 (lead ruling 6): the act's line for the quarry's rig; nothing is
         // sent until the pilot adds the target and `go`.
-        this.focusComposer(rigPrefill(this.quarry.selectedRig, b.action.act));
+        this.#orderRig(
+          b.action.act === "mine" && this.quarry.site?.site?.echoes
+            ? drillOrder(this.quarry.site.site, this.quarry.selectedRig, oreWanted(this.quests.surfaceMiningStatus))
+            : rigPrefill(this.quarry.selectedRig, b.action.act),
+        );
         return true;
       case "run":
         this.submit(b.action.cmd);
@@ -1910,6 +2007,28 @@ export class GameApp {
       default:
         return false;
     }
+  }
+
+  /** What a rig brought up that is news, with a sound. */
+  #tellLode(news: string | null): void {
+    if (!news) return;
+    this.toast(news);
+    tacsimAudio.playMarketFillChime();
+  }
+
+  /** The find in a `tv.status`, which comes on every screen. */
+  #tellFind(data: unknown): void {
+    const rig = (data as { rig?: { tv?: unknown; slot?: unknown; find?: unknown } } | null)?.rig;
+    if (typeof rig?.tv === "number" && typeof rig.slot === "number") {
+      this.#tellLode(this.quarry.news.find(`#${rig.tv}`, rig.slot, readFind(rig.find)));
+    }
+  }
+
+  /** The first words of an order for a rig go to the box, or a line says what the rig does instead. */
+  #orderRig(line: string): void {
+    const busy = this.quests.rigBusyLine(line);
+    if (busy) this.toast(busy);
+    else this.focusComposer(line);
   }
 
   /** A screen's local action. */
@@ -1949,6 +2068,12 @@ export class GameApp {
         return;
       case "marketWithdraw":
         this.market.openWithdraw();
+        return;
+      case "marketFork":
+        this.market.openFork();
+        return;
+      case "marketOrganization":
+        this.market.openOrganization();
         return;
       case "marketSection":
         this.requestMarket(this.market.flipSection());
@@ -2180,6 +2305,20 @@ export class GameApp {
     }
   }
 
+  /** The player has picked an ore for the quarry, and it is not `family`. */
+  #quarryShowsOther(family: string | null): boolean {
+    return this.quarry.family !== null && this.quarry.family !== family;
+  }
+
+  /** On a pad the next act of the mining quest goes by the ground, so its map is read also while the quarry is not the
+   * screen. The quarry then opens on the ore of the quest, unless the player has picked another one. */
+  #askPadMap(): void {
+    const family = this.quests.padFamily;
+    if (family === null || !this.session.hasPanel(SITE_MAP_FEED)) return;
+    this.quarry.family ??= family;
+    this.#req({ kind: "site.map" }, { t: "panel_subscribe", d: { feed: SITE_MAP_FEED, params: siteParams("drive", null, family) } });
+  }
+
   /** The site map alone (a pushed `tv.status` asks no ground chart: no act moves it). */
   refreshQuarrySite(): void {
     this.#req(
@@ -2210,8 +2349,8 @@ export class GameApp {
   }
 
   /** Pull a `ground.draft.v1` document from `arena.map` for the Terrain Studio (`D-30-8`). */
-  requestGroundDraft(id = "proving_ground"): void {
-    this.#req(
+  requestGroundDraft(id = "proving_ground"): boolean {
+    return this.#req(
       { kind: "arena.map" },
       {
         t: "panel_subscribe",
@@ -2230,25 +2369,25 @@ export class GameApp {
     const MAX_CHUNK = 6000;
     if (compact.length <= MAX_CHUNK) {
       const verb = apply ? "@ground/stage/apply" : "@ground/stage";
-      const ok = this.client.sendLine(`${verb} ${compact}`);
+      const ok = this.#sendLine(`${verb} ${compact}`);
       if (!ok) {
         this.#localNotice("Not connected — ground stage command dropped.");
       }
       return ok;
     }
-    if (!this.client.sendLine("@ground/stage/begin")) {
+    if (!this.#sendLine("@ground/stage/begin")) {
       this.#localNotice("Not connected — ground stage command dropped.");
       return false;
     }
     for (let i = 0; i < compact.length; i += MAX_CHUNK) {
       const slice = compact.slice(i, i + MAX_CHUNK);
-      if (!this.client.sendLine(`@ground/stage/chunk ${slice}`)) {
+      if (!this.#sendLine(`@ground/stage/chunk ${slice}`)) {
         this.#localNotice("Connection lost while streaming ground draft chunks.");
         return false;
       }
     }
     const endVerb = apply ? "@ground/stage/end/apply" : "@ground/stage/end";
-    return this.client.sendLine(endVerb);
+    return this.#sendLine(endVerb);
   }
 
   /** Re-subscribe every `.vitals` feed (the rolls screen's board, I6). A
@@ -2286,6 +2425,7 @@ export class GameApp {
 
   /** Refilter the palette on the box's text (the part after the slash). */
   paletteQuery(text: string): void {
+    this.#paletteText = text;
     const q = text.startsWith("/") ? text.slice(1) : text;
     const questItems: PaletteQuestAction[] = [];
     const tracked = this.quests.trackedQuest;
@@ -2310,6 +2450,14 @@ export class GameApp {
       null;
     const paletteSettledPad = Boolean(this.tacsim.ambient?.settledPad);
 
+    // The palette asks for the voyages that its rows name, and draws them again when the answers come.
+    const ports = new Set<string>();
+    const atBerth = Boolean(liveStowage) && !this.tacsim.trade?.voyage;
+    const askPassage = (dest: { portId: string } | null): Passage => {
+      if (atBerth && dest) ports.add(dest.portId);
+      return passageFor(this.portFeeds, atBerth && dest ? { to: dest.portId } : null);
+    };
+
     const questReadinessTag = (aq: typeof tracked): string => {
       if (!aq || !liveStowage) return "";
       const hold = formatQuestHoldReadinessSummary(aq, liveStowage);
@@ -2322,12 +2470,9 @@ export class GameApp {
       }
       const dest = resolveQuestPreflightDestination(aq, paletteCurrentPort, paletteSettledPad);
       if (dest) {
-        const pf = evaluateSailingPreflightReadiness(
-          dest,
-          extractActiveTradeNeed([aq], aq.key),
-          liveStowage,
-        );
-        if (pf) return pf.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+        const pf = departureCheck(dest, extractActiveTradeNeed([aq], aq.key), liveStowage, askPassage(dest), this.quests.rigs);
+        // Before the answer has come there is nothing to say of her.
+        if (pf) return pf.tag === "[UNKNOWN]" ? "" : pf.tag;
       }
       return hold ? hold.tag : "";
     };
@@ -2337,10 +2482,10 @@ export class GameApp {
       ready?: boolean,
     ): "quest" | "ready" | "warn" | "recover" => {
       if (tag === "[RECOVER RIG FIRST]") return "recover";
-      if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
+      if (/(SHORT|MISSING|NOT READY|NO PASSAGE)\]$/.test(tag) || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
         return "warn";
       }
-      if (ready || tag === "[ORE HOLD READY]" || tag === "[PRE-FLIGHT OK]" || tag === "[READY]" || tag === "[HOLD READY]") {
+      if (ready || tag === "[ORE HOLD READY]" || tag === "[READY]" || tag === "[HOLD READY]") {
         return "ready";
       }
       return "quest";
@@ -2348,14 +2493,14 @@ export class GameApp {
 
     const stepSuffix = (key: string): string => {
       const idx = (GUIDED_TOUR_KEYS as readonly string[]).indexOf(key);
-      return idx >= 0 ? ` [Step ${idx + 1}/7]` : "";
+      return idx >= 0 ? ` [Step ${tourStep(idx + 1)}]` : "";
     };
     const isGuidedQuest = (key: string, category: string): boolean =>
       category.toLowerCase() === "guided" || (GUIDED_TOUR_KEYS as readonly string[]).includes(key);
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
-    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
+    // Guard Step 4 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
       const aRec = questNeedsRigRecovery(a);
       const bRec = questNeedsRigRecovery(b);
@@ -2370,16 +2515,17 @@ export class GameApp {
     for (const aq of orderedActives) {
       const sfx = stepSuffix(aq.key);
       if (questNeedsRigRecovery(aq)) {
-        if (!pushedRecoverRigCmd) {
+        // While the rig works there is nothing to order.
+        if (!pushedRecoverRigCmd && questPadStep(aq)?.command !== null) {
           pushedRecoverRigCmd = true;
           const m = extractActiveSurfaceMiningStatus([aq], aq.key);
           const oreLabel = (m?.targetOreSlug ?? "carbon_ore").replaceAll("_", " ");
           questItems.push({
             kind: "step",
             key: aq.key,
-            command: "+tv/1 recover go",
+            command: this.quests.recoverRigCommand,
             title: `Recover Rig First [RECOVER RIG FIRST]${sfx}`,
-            detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before turning in`,
+            detail: `${this.quests.recoverRigCommand} — Stow mined ${oreLabel} in ship hold before turning in`,
             tone: "recover",
           });
         }
@@ -2415,7 +2561,7 @@ export class GameApp {
     const palettePlanBlocked = paletteSpaceHullWrecked || paletteDockingActive;
     const paletteAshoreBlocked =
       Boolean(this.tacsim.isAboardShip) &&
-      (paletteSpaceHullWrecked || paletteDockingActive || paletteActiveVoyage);
+      (paletteSettledPad || paletteSpaceHullWrecked || paletteDockingActive || paletteActiveVoyage);
     const isBlockedPaletteShipCmd = (rawCmd: string | null | undefined): boolean => {
       if (!rawCmd) return false;
       const c = rawCmd.trim().toLowerCase();
@@ -2448,7 +2594,7 @@ export class GameApp {
       let palettePort: string | null =
         this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort ?? null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
+        if (!paletteSpaceHullWrecked && !paletteDockingActive) {
           const settledPad = Boolean(this.tacsim.ambient?.settledPad);
           const dockedPortId =
             this.tacsim.ambient?.docked && !settledPad
@@ -2465,23 +2611,18 @@ export class GameApp {
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
             this.tacsim.serverShipCompartment;
-          routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          // From the helm only the way out is shown.
+          if (targetComp === "airlock" || !this.tacsim.seatedAtBridgeHelm) {
+            routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          }
         }
       } else {
         const currentEntry =
           (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
           this.tacsim.serverStationRoomEntry;
         palettePort = inferStationPortFromRoomEntry(currentEntry) ?? palettePort;
-        const targetEntry =
-          resolveStowageObjectiveRoom(
-            this.quests.active,
-            this.quests.trackedKey,
-            liveStowage,
-            palettePort,
-          ) ||
-          tracked.nextRoomEntry ||
-          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-          null;
+        const here = { entry: currentEntry, id: this.quests.roomId };
+        const targetEntry = questRoom(this.quests.active, this.quests.trackedKey, liveStowage, palettePort, here);
         const needsOriginExchange = needsOriginPortProcurement(
           this.quests.active,
           this.quests.trackedKey,
@@ -2516,7 +2657,7 @@ export class GameApp {
               ? "Cycle Ashore"
               : routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"
                 ? "Enter Vehicle Bay"
-                : `Walk → ${routeCrumb.nextRoomName} (${routeCrumb.hops}h)`;
+                : `Walk → ${routeCrumb.nextRoomName} (${roomsAway(routeCrumb.hops)})`;
         questItems.push({
           kind: "route",
           key: tracked.key,
@@ -2534,7 +2675,7 @@ export class GameApp {
           !questNeedsRigRecovery(tracked) &&
           tracked.finishCmd.trim().toLowerCase() === sugLower;
         const dupCheck = tracked.canCheckNow && tracked.checkCmd.trim().toLowerCase() === sugLower;
-        const dupRecover = pushedRecoverRigCmd && sugLower === "+tv/1 recover go";
+        const dupRecover = pushedRecoverRigCmd && sugLower === this.quests.recoverRigCommand;
         if (sugLower !== routeCmdLower && !dupFinish && !dupCheck && !dupRecover) {
           pushedSuggestedCmd = sugLower;
           questItems.push({
@@ -2553,32 +2694,32 @@ export class GameApp {
       const mining = extractActiveSurfaceMiningStatus([tracked], tracked.key);
       if (mining) {
         if (!mining.mineDone) {
-          if (pushedSuggestedCmd !== "+chart/ground") {
+          if (!mining.onPad) {
             const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
             questItems.push({
               kind: "step",
               key: tracked.key,
               command: "+chart/ground",
               title: `Ground Chart: ${oreLabel} (${mining.recommendedFamily})`,
-              detail: "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)",
+              detail: "+chart/ground — The landing sites of Ceres",
             });
           }
         } else {
           const miningHold = formatQuestHoldReadinessSummary(tracked, liveStowage);
           if (miningHold?.tag === "[RECOVER RIG FIRST]") {
-            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== "+tv/1 recover go") {
+            if (!pushedRecoverRigCmd && questPadStep(tracked)?.command !== null && pushedSuggestedCmd !== this.quests.recoverRigCommand) {
               pushedRecoverRigCmd = true;
               const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
               questItems.push({
                 kind: "step",
                 key: tracked.key,
-                command: "+tv/1 recover go",
+                command: this.quests.recoverRigCommand,
                 title: `Recover Rig First [RECOVER RIG FIRST]${trackedStepSfx}`,
-                detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before returning to port`,
+                detail: `${this.quests.recoverRigCommand} — Stow mined ${oreLabel} in ship hold before returning to port`,
                 tone: "recover",
               });
             }
-          } else if (!tracked.canFinishNow && !tracked.turnInHere) {
+          } else if (!tracked.canFinishNow && !tracked.turnInHere && !this.quests.settling) {
             let returnDest = extractActiveDestinationPort([tracked], tracked.key);
             if (!returnDest) {
               const turnInRoom =
@@ -2614,17 +2755,15 @@ export class GameApp {
         }
       }
 
-      if (this.quests.active.length > 1) {
-        const idx = Math.max(
-          0,
-          this.quests.active.findIndex((item) => item.key === tracked.key),
-        );
-        const nextQuest = this.quests.active[(idx + 1) % this.quests.active.length];
+      const keys = this.quests.trackable;
+      if (keys.length > 1) {
+        const idx = Math.max(0, keys.indexOf(tracked.key));
+        const nextQuest = this.quests.active.find((item) => item.key === keys[(idx + 1) % keys.length]);
         questItems.push({
           kind: "cycle",
           key: tracked.key,
-          title: `Cycle Tracked Quest (${idx + 1}/${this.quests.active.length})`,
-          detail: nextQuest ? `Switch tracker to ${nextQuest.title}` : "Switch active quest tracker",
+          title: `Cycle Tracked Quest (${idx + 1}/${keys.length})`,
+          detail: `Switch tracker to ${nextQuest?.title ?? "the next step of the tour"}`,
         });
       }
     } else if (this.quests.nextGuidedOffer) {
@@ -2648,14 +2787,14 @@ export class GameApp {
       const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
       const nextPreflight =
         nextDest && liveStowage && !settledPad
-          ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
+          ? departureCheck(nextDest, null, liveStowage, askPassage(nextDest))
           : null;
       const nextRestock =
-        nextPreflight && !nextPreflight.ready && !paletteAshoreBlocked
-          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
+        nextPreflight && !nextPreflight.stocked && !paletteAshoreBlocked
+          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided, nextPreflight.passage)
           : null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
+        if (!paletteSpaceHullWrecked && !paletteDockingActive) {
           const targetComp = resolveQuestShipTargetCompartment(
             this.quests.active,
             this.quests.trackedKey,
@@ -2667,7 +2806,10 @@ export class GameApp {
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
             this.tacsim.serverShipCompartment;
-          routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          // From the helm only the way out is shown.
+          if (targetComp === "airlock" || !this.tacsim.seatedAtBridgeHelm) {
+            routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          }
         }
       } else {
         const currentEntry =
@@ -2690,40 +2832,38 @@ export class GameApp {
               ? "Cycle Ashore"
               : routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"
                 ? "Enter Vehicle Bay"
-                : `Walk → ${routeCrumb.nextRoomName} (${routeCrumb.hops}h)`;
+                : `Walk → ${routeCrumb.nextRoomName} (${roomsAway(routeCrumb.hops)})`;
         questItems.push({
           kind: "route",
           key: nextGuided.key,
           command: routeCrumb.nextExitCommand,
-          title: `${routeTitle} [Step ${nextGuided.step}/7]`,
+          title: `${routeTitle} [Step ${tourStep(nextGuided.step)}]`,
           detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextRestock ? nextRestock.roomName : nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
           tone: nextRestock ? "warn" : undefined,
         });
       }
       if (nextDest && !palettePlanBlocked) {
-        const pfPrefix = nextPreflight
-          ? nextPreflight.ready
-            ? "[PRE-FLIGHT OK] "
-            : nextRestock
-              ? this.tacsim.isAboardShip && !settledPad
-                ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
-                : `[CHECK BEFORE UNDOCK — Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName}] `
-              : "[CHECK BEFORE UNDOCK] "
+        const restock = nextRestock
+          ? this.tacsim.isAboardShip && !settledPad
+            ? ` Step ashore (+ship/leave) → ${nextRestock.roomName} ·`
+            : ` Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName} ·`
           : "";
+        const known = nextPreflight && nextPreflight.tag !== "[UNKNOWN]" ? nextPreflight.tag : "";
+        const pfPrefix = `${known}${restock}`.trimStart() + (known || restock ? " " : "");
         questItems.push({
           kind: "step",
           key: nextGuided.key,
           command: `+ship/plan ${nextDest.portId}`,
-          title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
+          title: `Sail → ${nextDest.portLabel} [Step ${tourStep(nextGuided.step)}]`,
           detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
-          tone: nextPreflight ? (nextPreflight.ready ? "ready" : "warn") : undefined,
+          tone: nextPreflight && !nextPreflight.stocked ? "warn" : undefined,
         });
       }
 
       questItems.push({
         kind: "nextGuided",
         key: nextGuided.key,
-        title: `Next Guided (${nextGuided.step}/7): ${nextGuided.shortLabel}`,
+        title: `Next Guided (${tourStep(nextGuided.step)}): ${nextGuided.shortLabel}`,
         detail: `Speak with ${nextGuided.giverLabel} (${nextGuided.giverRoomName})`,
       });
     } else if (this.quests.available.length === 0 && this.quests.guidedTourProgress?.allDone) {
@@ -2787,35 +2927,23 @@ export class GameApp {
     if (liveStowage && hasShipHull) {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
-      const activeVoy = this.tacsim.trade?.voyage;
-      if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
-        const isDeparting = activeVoy.status === "departing";
-        const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
-        const etaSec = activeVoy.etaRealSeconds ?? 0;
-        const etaTxt =
-          etaSec > 0
-            ? formatVoyageRealCountdown(Math.max(0, etaSec))
-            : activeVoy.etaIcDays
-              ? `~${activeVoy.etaIcDays}d`
-              : "";
-        const etaPart = etaTxt ? ` · ${etaTxt}` : "";
-        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage);
+      // Without a bulletin the payouts below are at reference prices, and no bid was read.
+      const bulletins = this.tacsim.trade?.marketBulletins;
+      const bidsRead = Object.keys(bulletins?.byGood ?? {}).length > 0;
+      if (isAwayOrCleared(this.tacsim.trade)) {
+        const bound = passageOf(this.tacsim.trade)?.destination ?? "";
+        const haulPay = bound ? estimateDestinationCargoPayout(bound, liveStowage, bulletins) : null;
         const haulPart = haulPay
-          ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
+          ? `Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr) · `
           : "";
-        const destName = activeVoy.destination || "Corridor";
         questItems.push({
           kind: "step",
           key: "corridor.voyage",
           command: "+ship/orders",
-          title: isDeparting
-            ? `Voyage → ${destName} (Departing)`
-            : `Voyage → ${destName} (${pct}%${etaPart})`,
-          detail: isDeparting
-            ? `Departing${haulPart} · +ship/orders`
-            : `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
+          title: voyageLine(this.tacsim.trade, Date.now()),
+          detail: `${haulPart}+ship/orders`,
           tone: "quest",
-          keywords: `voyage transit eta orders cargo ${destName}`,
+          keywords: `voyage transit eta orders cargo ${bound}`,
         });
       } else if (!paletteSettledPad) {
         const curPortRaw = (
@@ -2838,7 +2966,7 @@ export class GameApp {
             : curPortRaw.includes("ceres") || curPortRaw.includes("freeport")
               ? "ceres"
               : curPortRaw;
-        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage) : null;
+        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage, bulletins) : null;
         if (localPay && localPay.estGrossMinor > 0) {
           const cr = Math.round(localPay.estGrossMinor / 100);
           if (this.tacsim.isAboardShip) {
@@ -2860,7 +2988,9 @@ export class GameApp {
               key: "corridor.sell_local",
               modal: "trade",
               title: `Sell Cargo (~${cr}cr) at Exchange`,
-              detail: `${localPay.itemSummary} — Funded bids ready at ${localPay.destLabel} Exchange`,
+              detail: bidsRead
+                ? `${localPay.itemSummary} — Funded bids in the daily bulletin at ${localPay.destLabel} Exchange`
+                : `${localPay.itemSummary} — Reference prices at ${localPay.destLabel} Exchange, no bid was read`,
               ready: true,
               tone: "ready",
               keywords: `sell cargo payday exchange market ${localPay.destLabel} ${localPay.itemSummary}`,
@@ -2868,90 +2998,56 @@ export class GameApp {
           }
         }
 
-        const routes = this.chart?.frame?.chart?.routes ?? [];
-        if (routes.length > 0) {
-          let destCode = (this.tacsim.selectedDestination || "stickney").trim().toLowerCase();
-          if (curPort && destCode === curPort) {
-            destCode = curPort === "stickney" ? "ceres" : "stickney";
-          }
-          const matchedRoute = routes.find((r) => {
-            const v = (r.venue || "").toLowerCase();
-            const b = (r.body || "").toLowerCase();
-            const t = (r.to || "").toLowerCase();
-            return v === destCode || b === destCode || t.includes(destCode);
-          });
-          if (matchedRoute) {
-            const loaded = liveStowage.cargoKg > 0;
-            const pass = (loaded ? matchedRoute.loaded : matchedRoute.empty) ?? matchedRoute.loaded ?? matchedRoute.empty;
-            if (pass) {
-            const needFuelT = pass.burn_t > 0 ? Math.ceil(pass.burn_t) : 0;
-            const needStoresD = pass.crew_days > 0 ? Math.ceil(pass.crew_days) : 0;
-            const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
-            const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
-            const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-            const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-            const destLabel =
-              matchedRoute.to ||
-              CORRIDOR_DESTINATIONS.find((d) => d.id === destCode)?.label ||
-              destCode;
-            const etaReal = pass.total_s > 0 ? formatRealTransitDuration(pass.total_s) : "";
-            const etaDays = pass.total_s > 0 ? (pass.total_s / 86400).toFixed(1) : "";
-            const etaSummary = etaReal || (etaDays ? `~${etaDays}d` : "");
-
-            if (lowFuel || lowStores) {
-              const defs: string[] = [];
-              if (lowFuel) defs.push(`+${needFuelT - haveFuelT}t fuel`);
-              if (lowStores) defs.push(`+${needStoresD - haveStoresD}d stores`);
-              const defText = defs.join(", ");
-              if (this.tacsim.isAboardShip) {
-                if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
-                  questItems.push({
-                    kind: "step",
-                    key: "corridor.resupply_ashore",
-                    command: "+ship/leave",
-                    title: `Step Ashore — Resupply (${defText})`,
-                    detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""} · +ship/leave`,
-                    tone: "warn",
-                    keywords: `fuel refuel stores provisions resupply supply exchange ashore ${destLabel}`,
-                  });
-                }
-              } else {
-                questItems.push({
-                  kind: "step",
-                  key: "corridor.resupply_exchange",
-                  modal: "trade",
-                  title: `Top Up Supplies (${defText}) at Exchange`,
-                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  tone: "warn",
-                  keywords: `fuel refuel stores provisions resupply supply exchange market ${destLabel}`,
-                });
-              }
-            } else if (!palettePlanBlocked) {
-              const planCmd = `+ship/plan ${destCode}`;
-              if (!hasQuestCmd(planCmd)) {
-                const destPay = estimateDestinationCargoPayout(destCode, liveStowage);
-                const payPart = destPay
-                  ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})`
-                  : "";
-                questItems.push({
-                  kind: "step",
-                  key: `corridor.sail.${destCode}`,
-                  command: planCmd,
-                  title: `Sail → ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
-                  ready: true,
-                  tone: "ready",
-                  keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
-                });
-              }
+        const destCode = nextPort(destinationsOf(this.portFeeds), this.tacsim.selectedDestination);
+        if (destCode) {
+          const passage = askPassage({ portId: destCode });
+          const destLabel = passage.toName || portRef(destCode)?.name || destCode;
+          const eta = passage.time ? ` (${passage.time})` : "";
+          const short = [
+            ...(passage.tankShortT ? [`+${passage.tankShortT} t fuel`] : []),
+            ...(passage.storesShortDays ? [`+${passage.storesShortDays} days of provisions`] : []),
+          ].join(", ");
+          if (short) {
+            const detail = `${passage.supplies} for ${destLabel}${eta}`;
+            const keywords = `fuel refuel stores provisions resupply supply exchange market ashore ${destLabel}`;
+            if (!this.tacsim.isAboardShip) {
+              questItems.push({
+                kind: "step",
+                key: "corridor.resupply_exchange",
+                modal: "trade",
+                title: `Top Up Supplies (${short}) at Exchange`,
+                detail,
+                tone: "warn",
+                keywords,
+              });
+            } else if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
+              questItems.push({
+                kind: "step",
+                key: "corridor.resupply_ashore",
+                command: "+ship/leave",
+                title: `Step Ashore — Resupply (${short})`,
+                detail: `${detail} · +ship/leave`,
+                tone: "warn",
+                keywords,
+              });
             }
-            }
+          } else if (!palettePlanBlocked && !hasQuestCmd(`+ship/plan ${destCode}`)) {
+            const destPay = estimateDestinationCargoPayout(destCode, liveStowage, bulletins);
+            const payPart = destPay ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})` : "";
+            questItems.push({
+              kind: "step",
+              key: `corridor.sail.${destCode}`,
+              command: `+ship/plan ${destCode}`,
+              title: `Sail → ${destLabel}${eta}`,
+              detail: [passage.tag, passage.supplies].filter(Boolean).join(" ") + `${payPart} · +ship/plan ${destCode}`,
+              keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
+            });
           }
         }
       }
     }
 
-    const combatItems: PaletteCombatAction[] = [];
+    let combatItems: PaletteCombatAction[] = [];
     const groundFrame = this.cockpit.frame;
     if (groundFrame !== null) {
       const wrecked = Boolean(groundFrame.wreck);
@@ -2979,8 +3075,7 @@ export class GameApp {
         const lockedGroundNonFireable =
           lockedGroundContact !== null &&
           (lockedGroundContact.reads_dead === true ||
-            isFriendlyGroundContact(lockedGroundContact) ||
-            isNeutralGroundContact(lockedGroundContact));
+            isFriendlyGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
           if (isFriendlyGroundContact(ct) || isNeutralGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
@@ -3180,36 +3275,25 @@ export class GameApp {
         keywords: "arena leave exit pod",
       });
     } else if (isSpaceDockingActive(this.picture.spaceMode, this.picture.spaceDockingData)) {
-      const spaceHullWrecked = isSpaceHullDisabled(this.tacsim.spaceFire);
       const dockHud = evaluateDockingTelemetry(this.picture.spaceDockingData);
-      if (!spaceHullWrecked) {
-        if (dockHud?.closureDanger) {
-          combatItems.push({
-            command: "+helm/dock DOCK CLOSURE REVERSE",
-            label: "Emergency Closure Brake (F)",
-            detail: `Over-speed (${dockHud.vzMmps} mm/s) — +helm/dock DOCK CLOSURE REVERSE`,
-            keywords: "dock docking brake emergency overspeed closure reverse slow",
-          });
-        }
-        combatItems.push({
-          command: "+helm/dock DOCK DAMPENERS TOGGLE",
-          label: "Toggle Docking Dampeners (X)",
-          detail: dockHud
-            ? dockHud.dampenersOn
-              ? "Currently Coupled · +helm/dock DOCK DAMPENERS TOGGLE"
-              : "Currently Free · +helm/dock DOCK DAMPENERS TOGGLE"
-            : "+helm/dock DOCK DAMPENERS TOGGLE",
-          keywords: "dock docking dampeners rcs stabilize",
-        });
-        if (!dockHud?.closureDanger) {
-          combatItems.push({
-            command: "+helm/dock DOCK CLOSURE REVERSE",
-            label: "Docking Closure Brake (F)",
-            detail: "+helm/dock DOCK CLOSURE REVERSE",
-            keywords: "dock docking brake closure reverse slow",
-          });
-        }
-      }
+      combatItems.push({
+        command: "+helm/dock DOCK CLOSURE REVERSE",
+        label: dockHud?.closureDanger ? "Emergency Closure Brake (F)" : "Docking Closure Brake (F)",
+        detail: dockHud?.closureDanger
+          ? `Over-speed (${dockHud.vzMmps} mm/s) — +helm/dock DOCK CLOSURE REVERSE`
+          : "+helm/dock DOCK CLOSURE REVERSE",
+        keywords: "dock docking brake emergency overspeed closure reverse slow",
+      });
+      combatItems.push({
+        command: "+helm/dock DOCK DAMPENERS TOGGLE",
+        label: "Toggle Docking Dampeners (X)",
+        detail: dockHud
+          ? dockHud.dampenersOn
+            ? "Currently Coupled · +helm/dock DOCK DAMPENERS TOGGLE"
+            : "Currently Free · +helm/dock DOCK DAMPENERS TOGGLE"
+          : "+helm/dock DOCK DAMPENERS TOGGLE",
+        keywords: "dock docking dampeners rcs stabilize",
+      });
       combatItems.push({
         command: "+helm/dock abort",
         label: "Abort 6-DOF Docking",
@@ -3222,248 +3306,75 @@ export class GameApp {
       !this.tacsim.ambient.settledPad
     ) {
       const sf = this.tacsim.spaceFire;
-      const spaceHullWrecked = isSpaceHullDisabled(sf);
-      const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
-      const canMoveSeat = spaceSeatHasChannel(curBridgeSeat, "movement");
-      const canSensorsSeat = spaceSeatHasChannel(curBridgeSeat, "sensors");
-      const canFireSeat = spaceSeatHasChannel(curBridgeSeat, "fire");
-      if (!spaceHullWrecked) {
-      const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;
-      const beamsBlocked = summarizeBeamReadiness(sf.mounts).isBlocked;
-      const torpsBlocked = summarizeTorpedoInventory(sf.mounts).isBlocked;
-      const spinalBlocked = summarizeSpinalInventory(sf.mounts).isBlocked;
+      const push = (command: string, label: string, keywords: string, detail = command) =>
+        combatItems.push({ command, label, detail, keywords });
       const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
       for (const ct of holo.contacts.slice(0, 10)) {
-        if (ct.isRock) {
-          if (dryDv) continue;
-          combatItems.push({
-            command: `+helm/approach ${ct.id}`,
-            label: `Approach ${ct.label}`,
-            detail: ct.rangeKm !== null ? `${ct.rangeKm} km · asteroid` : "asteroid",
-            keywords: `space rock mining approach ${ct.id} ${ct.label}`,
-          });
-        } else {
-          const tag = ct.isDerelict
+        const tag = ct.isRock
+          ? "asteroid"
+          : ct.isDerelict
             ? "derelict"
             : ct.isHostile
               ? "hostile"
               : ct.isFriendly
                 ? "ally"
                 : "ship";
-          combatItems.push({
-            command: `+tac/lock ${ct.id}`,
-            label: `Lock ${ct.label}`,
-            detail: ct.rangeKm !== null ? `${ct.rangeKm} km · ${tag}` : tag,
-            keywords: `space combat target lock ${tag} ${ct.id} ${ct.label}`,
-          });
+        const detail = ct.rangeKm !== null ? `${ct.rangeKm} km · ${tag}` : tag;
+        if (ct.isRock) {
+          push(`+helm/approach ${ct.id}`, `Approach ${ct.label}`, `space rock mining approach ${ct.id} ${ct.label}`, detail);
+        } else {
+          push(`+tac/lock ${ct.id}`, `Lock ${ct.label}`, `space combat target lock ${tag} ${ct.id} ${ct.label}`, detail);
         }
       }
       const lockId = sf.lock?.id ?? sf.lockId ?? null;
-      const lockLabel = sf.lock?.label ?? lockId ?? "";
       if (lockId) {
-        const lockedContact =
-          holo.contacts.find((c) => c.id.toLowerCase() === lockId.toLowerCase()) ?? null;
-        const lockedCockpitContact =
-          lockedContact === null
-            ? (sf.cockpitContacts?.find((c) => c.id.trim().toLowerCase() === lockId.toLowerCase()) ?? null)
-            : null;
-        const cockpitRel = (lockedCockpitContact?.relation ?? "").trim().toLowerCase();
-        const lockIsDerelict =
-          lockedContact !== null
-            ? lockedContact.isDerelict === true
-            : lockedCockpitContact?.kind === "derelict";
-        const lockIsFriendly =
-          lockedContact !== null
-            ? lockedContact.isFriendly === true
-            : cockpitRel === "friend" ||
-              cockpitRel === "friendly" ||
-              cockpitRel === "ally" ||
-              cockpitRel === "own";
-        const lockIsNeutral =
-          lockedContact !== null
-            ? !lockedContact.isDerelict && !lockedContact.isFriendly && !lockedContact.isHostile && !lockedContact.isRock
-            : lockedCockpitContact !== null &&
-              !lockIsDerelict &&
-              !lockIsFriendly &&
-              cockpitRel !== "hostile" &&
-              cockpitRel !== "foe" &&
-              cockpitRel !== "enemy";
-        const lockNonThreat =
-          lockIsDerelict ||
-          lockIsFriendly ||
-          lockIsNeutral ||
-          lockedContact?.isRock === true ||
-          lockedCockpitContact?.kind === "rock";
-        if (canSensorsSeat) {
+        const lockLabel = sf.lock?.label ?? lockId;
+        push("+tac/lock off", `Clear Target Lock (${lockLabel})`, `space combat target lock clear unlock off ${lockLabel} ${lockId}`);
+        const alpha = evaluateSpaceAlphaStrike(sf.mounts, lockId, 1);
+        if (alpha.commands.length >= 2) {
+          const damage = alpha.totalDamage > 0 ? ` · ${alpha.totalDamage} dmg` : "";
           combatItems.push({
-            command: "+tac/lock off",
-            label: `Clear Target Lock (${lockLabel})`,
-            detail: "+tac/lock off",
-            keywords: `space combat target lock clear unlock off ${lockLabel} ${lockId}`,
+            command: alpha.commands[0]!,
+            commands: alpha.commands,
+            label: `Alpha Strike (${lockLabel} · ${alpha.readyOffensiveCount} wpn${damage})`,
+            detail: alpha.commands.join(" + "),
+            keywords: `space weapons alpha strike volley salvo all fire ${lockLabel}`,
           });
         }
-        if (canFireSeat && !lockNonThreat) {
-          const alpha = evaluateSpaceAlphaStrike(sf.mounts, lockId, 1);
-          if (alpha.commands.length >= 2) {
-            const alphaLabel =
-              alpha.totalDamage > 0
-                ? `Alpha Strike (${lockLabel} · ${alpha.readyOffensiveCount} wpn · ${alpha.totalDamage} dmg)`
-                : `Alpha Strike (${lockLabel} · ${alpha.readyOffensiveCount} wpn)`;
-            combatItems.push({
-              command: alpha.commands[0]!,
-              commands: alpha.commands,
-              label: alphaLabel,
-              detail: alpha.commands.join(" + "),
-              keywords: `space weapons alpha strike volley salvo all fire ${lockLabel}`,
-            });
-          }
-        }
-        if (canFireSeat && !lockNonThreat && !beamsBlocked) {
-          combatItems.push({
-            command: `+tac/beam ${lockId}`,
-            label: `Fire Lasers (${lockLabel})`,
-            detail: `+tac/beam ${lockId}`,
-            keywords: `space weapons beam laser fire ${lockLabel}`,
-          });
-        }
-        if (canFireSeat && !lockNonThreat && !spinalBlocked) {
-          combatItems.push({
-            command: `+tac/railgun ${lockId}`,
-            label: `Fire Spinal Railgun (${lockLabel})`,
-            detail: `+tac/railgun ${lockId}`,
-            keywords: `space weapons railgun spinal slug ${lockLabel}`,
-          });
-        }
-        if (canFireSeat && !lockNonThreat && !torpsBlocked) {
-          combatItems.push({
-            command: `+tac/torp ${lockId}`,
-            label: `Launch Torpedo Salvo (${lockLabel})`,
-            detail: `+tac/torp ${lockId}`,
-            keywords: `space weapons torpedo salvo launch ${lockLabel}`,
-          });
-        }
-        if (canSensorsSeat && (lockIsFriendly || lockIsNeutral)) {
-          combatItems.push({
-            command: `+tac/hail ${lockId}`,
-            label: `Hail ${lockLabel}`,
-            detail: `+tac/hail ${lockId}`,
-            keywords: `space comms hail friendly ally radio ${lockLabel}`,
-          });
-        }
-        const lockedKnownNotDerelict =
-          (lockedContact !== null || lockedCockpitContact !== null) && !lockIsDerelict;
-        if (canMoveSeat && !dryDv && !lockedKnownNotDerelict) {
-          combatItems.push({
-            command: `+helm/approach ${lockId}`,
-            label: `Approach Lock (${lockLabel})`,
-            detail: `+helm/approach ${lockId}`,
-            keywords: `space helm approach ${lockLabel}`,
-          });
-          combatItems.push({
-            command: `+helm/dock ${lockId}`,
-            label: `Dock with ${lockLabel}`,
-            detail: `+helm/dock ${lockId}`,
-            keywords: `space helm dock capture ${lockLabel}`,
-          });
-        }
-        const towClamped =
-          Boolean(this.tacsim.spaceClampedDerelict) &&
-          normalizeSpaceHullToken(this.tacsim.spaceClampedDerelict) ===
-            normalizeSpaceHullToken(lockId);
-        if (canMoveSeat && !lockedKnownNotDerelict && !this.tacsim.spaceTowTarget && towClamped) {
-          const towCmd = buildSalvageTowCommand(lockId, false);
-          combatItems.push({
-            command: towCmd,
-            label: `Attach Salvage Tow (${lockLabel})`,
-            detail: towCmd,
-            keywords: `space salvage tow grapple derelict ${lockLabel}`,
-          });
+        push(`+tac/beam ${lockId}`, `Fire Lasers (${lockLabel})`, `space weapons beam laser fire ${lockLabel}`);
+        push(`+tac/railgun ${lockId}`, `Fire Spinal Railgun (${lockLabel})`, `space weapons railgun spinal slug ${lockLabel}`);
+        push(`+tac/torp ${lockId}`, `Launch Torpedo Salvo (${lockLabel})`, `space weapons torpedo salvo launch ${lockLabel}`);
+        push(`+tac/hail ${lockId}`, `Hail ${lockLabel}`, `space comms hail friendly ally radio ${lockLabel}`);
+        push(`+helm/approach ${lockId}`, `Approach Lock (${lockLabel})`, `space helm approach ${lockLabel}`);
+        push(`+helm/dock ${lockId}`, `Dock with ${lockLabel}`, `space helm dock capture ${lockLabel}`);
+        // The tow row is about the derelict in the collar, and the line takes no other.
+        if (this.tacsim.spaceClampedDerelict === lockId) {
+          push(buildSalvageTowCommand(lockId), `Attach Salvage Tow (${lockLabel})`, `space salvage tow grapple derelict ${lockLabel}`);
         }
       }
-      if (this.tacsim.spaceTowTarget) {
-        const relCmd = buildSalvageTowCommand(null, true);
-        combatItems.push({
-          command: relCmd,
-          label: `Release Salvage Tow (${this.tacsim.spaceTowTarget})`,
-          detail: relCmd,
-          keywords: "space salvage tow release off",
-        });
-      }
+      push(
+        buildSalvageTowCommand(null, true),
+        `Release Salvage Tow${this.tacsim.spaceTowTarget ? ` (${this.tacsim.spaceTowTarget})` : ""}`,
+        "space salvage tow release off",
+      );
       const proCmd = buildProgradeSlewCommand(sf, false);
-      if (proCmd) {
-        combatItems.push({
-          command: proCmd,
-          label: "Align Prograde (O)",
-          detail: proCmd,
-          keywords: "space helm prograde align attitude slew",
-        });
-      }
+      if (proCmd) push(proCmd, "Align Prograde (O)", "space helm prograde align attitude slew");
       const retroCmd = buildProgradeSlewCommand(sf, true);
-      if (retroCmd) {
-        combatItems.push({
-          command: retroCmd,
-          label: "Flip Retrograde (B)",
-          detail: retroCmd,
-          keywords: "space helm retrograde flip brake attitude slew",
-        });
+      if (retroCmd) push(retroCmd, "Flip Retrograde (B)", "space helm retrograde flip brake attitude slew");
+      push("+helm/decouple", "Decouple Inertial Flight (U)", "space helm decouple newtonian drift");
+      push("+tac/scan", "Tactical Sensor Scan", "space scan radar contacts");
+      if (sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser")) {
+        push("+tac/pdc offense", "Laser Offense Mode", "space pdc laser offense attack fire mode");
       }
-      combatItems.push({
-        command: "+helm/decouple",
-        label: "Decouple Inertial Flight (U)",
-        detail: "+helm/decouple",
-        keywords: "space helm decouple newtonian drift",
-      });
-      combatItems.push({
-        command: "+tac/scan",
-        label: "Tactical Sensor Scan",
-        detail: "+tac/scan",
-        keywords: "space scan radar contacts",
-      });
-      const hasLaserMount =
-        sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser");
-      if (hasLaserMount) {
-        combatItems.push({
-          command: "+tac/pdc offense",
-          label: "Laser Offense Mode",
-          detail: "+tac/pdc offense",
-          keywords: "space pdc laser offense attack fire mode",
-        });
-      }
-      if (canFireSeat) {
-        combatItems.push({
-          command: "+tac/pdc auto",
-          label: "Point Defense Auto",
-          detail: "+tac/pdc auto",
-          keywords: "space pdc auto defense",
-        });
-        combatItems.push({
-          command: "+tac/pdc manual",
-          label: "Point Defense Manual",
-          detail: "+tac/pdc manual",
-          keywords: "space pdc manual defense control",
-        });
-        combatItems.push({
-          command: "+tac/pdc point",
-          label: "All Lasers Point Defense",
-          detail: "+tac/pdc point",
-          keywords: "space pdc point defense intercept",
-        });
-      }
+      push("+tac/pdc auto", "Point Defense Auto", "space pdc auto defense");
+      push("+tac/pdc manual", "Point Defense Manual", "space pdc manual defense control");
+      push("+tac/pdc point", "All Lasers Point Defense", "space pdc point defense intercept");
       const nextEmcon = nextSpaceEmconPosture(sf.emcon);
-      combatItems.push({
-        command: `+helm/emcon ${nextEmcon}`,
-        label: `Cycle Emcon (${nextEmcon})`,
-        detail: `+helm/emcon ${nextEmcon}`,
-        keywords: `space emcon stealth radar ${nextEmcon}`,
-      });
-      if (sf.thrustPermille !== null && sf.thrustPermille > 0) {
-        combatItems.push({
-          command: "+helm/thrust 0",
-          label: "Cut Torch Thrust (0%)",
-          detail: "+helm/thrust 0",
-          keywords: "space helm cut thrust stop brake",
-        });
+      push(`+helm/emcon ${nextEmcon}`, `Cycle Emcon (${nextEmcon})`, `space emcon stealth radar ${nextEmcon}`);
+      if ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided) {
+        push("+helm/thrust 0", "Cut Torch Thrust (0%)", "space helm cut thrust stop brake");
       }
+      const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
       const seatChoices: ReadonlyArray<{ token: string; title: string }> = [
         { token: "command", title: "Command" },
         { token: "helm", title: "Helm" },
@@ -3474,23 +3385,19 @@ export class GameApp {
       ];
       for (const seat of seatChoices) {
         if (seat.token === curBridgeSeat) continue;
-        combatItems.push({
-          command: `+helm/station ${seat.token}`,
-          label: `Claim Bridge Station (${seat.title})`,
-          detail: `+helm/station ${seat.token}`,
-          keywords: `space bridge station seat claim ${seat.token} ${seat.title.toLowerCase()}`,
-        });
+        push(
+          `+helm/station ${seat.token}`,
+          `Claim Bridge Station (${seat.title})`,
+          `space bridge station seat claim ${seat.token} ${seat.title.toLowerCase()}`,
+        );
       }
-      }
-      if (curBridgeSeat.length > 0) {
-        combatItems.push({
-          command: "+helm/station off",
-          label: "Vacate Bridge Station",
-          detail: "+helm/station off",
-          keywords: `space bridge station seat vacate leave off ${curBridgeSeat}`,
-        });
-      }
+      push("+helm/station off", "Vacate Bridge Station", `space bridge station seat vacate leave off ${curBridgeSeat}`);
     }
+    // The palette lists the orders of the bridge that are on (Q-53-1).
+    combatItems = combatItems.filter((item) => {
+      const orders = (item.commands ?? [item.command]).filter((line) => /^\+(helm|tac)\//.test(line));
+      return orders.every((line) => !this.tacsim.spaceOrder(line).disabled);
+    });
 
     const replayItems: PaletteReplayAction[] = [];
     if (groundFrame === null && this.replay.live && this.replay.observer !== null) {
@@ -3584,6 +3491,20 @@ export class GameApp {
       replay: replayItems,
     });
     this.paletteSelected = 0;
+    this.palettePorts = [...ports].sort().join(" ");
+  }
+
+  /** What the open palette asks for: the ports that she can clear for, and the voyages that its rows name. */
+  showPalettePassages(): () => void {
+    const closes = [this.portFeeds.show(...passageShown()), showPassages(this.portFeeds, this.palettePorts.split(" "))];
+    return () => closes.forEach((close) => close());
+  }
+
+  /** The same text again, with the answers that have come since. The highlight stays where it is. */
+  refreshPalette(): void {
+    const selected = this.paletteSelected;
+    this.paletteQuery(this.#paletteText);
+    this.paletteSelected = Math.min(selected, Math.max(0, this.paletteEntries.length - 1));
   }
 
   paletteMove(delta: number): void {
@@ -3634,6 +3555,8 @@ export class GameApp {
     }
     if (entry.questAction) {
       if (entry.questAction.modal) {
+        // The palette names no shop.
+        this.tacsim.wantsShop = null;
         this.tacsim.activeModal = entry.questAction.modal;
         return;
       }
@@ -3652,7 +3575,7 @@ export class GameApp {
         }
         if (run) {
           this.composer?.setText("");
-          this.submit(cmd);
+          this.press(cmd);
           return;
         }
         this.composer?.focus(cmd);
@@ -3682,13 +3605,18 @@ export class GameApp {
     }
     if (run && !entry.local) {
       this.composer?.setText("");
+      const held = /^fire( all)?$/.test(entry.insert) ? this.cockpit.fireHeldBack() : null;
+      if (held !== null) {
+        this.#localNotice(held);
+        return;
+      }
       if (entry.combatCommands && entry.combatCommands.length > 0) {
         for (const cmd of entry.combatCommands) {
-          this.submit(cmd);
+          this.press(cmd);
         }
         return;
       }
-      this.submit(entry.insert);
+      this.press(entry.insert);
       return;
     }
     this.composer?.focus(entry.insert);
@@ -3729,23 +3657,49 @@ export class GameApp {
    * `HEADING` of a turn, and the `SPEED`, `FIRE` and `LOCK` lines of §7.3's
    * keys, each sent as a typed one, without the echo. */
   helm(line: string): void {
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
     }
   }
 
-  /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
-  submitUiQuery(line: string): void {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) return;
-    if (!isBackgroundUiQuery(trimmed)) {
-      this.submit(trimmed);
-      return;
-    }
-    this.tacsim.recordOutboundCommand(trimmed, true);
-    if (!this.client.sendLine(trimmed)) {
-      this.#localNotice("Not connected — command dropped.");
-    }
+  /** Whether an order of the bridge is on. When it is off it says why, in the server's words (Q-53-1). */
+  mayOrder(line: string): boolean {
+    const gate = this.tacsim.spaceOrder(line);
+    if (gate.disabled) this.toast(gate.reason ?? "You cannot do this now.");
+    return !gate.disabled;
+  }
+
+  /** What waits for its second press and has no words of its own: `Game.svelte` shows it over every window. */
+  readonly twice = new SecondPress();
+
+  /**
+   * **Sends the line of a button, a chip, a card or a row of the palette.** One that spends or ends something, by the
+   * server's list, goes out on a second press (Q-53-7). A desk that has asked already with its own figures is not asked
+   * again. A line that the player typed goes to `submit`. A button that knows more than the list gives its own
+   * `names`, and then it always asks.
+   */
+  press(line: string, names = actOf(line)?.says): void {
+    const asked = actOf(line) !== null && mayGo(line);
+    if (names !== undefined && !asked && !(this.twice.press(line, names) && mayGo(line))) return;
+    this.quests.chainTurnIn(line);
+    for (const step of this.tacsim.wayOut(line)) this.submit(step);
+  }
+
+  /** The offer near the chat that was pressed last. */
+  #pressedOffer: OfferButton | null = null;
+
+  /** Takes up an offer near the chat. One that costs money names it and asks again. */
+  takeOffer(offer: OfferButton): void {
+    // The line would be the answer to a hidden prompt.
+    if (this.session.masked) return this.#localNotice("Answer the prompt first. The offer stays.");
+    this.#pressedOffer = offer;
+    this.press(offer.command, offer.twice ? offer.names : undefined);
+  }
+
+  /** The first press of an offer is over with the offer, and when it has other terms: the command can be the same. */
+  #dropEndedOffer(): void {
+    const offer = this.#pressedOffer;
+    if (offer && this.twice.armed(offer.command, offer.names) && !this.offers.has(offer)) this.twice.disarm();
   }
 
   /** Submit a line from the main input. Handles client-local /commands. */
@@ -3758,12 +3712,13 @@ export class GameApp {
       this.#localCommand(trimmed);
       return;
     }
-    this.tacsim.recordOutboundCommand(trimmed, false);
+    this.tacsim.recordOutboundCommand(trimmed);
     if (!this.session.masked) {
       this.scrollback.pushText("ev-echo", `> ${line}`);
     }
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
+      return;
     }
   }
 
@@ -3868,7 +3823,7 @@ export class GameApp {
     }
     const meta = this.channels.byName(channel);
     const verb = meta?.alias || channel;
-    if (!this.client.sendLine(`${verb} ${trimmed}`)) {
+    if (!this.#sendLine(`${verb} ${trimmed}`)) {
       this.scrollback.pushText("ev-sys ev-local", "Not connected — message dropped.");
     }
     // No local echo: the server delivers the channel line back to us.
@@ -3902,19 +3857,25 @@ export class GameApp {
 
   // -- mail ---------------------------------------------------------------
 
-  /** Switch the panel (and the server-side current folder) to `name`. */
+  /** Sends a command. The server drops an open void offer at any, so the offer closes here with it. */
+  #sendLine(line: string): boolean {
+    const sent = this.client.sendLine(line);
+    if (sent) this.voidOffer.commandSent();
+    return sent;
+  }
+
+  /** Switch the panel (and the server-side current folder, which a typed `@mail <n>` counts in) to `name`. */
   mailSwitchFolder(name: string): void {
-    // `@mail <n>` ordinals resolve against the server-side current folder,
-    // so the panel switches it first (mush-mail/src/query.rs).
-    this.client.sendLine(`@mail/folder ${name}`);
+    this.#sendLine(`@mail/folder ${name}`);
     this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: name } });
   }
 
-  /** Open one message: the body renders in scrollback (classic), then the
-   * panel refreshes so the read-marker shows. */
-  mailOpen(index: number): void {
-    this.scrollback.pushText("ev-echo", `> @mail ${index}`);
-    this.client.sendLine(`@mail ${index}`);
+  /** Open one message by its id, which holds whatever folder the server has selected: the body
+   * renders in scrollback (classic), then the panel refreshes so the read-marker shows. */
+  mailOpen(id: number): void {
+    const line = `@mail id:${id}`;
+    this.scrollback.pushText("ev-echo", `> ${line}`);
+    this.#sendLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -3926,7 +3887,7 @@ export class GameApp {
     const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
     const line = `@mail/quick ${clean(to)}=${clean(subject)}/${clean(body)}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.client.sendLine(line);
+    this.#sendLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -4069,7 +4030,7 @@ export class GameApp {
 
   #sendGenLine(line: string): void {
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.scrollback.pushText("ev-sys ev-local", "Not connected — command dropped.");
     }
   }

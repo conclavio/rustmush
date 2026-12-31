@@ -877,11 +877,7 @@ impl SurfaceActProvider {
                         && record.run.is_none()
                         && record.queued.is_none()
                         && record.excursion.is_some()
-                        && record.idle_since().is_some_and(|since| {
-                            since
-                                .checked_add(crate::surface::plan::IDLE_PARK_IC_SECS)
-                                .is_some_and(|due| due <= now)
-                        })
+                        && record.idle_due().is_some_and(|due| due <= now)
                 });
                 if !idle {
                     return Err(port_error(
@@ -1997,6 +1993,7 @@ impl SurfaceActProvider {
             reserved_cu: plan.cost_cu,
             by: stamp.by,
             side: fixed.side,
+            core_from_t: fixed.core_from_t,
         });
         // Doc 20 cut SM.8 (lead ruling 1): a run's start supersedes a queued unload too (a run is
         // never started from the bay, so none is expected).
@@ -3082,6 +3079,20 @@ pub(super) fn epoch_move(
     Ok(None)
 }
 
+/// **What a running core of the lode test brings up**, for its finish; `None` for every other run,
+/// and when the test is off or the pocket holds nothing.
+fn core_facts(
+    w: &World,
+    run: &crate::surface::excursion::Run,
+) -> Option<crate::surface::lode::Sorted> {
+    let from_t = run.core_from_t?;
+    let site = chart::site_context(w, &run.site).ok()?;
+    let pocket = (run.pocket[0], run.pocket[1]);
+    let (lode, core, echo) = site.core_at(pocket, run.family, from_t)?;
+    let goods = w.module_state::<TacsimStore>()?.goods()?;
+    lode.sorted(&core, echo.group, &run.good, goods)
+}
+
 impl ActionProvider for SurfaceDoneProvider {
     fn resolved_revision_keys(
         &self,
@@ -3124,8 +3135,7 @@ impl ActionProvider for SurfaceDoneProvider {
         };
         // Doc 20 cut SM.12b: a yard's dispatcher finishes its house rigs' acts (house views).
         let mut records: Vec<TvLease> = store
-            .tv_leases_of(actor)
-            .filter(|record| record.live())
+            .tv_leases_live_of(actor)
             .cloned()
             .chain(crate::port::yard::house_rigs(w, actor))
             // Doc 39 cut IN.9: and the actor's titled rigs, as title views.
@@ -3148,7 +3158,7 @@ impl ActionProvider for SurfaceDoneProvider {
             if found
                 .field_crew
                 .as_deref()
-                .is_some_and(|c| c.operator == actor && lease.pilot == c.principal)
+                .is_some_and(|crew| crew.works_for(actor, lease.pilot))
             {
                 records.push(lease.clone());
             }
@@ -3247,6 +3257,7 @@ impl ActionProvider for SurfaceDoneProvider {
                     hopper,
                     hold,
                     epoch,
+                    core: current.and_then(|found| core_facts(w, found.run.as_ref()?)),
                 },
             );
         }
@@ -4288,8 +4299,28 @@ impl SurfaceDoneProvider {
             .map_or(0, |row| row.drawn_t);
         let mut result = ActResult::Done;
         let mut tonnes = 0_u32;
+        // What of it stays plain ore, and what a core of the lode test was sorted into.
+        let mut plain_t = 0_u32;
+        let mut moved: BTreeMap<CanonicalId, u64> = BTreeMap::new();
         if at_stand {
             let y = cycle_yield(run.class_t, run.pocket_t, drawn);
+            let sorted = rig.core.as_ref().filter(|core| {
+                run.core_from_t == Some(drawn) && core.from_t == drawn && core.tonnes == y && y > 0
+            });
+            let sorted = sorted.filter(|core| {
+                let even = core.debit_kg == core.credit_kg;
+                if !even {
+                    tracing::error!(
+                        tv = tv.0,
+                        run = ordinal,
+                        debit_kg = core.debit_kg,
+                        credit_kg = core.credit_kg,
+                        "tacsim: a sorted core does not weigh what it took from the ground; it \
+                         comes up as plain ore"
+                    );
+                }
+                even
+            });
             if y > 0 {
                 let source =
                     EndpointRef(VaultId(run.source.ok_or_else(|| {
@@ -4319,6 +4350,33 @@ impl SurfaceDoneProvider {
                     result = ActResult::Refused {
                         code: RefusedCode::Unworked,
                     };
+                } else if let Some(core) = sorted {
+                    // The lode test: the ore leaves the ground, and what it was sorted into comes up.
+                    let hopper = EndpointRef(VaultId(run.hopper));
+                    let goods: Vec<(CanonicalId, u64)> = core
+                        .goods
+                        .iter()
+                        .map(|(good, qty)| (good.clone(), *qty))
+                        .collect();
+                    self.inventory
+                        .debit(txn, source, &run.good, u64::from(y))
+                        .and_then(|_| self.inventory.credit_many(txn, hopper, &goods))
+                        .map_err(|error| {
+                            tracing::warn!(
+                                tv = tv.0,
+                                run = ordinal,
+                                %error,
+                                "tacsim: a core could not be sorted into the hopper; the next \
+                                 finish records it Unworked"
+                            );
+                            port_error(
+                                ActionErrorCode::ProviderRejected,
+                                "the block's ore could not be moved to the hopper",
+                            )
+                        })?;
+                    tonnes = y;
+                    plain_t = core.plain_t;
+                    moved.clone_from(&core.goods);
                 } else {
                     self.inventory
                         .transfer(
@@ -4343,6 +4401,7 @@ impl SurfaceDoneProvider {
                             )
                         })?;
                     tonnes = y;
+                    plain_t = y;
                 }
             }
         } else {
@@ -4437,6 +4496,7 @@ impl SurfaceDoneProvider {
             tonnes,
             blind: run.blind,
             end,
+            core_from_t: run.core_from_t,
         };
         let at_ic = run.due_ic;
         let (slot, site) = (run.slot, run.site.clone());
@@ -4448,7 +4508,7 @@ impl SurfaceDoneProvider {
                 tally.cycles = tally.cycles.saturating_add(1);
             });
             if record_mine_evidence
-                && tonnes > 0
+                && plain_t > 0
                 && let Err(error) = crate::quest::evidence::log_mine(
                     txn,
                     &self.quest_survey_evidence,
@@ -4457,7 +4517,7 @@ impl SurfaceDoneProvider {
                     ordinal,
                     &run.site,
                     &run.good,
-                    u64::from(tonnes),
+                    u64::from(plain_t),
                     at_ic,
                     wall,
                 )
@@ -4492,7 +4552,7 @@ impl SurfaceDoneProvider {
             site,
             at_ic,
             result,
-            moved: BTreeMap::new(),
+            moved,
             span: None,
             arrived: None,
             mined: Some(mined),

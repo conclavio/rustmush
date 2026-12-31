@@ -40,11 +40,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::{Ctx, IdempotencyKeyText, SubjectKey};
+use mush_core::{Ctx, ObjId, ReservationBookId, SubjectKey};
 use smol_str::SmolStr;
 
 use crate::pool::InventoryFamilies;
-use crate::record::{AppliedMarker, EndpointRef, MAX_APPLIED_MARKERS, MAX_POOLS_PER_ENDPOINT};
+use crate::record::{
+    AppliedMarker, EndpointRef, LotId, MAX_APPLIED_MARKERS, MAX_POOLS_PER_ENDPOINT,
+};
 
 /// Records visited per page during boot and sweep reconciliation.
 ///
@@ -129,6 +131,12 @@ pub struct InventoryStore {
     /// intents are two requests; one submission driven twice is still one.
     attempt_at: i64,
     attempt_seq: u32,
+    /// The site of a wreck that each actor last named to `@salvage/recover`, for its offer.
+    named_wreck_sites: BTreeMap<ObjId, (ObjId, EndpointRef)>,
+    /// Which lots lie where ([`crate::places`]).
+    pub(crate) places: crate::places::Places<LotId>,
+    /// Which pools lie where, by the key of their books.
+    pub(crate) pools: crate::places::Places<ReservationBookId>,
 }
 
 impl Default for InventoryStore {
@@ -144,6 +152,9 @@ impl Default for InventoryStore {
             // second is ordinal zero.
             attempt_at: i64::MIN,
             attempt_seq: 0,
+            named_wreck_sites: BTreeMap::new(),
+            places: crate::places::Places::default(),
+            pools: crate::places::Places::default(),
         }
     }
 }
@@ -246,6 +257,17 @@ impl InventoryStore {
             self.attempt_seq = 0;
         }
         self.attempt_seq
+    }
+
+    /// `actor` named `site` to `@salvage/recover` and may recover from it. The offer is made again
+    /// before the act, and lists the site also when it is past the end of the list.
+    pub(crate) fn name_wreck_site(&mut self, actor: ObjId, site: (ObjId, EndpointRef)) {
+        self.named_wreck_sites.insert(actor, site);
+    }
+
+    /// The site that `actor` last named ([`Self::name_wreck_site`]).
+    pub(crate) fn named_wreck_site(&self, actor: ObjId) -> Option<(ObjId, EndpointRef)> {
+        self.named_wreck_sites.get(&actor).copied()
     }
 }
 
@@ -453,12 +475,6 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             "inventory: exact core-input history disagrees; quantity readiness remains unavailable"
         );
     }
-    let (reconciliations, attempt_at, attempt_seq) = ctx
-        .w
-        .module_state::<InventoryStore>()
-        .map_or((0, i64::MIN, 0), |store| {
-            (store.reconciliations, store.attempt_at, store.attempt_seq)
-        });
     if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
         *store = InventoryStore {
             quarantined,
@@ -466,9 +482,12 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             applied,
             complete,
             markers_truncated: truncated_markers,
-            reconciliations: reconciliations.saturating_add(1),
-            attempt_at,
-            attempt_seq,
+            reconciliations: store.reconciliations.saturating_add(1),
+            attempt_at: store.attempt_at,
+            attempt_seq: store.attempt_seq,
+            named_wreck_sites: std::mem::take(&mut store.named_wreck_sites),
+            places: std::mem::take(&mut store.places),
+            pools: std::mem::take(&mut store.pools),
         };
     }
 }
@@ -485,12 +504,12 @@ pub fn endpoint_of(subject: SubjectKey) -> Option<EndpointRef> {
     if owner != crate::record::owner() || class.as_str() != crate::record::ENDPOINT_CLASS {
         return None;
     }
-    parse_endpoint_text(&id)
+    parse_endpoint_text(id.as_str())
 }
 
-fn parse_endpoint_text(id: &IdempotencyKeyText) -> Option<EndpointRef> {
-    id.as_str()
-        .strip_prefix('v')
+/// The endpoint whose [`EndpointRef::key_text`] `text` is.
+pub(crate) fn parse_endpoint_text(text: &str) -> Option<EndpointRef> {
+    text.strip_prefix('v')
         .and_then(|rest| rest.parse::<u64>().ok())
         .map(|vault| EndpointRef(mush_economy::VaultId(vault)))
 }

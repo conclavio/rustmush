@@ -55,14 +55,12 @@ use mushd::ssh_bridge::{SshBridge, SshListener, start_listener};
 use mushd::staff::{StaffQueue, register_server_commands};
 use mushd::world_task::{self, PersistHandles, ServerDeps};
 use serde_json::{Value, json};
+use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use support::{STEP_TIMEOUT, Term, play_client, scratch_dir, strip_ansi};
-
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+use support::{STEP_TIMEOUT, Term, Ws, play_client, scratch_dir, strip_ansi};
 
 const GM_PASSWORD: &str = "gm-secret-1";
 const PILOT_PASSWORD: &str = "pilot-secret-1";
@@ -464,6 +462,54 @@ async fn send_web(ws: &mut Ws, line: &str) {
     .expect("the socket takes a line");
 }
 
+/// The kit of a web story connects again on both transient refusals, and hands back
+/// the socket that was let in with its first envelope (`docs/flaky-tests.md` row 37).
+#[tokio::test]
+async fn a_web_socket_refused_as_busy_is_opened_again() {
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("a listener");
+    let addr = listener.local_addr().expect("its address");
+    let server = tokio::spawn(async move {
+        let mut asked = 0_usize;
+        loop {
+            let (stream, _) = listener.accept().await.expect("a client");
+            let mut ws = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("the upgrade");
+            asked += 1;
+            // The two closes the web client reconnects on by itself.
+            if let Some(code) = [1013_u16, 1012].get(asked - 1) {
+                let refused = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                    code: (*code).into(),
+                    reason: "try again".into(),
+                };
+                ws.close(Some(refused)).await.expect("the refusal");
+                continue;
+            }
+            let hello = Envelope {
+                seq: 0,
+                ts: 0,
+                event: OutputEvent::Ping { nonce: 7 },
+            };
+            ws.send(Message::Text(
+                serde_json::to_string(&hello).expect("it encodes").into(),
+            ))
+            .await
+            .expect("the first envelope");
+            return;
+        }
+    });
+    let (_ws, first) = support::admitted_ws(async || {
+        connect_async(format!("ws://{addr}/ws"))
+            .await
+            .map(|(ws, _)| ws)
+    })
+    .await;
+    assert!(matches!(first.event, OutputEvent::Ping { nonce: 7 }));
+    server.await.expect("the server's three answers");
+}
+
 /// Open a web session for an existing account and drain its entry stream.
 async fn web_session(server: &Server, account: &str, password: &str, character: &str) -> Ws {
     let login = post_json(
@@ -475,10 +521,8 @@ async fn web_session(server: &Server, account: &str, password: &str, character: 
     let body: Value = login.json().await.expect("a login body");
     let token = body["token"].as_str().expect("a token").to_string();
     let key = body["characters"][0]["key"].as_u64().expect("a char key");
-    let mut ws = connect_ws(server, &token, key)
-        .await
-        .expect("the web socket connects");
-    let hello = recv_env(&mut ws).await;
+    let (mut ws, hello) =
+        support::admitted_ws(async || connect_ws(server, &token, key).await).await;
     assert_eq!(hello.seq, 0, "hello is out of band");
     assert!(matches!(hello.event, OutputEvent::Hello { .. }));
     for _ in 0..10 {

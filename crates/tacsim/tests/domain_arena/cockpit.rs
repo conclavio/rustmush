@@ -732,7 +732,7 @@ impl Rig {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn board_puts_the_body_in_the_pod_the_station_on_the_tank_and_the_seat_in_hand() {
-    let mut rig = Rig::boot(2);
+    let mut rig = Rig::boot(3);
     rig.say(0, "sim team red");
     rig.say(1, "sim team blue");
     rig.say(0, "sim start");
@@ -741,8 +741,15 @@ async fn board_puts_the_body_in_the_pod_the_station_on_the_tank_and_the_seat_in_
 
     let pod = rig.pod(0).expect("red pod 1 is locked to the first pilot");
     let tank = rig.tank(0);
-    let said = rig.say(0, "board");
+    // Somebody else in the red room.
+    rig.walk_to(2, match_::RED_ROOM_ENTRY);
+    let (pilot, bystander) = (rig.pilot(0), rig.pilot(2));
+    let events = rig.events(0, "board");
+    let said = rig.tw.seen_by(&events, pilot).join("\n");
     assert!(said.contains("climb into"), "{said}");
+    let told = support::people_pushed(&events, bystander);
+    assert_eq!(told.len(), 1, "they are gone at once");
+    assert!(told[0]["occupants"]["players"].is_null(), "{told:?}");
 
     // The body is in the pod (doc 16 §3.7: the pod is where the body sits).
     assert_eq!(rig.location(0), Some(pod), "the pilot is inside the pod");
@@ -1168,9 +1175,9 @@ async fn the_live_window_is_the_pure_one_plus_the_tank_s_own_name() {
     let unit = held.frame.unit;
     let name = mush_core::output::display_name(rig.tw.world(), unit);
 
-    let live = rig.with_ctx(0, |ctx| {
+    let live = support::without_time_left(rig.with_ctx(0, |ctx| {
         cockpit::view_frame(ctx, held.match_id, &held.frame)
-    });
+    }));
     let mut pure = cockpit::view_window(
         cockpit::status_frame(held.match_id, &held.frame),
         ground.id.as_str(),
@@ -1217,7 +1224,9 @@ async fn the_live_window_is_the_pure_one_plus_the_tank_s_own_name() {
     let mut near = held.frame.clone();
     near.pose.x_cm = 60 * 1_000 + 500;
     near.pose.y_cm = 97 * 1_000 + 500;
-    let live_near = rig.with_ctx(0, |ctx| cockpit::view_frame(ctx, held.match_id, &near));
+    let live_near = support::without_time_left(
+        rig.with_ctx(0, |ctx| cockpit::view_frame(ctx, held.match_id, &near)),
+    );
     let mut pure_near = cockpit::view_window(
         cockpit::status_frame(held.match_id, &near),
         ground.id.as_str(),
@@ -2245,7 +2254,8 @@ async fn the_cockpit_query_answers_the_mirror_and_an_unseated_asker_nothing() {
         .and_then(|registry| registry.last_frame(rig.pilot(0)))
         .cloned()
         .expect("the mirror holds a frame");
-    let answered = rig.query(rig.pilot(0), tacsim::arena_bridge::FRAME_FEED);
+    let answered =
+        support::without_time_left(rig.query(rig.pilot(0), tacsim::arena_bridge::FRAME_FEED));
     assert_eq!(
         answered,
         cockpit::status_frame(held.match_id, &held.frame),
@@ -2573,6 +2583,11 @@ mod fixture {
             objective: None,
             motor: None,
             own_last_hit_ms: None,
+            score: tacsim::arena::score::Score {
+                shots: 3,
+                hits: 2,
+                kills: 0,
+            },
             party: PartyId::RED,
             pose: Pose {
                 x_cm: i64::from(YOU.0) * 1_000 + 500,
@@ -7504,7 +7519,13 @@ async fn l1_send_order_refuses_an_order_nobody_entitled_gave() {
 /// objective; a mind's order names no author — D-UM-52's `by` is the
 /// world's watch's and the tape's), where the reflex row carried the
 /// `StandingOrder` whole.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+///
+/// On tokio's paused clock (doc 51 rule C; `docs/flaky-tests.md` row 36). On
+/// the real one the arena's watchdog voids a match whose pulse takes more than
+/// `tempo.stall_ms` of wall time, so a box that stood still for two seconds
+/// as the match opened left no arena to take the order. The paused clock does
+/// not move while a pulse runs.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn l1_a_typed_order_carries_the_seats_character() {
     use tacsim::deliberation::CharacterRef;
     let mut cfg = y1_config();
@@ -8079,10 +8100,15 @@ async fn y3_a_dropped_pilot_in_the_team_room_boards_back_in_and_the_room_hears_i
             .expect("the body walks into the team room");
     });
     assert_eq!(rig.location(0), Some(team_room));
+    let now = rig.now;
+    rig.tick_to(now + 5);
     let events = rig.events(0, "board");
     let said = rig.tw.seen_by(&events, pilot).join("\n");
     assert!(said.contains("is yours again where it stands"), "{said}");
     assert_eq!(rig.location(0), Some(pod), "the body is back in the pod");
+    let told = support::people_pushed(&events, bystander);
+    assert_eq!(told.len(), 1);
+    assert!(told[0]["occupants"]["players"].is_null(), "{told:?}");
     let heard = rig.tw.seen_by(&events, bystander).join("\n");
     assert!(
         heard.contains(&format!(
@@ -10219,6 +10245,150 @@ async fn i1_a_foreign_ground_is_refused_and_built_at_most_once() {
         "nothing was built under the marked digest"
     );
     assert_eq!(i1_book(&rig, match_::MatchBook::ground_count), 0);
+}
+
+/// The `simulator_history` section of `port.trade`, as `who` reads it (doc 53c §3.20).
+fn cl49_section(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let asked = serde_json::json!({ "sections": ["simulator_history"] });
+    let frame = support::pull_feed(&mut rig.tw, who, "port.trade", asked);
+    frame["simulator_history"].clone()
+}
+
+/// **The last matches, held to `SIM REPLAY`** (doc 53 unit CL.49): each row's `can_replay` is what
+/// the command then does, and its text the command's own line, for a hold match, one that a restart
+/// ended, one from before replays, and one whose ground turned out to be another. The row is the
+/// public outcome and no more, and nobody away from the center reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl49_the_last_matches_say_which_of_them_sim_replay_shows() {
+    let mut rig = Rig::boot(3);
+    let (pilot, bystander) = (rig.pilot(0), rig.pilot(I1_BYSTANDER));
+    let empty = serde_json::json!({ "matches": [], "runs": null });
+    assert_eq!(cl49_section(&mut rig, bystander), empty);
+
+    let flown = i1_finished(&mut rig).await;
+    let [old, hold, foreign, restarted] =
+        [10, 20, 30, 40].map(|n| tacsim::arena_task::MatchId(flown.0 + n));
+    let row = i1_book(&rig, |book| book.remembered(flown).cloned()).expect("the row");
+    let replay = i1_replay(&rig, flown);
+    let mut elsewhere = (*replay).clone();
+    elsewhere.arena_digest = "0".repeat(64);
+    let book = rig
+        .tw
+        .world_mut()
+        .module_state_mut::<match_::MatchBook>()
+        .expect("the book");
+    book.remember(match_::HistoryRow {
+        id: old,
+        replay: false,
+        ..row.clone()
+    });
+    book.remember(match_::HistoryRow {
+        id: hold,
+        outcome: match_::MatchOutcome::Blue,
+        reason: "hold".into(),
+        mode: Some(tacsim::arena::MatchMode::Hold),
+        ..row.clone()
+    });
+    book.hold_replay(hold, Arc::clone(&replay));
+    book.remember(match_::HistoryRow {
+        id: foreign,
+        ..row.clone()
+    });
+    book.hold_replay(foreign, Arc::new(elsewhere));
+    i1_restart_abort(&mut rig, restarted.0);
+
+    let section = cl49_section(&mut rig, pilot);
+    let rows = section["matches"].as_array().expect("the matches").clone();
+    let ids: Vec<u64> = rows
+        .iter()
+        .filter_map(|row| row["match_id"].as_u64())
+        .collect();
+    assert_eq!(
+        ids,
+        [restarted, foreign, hold, old, flown].map(|id| id.0),
+        "newest first"
+    );
+    assert_eq!(
+        rows[2],
+        serde_json::json!({
+            "match_id": hold.0,
+            "outcome": "blue",
+            "outcome_text": "blue won (blue held the key spot)",
+            "mode": "hold",
+            "arena_ms": row.arena_ms,
+            "red_count": 1,
+            "blue_count": 1,
+            "ended_utc": row.ended_ms / 1_000,
+            "you_flew": true,
+            "can_replay": true,
+            "replay_blocked_text": null,
+        })
+    );
+    let restart = &rows[0];
+    assert_eq!(restart["outcome_text"], "aborted (the server restarted)");
+    assert_eq!(restart["mode"], serde_json::Value::Null);
+    assert_eq!(restart["can_replay"], false);
+    assert_eq!(rows[3]["can_replay"], false, "{}", rows[3]);
+
+    // Somebody else reads the same, but that they flew in none.
+    let others = cl49_section(&mut rig, bystander);
+    let mut same = section.clone();
+    for row in same["matches"].as_array_mut().expect("the matches") {
+        row["you_flew"] = serde_json::json!(false);
+    }
+    assert_eq!(others, same);
+
+    // Each gate is what the command does. Nobody has asked for the ground of the one match yet, so
+    // its row promises a replay until the command has looked.
+    assert_eq!(rows[1]["can_replay"], true);
+    i1_replay_as(&mut rig, I1_BYSTANDER, &foreign.0.to_string());
+    let held_to_the_command = |rig: &mut Rig, who: ObjId| -> Vec<bool> {
+        let section = cl49_section(rig, who);
+        let rows = section["matches"].as_array().expect("the matches");
+        rows.iter()
+            .map(|row| {
+                let said = i4_as(rig, who, &format!("sim replay {}", row["match_id"]));
+                match row["replay_blocked_text"].as_str() {
+                    Some(blocked) => assert_eq!(said, blocked),
+                    None => assert!(said.contains("both sides"), "{row}: {said}"),
+                }
+                let can = row["can_replay"].as_bool().expect("a gate");
+                assert_eq!(can, row["replay_blocked_text"].is_null(), "{row}");
+                can
+            })
+            .collect()
+    };
+    assert_eq!(
+        held_to_the_command(&mut rig, bystander),
+        [false, false, true, false, true]
+    );
+
+    let asked = serde_json::json!({ "sections": ["simulator_history"] });
+    let sample = support::pull_feed(&mut rig.tw, pilot, "port.trade", asked);
+    let shown = ["/simulator_history/matches"];
+    crate::port_sample::hold_sample("port_trade_matches.json", &sample, &shown)
+        .expect("the sample");
+
+    // Whoever watches a match is shown no other, and is told so in every row that has one.
+    let staffer = i4_staffer(&mut rig, "Umpire");
+    assert_eq!(
+        cl49_section(&mut rig, staffer),
+        serde_json::Value::Null,
+        "away from the center"
+    );
+    let lobby = match_::centre_object(rig.tw.world(), match_::LOBBY_ENTRY).expect("the lobby");
+    rig.tw
+        .world_mut()
+        .move_to(staffer, lobby)
+        .expect("the lobby takes anybody");
+    rig.staff("@arena/reset");
+    rig.walk_to(0, match_::LOBBY_ENTRY);
+    rig.walk_to(1, match_::LOBBY_ENTRY);
+    rig.fly().await;
+    let running = rig.centre().match_id.expect("the second match").0;
+    i4_as(&mut rig, staffer, &format!("@arena/watch {running}"));
+    assert_eq!(i4_watching_of(&rig, staffer), Some(running));
+    assert_eq!(held_to_the_command(&mut rig, staffer), [false; 5]);
 }
 
 // ---------------------------------------------------------------------------
@@ -12373,6 +12543,14 @@ async fn o3_the_range_with_the_fill_on_fields_no_machines_and_says_so() {
     o3_until_terminal(&mut rig).await;
 }
 
+/// The dice of the range below. How many rounds the target takes is drawn from
+/// the match's seed, and an unpinned match draws its seed from the OS: over
+/// seeds 1 to 2493 the last round landed between 36 and 228 arena seconds, and
+/// the story stops at 203, where one run in CI was still firing
+/// (`docs/flaky-tests.md` row 30; seed 2453 does the same). On this seed it
+/// lands at 36.
+const O3_RANGE_SEED: u64 = 17;
+
 /// **16b cut O.3: the range's own end**, under paused time (plan item 26's
 /// pattern) — one pilot, `SIM RANGE 1`, the shooter posed four cells behind
 /// the target with both facing east, so every round lands on the rear band.
@@ -12382,7 +12560,9 @@ async fn o3_the_range_with_the_fill_on_fields_no_machines_and_says_so() {
 /// the pilot's own header line carries the hit rate off the real counters.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn o3_a_range_ends_when_its_target_is_out_of_action() {
-    let mut rig = Rig::boot(1);
+    let mut cfg = config();
+    cfg.arena.seed = Some(O3_RANGE_SEED);
+    let mut rig = Rig::boot_with(1, cfg);
     rig.say(0, "sim team red");
     rig.say(0, "sim range 1");
     for (callsign, x) in [("BA", 130), ("RA", 126)] {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.World;
@@ -24,11 +25,13 @@ namespace TacSim.Surface
         public string Mark = string.Empty;
         public string Line = string.Empty;
         public int ChargePct = 100;
-        public string Hopper = string.Empty;
         public int HopperLoadedTonnes;
         public int HopperCapacityTonnes;
         public bool OnGround;
-        public bool IsAway;
+        /// <summary>`bay`, `ground` or `away`, and empty while it is unknown. The map of a site does not say which are away.</summary>
+        public string Place = string.Empty;
+        public bool IsAway => !OnGround && Place == "away";
+        public bool IsInBay => !OnGround && Place == "bay";
         public string RunText = string.Empty;
         public int RunCyclesDone;
         public int RunCyclesTotal;
@@ -64,7 +67,7 @@ namespace TacSim.Surface
         public readonly int RichCount;
         public readonly int FairCount;
         public readonly int LeanCount;
-        public readonly int TraceCount;
+        public readonly int UnknownCount;
         public readonly string TopTarget;
         public readonly string TopGrade;
         public readonly string TopDistanceLabel;
@@ -76,7 +79,7 @@ namespace TacSim.Surface
             int richCount,
             int fairCount,
             int leanCount,
-            int traceCount,
+            int unknownCount,
             string topTarget,
             string topGrade,
             string topDistanceLabel,
@@ -87,7 +90,7 @@ namespace TacSim.Surface
             RichCount = richCount;
             FairCount = fairCount;
             LeanCount = leanCount;
-            TraceCount = traceCount;
+            UnknownCount = unknownCount;
             TopTarget = topTarget ?? string.Empty;
             TopGrade = topGrade ?? string.Empty;
             TopDistanceLabel = topDistanceLabel ?? string.Empty;
@@ -98,10 +101,6 @@ namespace TacSim.Surface
     public sealed class SurfaceMiningController : MonoBehaviour
     {
         public static readonly Vector3 SurfaceStageOrigin = new Vector3(1200f, 0f, 0f);
-        private static readonly Regex HopperPairRegex = new Regex(
-            @"(\d+)\s*(?:of|/)\s*(\d+)\s*t\b",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
         private static double MonotonicSeconds() =>
             Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
@@ -117,7 +116,9 @@ namespace TacSim.Surface
         public string ActiveSiteTitle { get; private set; } = "Occator Rim (Ceres)";
         public string ActiveOreFamily { get; private set; } = "volatiles";
         public int AddressedRigSlot { get; private set; } = 1;
-        public bool AddressedRigIsAway { get; private set; }
+        private SurfaceRigSummary AddressedRig => _ownedRigs.Find(rig => rig.Slot == AddressedRigSlot);
+        public bool AddressedRigIsAway => AddressedRig != null && AddressedRig.IsAway;
+        public bool AddressedRigIsInBay => AddressedRig != null && AddressedRig.IsInBay && !RigOnGround;
         public bool RigOnGround { get; private set; }
         public string RigStateWord { get; private set; } = "bay";
         public bool IsRigHeld { get; private set; }
@@ -132,7 +133,6 @@ namespace TacSim.Surface
         public event Action<int, int> OnTerrainCellDriveClicked;
         public event Action<int> OnRigSlotSelected;
         public event Action OnSurfaceTelemetryChanged;
-        public event Action<string> OnSurfaceLogEvent;
 
         private readonly List<SurfaceRigSummary> _ownedRigs = new List<SurfaceRigSummary>(4);
         public IReadOnlyList<SurfaceRigSummary> OwnedRigs => _ownedRigs;
@@ -153,6 +153,8 @@ namespace TacSim.Surface
         public SiteReadingPortfolioSummary ReadingPortfolio { get; private set; }
         public string PresenceLine { get; private set; } = string.Empty;
         public string OtherRigsLine { get; private set; } = string.Empty;
+        /// <summary>A sounding here gives echoes and no grades, and a rig takes one core at a time.</summary>
+        public bool HasEchoes { get; private set; }
 
         public void SetReadingFilterMode(SurfaceReadingFilterMode mode)
         {
@@ -175,30 +177,11 @@ namespace TacSim.Surface
             return next;
         }
 
-        public static string ClassifyReadingYieldGrade(string line)
+        private static bool ReadingPassesFilter(JsonNode reading, SurfaceReadingFilterMode mode)
         {
-            string s = (line ?? string.Empty).Trim().ToLowerInvariant();
-            if (s == "*" || s.IndexOf("rich", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("bonanza", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("dense", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("grade 3", StringComparison.Ordinal) >= 0)
-                return "rich";
-            if (s == "+" || s.IndexOf("fair", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("moderate", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("medium", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("good", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("grade 2", StringComparison.Ordinal) >= 0)
-                return "fair";
-            if (s == "-" || s.IndexOf("lean", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("low", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("weak", StringComparison.Ordinal) >= 0 ||
-                s.IndexOf("grade 1", StringComparison.Ordinal) >= 0)
-                return "lean";
-            return "trace";
-        }
-
-        private static bool ReadingPassesFilter(string grade, SurfaceReadingFilterMode mode)
-        {
+            // An echo has no grade to go by.
+            if (TacSimEcho.Read(reading) != null) return true;
+            string grade = reading.Str("grade", string.Empty);
             if (mode == SurfaceReadingFilterMode.RichOnly)
                 return string.Equals(grade, "rich", StringComparison.Ordinal);
             if (mode == SurfaceReadingFilterMode.RichAndFair)
@@ -248,6 +231,52 @@ namespace TacSim.Surface
         private string _cachedHullSiteTitle;
         public bool IsPadVisible => _padRoot != null && _padRoot.gameObject.activeSelf;
 
+        /// <summary>What the last map with the ore of the quest said, nearest first, and which rig it was asked for.</summary>
+        private (int Slot, List<JsonNode> Readings)? _questReadings;
+
+        /// <summary>
+        /// Reads the ore of the quest from a `site.map`. True when the frame is good for nothing else: the player looks at
+        /// another ore, or no rig is on the ground.
+        /// </summary>
+        public bool TakeQuestReadings(JsonNode frame)
+        {
+            var site = frame["site"];
+            string family = site.Str("family_word", string.Empty);
+            if (family.Length == 0 || family != QuestTargetFamily) return false;
+            _questReadings = (site.Int("addressed", AddressedRigSlot), site["readings"].AsArray() ?? new List<JsonNode>());
+            bool forTheStage = family == ActiveOreFamily && (IsExcursionActive || !frame["you"].IsNull);
+            if (!forTheStage) OnSurfaceTelemetryChanged?.Invoke();
+            return !forTheStage;
+        }
+
+        /// <summary>The ship has left the site, so nothing that was read there is of the ground where she is.</summary>
+        public void ForgetSite()
+        {
+            _questReadings = null;
+            _lastReadings = null;
+            HasEchoes = false;
+        }
+
+        /// <summary>What is read of the ore of the quest, seen from its rig, or null before the first map.</summary>
+        public TacSimSiteReadings QuestReadings()
+        {
+            if (_questReadings == null) return null;
+            var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && reading.Str("target", string.Empty).Length > 0).ToList();
+            TacSimSiteReading? First(IEnumerable<JsonNode> readings) =>
+                readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0))).FirstOrDefault();
+            return new TacSimSiteReadings(
+                _questReadings.Value.Slot,
+                First(ore.OrderByDescending(reading => GradeRank(reading.Str("grade"))).ThenByDescending(reading => GradeRank(reading.Str("grade_low"))).ThenBy(reading => reading.Int("m", 0))),
+                First(ore.Where(reading => TacSimSiteReading.IsPocket(reading.Str("target"))).OrderBy(reading => reading.Int("m", 0))));
+        }
+
+        /// <summary>How far the nearest pocket is that holds the ore on the map, or null while none is known.</summary>
+        public int? PocketMetres() => _lastReadings?
+            .Where(reading => TacSimSiteReading.IsPocket(reading.Str("target", string.Empty)))
+            .Select(reading => (int?)reading.Int("m", 0)).Min();
+
+        private static int GradeRank(string grade) => grade == "rich" ? 3 : grade == "fair" ? 2 : grade == "lean" ? 1 : 0;
+
         public void SetQuestMiningTarget(string oreSlug, string family)
         {
             string normOre = string.IsNullOrWhiteSpace(oreSlug) ? string.Empty : oreSlug.Trim().ToLowerInvariant();
@@ -257,30 +286,14 @@ namespace TacSim.Surface
                 return;
             QuestTargetOreSlug = normOre;
             QuestTargetFamily = normFam;
+            // Once, so that the player can look at another ore after it.
+            if (NormalizeCanonicalOreFamilyToken(normFam).Length > 0) ActiveOreFamily = NormalizeCanonicalOreFamilyToken(normFam);
             if (_lastReadings != null && TerrainGrid != null)
                 RebuildLiveReadingsMarkers(_lastReadings);
         }
 
-        private bool IsQuestMatchingReading(string readingText)
-        {
-            if (string.IsNullOrEmpty(QuestTargetOreSlug) && string.IsNullOrEmpty(QuestTargetFamily))
-                return false;
-            if (!string.IsNullOrEmpty(QuestTargetFamily) &&
-                !string.IsNullOrEmpty(ActiveOreFamily) &&
-                string.Equals(ActiveOreFamily, QuestTargetFamily, StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (string.IsNullOrEmpty(readingText)) return false;
-            string low = readingText.ToLowerInvariant();
-            if (!string.IsNullOrEmpty(QuestTargetOreSlug))
-            {
-                if (low.Contains(QuestTargetOreSlug, StringComparison.Ordinal)) return true;
-                string spaced = QuestTargetOreSlug.Replace('_', ' ');
-                if (low.Contains(spaced, StringComparison.Ordinal)) return true;
-            }
-            if (!string.IsNullOrEmpty(QuestTargetFamily) && low.Contains(QuestTargetFamily, StringComparison.Ordinal))
-                return true;
-            return false;
-        }
+        private bool IsQuestMatchingReading(JsonNode reading) =>
+            QuestTargetFamily.Length > 0 && reading.Str("family") == QuestTargetFamily;
 
         private void OnDestroy()
         {
@@ -298,7 +311,7 @@ namespace TacSim.Surface
             _hasDriveWaypoint = false;
             _hasCachedHullSiteCell = false;
             _cachedHullSiteTitle = null;
-            _lastReadings = null;
+            ForgetSite();
             QuestTargetOreSlug = string.Empty;
             QuestTargetFamily = string.Empty;
             QuestMatchedBeaconCount = 0;
@@ -377,8 +390,13 @@ namespace TacSim.Surface
             public readonly int SiteCellX;
             public readonly int SiteCellY;
             public readonly bool IsQuestTarget;
-            public SurfaceOreBeaconPoint(Vector3 worldPos, string label, bool isRich, int siteCellX = -1, int siteCellY = -1, bool isQuestTarget = false)
+            /// <summary>What a sounding heard there, or null where it reads a grade.</summary>
+            public readonly TacSimEcho Echo;
+            /// <summary>To drive to first: the ore of a quest, and then the best.</summary>
+            internal int Rank => IsQuestTarget ? (Echo?.IsDrilled == true ? 4 : 5) : Echo?.Rank ?? (IsRich ? 2 : 1);
+            public SurfaceOreBeaconPoint(Vector3 worldPos, string label, bool isRich, int siteCellX = -1, int siteCellY = -1, bool isQuestTarget = false, TacSimEcho echo = null)
             {
+                Echo = echo;
                 WorldPos = worldPos;
                 Label = label;
                 IsRich = isRich;
@@ -426,7 +444,7 @@ namespace TacSim.Surface
             {
                 var b = _oreBeacons[i];
                 if (b.SiteCellX < 0 || b.SiteCellY < 0) continue;
-                int rank = b.IsQuestTarget ? 3 : (b.IsRich ? 2 : 1);
+                int rank = b.Rank;
                 int dx = b.SiteCellX - AuthoritativeSiteCellX;
                 int dy = b.SiteCellY - AuthoritativeSiteCellY;
                 float distSq = dx * dx + dy * dy;
@@ -870,36 +888,48 @@ namespace TacSim.Surface
             return ActiveOreFamily;
         }
 
-        public static bool TryParseHopperTonnes(string hopperText, out int loadedTonnes, out int capacityTonnes)
+        /// <summary>What is in the hopper of a rig and what goes in, in tonnes. A load below one tonne is not empty. False when it does not read.</summary>
+        private static bool TryReadHopper(JsonNode rig, out int loadedTonnes, out int capacityTonnes)
         {
-            return TryParseHopperTonnes(hopperText, out loadedTonnes, out capacityTonnes, out _);
+            loadedTonnes = capacityTonnes = 0;
+            if (!rig["hopper_kg"].IsNumber || !rig["hopper_capacity_kg"].IsNumber) return false;
+            long kg = Math.Max(0L, rig.Long("hopper_kg"));
+            loadedTonnes = kg > 0 ? Math.Max(1, (int)(kg / 1000)) : 0;
+            capacityTonnes = (int)(rig.Long("hopper_capacity_kg") / 1000);
+            return true;
         }
 
-        public static bool TryParseHopperTonnes(string hopperText, out int loadedTonnes, out int capacityTonnes, out bool hasExplicitCapacity)
+        /// <summary>Tells where each rig is, from the `rigs` of `port.operations`.</summary>
+        public void ReadRigPlaces(Func<string, string> placeOf)
         {
-            loadedTonnes = 0;
-            capacityTonnes = 6;
-            hasExplicitCapacity = false;
-            if (string.IsNullOrWhiteSpace(hopperText))
-                return false;
-
-            Match m = HopperPairRegex.Match(hopperText);
-            if (m.Success &&
-                int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ld) &&
-                int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cap))
+            _placeOf = placeOf;
+            bool changed = false;
+            foreach (var rig in _ownedRigs)
             {
-                loadedTonnes = Mathf.Max(0, ld);
-                capacityTonnes = Mathf.Max(1, cap);
-                hasExplicitCapacity = true;
-                return true;
+                string place = placeOf(rig.Mark);
+                changed |= place != rig.Place;
+                rig.Place = place;
             }
+            if (changed) OnSurfaceTelemetryChanged?.Invoke();
+        }
 
-            if (hopperText.IndexOf("empty", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                loadedTonnes = 0;
-                return true;
-            }
-            return false;
+        private Func<string, string> _placeOf = _ => string.Empty;
+
+        /// <summary>The addressed rig has begun a `scan`, a `sound` or a cycle of a run (`mine`) since the last map.</summary>
+        public event Action<string> OnRigActBegun;
+        private string _actOf;
+        private string _actWas = string.Empty;
+
+        private void NoteRigAct(JsonNode rig)
+        {
+            var act = rig["act"];
+            var run = rig["run"];
+            string kind = act.IsObject ? act.Str("kind", string.Empty) : run.IsObject ? "mine" : string.Empty;
+            string now = act.IsObject ? $"{kind} {act.Long("due_ic")}" : run.IsObject ? $"{kind} {run.Int("k")}" : string.Empty;
+            bool begun = _actOf == rig.Str("mark") && now != _actWas && kind.Length > 0;
+            _actOf = rig.Str("mark");
+            _actWas = now;
+            if (begun) OnRigActBegun?.Invoke(kind);
         }
 
         public static bool ParseLegWaypoints(JsonNode legNode, out long startedIc, List<RoverLegWaypoint> outWaypoints)
@@ -1032,20 +1062,10 @@ namespace TacSim.Surface
             if (rig.ContainsKey("charge_pct") && !rig["charge_pct"].IsNull)
                 BatteryPct = Mathf.Clamp(rig.Int("charge_pct", BatteryPct), 0, 100);
 
-            if (rig.ContainsKey("load_t") || rig.ContainsKey("cap_t"))
+            if (TryReadHopper(rig, out int loaded, out int capacity))
             {
-                HopperLoadedTonnes = Mathf.Max(0, rig.Int("load_t", HopperLoadedTonnes));
-                HopperCapacityTonnes = Mathf.Max(1, rig.Int("cap_t", HopperCapacityTonnes));
-            }
-            else if (rig.ContainsKey("hopper"))
-            {
-                string hopStr = rig.Str("hopper", string.Empty);
-                if (TryParseHopperTonnes(hopStr, out int ld, out int cap, out bool hasCap))
-                {
-                    HopperLoadedTonnes = ld;
-                    if (hasCap)
-                        HopperCapacityTonnes = cap;
-                }
+                HopperLoadedTonnes = loaded;
+                HopperCapacityTonnes = Mathf.Max(1, capacity);
             }
 
             var cellArr = rig["cell"].AsArray();
@@ -1096,7 +1116,7 @@ namespace TacSim.Surface
                 {
                     RigOnGround = true;
                     IsRigHeld = true;
-                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/status).";
+                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/{AddressedRigSlot}).";
                 }
                 else if (state == "out" || state == "parked")
                 {
@@ -1150,11 +1170,8 @@ namespace TacSim.Surface
                 {
                     var lastLog = logArr[logArr.Count - 1];
                     string latestLine = lastLog.IsObject ? lastLog.Str("text", string.Empty) : lastLog.AsString(string.Empty);
-                    if (!string.IsNullOrWhiteSpace(latestLine) && latestLine != StatusSummaryLine)
-                    {
-                        StatusSummaryLine = latestLine;
-                        OnSurfaceLogEvent?.Invoke(latestLine);
-                    }
+                    // The server says this line to the player too, so it goes on the card alone.
+                    if (!string.IsNullOrWhiteSpace(latestLine)) StatusSummaryLine = latestLine;
                 }
             }
             OnSurfaceTelemetryChanged?.Invoke();
@@ -1228,7 +1245,7 @@ namespace TacSim.Surface
                     _clockBaseMonotonicSec = MonotonicSeconds();
                 }
 
-                // 2. Read authoritative battery, hopper ("3 of 6 t"), cell, run, fill plan, and active leg from `site.rigs[]`!
+                // 2. Read authoritative battery, hopper, cell, run, fill plan, and active leg from `site.rigs[]`!
                 _ownedRigs.Clear();
                 ActiveRunSummary = string.Empty;
                 HasActiveRun = false;
@@ -1243,50 +1260,32 @@ namespace TacSim.Surface
                 ActiveQueuedSummary = string.Empty;
                 PresenceLine = siteBlock.Str("presence_line", string.Empty).Trim();
                 OtherRigsLine = siteBlock.Str("other_rigs", string.Empty).Trim();
+                HasEchoes = siteBlock.Bool("echoes", false);
 
                 var rigsArr = siteBlock["rigs"].AsArray();
-                AddressedRigIsAway = false;
                 if (rigsArr != null && rigsArr.Count > 0)
                 {
                     JsonNode matchedRig = JsonNode.Null;
-                    int knownUnitCapT = 0;
                     for (int i = 0; i < rigsArr.Count; i++)
                     {
                         var r = rigsArr[i];
                         if (!r.IsObject) continue;
                         int rSlot = r.Int("slot", i + 1);
-                        string hopperStr = r.Str("hopper", string.Empty);
-                        int hopLoaded = 0;
-                        int hopCap = 0;
-                        if (!string.IsNullOrEmpty(hopperStr))
-                        {
-                            var hm = HopperPairRegex.Match(hopperStr);
-                            if (hm.Success)
-                            {
-                                int.TryParse(hm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopLoaded);
-                                int.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopCap);
-                                if (hopCap > 0 && knownUnitCapT == 0) knownUnitCapT = hopCap;
-                            }
-                        }
+                        TryReadHopper(r, out int hopLoaded, out int hopCap);
                         var runNode = r["run"];
                         var planNode = r["plan"];
                         string rigLine = r.Str("line", string.Empty);
                         bool onGround = r["cell"].IsArray && r["cell"].AsArray().Count >= 2;
-                        // Review B-142: `site_map.rs` emits `cell: null` for BOTH `Place::Bay` (`"in the bay"`) and `Place::Away` (`"away"`).
-                        bool isAway = !onGround &&
-                            Regex.IsMatch(rigLine, @"\baway\b", RegexOptions.IgnoreCase) &&
-                            !Regex.IsMatch(rigLine, @"\bin\s+(?:the\s+)?bay\b", RegexOptions.IgnoreCase);
                         var summary = new SurfaceRigSummary
                         {
                             Slot = rSlot,
                             Mark = r.Str("mark", string.Empty),
                             Line = rigLine,
                             ChargePct = r.ContainsKey("charge_pct") && !r["charge_pct"].IsNull ? Mathf.Clamp(r.Int("charge_pct", 100), 0, 100) : 100,
-                            Hopper = hopperStr,
-                            HopperLoadedTonnes = Math.Max(0, hopLoaded),
-                            HopperCapacityTonnes = Math.Max(0, hopCap),
+                            HopperLoadedTonnes = hopLoaded,
+                            HopperCapacityTonnes = hopCap,
                             OnGround = onGround,
-                            IsAway = isAway,
+                            Place = _placeOf(r.Str("mark", string.Empty)),
                             RunText = runNode.IsObject ? runNode.Str("text", string.Empty).Trim() : string.Empty,
                             RunCyclesDone = runNode.IsObject ? Math.Max(0, runNode.Int("k", 0)) : 0,
                             RunCyclesTotal = runNode.IsObject ? Math.Max(0, runNode.Int("cycles", 0)) : 0,
@@ -1298,27 +1297,9 @@ namespace TacSim.Surface
                             QueuedText = r.Str("queued", string.Empty).Trim()
                         };
                         _ownedRigs.Add(summary);
-                        if (rSlot == AddressedRigSlot)
-                        {
-                            matchedRig = r;
-                            AddressedRigIsAway = isAway;
-                        }
+                        if (rSlot == AddressedRigSlot) matchedRig = r;
                     }
-                    // Review B-144: Server sends `"empty"` (without capacity) for 0t hoppers; infer capacity so empty hoppers stay in fleet totals.
-                    int fallbackCapT = knownUnitCapT > 0 ? knownUnitCapT : (HopperCapacityTonnes > 0 ? HopperCapacityTonnes : 6);
-                    for (int i = 0; i < _ownedRigs.Count; i++)
-                    {
-                        if (_ownedRigs[i].HopperCapacityTonnes == 0 &&
-                            string.Equals((_ownedRigs[i].Hopper ?? string.Empty).Trim(), "empty", StringComparison.OrdinalIgnoreCase))
-                        {
-                            _ownedRigs[i].HopperCapacityTonnes = fallbackCapT;
-                        }
-                    }
-                    if (!matchedRig.IsObject)
-                    {
-                        matchedRig = rigsArr[0];
-                        if (_ownedRigs.Count > 0) AddressedRigIsAway = _ownedRigs[0].IsAway;
-                    }
+                    if (!matchedRig.IsObject) matchedRig = rigsArr[0];
 
                     if (matchedRig.IsObject)
                     {
@@ -1336,6 +1317,7 @@ namespace TacSim.Surface
                         HasActivePlan = mPlan.IsObject && (!string.IsNullOrEmpty(ActivePlanSummary) || ActivePlanSteps > 0);
                         ActiveQueuedSummary = matchedRig.Str("queued", string.Empty).Trim();
                         ApplyRigRowNode(matchedRig);
+                        NoteRigAct(matchedRig);
                         if (matchedRig["cell"].IsArray && matchedRig["cell"].AsArray().Count >= 2)
                         {
                             var rc = matchedRig["cell"].AsArray();
@@ -1370,11 +1352,7 @@ namespace TacSim.Surface
                 if (logArr != null && logArr.Count > 0)
                 {
                     string latest = logArr[logArr.Count - 1].AsString(StatusSummaryLine);
-                    if (!string.IsNullOrWhiteSpace(latest) && latest != StatusSummaryLine)
-                    {
-                        StatusSummaryLine = latest;
-                        OnSurfaceLogEvent?.Invoke(latest);
-                    }
+                    if (!string.IsNullOrWhiteSpace(latest)) StatusSummaryLine = latest;
                 }
                 else if (_recentSiteLines.Count > 0)
                 {
@@ -1466,6 +1444,9 @@ namespace TacSim.Surface
             return SurfacePlanAddressRegex.IsMatch(target.Trim());
         }
 
+        /// <summary>A pocket is a reading with a number. A scan alone reads fields.</summary>
+        public bool HasSoundedPocket => _lastReadings != null && _lastReadings.Exists(reading => char.IsDigit(reading.Str("target", " ").Trim().LastOrDefault()));
+
         private void RebuildSoundedPocketTargets(List<JsonNode> readings)
         {
             _soundedPocketTargets.Clear();
@@ -1475,7 +1456,8 @@ namespace TacSim.Surface
             int richCount = 0;
             int fairCount = 0;
             int leanCount = 0;
-            int traceCount = 0;
+            int unknownCount = 0;
+            var echoes = new List<TacSimEcho>();
             var allRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var filteredRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var planAllRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
@@ -1488,24 +1470,28 @@ namespace TacSim.Surface
                 string target = r.Str("target", string.Empty).Trim().ToUpperInvariant();
                 if (string.IsNullOrEmpty(target) || target.Length > 16 || !seen.Add(target))
                     continue;
-                string lineTxt = r.Str("line", r.Str("text", string.Empty));
-                string grade = ClassifyReadingYieldGrade(lineTxt);
-                if (grade == "rich") richCount++;
+                string grade = r.Str("grade", string.Empty);
+                var echo = TacSimEcho.Read(r);
+                if (echo != null) echoes.Add(echo);
+                else if (grade == "rich") richCount++;
                 else if (grade == "fair") fairCount++;
                 else if (grade == "lean") leanCount++;
-                else traceCount++;
+                else unknownCount++;
 
-                bool isQuest = IsQuestMatchingReading(lineTxt);
+                bool isQuest = IsQuestMatchingReading(r);
                 int gradeRank = grade == "rich" ? 4 : (grade == "fair" ? 3 : (grade == "lean" ? 2 : 1));
-                int rank = (isQuest ? 10 : 0) + gradeRank;
+                int echoRank = echo == null ? gradeRank : echo.Rank > 1 ? echo.Rank + 3 : echo.Rank;
+                int rank = (isQuest ? 10 : 0) + echoRank;
                 int distM = Math.Max(0, r.Int("m", 9999));
                 string dir = r.Str("dir", string.Empty).Trim();
                 var entry = (target, grade, rank, distM, dir);
                 allRanked.Add(entry);
-                bool passesFilter = ReadingPassesFilter(grade, ReadingFilterMode);
+                bool passesFilter = ReadingPassesFilter(r, ReadingFilterMode);
                 if (passesFilter)
                     filteredRanked.Add(entry);
-                if (IsValidSurfacePlanAddress(target))
+                // A plan digs plain ore and crushes what it passes, so it goes by distance and keeps off an odd echo.
+                if (echo != null) entry.rank -= echoRank;
+                if (IsValidSurfacePlanAddress(target) && echo?.IsOdd != true)
                 {
                     planAllRanked.Add(entry);
                     if (passesFilter)
@@ -1537,12 +1523,15 @@ namespace TacSim.Surface
                 string distLabel = top.distM <= 0 || top.distM >= 9999
                     ? "here"
                     : (string.IsNullOrEmpty(top.dir) ? $"{top.distM}m" : $"{top.distM}m {top.dir}");
-                var parts = new List<string>(5);
+                var parts = new List<string>(8);
+                foreach (var kind in echoes.GroupBy(echo => echo.Word).OrderByDescending(kind => kind.First().IsOdd).ThenByDescending(kind => kind.First().IsStrong))
+                    parts.Add($"{kind.Count()} {kind.Key}");
                 if (richCount > 0) parts.Add($"{richCount} Rich");
                 if (fairCount > 0) parts.Add($"{fairCount} Fair");
                 if (leanCount > 0) parts.Add($"{leanCount} Lean");
-                if (traceCount > 0) parts.Add($"{traceCount} Trace");
-                parts.Add($"Top: {top.target} ({distLabel})");
+                if (unknownCount > 0) parts.Add($"{unknownCount} Unknown");
+                // The way to it stands on the drive button, from the rig. The map can give it from the ship.
+                parts.Add($"Top: {top.target}");
                 string summary = $"POCKETS ({allRanked.Count}): {string.Join(" · ", parts)}";
                 ReadingPortfolio = new SiteReadingPortfolioSummary(
                     allRanked.Count,
@@ -1550,7 +1539,7 @@ namespace TacSim.Surface
                     richCount,
                     fairCount,
                     leanCount,
-                    traceCount,
+                    unknownCount,
                     top.target,
                     top.grade,
                     distLabel,
@@ -1583,20 +1572,23 @@ namespace TacSim.Surface
                 int siteCy = cell[1].AsInt(AuthoritativeSiteCellY);
                 if (!TerrainGrid.IsSiteCellInWindow(siteCx, siteCy))
                     continue;
-                string txt = r.Str("line", r.Str("text", "Ore Reading"));
-                string grade = ClassifyReadingYieldGrade(txt);
-                if (!ReadingPassesFilter(grade, ReadingFilterMode))
+                // The line of the server ends in the way from the ship. A driver goes by the way from the rig, which the lists add.
+                string txt = r.Str("text", r.Str("line", "Ore Reading"));
+                string grade = r.Str("grade", string.Empty);
+                if (!ReadingPassesFilter(r, ReadingFilterMode))
                     continue;
+                var echo = TacSimEcho.Read(r);
                 bool isRich = string.Equals(grade, "rich", StringComparison.Ordinal);
-                bool isQuest = IsQuestMatchingReading(txt);
+                bool isQuest = IsQuestMatchingReading(r);
                 if (isQuest) QuestMatchedBeaconCount++;
                 Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 2.2f);
-                _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest));
+                _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest, echo));
                 Color beaconCol = isQuest
                     ? new Color(1.0f, 0.86f, 0.24f)
-                    : (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
+                    : echo?.Color ?? (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
                 string beaconLabel = isQuest ? $"[QUEST] {txt}" : txt;
-                SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest);
+                if (echo != null) beaconLabel = beaconLabel.Replace(": ", "\n");
+                SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest || echo?.IsOdd == true || echo?.IsStrong == true);
                 spawned++;
             }
         }

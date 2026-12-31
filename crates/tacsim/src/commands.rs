@@ -72,6 +72,10 @@ pub const NOT_ENABLED: &str = "TacSim is not enabled on this server.";
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     crate::port::passenger::register(reg)?;
     crate::quest::register(reg)?;
+    // Before the marks, so that a person is there before the mark over them.
+    crate::people::register(reg)?;
+    crate::marks::register(reg)?;
+    crate::time_skip::register(reg)?;
     // Like +ship and +tv, the primary verb takes the ceiling class of its switches:
     // /tv submits a staff recovery; the existing content and time switches keep their lanes.
     reg.classify_commands(mush_core::CommandCompatibility::Authoritative);
@@ -107,6 +111,9 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    @tacsim/pin list                    (staff) every pin this world carries.
                    @tacsim/time show                   the live world-time generation, its rate,                    the generations left, and each subsystem's declared catch-up policy.
                    @tacsim/time rate=<n>               (staff) open ONE new world-time rate                    generation at <n> IC seconds per real second, and announce each subsystem's                    declared policy for it. It is one attributed act on the kernel's own                    timeline: no second timeline is created and no earlier fact is reinterpreted.
+                   @tacsim/time skip=<span> [go]       (staff) let the clock run ahead, one IC hour a real second, and then go on at its usual rate. <span> is waiting time to save (90m, 6h, 2d) or game time (12 ic hours, 6 ic days), at most 30 IC days. Without `go` it only says what would happen: what comes due, and what runs out for players. It does not begin while a player is in a field, an encounter in space or a match, or while an escort is under way, and it ends when one of these begins.\n\
+                   @tacsim/time skip=stop              (staff) end the skip where the clock is.\n\
+                   @tacsim/time freeze|resume          (staff) stop the clock, and let it go on from there.
                    @tacsim/port status                 (staff) the port readiness report: every binding the port entries made — rooms, domains, orgs, accounts and capital — with the lane, the sky and the world rate.
                    @tacsim/port clear #<hull>          (staff) stand down a program hull's filed clearance whose launch is held: the pending passage is cleared, its burn sequence kept, the ticket (if burned) kept as the record; nothing is refunded and the pilot is told.\n\
                    @tacsim/port seed <port> <design> <mark>=org:<organization>\n\
@@ -867,6 +874,8 @@ fn time_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         // `@tacsim/time freeze` / `@tacsim/time resume` — deliberate W-clock freeze/resume.
         None if lhs.eq_ignore_ascii_case("freeze") => time_freeze(ctx),
         None if lhs.eq_ignore_ascii_case("resume") => time_resume(ctx),
+        // `@tacsim/time skip=<span> [go]`, `@tacsim/time skip=stop`.
+        rhs if lhs.eq_ignore_ascii_case("skip") => crate::time_skip::command(ctx, rhs.as_deref()),
         _ => time_show(ctx),
     }
 }
@@ -897,6 +906,7 @@ fn time_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             freeze.frozen_ic_unix, freeze.frozen_real_unix
         ));
     }
+    rows.extend(crate::time_skip::show_row(ctx.w));
     for (subsystem, word) in declared_policies(ctx)? {
         rows.push(format!(
             "  {subsystem}: {}",

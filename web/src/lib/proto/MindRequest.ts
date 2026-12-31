@@ -129,4 +129,44 @@ job: number, } | { "op": "market",
 /**
  * The one action, as the line command's arguments name it.
  */
-action: MarketAction, };
+action: MarketAction, } | { "op": "rate",
+/**
+ * Library name.
+ */
+name: string,
+/**
+ * Local revision, version or sha, without a name or owner.
+ */
+revision: string, } | { "op": "file",
+/**
+ * Library name.
+ */
+name: string,
+/**
+ * Local revision, version or sha.
+ */
+revision: string,
+/**
+ * The charter's name. Absent is the library name.
+ */
+charter_name: string | null, } | { "op": "update",
+/**
+ * The filed number.
+ */
+filed: number,
+/**
+ * Library name.
+ */
+name: string,
+/**
+ * Local revision, version or sha.
+ */
+revision: string, } | { "op": "claim",
+/**
+ * The hulls' object numbers.
+ */
+hulls: Array<number>,
+/**
+ * The actor's words.
+ */
+text: string, };

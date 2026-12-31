@@ -129,7 +129,22 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_CastHygieneAndTokenBudgetHealer_WorksEndToEnd()
+        public void TokenBudget_GuessesNothingForAnNpcThatNamesNoTokens()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.quiet"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": { ""npc.hand"": { ""kind"": ""npc"", ""def"": {
+                    ""name"": ""Hand"", ""tier"": ""major"", ""tags"": [],
+                    ""profile"": { ""enabled"": true, ""persona"": ""Dock hand."", ""fallback"": [""Busy.""] } } } }
+            }");
+            var rep = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(doc, null);
+            Assert.AreEqual(0L, rep.TotalDailyTokens);
+            Assert.AreEqual(1, rep.ServerDefaultNpcCount);
+            Assert.AreEqual(0L, TacSimCastPackAuditModel.Audit(doc, null).TotalDailyTokens);
+        }
+
+        [Test]
+        public void QuestNpcView_ShowsOnlyTheTokensThatACastNames()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.cast.view_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -162,29 +177,13 @@ namespace TacSim.Tests
                     },
                     _ => { },
                     () => { });
-                view.SetCastDailyTokenCap(3000L);
                 view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", doc, "npc.captain", ContentStudioCatalog.Empty());
 
                 Assert.IsNotNull(view.LastCastBudgetReport);
-                Assert.IsTrue(view.LastCastBudgetReport.IsOverBudget);
-                Assert.IsTrue(view.LastCastBudgetReport.NeedsHealing);
-                StringAssert.Contains("Token Budget: 5000/3000 tok/day", view.TelemetryText);
-
-                var res = view.TriggerHealCastPackHygiene();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.CommandsFixed);
-                Assert.AreEqual(1, res.FallbacksAdded);
-                Assert.AreEqual(1, res.OrphanPoolsBound);
-                Assert.AreEqual(1, res.DanglingTagsPruned);
-                Assert.AreEqual(1, res.TokenBudgetsScaled);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed cast hygiene & budget", committedMsg);
-
-                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", committedDoc, "npc.captain", ContentStudioCatalog.Empty());
-                Assert.IsFalse(view.LastCastBudgetReport.IsOverBudget);
-                Assert.IsFalse(view.LastCastBudgetReport.NeedsHealing);
-                Assert.AreEqual(100, view.LastCastBudgetReport.OpsReadinessScore);
-                Assert.AreEqual("A", view.LastCastBudgetReport.OpsReadinessGrade);
+                Assert.AreEqual(5000L, view.LastCastBudgetReport.TotalDailyTokens);
+                // B-399: no pack cap and no guessed tokens; the server's default is per NPC.
+                StringAssert.Contains("Tokens named: 5000/day, 0 NPC(s) on the server's default", view.TelemetryText);
+                Assert.IsFalse(view.LastCastReleaseGate.Findings.Exists(f => f.Message.Contains("token")));
             }
             finally
             {
@@ -193,7 +192,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeReleaseGate_And_TriggerHealCastPackFull_RepairsAllFourPillarsIdempotently()
+        public void AnalyzeReleaseGate_FindsFaultsInAllFourPillars()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
@@ -260,25 +259,8 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(view.LastCastReleaseGate);
                 Assert.IsFalse(view.LastCastReleaseGate.ReadyForRelease);
-                Assert.AreEqual(4, view.LastCastReleaseGate.Pillars.Count);
+                Assert.AreEqual(3, view.LastCastReleaseGate.Pillars.Count);
                 Assert.GreaterOrEqual(view.LastCastReleaseGate.ErrorCount, 3);
-
-                var heal = view.TriggerHealCastPackFull();
-                Assert.IsNotNull(heal);
-                Assert.IsTrue(heal.Changed);
-                Assert.AreEqual(3, heal.PlacementRepaired);
-                Assert.AreEqual(3, heal.ProfilesEnriched);
-                Assert.AreEqual(1, heal.LorePoolsSeeded);
-                Assert.IsTrue(heal.AfterReadiness.ReadyForRelease);
-                Assert.AreEqual("A", heal.AfterReadiness.Grade);
-                Assert.AreEqual(0, heal.AfterReadiness.ErrorCount);
-                Assert.AreEqual(0, heal.AfterReadiness.WarningCount);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed cast pack", committedMsg);
-
-                var second = TacSimCastPackAuditModel.HealPackFull(committedDoc, cat);
-                Assert.IsFalse(second.Changed);
-                Assert.AreEqual(0, second.TotalActions);
             }
             finally
             {

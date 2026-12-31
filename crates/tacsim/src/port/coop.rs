@@ -29,11 +29,11 @@
 
 use mush_core::{Attr, CanonicalId, CmdError, Ctx, ObjId, World};
 use mush_economy::{
-    Account, AccountId, AccountStatus, Amount, ContractId, ContractState, ContractStateKind,
-    CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause, EconomicClock,
-    EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan, EconomyStore,
-    GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec, ObligationTemplate,
-    PostOutcome, RequestedLine, Vault, VaultStatus,
+    Account, AccountId, AccountStatus, Amount, AssetEffectKind, ContractId, ContractState,
+    ContractStateKind, CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause,
+    EconomicClock, EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan,
+    EconomyStore, GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec,
+    ObligationTemplate, PostOutcome, RequestedLine, Vault, VaultStatus,
 };
 use mush_org::{OrgId, OrgScopeId, PrincipalId};
 use serde::{Deserialize, Serialize};
@@ -46,8 +46,10 @@ use crate::port::apply::{credit_scale, minor_of, room_by_key};
 use crate::port::def::{PortDef, ProgrammeDef, room_key};
 use crate::port::map::{HullRow, PortMap, PortMapState};
 use crate::port::readiness::{
-    Binding, LineState, Readiness, ReadinessLine, readiness_in, report_ports,
+    Binding, LineState, Readiness, ReadinessLine, desk_readiness, report_ports,
 };
+use crate::port::ship::HULL_CLASS;
+use crate::port_tick::Reads;
 use crate::store::{TacsimStore, put_enrolment};
 
 /// The verb.
@@ -559,7 +561,7 @@ pub fn trust_lease_on<'a>(
 ) -> Option<&'a EconomicContract> {
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|c| {
             !c.state.is_terminal()
                 && c.issuer == *trust
@@ -599,7 +601,8 @@ pub struct Charter {
 /// **The operate gate** (D-18-23; lead ruling L8): an `Active` lease from the
 /// programme's Trust that names `pilot` among its parties and pledges one of
 /// the programme port's hulls as the Trust's collateral — the lowest contract id
-/// if several. **Never reads the enrolment document.**
+/// if several. **Never reads the enrolment document.** It looks among the pilot's own live
+/// contracts, so it costs what they have under way.
 #[must_use]
 pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
     let port = programme_port(w)?;
@@ -607,19 +610,23 @@ pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
     let tenant = PrincipalId::Object(pilot);
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
-        .filter(|c| {
-            c.state == ContractState::Active
-                && c.issuer == trust
-                && c.consent.parties.contains(&tenant)
-        })
+        .contracts_of(&tenant, false)
+        .filter(|c| c.state == ContractState::Active && c.issuer == trust)
         .filter_map(|c| {
-            programme_rows(w, &port)
-                .map(|row| ObjId(row.hull))
-                .find(|hull| pledges(c, &trust, *hull))
-                .map(|hull| Charter {
-                    contract: c.id,
-                    hull,
+            c.consent
+                .terms
+                .deliverables
+                .iter()
+                .find_map(|pledge| match pledge {
+                    Deliverable::Collateral { object, from }
+                        if *from == trust && row_of(w, &port, *object).is_some() =>
+                    {
+                        Some(Charter {
+                            contract: c.id,
+                            hull: *object,
+                        })
+                    }
+                    _ => None,
                 })
         })
         .min_by_key(|charter| charter.contract)
@@ -686,21 +693,30 @@ pub fn helm_of(w: &World, pilot: ObjId) -> Option<Helm> {
             standing: Standing::Charter(charter.contract),
         });
     }
-    let owner = PrincipalId::Object(pilot);
-    let programme = programme_port(w).and_then(|port| {
-        programme_rows(w, &port)
-            .map(|row| ObjId(row.hull))
-            .filter(|hull| titled_to(w, *hull, &owner))
-            .min()
-    });
     // Doc 39 cut IN.9 (§4.13): then a commissioned hull titled to the pilot or to an
     // organization they act for, lowest id first — after every programme row.
-    programme
+    programme_titles(w, pilot)
+        .into_iter()
+        .min()
         .or_else(|| crate::port::owned::helm_hulls(w, pilot).into_iter().min())
         .map(|hull| Helm {
             hull,
             standing: Standing::Title,
         })
+}
+
+/// Every programme hull titled to `pilot`, in hull order: those among what they hold title to.
+pub(crate) fn programme_titles(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    let (Some(port), Some(economy)) = (programme_port(w), w.module_state::<EconomyStore>()) else {
+        return Vec::new();
+    };
+    economy
+        .snapshot()
+        .assets_of(&PrincipalId::Object(pilot))
+        .filter(|asset| asset.lifecycle == mush_economy::AssetLifecycle::Active)
+        .map(|asset| asset.object)
+        .filter(|hull| row_of(w, &port, *hull).is_some())
+        .collect()
 }
 
 /// **Every hull whose hold `actor` may trade from** (doc 48 cut EX.1b; Q-48-49, doc 48b G-6):
@@ -715,58 +731,12 @@ pub fn trade_hulls(w: &World, actor: ObjId) -> Vec<ObjId> {
     // Doc 48 unit EX.10: a hauling house's helm trades the hold of the hull it sails.
     hulls.extend(crate::port::hauler::hauler_hull(w, actor));
     hulls.extend(live_charter(w, actor).map(|charter| charter.hull));
-    let owner = PrincipalId::Object(actor);
-    if let Some(port) = programme_port(w) {
-        hulls.extend(
-            programme_rows(w, &port)
-                .map(|row| ObjId(row.hull))
-                .filter(|hull| titled_to(w, *hull, &owner)),
-        );
-    }
+    hulls.extend(programme_titles(w, actor));
     hulls.extend(crate::port::owned::helm_hulls(w, actor));
     hulls.sort_unstable();
     hulls.dedup();
     hulls.retain(|hull| crate::port::owned::may_trade_hold(w, *hull, actor));
     hulls
-}
-
-/// The programme hull eligible for a player's mining services. Charter holders
-/// keep the existing books and buyout-pending checks; a title holder is authorized
-/// by the current economic title, independently of the old enrolment document.
-/// Fleet assignment is not an entitlement to the Co-op's refits or Occator's rigs.
-pub(crate) fn mining_hull(ctx: &Ctx<'_>) -> Result<ObjId, String> {
-    match helm_of(ctx.w, ctx.actor) {
-        Some(Helm {
-            hull,
-            standing: Standing::Title,
-        }) => Ok(hull),
-        Some(Helm {
-            hull,
-            standing: Standing::Charter(_),
-        }) => {
-            let enrolment = crate::port::recall::chartered(ctx)?;
-            if enrolment.hull != hull {
-                return Err(NO_CHARTER.to_owned());
-            }
-            Ok(hull)
-        }
-        Some(Helm {
-            standing: Standing::Fleet,
-            ..
-        }) => Err(NO_CHARTER.to_owned()),
-        None => {
-            // A historical graduation is not permission after title is lost.
-            if own_enrolment(ctx.w, ctx.actor)
-                .is_some_and(|enrolment| enrolment.status == EnrolmentStatus::Graduated)
-            {
-                return Err(NO_CHARTER.to_owned());
-            }
-            match crate::port::recall::chartered(ctx) {
-                Err(line) => Err(line),
-                Ok(_) => Err(NO_CHARTER.to_owned()),
-            }
-        }
-    }
 }
 
 /// A mining service uses the hull's current stowage-backed hold, never the vault
@@ -800,9 +770,7 @@ pub fn helm_holder(w: &World, hull: ObjId) -> Option<ObjId> {
     // yard-commissioned carrier included: its title holder commands it when no charter does.
     if crate::port::owned::owned(w, hull).is_none() {
         let port = programme_port(w)?;
-        if !programme_rows(w, &port).any(|row| row.hull == hull.0) {
-            return None;
-        }
+        row_of(w, &port, hull)?;
     }
     let asset = w.module_state::<EconomyStore>()?.snapshot().asset(hull)?;
     match &asset.title_owner {
@@ -884,10 +852,17 @@ pub fn hull_is_free(w: &World, port: &ProgrammePort<'_>, row: &HullRow) -> bool 
 /// Doc 39 cut IN.10 (§4.7, Q-39-34): the programme rows, then the Trust's built hulls of the
 /// programme's unit — register rows (`crate::port::owned`) the house ferry brought home — under
 /// the same [`hull_is_free`] rule. A built hull is never a programme row, so the pool of eight
-/// stays the seed and the applier's preflight never sees a ninth.
+/// stays the seed and the applier's preflight never sees a ninth. They are looked for among what
+/// the Trust holds title to, which a free hull must be, and not in the register of every yard's.
 #[must_use]
 pub fn free_hulls<'a>(w: &'a World, port: &ProgrammePort<'a>) -> Vec<&'a HullRow> {
-    let mut rows: Vec<&'a HullRow> = programme_rows(w, port)
+    let (Some(trust), Some(economy)) = (port.trust(), w.module_state::<EconomyStore>()) else {
+        return Vec::new();
+    };
+    let mut rows: Vec<&'a HullRow> = economy
+        .snapshot()
+        .assets_of(&trust)
+        .filter_map(|asset| row_of(w, port, asset.object))
         .filter(|row| hull_is_free(w, port, row))
         .collect();
     rows.sort_by_key(|row| row.hull);
@@ -1096,12 +1071,12 @@ pub(crate) fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
     ctx.out.sys_to_actor(actor, "tacsim", line.into());
 }
 
-/// The office room and its name, and the port's name.
+/// The office room and its name, and the port's name. A port that is not laid up has no room yet.
 pub(crate) fn office_of(w: &World, port: &ProgrammePort<'_>) -> (Option<ObjId>, String, String) {
     let office = room_key(&port.def.area, &port.programme.office)
         .ok()
         .and_then(|key| room_by_key(w, &key));
-    let office_name = office.map_or_else(|| port.programme.office.clone(), |room| name_of(w, room));
+    let office_name = office.map_or_else(|| "Co-op office".to_owned(), |room| name_of(w, room));
     (office, office_name, port_name(port.def))
 }
 
@@ -1151,9 +1126,14 @@ pub(crate) fn account_books<'a>(
     }
 }
 
-/// The row of `hull` among the programme's rows (the map's and the register's).
+/// The row of `hull` among the [`programme_rows`] (the map's and the register's).
 fn row_of<'a>(w: &'a World, port: &ProgrammePort<'a>, hull: ObjId) -> Option<&'a HullRow> {
-    programme_rows(w, port).find(|row| row.hull == hull.0)
+    let on_map = port.map.hulls.iter().find(|row| row.hull == hull.0);
+    on_map.or_else(|| {
+        crate::port::owned::owned(w, hull)
+            .filter(|owned| owned.design == port.programme.unit)?
+            .ship()
+    })
 }
 
 /// **Every hull row of the programme** (doc 38a/b F-06, the one reader): the port map's rows,
@@ -1471,18 +1451,57 @@ pub fn recharter_hint(w: &World) -> Option<String> {
     )
 }
 
+/// **What a captain who signs now gets and owes**, in minor units: what the desk quotes, and what
+/// [`plan_enrolment`] freezes on the papers.
+pub(crate) struct Offer {
+    /// The working cash that the Trust pays a new captain, once.
+    pub(crate) stake_minor: i64,
+    /// What the Trust keeps above every stake.
+    floor_minor: i64,
+    /// The price of the hull.
+    pub(crate) buyout_minor: i64,
+    /// The Co-op's share of trading margin.
+    pub(crate) share_permille: u32,
+}
+
+/// The [`Offer`] of `programme`. `None` when its amounts overflow the credit's scale.
+pub(crate) fn offer_of(w: &World, programme: &ProgrammeDef) -> Option<Offer> {
+    let scale = credit_scale(w);
+    Some(Offer {
+        stake_minor: minor_of(programme.stake_major, scale)?,
+        floor_minor: minor_of(programme.floor_major, scale)?,
+        buyout_minor: minor_of(programme.buyout_major, scale)?,
+        share_permille: signing_share_permille(w, programme.share_permille),
+    })
+}
+
+/// **What `+coop/enroll` would answer `actor` for a name that is free and well formed.**
+///
+/// # Errors
+///
+/// The refusal.
+pub(crate) fn enrol_answer(ctx: &impl Reads, actor: ObjId) -> Result<(), String> {
+    if let Some(line) = crate::surface::retrieval::desk_line(ctx.world(), actor) {
+        return Err(line);
+    }
+    plan_enrolment(ctx, actor, None).map(drop)
+}
+
 /// Steps 1–9: every check and every resolution, read-only. `Err` carries the
-/// refusal text.
+/// refusal text. Without a name `typed` the checks are those that no name can pass, and the ship is
+/// called by her class.
 #[allow(clippy::too_many_lines)]
-fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+fn plan_enrolment(
+    ctx: &impl Reads,
+    actor: ObjId,
+    typed: Option<&str>,
+) -> Result<EnrolPlan, String> {
+    let w = ctx.world();
     let Some(port) = programme_port(w) else {
         return Err(NOT_OPEN_HERE.to_owned());
     };
     // 1. The name is given.
-    let raw = ctx.args.raw().trim();
-    if raw.is_empty() {
+    if typed == Some("") {
         return Err(NAME_USAGE.to_owned());
     }
     // 2. At the office.
@@ -1520,32 +1539,30 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         return Err(ENROLLED_ONCE.to_owned());
     }
     // 5. The readiness gate (L1).
-    let report = readiness_in(ctx);
+    let report = desk_readiness(ctx);
     if let Err(line) = enrol_gate(&report) {
         tracing::info!(line = %line.text, "tacsim: +coop/enroll is closed by the readiness gate");
         return Err(NOT_OPEN.to_owned());
     }
     // 6. The name.
-    let name = check_hull_name(w, &port, raw).map_err(str::to_owned)?;
+    let name = match typed {
+        Some(raw) => check_hull_name(w, &port, raw).map_err(str::to_owned)?,
+        None => HULL_CLASS.to_owned(),
+    };
     // 7. The hull.
     let Some(row) = free_hulls(w, &port).first().copied() else {
         return Err(no_hull(w, &port));
     };
     // 8. The capital (`pool_can_fund`'s shape).
-    let scale = credit_scale(w);
     let programme = port.programme;
-    let (Some(new_stake_minor), Some(floor_minor), Some(buyout_minor)) = (
-        minor_of(programme.stake_major, scale),
-        minor_of(programme.floor_major, scale),
-        minor_of(programme.buyout_major, scale),
-    ) else {
+    let Some(offer) = offer_of(w, programme) else {
         tracing::error!("tacsim: +coop/enroll: the program's amounts overflow the credit scale");
         return Err(FAILED.to_owned());
     };
     // A re-charter pays no stake, so it needs none of the programme's capital.
     let (stake_minor, staked_now) = match first_stake {
         Some(first) => (first, 0),
-        None => (new_stake_minor, new_stake_minor),
+        None => (offer.stake_minor, offer.stake_minor),
     };
     let Some(economy) = w.module_state::<EconomyStore>() else {
         tracing::error!("tacsim: +coop/enroll: the economy is not composed");
@@ -1560,7 +1577,7 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         .account(trust_account)
         .and_then(Account::available)
         .and_then(|available| available.minor().checked_sub(staked_now))
-        .is_some_and(|left| left >= floor_minor);
+        .is_some_and(|left| left >= offer.floor_minor);
     if !funded {
         return Err(NO_CAPITAL.to_owned());
     }
@@ -1643,8 +1660,8 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         gallery_name,
         name,
         stake_minor,
-        buyout_minor,
-        share_permille: signing_share_permille(w, programme.share_permille),
+        buyout_minor: offer.buyout_minor,
+        share_permille: offer.share_permille,
         programme: programme.id.clone(),
         pack: port.pack.clone(),
         entry: port.entry.clone(),
@@ -1749,7 +1766,8 @@ fn enrol(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if crate::surface::retrieval::refused_at_desk(ctx) {
         return Ok(());
     }
-    let plan = plan_enrolment(ctx).map_err(CmdError::msg)?;
+    let plan =
+        plan_enrolment(ctx, ctx.actor, Some(ctx.args.raw().trim())).map_err(CmdError::msg)?;
     let actor = ctx.actor;
     // 10a. The pilot's account, when absent (D-18-6).
     let existing = crate::port::credit::own_account(ctx.w, actor).map(|a| a.id);
@@ -2026,6 +2044,10 @@ fn finish_enrol(
 /// economy (never the event alone) and graduates, re-charters, or waits.
 /// `Graduated` and `Revoked` enrolments, `Disputed` and every non-terminal state:
 /// nothing. Never panics, no `?`; a no-op on a roster without the TacSim layer.
+///
+/// **Doc 53 unit CL.8**: [`helm_of`] reads the leases and the titles, so when one of them changes
+/// the people aboard get the `space.cockpit` frame that names their station, and so do those aboard
+/// the ship that the holder commands in its place.
 #[derive(Debug, Default)]
 pub struct CoopObserver;
 
@@ -2035,22 +2057,81 @@ impl EconomyObserver for CoopObserver {
         // stamp exists before the optional lesson retains a permanent copy.
         crate::quest::evidence::on_economic_event(ctx, ev);
         match ev {
-            EconomicEvent::ContractChanged { id, state, .. } => match state {
-                ContractStateKind::Settled
-                | ContractStateKind::Cancelled
-                | ContractStateKind::Expired => on_terminal(ctx, *id),
-                ContractStateKind::Draft
-                | ContractStateKind::Offered
-                | ContractStateKind::Active
-                | ContractStateKind::ReadyToSettle
-                | ContractStateKind::Disputed => {}
-            },
+            EconomicEvent::ContractChanged { id, state, .. } => {
+                let charter = ctx.w.module_state::<TacsimStore>().and_then(|store| {
+                    store
+                        .enrolment_for_lease(id.0)
+                        .or_else(|| store.enrolment_for_buyout(id.0))
+                        .map(|e| (e.hull, e.pilot))
+                });
+                match state {
+                    ContractStateKind::Settled
+                    | ContractStateKind::Cancelled
+                    | ContractStateKind::Expired => on_terminal(ctx, *id),
+                    ContractStateKind::Draft
+                    | ContractStateKind::Offered
+                    | ContractStateKind::Active
+                    | ContractStateKind::ReadyToSettle
+                    | ContractStateKind::Disputed => {}
+                }
+                // In every state: a disputed lease is no live charter either.
+                if let Some((hull, tenant)) = charter {
+                    crate::port_finance_feed::coop_changed(ctx.w, tenant);
+                    crate::space::commands::push_helm_panels(ctx, hull, |_, _, person| {
+                        person == tenant
+                    });
+                }
+            }
+            EconomicEvent::AssetTitleChanged {
+                object,
+                kind,
+                theft,
+                ..
+            } => {
+                // A theft report takes the fleet ship from her commander, and its release gives her
+                // back. Only they are told: a frame to anybody else would give the report away.
+                if *theft
+                    && let Some(commander) =
+                        crate::relay_mobile::commander_but_for_theft(ctx.w, *object)
+                {
+                    crate::space::commands::push_own_cockpit(ctx, commander);
+                }
+                if moves_the_helm(*kind) && crate::port::ship::hull_view(ctx.w, *object).is_some() {
+                    // The event names no holder. The new one commands this ship now, and the old
+                    // one may command the ship that they are aboard.
+                    crate::space::commands::push_helm_panels(ctx, *object, |w, hull, person| {
+                        helm_of(w, person).is_some_and(|helm| {
+                            helm.hull == hull
+                                || crate::space::commands::hull_aboard_for_actor(w, person)
+                                    == Some(helm.hull)
+                        })
+                    });
+                }
+            }
             EconomicEvent::TransactionPosted { .. }
             | EconomicEvent::HoldChanged { .. }
             | EconomicEvent::ObligationChanged { .. }
-            | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
+    }
+}
+
+/// **Whether a change to a ship's title record can move who commands her**: her owner, whether the
+/// record stands, and to whom she is assigned. Any other change, as a lien or a theft report, may be
+/// hidden from her crew, and a frame that shows them nothing new would give it away.
+const fn moves_the_helm(kind: AssetEffectKind) -> bool {
+    match kind {
+        AssetEffectKind::Created
+        | AssetEffectKind::TitleTransferred
+        | AssetEffectKind::Assigned
+        | AssetEffectKind::Unassigned
+        | AssetEffectKind::Abandoned
+        | AssetEffectKind::WrittenOff => true,
+        AssetEffectKind::Encumbered
+        | AssetEffectKind::Released
+        | AssetEffectKind::MaintenanceSet
+        | AssetEffectKind::StolenReported
+        | AssetEffectKind::CatalogSet => false,
     }
 }
 

@@ -1310,6 +1310,12 @@ impl SpatialState {
         self.derived.children.get(&obj).unwrap_or(&EMPTY)
     }
 
+    /// Every object with something in it or attached to it, as [`Self::children_of`] has it. The
+    /// empty ones are not among them.
+    pub fn occupied(&self) -> impl Iterator<Item = ObjId> + '_ {
+        self.derived.children.keys().copied()
+    }
+
     /// Every DIRECT structural descendant of `obj` — the complete inverse of
     /// `graph::next_ancestor`, not just the placement-`children` index: the
     /// Interior occupants + Attached units (`children_of`), plus — if `obj`

@@ -21,19 +21,31 @@ mod claim_rig;
 mod custody_rig;
 #[path = "support/field/driving_rig.rs"]
 mod driving_rig;
+#[path = "support/error_log.rs"]
+mod error_log;
 #[path = "support/field/field_host_rig.rs"]
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]
 mod field_raiders_rig;
+#[path = "support/gate_names.rs"]
+mod gate_names;
+#[path = "support/gate_table.rs"]
+mod gate_table;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
+#[path = "support/operations_gates.rs"]
+mod operations_gates;
+#[path = "support/people_gates.rs"]
+mod people_gates;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;
 #[path = "support/vertex.rs"]
 mod vertex;
+#[path = "support/field/works_rig.rs"]
+mod works_rig;
 
 #[path = "domain_world/chart.rs"]
 mod chart;
@@ -61,6 +73,10 @@ mod polities;
 mod s9_corridor;
 #[path = "domain_world/sky.rs"]
 mod sky;
+#[path = "domain_world/studio_presets.rs"]
+mod studio_presets;
+#[path = "domain_world/studio_wizards.rs"]
+mod studio_wizards;
 #[path = "domain_world/vehicles.rs"]
 mod vehicles;
 #[path = "domain_world/voyage.rs"]

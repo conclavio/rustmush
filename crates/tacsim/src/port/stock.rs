@@ -46,6 +46,8 @@
 //!   of its house's storefront pool and may land in one, moving the pool and never the listing.
 //!   Before the drift check the clerk lowers or raises the ask by the landed leg, one act a
 //!   fire, and marks the haul's record in the same outbox.
+//! - **Rounds that a workshop sold out of the stores** (`follow_bay`): the bay moves the asks itself
+//!   as its draw lands, ahead of this arm, and back when a canceled order returns them.
 //! - **The lapsed-hold release arm** (`release_verify`, `release_agent`,
 //!   `release_step`): a player's hold-backed lot listing that lapsed is released
 //!   by the tick acting **as the vault's owner** through
@@ -56,8 +58,8 @@
 //!
 //! **The typed-family key rule** (lead 2c-iii): the receipt family's value validator
 //! cannot see the key, so a writer derives the key from the value (the prepare
-//! re-derives the [`StockIssueId`]) and every reader re-checks it (`receipt_at`,
-//! `receipt_in`); a mismatch reads as unreadable — fail closed, logged once.
+//! re-derives the [`StockIssueId`]) and every reader re-checks it
+//! (`receipt_at`); a mismatch reads as unreadable — fail closed, logged once.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,7 +83,7 @@ use crate::port::families::{PortHandles, StockIssueId, StockReceipt};
 use crate::port::map::PortMap;
 use crate::port::readiness::report_ports;
 use crate::port_tick::{
-    Fire, PortTickState, Step, SwapRefused, gone, notify, port_error, read_pool,
+    Fire, PortTickState, Reads, Step, SwapRefused, gone, notify, port_error, read_pool,
 };
 use crate::store::TacsimStore;
 
@@ -149,21 +151,11 @@ fn checked(found: Option<&StockReceipt>, id: &StockIssueId) -> Result<Option<Sto
 /// re-checked (`receipt.issue_id() == key`; lead 2c-iii). `Err` when the lens refuses or
 /// the receipt names another issue — never "absent".
 pub(crate) fn receipt_at(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     handle: &StateFamilyHandle<StockIssueId, StockReceipt>,
     id: &StockIssueId,
 ) -> Result<Option<StockReceipt>, ()> {
-    let found = ctx.action_state(handle, id).map_err(|_| ())?;
-    checked(found, id)
-}
-
-/// [`receipt_at`] from a hook (the boards).
-pub(crate) fn receipt_in(
-    hook: &mush_core::HookReadContext<'_>,
-    handle: &StateFamilyHandle<StockIssueId, StockReceipt>,
-    id: &StockIssueId,
-) -> Result<Option<StockReceipt>, ()> {
-    let found = hook.action_state(handle, id).map_err(|_| ())?;
+    let found = ctx.record(handle, id).map_err(|_| ())?;
     checked(found, id)
 }
 
@@ -672,6 +664,61 @@ pub(crate) fn ask_reading(store: &MarketStore, vault: u64, good: &CanonicalId) -
     }
 }
 
+/// **Move the standing asks of the storefront `vault` by what a bay order moved in its pools**
+/// (doc 49 unit CC.7 part 2): lowered by the rounds that a landed draw took (`took`), or raised by
+/// those that a canceled order gave back. The bay's settle calls it once a landed act, in the
+/// outbox that lets the act go, and it runs ahead of the stock arm, so the drift check never reads
+/// the gap. An ask whose every unit was taken is withdrawn. With no ask standing there is nothing
+/// to move: the list step lists the pool as it stands. A refusal is warned, and the drift check
+/// pages what is left.
+pub(crate) fn follow_bay(
+    ctx: &mut Ctx<'_>,
+    vault: u64,
+    goods: &[crate::port::bay_work::act::GoodUnits],
+    took: bool,
+) {
+    let clerk = crate::port::market::ports(ctx.w)
+        .into_iter()
+        .filter_map(|(_, _, map)| map)
+        .find(|map| map.vendors.values().any(|row| row.vault == vault))
+        .and_then(|map| map.clerk.as_ref())
+        .map(|clerk| ObjId(clerk.thing));
+    let Some(clerk) = clerk else {
+        return;
+    };
+    let now = ctx.w.now();
+    for row in goods.iter().filter(|row| row.units > 0) {
+        let standing = ctx.w.module_state::<MarketStore>().and_then(|market| {
+            let id = market.lot_listing_of(EndpointRef(VaultId(vault)), &row.good)?;
+            let listing = market.listing(id)?;
+            (!mush_market::listing_lapsed(listing, now)).then_some((id, listing.quantity))
+        });
+        let Some((listing, listed)) = standing else {
+            continue;
+        };
+        let spec = mush_market::RestockSpec {
+            listing,
+            good: row.good.clone(),
+            units: row.units,
+        };
+        let saved = std::mem::replace(&mut ctx.actor, clerk);
+        let moved = if !took {
+            mush_market::restock_ask(ctx, spec).map(|_| ())
+        } else if row.units < listed {
+            mush_market::shrink_ask(ctx, spec).map(|_| ())
+        } else {
+            mush_market::withdraw_listing(ctx, listing)
+        };
+        ctx.actor = saved;
+        if let Err(error) = moved {
+            tracing::warn!(
+                vault, good = %row.good, listing = listing.0, units = row.units, took, ?error,
+                "tacsim: an ask could not follow the rounds that a bay order moved"
+            );
+        }
+    }
+}
+
 /// Whether a reading drifts (doc 18 §4.3; lead ruling L19): fewer in the pool than
 /// listed (an oversell risk), or a live listing with more in the pool than it and the
 /// undrawn Draws account for (un-listed stock while a listing stands).
@@ -975,7 +1022,10 @@ pub(crate) fn stock_step(
                 .map(|store| ask_reading(store, row.vault, &ask.good))
                 .unwrap_or_default();
             // Doc 39 cut IN.5: a works' house purchase lowered the ask by the lot it is moving.
-            let net = net.saturating_sub(crate::port::supply::moving(ctx, row.vault, &ask.good));
+            let Ok(moving) = crate::port::supply::moving(ctx, row.vault, &ask.good) else {
+                continue;
+            };
+            let net = net.saturating_sub(moving);
             // A haul's landed leg the clerk has not squared the ask with yet (it waits out a Draw
             // in flight): the pool reads as its ask knows it meanwhile.
             let (hauled_out, hauled_back) =
@@ -1126,23 +1176,22 @@ pub(crate) struct StoreLot {
 /// **The lots of `good` in `row`'s stores** (doc 39 cut IN.6; the index, IN.7): each part lot
 /// of `good` at the storefront — seeded, made, scrapped or sold into it — traced, unfitted,
 /// clean and intact (doc 48e, production G12), held by nothing but its own lot ask and claimed
-/// by no open bay order (`claimed`), lowest grade first. The stores are found by a bounded walk
-/// of the lot family ([`MAX_STORE_PAGES`] pages), since the inventory keeps no index of an
-/// endpoint's lots.
+/// by no open bay order (`claimed`), lowest grade first.
 pub(crate) fn store_lots(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     row: &crate::port::map::VendorRow,
     good: &CanonicalId,
     claimed: &std::collections::BTreeSet<LotId>,
 ) -> Vec<StoreLot> {
-    let Some(handles) = ctx.w.module_state::<PortHandles>().cloned() else {
+    let w = ctx.world();
+    let Some(handles) = w.module_state::<PortHandles>().cloned() else {
         return Vec::new();
     };
     let Some(inventory) = handles.inventory.clone() else {
         return Vec::new();
     };
     let storefront = EndpointRef(VaultId(row.vault));
-    let market = ctx.w.module_state::<MarketStore>();
+    let market = w.module_state::<MarketStore>();
     let mut found = Vec::new();
     for here in storefront_lots(ctx, &inventory, storefront, good) {
         let lot = here.id();
@@ -1164,7 +1213,7 @@ pub(crate) fn store_lots(
                 .find(|l| l.source.exact_lot() == Some(lot))
                 .map(|l| l.id)
         });
-        let holder = ctx.action_state(&inventory.lot_holds, &lot).ok();
+        let holder = ctx.record(&inventory.lot_holds, &lot).ok();
         let free = match (holder.flatten(), listing) {
             (None, _) => true,
             (Some(hold), Some(listing)) => {
@@ -1184,37 +1233,16 @@ pub(crate) fn store_lots(
     found
 }
 
-/// Pages of the lot family a stores walk reads.
-const MAX_STORE_PAGES: usize = 16;
-/// Lots a stores page reads.
-const STORE_PAGE: usize = 256;
-
-/// The lots of `good` at `storefront`: a bounded walk of the lot family (doc 39 cut IN.7).
-fn storefront_lots(
-    ctx: &Ctx<'_>,
+/// The lots of `good` at `storefront` (doc 39 cut IN.7).
+fn storefront_lots<'a>(
+    ctx: &'a impl Reads,
     inventory: &mush_inventory::InventoryFamilies,
     storefront: EndpointRef,
     good: &CanonicalId,
-) -> Vec<mush_inventory::Lot> {
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_STORE_PAGES {
-        let Ok(page) = ctx.scan_action_state(&inventory.lots, cursor.as_deref(), STORE_PAGE) else {
-            break;
-        };
-        out.extend(
-            page.entries()
-                .iter()
-                .map(|entry| entry.value())
-                .filter(|lot| lot.endpoint() == storefront && lot.commodity() == good)
-                .cloned(),
-        );
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out
+) -> Vec<&'a mush_inventory::Lot> {
+    let mut lots = crate::port::works::lots_at(ctx, inventory, storefront).unwrap_or_default();
+    lots.retain(|lot| lot.commodity() == good);
+    lots
 }
 
 /// **The ask of a store lot a bay order has taken** (doc 39 cut IN.6): the clerk withdraws it,

@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 
+import operations from "$lib/fixtures/port/port_operations.json";
+import { heldFeeds } from "$lib/fixtures/heldFeeds";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/svelte";
 
+import { render } from "$lib/fixtures/passages";
+import { tick } from "svelte";
+import { describe, expect, it, vi } from "vitest";
 import ChartScreen from "./ChartScreen.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { ChartStore } from "$lib/stores/chart.svelte";
-import { QuestsStore } from "$lib/stores/quests.svelte";
+import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 
 function skyChartFixture(): unknown {
   return JSON.parse(
@@ -17,25 +21,28 @@ function skyChartFixture(): unknown {
   );
 }
 
+/** How the autopilot to a cluster is drawn: not there at a berth and on a passage, and on in free flight. */
+const noOrder = { offered: false, disabled: true, reason: "There is no such order to give now." };
+const orderOn = { offered: true, disabled: false, reason: null };
+
 describe("ChartScreen quest destination guidance", () => {
   it("stays clean without an active destination quest and highlights the target body, route, and passage row when active", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     const { container } = render(ChartScreen, { props: { app } });
     expect(container.querySelector(".quest-dest-banner")).toBeNull();
     expect(container.querySelector("[data-quest-body]")).toBeNull();
 
-    // Activate Step 3 quest heading to Stickney Yards (+ship/plan stickney)
+    // Activate Step 6 quest heading to Stickney Yards (+ship/plan stickney)
     quests.applyFrame({
       schema: 1,
       room_id: "#10",
       room_name: "Ceres Berth",
-      room_markers: [],
       available: [],
       active: [
         {
@@ -74,14 +81,14 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("highlights between-steps Next Guided Offer port when off-station and shows Ground Chart jump for Step 6", async () => {
+  it("highlights between-steps Next Guided Offer port when off-station and shows Ground Chart jump for Step 3", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
     const focusComposer = vi.fn();
     const switchScreen = vi.fn().mockReturnValue(true);
     const quarry = { mode: "site", family: "volatiles" };
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = {
       chart,
       quests,
@@ -91,13 +98,11 @@ describe("ChartScreen quest destination guidance", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // Between steps 3 & 4 while reading sky chart from Ceres -> highlights Stickney Yards for Jonas
+    // Between steps 6 & 7 while reading sky chart from Ceres -> highlights Stickney Yards for Jonas
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "S1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "S2" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -106,12 +111,12 @@ describe("ChartScreen quest destination guidance", () => {
     const first = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
     expect(banner.textContent).toContain("Stickney Yards");
-    expect(banner.textContent).toContain("Next Guided (4/7)");
+    expect(banner.textContent).toContain("Next Guided (8/8)");
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan stickney" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     first.unmount();
 
-    // Active Step 6 surface mining -> offers 1-click Ground Chart (CARBON) jump
+    // Active Step 3 surface mining -> offers 1-click Ground Chart (CARBON) jump
     quests.applyFrame({
       schema: 1,
       active: [
@@ -134,6 +139,65 @@ describe("ChartScreen quest destination guidance", () => {
     expect(quarry.mode).toBe("ground");
     expect(quarry.family).toBe("carbon");
     expect(switchScreen).toHaveBeenCalledWith("quarry");
+  });
+
+  it("B-338: a pick means the port itself, and ends with the trip", async () => {
+    const at = (port: string, body: string) => {
+      const raw = skyChartFixture() as {
+        chart: { vantage: { port: string; body: string }; routes: Array<{ to: string; venue: string; body: string }> };
+      };
+      // From Stickney the server lists Ceres Freeport too, after the first site on Ceres.
+      if (body !== "ceres") raw.chart.routes.push({ ...raw.chart.routes[0]!, to: "Ceres Freeport", venue: "ceres" });
+      Object.assign(raw.chart.vantage, { port, body });
+      return raw;
+    };
+    const chart = new ChartStore();
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    const press = vi.fn();
+    const app = {
+      chart,
+      quests: new QuestsStore(),
+      tacsim: {
+        spaceOrder: () => noOrder, selectedDestination: "stickney" },
+      focusComposer: vi.fn(),
+      press,
+    } as unknown as GameApp;
+    const { container, rerender } = render(ChartScreen, { props: { app } });
+    const sail = (voyage: object | null) =>
+      rerender({ app: { ...app, tacsim: { ...app.tacsim, trade: { voyage } } } as unknown as GameApp });
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    const pick = async (body: string) => {
+      await fireEvent.click(container.querySelector(`[data-map-body="${body}"]`)!);
+      await fireEvent.click(depart());
+    };
+
+    // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
+    await pick("ceres");
+    expect(press.mock.calls).toEqual([["+ship/undock ceres"]]);
+
+    // The ship arrives, and the player asks for a new chart.
+    await sail({ destination: "ceres" });
+    expect(depart().textContent?.trim()).toBe("Under Way");
+    await sail(null);
+    chart.applyKeyframe(at("Ceres Freeport", "ceres"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+    // The body that the ship is at names no one port.
+    await pick("ceres");
+    expect(depart().disabled).toBe(true);
+    expect(press).toHaveBeenCalledTimes(1);
+    await pick("vesta");
+    expect(press).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
+    // The chart of a player who boards can name another port, but the ship did not move.
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Undock & Depart");
+    // After the trip a chart that names the same port as before does not bring the pick back.
+    await sail({ destination: "rheasilvia" });
+    await sail(null);
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
   });
 
   it("sorts the quest destination passage row first and prefills +ship/plan when clicked", async () => {
@@ -171,7 +235,7 @@ describe("ChartScreen quest destination guidance", () => {
       ],
     });
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     const { container } = render(ChartScreen, { props: { app } });
@@ -186,12 +250,12 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("displays Step 6/7 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
+  it("displays Step 4/8 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "stickney" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "stickney" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     quests.applyFrame({
@@ -210,7 +274,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const { container } = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("Step 6/7");
+    expect(banner.textContent).toContain("Step 4/8");
     expect(container.querySelector('[data-quest-body="ceres"]')).not.toBeNull();
 
     // Once mining completes -> flips to Return Destination: Ceres Freeport (+ship/plan ceres)
@@ -264,6 +328,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         isAboardShip: true,
         ambient: {
@@ -278,11 +343,11 @@ describe("ChartScreen quest destination guidance", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // 1. At Ceres heading to Stickney with 0 fuel/stores -> [CHECK BEFORE UNDOCK]
+    // 1. At Ceres heading to Stickney with 0 fuel/stores -> what is short
     const r1 = render(ChartScreen, { props: { app: app1 } });
     const pf = await screen.findByLabelText("chart sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pf.textContent).toContain("Fuel 0t");
+    expect(pf.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pf.textContent).toContain("Fuel 0/56 t (56 t short)");
     r1.unmount();
 
     // 2. Vantage now at Stickney Yards aboard ship -> [QUEST ARRIVED] + Step Ashore (+ship/leave)
@@ -291,21 +356,22 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(raw);
     render(ChartScreen, { props: { app: app1 } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 3/7");
+    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 7/8");
     expect(banner.textContent).toContain("At Stickney Yards");
     expect(screen.queryByLabelText("chart sailing preflight")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Step Ashore \(\+ship\/leave\)/i }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows cargo-aware pre-flight and guards Step 6 post-mine ChartScreen with [RECOVER RIG FIRST] until ore is stowed", async () => {
+  it("shows cargo-aware pre-flight and guards Step 3 post-mine ChartScreen with [RECOVER RIG FIRST] until ore is stowed", async () => {
     const raw = skyChartFixture() as { chart: { vantage: { port: string; body: string } } };
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     const focusComposer = vi.fn();
 
-    // 1. Step 3 with fuel & stores OK but 0/5 metals -> [CHECK BEFORE UNDOCK] with ✗ metals 0/5
+    // 1. Step 6 with fuel & stores OK but 0/5 metals -> [CHECK BEFORE UNDOCK] with ✗ metals 0/5
     quests.applyFrame({
       schema: 1,
       active: [
@@ -334,7 +400,9 @@ describe("ChartScreen quest destination guidance", () => {
     const app = {
       chart,
       quests,
+      needs: {},
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         ambient: { ownStowage, settledPad: false },
       },
@@ -343,7 +411,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const r1 = render(ChartScreen, { props: { app } });
     const pfMissing = await screen.findByLabelText("chart sailing preflight");
-    expect(pfMissing.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfMissing.textContent).toContain("[CARGO MISSING] ✗ metals 0/5 · Fuel");
     expect(pfMissing.textContent).toContain("✗ metals 0/5");
     r1.unmount();
 
@@ -351,11 +419,12 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const r2 = render(ChartScreen, { props: { app } });
     const pfOk = await screen.findByLabelText("chart sailing preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("✓ metals 5/5");
     r2.unmount();
 
-    // 2. Step 6 post-mine with 0t ore stowed (even with Ceres vantage & settledPad) -> [RECOVER RIG FIRST] (+tv/1 recover go)
+    // 2. Step 3 post-mine with 0t ore stowed (even with Ceres vantage & settledPad) -> [RECOVER RIG FIRST] (+tv/1 recover go)
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
     (app.tacsim.ambient as { settledPad: boolean }).settledPad = true;
@@ -376,7 +445,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const r3 = render(ChartScreen, { props: { app } });
     const bRecover = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 4/8");
     expect(bRecover.classList.contains("recover")).toBe(true);
     expect(bRecover.classList.contains("arrived")).toBe(false);
     expect(screen.queryByRole("button", { name: "Plan +ship/plan ceres" })).toBeNull();
@@ -392,7 +461,7 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     render(ChartScreen, { props: { app } });
     const bReady = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 4/8");
     expect(bReady.classList.contains("arrived")).toBe(true);
     expect(bReady.classList.contains("recover")).toBe(false);
     expect(bReady.textContent).toContain("Return to: Ceres Freeport");
@@ -436,6 +505,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage },
         trade: { hullId: "#99", hullPort: "ceres", stowage: ownStowage },
@@ -463,7 +533,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows Step 6 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
+  it("shows Step 3 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -497,6 +567,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage: dryStowage },
         trade: { hullId: "#99", hullPort: "ceres", stowage: dryStowage },
@@ -506,7 +577,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const r1 = render(ChartScreen, { props: { app } });
     const pf = await screen.findByLabelText("chart sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("[PROVISIONS SHORT]");
     const restockBtn = await screen.findByRole("button", {
       name: "Restock Provisions (Co-op Chandlery)",
     });
@@ -524,7 +595,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 7 has 0t carbon_ore stowed", async () => {
+  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 4 has 0t carbon_ore stowed", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -554,6 +625,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage: emptyHold },
         trade: { hullId: "#99", hullPort: "ceres", stowage: emptyHold },
@@ -569,7 +641,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+chart/ground");
   });
 
-  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 6 return with 0d stores", () => {
+  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 3 return with 0d stores", () => {
     const chart = new ChartStore();
     const baseChart = skyChartFixture() as Record<string, unknown>;
     chart.applyKeyframe({
@@ -607,6 +679,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: true,
         ambient: { port: "commons", docked: false, settledPad: true, ownStowage: holdWithOre },
         trade: { hullId: "#99", hullPort: "commons", stowage: holdWithOre },
@@ -635,17 +708,14 @@ describe("ChartScreen quest destination guidance", () => {
     const stickney = raw.chart.routes.find(
       (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
     );
-    if (stickney?.loaded) {
-      stickney.loaded.total_s = 356_451;
-      stickney.loaded.burn_t = 50;
-      stickney.loaded.crew_days = 5;
-    }
+    Object.assign((raw.chart as unknown as { vantage: object }).vantage, { load: "aboard", hull: "Salt Moth", payload_kg: 40_000 });
+    Object.assign(stickney!, { loaded: { total_s: 356_451, burn_t: 50, crew_days: 5 }, full: { total_s: 462_000, burn_t: 66, crew_days: 6 } });
 
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
 
-    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~9900cr
+    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~10400cr
     const lowStowage = {
       cargoKg: 40_000,
       cargoMaxKg: 100_000,
@@ -664,6 +734,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "stickney",
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
         trade: { hullId: "#97", hullPort: "ceres", stowage: lowStowage },
@@ -674,17 +745,21 @@ describe("ChartScreen quest destination guidance", () => {
     const r1 = render(ChartScreen, { props: { app: appLow } });
     const stickneyBtn1 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn1.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn1.textContent).toContain("Fuel 20/50t (+30t)");
-    expect(stickneyBtn1.textContent).toContain("Stores 2/5d (+3d)");
-    expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
+    // The row has the chart's two figures, and says of which load each is. The verdict is in the drawer (53a B-574).
+    expect(stickneyBtn1.textContent).toMatch(/at her load now \(40 t aboard Salt Moth\).*burn 50 t.*with a full hold .*burn 66 t/);
+    expect(document.body.textContent).not.toMatch(/empty hull/i);
+    expect(screen.getByLabelText("route preflight checklist").textContent).toContain("with a full hold: ~5h 21m real, 66 t");
+    expect(stickneyBtn1.textContent).not.toMatch(/short|READY/);
+    expect(stickneyBtn1.textContent).toContain("Cargo ~10400cr");
     r1.unmount();
 
-    // 2. Fueled (55/50t) & provisioned (10/5d) -> shows Supplies OK (55/50t)
+    // 2. Fueled (55/50t) & provisioned (10/5d) -> the row is the same
     const readyStowage = { ...lowStowage, propellantKg: 55_000, provisionsCrewDays: 10 };
     const appReady = {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "stickney",
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: readyStowage },
         trade: { hullId: "#97", hullPort: "ceres", stowage: readyStowage },
@@ -695,8 +770,9 @@ describe("ChartScreen quest destination guidance", () => {
     render(ChartScreen, { props: { app: appReady } });
     const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn2.textContent).toContain("Supplies OK (55/50t)");
-    expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
+    expect(stickneyBtn2.textContent).toContain("burn 50 t");
+    expect(stickneyBtn2.querySelector(".ok")).toBeNull();
+    expect(stickneyBtn2.textContent).toContain("Cargo ~10400cr");
   });
 
   it("Wave C: renders Map Route & Preflight Drawer with clickable SVG body, bulletin payout, and 1-click inline turnaround", async () => {
@@ -713,16 +789,13 @@ describe("ChartScreen quest destination guidance", () => {
     const stickney = raw.chart.routes.find(
       (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
     );
-    if (stickney?.loaded) {
-      stickney.loaded.total_s = 356_451;
-      stickney.loaded.burn_t = 50;
-      stickney.loaded.crew_days = 5;
-    }
+    Object.assign((raw.chart as unknown as { vantage: object }).vantage, { load: "aboard", hull: "Salt Moth", payload_kg: 40_000 });
+    Object.assign(stickney!, { loaded: { total_s: 356_451, burn_t: 50, crew_days: 5 }, full: { total_s: 462_000, burn_t: 66, crew_days: 6 } });
 
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const focusComposer = vi.fn();
 
     const lowStowage = {
@@ -741,6 +814,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         goodsById: new Map(),
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
@@ -801,44 +875,60 @@ describe("ChartScreen quest destination guidance", () => {
           },
         },
       },
-      submit,
+      press,
       focusComposer,
     } as unknown as GameApp;
 
     const { container } = render(ChartScreen, { props: { app } });
 
+    // B-338: nobody picked a route yet, so the drawer shows one and sends no ship there.
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    expect(depart().disabled).toBe(true);
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+
     // Click Mars on the SVG map -> focuses Stickney route in the Preflight Drawer
     const marsHit = container.querySelector('[data-map-body="mars"]') as SVGElement | null;
     expect(marsHit).not.toBeNull();
     await fireEvent.click(marsHit!);
+    expect(depart().textContent?.trim()).toBe("Undock & Depart");
+    // She is short of fuel, so the server would refuse her (B-338).
+    expect(depart().disabled).toBe(true);
+    expect(depart().title).toBe("The tank is short.");
 
     const drawer = screen.getByLabelText("map route preflight drawer");
     expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
-    expect(drawer.textContent).toContain("✗ Fuel 20/50t (+30t)");
-    expect(drawer.textContent).toContain("✗ Stores 2/5d (+3d)");
+    expect(drawer.textContent).toContain("Fuel 20/50 t (30 t short)");
+    expect(drawer.textContent).toContain("Provisions 2/5 d (3 d short)");
     // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
 
-    // 1-click inline turnaround buys exact route deficit directly from the map
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Fuel \(\+30t/i }));
-    expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    // The inline turnaround buys the exact route deficit from the map, on the second press
+    const requestPortTrade = vi.fn();
+    Object.assign(app.tacsim, { requestPortTrade });
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+30t/ }));
+    expect(press).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+30t · 360.00cr)" }));
+    expect(press).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Stores \(\+3d/i }));
-    expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Stores \(\+3d/ }));
+    expect(press).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Stores (+3d · 45.00cr)" }));
+    expect(press).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
 
     // Plot Route & Undock & Depart actions work cleanly
     await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
 
     await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
-    expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
+    expect(press).not.toHaveBeenCalledWith("+ship/undock stickney");
   });
 
   it("Wave JW: Route Preflight Drawer disables Undock & Depart when ship is wrecked, docking, or under way", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const focusComposer = vi.fn();
 
     const makeChartApp = (opts: { hullPct?: number | null; docking?: boolean; underway?: boolean }) =>
@@ -847,6 +937,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceDockingData: opts.docking ? { active: true } : null },
         tacsim: {
+        spaceOrder: () => noOrder,
           selectedDestination: "stickney",
           goodsById: new Map(),
           spaceFire: { hullPct: opts.hullPct ?? 100 },
@@ -857,7 +948,7 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer,
       }) as unknown as GameApp;
 
@@ -924,6 +1015,7 @@ describe("ChartScreen quest destination guidance", () => {
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -952,7 +1044,7 @@ describe("ChartScreen quest destination guidance", () => {
             ],
           },
         },
-        submit: vi.fn(),
+        press: vi.fn(),
         focusComposer: vi.fn(),
       }) as unknown as GameApp;
 
@@ -1026,6 +1118,7 @@ describe("ChartScreen quest destination guidance", () => {
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           spaceFire: { hullPct: opts.hullPct ?? 100 },
@@ -1069,7 +1162,7 @@ describe("ChartScreen quest destination guidance", () => {
     rD.unmount();
   });
 
-  it("Wave LZ: shows held-cargo net P/L, [BEST SELL] route badge, and outbound bulletin arbitrage load CTA with underway/wrecked guards", async () => {
+  it("Wave LZ: shows held-cargo net P/L on every route, marks none as the best, and outbound bulletin arbitrage load CTA with underway/wrecked guards", async () => {
     const raw = skyChartFixture() as Record<string, unknown>;
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
@@ -1156,7 +1249,7 @@ describe("ChartScreen quest destination guidance", () => {
     };
 
     const makeApp = (opts: { hullPct?: number; underway?: boolean; emptyHold?: boolean } = {}) => {
-      const submit = vi.fn();
+      const press = vi.fn();
       const stowage = opts.emptyHold
         ? { ...loadedStowage, cargoKg: 0, cargoL: 0, cargoLines: [] }
         : loadedStowage;
@@ -1165,6 +1258,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: false,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1194,31 +1288,30 @@ describe("ChartScreen quest destination guidance", () => {
             ],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
-    // 1. Docked with loaded cargo: drawer + Stickney passage show [BEST SELL], ~3400cr (+1400cr net), and 1-click Load 5t Metal Concentrate
+    // 1. Docked with loaded cargo: drawer + Stickney passage show ~3400cr (+1400cr over cost, before fuel), and 1-click Load 5t Metal Concentrate
     const ok = makeApp();
     const r1 = render(ChartScreen, { props: { app: ok.app } });
     const drawer = screen.getByLabelText("map route preflight drawer");
-    expect(drawer.textContent).toContain("[BEST SELL]");
-    expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr net)");
+    expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr over cost, before fuel)");
     const arbBar = screen.getByLabelText("outbound trade arbitrage");
     expect(arbBar.textContent).toContain("Metal Concentrate");
-    expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t, before fuel");
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
-    expect(ok.submit).not.toHaveBeenCalled();
-    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1000cr)" });
+    expect(ok.press).not.toHaveBeenCalled();
+    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1,000.00 Cr)" });
     await fireEvent.click(confirmLoadBtn);
-    expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
+    expect(ok.press).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
     const passageText = document.querySelector("ul.passage-list")?.textContent ?? "";
-    expect(passageText).toContain("[BEST SELL]");
-    expect(passageText).toContain("Cargo ~3400cr (+1400cr net)");
+    expect(document.body.textContent).not.toMatch(/best sell/i);
+    expect(passageText).toContain("Cargo ~3400cr (+1400cr over cost, before fuel)");
     r1.unmount();
 
     // 2. Empty hold shows outbound arbitrage spread badge directly on passage row
@@ -1243,10 +1336,21 @@ describe("ChartScreen quest destination guidance", () => {
     const rCap = render(ChartScreen, { props: { app: capped.app } });
     const capBtn = screen.getByRole("button", { name: "Load 12t Metal Concentrate" });
     await fireEvent.click(capBtn);
-    expect(capped.submit).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2400cr)" }));
-    expect(capped.submit).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
+    expect(capped.press).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2,400.00 Cr)" }));
+    expect(capped.press).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
     rCap.unmount();
+
+    // 5. A price with cents: the button names all that is taken, and does not cut it to whole credits
+    const cents = makeApp({ emptyHold: true });
+    Object.assign(cents.app.tacsim!.trade.asks[0]!, { quantity: 3, unitPriceMinor: 24_060, unitPriceText: "240.60cr" });
+    const rCents = render(ChartScreen, { props: { app: cents.app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Load 3t Metal Concentrate" }));
+    const centsBtn = screen.getByRole("button", { name: "Confirm Buy 3t (721.80 Cr)" });
+    expect(centsBtn.title).toContain("Confirm spending 721.80 Cr");
+    await fireEvent.click(centsBtn);
+    expect(cents.press).toHaveBeenCalledWith("+market/buy #701=3 go max=72180");
+    rCents.unmount();
   });
 
   it("Wave MR: Solar Chart renders Orbital Asteroid Mining Clusters ranked by live ore bids with guarded +helm/autopilot launch", async () => {
@@ -1280,12 +1384,13 @@ describe("ChartScreen quest destination guidance", () => {
     };
 
     const makeClusterApp = (opts: { docked?: boolean; hullPct?: number }) => {
-      const submit = vi.fn();
+      const press = vi.fn();
       const app = {
         chart,
         quests,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+          spaceOrder: () => (opts.docked ? noOrder : opts.hullPct === 0 ? { ...orderOn, disabled: true } : orderOn),
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1301,10 +1406,10 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
     // 1. Undocked in free-flight: Kirkwood 3:1 Gap ranks #1 (Strategic Ore 820cr/t, ~65600cr hold) and clicking Autopilot submits +helm/autopilot kirkwood_gap_3_1
@@ -1318,7 +1423,7 @@ describe("ChartScreen quest destination guidance", () => {
     const apBtn = screen.getByRole("button", { name: "Autopilot to Kirkwood 3:1 Gap" }) as HTMLButtonElement;
     expect(apBtn.disabled).toBe(false);
     await fireEvent.click(apBtn);
-    expect(spaceFlight.submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+    expect(spaceFlight.press).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
     r1.unmount();
 
     // 2. Docked at berth disables Autopilot with Undock First hint
@@ -1337,7 +1442,7 @@ describe("ChartScreen quest destination guidance", () => {
     r3.unmount();
   });
 
-  it("Wave NA: Orbital Mining Clusters panel displays live Prospecting License readiness and 1-click +license / +license/buy go actions", async () => {
+  it("Wave NA: Orbital Mining Clusters panel says whether the player has a license, and buys one on the second press", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -1352,17 +1457,19 @@ describe("ChartScreen quest destination guidance", () => {
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     };
-    const makeLicApp = (standingLines: string[]) => {
-      const submit = vi.fn();
+    const bar = () => screen.getByRole("status", { name: "prospecting license readiness" }).textContent;
+    const makeLicApp = (license: Record<string, unknown> | undefined) => {
+      const press = vi.fn();
       const app = {
         chart,
         quests,
+        portFeeds: heldFeeds(license && { "port.operations/license": { ...operations.license, ...license } }),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
-          accountStandingLines: standingLines,
           spaceFire: { hullPct: 100 },
           ambient: { port: "", docked: false, settledPad: false, ownStowage: stowage },
           trade: {
@@ -1375,62 +1482,52 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
-    // 1. Unchecked standing -> Check License submits +license
-    const unchecked = makeLicApp([]);
-    const r1 = render(ChartScreen, { props: { app: unchecked.app } });
-    const licBar1 = screen.getByRole("status", { name: "prospecting license readiness" });
-    expect(licBar1.textContent).toContain("License: Unchecked");
-    await fireEvent.click(screen.getByRole("button", { name: "Check License" }));
-    expect(unchecked.submit).toHaveBeenCalledWith("+license");
+    // Nothing is known of a license that was not read.
+    const unread = makeLicApp(undefined);
+    const r1 = render(ChartScreen, { props: { app: unread.app } });
+    expect(bar()).toBe("License: not read yet");
+    expect(screen.queryByRole("button", { name: /License/ })).toBeNull();
     r1.unmount();
 
-    // 2. No license -> Review B-85: 2-click confirm before spending 2,500 cr on +license/buy go
-    const noneLic = makeLicApp(["You hold no prospecting license. +license/buy takes one from the Freeport Registry."]);
-    const r2 = render(ChartScreen, { props: { app: noneLic.app } });
-    await fireEvent.click(screen.getByRole("button", { name: /Buy License \(2,500cr\)/i }));
-    expect(noneLic.submit).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: /Confirm Buy License \(2,500cr\)/i }));
-    expect(noneLic.submit).toHaveBeenCalledWith("+license/buy go");
+    // The price and the length of the term are the server's.
+    const none = makeLicApp({ status: "unlicensed", authorized: false, remaining_ic_secs: null });
+    const r2 = render(ChartScreen, { props: { app: none.app } });
+    expect(bar()).toBe("License: none");
+    await fireEvent.click(screen.getByRole("button", { name: "Buy License" }));
+    expect(none.press).not.toHaveBeenCalled();
+    const { fee_text: fee, term_ic_days: days } = operations.license;
+    expect(screen.getByText(`Press again to send: pays ${fee} for ${days} IC days of the prospecting license`)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy License" }));
+    expect(none.press).toHaveBeenCalledWith("+license/buy go");
     r2.unmount();
 
-    // 3. Suspended license -> disabled button
-    const susp = makeLicApp(["The Freeport Registry has suspended your prospecting license, account #42."]);
-    const r3 = render(ChartScreen, { props: { app: susp.app } });
-    const suspBtn = screen.getByRole("button", { name: "License Suspended" }) as HTMLButtonElement;
-    expect(suspBtn.disabled).toBe(true);
+    // A gate that is shut gives its reason.
+    const why = "The Registry has suspended it.";
+    const shut = makeLicApp({ status: "suspended", authorized: false, can_buy: false, buy_blocked_text: why });
+    const r3 = render(ChartScreen, { props: { app: shut.app } });
+    expect(bar()).toBe("License: suspended");
+    expect((screen.getByRole("button", { name: "Buy License" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(`Buy License: ${why}`)).toBeTruthy();
     r3.unmount();
 
-    // 4. Active license -> green Active badge with days left and no action button
-    const active = makeLicApp(["Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left)."]);
-    const r4 = render(ChartScreen, { props: { app: active.app } });
-    const licBar4 = screen.getByRole("status", { name: "prospecting license readiness" });
-    expect(licBar4.textContent).toContain("License: Active (140d left)");
-    expect(screen.queryByRole("button", { name: /License/i })).toBeNull();
+    // One that is in force needs no button here.
+    const r4 = render(ChartScreen, { props: { app: makeLicApp({}).app } });
+    expect(bar()).toMatch(/^License: in force, \d+ IC days left$/);
+    expect(screen.queryByRole("button", { name: /License/ })).toBeNull();
     r4.unmount();
-
-    // 5. Review B-142: Preview state renders amber Quote badge + server fee/expiry detail (not red "Required" fallback)
-    const preview = makeLicApp([
-      "The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go",
-    ]);
-    const r5 = render(ChartScreen, { props: { app: preview.app } });
-    const licBar5 = screen.getByRole("status", { name: "prospecting license readiness" });
-    expect(licBar5.className).toContain("warn");
-    expect(licBar5.textContent).toContain("2500.00cr");
-    expect(licBar5.textContent).toContain("05-12 08:30");
-    r5.unmount();
   });
 
   it("Wave NP: Solar Chart filters orbital belts by Core/Frontier risk posture, flags Syndicate Risk, and offers 1-click Autopilot Best Belt", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const stowage = {
       cargoKg: 40_000,
       cargoMaxKg: 100_000,
@@ -1447,10 +1544,10 @@ describe("ChartScreen quest destination guidance", () => {
       quests,
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
+        spaceOrder: () => orderOn,
         isAboardShip: true,
         selectedDestination: "stickney",
         goodsById: new Map(),
-        accountStandingLines: [],
         spaceFire: { hullPct: 100 },
         ambient: { port: "", docked: false, settledPad: false, ownStowage: stowage },
         trade: {
@@ -1498,7 +1595,7 @@ describe("ChartScreen quest destination guidance", () => {
           asks: [],
         },
       },
-      submit,
+      press,
       focusComposer: vi.fn(),
     } as unknown as GameApp;
 
@@ -1513,17 +1610,17 @@ describe("ChartScreen quest destination guidance", () => {
     expect(bestBar.textContent).toContain("Kirkwood 3:1 Gap");
     expect(bestBar.textContent).toContain("~49200cr / 60t free");
     await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Kirkwood 3:1 Gap)" }));
-    expect(submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+    expect(press).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
 
     // 2. Core filter narrows to 1 safe Core belt (Ceres Halo) and Autopilot Best dispatches +helm/autopilot ceres_halo
-    submit.mockClear();
+    press.mockClear();
     const filters = screen.getByRole("group", { name: "filter orbital clusters by zone" });
     await fireEvent.click(within(filters).getByRole("button", { name: "Core (1)" }));
     expect(panel.querySelectorAll("li.cluster-item").length).toBe(1);
     expect(bestBar.textContent).toContain("Ceres Halo");
     expect(bestBar.textContent).toContain("Safe Commons");
     await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Ceres Halo)" }));
-    expect(submit).toHaveBeenCalledWith("+helm/autopilot ceres_halo");
+    expect(press).toHaveBeenCalledWith("+helm/autopilot ceres_halo");
 
     // 3. Frontier filter narrows to 3 Frontier belts
     await fireEvent.click(within(filters).getByRole("button", { name: "Frontier (3)" }));
@@ -1586,8 +1683,8 @@ describe("ChartScreen quest destination guidance", () => {
     const fromTitan = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
       currentBodyId: "titan",
       routes: [
-        { to: "ceres", body: "ceres", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
-        { to: "pallas", body: "pallas", loaded: { totalSeconds: 20_000, burnTonnes: 45 } },
+        { to: "ceres", body: "ceres", full: { total_s: 18_000, burn_t: 80 } },
+        { to: "pallas", body: "pallas", full: { total_s: 20_000, burn_t: 90 } },
       ],
     });
     expect(fromTitan[0]?.clusterId).toBe("saturn_b_ring_edge");
@@ -1596,11 +1693,14 @@ describe("ChartScreen quest destination guidance", () => {
     const fromCeres = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
       currentBodyId: "ceres",
       routes: [
-        { to: "titan", body: "titan", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
-        { to: "pallas", body: "pallas", loaded: { totalSeconds: 5_000, burnTonnes: 10 } },
+        { to: "titan", body: "titan", full: { total_s: 18_000, burn_t: 80 } },
+        { to: "pallas", body: "pallas", full: { total_s: 5_000, burn_t: 20 } },
       ],
     });
     expect(["ceres_halo", "kirkwood_gap_3_1"]).toContain(fromCeres[0]?.clusterId);
     expect(fromCeres[fromCeres.length - 1]?.clusterId).toBe("saturn_b_ring_edge");
+    // The fuel of the way out with a full hold, once: nobody knows the way home with ore.
+    const pallas = fromCeres.find((belt) => belt.clusterId === "pallas_inclined_belt")!;
+    expect(pallas.estFullHoldMinor - pallas.estNetRunMinor!).toBe(20 * 4_000);
   });
 });

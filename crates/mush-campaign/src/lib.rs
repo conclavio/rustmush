@@ -35,7 +35,7 @@
 //! It builds no second clock or pulse (cut 8's), no placement or journey mechanism
 //! (cut 6's), no station control (cut 5's), no contact family (cut 7's) and no
 //! minting path (cut 11's). Its edge set is `{mush-core, mush-economy, mush-canon,
-//! mush-org}` and there is deliberately **no `mush-faction` edge**: the front
+//! mush-org, mush-sim}` and the wire types of its panel feed, and there is deliberately **no `mush-faction` edge**: the front
 //! consequence is discharged by the ONE root canon record, which `mush-faction`'s
 //! own `on_canon_recorded` observer already turns into a `Clock::advance` and an
 //! `on_complete_control` flip.
@@ -53,12 +53,14 @@
 )]
 
 pub mod bond;
+mod captain;
 pub mod commands;
 pub mod declare;
 pub mod facts;
 pub mod formation;
 pub mod ids;
 pub mod notice;
+mod panel;
 pub mod probe;
 pub mod record;
 pub mod recovery;
@@ -79,6 +81,7 @@ use std::sync::Arc;
 
 use mush_core::module::{GameModule, ModError, ModuleBootData, ModuleCtx, Registrar, TickCadence};
 
+pub use captain::CaptainFn;
 pub use commands::{CAPABILITIES, OUTCOME_VOCABULARY};
 pub use declare::{BondTerms, Declaration, DeclareError, declare_and_activate};
 pub use facts::CampaignFactProvider;
@@ -92,6 +95,7 @@ pub use notice::{
     DEFENDER_NOTICE, DEFENDER_SUBJECT, DefenderLetter, DefenderNotice, DefenderNoticeFn,
     MAX_NOTICE_RECIPIENTS,
 };
+pub use panel::CAMPAIGN_FEED;
 pub use probe::{CloseProbe, CloseProbes};
 pub use record::{
     AudienceSpec, Bond, Consequence, ConsumerId, Favors, MAX_CONSUMER_ATTEMPTS, MAX_LABEL_BYTES,
@@ -145,7 +149,7 @@ pub struct CampaignModule {
     /// E7c10 B3 (10b §3.10 OPEN 4): the server-side, audit-only seat
     /// attribution log. `None` leaves it unwired and every consumer fails
     /// closed — a seat cannot be taken un-attributed, and a grant with no row
-    /// refuses activation and pages.
+    /// refuses activation until the seat is accepted again.
     seat_audit: Option<Arc<dyn mush_core::SeatAudit>>,
     /// **E7r1 R4** — the composed `[tacsim.recovery]` block. `None` is the disabled
     /// default: `@recovery` still registers and answers "not enabled on this server"
@@ -158,6 +162,9 @@ pub struct CampaignModule {
     /// **Doc 50 cut OP.0** — the owner's answer to a close-only objective ([`probe`]). `None`
     /// leaves every such objective unanswered, so it waits and pages at its close.
     close_probe: Option<Arc<dyn CloseProbe>>,
+    /// **Doc 53 Q-53-36** — whose ship a unit is ([`captain`]). `None` leaves every ship without a
+    /// captain, so only staff commit her.
+    captain: Option<CaptainFn>,
 }
 
 impl CampaignModule {
@@ -212,6 +219,14 @@ impl CampaignModule {
     #[must_use]
     pub fn with_close_probe(mut self, probe: Arc<dyn CloseProbe>) -> CampaignModule {
         self.close_probe = Some(probe);
+        self
+    }
+
+    /// **The composition seam that says who commands a ship** (doc 53 Q-53-36), so that her captain
+    /// can commit her to an operation of their own.
+    #[must_use]
+    pub fn with_captain(mut self, captain: CaptainFn) -> CampaignModule {
+        self.captain = Some(captain);
         self
     }
 
@@ -271,6 +286,8 @@ impl GameModule for CampaignModule {
             Some(probe) => CloseProbes::new(probe),
             None => CloseProbes::default(),
         });
+        // Doc 53 Q-53-36: who commands a ship.
+        reg.state(captain::Captains(self.captain));
         // E7r1 R3: `@recovery`, in its own classified group (K8.5), and the module
         // default restored after it.
         recoverycmd::register(reg)?;
@@ -278,6 +295,8 @@ impl GameModule for CampaignModule {
         // E7c10 B8: cut 10's five verbs, in two classified groups, with
         // `LegacyPostImage` restored last (K8.5).
         seatcmd::register(reg)?;
+        // Doc 53 unit CL.45a: the panel feed that a client asks for.
+        panel::register(reg)?;
         Ok(())
     }
 

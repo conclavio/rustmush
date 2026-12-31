@@ -47,6 +47,9 @@ pub const DOCK_GATE_MAX_ANG_RATE_MDEG_S: i32 = 500;
 /// ($v_z > 800\text{ mm/s}$ or unaligned contact at $z = 0$, `D-35-14`).
 pub const COLLAR_SCRAPE_FRONT_ARMOR_DAMAGE: u32 = 15;
 
+/// How far past [`DOCK_GATE_CLOSURE_MAX_MMPS`] (`mm/s`) each further point of bounce damage costs.
+pub const COLLAR_SCRAPE_MMPS_PER_POINT: u32 = 50;
+
 /// Per-frame 6-DOF thruster/trim control state for a single 60 Hz docking frame (`D-35-14`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DockingControlInput {
@@ -840,8 +843,8 @@ pub fn replay_docking_tape(
             if stepper.pose.range_z_mm == 0 && stepper.pose.closure_mmps > 0 {
                 let over_speed =
                     (stepper.pose.closure_mmps - DOCK_GATE_CLOSURE_MAX_MMPS).max(0) as u32;
-                let front_armor_damage =
-                    COLLAR_SCRAPE_FRONT_ARMOR_DAMAGE.saturating_add(over_speed / 50);
+                let front_armor_damage = COLLAR_SCRAPE_FRONT_ARMOR_DAMAGE
+                    .saturating_add(over_speed / COLLAR_SCRAPE_MMPS_PER_POINT);
                 let rcs_spent_kg = stepper.rcs_spent_kg(&challenge.rcs_authority);
                 return Ok(DockingReplayReport {
                     outcome: DockingOutcome::CollarScrapeBounce {

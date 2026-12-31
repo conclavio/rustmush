@@ -1,14 +1,11 @@
-// Source-tree PR Coordinator, unified line diff generator, HTTP client for
-// `/api/content-studio/repo-status` & `/api/content-studio/pr`, and offline PR
-// patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
+// Unified line diff generator, the set that goes to `content-pr`, which opens the pull
+// request, and the reading of its answers (parity with web workspace-pr.ts).
 using System;
 using System.Collections.Generic;
-using System.Net;
-using System.Net.Http;
-using System.Net.Http.Headers;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -19,31 +16,6 @@ namespace TacSim.UI
         public int Added;
         public int Removed;
         public string UnifiedText = string.Empty;
-    }
-
-    public sealed class ContentRepoStatus
-    {
-        public bool Enabled;
-        public string BaseBranch = "main";
-        public string HeadSha = string.Empty;
-        public bool PushEnabled;
-        public bool GhAvailable;
-        public readonly List<string> Allowlist = new List<string>();
-        public readonly List<string> OpenStudioBranches = new List<string>();
-
-        public static ContentRepoStatus Parse(JsonNode node)
-        {
-            var st = new ContentRepoStatus();
-            if (node == null || !node.IsObject) return st;
-            st.Enabled = node.Bool("enabled", false);
-            st.BaseBranch = node.Str("base_branch", "main");
-            st.HeadSha = node.Str("head_sha", string.Empty);
-            st.PushEnabled = node.Bool("push_enabled", false);
-            st.GhAvailable = node.Bool("gh_available", false);
-            ContentStudioCatalog.ReadStringList(node["allowlist"], st.Allowlist);
-            ContentStudioCatalog.ReadStringList(node["open_studio_branches"], st.OpenStudioBranches);
-            return st;
-        }
     }
 
     public sealed class ContentPrResponse
@@ -58,22 +30,30 @@ namespace TacSim.UI
         public bool DiffTruncated;
         public bool Pushed;
         public string PrUrl = string.Empty;
+        /// <summary>Why the pushed branch has no pull request yet.</summary>
+        public string PrError = string.Empty;
+        /// <summary>What is left to do by hand; empty once the pull request is open.</summary>
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
+        /// <summary>Where a file differs from what was sent, or is written whole, and why <see cref="BaseSha"/> may be old.</summary>
+        public readonly List<string> Notes = new List<string>();
+        /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
+        public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
 
         public static ContentPrResponse Parse(JsonNode node)
         {
             var r = new ContentPrResponse();
             if (node == null || !node.IsObject)
             {
-                r.Error = "Empty response from PR coordinator.";
+                r.Error = "Empty answer of content-pr.";
                 return r;
             }
             if (node.ContainsKey("error") && !node["error"].IsNull)
             {
                 r.Ok = false;
-                r.Error = node.Str("error", "PR coordinator returned an error.");
+                r.Error = node.Str("error", "content-pr gave an error.");
+                ContentPrPreflightFileReport.ReadList(node["files"], r.DriftedFiles);
                 return r;
             }
             r.Ok = node.Bool("ok", false);
@@ -86,9 +66,25 @@ namespace TacSim.UI
             r.DiffTruncated = node.Bool("diff_truncated", false);
             r.Pushed = node.Bool("pushed", false);
             r.PrUrl = node.Str("pr_url", string.Empty);
+            r.PrError = node.Str("pr_error", string.Empty);
             r.NextCommand = node.Str("next_command", string.Empty);
             ContentStudioCatalog.ReadStringList(node["files_changed"], r.FilesChanged);
+            ContentStudioCatalog.ReadStringList(node["notes"], r.Notes);
             return r;
+        }
+
+        /// <summary>Say what a submission did, and what it did not get done.</summary>
+        public string Describe()
+        {
+            string text;
+            if (!string.IsNullOrEmpty(PrUrl))
+                text = $"Opened PR on {Branch}: {PrUrl}";
+            else if (Pushed)
+                text = $"Pushed {FilesChanged.Count} file(s) to branch {Branch}, but no pull request was opened: " +
+                    $"{(PrError.Length > 0 ? PrError : "the program gave no reason")}. Next: {NextCommand}";
+            else
+                text = $"Committed {FilesChanged.Count} file(s) to branch {Branch} ({CommitSha}).";
+            return Notes.Count > 0 ? text + "\n" + string.Join("\n", Notes) : text;
         }
     }
 
@@ -98,6 +94,27 @@ namespace TacSim.UI
         public string Status = "clean";
         public bool UpstreamExists;
         public string Detail = string.Empty;
+        /// <summary>What the base branch holds of a drifted file, or null when it has no such file.</summary>
+        public string BaseContent;
+
+        internal static void ReadList(JsonNode node, List<ContentPrPreflightFileReport> target)
+        {
+            var files = node != null ? node.AsArray() : null;
+            if (files == null) return;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (!f.IsObject) continue;
+                target.Add(new ContentPrPreflightFileReport
+                {
+                    Path = f.Str("path", string.Empty),
+                    Status = f.Str("status", "clean"),
+                    UpstreamExists = f.Bool("upstream_exists", false),
+                    Detail = f.Str("detail", string.Empty),
+                    BaseContent = f.ContainsKey("base_content") ? f["base_content"].AsString() : null,
+                });
+            }
+        }
     }
 
     public sealed class StudioBranchSummary
@@ -113,6 +130,8 @@ namespace TacSim.UI
         public bool Ok;
         public string BaseBranch = "main";
         public string BaseSha = string.Empty;
+        /// <summary>Why <see cref="BaseSha"/> may be old: the base branch could not be fetched.</summary>
+        public string BaseStale = string.Empty;
         public bool HasConflicts;
         public bool HasErrors;
         public string Error = string.Empty;
@@ -136,24 +155,10 @@ namespace TacSim.UI
             r.Ok = node.Bool("ok", false);
             r.BaseBranch = node.Str("base_branch", "main");
             r.BaseSha = node.Str("base_sha", string.Empty);
+            r.BaseStale = node.Str("base_stale", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
-            var files = node["files"].AsArray();
-            if (files != null)
-            {
-                for (int i = 0; i < files.Count; i++)
-                {
-                    var f = files[i];
-                    if (!f.IsObject) continue;
-                    r.Files.Add(new ContentPrPreflightFileReport
-                    {
-                        Path = f.Str("path", string.Empty),
-                        Status = f.Str("status", "clean"),
-                        UpstreamExists = f.Bool("upstream_exists", false),
-                        Detail = f.Str("detail", string.Empty),
-                    });
-                }
-            }
+            ContentPrPreflightFileReport.ReadList(node["files"], r.Files);
             var branches = node["studio_branches"].AsArray();
             if (branches != null)
             {
@@ -198,43 +203,14 @@ namespace TacSim.UI
         public int WarnCount;
         public int AutoFixableCount;
         public int Score = 100;
-        public string Grade = "A";
         public bool ReadyToSubmit;
         public string BundleFingerprintHex = "00000000";
         public readonly List<PrPayloadFinding> Findings = new List<PrPayloadFinding>();
         public string Summary = string.Empty;
     }
 
-    public sealed class OfflinePrBundleVerificationResult
-    {
-        public bool Ok;
-        public int Schema;
-        public string Branch = string.Empty;
-        public string BaseBranch = string.Empty;
-        public string Title = string.Empty;
-        public PrPayloadVerificationReport Verification;
-    }
-
-    public sealed class PrPayloadSanitizeResult
-    {
-        public readonly List<PrPayloadFileEntry> Files = new List<PrPayloadFileEntry>();
-        public bool Changed;
-        public int FixesApplied;
-        public int NormalizedPaths;
-        public int DedupedFiles;
-        public int NormalizedLineEndings;
-        public int AddedTrailingNewlines;
-        public PrPayloadVerificationReport BeforeReport;
-        public PrPayloadVerificationReport AfterReport;
-    }
-
     public static class TacSimContentPrCoordinator
     {
-        private static readonly HttpClient SharedHttp = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(30),
-        };
-
         public static string FullRepoPath(string repoPath)
         {
             string trimmed = (repoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
@@ -244,6 +220,29 @@ namespace TacSim.UI
                 return trimmed;
             }
             return "crates/tacsim/content/" + trimmed;
+        }
+
+        /// <summary>
+        /// The part of a staged document that holds the version which content-pr pins: the manifest of a pack,
+        /// or the top of the goods table and of a mining tool. Null for a document that it does not pin.
+        /// </summary>
+        public static JsonNode VersionHolder(string repoPath, JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            string path = FullRepoPath(repoPath);
+            if (path == "crates/tacsim/content/market/goods.json" ||
+                (path.StartsWith("crates/tacsim/content/tools/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal)))
+            {
+                return doc;
+            }
+            return doc["manifest"].IsObject ? doc["manifest"] : null;
+        }
+
+        /// <summary>The version of a document that content-pr pins, or 0.</summary>
+        public static int VersionIn(string repoPath, JsonNode doc)
+        {
+            var holder = VersionHolder(repoPath, doc);
+            return holder != null && holder["version"].Kind == JsonKind.Int ? Math.Max(0, holder.Int("version", 0)) : 0;
         }
 
         /// <summary>
@@ -271,59 +270,6 @@ namespace TacSim.UI
             return doc.ToPrettyJson() + "\n";
         }
 
-        public static string DeriveHttpBaseUrl(string wsOrHttpUrl)
-        {
-            if (string.IsNullOrWhiteSpace(wsOrHttpUrl))
-                return "http://127.0.0.1:8080";
-            string url = wsOrHttpUrl.Trim();
-            if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
-                url = "https://" + url.Substring(6);
-            else if (url.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-                url = "http://" + url.Substring(5);
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
-                return "http://127.0.0.1:8080";
-            string portPart = parsed.IsDefaultPort ? string.Empty : ":" + parsed.Port;
-            return $"{parsed.Scheme}://{parsed.Host}{portPart}";
-        }
-
-        /// <summary>
-        /// Validate that a Content Studio PR coordinator endpoint is safe to transmit
-        /// bearer tokens to: allows `https://` for any host and `http://` strictly for
-        /// loopback addresses (`localhost`, `127.0.0.1`, `::1`) (B-71).
-        /// </summary>
-        public static bool IsSafePrEndpoint(string httpBaseUrl, out string error)
-        {
-            error = string.Empty;
-            if (string.IsNullOrWhiteSpace(httpBaseUrl))
-            {
-                error = "PR coordinator base URL is empty.";
-                return false;
-            }
-            string normalized = DeriveHttpBaseUrl(httpBaseUrl);
-            if (!Uri.TryCreate(normalized, UriKind.Absolute, out Uri parsed))
-            {
-                error = $"Invalid PR coordinator base URL '{httpBaseUrl}'.";
-                return false;
-            }
-            if (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
-            {
-                error = $"Unsupported PR coordinator scheme '{parsed.Scheme}'. Use https://.";
-                return false;
-            }
-            string host = parsed.DnsSafeHost ?? string.Empty;
-            bool isLoopback = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-                || parsed.IsLoopback
-                || (IPAddress.TryParse(host, out IPAddress ip) && IPAddress.IsLoopback(ip));
-            if (!isLoopback)
-            {
-                error = $"Refused insecure http:// PR endpoint for remote host '{host}'. Use https://.";
-                return false;
-            }
-            return true;
-        }
-
         public static string ComputeSha256Hex(string text)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
@@ -337,7 +283,7 @@ namespace TacSim.UI
             }
         }
 
-        private static JsonNode SortJsonKeysDeep(JsonNode node)
+        internal static JsonNode SortJsonKeysDeep(JsonNode node)
         {
             if (node == null || node.IsNull) return JsonNode.Null;
             if (node.IsArray)
@@ -361,6 +307,8 @@ namespace TacSim.UI
             return node.Clone();
         }
 
+        /// <summary>The compact text that the web studio hashes, and that the server's
+        /// `client_canonical_json` compares.</summary>
         public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
@@ -380,6 +328,9 @@ namespace TacSim.UI
             return FormatBaselineContent(repoPath, baselinePrettyJson);
         }
 
+        /// <summary>The diff of two texts, as a patch that git accepts once a line break ends it. The texts
+        /// of a pack are in the studio's layout, so the patch fits a file of that layout. `content-pr` is
+        /// what edits a file that has a layout of its own.</summary>
         public static UnifiedDiffResult ComputeUnifiedDiff(string beforeText, string afterText, string repoPath, int contextLines = 3)
         {
             string[] a = SplitLines(beforeText);
@@ -412,13 +363,9 @@ namespace TacSim.UI
 
             var sb = new StringBuilder();
             string full = FullRepoPath(repoPath);
-            sb.AppendLine("--- a/" + full);
-            sb.AppendLine("+++ b/" + full);
-            sb.AppendLine($"@@ -{prefix + 1},{midALen} +{prefix + 1},{midBLen} @@");
-
             int ctxStart = Math.Max(0, prefix - contextLines);
             for (int i = ctxStart; i < prefix; i++)
-                sb.AppendLine(" " + a[i]);
+                sb.Append(" " + a[i] + "\n");
 
             int added = 0;
             int removed = 0;
@@ -441,42 +388,49 @@ namespace TacSim.UI
                 {
                     if (string.Equals(a[prefix + x], b[prefix + y], StringComparison.Ordinal))
                     {
-                        sb.AppendLine(" " + a[prefix + x]);
+                        sb.Append(" " + a[prefix + x] + "\n");
                         x++;
                         y++;
                     }
                     else if (dp[x + 1, y] >= dp[x, y + 1])
                     {
-                        sb.AppendLine("-" + a[prefix + x]);
+                        sb.Append("-" + a[prefix + x] + "\n");
                         removed++;
                         x++;
                     }
                     else
                     {
-                        sb.AppendLine("+" + b[prefix + y]);
+                        sb.Append("+" + b[prefix + y] + "\n");
                         added++;
                         y++;
                     }
                 }
-                while (x < midALen) { sb.AppendLine("-" + a[prefix + x]); removed++; x++; }
-                while (y < midBLen) { sb.AppendLine("+" + b[prefix + y]); added++; y++; }
+                while (x < midALen) { sb.Append("-" + a[prefix + x] + "\n"); removed++; x++; }
+                while (y < midBLen) { sb.Append("+" + b[prefix + y] + "\n"); added++; y++; }
             }
             else
             {
-                for (int i = 0; i < midALen; i++) { sb.AppendLine("-" + a[prefix + i]); removed++; }
-                for (int j = 0; j < midBLen; j++) { sb.AppendLine("+" + b[prefix + j]); added++; }
+                for (int i = 0; i < midALen; i++) { sb.Append("-" + a[prefix + i] + "\n"); removed++; }
+                for (int j = 0; j < midBLen; j++) { sb.Append("+" + b[prefix + j] + "\n"); added++; }
             }
 
             int tailCount = Math.Min(contextLines, suffix);
             for (int i = 0; i < tailCount; i++)
-                sb.AppendLine(" " + a[a.Length - suffix + i]);
+                sb.Append(" " + a[a.Length - suffix + i] + "\n");
+
+            // A hunk starts at its first line of context and counts the context in both lengths. An empty
+            // side starts at line 0 (B-396).
+            int context = (prefix - ctxStart) + (midALen - removed) + tailCount;
+            string Span(int length) => (length == 0 ? 0 : ctxStart + 1) + "," + length;
+            string head = (a.Length == 0 ? "--- /dev/null" : "--- a/" + full) + "\n+++ b/" + full + "\n" +
+                          "@@ -" + Span(context + removed) + " +" + Span(context + added) + " @@\n";
 
             return new UnifiedDiffResult
             {
                 RepoPath = repoPath ?? string.Empty,
                 Added = added,
                 Removed = removed,
-                UnifiedText = sb.ToString().TrimEnd(),
+                UnifiedText = head + sb,
             };
         }
 
@@ -512,122 +466,90 @@ namespace TacSim.UI
                 var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
                 if (effectiveDoc == null) continue;
                 outList.Add((FullRepoPath(f.RepoPath), FormatStagedFileContent(f.RepoPath, effectiveDoc)));
-                if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
-                {
-                    string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)), baseContent));
-                }
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                    outList.Add((copyPath, FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson)));
             }
             return outList;
         }
 
-        public static JsonNode BuildPrRequestPayload(
-            ContentWorkspaceChangeSet workspace,
-            string branchSlug,
-            string title,
-            string body,
-            string baseBranch,
-            bool dryRun)
+        /// <summary>The path of the kept `-vN` copy that goes out beside a file, or null when the author
+        /// did not ask for one.</summary>
+        public static string KeptCopyPath(StagedContentFile f)
         {
-            var req = JsonNode.NewObject();
-            req["branch_slug"] = JsonNode.FromString(string.IsNullOrWhiteSpace(branchSlug) ? "content-update" : branchSlug.Trim());
-            req["title"] = JsonNode.FromString(string.IsNullOrWhiteSpace(title) ? "feat(content): Content Studio update" : title.Trim());
-            req["body"] = JsonNode.FromString(string.IsNullOrWhiteSpace(body) ? "Authored in Unity Content Studio." : body.Trim());
-            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
-            req["dry_run"] = JsonNode.FromBool(dryRun);
-
-            var filesArr = JsonNode.NewArray();
-            if (workspace != null)
-            {
-                var built = BuildStagedPrFiles(workspace.GetAllFiles());
-                for (int i = 0; i < built.Count; i++)
-                {
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(built[i].path);
-                    item["content"] = JsonNode.FromString(built[i].content);
-                    filesArr.Add(item);
-                }
-            }
-            req["files"] = filesArr;
-            return req;
+            return f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson)
+                ? FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion))
+                : null;
         }
 
+        /// <summary>The program that takes a set to the repository. A step, the set and a checkout come after
+        /// it. The same text as web `CONTENT_PR_PROGRAM`.</summary>
+        public const string ContentPrProgram = "cargo run -q -p mush-content-pr --";
+
+        /// <summary>What opens the pull request of a copied set, at the root of a checkout.</summary>
+        public const string PushCommand = ContentPrProgram + " push content-studio-pr-bundle.json . > content-studio-answer.json";
+
+        /// <summary>The data file that pins the content. `content-pr` changes it with the files of a set.</summary>
+        public const string ShippedPinsPath = "crates/tacsim/content/shipped.json";
+
+        /// <summary>Who wrote a change, as a commit and a pull request say it.</summary>
+        public static string WrittenBy(string author)
+        {
+            string name = Regex.Replace(author ?? string.Empty, @"\s+", " ").Trim();
+            return "Written in the Content Studio by: " + (name.Length > 0 ? name : "nobody named");
+        }
+
+        /// <summary>The set that `content-pr` takes: the staged files, each with the hash of its baseline, and
+        /// what the pull request says.</summary>
         public static string BuildOfflineBundleJson(
             ContentWorkspaceChangeSet workspace,
+            string author,
             string branchSlug,
             string title,
             string body,
             string baseBranch)
         {
-            var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
-            payload["schema"] = JsonNode.FromLong(1);
-            return payload.ToPrettyJson() + "\n";
+            var set = JsonNode.NewObject();
+            set["schema"] = JsonNode.FromLong(1);
+            set["author"] = JsonNode.FromString(author ?? string.Empty);
+            string slug = Regex.Replace((branchSlug ?? string.Empty).ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
+            set["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
+            set["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            set["title"] = JsonNode.FromString(string.IsNullOrWhiteSpace(title) ? "feat(content): Content Studio update" : title.Trim());
+            set["body"] = JsonNode.FromString(string.IsNullOrWhiteSpace(body) ? "Authored in Unity Content Studio." : body.Trim());
+            set["files"] = workspace != null ? BuildPreflightFiles(workspace.GetAllFiles()) : JsonNode.NewArray();
+            return set.ToPrettyJson() + "\n";
         }
 
-        /// <summary>
-        /// Build a paired `/api/content-studio/pr` payload containing both the unit rules pack
-        /// (`crates/tacsim/content/units/&lt;slug&gt;.json`) and unit look (`crates/mush-pixel/looks/&lt;slug&gt;.json`),
-        /// plus the D-34-5 Rust pack registration snippet (parity with web `buildDesignPrRequest`).
-        /// </summary>
-        public static JsonNode BuildPairedUnitAndLookPrPayload(
-            string unitId,
-            JsonNode unitPackDoc,
-            JsonNode lookDoc,
-            string branchSlug,
-            string title,
-            string body,
-            string baseBranch,
-            bool dryRun,
-            out string registrationSnippet)
+        /// <summary>What an answer says of the files that it is about. `files_sha256` of `mush-content-pr` is
+        /// the same.</summary>
+        public static string FilesSha256(JsonNode files)
         {
-            string raw = (unitId ?? string.Empty).Trim();
-            if (raw.StartsWith("tacsim.unit.design.", StringComparison.Ordinal))
-                raw = raw.Substring("tacsim.unit.design.".Length);
-            else if (raw.StartsWith("tacsim.unit.", StringComparison.Ordinal))
-                raw = raw.Substring("tacsim.unit.".Length);
-            string slug = TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
+            var sb = new StringBuilder();
+            for (int i = 0; i < files.Count; i++)
+                sb.Append(files[i].Str("path")).Append('\n').Append(ComputeSha256Hex(files[i].Str("content"))).Append('\n');
+            return ComputeSha256Hex(sb.ToString());
+        }
 
-            string packId = unitPackDoc != null && unitPackDoc.IsObject && unitPackDoc["manifest"].IsObject
-                ? unitPackDoc["manifest"].Str("id", string.Empty)
-                : string.Empty;
-            if (string.IsNullOrWhiteSpace(packId))
-                packId = "tacsim.pack." + slug;
-
-            string relRulesPath = $"units/{slug}.json";
-            string fullRulesPath = "crates/tacsim/content/" + relRulesPath;
-            string fullLookPath = $"crates/mush-pixel/looks/{slug}.json";
-            registrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, relRulesPath);
-
-            string cleanSlug = string.IsNullOrWhiteSpace(branchSlug) ? "unit-" + slug.Replace('_', '-') : branchSlug.Trim();
-            string cleanTitle = string.IsNullOrWhiteSpace(title) ? $"feat(content): add {slug} unit design" : title.Trim();
-            string cleanBody = string.IsNullOrWhiteSpace(body)
-                ? $"Authored unit design `{unitId}` (`{fullRulesPath}` + `{fullLookPath}`).\n\n```rust\n{registrationSnippet}\n```"
-                : body.Trim();
-
-            var req = JsonNode.NewObject();
-            req["branch_slug"] = JsonNode.FromString(cleanSlug);
-            req["title"] = JsonNode.FromString(cleanTitle);
-            req["body"] = JsonNode.FromString(cleanBody);
-            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
-            req["dry_run"] = JsonNode.FromBool(dryRun);
-
-            var filesArr = JsonNode.NewArray();
-            if (unitPackDoc != null)
+        /// <summary>Read an answer of `content-pr`, or say why it is none about the files of the workspace. An
+        /// answer about other files would call a later edit clean.</summary>
+        public static bool TryReadAnswer(string text, ContentWorkspaceChangeSet workspace, out JsonNode answer, out string error)
+        {
+            answer = null;
+            error = string.Empty;
+            try
             {
-                var rulesItem = JsonNode.NewObject();
-                rulesItem["path"] = JsonNode.FromString(fullRulesPath);
-                rulesItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackDoc));
-                filesArr.Add(rulesItem);
+                answer = JsonNode.Parse((text ?? string.Empty).Trim());
             }
-            if (lookDoc != null)
+            catch
             {
-                var lookItem = JsonNode.NewObject();
-                lookItem["path"] = JsonNode.FromString(fullLookPath);
-                lookItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookDoc));
-                filesArr.Add(lookItem);
+                // Said below.
             }
-            req["files"] = filesArr;
-            return req;
+            if (answer == null || !answer.IsObject || !answer.ContainsKey("files_sha256"))
+                error = "The clipboard holds no answer of content-pr. Copy the text of content-studio-answer.json.";
+            else if (answer.Str("files_sha256") != FilesSha256(BuildPreflightFiles(workspace.GetAllFiles())))
+                error = "This answer is about other files than the workspace has now. Copy the set again, and run the program again.";
+            return error.Length == 0;
         }
 
         public static List<(string id, string repoPath, string snippet)> BuildNewPackRegistrationSummary(
@@ -671,101 +593,36 @@ namespace TacSim.UI
             return sections.Count > 0 ? string.Join("\n\n", sections) + "\n" : string.Empty;
         }
 
-        public static async Task<ContentRepoStatus> FetchRepoStatusAsync(string httpBaseUrl, string bearerToken)
+        /// <summary>The files as `content-pr` takes them: each with the hash of the text
+        /// that its edit started from.</summary>
+        public static JsonNode BuildPreflightFiles(IReadOnlyList<StagedContentFile> staged)
         {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                throw new InvalidOperationException(endpointErr);
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/repo-status";
-            using (var msg = new HttpRequestMessage(HttpMethod.Get, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentRepoStatus.Parse(parsed);
-                }
-            }
-        }
-
-        public static async Task<ContentPrResponse> SubmitPrAsync(string httpBaseUrl, string bearerToken, JsonNode requestPayload)
-        {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                return new ContentPrResponse { Ok = false, Error = endpointErr };
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/pr";
-            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentPrResponse.Parse(parsed);
-                }
-            }
-        }
-
-        public static JsonNode BuildPreflightRequestPayload(
-            ContentWorkspaceChangeSet workspace,
-            string baseBranch = "main")
-        {
-            var req = JsonNode.NewObject();
-            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
             var filesArr = JsonNode.NewArray();
-            if (workspace != null)
+            for (int i = 0; i < staged.Count; i++)
             {
-                var staged = workspace.GetAllFiles();
-                for (int i = 0; i < staged.Count; i++)
+                var f = staged[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                var item = JsonNode.NewObject();
+                item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
+                if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
-                    var f = staged[i];
-                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
-                    if (effectiveDoc == null) continue;
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
-                    if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
-                    {
-                        // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
-                        string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
-                        item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
-                    }
-                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
-                    filesArr.Add(item);
-                    if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
-                    {
-                        var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)));
-                        snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
-                        filesArr.Add(snap);
-                    }
+                    // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
+                    string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
+                    item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
+                }
+                item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
+                filesArr.Add(item);
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                {
+                    var snap = JsonNode.NewObject();
+                    snap["path"] = JsonNode.FromString(copyPath);
+                    snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
+                    filesArr.Add(snap);
                 }
             }
-            req["files"] = filesArr;
-            return req;
-        }
-
-        public static async Task<ContentPrPreflightResponse> RunPreflightAsync(
-            string httpBaseUrl,
-            string bearerToken,
-            JsonNode requestPayload)
-        {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                return new ContentPrPreflightResponse { Ok = false, Error = endpointErr };
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/preflight";
-            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentPrPreflightResponse.Parse(parsed);
-                }
-            }
+            return filesArr;
         }
 
         public static List<StagedContentFile> FilterStagedFiles(
@@ -855,7 +712,7 @@ namespace TacSim.UI
             string norm = text.Replace("\r\n", "\n");
             if (norm.EndsWith("\n", StringComparison.Ordinal))
                 norm = norm.Substring(0, norm.Length - 1);
-            return norm.Length == 0 ? Array.Empty<string>() : norm.Split('\n');
+            return norm.Split('\n');
         }
 
         private static readonly string[] DefaultPrAllowlist =
@@ -876,15 +733,6 @@ namespace TacSim.UI
                 unchecked { hash *= 0x01000193u; }
             }
             return hash.ToString("x8");
-        }
-
-        private static string GradeFromPrScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static bool HasUnsafePathTraversal(string rawPath)
@@ -952,9 +800,8 @@ namespace TacSim.UI
 
             int fileCount = files != null ? files.Count : 0;
             int score = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 6));
-            string grade = GradeFromPrScore(score);
             bool ready = errCount == 0 && fileCount > 0;
-            string summary = $"PR Payload {grade} ({score}%) \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
+            string summary = $"PR Payload: advice score {score}% \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
 
             var rep = new PrPayloadVerificationReport
             {
@@ -965,7 +812,6 @@ namespace TacSim.UI
                 WarnCount = warnCount,
                 AutoFixableCount = fixCount,
                 Score = score,
-                Grade = grade,
                 ReadyToSubmit = ready,
                 BundleFingerprintHex = bundleFp,
                 Summary = summary,
@@ -1222,170 +1068,6 @@ namespace TacSim.UI
             }
 
             return BuildPrPayloadReportFromFindings(list, totalBytes, dupCount, findings);
-        }
-
-        public static OfflinePrBundleVerificationResult ParseAndVerifyOfflinePrBundle(
-            string rawBundleJson,
-            IReadOnlyList<string> allowlist = null,
-            int maxFileBytes = 1048576,
-            int maxPrFiles = 32,
-            int maxTotalBytes = 4194304)
-        {
-            OfflinePrBundleVerificationResult MakeInvalid(string msg)
-            {
-                var f = new List<PrPayloadFinding>
-                {
-                    new PrPayloadFinding
-                    {
-                        Code = "INVALID_BUNDLE_ENVELOPE",
-                        Severity = "error",
-                        AutoFixable = false,
-                        Path = string.Empty,
-                        Message = msg,
-                    },
-                };
-                return new OfflinePrBundleVerificationResult
-                {
-                    Ok = false,
-                    Schema = 0,
-                    Verification = BuildPrPayloadReportFromFindings(Array.Empty<PrPayloadFileEntry>(), 0, 0, f),
-                };
-            }
-
-            JsonNode parsed;
-            try
-            {
-                parsed = JsonNode.Parse(rawBundleJson ?? string.Empty);
-            }
-            catch
-            {
-                return MakeInvalid("Offline PR bundle is not valid JSON.");
-            }
-            if (parsed == null || !parsed.IsObject)
-                return MakeInvalid("Offline PR bundle root must be a JSON object.");
-
-            int schema = parsed.Int("schema", 0);
-            if (schema != 1)
-                return MakeInvalid($"Unsupported offline PR bundle schema '{schema}' (expected 1).");
-
-            var filesNode = parsed["files"];
-            if (filesNode == null || !filesNode.IsArray)
-                return MakeInvalid("Offline PR bundle is missing a 'files' array.");
-
-            string branch = parsed.Str("branch", string.Empty).Trim();
-            string baseBranch = parsed.Str("base_branch", string.Empty).Trim();
-            string title = parsed.Str("title", string.Empty).Trim();
-
-            var filesArr = filesNode.AsArray();
-            var files = new List<PrPayloadFileEntry>(filesArr.Count);
-            for (int i = 0; i < filesArr.Count; i++)
-            {
-                var item = filesArr[i];
-                if (item == null || !item.IsObject)
-                    return MakeInvalid("Offline PR bundle 'files' entries must be { path, content } objects.");
-                files.Add(new PrPayloadFileEntry
-                {
-                    Path = item.Str("path", string.Empty),
-                    Content = item.Str("content", string.Empty),
-                });
-            }
-
-            var baseVer = VerifyPrFilePayloads(files, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
-            var findings = new List<PrPayloadFinding>(baseVer.Findings);
-            if (!branch.StartsWith("content-studio/", StringComparison.Ordinal))
-            {
-                findings.Add(new PrPayloadFinding
-                {
-                    Code = "NONSTANDARD_BRANCH_PREFIX",
-                    Severity = "warn",
-                    AutoFixable = false,
-                    Path = string.Empty,
-                    Message = $"Bundle branch '{(string.IsNullOrEmpty(branch) ? "(empty)" : branch)}' should use the 'content-studio/' prefix.",
-                });
-            }
-
-            var ver = BuildPrPayloadReportFromFindings(files, baseVer.TotalBytes, baseVer.DuplicatePathCount, findings);
-            return new OfflinePrBundleVerificationResult
-            {
-                Ok = ver.ReadyToSubmit,
-                Schema = schema,
-                Branch = branch,
-                BaseBranch = baseBranch,
-                Title = title,
-                Verification = ver,
-            };
-        }
-
-        public static PrPayloadSanitizeResult SanitizePrFilePayloads(
-            IReadOnlyList<PrPayloadFileEntry> files,
-            IReadOnlyList<string> allowlist = null,
-            int maxFileBytes = 1048576,
-            int maxPrFiles = 32,
-            int maxTotalBytes = 4194304)
-        {
-            var list = files ?? Array.Empty<PrPayloadFileEntry>();
-            var beforeReport = VerifyPrFilePayloads(list, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
-            int normPaths = 0;
-            int deduped = 0;
-            int normEol = 0;
-            int addedNl = 0;
-
-            var staged = new List<PrPayloadFileEntry>();
-            var indexByNorm = new Dictionary<string, int>(StringComparer.Ordinal);
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                string rawPath = list[i]?.Path ?? string.Empty;
-                string nextPath = rawPath;
-                bool unsafePath = HasUnsafePathTraversal(rawPath);
-                if (!unsafePath)
-                {
-                    string norm = NormalizeCandidatePrPath(rawPath);
-                    if (!string.Equals(norm, rawPath, StringComparison.Ordinal))
-                    {
-                        normPaths++;
-                        nextPath = norm;
-                    }
-                }
-
-                string nextContent = list[i]?.Content ?? string.Empty;
-                if (nextContent.IndexOf('\r') >= 0)
-                {
-                    nextContent = nextContent.Replace("\r\n", "\n").Replace("\r", "\n");
-                    normEol++;
-                }
-                if (nextContent.Length > 0 && !string.IsNullOrWhiteSpace(nextContent) && !nextContent.EndsWith("\n", StringComparison.Ordinal))
-                {
-                    nextContent += "\n";
-                    addedNl++;
-                }
-
-                if (!unsafePath && indexByNorm.TryGetValue(nextPath, out int existingIdx))
-                {
-                    staged[existingIdx] = new PrPayloadFileEntry { Path = nextPath, Content = nextContent };
-                    deduped++;
-                    continue;
-                }
-                if (!unsafePath)
-                    indexByNorm[nextPath] = staged.Count;
-                staged.Add(new PrPayloadFileEntry { Path = nextPath, Content = nextContent });
-            }
-
-            int fixes = normPaths + deduped + normEol + addedNl;
-            var afterReport = VerifyPrFilePayloads(staged, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
-            var res = new PrPayloadSanitizeResult
-            {
-                Changed = fixes > 0,
-                FixesApplied = fixes,
-                NormalizedPaths = normPaths,
-                DedupedFiles = deduped,
-                NormalizedLineEndings = normEol,
-                AddedTrailingNewlines = addedNl,
-                BeforeReport = beforeReport,
-                AfterReport = afterReport,
-            };
-            res.Files.AddRange(staged);
-            return res;
         }
     }
 }

@@ -15,6 +15,8 @@
 //! - `newcomer`: two accounts. A hauler takes the arm's work beside the house's traffic, and a
 //!   player who never joined arrives at Isidis after the operation and reads who won from the
 //!   terms.
+//! - `captain` (doc 53 Q-53-36): a captain commits their own ship to an operation, and the rule for
+//!   whose ship she is is the port's.
 //!
 //! One module: `cargo nextest run -p mush-composition --test op8_campaign -E 'test(/^empty_run::/)'`.
 
@@ -28,6 +30,8 @@ mod support;
 #[path = "op8_campaign/rig.rs"]
 mod rig;
 
+#[path = "op8_campaign/captain.rs"]
+mod captain;
 #[path = "op8_campaign/empty_run.rs"]
 mod empty_run;
 #[path = "op8_campaign/newcomer.rs"]

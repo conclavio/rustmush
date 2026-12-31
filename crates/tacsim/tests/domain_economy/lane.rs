@@ -28,7 +28,6 @@
 use crate::support;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use mush_content::ContentState;
 use mush_core::{CanonicalId, GOD, ObjId, ObjKind};
@@ -46,60 +45,6 @@ use tacsim::{
 };
 
 use support::ground::{UNSIGNED, sign};
-
-/// **The lane's pin**, v4 (doc 19 cut A.1: the twelve bodies with element tables,
-/// the legs re-timed to the three-dimensional chords): a new version beside the
-/// v1, v2 and v3 ledger rows, never an earlier version re-signed in place (lead
-/// ruling L0b).
-///
-/// Doc 20 cut SM.2: v9, the six mining sites (re-signed with
-/// `TACSIM_WRITE_CONTENT=1 cargo test -p tacsim --test domain_economy lane::ic2_the_lane_pack_is_pinned`).
-/// Doc 20 cut SM.3a: v10, the programme's `refits` row and Occator's rig pool (was
-/// `cce73a4c…` at v9).
-/// Doc 20 cut SM.5: v11, the Ceres ore bids with their daily refresh, the programme's
-/// fixed `reference_minor`, Occator's appended raise and the Registry's licence block
-/// (was `3f49d176…` at v10).
-/// Doc 20 cut SM.10: v12, the claim fees beside the licence's, the Pallas Syndicate and Occator
-/// Rim's paper (was `c7239b0a…` at v11).
-/// Doc 20 cut SM.12a: v14, the Exchange's and Occator's mills (was `34d47907…` at v13, relay R9b).
-/// Doc 20 cut SM.12b: v15, Occator's yard (was `c507f74c…` at v14).
-/// Doc 39 cut IN.1: v20, the ladder (Kasei's alloys at 450, the Yards' fittings at 520, the
-/// Co-op's fittings bid at 600) and
-/// cut IN.4 (the workshops' cost model and Tycho Mutual's recovery row; was `10fcdaa6…` at v19).
-/// Doc 39 cut IN.6: v22, the seeded part rows at Occator and Stickney Yards (was `790ab79b…` at
-/// v21).
-/// Doc 42 cut CR.2: v23, the IC ports' `authority` and `release_fee_cr` (was `af3f150a…` at v22).
-/// Doc 39 cut IN.5: v24, Stickney's refinery and works, the Ceres works and Freeport Works with its
-/// carbon ask (was `ed543059…` at v23).
-/// Doc 39 cut IN.7: v26, Stickney Yards' strategic-ore bid and the seeded part rows retired (was
-/// `0d07927c…` at v24, IN.9's v25 between).
-/// Doc 39 cut IN.9: v27, Stickney Yards' yard (was `cea6221c…` at v26).
-/// Doc 47 unit CO.10: v34, Occator's wrecker design (was `f645d378…` at v33).
-/// Doc 48 unit PL.1: v35, Occator's propellant refine and the Ceres refinery (was `9e78ca9a…` at
-/// v34).
-/// Doc 48 unit PL.2: v36, the farms, the fab and Titan's carbon mill (was `4db678a2…` at v35).
-/// Doc 48 unit PL.3: v37, Stickney Yards' munitions processes (was `a38bdfa0…` at v36).
-/// Doc 48 unit EX.3: v38, the port orgs' market roles (was `f668f711…` at v37).
-/// Doc 48 unit PL.8: v41, the workshops' part bids (was `80a752d6…` at v40; `622abacb…` at v39;
-/// `3e569568…` at v38).
-/// Doc 48 unit EX.9: v42, the consumers' rows (was `3ba2ea9d…` at v41).
-/// Doc 48 unit EX.10: v43, the hauling house and Deimos's consumers (was `7c9b9614…` at v42).
-/// Doc 48e lane L4: v44, the consumers' refresh and Titan's ice (was `8a4361c4…` at v43).
-/// Doc 50 cut KC.0: v45, the regions block (was `c8e6fd26…` at v44).
-/// Doc 50 cut OP.1: v46, the Isidis Concession (was `ecb08a2c…` at v45).
-/// Doc 50 cut KC.2: v47, the Kirkwood terms row and the Republic customs office (was `865dd33d…` at v46).
-/// Doc 50 cut KC.4: v48, the Republic row's Co-op share (was `4b67bcae…` at v47).
-/// Doc 50 cut OP.4: v49, the tank farm's drain and its bid's refresh (was `117842fb…` at v48).
-/// Doc 50 cut OP.5: v50, the Isidis import duty under the Republic (was `3a9a5f7f…` at v49).
-/// Doc 50 cut OP.7b: v51, the Republic Customs store at Stickney, its capital and its acceptor role (was `c9bcd33c…` at v50).
-/// Doc 50b item 9: v52, Meridiani Security Group at Isidis (was `137c9144…` at v51).
-/// Doc 50 cut OP.8's retune: v53, the tank farm's drain at a tonne an IC day (was `4cc4a823…` at
-/// v52).
-/// Doc 50 cut OP.8's second Ceres hull: v54, VCC-03 in Ceres' hauling house (was `24b611e5…` at
-/// v53).
-/// Wave 168: v55, direct Ceres↔Stickney routes `ceres_stickney_direct` & `stickney_ceres_direct`
-/// (was `beb80901…` at v54).
-const LANE_DIGEST: &str = "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
 
 /// The date the lane's bodies stand at (the script's chord minimum, R4).
 const LANE_DATE: &str = "2351-05-13";
@@ -151,14 +96,6 @@ const ALL_ROUTES: [&str; 10] = [
     "stickney_isidis",
     "isidis_stickney",
 ];
-
-fn content_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("content")
-}
-
-fn writing() -> bool {
-    std::env::var("TACSIM_WRITE_CONTENT").is_ok_and(|v| v == "1")
-}
 
 fn cid(word: &str) -> CanonicalId {
     CanonicalId::new(word).expect("a canonical id")
@@ -257,7 +194,8 @@ fn coast_kms(class: &CanonicalId) -> u32 {
 /// IN.6's.
 #[test]
 fn in5_strip_industry_rebuilds_the_published_v23() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(23, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 23.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_industry(&mut doc);
@@ -285,7 +223,8 @@ fn in5_strip_industry_rebuilds_the_published_v23() {
 /// is IN.5's lane digest for v24, and the strip is idempotent.
 #[test]
 fn in7_strip_part_recipes_rebuilds_the_published_v24() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(24, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 24.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_part_recipes(&mut doc);
@@ -304,7 +243,8 @@ fn in7_strip_part_recipes_rebuilds_the_published_v24() {
 /// Stickney Yards' yard, re-signed at 26, is IN.7's lane digest, and the strip is idempotent.
 #[test]
 fn in9_strip_yard_rebuilds_the_published_v26() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(26, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 26.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_yard(&mut doc);
@@ -324,7 +264,8 @@ fn in9_strip_yard_rebuilds_the_published_v26() {
 /// strip is idempotent.
 #[test]
 fn rs6a_strip_tycho_house_rebuilds_the_published_v27() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(27, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 27.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_tycho_house(&mut doc);
@@ -343,7 +284,8 @@ fn rs6a_strip_tycho_house_rebuilds_the_published_v27() {
 /// the Trust's raise, re-signed at 28, is RS.6a's lane digest, and the strip is idempotent.
 #[test]
 fn in10_strip_trust_raise_rebuilds_the_published_v28() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(28, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 28.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_trust_raise(&mut doc);
@@ -363,7 +305,8 @@ fn in10_strip_trust_raise_rebuilds_the_published_v28() {
 /// strip is idempotent.
 #[test]
 fn floor_strip_licence_grace_rebuilds_the_published_v29() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(29, LANE_JSON)).expect("the lane is JSON");
     assert_eq!(
         doc["entries"]["ceres_port"]["def"]["licence"]["grace_ic_days"], 28,
         "owner rule, 2026-11-04: the license's grace is 28 IC days"
@@ -437,7 +380,8 @@ fn e48_consumers_refresh_and_titan_makes_its_volatiles() {
 /// re-signed at 45, is doc 50 cut KC.0's digest.
 #[test]
 fn op1_strip_isidis_rebuilds_the_published_v45() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(45, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 45.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_isidis(&mut doc);
@@ -457,7 +401,8 @@ fn op1_strip_isidis_rebuilds_the_published_v45() {
 /// 54, is OP.8's second-hull digest.
 #[test]
 fn wave168_strip_direct_ceres_stickney_rebuilds_the_published_v54() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(54, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 54.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_direct_ceres_stickney(&mut doc);
@@ -476,7 +421,8 @@ fn wave168_strip_direct_ceres_stickney_rebuilds_the_published_v54() {
 /// shipped v54 less VCC-03's row in Ceres' hauling house, re-signed at 53, is the retune's digest.
 #[test]
 fn op8_strip_second_hull_rebuilds_the_published_v53() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(53, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 53.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_second_hull(&mut doc);
@@ -495,7 +441,8 @@ fn op8_strip_second_hull_rebuilds_the_published_v53() {
 /// with the tank farm's drain back at 20 t an IC day, re-signed at 52, is doc 50b item 9's digest.
 #[test]
 fn op8_strip_farm_drain_rebuilds_the_published_v52() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(52, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 52.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_farm_drain(&mut doc);
@@ -514,7 +461,8 @@ fn op8_strip_farm_drain_rebuilds_the_published_v52() {
 /// Meridiani Security Group's row at Isidis, re-signed at 51, is OP.7b's digest.
 #[test]
 fn b50_strip_meridiani_rebuilds_the_published_v51() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(51, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 51.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_meridiani(&mut doc);
@@ -534,7 +482,8 @@ fn b50_strip_meridiani_rebuilds_the_published_v51() {
 /// 50, is OP.5's digest.
 #[test]
 fn op7b_strip_customs_store_rebuilds_the_published_v50() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(50, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 50.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_customs_store(&mut doc);
@@ -553,7 +502,8 @@ fn op7b_strip_customs_store_rebuilds_the_published_v50() {
 /// Isidis row's terms, re-signed at 49, is OP.4's digest.
 #[test]
 fn op5_strip_import_duty_rebuilds_the_published_v49() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(49, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 49.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_import_duty(&mut doc);
@@ -572,7 +522,8 @@ fn op5_strip_import_duty_rebuilds_the_published_v49() {
 /// tank farm's `consume` row and its bid's `refresh`, re-signed at 48, is KC.4's digest.
 #[test]
 fn op4_strip_tank_farm_rebuilds_the_published_v48() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(48, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 48.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_tank_farm(&mut doc);
@@ -591,7 +542,8 @@ fn op4_strip_tank_farm_rebuilds_the_published_v48() {
 /// terms rows' `coop_share_permille`, re-signed at 47, is KC.2's digest.
 #[test]
 fn kc4_strip_coop_share_rebuilds_the_published_v47() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(47, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 47.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_coop_share(&mut doc);
@@ -610,7 +562,8 @@ fn kc4_strip_coop_share_rebuilds_the_published_v47() {
 /// Kirkwood row's terms and the Republic's customs office, re-signed at 46, is OP.1's digest.
 #[test]
 fn kc2_strip_terms_rebuilds_the_published_v46() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(46, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 46.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_terms(&mut doc);
@@ -629,7 +582,8 @@ fn kc2_strip_terms_rebuilds_the_published_v46() {
 /// `regions` block, re-signed at 44, is doc 48e lane L4's digest.
 #[test]
 fn kc0_strip_regions_rebuilds_the_published_v44() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(44, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 44.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_regions(&mut doc);
@@ -649,7 +603,8 @@ fn kc0_strip_regions_rebuilds_the_published_v44() {
 /// (production G21), re-signed at 43, is EX.10's lane digest.
 #[test]
 fn e48_strip_refresh_and_ice_rebuilds_the_published_v43() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(43, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 43.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_refresh_and_ice(&mut doc);
@@ -669,7 +624,8 @@ fn e48_strip_refresh_and_ice_rebuilds_the_published_v43() {
 /// rows, re-signed at 42, is EX.9's lane digest.
 #[test]
 fn ex10_strip_hauling_rebuilds_the_published_v42() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(42, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 42.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_hauling(&mut doc);
@@ -688,7 +644,8 @@ fn ex10_strip_hauling_rebuilds_the_published_v42() {
 /// the consumers' `consume` rows, re-signed at 41, is PL.8's lane digest.
 #[test]
 fn ex9_strip_consumption_rebuilds_the_published_v41() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(41, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 41.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_consumption(&mut doc);
@@ -708,7 +665,8 @@ fn ex9_strip_consumption_rebuilds_the_published_v41() {
 /// PL.6's lane digest.
 #[test]
 fn pl8_strip_parts_market_rebuilds_the_published_v40() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(40, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 40.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_parts_market(&mut doc);
@@ -728,7 +686,8 @@ fn pl8_strip_parts_market_rebuilds_the_published_v40() {
 /// PL.5's lane digest.
 #[test]
 fn pl6_strip_ceres_yard_rebuilds_the_published_v39() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(39, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 39.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_ceres_yard(&mut doc);
@@ -748,7 +707,8 @@ fn pl6_strip_ceres_yard_rebuilds_the_published_v39() {
 /// and asks, re-signed at 38, is EX.3's lane digest.
 #[test]
 fn pl5_strip_escrow_asks_rebuilds_the_published_v38() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(38, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 38.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_escrow_asks(&mut doc);
@@ -768,7 +728,8 @@ fn pl5_strip_escrow_asks_rebuilds_the_published_v38() {
 /// digest.
 #[test]
 fn ex3_strip_roles_rebuilds_the_published_v37() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(37, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 37.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_roles(&mut doc);
@@ -788,7 +749,8 @@ fn ex3_strip_roles_rebuilds_the_published_v37() {
 /// munitions rows, re-signed at 36, is PL.2's lane digest.
 #[test]
 fn pl3_strip_munitions_rebuilds_the_published_v36() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(36, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 36.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_munitions(&mut doc);
@@ -808,7 +770,8 @@ fn pl3_strip_munitions_rebuilds_the_published_v36() {
 /// asks), re-signed at 35, is PL.1's lane digest.
 #[test]
 fn pl2_strip_producers_rebuilds_the_published_v35() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(35, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 35.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_producers(&mut doc);
@@ -828,7 +791,8 @@ fn pl2_strip_producers_rebuilds_the_published_v35() {
 /// 34, is CO.10's lane digest.
 #[test]
 fn pl1_strip_refine_rebuilds_the_published_v34() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(34, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 34.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_refine(&mut doc);
@@ -848,7 +812,8 @@ fn pl1_strip_refine_rebuilds_the_published_v34() {
 /// ruling's lane digest.
 #[test]
 fn co10_strip_wrecker_rebuilds_the_published_v33() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(33, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 33.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_wrecker(&mut doc);
@@ -868,7 +833,8 @@ fn co10_strip_wrecker_rebuilds_the_published_v33() {
 /// bid, re-signed at 32, is IN.11's lane digest.
 #[test]
 fn in11_strip_stickney_carbon_rebuilds_the_published_v32() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(32, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 32.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_stickney_carbon(&mut doc);
@@ -888,7 +854,8 @@ fn in11_strip_stickney_carbon_rebuilds_the_published_v32() {
 /// re-signed at 31, is the player-response floor's lane digest.
 #[test]
 fn in11_strip_strategic_ask_rebuilds_the_published_v31() {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(31, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = 31.into();
     doc["manifest"]["digest"] = UNSIGNED.into();
     support::lane_chain::strip_strategic_ask(&mut doc);
@@ -905,61 +872,16 @@ fn in11_strip_strategic_ask_rebuilds_the_published_v31() {
 
 #[test]
 fn ic2_the_lane_pack_is_pinned() {
-    let relative = "lane/ceres_phobos.json";
-    if writing() {
-        let path = content_dir().join(relative);
-        let raw = std::fs::read_to_string(&path).expect("the content file exists");
-        let declared = mush_content::parse_pack(&raw)
-            .expect("the pack parses")
-            .manifest()
-            .digest()
-            .to_hex();
-        let signed = sign(&raw.replace(&declared, UNSIGNED));
-        std::fs::write(&path, &signed).expect("the content file is writable");
-        let digest = mush_content::parse_pack(&signed)
-            .expect("the signed pack parses")
-            .manifest()
-            .digest()
-            .to_hex();
-        println!("    const LANE_DIGEST: &str = \"{digest}\";");
-        let relay_path = content_dir().join("relays/luna_ceres.json");
-        let relay_raw = std::fs::read_to_string(&relay_path).expect("the relay file exists");
-        let relay_declared = mush_content::parse_pack(&relay_raw)
-            .expect("the relay pack parses")
-            .manifest()
-            .digest()
-            .to_hex();
-        let relay_signed = sign(&relay_raw.replace(&relay_declared, UNSIGNED));
-        std::fs::write(&relay_path, &relay_signed).expect("the relay file is writable");
-        let relay_digest = mush_content::parse_pack(&relay_signed)
-            .expect("the signed relay pack parses")
-            .manifest()
-            .digest()
-            .to_hex();
-        println!("    const RELAY_DIGEST: &str = \"{relay_digest}\";");
-        return;
-    }
     let pack = lane();
     let manifest = pack.manifest();
     assert_eq!(manifest.id().as_str(), LANE_PACK);
     assert_eq!(manifest.version(), LANE_VERSION);
-    assert_eq!(
-        manifest.version(),
-        55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes (v54 at doc 50 cut OP.8's second Ceres hull, v53 at doc 50 cut OP.8, v52 at doc 50b item 9, v51 at doc 50 cut OP.7b, v50 at doc 50 cut OP.5, v49 at doc 50 cut OP.4, v48 at doc 50 cut KC.4, v47 at doc 50 cut KC.2, v46 at doc 50 cut OP.1, v45 at doc 50 cut KC.0, v44 at doc 48e lane L4, v43 at doc 48 unit EX.10, v42 at doc 48 unit EX.9, v41 at doc 48 unit PL.8, v40 at doc 48 unit PL.6, v39 at doc 48 unit PL.5, v38 at doc 48 unit EX.3, v37 at doc 48 unit PL.3, v36 at doc 48 unit PL.2, v35 at doc 48 unit PL.1, v34 at doc 47 unit CO.10, v33 at the owner's IN.11 house-restock ruling, v32 at doc 39 cut IN.11, v31 at the player-response floor, v29 at doc 39 cut IN.10, v28 at doc 41 cut RS.6a, v27 at doc 39 cut IN.9, v26 at doc 39 cut IN.7, v24 at doc 39 cut IN.5, v23 at doc 42 cut CR.2, v22 at doc 39 cut IN.6, v21 at doc 41 cut RS.1, v20 at doc 39 cuts IN.1 and IN.4, v19 at GC.13, v18 at GC.7, v17 at S.1, v16 at CF.6c, v15 at SM.12b, v14 at SM.12a, v13 at relay R9b, v12 at doc 20 cut SM.10) (v11 \
-         at SM.5, v10 at SM.3a, v9 at SM.2, v8 at A.8, v7 at A.7, v6 at A.4b, v5 at A.4, v4 at A.1)"
-    );
     assert_eq!(manifest.kind(), tacsim::PackKind::CampaignSeed);
     assert!(manifest.requires().is_empty(), "the lane requires nothing");
-    assert_eq!(
-        manifest.digest().to_hex(),
-        LANE_DIGEST,
-        "the lane's digest moved; re-review the content and re-pin it"
-    );
     // The production content latch reads raw authored values; its digest must
     // agree with the typed lane loader even for sub-micro-AU moon data.
     let raw = mush_content::load_pack(LANE_JSON).expect("the production content pack verifies");
-    assert_eq!(raw.manifest().digest().to_hex(), LANE_DIGEST);
+    assert_eq!(raw.manifest().digest(), manifest.digest());
     let mut kinds: Vec<(String, String)> = raw
         .entries()
         .iter()
@@ -2282,7 +2204,8 @@ fn sm10_lane_v12_carries_the_fees_the_syndicate_and_the_paper() {
     }
     assert_eq!((papered, held), (12, 4));
     // The v11 shape is the published v11.
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(11, LANE_JSON)).expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(11);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     support::claims::strip_claims(&mut doc);

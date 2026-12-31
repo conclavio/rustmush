@@ -24,6 +24,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: true,
+    // Which script loads which: `scripts/login-size.mjs` reads it to hold the budget of the login page.
+    manifest: true,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -49,8 +51,14 @@ export default defineConfig({
     fs: {
       strict: true,
       // The playtest guide is bundled from the repo's docs (`?raw` import in
-      // GuideView.svelte); allow that one file beside the web root.
-      allow: [".", "../docs/playthrough.md"],
+      // GuideView.svelte), and the shipped ammunition and space mount packs
+      // from the rules content (`shipped-guns.ts`); allow those beside the web root.
+      allow: [
+        ".",
+        "../docs/playthrough.md",
+        "../crates/tacsim/content/ammunition",
+        "../crates/tacsim/content/space/mounts.json",
+      ],
     },
     proxy: {
       "/api": { target: backend },
@@ -62,6 +70,8 @@ export default defineConfig({
     // file that mounts a component opts in with `// @vitest-environment jsdom`
     // on its first line (`src/components/CockpitScreen.test.ts`).
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    // A player whose own time is UTC reads each hour once. A test of another zone sets it (`ownTime.test.ts`).
+    env: { TZ: "UTC" },
+    include: ["src/**/*.test.ts", "screens/**/*.test.ts"],
   },
 });

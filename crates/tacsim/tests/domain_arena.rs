@@ -29,6 +29,8 @@ mod field_raiders_rig;
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
+#[path = "support/port_sample.rs"]
+mod port_sample;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;
@@ -91,6 +93,8 @@ mod sheet;
 mod shipped_scale;
 #[path = "domain_arena/sight.rs"]
 mod sight;
+#[path = "domain_arena/studio_scripts.rs"]
+mod studio_scripts;
 #[path = "domain_arena/twin.rs"]
 mod twin;
 #[path = "domain_arena/weapons.rs"]

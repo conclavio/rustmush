@@ -743,6 +743,7 @@ async fn an_observer_frame_reaches_its_watcher_and_no_pilot() {
         now_ms: 0,
         tempo: tacsim::arena::clock::Tempo::Quiet,
         in_flight: 4_242,
+        objective: None,
         units: Vec::new(),
     };
     arenas

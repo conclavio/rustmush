@@ -51,7 +51,7 @@ namespace TacSim.Tests
             Assert.Less(mirrorSide.IncomingThreats[0].BreachSideS.Value, mirrorSide.IncomingThreats[0].BreachFrontS.Value);
 
             var biped = TacSimCombatDuelModel.SimulateUnitDuel(tank, "biped_mk1", 800.0, "front");
-            Assert.AreEqual("Biped Walker Mk1", biped.TargetLabel);
+            Assert.AreEqual("Mk1 biped", biped.TargetLabel);
             Assert.AreEqual(450, biped.TargetArmor);
 
             // Beam 1/5th armor rule
@@ -67,36 +67,64 @@ namespace TacSim.Tests
             var missileDuel = TacSimCombatDuelModel.SimulateUnitDuel(tank, "heavy_mk1", 2500.0, "front");
             Assert.AreEqual(120, missileDuel.Weapons[0].AmmoEnduranceS);
             Assert.IsTrue(missileDuel.RunsDryBeforeKill);
+
+            // B-391: a unit that runs dry first is in range and armed, so no finding says that it cannot engage.
+            // The presets are shared objects, so the deep target is a draft of its own.
+            var heavy = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            heavy.Sections[0].Internals = 5000;
+            var dry = TacSimUnitCompareModel.AnalyzeMatchupParity(tank, heavy,
+                new TacSimUnitCompareModel.StudioUnitMatchupParityOptions { RangeM = 1000, Facet = "front" });
+            Assert.IsFalse(dry.LeftTtkS.HasValue);
+            Assert.IsTrue(dry.RightTtkS.HasValue);
+            Assert.IsTrue(dry.Findings.Exists(f => f.Code == "AMMO_DRY_BEFORE_KILL"));
+            Assert.IsFalse(dry.Findings.Exists(f => f.Code == "UNARMED_OR_OUTRANGED"));
+
+            // B-391: past the heat ceiling only the gun that makes heat is held back.
+            var mixed = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            var laser = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc).Components.Find(c => c.RoleKind == "weapon");
+            laser.Id = "laser";
+            laser.RefId = "tacsim.weapon.laser_mk1";
+            var cannonOnly = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            mixed.Components.Add(laser);
+            mixed.HeatMax = 60;
+            mixed.HeatDissipationPerS = 0;
+            var mixedHot = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            mixed.HeatDissipationPerS = 100;
+            var mixedCool = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            Assert.Less(mixedHot.OverheatTimeS.Value, mixedCool.TimeToKillS.Value);
+            Assert.Greater(mixedHot.TimeToKillS.Value, mixedCool.TimeToKillS.Value);
+            Assert.Less(mixedHot.TimeToKillS.Value, cannonOnly.TimeToKillS.Value);
         }
 
         [Test]
-        public void CombatDuelModel_ScalesBurstHeatAndSupportsWeaponOverrides()
+        public void CombatDuelModel_ReadsALaidGunAndHeatsOncePerPull()
         {
             var tankDraft = TacSimContentWizardModel.BuildNewUnitDraft("burst_laser_tank", "Burst Laser Tank", "line_tank");
             var tank = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
             for (int i = 0; i < tank.Components.Count; i++)
                 if (tank.Components[i].RoleKind == "weapon") tank.Components[i].RefId = "tacsim.weapon.pulse_burst_mk2";
 
-            var overrides = new System.Collections.Generic.Dictionary<string, DuelWeaponSpec>
-            {
-                ["tacsim.weapon.pulse_burst_mk2"] = new DuelWeaponSpec
-                {
-                    Label = "Mk2 Burst Laser",
-                    Delivery = "beam",
-                    CycleMs = 5000,
-                    Burst = 3,
-                    Damage = 50,
-                    Heat = 10,
-                    CountPerLoad = 300,
-                }
-            };
-            var res = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front", overrides);
+            const string gunId = "tacsim.weapon.pulse_burst_mk2";
+            var pack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.pulse_burst"", ""version"": 1 },
+                ""entries"": { ""tacsim.weapon.pulse_burst_mk2"": { ""kind"": ""weapon"", ""def"": {
+                    ""label"": ""Mk2 Burst Laser"", ""delivery"": ""beam"", ""cycle_ms"": 5000, ""burst_rounds"": 3,
+                    ""heat_per_shot"": 10, ""ammunition"": ""tacsim.ammunition.laser_charge"",
+                    ""bands"": [{ ""max_range_cm"": 200000, ""dispersion_mrad"": 2 }]
+                } } }
+            }");
+            var unknown = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front");
+            Assert.IsFalse(unknown.Weapons[0].Simulated, "No pack holds this gun, so it has no figures.");
+            CollectionAssert.AreEqual(new[] { gunId }, TacSimCombatDuelModel.GunsNotSimulated(unknown));
+
+            var guns = TacSimGunCatalogModel.Lay(new[] { pack });
+            var res = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front", guns);
+            Assert.IsTrue(res.Weapons[0].Simulated);
             Assert.AreEqual("Mk2 Burst Laser", res.Weapons[0].Label);
-            Assert.AreEqual(6.0, res.Weapons[0].HeatPerSec, 0.01);
+            Assert.AreEqual(2.0, res.Weapons[0].HeatPerSec, 0.01, "One pull heats once, whatever the burst.");
 
             // Out-of-range laser does not trigger overheating or add firing heat
-            overrides["tacsim.weapon.pulse_burst_mk2"].MaxRangeM = 2000.0;
-            var outOfRange = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 3500.0, "front", overrides);
+            var outOfRange = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 3500.0, "front", guns);
             Assert.IsFalse(outOfRange.Weapons[0].InRange);
             Assert.IsFalse(outOfRange.OverheatTimeS.HasValue);
             Assert.IsTrue(outOfRange.ThermalStatus.Contains("Cold"));
@@ -138,10 +166,10 @@ namespace TacSim.Tests
                 view.Refresh(tankDoc, null);
                 Assert.IsNotNull(view.LastBenchmarkMatrix);
                 Assert.AreEqual(6, view.LastBenchmarkMatrix.Rows.Count);
-                Assert.AreEqual(58, view.LastBenchmarkMatrix.WinRatePct);
+                Assert.AreEqual(75, view.LastBenchmarkMatrix.WinRatePct);
                 Assert.AreEqual("competitive", view.LastBenchmarkMatrix.MetaVerdict);
                 Assert.AreEqual("heavy_mk1", view.LastBenchmarkMatrix.ToughestMatchupTargetId);
-                StringAssert.Contains("Benchmark Matrix (6 hulls): 58%", view.TelemetryText);
+                StringAssert.Contains("Benchmark Matrix (6 hulls): 75%", view.TelemetryText);
 
                 Assert.IsNotNull(view.LastCounterPickMatrix);
                 Assert.AreEqual(6, view.LastCounterPickMatrix.TotalOpponents);

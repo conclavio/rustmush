@@ -1,6 +1,7 @@
 <script lang="ts">
   // Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
   // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
+  import { onDestroy, tick } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -10,11 +11,13 @@
     applyLorePoolToDoc,
     applyNpcModelToDoc,
     CREW_DUTIES,
-    type CrewDuty,
     duplicateNpcInDoc,
     extractLorePools,
     extractNpcModels,
     type LorePoolEditorModel,
+    newCrewTerms,
+    newPassengerTerms,
+    venueOfStation,
     nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
@@ -24,40 +27,36 @@
     removeNpcFromDoc,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     buildNpcNetworkGraph,
     computeNpcByteBudgets,
   } from "$lib/content/quest-npc-graph";
   import {
     assembleNpcPromptPreview,
-    autoGroundCastPackDialogue,
     createNpcFromRolePreset,
     NPC_ROLE_PRESETS,
     type NpcRolePresetId,
     probeNpcDialogue,
     runCastPackDialogueQa,
     runNpcDialogueBattery,
+    defaultRoomOf,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
-    DEFAULT_CAST_DAILY_TOKEN_CAP,
     analyzeCastPackReleaseGate,
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
     auditCatalogCastCoverage,
-    healCastPackFull,
-    healCastPackHygieneAndBudget,
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
     type CharterPortfolioPackInput,
     analyzeCharterPackReadiness,
     auditCatalogCharterPortfolio,
-    healCharterPackFull,
     isCharterPortfolioPackDoc,
-    repairCharterContracts,
-    seedMissingCharterCoverage,
   } from "$lib/content/charter-contract-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -94,10 +93,7 @@
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
-  let castTokenCap = $state<number>(DEFAULT_CAST_DAILY_TOKEN_CAP);
-  const castReleaseGate = $derived(
-    analyzeCastPackReleaseGate(documentJson, catalog, castTokenCap),
-  );
+  const castReleaseGate = $derived(analyzeCastPackReleaseGate(documentJson, catalog));
   const catalogCastCoverage = $derived(auditCatalogCastCoverage(catalog));
   const castBudget = $derived(castReleaseGate.budget);
   const charterReadiness = $derived(
@@ -133,7 +129,7 @@
     if (!catalogCharterPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogCharterPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogCharterPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         charterPortfolioCopyNote = "Copied Charter Portfolio (.md)";
         return;
       } catch {
@@ -170,15 +166,6 @@
     documentJson ? runCastPackDialogueQa(documentJson) : null,
   );
 
-  function triggerAutoGroundCastDialogue(): void {
-    if (!documentJson) return;
-    const res = autoGroundCastPackDialogue(documentJson);
-    if (res.changed) {
-      onChange(res.doc);
-    }
-    onStatus?.(res.summary);
-  }
-
   const activeLorePool = $derived<LorePoolEditorModel | null>(
     lorePools.find((l) => l.entryId === selectedEntryId) ??
       (roleFilter === "lore" ? (lorePools[0] ?? null) : null),
@@ -199,7 +186,7 @@
   function commitNpc(updated: NpcEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyNpcModelToDoc(documentJson, updated));
+    onChange(applyNpcModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function commitLorePool(updated: LorePoolEditorModel): void {
@@ -210,13 +197,15 @@
 
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
     const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
+    const at = defaultRoomOf(documentJson, catalog.stations);
+    const port = venueOfStation(catalog.ports, at.roomPack);
     const model: NpcEditorModel = {
       slug,
       entryId,
       name: "New Corridor Specialist",
       tier: "minor",
-      roomPack: "neighborhood.ceres_freeport",
-      room: "room.c10_slack_line",
+      roomPack: at.roomPack,
+      room: at.room,
       enabled: true,
       cooldownS: null,
       dailyTokens: null,
@@ -239,47 +228,29 @@
             : ["npc.lore"],
       commandRefs:
         role === "crew"
-          ? ["+crew"]
+          ? ["+sortie"]
           : role === "passenger"
             ? ["+passage", "+ship"]
             : [],
       tags: ["corridor_trade", "port_ceres"],
       lore: [],
       role,
-      crewTerms:
-        role === "crew"
-          ? {
-              schema: 1,
-              npc: entryId,
-              port: "ceres_port",
-              duties: ["recovery"],
-              fee_minor: 50_000,
-              daily_wage_minor: 2_500,
-            }
-          : null,
-      passengerTerms:
-        role === "passenger"
-          ? {
-              npc: entryId,
-              origin: "ceres_port",
-              destination: "stickney_port",
-              fare_minor: 45_000,
-              deadline_days: 14,
-              opening: "Looking for a berth to Stickney Yards before the next shift.",
-              settled: "Obliged for the lift, Captain.",
-            }
-          : null,
+      crewTerms: role === "crew" ? newCrewTerms(entryId, port) : null,
+      passengerTerms: role === "passenger" ? newPassengerTerms(entryId, port) : null,
     };
     commitNpc(model);
   }
 
   function addNpcFromPreset(): void {
     if (!documentJson) return;
+    const at = activeNpc ?? defaultRoomOf(documentJson, catalog.stations);
     const res = createNpcFromRolePreset(
       documentJson,
       selectedPresetId,
-      activeNpc?.roomPack,
-      activeNpc?.room,
+      at.roomPack,
+      at.room,
+      catalog.packs,
+      catalog.ports,
     );
     roleFilter = "all";
     selectedEntryId = res.entryId;
@@ -316,7 +287,7 @@
   function handleRemoveActiveNpc(): void {
     if (!documentJson || !activeNpc) return;
     if (activeCatalogMeta?.latched) {
-      onError(`Cannot remove latched NPC ${activeNpc.entryId} (D-34-9).`);
+      onError(`Cannot remove latched NPC ${activeNpc.entryId}.`);
       return;
     }
     const codeBoundIds = catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id);
@@ -339,36 +310,44 @@
     onStatus(`Removed lore pool ${activeLorePool.entryId}.`);
   }
 
+  /** What a `passenger` entry pays, in rising order: the writer keeps each at or above the one before. */
+  const FARE_FIELDS = [
+    { key: "opening_fare_minor", label: "Opening Fare Minor" },
+    { key: "max_fare_minor", label: "Highest Fare Minor (≥ Opening)" },
+    { key: "funding_minor", label: "Funds Minor (≥ Highest Fare)" },
+  ] as const;
+
+  /** The pack may hold a higher fare than the author typed, so the field shows the stored one. */
+  async function commitFare(
+    npc: NpcEditorModel,
+    key: (typeof FARE_FIELDS)[number]["key"],
+    input: HTMLInputElement,
+  ): Promise<void> {
+    commitNpc({
+      ...npc,
+      passengerTerms: { ...npc.passengerTerms!, [key]: Number(input.value) || 1 },
+    });
+    await tick();
+    const stored = npcOf(npc.entryId)?.passengerTerms?.[key];
+    if (stored !== undefined) input.value = String(stored);
+  }
+
   function switchNpcRole(
     npc: NpcEditorModel,
     nextRole: "station" | "crew" | "passenger",
   ): void {
     const next: NpcEditorModel = { ...npc, role: nextRole };
+    const port = venueOfStation(catalog.ports, npc.roomPack);
     if (nextRole === "crew") {
-      next.crewTerms = next.crewTerms ?? {
-        schema: 1,
-        npc: next.entryId,
-        port: "ceres_port",
-        duties: ["recovery"],
-        fee_minor: 50_000,
-        daily_wage_minor: 2_500,
-      };
+      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId, port);
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
-      if (!next.commandRefs.includes("+crew")) {
-        next.commandRefs = ["+crew"];
+      if (!next.commandRefs.includes("+sortie")) {
+        next.commandRefs = ["+sortie"];
       }
     } else if (nextRole === "passenger") {
-      next.passengerTerms = next.passengerTerms ?? {
-        npc: next.entryId,
-        origin: "ceres_port",
-        destination: "stickney_port",
-        fare_minor: 45_000,
-        deadline_days: 14,
-        opening: "Looking for passage down the corridor.",
-        settled: "Safe berth and fair accounts, Captain.",
-      };
+      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
       if (!next.interfaces.includes("passenger")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "hire"), "passenger"];
       }
@@ -381,7 +360,7 @@
     commitNpc(next);
   }
 
-  function toggleCrewDuty(npc: NpcEditorModel, duty: CrewDuty): void {
+  function toggleCrewDuty(npc: NpcEditorModel, duty: string): void {
     if (!npc.crewTerms) return;
     const has = npc.crewTerms.duties.includes(duty);
     const nextDuties = has
@@ -411,9 +390,25 @@
     }
   }
 
+  let closed = false;
+  onDestroy(() => (closed = true));
+
+  /** The pack open here, or null once this tab is closed. */
+  function openPackId(): string | null {
+    if (closed) return null;
+    const doc = documentJson as { manifest?: { id?: unknown } } | null;
+    return typeof doc?.manifest?.id === "string" ? doc.manifest.id : "";
+  }
+
+  function npcOf(entryId: string | undefined): NpcEditorModel | undefined {
+    return closed ? undefined : npcs.find((n) => n.entryId === entryId);
+  }
+
   async function runAssist(scope: string, createNew = false): Promise<void> {
     if (!rpc) return;
     assistingScope = scope;
+    const askedPackId = openPackId();
+    const askedEntryId = createNew ? undefined : activeNpc?.entryId;
     const res = await rpc.request({
       op: "assist",
       family: "npc",
@@ -427,22 +422,29 @@
       return;
     }
     if (res.status === "assisted") {
-      onStatus(
-        `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
-      );
-      if (createNew || !activeNpc) {
+      // The author may have opened another pack or NPC since, and the draft is not about that one.
+      const target = npcOf(askedEntryId);
+      if (openPackId() !== askedPackId || (askedEntryId !== undefined && !target)) {
+        onError(`The ${scope} draft came after ${askedEntryId ?? "its pack"} was closed, so it was dropped. Ask again.`);
+        return;
+      }
+      let base = target;
+      if (!base) {
         const patchObj = res.patch as Record<string, unknown>;
-        const slug =
+        let slug =
           typeof patchObj.slug === "string"
             ? patchObj.slug
             : `assisted_${npcs.length + 1}`;
-        const base: NpcEditorModel = {
+        // A draft of a new NPC never writes over one that is there.
+        if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
+        const at = defaultRoomOf(documentJson, catalog.stations);
+        base = {
           slug,
           entryId: `npc.${slug}`,
           name: slug,
           tier: "minor",
-          roomPack: "neighborhood.ceres_freeport",
-          room: "room.c10_slack_line",
+          roomPack: at.roomPack,
+          room: at.room,
           enabled: true,
           cooldownS: null,
           dailyTokens: null,
@@ -455,17 +457,28 @@
           fallback: [],
           watch: [],
           interfaces: ["hire"],
-          commandRefs: ["+crew"],
+          commandRefs: ["+sortie"],
           tags: ["corridor_trade"],
           lore: [],
           role: "crew",
           crewTerms: null,
           passengerTerms: null,
         };
-        commitNpc(applyAssistPatchToNpc(base, "full", res.patch));
-      } else {
-        commitNpc(applyAssistPatchToNpc(activeNpc, scope, res.patch));
       }
+      const drafted = applyAssistPatchToNpc(base, target ? scope : "full", res.patch, catalog.ports);
+      if (drafted === base) {
+        onError(`The ${scope} draft held nothing that this editor can use. Nothing was changed.`);
+        return;
+      }
+      if (target) {
+        // The author may be on another NPC of this pack by now, and stays there.
+        onChange(applyNpcModelToDoc(documentJson!, drafted, catalog.packs));
+      } else {
+        commitNpc(drafted);
+      }
+      onStatus(
+        `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
+      );
     }
   }
 </script>
@@ -570,34 +583,22 @@
           Cast Pack Health: {castAudit.packScore}% ({castAudit.errorCount} error{castAudit.errorCount === 1 ? "" : "s"}, {castAudit.warningCount} warning{castAudit.warningCount === 1 ? "" : "s"})
         </strong>
         <span class="cast-audit-meta">
-          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra · ~{castAudit.totalDailyTokens} tok/day
+          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra 
         </span>
         {#if castAudit.driftedCommandCount > 0 && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { updated, updatedNpcCount, addedCommandCount } = syncAllPackCommands(
-                documentJson,
-                npcs,
-              );
-              if (updatedNpcCount > 0) {
-                onChange(updated);
-                onStatus(
-                  `Synced ${addedCommandCount} command ref(s) across ${updatedNpcCount} cast member(s).`,
-                );
-              }
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => syncAllPackCommands(documentJson, npcs).updated}
+            onAccept={onChange}
           >
             Sync All Pack Commands ({castAudit.driftedCommandCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
 
       <div class="cast-audit-head" data-testid="cast-release-gate-bar">
         <strong>
-          Cast Release Gate: Grade {castReleaseGate.grade} ({castReleaseGate.readinessScore}% · {castReleaseGate.readyForRelease ? "Ready" : "Blocked"})
+          Cast advice score: {castReleaseGate.readinessScore}%
         </strong>
         <span class="cast-audit-meta">
           {#each castReleaseGate.pillars as pillar (pillar.id)}
@@ -605,60 +606,18 @@
           {/each}
           {castReleaseGate.errorCount}e/{castReleaseGate.warningCount}w
         </span>
-        {#if castReleaseGate.autoFixableCount > 0 && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="cast-release-gate-heal-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCastPackFull(documentJson, catalog, castTokenCap);
-              if (res.changed) {
-                onChange(res.doc);
-                onStatus(res.summary);
-              }
-            }}
-          >
-            Heal Cast Pack ({castReleaseGate.autoFixableCount})
-          </button>
-        {/if}
       </div>
 
       <div class="cast-audit-head" data-testid="cast-ops-budget-bar">
         <strong>
-          Ops Readiness: Grade {castBudget.opsReadinessGrade} ({castBudget.opsReadinessScore}%) · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
+          Upkeep advice score: {castBudget.opsReadinessScore}% · {castBudget.totalDailyTokens.toLocaleString()} tok/day named · {castBudget.serverDefaultNpcCount} NPC(s) on the server's default · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
         </strong>
-        {#if castBudget.needsHealing && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="cast-heal-hygiene-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCastPackHygieneAndBudget(
-                documentJson,
-                npcs,
-                lorePools,
-                catalog,
-                castTokenCap,
-              );
-              if (res.healed) {
-                onChange(res.doc);
-                onStatus(
-                  `Healed cast hygiene & budget (cmds ${res.commandsFixed}, fallbacks +${res.fallbacksAdded}, lore +${res.orphanPoolsBound}/-${res.danglingTagsPruned}, budgets scaled ${res.tokenBudgetsScaled}).`,
-                );
-              }
-            }}
-          >
-            Auto-Heal Cast Hygiene &amp; Budget
-          </button>
-        {/if}
       </div>
 
       {#if catalogCastCoverage.totalStations > 0 || catalogCastCoverage.totalNpcs > 0}
         <div class="cast-audit-head" data-testid="catalog-cast-coverage-bar">
           <strong>
-            Catalog Cast Coverage: Grade {catalogCastCoverage.grade} ({catalogCastCoverage.coverageScore}%)
+            Catalog cast coverage advice score: {catalogCastCoverage.coverageScore}%
           </strong>
           <span class="cast-audit-meta">
             {catalogCastCoverage.staffedStationCount}/{catalogCastCoverage.totalStations} stations staffed ·
@@ -716,74 +675,19 @@
           Crew &amp; Passenger Contracts: {charterAudit.contractScore}% ({charterAudit.crewCount} crew · {charterAudit.passengerCount} passenger{charterAudit.passengerCount === 1 ? "" : "s"})
         </strong>
         <span class="cast-audit-meta">
-          Duties: {charterAudit.dutyCounts.mining ?? 0} mining · {charterAudit.dutyCounts.combat ?? 0} combat · {charterAudit.dutyCounts.recovery ?? 0} recovery
+          Duties: {charterAudit.dutyCounts.mining ?? 0} mining · {charterAudit.dutyCounts.combat ?? 0} combat · {charterAudit.dutyCounts.recovery ?? 0} recovery · {charterAudit.dutyCounts.technician ?? 0} technician
           {#if charterAudit.passengerCount > 0}
             · Passenger Funding: {charterAudit.totalPassengerFundingCr.toLocaleString()} cr
           {/if}
         </span>
-        {#if documentJson && charterAudit.findings.length > 0}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: fixed, fixedCount } = repairCharterContracts(documentJson);
-              if (fixedCount > 0) {
-                onChange(fixed);
-                onStatus(`Repaired ${fixedCount} crew/passenger contract issue(s).`);
-              }
-            }}
-          >
-            Repair Charter Contracts
-          </button>
-        {/if}
-        {#if documentJson && ((charterCoverage.crewCount > 0 && charterCoverage.missingDuties.length > 0) || charterCoverage.outboundOnlyRoutes.length > 0)}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = seedMissingCharterCoverage(documentJson, {
-                defaultPort: catalog.ports[0]?.id ?? "ceres",
-              });
-              if (res.totalSeeded > 0) {
-                onChange(res.doc);
-                onStatus(
-                  `Seeded ${res.seededCrewDuties.length} crew duty(ies) and ${res.seededReturnRoutes.length} return charter(s).`,
-                );
-              }
-            }}
-          >
-            Seed Missing Duties &amp; Returns
-          </button>
-        {/if}
       </div>
       <div class="cast-audit-meta" data-testid="charter-readiness-bar">
-        Charter Readiness: <strong>Grade {charterReadiness.grade} ({charterReadiness.readinessScore}%)</strong> ·
+        Charter advice score: <strong>{charterReadiness.readinessScore}%</strong> ·
         {charterReadiness.totalErrors} err / {charterReadiness.totalWarnings} warn ·
         {charterReadiness.nextPriorityAction}
-        {#if documentJson && charterReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="charter-heal-full-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCharterPackFull(documentJson, catalog.ports);
-              if (res.changed) {
-                onChange(res.doc);
-                onStatus(
-                  `Healed charter pack (${res.totalActions} action(s): Grade ${res.beforeGrade} ${res.beforeScore}% -> Grade ${res.afterGrade} ${res.afterScore}%).`,
-                );
-              }
-            }}
-          >
-            Heal Charter Pack ({charterReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
       <div class="cast-audit-meta" data-testid="charter-coverage-yield">
-        Readiness: <strong>{charterCoverage.charterReadinessScore}% (Grade {charterCoverage.readinessGrade})</strong> ·
+        Coverage advice score: <strong>{charterCoverage.charterReadinessScore}%</strong> ·
         Duty Coverage {charterCoverage.coveredDutyCount}/4 ({charterCoverage.dutyCoveragePct}%)
         {#if charterCoverage.missingDuties.length > 0 && charterCoverage.crewCount > 0}
           · Missing: {charterCoverage.missingDuties.join(", ")}
@@ -794,11 +698,12 @@
       </div>
       {#if catalogCharterPortfolio && catalogCharterPortfolio.totalCharterPacks > 0}
         <div class="cast-audit-meta" data-testid="catalog-charter-portfolio-bar">
-          Charter Portfolio Matrix:
-          <strong>Grade {catalogCharterPortfolio.grade} ({catalogCharterPortfolio.portfolioScore}%)</strong> ·
+          Charter portfolio advice score:
+          <strong>{catalogCharterPortfolio.portfolioScore}%</strong> ·
           {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
           {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
-          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
+          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr) ·
+          {SUITE_SCOPE_NOTE}
           <button
             type="button"
             class="sync-cmd-btn"
@@ -1072,9 +977,9 @@
                 class="small-btn"
                 disabled={Boolean(activeCatalogMeta?.code_bound || activeCatalogMeta?.latched)}
                 title={activeCatalogMeta?.code_bound
-                  ? "Code-bound NPC cannot be removed (D-34-9)"
+                  ? "Code-bound NPC cannot be removed"
                   : activeCatalogMeta?.latched
-                    ? "Latched live-world NPC cannot be removed (D-34-9)"
+                    ? "Latched live-world NPC cannot be removed"
                     : "Remove NPC and companion contract entry"}
                 onclick={handleRemoveActiveNpc}
               >
@@ -1084,7 +989,7 @@
           </div>
           {#if activeCatalogMeta?.code_bound}
             <div class="guardrail-alert">
-              <strong>Code-Bound Entry (D-34-9):</strong> Referenced by
+              <strong>Code-Bound Entry:</strong> Referenced by
               <code>{activeCatalogMeta.code_bindings.join(", ")}</code>. Entry ID cannot be renamed or retired.
             </div>
           {/if}
@@ -1230,8 +1135,7 @@
                 )}
             />
             <span>
-              Also relocate live NPC object in running world on Publish (D-34-9:
-              <code>NpcApplier::update</code> preserves live location unless checked)
+              Also relocate live NPC object in running world on Publish (<code>NpcApplier::update</code> preserves live location unless checked)
             </span>
           </label>
         </div>
@@ -1240,10 +1144,10 @@
         {#if activeNpc.role === "crew" && activeNpc.crewTerms}
           {@const terms = activeNpc.crewTerms}
           <div class="terms-box">
-            <h5>Crew Hire Terms (<code>crew_for_hire.{activeNpc.slug}</code>, schema: 1)</h5>
+            <h5>Crew Hire Terms (<code>crew_offer</code>, schema: 1)</h5>
             <div class="duty-row">
-              <span>Duties (D-34-4 fixed enum):</span>
-              {#each CREW_DUTIES as duty (duty)}
+              <span>Duties:</span>
+              {#each new Set([...CREW_DUTIES, ...terms.duties]) as duty (duty)}
                 <label class="checkbox-field">
                   <input
                     type="checkbox"
@@ -1251,45 +1155,9 @@
                     onchange={() => toggleCrewDuty(activeNpc, duty)}
                   />
                   <code>{duty}</code>
+                  {#if !CREW_DUTIES.includes(duty)}(not a duty of the game){/if}
                 </label>
               {/each}
-            </div>
-            <div class="field-grid">
-              <label class="field-label">
-                <span>Sign-On Fee Minor ({(terms.fee_minor / 100).toFixed(0)} cr)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="1000000000"
-                  value={terms.fee_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      crewTerms: {
-                        ...terms,
-                        fee_minor: Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
-              <label class="field-label">
-                <span>Daily Wage Minor ({(terms.daily_wage_minor / 100).toFixed(0)} cr/day)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="100000000"
-                  value={terms.daily_wage_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      crewTerms: {
-                        ...terms,
-                        daily_wage_minor:
-                          Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
             </div>
           </div>
         {/if}
@@ -1314,7 +1182,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>
@@ -1332,45 +1200,22 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>
-              <label class="field-label">
-                <span>Fare Minor ({(pterms.fare_minor / 100).toFixed(0)} cr)</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={pterms.fare_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      passengerTerms: {
-                        ...pterms,
-                        fare_minor:
-                          Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
-              <label class="field-label">
-                <span>Deadline Days (1–365)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={pterms.deadline_days}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      passengerTerms: {
-                        ...pterms,
-                        deadline_days:
-                          Number((e.currentTarget as HTMLInputElement).value) || 14,
-                      },
-                    })}
-                />
-              </label>
+              {#each FARE_FIELDS as fare (fare.key)}
+                <label class="field-label">
+                  <span>{fare.label} ({(pterms[fare.key] / 100).toFixed(0)} cr)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100000000"
+                    value={pterms[fare.key]}
+                    onchange={(e) => void commitFare(activeNpc, fare.key, e.currentTarget)}
+                  />
+                </label>
+              {/each}
             </div>
           </div>
         {/if}
@@ -1563,18 +1408,19 @@
                 Prompt &amp; Dialogue Simulator (~{activePromptPreview.estimatedTokens} / {activePromptPreview.tierTokenCap} tokens · {activePromptPreview.attachedLoreCount} lore lines)
               </strong>
               <div class="sim-actions">
-                {#if activePromptPreview.missingCommands.length > 0}
-                  <button
-                    type="button"
-                    class="small-btn"
-                    onclick={() =>
-                      commitNpc({
-                        ...activeNpc,
-                        commandRefs: syncRecommendedCommands(activeNpc),
-                      })}
+                {#if documentJson && activePromptPreview.missingCommands.length > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() =>
+                      applyNpcModelToDoc(
+                        documentJson!,
+                        { ...activeNpc, commandRefs: syncRecommendedCommands(activeNpc) },
+                        catalog.packs,
+                      )}
+                    onAccept={onChange}
                   >
                     Sync Commands ({activePromptPreview.missingCommands.join(", ")})
-                  </button>
+                  </HealButton>
                 {/if}
                 <button
                   type="button"
@@ -1610,16 +1456,6 @@
             {#if castPackDialogueQa && castPackDialogueQa.npcCount > 0}
               <div class="battery-box" data-testid="cast-pack-dialogue-qa">
                 <span class="battery-summary">{castPackDialogueQa.summary}</span>
-                {#if castPackDialogueQa.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="battery-pill"
-                    data-testid="cast-auto-ground-btn"
-                    onclick={triggerAutoGroundCastDialogue}
-                  >
-                    Auto-Ground Cast Dialogue ({castPackDialogueQa.autoFixableCount})
-                  </button>
-                {/if}
               </div>
             {/if}
             {#if activeDialogueBattery}
@@ -1688,7 +1524,7 @@
   }
   .npc-workspace {
     display: grid;
-    grid-template-columns: 270px 1fr;
+    grid-template-columns: 270px minmax(0, 1fr);
     gap: 10px;
     min-height: 420px;
   }
@@ -1773,6 +1609,9 @@
     gap: 3px;
     font-size: 11px;
     color: #8b949e;
+  }
+  .prose-section textarea {
+    width: 100%;
   }
   .field-label input,
   .field-label select,

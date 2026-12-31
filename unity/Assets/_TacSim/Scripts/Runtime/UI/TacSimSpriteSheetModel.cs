@@ -42,6 +42,8 @@ namespace TacSim.UI
         public int Height = 14;
         public StudioPixelCoord Anchor = new StudioPixelCoord(8, 11);
         public readonly List<StudioSpritePaletteEntry> Palette = new List<StudioSpritePaletteEntry>();
+        /// <summary>Palette entries whose material the game does not know, as written. Only the author can mend them.</summary>
+        public readonly Dictionary<string, JsonNode> UnknownPalette = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         public readonly Dictionary<string, StudioSpriteFacingModel> Facings = new Dictionary<string, StudioSpriteFacingModel>(StringComparer.Ordinal);
         public readonly List<List<string>> Wreck = new List<List<string>>();
     }
@@ -148,6 +150,10 @@ namespace TacSim.UI
                     {
                         sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = kv.Key[0], Material = mat });
                     }
+                    else
+                    {
+                        sheet.UnknownPalette[kv.Key] = kv.Value.Clone();
+                    }
                 }
             }
 
@@ -205,6 +211,7 @@ namespace TacSim.UI
             return sheet;
         }
 
+        /// <summary>Write a sheet into the look it was read from. A field that the model does not know stays.</summary>
         public static JsonNode ApplyToDoc(JsonNode originalDoc, StudioSpriteSheetModel sheet)
         {
             var root = (originalDoc != null && originalDoc.IsObject) ? originalDoc.Clone() : JsonNode.NewObject();
@@ -215,7 +222,8 @@ namespace TacSim.UI
                 return root;
             }
 
-            var sp = JsonNode.NewObject();
+            if (!root["sprites"].IsObject) root["sprites"] = JsonNode.NewObject();
+            var sp = root["sprites"];
             var sz = JsonNode.NewArray();
             sz.Add(JsonNode.FromLong(sheet.Width));
             sz.Add(JsonNode.FromLong(sheet.Height));
@@ -227,6 +235,7 @@ namespace TacSim.UI
             sp["anchor"] = anc;
 
             var pal = JsonNode.NewObject();
+            foreach (var kv in sheet.UnknownPalette) pal[kv.Key] = kv.Value.Clone();
             for (int i = 0; i < sheet.Palette.Count; i++)
             {
                 var p = sheet.Palette[i];
@@ -235,17 +244,24 @@ namespace TacSim.UI
             }
             sp["palette"] = pal;
 
-            var facings = JsonNode.NewObject();
+            if (!sp["facings"].IsObject) sp["facings"] = JsonNode.NewObject();
+            var facings = sp["facings"];
             for (int i = 0; i < AllFacings.Length; i++)
             {
                 string fName = AllFacings[i];
-                if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
-                var fObj = JsonNode.NewObject();
+                if (!sheet.Facings.TryGetValue(fName, out var f))
+                {
+                    facings.RemoveKey(fName);
+                    continue;
+                }
+                var fObj = facings[fName].IsObject ? facings[fName] : JsonNode.NewObject();
                 fObj["still"] = WriteRows(f.Still);
                 var mov = JsonNode.NewArray();
                 for (int m = 0; m < f.Moving.Count; m++) mov.Add(WriteRows(f.Moving[m]));
                 fObj["moving"] = mov;
                 if (f.Wreck != null && f.Wreck.Count > 0) fObj["wreck"] = WriteRows(f.Wreck);
+                else fObj.RemoveKey("wreck");
+                fObj.RemoveKey("muzzles");
                 if (f.Muzzles.Count > 0)
                 {
                     var muz = JsonNode.NewObject();
@@ -263,16 +279,14 @@ namespace TacSim.UI
                 }
                 facings[fName] = fObj;
             }
-            sp["facings"] = facings;
 
+            sp.RemoveKey("wreck");
             if (sheet.Wreck.Count > 0)
             {
                 var wrk = JsonNode.NewArray();
                 for (int i = 0; i < sheet.Wreck.Count; i++) wrk.Add(WriteRows(sheet.Wreck[i]));
                 sp["wreck"] = wrk;
             }
-
-            root["sprites"] = sp;
             return root;
         }
 
@@ -418,6 +432,14 @@ namespace TacSim.UI
             return true;
         }
 
+        private static HashSet<char> UnknownGlyphs(StudioSpriteSheetModel sheet)
+        {
+            var glyphs = new HashSet<char>();
+            foreach (string key in sheet.UnknownPalette.Keys)
+                if (key.Length == 1) glyphs.Add(key[0]);
+            return glyphs;
+        }
+
         public static int RepairSheet(StudioSpriteSheetModel sheet)
         {
             if (sheet == null) return 0;
@@ -440,7 +462,8 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
-            var seenPalette = new HashSet<char>();
+            // The pixels of a glyph with an unknown material stay: the material may be a slip of the pen.
+            var seenPalette = UnknownGlyphs(sheet);
             var cleanPalette = new List<StudioSpritePaletteEntry>();
             for (int i = 0; i < sheet.Palette.Count; i++)
             {
@@ -450,7 +473,7 @@ namespace TacSim.UI
                 else
                     fixedCount++;
             }
-            if (cleanPalette.Count == 0)
+            if (cleanPalette.Count == 0 && sheet.UnknownPalette.Count == 0)
             {
                 AddDefaultPalette(cleanPalette);
                 for (int i = 0; i < cleanPalette.Count; i++) seenPalette.Add(cleanPalette[i].Glyph);
@@ -911,6 +934,9 @@ namespace TacSim.UI
                 else if (!palKeys.Add(p.Glyph))
                     issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"Duplicate palette key '{p.Glyph}'." });
             }
+            foreach (var kv in sheet.UnknownPalette)
+                issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"Palette key \"{kv.Key}\" has the unknown material {kv.Value.ToJson()}. Give it one of: {string.Join(", ", ValidMaterials)}." });
+            palKeys.UnionWith(UnknownGlyphs(sheet));
 
             for (int i = 0; i < RequiredFacings.Length; i++)
             {
@@ -1548,7 +1574,7 @@ namespace TacSim.UI
         public static int EnhanceContrast(StudioSpriteSheetModel sheet)
         {
             if (sheet == null) return 0;
-            var used = new HashSet<char>();
+            var used = UnknownGlyphs(sheet);
             for (int i = 0; i < sheet.Palette.Count; i++) used.Add(sheet.Palette[i].Glyph);
 
             char EnsureMaterial(Func<string, bool> pred, char pref, string fallbackMat)
@@ -1730,61 +1756,54 @@ namespace TacSim.UI
             public readonly List<StudioSpriteConsistencyFinding> Findings = new List<StudioSpriteConsistencyFinding>();
         }
 
+        /// <summary>What each livery paints a material of the stock sheet with. A material that it leaves alone is not listed.</summary>
+        private static readonly Dictionary<string, Dictionary<string, string>> LiveryPaint = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+        {
+            ["standard_hull"] = new Dictionary<string, string>(),
+            ["faction_parade"] = new Dictionary<string, string>
+            {
+                ["steel-dark"] = "team-dark", ["steel"] = "team", ["steel-light"] = "team-light", ["rubber-light"] = "pale",
+            },
+            ["gunmetal_stealth"] = new Dictionary<string, string>
+            {
+                ["team-light"] = "steel", ["team"] = "steel-dark", ["steel-light"] = "steel", ["pale"] = "steel", ["rubber-light"] = "rubber",
+            },
+            ["high_vis_industrial"] = new Dictionary<string, string>
+            {
+                ["team-dark"] = "team", ["team"] = "team-light", ["steel-dark"] = "steel", ["steel"] = "steel-light",
+                ["steel-light"] = "pale", ["rubber"] = "rubber-light",
+            },
+        };
+
+        /// <summary>
+        /// Paint the palette in a livery. An entry of the stock sheet, in whatever livery it wears, is
+        /// painted from its stock material. An entry of the author's own is painted from what it is now,
+        /// once: a second press changes nothing.
+        /// </summary>
+        public static IEnumerable<string> LiveryIds => LiveryPaint.Keys;
+
         public static int ApplyMaterialLivery(StudioSpriteSheetModel sheet, string schemeId)
         {
-            if (sheet == null || string.IsNullOrWhiteSpace(schemeId)) return 0;
-            string norm = schemeId.Trim();
+            if (sheet == null || !LiveryPaint.TryGetValue((schemeId ?? string.Empty).Trim(), out var paint)) return 0;
+            var stockPalette = new List<StudioSpritePaletteEntry>();
+            AddDefaultPalette(stockPalette);
+            string Painted(Dictionary<string, string> with, string mat) => with.TryGetValue(mat, out string next) ? next : mat;
+            string Remap(char glyph, string mat)
+            {
+                string stock = stockPalette.Find(e => e.Glyph == glyph)?.Material;
+                if (stock != null)
+                    foreach (var worn in LiveryPaint.Values)
+                        if (Painted(worn, stock) == mat) return Painted(paint, stock);
+                return paint.ContainsValue(mat) ? mat : Painted(paint, mat);
+            }
+
             int changed = 0;
             for (int i = 0; i < sheet.Palette.Count; i++)
             {
                 var entry = sheet.Palette[i];
                 string mat = entry.Material;
-                string nextMat = mat;
-                if (norm == "standard_hull")
-                {
-                    switch (entry.Glyph)
-                    {
-                        case 'd': nextMat = "team-dark"; break;
-                        case 't': nextMat = "team"; break;
-                        case 'l': nextMat = "team-light"; break;
-                        case 'k': nextMat = "black"; break;
-                        case 's': nextMat = "steel-dark"; break;
-                        case 'm': nextMat = "steel"; break;
-                        case 'h': nextMat = "steel-light"; break;
-                        case 'p': nextMat = "pale"; break;
-                        case 'r': nextMat = "rubber"; break;
-                        case 'u': nextMat = "rubber-light"; break;
-                        case 'g': nextMat = "lamp"; break;
-                    }
-                }
-                else if (norm == "faction_parade")
-                {
-                    if (mat == "steel-dark") nextMat = "team-dark";
-                    else if (mat == "steel") nextMat = "team";
-                    else if (mat == "steel-light") nextMat = "team-light";
-                    else if (mat == "rubber-light") nextMat = "pale";
-                }
-                else if (norm == "gunmetal_stealth")
-                {
-                    if (mat == "team-light") nextMat = "steel";
-                    else if (mat == "team") nextMat = "steel-dark";
-                    else if (mat == "steel-light") nextMat = "steel";
-                    else if (mat == "pale") nextMat = "steel";
-                    else if (mat == "rubber-light") nextMat = "rubber";
-                }
-                else if (norm == "high_vis_industrial")
-                {
-                    if (mat == "team-dark") nextMat = "team";
-                    else if (mat == "team") nextMat = "team-light";
-                    else if (mat == "steel-dark") nextMat = "steel";
-                    else if (mat == "steel") nextMat = "steel-light";
-                    else if (mat == "steel-light") nextMat = "pale";
-                    else if (mat == "rubber") nextMat = "rubber-light";
-                }
-                else
-                {
-                    return 0;
-                }
+                // Painting an entry of the author's own can make it look like a stock one, so it is painted again.
+                string nextMat = Remap(entry.Glyph, Remap(entry.Glyph, mat));
                 if (!string.Equals(nextMat, mat, StringComparison.Ordinal))
                 {
                     entry.Material = nextMat;

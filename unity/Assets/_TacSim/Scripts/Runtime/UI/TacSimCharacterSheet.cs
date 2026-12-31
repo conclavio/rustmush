@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Core;
@@ -56,21 +57,31 @@ namespace TacSim.UI
         private TacSimAvatarProfile _draftAvatar = TacSimAvatarProfile.CreateDefault();
         private TacSimAvatarProfile _committedAvatar = TacSimAvatarProfile.CreateDefault();
         private string _syncedAvatarWire = string.Empty;
+        /// <summary>A save was sent, and the server has not said that it holds the look. It can refuse, so SAVE stays on.</summary>
+        private bool _awaitsStoredAvatar;
         private TacSimAssetCatalog _assetCatalog;
         private TacSimAvatarPreviewStudio _previewStudio;
         private RawImage _previewRawImage;
         private Text _zoomToggleLabel;
         private int _customizerSubTab;
         private readonly List<Image> _subTabImages = new List<Image>();
-        private readonly GameObject[] _subTabBodies = new GameObject[3];
+        private readonly GameObject[] _subTabBodies = new GameObject[4];
         private Text _faceValueText;
         private Text _hairValueText;
         private Text _bangsValueText;
         private Text _eyesValueText;
         private Text _outfitValueText;
         private Text _avatarSyncStatusText;
+        private Button _avatarSaveBtn;
+        // What people read when they look at the player: the game's line about the saved look, and the player's own text.
+        private Text _lookLineText;
+        private InputField _descriptionInput;
+        private Button _saveDescriptionBtn;
+        private string _ownDescription = string.Empty;
         private readonly List<Image> _hairColorSwatches = new List<Image>();
         private readonly List<Image> _hairTipSwatches = new List<Image>();
+        private GameObject _hairTipLabel;
+        private GameObject _hairTipRow;
         private readonly List<Image> _primarySwatches = new List<Image>();
         private readonly List<Image> _accentSwatches = new List<Image>();
         private readonly Dictionary<AvatarGearFlags, Button> _gearToggleButtons = new Dictionary<AvatarGearFlags, Button>();
@@ -91,15 +102,18 @@ namespace TacSim.UI
         private Text _coopBuyoutHeaderText;
         private Image _coopBuyoutFill;
         private Text _coopBuyoutBarLabel;
-        private Button _coopBuyoutBtn;
-        private Text _coopBuyoutBtnLabel;
-        private Button _coopReleaseBtn;
-        private ParsedCoopStatement _lastCoopStatement;
-        private ParsedAccountStanding _lastAccountStanding;
-        private ParsedPilotCondition _lastPilotCondition;
-        private Button _licenseCheckBtn;
-        private Button _licenseActionBtn;
-        private Text _licenseActionBtnLabel;
+        private Text _coopLinesText;
+        private TacSimActButton _buyOut;
+        private TacSimActButton _handBack;
+        private TacSimActButton _license;
+        /// <summary>The second press of the buyout, the release and the license.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
+        /// <summary>The pilot's own condition (CL.38b). Its button asks for the extraction.</summary>
+        private readonly PortFeedPane _statusFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, "crew_status");
+        private readonly TacSimSentWords _sentExtract = new TacSimSentWords((_, _) => new List<string>());
+        private TacSimBayAct _extract;
+        private JsonNode _statusOf;
+        private float _askStatusAt = float.MaxValue;
         private Button _conditionCheckBtn;
         private Button _extractActionBtn;
         private Text _shipOrdersText;
@@ -132,16 +146,9 @@ namespace TacSim.UI
         private SurfaceMiningController _surface;
         private OocArenaController _arena;
         private TacSimQuestJournal _questJournal;
-        private TacSimSolarSystemMap _solarMap;
-
-        public void BindSolarMap(TacSimSolarSystemMap map)
-        {
-            _solarMap = map;
-        }
-
         private string _pilotName = "Unattached Pilot";
         private string _locationName = "Ceres Freeport";
-        private string _hullBadge = "NO CHARTER";
+        private string _hullBadge = TacSimFeedWords.Unknown;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextAutoRefreshAt;
 
@@ -150,16 +157,14 @@ namespace TacSim.UI
         public PlayerAvatarPreset SelectedAvatar => _selectedAvatar;
         public TacSimAvatarProfile CurrentAvatarProfile => _draftAvatar != null ? _draftAvatar.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
         public bool HasUnsavedAvatarChanges => _draftAvatar != null && !string.Equals(_draftAvatar.ToWireSpec(), _syncedAvatarWire, StringComparison.Ordinal);
+        /// <summary>What stands beside SAVE, and whether SAVE can be pressed.</summary>
+        internal (string Words, bool CanSave) AvatarSaveSnapshot => (_avatarSyncStatusText.text, _avatarSaveBtn.interactable);
         public TacSimAvatarPreviewStudio StudioPreview => _previewStudio;
         public string PilotSummarySnapshot => _pilotSummaryText != null ? _pilotSummaryText.text : string.Empty;
         public string ShipIdentitySnapshot => _shipIdentityText != null ? _shipIdentityText.text : string.Empty;
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
         public string CoopBuyoutForecastSnapshot { get; private set; } = string.Empty;
-        public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
-        public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
-        public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
-        public ParsedPilotCondition LastPilotCondition => _lastPilotCondition;
         /// <summary>Review T-15: Invokes live button `.onClick` handlers (honoring `.interactable` gates).</summary>
         public bool TriggerConditionCheckForTests()
         {
@@ -173,30 +178,49 @@ namespace TacSim.UI
             _extractActionBtn.onClick.Invoke();
             return true;
         }
-        public bool TriggerCheckLicenseForTests()
+        internal bool PressLicense() => _license.Press(RefreshContents);
+        internal bool PressBuyOut() => _buyOut.Press(RefreshContents);
+        internal bool PressHandBack() => _handBack.Press(RefreshContents);
+        /// <summary>The words of the charter, with why its buttons are off or what waits for the second press.</summary>
+        public string CoopSnapshot => _coopBuyoutPanel != null && _coopBuyoutPanel.activeSelf ? $"{_coopBuyoutHeaderText.text}\n{_coopLinesText.text}" : string.Empty;
+
+        /// <summary>The first press shows on the sheet what the extraction does, and the second sends for it.</summary>
+        private void PressExtract()
         {
-            if (_licenseCheckBtn == null || !_licenseCheckBtn.interactable) return false;
-            _licenseCheckBtn.onClick.Invoke();
-            return true;
+            if (_extract == null || _sentExtract.IsOut(_statusFeed.View("crew_status"))) return;
+            if (!_twice.Press(_extract.Command, _extract.Names, _ => RefreshPilotTab())) return;
+            OnCommandRequested?.Invoke(_extract.Command);
+            _statusFeed.Refresh();
+            _sentExtract.Send(_extract.Command, _statusFeed.View("crew_status"), () => { });
+            RefreshPilotTab();
         }
-        public bool TriggerBuyOrExtendLicenseForTests()
+
+        private void AddCondition(StringBuilder sb)
         {
-            if (_licenseActionBtn == null || !_licenseActionBtn.interactable) return false;
-            _licenseActionBtn.onClick.Invoke();
-            return true;
+            var view = _statusFeed.View("crew_status");
+            _sentExtract.Settle(view);
+            _extract = null;
+            sb.Append("<color=#99CCEE><b>MEDICAL / CONDITION:</b></color>");
+            if (view.Notice != null) sb.Append(' ').Append(MushProtocol.EscapeUnityRichText(view.Notice));
+            sb.Append('\n');
+            foreach (var line in (view.Data == null ? new List<TacSimBayGroup>() : TacSimFieldDesk.Condition(view.Data, TacSimBayDesk.Number(view.Frame, "now_ic"))).SelectMany(group => group.Lines))
+            {
+                string text = MushProtocol.EscapeUnityRichText(line.Text);
+                sb.Append(line.Warn ? $"<color=#FFDD66>{text}</color>\n" : $"{text}\n");
+                if (line.Act == null) continue;
+                _extract = line.Act;
+                if (_extract.Gate.Reason != null) sb.Append($"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(_extract.Gate.Reason)}</color>\n");
+            }
+            bool armed = _extract != null && _twice.IsArmed(_extract.Command, _extract.Names);
+            if (armed) sb.Append($"<color=#FFDF9E>Confirm: {MushProtocol.EscapeUnityRichText(_extract.Names)}</color>\n");
+            if (_extractActionBtn == null) return;
+            bool waits = _sentExtract.IsOut(view);
+            _extractActionBtn.gameObject.SetActive(_extract != null);
+            _extractActionBtn.interactable = _extract != null && _extract.Gate.Interactable && !waits;
+            _extractActionBtn.GetComponentInChildren<Text>(true).text = waits ? "SENT" : armed ? "CONFIRM" : "EXTRACT";
+            TacSimKitLook.Dress(_extractActionBtn, armed && !waits, waits, () => _twice.TimeLeft);
         }
-        public bool TriggerCoopBuyoutForTests()
-        {
-            if (_coopBuyoutBtn == null || !_coopBuyoutBtn.interactable) return false;
-            _coopBuyoutBtn.onClick.Invoke();
-            return true;
-        }
-        public bool TriggerCoopReleaseForTests()
-        {
-            if (_coopReleaseBtn == null || !_coopReleaseBtn.interactable) return false;
-            _coopReleaseBtn.onClick.Invoke();
-            return true;
-        }
+
         public string SpaceFitHeaderSnapshot => _spaceFitHeaderText != null ? _spaceFitHeaderText.text : string.Empty;
         public string SpaceMountsSnapshot => _spaceMountsText != null ? _spaceMountsText.text : string.Empty;
         public bool IsSpaceTacScanInteractable => _spaceTacScanBtn != null && _spaceTacScanBtn.interactable;
@@ -210,7 +234,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _tabImages.Clear();
             _avatarButtons.Clear();
 
@@ -280,10 +304,13 @@ namespace TacSim.UI
             var previewGo = new GameObject("AvatarPreviewRawImage");
             previewGo.transform.SetParent(previewFrame.transform, false);
             var previewRt = previewGo.AddComponent<RectTransform>();
-            previewRt.anchorMin = new Vector2(0f, 0f);
-            previewRt.anchorMax = new Vector2(1f, 1f);
-            previewRt.offsetMin = new Vector2(4f, 36f);
-            previewRt.offsetMax = new Vector2(-4f, -4f);
+            previewRt.anchorMin = new Vector2(0.5f, 0f);
+            previewRt.anchorMax = new Vector2(0.5f, 1f);
+            previewRt.offsetMin = new Vector2(-60f, 36f);
+            previewRt.offsetMax = new Vector2(60f, -4f);
+            var keepShape = previewGo.AddComponent<AspectRatioFitter>();
+            keepShape.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+            keepShape.aspectRatio = TacSimAvatarPreviewStudio.TextureWidth / (float)TacSimAvatarPreviewStudio.TextureHeight;
             _previewRawImage = previewGo.AddComponent<RawImage>();
             _previewRawImage.color = Color.white;
 
@@ -329,7 +356,7 @@ namespace TacSim.UI
             // Right Column: 6-Archetype Wardrobe & Server-Synced Customizer
             var rightPane = CreatePanel(body.transform, "AvatarCustomizerPane", new Vector2(0.40f, 0f), new Vector2(1f, 1f), new Vector2(6f, 64f), new Vector2(-10f, -10f), new Color(0.05f, 0.09f, 0.15f, 0.92f));
 
-            var avHdr = CreateText(rightPane.transform, "CHARACTER CUSTOMIZER — 6 PLAYABLE IDA FABER RIGS (SERVER-SYNCED)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
+            var avHdr = CreateText(rightPane.transform, "CHARACTER CUSTOMIZER — 6 PLAYABLE IDA FABER RIGS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
             SetRect(avHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -28f), new Vector2(-12f, -6f));
 
             string[] avLabels = { "Trooper (M)", "Trooper (F)", "Street Fighter (M)", "Street Fighter (F)", "Astra", "Celeste" };
@@ -353,7 +380,7 @@ namespace TacSim.UI
             var subTabRow = CreatePanel(rightPane.transform, "CustomizerSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -136f), new Vector2(-10f, -106f), Color.clear);
             var subHlg = subTabRow.AddComponent<HorizontalLayoutGroup>();
             subHlg.spacing = 6f; subHlg.childControlWidth = true; subHlg.childControlHeight = true; subHlg.childForceExpandWidth = true;
-            string[] subNames = { "HAIR & FACE", "GEAR & OUTFIT", "SUIT COLORS" };
+            string[] subNames = { "HAIR & FACE", "GEAR & OUTFIT", "SUIT COLORS", "WHAT PEOPLE READ" };
             for (int i = 0; i < subNames.Length; i++)
             {
                 int captured = i;
@@ -364,15 +391,16 @@ namespace TacSim.UI
             BuildCustomizerHairFaceSubTab(rightPane.transform);
             BuildCustomizerGearOutfitSubTab(rightPane.transform);
             BuildCustomizerSuitColorsSubTab(rightPane.transform);
+            BuildCustomizerWordsSubTab(rightPane.transform);
             SelectCustomizerSubTab(0);
 
             // Sync footer bar inside right pane
             var syncBar = CreatePanel(rightPane.transform, "AvatarSyncBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 44f), new Color(0.06f, 0.12f, 0.19f, 0.96f));
-            _avatarSyncStatusText = CreateText(syncBar.transform, "READY TO SYNC", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.90f, 0.78f));
+            _avatarSyncStatusText = CreateText(syncBar.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.90f, 0.78f));
             SetRect(_avatarSyncStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(10f, 0f), new Vector2(-4f, 0f));
 
-            var saveBtn = CreateButton(syncBar.transform, "SAVE & SYNC LOOK", new Color(0.14f, 0.52f, 0.38f), SaveAndSyncCurrentAvatar);
-            SetRect(saveBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.10f), new Vector2(0.79f, 0.90f), Vector2.zero, Vector2.zero);
+            _avatarSaveBtn = CreateButton(syncBar.transform, "SAVE", new Color(0.14f, 0.52f, 0.38f), SaveAndSyncCurrentAvatar);
+            SetRect(_avatarSaveBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.10f), new Vector2(0.79f, 0.90f), Vector2.zero, Vector2.zero);
 
             var resetBtn = CreateButton(syncBar.transform, "RESET", new Color(0.42f, 0.22f, 0.24f), ResetCurrentAvatarToDefault);
             SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0.10f), new Vector2(0.98f, 0.90f), Vector2.zero, Vector2.zero);
@@ -384,14 +412,17 @@ namespace TacSim.UI
             actHlg.childControlHeight = true;
             actHlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
-            _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
-            _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke("+license/buy go"));
-            _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
-            _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
-            _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), () => OnCommandRequested?.Invoke("+sortie/extract"));
+            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => _creditFeed.Refresh());
+            _license = new TacSimActButton(CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => PressLicense()), _twice,
+                () => Charter?.License ?? PortSectionView.Loading, command =>
+                {
+                    OnCommandRequested?.Invoke(command);
+                    Charter?.AskLicense();
+                });
+            _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), _statusFeed.Refresh);
+            _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), PressExtract);
             _extractActionBtn.interactable = false;
-            CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));
+            CreateButton(actRow.transform, "CO-OP CHARTER", new Color(0.18f, 0.38f, 0.54f), () => SelectTab(CharacterSheetTab.ShipCargo));
             CreateButton(actRow.transform, "PORT EXCHANGE", new Color(0.20f, 0.46f, 0.52f), () =>
             {
                 SetOpen(false);
@@ -430,9 +461,9 @@ namespace TacSim.UI
             _eyesValueText = BuildCycleRow(pane.transform, "EYE STYLE", 3, () => CycleEyes(-1), () => CycleEyes(1));
 
             var hcLbl = CreateText(pane.transform, "HAIR COLOR", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(hcLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -158f), new Vector2(-4f, -138f));
+            SetRect(hcLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -136f), new Vector2(-4f, -119f));
 
-            var hcRow = CreatePanel(pane.transform, "HairColorSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -188f), new Vector2(-4f, -160f), Color.clear);
+            var hcRow = CreatePanel(pane.transform, "HairColorSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -163f), new Vector2(-4f, -138f), Color.clear);
             var hcHlg = hcRow.AddComponent<HorizontalLayoutGroup>();
             hcHlg.spacing = 4f; hcHlg.childControlWidth = true; hcHlg.childControlHeight = true; hcHlg.childForceExpandWidth = true;
             for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
@@ -443,12 +474,15 @@ namespace TacSim.UI
             }
 
             var htLbl = CreateText(pane.transform, "HAIR TIP / OMBRE TINT (MATCH ROOT OR PICK ACCENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -214f), new Vector2(-4f, -194f));
+            SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -183f), new Vector2(-4f, -166f));
+            _hairTipLabel = htLbl.gameObject;
 
-            var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -244f), new Vector2(-4f, -216f), Color.clear);
+            var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -210f), new Vector2(-4f, -185f), Color.clear);
+            _hairTipRow = htRow;
             var htHlg = htRow.AddComponent<HorizontalLayoutGroup>();
             htHlg.spacing = 4f; htHlg.childControlWidth = true; htHlg.childControlHeight = true; htHlg.childForceExpandWidth = true;
             var matchBtn = CreateButton(htRow.transform, "MATCH", new Color(0.18f, 0.28f, 0.38f), () => SetHairTipColor(0));
+            matchBtn.gameObject.AddComponent<LayoutElement>().minWidth = 54f;
             _hairTipSwatches.Add(matchBtn.GetComponent<Image>());
             for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
             {
@@ -531,10 +565,47 @@ namespace TacSim.UI
             }
         }
 
+        private void BuildCustomizerWordsSubTab(Transform parent)
+        {
+            var pane = CreatePanel(parent, "SubTabWords", Vector2.zero, Vector2.one, new Vector2(10f, 52f), new Vector2(-10f, -142f), Color.clear);
+            _subTabBodies[3] = pane;
+            var label = new Color(0.68f, 0.86f, 0.96f);
+
+            var lineLbl = CreateText(pane.transform, "FIRST, THE GAME'S LINE ABOUT YOUR SAVED LOOK", 11, FontStyle.Bold, TextAnchor.MiddleLeft, label);
+            SetRect(lineLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -22f), new Vector2(-4f, -2f));
+            _lookLineText = CreateText(pane.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+            _lookLineText.supportRichText = false;
+            SetRect(_lookLineText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -88f), new Vector2(-4f, -24f));
+
+            var ownLbl = CreateText(pane.transform, "BELOW IT, YOUR OWN DESCRIPTION", 11, FontStyle.Bold, TextAnchor.MiddleLeft, label);
+            SetRect(ownLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -112f), new Vector2(-4f, -92f));
+
+            var go = new GameObject("DescriptionInput", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(pane.transform, false);
+            SetRect(go.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(4f, 36f), new Vector2(-4f, -114f));
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.02f, 0.05f, 0.09f, 0.98f));
+            var none = CreateText(go.transform, "You have written none.", 12, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.50f, 0.62f, 0.72f));
+            SetRect(none.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+            var text = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+            text.supportRichText = false;
+            SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+            _descriptionInput = TacSimTextFields.AddTo(go);
+            _descriptionInput.targetGraphic = go.GetComponent<Image>();
+            _descriptionInput.textComponent = text;
+            _descriptionInput.placeholder = none;
+            _descriptionInput.lineType = InputField.LineType.MultiLineNewline;
+            _descriptionInput.characterLimit = 8000;
+            _descriptionInput.onValueChanged.AddListener(_ => RefreshDescriptionButton());
+
+            _saveDescriptionBtn = CreateButton(pane.transform, "SAVE DESCRIPTION", new Color(0.14f, 0.52f, 0.38f), SaveDescription);
+            SetRect(_saveDescriptionBtn.GetComponent<RectTransform>(), new Vector2(0.60f, 0f), new Vector2(1f, 0f), new Vector2(0f, 4f), new Vector2(-4f, 32f));
+            ClearLookParts();
+        }
+
         private Text BuildCycleRow(Transform parent, string label, int rowIndex, Action onPrev, Action onNext)
         {
-            float top = -4f - rowIndex * 33f;
-            var row = CreatePanel(parent, $"CycleRow_{label}", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, top - 29f), new Vector2(-4f, top), new Color(0.07f, 0.13f, 0.21f, 0.90f));
+            float top = -2f - rowIndex * 29f;
+            var row = CreatePanel(parent, $"CycleRow_{label}", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, top - 26f), new Vector2(-4f, top), new Color(0.07f, 0.13f, 0.21f, 0.90f));
             var lbl = CreateText(row.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.86f, 0.98f));
             SetRect(lbl.rectTransform, new Vector2(0f, 0f), new Vector2(0.36f, 1f), new Vector2(8f, 0f), Vector2.zero);
 
@@ -568,6 +639,50 @@ namespace TacSim.UI
                 _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
         }
 
+        /// <summary>The game's line about the saved look, or null when none is saved.</summary>
+        public void SetLookLine(string line)
+        {
+            if (_lookLineText != null)
+                _lookLineText.text = string.IsNullOrEmpty(line) ? "None, as you have no saved look." : line;
+        }
+
+        /// <summary>The player's own description as the server holds it. An edit that is not saved stays in the box.</summary>
+        public void SetOwnDescription(string own)
+        {
+            if (_descriptionInput == null) return;
+            bool edited = TypedDescription != _ownDescription;
+            _ownDescription = own ?? string.Empty;
+            if (!edited) _descriptionInput.text = _ownDescription;
+            RefreshDescriptionButton();
+        }
+
+        /// <summary>The next character on this connection starts with neither part.</summary>
+        public void ClearLookParts()
+        {
+            SetLookLine(null);
+            if (_descriptionInput != null) _descriptionInput.text = string.Empty;
+            _ownDescription = string.Empty;
+            RefreshDescriptionButton();
+        }
+
+        // A command is one line, so a line break in the box is a space in the description.
+        private string TypedDescription =>
+            _descriptionInput.text == _ownDescription
+                ? _ownDescription
+                : System.Text.RegularExpressions.Regex.Replace(_descriptionInput.text, @"\s*[\r\n]+\s*", " ").Trim();
+
+        public void SaveDescription()
+        {
+            if (TypedDescription != _ownDescription)
+                OnCommandRequested?.Invoke("@desc me=" + TypedDescription);
+        }
+
+        private void RefreshDescriptionButton()
+        {
+            if (_saveDescriptionBtn != null)
+                _saveDescriptionBtn.interactable = TypedDescription != _ownDescription;
+        }
+
         public void SelectCustomizerSubTab(int index)
         {
             _customizerSubTab = Mathf.Clamp(index, 0, _subTabBodies.Length - 1);
@@ -582,6 +697,27 @@ namespace TacSim.UI
                     ? new Color(0.20f, 0.56f, 0.78f, 1f)
                     : new Color(0.11f, 0.20f, 0.30f, 0.95f);
             }
+        }
+
+        /// <summary>The look the player last saved, or the server's. The draft may hold an edit on top of it.</summary>
+        public TacSimAvatarProfile CommittedAvatarProfile => _committedAvatar;
+        /// <summary>The committed look was picked here, and the server has not held it.</summary>
+        public bool HasUnsentAvatar => _committedAvatar.ToWireSpec() != _syncedAvatarWire;
+        public bool IsEditingAvatar => IsOpen && _draftAvatar.ToWireSpec() != _committedAvatar.ToWireSpec();
+
+        /// <summary>False when the player is in the middle of an edit: the draft stays until Save or close.</summary>
+        public bool AdoptServerAvatar(TacSimAvatarProfile look, string storedWire)
+        {
+            _syncedAvatarWire = storedWire;
+            _awaitsStoredAvatar = false;
+            if (IsEditingAvatar)
+            {
+                _committedAvatar = look.Clone();
+                RefreshAvatarCustomizerControls();
+                return false;
+            }
+            SetAvatarProfile(look, markSynced: false);
+            return true;
         }
 
         public void SetAvatarProfile(TacSimAvatarProfile profile, bool markSynced)
@@ -671,6 +807,7 @@ namespace TacSim.UI
             _draftAvatar.ClampForArchetype();
             _committedAvatar = _draftAvatar.Clone();
             _syncedAvatarWire = _draftAvatar.ToWireSpec();
+            _awaitsStoredAvatar = true;
             _draftAvatar.SaveLocal();
             RefreshAvatarCustomizerControls();
             OnAvatarProfileSaved?.Invoke(_draftAvatar.Clone());
@@ -729,6 +866,9 @@ namespace TacSim.UI
 
             for (int i = 0; i < _hairColorSwatches.Count; i++)
                 _hairColorSwatches[i].rectTransform.localScale = i == _draftAvatar.HairColor ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            bool tips = TacSimAvatarProfile.HasHairTips(_draftAvatar.Archetype);
+            if (_hairTipLabel != null) _hairTipLabel.SetActive(tips);
+            if (_hairTipRow != null) _hairTipRow.SetActive(tips);
             for (int i = 0; i < _hairTipSwatches.Count; i++)
                 _hairTipSwatches[i].rectTransform.localScale = i == _draftAvatar.HairTip ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
             for (int i = 0; i < _primarySwatches.Count; i++)
@@ -741,8 +881,11 @@ namespace TacSim.UI
             if (_avatarSyncStatusText != null)
             {
                 bool unsaved = HasUnsavedAvatarChanges;
-                _avatarSyncStatusText.text = unsaved ? "UNSAVED — CLICK SAVE TO SYNC" : "SYNCED WITH SERVER";
-                _avatarSyncStatusText.color = unsaved ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
+                _avatarSyncStatusText.text = unsaved ? "PREVIEW ONLY. Press SAVE to keep this look."
+                    : _awaitsStoredAvatar ? "SAVING..."
+                    : "SAVED. This is the look others see.";
+                _avatarSaveBtn.interactable = unsaved || _awaitsStoredAvatar;
+                _avatarSyncStatusText.color = unsaved || _awaitsStoredAvatar ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
             }
         }
 
@@ -762,34 +905,35 @@ namespace TacSim.UI
             BuildGaugeCell(gauges.transform, 3, "CREW STORES", "0 / 120 d", new Color(0.68f, 0.55f, 0.95f), out _storesFill, out _storesLabel);
 
             // Wave F: Visual Co-op Charter & Buyout Progress Meter
-            _coopBuyoutPanel = CreatePanel(body.transform, "CoopBuyoutMeterPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -214f), new Vector2(-14f, -140f), new Color(0.05f, 0.12f, 0.19f, 0.96f));
+            _coopBuyoutPanel = CreatePanel(body.transform, "CoopBuyoutMeterPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -268f), new Vector2(-14f, -140f), new Color(0.05f, 0.12f, 0.19f, 0.96f));
             _coopBuyoutHeaderText = CreateText(_coopBuyoutPanel.transform, "CO-OP CHARTER STATEMENT", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
             _coopBuyoutHeaderText.supportRichText = true;
-            SetRect(_coopBuyoutHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-280f, -4f));
+            SetRect(_coopBuyoutHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -22f), new Vector2(-150f, -4f));
+            _coopLinesText = CreateText(_coopBuyoutPanel.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
+            _coopLinesText.supportRichText = true;
+            SetRect(_coopLinesText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 28f), new Vector2(-150f, -24f));
 
-            var barBg = CreatePanel(_coopBuyoutPanel.transform, "CoopBuyoutTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-280f, 36f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
+            var barBg = CreatePanel(_coopBuyoutPanel.transform, "CoopBuyoutTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-150f, 24f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
             var fillGo = CreatePanel(barBg.transform, "CoopBuyoutFill", Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.18f, 0.72f, 0.54f, 0.92f));
             _coopBuyoutFill = fillGo.GetComponent<Image>();
-            _coopBuyoutBarLabel = CreateText(barBg.transform, "Run Statement (+coop/statement) to sync buyout progress", 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            _coopBuyoutBarLabel = CreateText(barBg.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(_coopBuyoutBarLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
 
-            _coopBuyoutBtn = CreateButton(_coopBuyoutPanel.transform, "BUY OUT HULL", new Color(0.14f, 0.56f, 0.36f), () =>
+            Button CharterButton(string label, Color color, Action press, float top)
             {
-                if (CoopCanBuyout) OnCommandRequested?.Invoke("+coop/buyout");
-            });
-            _coopBuyoutBtnLabel = _coopBuyoutBtn.GetComponentInChildren<Text>();
-            if (_coopBuyoutBtnLabel != null) _coopBuyoutBtnLabel.fontSize = 11;
-            SetRect(_coopBuyoutBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-272f, 8f), new Vector2(-150f, -8f));
-
-            var refreshStmtBtn = CreateButton(_coopBuyoutPanel.transform, "STATEMENT", new Color(0.16f, 0.34f, 0.52f), () => OnCommandRequested?.Invoke("+coop/statement"));
-            var rsTxt = refreshStmtBtn.GetComponentInChildren<Text>();
-            if (rsTxt != null) rsTxt.fontSize = 10;
-            SetRect(refreshStmtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-8f, -6f));
-
-            _coopReleaseBtn = CreateButton(_coopBuyoutPanel.transform, "RELEASE CHARTER", new Color(0.42f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("+coop/release"));
-            var relTxt = _coopReleaseBtn.GetComponentInChildren<Text>();
-            if (relTxt != null) relTxt.fontSize = 10;
-            SetRect(_coopReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-144f, 6f), new Vector2(-8f, -2f));
+                var button = CreateButton(_coopBuyoutPanel.transform, label, color, () => press());
+                button.GetComponentInChildren<Text>().fontSize = 10;
+                SetRect(button.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-144f, top - 36f), new Vector2(-8f, top));
+                return button;
+            }
+            void Send(string command)
+            {
+                OnCommandRequested?.Invoke(command);
+                Charter?.AskCharter();
+            }
+            _buyOut = new TacSimActButton(CharterButton("BUY HER OUT", new Color(0.14f, 0.56f, 0.36f), () => PressBuyOut(), -4f), _twice, () => CoopView, Send);
+            CharterButton("REFRESH", new Color(0.16f, 0.34f, 0.52f), () => Charter?.AskCharter(), -44f);
+            _handBack = new TacSimActButton(CharterButton("HAND HER BACK", new Color(0.42f, 0.18f, 0.20f), () => PressHandBack(), -84f), _twice, () => CoopView, Send);
             _coopBuyoutPanel.SetActive(false);
 
             _shipOrdersText = CreateText(body.transform, "No queued sailing orders.", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.80f, 0.90f, 0.96f));
@@ -852,23 +996,16 @@ namespace TacSim.UI
 
         private bool DispatchSpaceFitAction(string actionKey)
         {
-            if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
-                return false;
-            string k = (actionKey ?? string.Empty).Trim().ToLowerInvariant();
-            switch (k)
+            string line = (actionKey ?? string.Empty).Trim().ToLowerInvariant() switch
             {
-                case "scan":
-                    OnCommandRequested?.Invoke("+tac/scan");
-                    return true;
-                case "ghost":
-                    OnCommandRequested?.Invoke("+helm/emcon ghost");
-                    return true;
-                case "standard":
-                    OnCommandRequested?.Invoke("+helm/emcon standard");
-                    return true;
-                default:
-                    return false;
-            }
+                "scan" => "+tac/scan",
+                "ghost" => "+helm/emcon ghost",
+                "standard" => "+helm/emcon standard",
+                _ => null
+            };
+            if (line == null || _space == null || !_space.MayOrder(line)) return false;
+            OnCommandRequested?.Invoke(line);
+            return true;
         }
 
         private void BuildGroundArenaTab(Transform parent)
@@ -896,9 +1033,11 @@ namespace TacSim.UI
             CreateButton(_standardGroundActionsRow.transform, "ROVER STATUS (+tv)", new Color(0.44f, 0.34f, 0.14f), () =>
             {
                 int slot = _surface != null ? Mathf.Max(1, _surface.AddressedRigSlot) : 1;
-                OnCommandRequested?.Invoke($"+tv/{slot} status");
+                OnCommandRequested?.Invoke($"+tv/{slot}");
             });
-            CreateButton(_standardGroundActionsRow.transform, "ROVER SCAN", new Color(0.16f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("surface:scan"));
+            var scan = CreateButton(_standardGroundActionsRow.transform, "ROVER SCAN", new Color(0.16f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("surface:scan"));
+            if (GetComponent<TacSimRigProgress>() is { } rigs && rigs != null)
+                rigs.Watch(scan, () => $"+tv/{(_surface != null ? _surface.AddressedRigSlot : 1)} scan go");
             CreateButton(_standardGroundActionsRow.transform, "ARENA STATUS", new Color(0.46f, 0.20f, 0.24f), () => OnCommandRequested?.Invoke("status"));
             CreateButton(_standardGroundActionsRow.transform, "SIM LOBBY", new Color(0.24f, 0.34f, 0.52f), () => OnCommandRequested?.Invoke("sim status"));
 
@@ -1089,6 +1228,7 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (!open)
             {
+                _twice.Disarm();
                 _previewStudio?.SetActive(false);
                 // Review B-54: Revert unsaved draft avatar preview back to the last committed profile on close.
                 if (_committedAvatar != null &&
@@ -1102,6 +1242,7 @@ namespace TacSim.UI
                 }
                 return;
             }
+            _modalRoot.transform.SetAsLastSibling();
             if (ActiveTab == CharacterSheetTab.Pilot &&
                 (_activeStage == TacSimActiveStage.SimulatorArena || _activeStage == TacSimActiveStage.PlanetarySurface))
             {
@@ -1118,16 +1259,19 @@ namespace TacSim.UI
         {
             _pilotName = "Unattached Pilot";
             _locationName = "Ceres Freeport";
-            _hullBadge = "NO CHARTER";
+            _hullBadge = TacSimFeedWords.Unknown;
             _activeStage = TacSimActiveStage.StationWalk;
             LiveSheet = null;
             LiveUnitChassis = null;
             LiveVitals.Clear();
+            _sentExtract.Forget();
+            ClearLookParts();
             SetOpen(false);
         }
 
         public void SelectTab(CharacterSheetTab tab)
         {
+            _twice.Disarm();
             ActiveTab = tab;
             int idx = (int)tab;
             for (int i = 0; i < _tabBodies.Length; i++)
@@ -1196,6 +1340,36 @@ namespace TacSim.UI
             RefreshRulesetAndUnitTab();
         }
 
+        private TacSimCharterFeeds Charter => _trade?.Charter;
+        private PortSectionView CoopView => Charter?.Coop ?? PortSectionView.Loading;
+
+        private readonly PortFeedPane _creditFeed = new PortFeedPane(TacSimMarketBooks.Feed, "credit");
+
+        /// <summary>Asks for the credit line and the pilot's condition while the sheet is open.</summary>
+        public void FollowFeeds(PortFeedStore feeds)
+        {
+            _creditFeed.Follow(IsOpen, feeds);
+            _statusFeed.Follow(IsOpen, feeds);
+            var view = _statusFeed.View("crew_status");
+            if (!ReferenceEquals(view.Frame, _statusOf))
+            {
+                _statusOf = view.Frame;
+                // A captive may ask for extraction after some days, and no hint tells of it.
+                double? asks = view.Data == null ? null : TacSimFieldDesk.ExtractsIn(view.Data, view.Frame);
+                _askStatusAt = asks.HasValue ? Time.unscaledTime + (float)asks.Value : float.MaxValue;
+            }
+            if (Time.unscaledTime < _askStatusAt) return;
+            _askStatusAt = float.MaxValue;
+            _statusFeed.Refresh();
+        }
+
+        private TacSimSailingPlan _sailingPlan = new TacSimSailingPlan();
+        public void ShowSailingPlan(TacSimSailingPlan plan)
+        {
+            _sailingPlan = plan;
+            if (IsOpen) RefreshShipCargoTab();
+        }
+
         private void RefreshPilotTab()
         {
             if (_pilotSummaryText == null) return;
@@ -1211,68 +1385,14 @@ namespace TacSim.UI
                 MushProtocol.EscapeUnityRichText(_hullBadge),
                 MushProtocol.EscapeUnityRichText(hullRef));
             sb.AppendFormat("<color=#66FFAA><b>AVAILABLE CREDITS:</b></color> <b>{0}</b>\n", MushProtocol.EscapeUnityRichText(credits));
-            var standing = _trade != null
-                ? TacSimEconomyParsers.ParseAccountStandingLines(_trade.AccountStandingLines)
-                : new ParsedAccountStanding();
-            _lastAccountStanding = standing;
-            if (standing.HasCredit)
-            {
-                if (standing.HasCreditAccount)
-                {
-                    sb.AppendFormat("<color=#88E5B8><b>CREDIT LINE:</b></color> Posted {0} · Held {1} · Available <b>{2}</b>\n",
-                        MushProtocol.EscapeUnityRichText(standing.PostedText),
-                        MushProtocol.EscapeUnityRichText(standing.HeldText),
-                        MushProtocol.EscapeUnityRichText(standing.AvailableText));
-                }
-                else
-                {
-                    sb.Append("<color=#FFAA66><b>CREDIT LINE:</b></color> No credit account open\n");
-                }
-            }
-            if (standing.HasLicense)
-            {
-                string licHex = standing.LicenseState == "active" ? "#55EE99"
-                    : (standing.LicenseState == "grace" || standing.LicenseState == "preview") ? "#FFDD66"
-                    : "#FF7766";
-                sb.AppendFormat("<color={0}><b>PROSPECTING LICENSE:</b></color> <b>[{1}]</b> — {2}\n",
-                    licHex,
-                    MushProtocol.EscapeUnityRichText(standing.LicenseBadgeLabel),
-                    MushProtocol.EscapeUnityRichText(standing.LicenseDetail));
-            }
-            if (_licenseActionBtn != null)
-            {
-                _licenseActionBtn.interactable = standing.LicenseState != "suspended";
-                if (_licenseActionBtnLabel != null)
-                {
-                    _licenseActionBtnLabel.text = (standing.LicenseState == "active" || standing.LicenseState == "grace")
-                        ? "EXTEND LIC"
-                        : "BUY LICENSE";
-                }
-            }
-            var cond = _trade != null
-                ? TacSimSortieParsers.ParsePilotConditionLines(_trade.PilotConditionLines)
-                : new ParsedPilotCondition();
-            _lastPilotCondition = cond;
-            if (cond.HasStatus)
-            {
-                string condHex = cond.Severity == "fit" ? "#55EE99"
-                    : (cond.Severity == "injured" || cond.Severity == "processing") ? "#FFDD66"
-                    : "#FF7766";
-                string extra = !string.IsNullOrEmpty(cond.TreatmentPort)
-                    ? $" · Treatment at {cond.TreatmentPort}{(cond.InMedicalRoom ? "'s medical room" : string.Empty)} ({cond.TreatmentHoursText})"
-                    : (cond.NeedsPortForTreatment ? " · Stand at an IC port medical room to treat" : string.Empty);
-                string extExtra = !string.IsNullOrEmpty(cond.ExtractionPort)
-                    ? $" · Extraction to {cond.ExtractionPort} ({cond.ExtractionHoursText})"
-                    : string.Empty;
-                sb.AppendFormat("<color={0}><b>MEDICAL / CONDITION:</b></color> <b>[{1}]</b> {2}{3}{4}\n",
-                    condHex,
-                    MushProtocol.EscapeUnityRichText(cond.BadgeLabel),
-                    MushProtocol.EscapeUnityRichText(cond.LocationText),
-                    MushProtocol.EscapeUnityRichText(extra),
-                    MushProtocol.EscapeUnityRichText(extExtra));
-            }
-            if (_extractActionBtn != null)
-                _extractActionBtn.interactable = cond.CanRequestExtract;
+            if (_creditFeed.IsShown) sb.Append(TacSimMarketBooks.CreditLine(_creditFeed.View("credit"))).Append('\n');
+            var papers = Charter?.License ?? PortSectionView.Loading;
+            _license.Show(papers.Data == null ? null : TacSimTreasury.LicenseAct(papers.Data));
+            sb.AppendFormat("<color=#66EEFF><b>PROSPECTING LICENSE:</b></color> {0}\n", papers.Data != null
+                ? TacSimTreasury.LicenseCard(papers.Data).Text.Replace("<b>Prospecting license: ", "<b>").Replace("\n", " — ")
+                : MushProtocol.EscapeUnityRichText(TacSimTreasury.LicenseLine(papers)));
+            if (_license.Line.Length > 0) sb.AppendFormat("<color=#FFDF9E>{0}</color>\n", MushProtocol.EscapeUnityRichText(_license.Line));
+            AddCondition(sb);
             string vitalsCompact = LiveVitals.FormatRichSummary(compact: true);
             if (!string.IsNullOrEmpty(vitalsCompact))
                 sb.Append(vitalsCompact).Append('\n');
@@ -1302,7 +1422,7 @@ namespace TacSim.UI
                             done++;
                     }
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQuest.Key);
-                    string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                    string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                     string prog = activeQuest.Checkpoints.Count > 0 ? $" ({done}/{activeQuest.Checkpoints.Count})" : string.Empty;
                     bool hasHold = _questJournal.TryGetQuestHoldReadinessSummary(activeQuest, out string holdSummary, out bool holdReady);
                     bool recoverRigFirst = hasHold && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
@@ -1326,9 +1446,9 @@ namespace TacSim.UI
                             : (recoverRigFirst ? "#FF7766" : "#FFDD44");
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", holdHex, MushProtocol.EscapeUnityRichText(holdSummary));
                     }
-                    if (!recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQuest, out string pfSummary, out bool pfReady))
+                    if (!recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQuest, out string pfSummary, out _))
                     {
-                        string pfHex = pfReady ? "#55EE99" : "#FFD166";
+                        string pfHex = TacSimQuestJournal.PreflightColorHex(pfSummary);
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfHex, MushProtocol.EscapeUnityRichText(pfSummary));
                     }
                     if (activeQuest.CanFinishNow && !recoverRigFirst)
@@ -1385,7 +1505,7 @@ namespace TacSim.UI
                 {
                     var topOffer = _questJournal.GetPrioritizedAvailableOffer() ?? qPanel.Available[0];
                     int offerStepNo = TacSimQuestJournal.GuidedStepNumber(topOffer.Key);
-                    string offerStepTag = offerStepNo > 0 ? $" [Step {offerStepNo}/7]" : string.Empty;
+                    string offerStepTag = TacSimQuestJournal.StepSuffix(offerStepNo);
                     string extraTag = qPanel.Available.Count > 1 ? $" (+{qPanel.Available.Count - 1} more)" : string.Empty;
                     sb.AppendFormat("<color=#FFDD44><b>QUEST AVAILABLE:</b></color> <b>{0}</b>{1}{2}  |  Completed: {3}\n",
                         MushProtocol.EscapeUnityRichText(topOffer.Title),
@@ -1395,8 +1515,8 @@ namespace TacSim.UI
                 }
                 else if (_questJournal.TryGetNextGuidedOffer(out var nextOffer))
                 {
-                    sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}/7):</b></color> <b>{1}</b> — speak with {2} ({3})  |  Completed: {4}\n",
-                        nextOffer.Step,
+                    sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}):</b></color> <b>{1}</b> — speak with {2} ({3})  |  Completed: {4}\n",
+                        TacSimQuestJournal.StepOf(nextOffer.Step),
                         MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName),
@@ -1410,9 +1530,9 @@ namespace TacSim.UI
                         sb.AppendFormat("<color=#77DDFF><b>SAIL TO NEXT GIVER:</b></color> +ship/plan {0} ({1})  <color=#88AAC8>[J]</color>\n",
                             MushProtocol.EscapeUnityRichText(nextDest.PortId),
                             MushProtocol.EscapeUnityRichText(nextDest.PortLabel));
-                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
                         {
-                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
                             sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
                         }
                     }
@@ -1438,7 +1558,7 @@ namespace TacSim.UI
                 if (simCareer != null)
                 {
                     string headCol = simCareer.AllAce ? "#55EEFF" : "#FFE066";
-                    string nextPart = !string.IsNullOrEmpty(simCareer.RecommendedActionLabel)
+                    string nextPart = _arena.IsShipSimBay && !string.IsNullOrEmpty(simCareer.RecommendedActionLabel)
                         ? $"  |  <color=#77EEFF>Next:</color> {MushProtocol.EscapeUnityRichText(simCareer.RecommendedActionLabel)}"
                         : string.Empty;
                     sb.AppendFormat("<color={0}><b>SIMULATOR HONORS:</b></color> {1}{2}\n",
@@ -1448,7 +1568,7 @@ namespace TacSim.UI
                 }
             }
 
-            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [F1] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
+            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [?] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
             _pilotSummaryText.text = sb.ToString();
         }
 
@@ -1471,7 +1591,7 @@ namespace TacSim.UI
                 else
                 {
                     sb.AppendLine("<color=#FFCC66><b>TACTICAL UNIT CHASSIS</b></color>");
-                    sb.AppendLine("No tactical unit active: take a station or click <b>REFRESH UNIT &amp; VITALS</b>.");
+                    sb.AppendLine("No tactical unit active: take a station or click <b>REFRESH UNIT & VITALS</b>.");
                 }
 
                 string vitalsFull = LiveVitals.FormatRichSummary(compact: false);
@@ -1484,11 +1604,33 @@ namespace TacSim.UI
             }
         }
 
+        private void DrawCharter(ParsedCoopStatement statement)
+        {
+            var row = CoopView.Data;
+            if (statement != null && _trade.TryEvaluateCoopBuyoutForecast(statement.CharterStatus, statement.ShortfallMinor, statement.SharePermille, out var forecast))
+                CoopBuyoutForecastSnapshot = forecast.SummaryText;
+            var acts = row != null && !row.Bool("record_unreadable") ? TacSimTreasury.CharterActs(row) : new TacSimAct[] { null, null };
+            _buyOut.Show(acts[0]);
+            _handBack.Show(acts[1]);
+            var words = row != null
+                ? TacSimTreasury.CharterCard(row).Text.Split(new[] { '\n' }, 2)
+                : new[] { MushProtocol.EscapeUnityRichText(CoopView.Notice) };
+            _coopBuyoutHeaderText.text = words[0];
+            string[] below = { words.Length > 1 ? words[1] : string.Empty, Amber(_buyOut.Line), Amber(_handBack.Line), row != null ? Amber(CoopView.Notice) : string.Empty };
+            _coopLinesText.text = string.Join("\n", Array.FindAll(below, line => line.Length > 0));
+            float? saved = row != null ? TacSimTreasury.SavedShare(row) : null;
+            _coopBuyoutFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(saved ?? 0f), 1f);
+            _coopBuyoutBarLabel.text = saved.HasValue ? $"{Mathf.RoundToInt(saved.Value * 100f)}% saved for the buyout" : string.Empty;
+        }
+
+        private static string Amber(string line) =>
+            string.IsNullOrEmpty(line) ? string.Empty : $"<color=#FFDF9E>{MushProtocol.EscapeUnityRichText(line)}</color>";
+
         private void RefreshShipCargoTab()
         {
             if (_shipIdentityText == null) return;
             string hullRef = _trade != null && !string.IsNullOrEmpty(_trade.ShipHullId) ? _trade.ShipHullId : "None";
-            string portHint = _trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint) ? _trade.AboardDockedPortHint : "Undocked / Unknown";
+            string portHint = _trade == null || _trade.ShipDockedPort.Length == 0 ? "Undocked / Unknown" : TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ShipDockedPort);
             bool shipWrecked = _space != null && _space.IsHullWrecked;
             bool shipDocking = _space != null && _space.IsDockingActive;
             string shipStatusTag =
@@ -1500,75 +1642,24 @@ namespace TacSim.UI
 
             if (_trade != null)
             {
-                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), $"{_trade.HoldMassTonnes} / {_trade.HoldMassLimitTonnes} t");
-                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
-                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
-                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), _trade.HoldMassText);
+                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), _trade.HoldVolumeText);
+                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), _trade.TankText);
+                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), _trade.StoresText);
             }
 
             // Wave F: Refresh Co-op Charter & Buyout Progress Meter
             CoopBuyoutForecastSnapshot = string.Empty;
-            _lastCoopStatement = _trade != null && _trade.CoopStatementLines.Count > 0
-                ? TacSimEconomyParsers.ParseCoopStatementLines(_trade.CoopStatementLines)
-                : null;
-            bool showCoopMeter = _lastCoopStatement != null && _lastCoopStatement.HasStatement;
+            var statement = Charter?.Statement;
+            bool showCoopMeter = CoopView.State != PortSectionState.NotHere;
             if (_coopBuyoutPanel != null)
             {
                 _coopBuyoutPanel.SetActive(showCoopMeter);
-                if (showCoopMeter)
-                {
-                    if (_trade != null &&
-                        _trade.TryEvaluateCoopBuyoutForecast(
-                            _lastCoopStatement.CharterStatus,
-                            _lastCoopStatement.ShortfallMinor,
-                            _lastCoopStatement.SharePermille,
-                            out var buyoutForecast))
-                    {
-                        CoopBuyoutForecastSnapshot = buyoutForecast.SummaryText;
-                    }
-                    string statusHex = _lastCoopStatement.CharterStatus == "bought_out" ? "#55FF99"
-                        : (_lastCoopStatement.CanBuyout ? "#66FFAA"
-                        : (_lastCoopStatement.CharterStatus == "in_force" ? "#66DDFF" : "#FFAA55"));
-                    if (_coopBuyoutHeaderText != null)
-                    {
-                        string forecastSuffix = !string.IsNullOrEmpty(CoopBuyoutForecastSnapshot)
-                            ? $"  ·  <color=#66EECC>{MushProtocol.EscapeUnityRichText(CoopBuyoutForecastSnapshot)}</color>"
-                            : string.Empty;
-                        _coopBuyoutHeaderText.text =
-                            $"<b>{MushProtocol.EscapeUnityRichText(_lastCoopStatement.HullName)} ({MushProtocol.EscapeUnityRichText(_lastCoopStatement.Mark)})</b> " +
-                            $"<color={statusHex}>[{MushProtocol.EscapeUnityRichText(_lastCoopStatement.CharterStatusLabel.ToUpperInvariant())}]</color>  ·  " +
-                            $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}{forecastSuffix}";
-                    }
-                    if (_coopBuyoutFill != null)
-                    {
-                        float ratio = Mathf.Clamp01(_lastCoopStatement.ProgressPct / 100f);
-                        _coopBuyoutFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
-                        _coopBuyoutFill.color = _lastCoopStatement.CharterStatus == "bought_out" || _lastCoopStatement.CanBuyout
-                            ? new Color(0.16f, 0.78f, 0.48f, 0.94f)
-                            : new Color(0.18f, 0.56f, 0.82f, 0.92f);
-                    }
-                    if (_coopBuyoutBarLabel != null)
-                    {
-                        _coopBuyoutBarLabel.text = _lastCoopStatement.CharterStatus == "bought_out"
-                            ? "100% — BOUGHT OUT · HULL OWNED"
-                            : _lastCoopStatement.CanBuyout
-                                ? $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} (READY TO BUY OUT)"
-                                : $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} ({_lastCoopStatement.ShortfallMinor / 100.0:0.00}cr remaining)";
-                    }
-                    if (_coopBuyoutBtn != null)
-                    {
-                        _coopBuyoutBtn.interactable = _lastCoopStatement.CanBuyout;
-                        var bImg = _coopBuyoutBtn.GetComponent<Image>();
-                        if (bImg != null)
-                            bImg.color = _lastCoopStatement.CanBuyout ? new Color(0.14f, 0.58f, 0.36f) : new Color(0.20f, 0.24f, 0.30f);
-                    }
-                    if (_coopReleaseBtn != null)
-                        _coopReleaseBtn.gameObject.SetActive(_lastCoopStatement.CharterStatus == "in_force");
-                }
+                if (showCoopMeter) DrawCharter(statement);
             }
             if (_shipOrdersText != null)
             {
-                _shipOrdersText.rectTransform.offsetMax = new Vector2(-16f, showCoopMeter ? -222f : -144f);
+                _shipOrdersText.rectTransform.offsetMax = new Vector2(-16f, showCoopMeter ? -276f : -144f);
             }
 
             if (_shipOrdersText != null)
@@ -1586,12 +1677,11 @@ namespace TacSim.UI
                         bool hasHold = _questJournal.TryGetQuestHoldReadinessSummary(activeQ, out string qHold, out bool qHoldReady);
                         bool recoverRigFirst = hasHold && qHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
                         string qPf = string.Empty;
-                        bool qPfReady = false;
-                        bool hasPf = !recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQ, out qPf, out qPfReady);
+                        bool hasPf = !recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQ, out qPf, out _);
                         if (hasHold || hasPf)
                         {
                             int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQ.Key);
-                            string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                            string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                             sb.AppendFormat("<color=#FFDD44><b>QUEST LOGISTICS{0}:</b></color> <b>{1}</b>\n",
                                 stepTag,
                                 MushProtocol.EscapeUnityRichText(activeQ.Title));
@@ -1604,7 +1694,7 @@ namespace TacSim.UI
                             }
                             if (hasPf)
                             {
-                                string pfHex = qPfReady ? "#55EE99" : "#FFD166";
+                                string pfHex = TacSimQuestJournal.PreflightColorHex(qPf);
                                 sb.AppendFormat("• <color={0}><b>{1}</b></color>\n", pfHex, MushProtocol.EscapeUnityRichText(qPf));
                             }
                             sb.AppendLine();
@@ -1617,8 +1707,8 @@ namespace TacSim.UI
                             : (_trade != null && !string.IsNullOrEmpty(_trade.ActiveVenue) ? _trade.ActiveVenue : _locationName);
                         if (!shipWrecked && !shipDocking && _questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                         {
-                            sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}/7):</b></color> Sail to <b>{1}</b> (+ship/plan {2}) — {3}\n\n",
-                                nextOffer.Step,
+                            sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}):</b></color> Sail to <b>{1}</b> (+ship/plan {2}) — {3}\n\n",
+                                TacSimQuestJournal.StepOf(nextOffer.Step),
                                 MushProtocol.EscapeUnityRichText(nextDest.PortLabel),
                                 MushProtocol.EscapeUnityRichText(nextDest.PortId),
                                 MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel));
@@ -1627,100 +1717,24 @@ namespace TacSim.UI
                 }
                 if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
                 {
-                    if (_trade.HasActiveVoyage)
+                    if (_trade.IsAwayOrCleared)
                     {
-                        string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination)
-                            ? _trade.VoyageDestination
-                            : "Destination";
-                        string etaTxt = _trade.FormatCompactVoyageEta();
-                        string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" · {MushProtocol.EscapeUnityRichText(etaTxt)}" : string.Empty;
-                        string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPayout)
+                        string haulPart = _trade.HasPassage && _trade.TryEstimateDestinationCargoPayout(_trade.VoyageDestination, out var haulPayout)
                             ? $" · <color=#FFEE88>Hauling {MushProtocol.EscapeUnityRichText(haulPayout.ItemSummary)} (~{haulPayout.EstimatedGrossMinor / 100}cr)</color>"
                             : string.Empty;
-                        sb.AppendFormat("<color=#66EEFF><b>Voyage Under Way:</b></color> → <b>{0}</b>{1}{2}\n\n",
-                            MushProtocol.EscapeUnityRichText(destName),
-                            etaPart,
-                            haulPart);
+                        string lagPart = _trade.IsOnPassage
+                            ? $" · <color=#C4B5FD>Relay {TacSimTradeAndShipState.FormatLightLagText(TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(_trade.VoyageOrigin, _trade.VoyageDestination, _trade.GetVoyageProgress01()))}</color>"
+                            : string.Empty;
+                        sb.AppendFormat("<color=#66EEFF><b>{0}</b></color>{1}{2}\n\n", MushProtocol.EscapeUnityRichText(_trade.VoyageLine), haulPart, lagPart);
                     }
                     else
                     {
-                        string curPort = !string.IsNullOrEmpty(_trade.AboardDockedPortHint)
-                            ? _trade.AboardDockedPortHint
-                            : _trade.ActiveVenue;
-                        string destCode = !string.IsNullOrWhiteSpace(_trade.SelectedDestinationPort)
-                            ? _trade.SelectedDestinationPort
-                            : "stickney";
-                        if (_questJournal != null &&
-                            _questJournal.TryGetActiveDestinationPort(out var qDest) &&
-                            !string.IsNullOrEmpty(qDest.PortId))
-                        {
-                            destCode = qDest.PortId;
-                        }
-                        if (!string.IsNullOrEmpty(curPort) &&
-                            string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
-                        {
-                            destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
-                        }
-                        var route = _solarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-                        var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-                        if (passage != null && (passage.BurnTonnes > 0.0 || passage.CrewDays > 0.0))
-                        {
-                            string destLabel = !string.IsNullOrWhiteSpace(route.To)
-                                ? route.To
-                                : TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-                            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-                            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
-                            int haveFuelT = _trade.TankTonnes;
-                            int haveStoresD = _trade.StoresCrewDays;
-                            bool lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-                            bool lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-                            string realEta = passage.TotalSeconds > 0.0
-                                ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
-                                : string.Empty;
-                            string etaPart = passage.TotalSeconds > 0.0
-                                ? (!string.IsNullOrEmpty(realEta)
-                                    ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
-                                    : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
-                                : string.Empty;
-                            string cargoPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
-                                ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
-                                : string.Empty;
-                            if (lowFuel || lowStores)
-                            {
-                                var defs = new List<string>(2);
-                                if (lowFuel) defs.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
-                                if (lowStores) defs.Add($"Low stores {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)");
-                                sb.AppendFormat("<color=#FFBB44><b>Corridor Readiness → {0}:</b></color> {1}{2}{3}\n\n",
-                                    MushProtocol.EscapeUnityRichText(destLabel),
-                                    string.Join(" · ", defs),
-                                    etaPart,
-                                    cargoPart);
-                            }
-                            else
-                            {
-                                sb.AppendFormat("<color=#66EEAA><b>Corridor Ready → {0}:</b></color> Fuel {1}/{2}t · Stores {3}/{4}d{5}{6}\n\n",
-                                    MushProtocol.EscapeUnityRichText(destLabel),
-                                    haveFuelT,
-                                    needFuelT,
-                                    haveStoresD,
-                                    needStoresD,
-                                    etaPart,
-                                    cargoPart);
-                            }
-                        }
+                        string line = CorridorReadiness();
+                        if (line.Length > 0) sb.Append("<b>Corridor Readiness:</b> ").AppendLine(line).AppendLine();
                     }
                 }
                 sb.AppendLine("<color=#66DDFF><b>ACTIVE SAILING PLAN & BERTH REGISTRY</b></color>");
-                if (_trade != null && _trade.SailingOrderLines.Count > 0)
-                {
-                    int max = Mathf.Min(_trade.SailingOrderLines.Count, 7);
-                    for (int i = 0; i < max; i++)
-                        sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(_trade.SailingOrderLines[i]));
-                }
-                else
-                {
-                    sb.AppendLine("• No queued sailing orders. Open Sailing Planner or Solar Chart [M] to dry-run burn & depart.");
-                }
+                foreach (string line in _sailingPlan.Lines(7)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));
 
                 if (_trade != null && _trade.BerthDockedHulls.Count > 0)
                 {
@@ -1735,6 +1749,14 @@ namespace TacSim.UI
                 }
                 _shipOrdersText.text = sb.ToString();
             }
+        }
+
+        /// <summary>What the server says of the voyage that she is bound for, or nothing. Rich text.</summary>
+        private string CorridorReadiness()
+        {
+            string dest = null;
+            if (_questJournal != null && _questJournal.TryGetActiveDestinationPort(out var qDest)) dest = qDest.PortId;
+            return TacSimQuestJournal.DepartureMarkup(_trade, _trade.Passages.Bound(dest));
         }
 
         private bool IsAboardShipContext =>
@@ -1770,7 +1792,8 @@ namespace TacSim.UI
             {
                 return true;
             }
-            return false;
+            return _trade != null && _trade.IsOnPad &&
+                (cmd.StartsWith("+ship/leave", StringComparison.OrdinalIgnoreCase) || cmd.StartsWith("+market/", StringComparison.OrdinalIgnoreCase));
         }
 
         private void RefreshSpaceFitTab()
@@ -1787,9 +1810,9 @@ namespace TacSim.UI
             bool dockingActive = _space.IsDockingActive;
             bool spaceActionsBlocked = hullWrecked || dockingActive;
             bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
-            ApplyActionButtonState(_spaceTacScanBtn, !spaceActionsBlocked, new Color(0.16f, 0.46f, 0.40f));
-            ApplyActionButtonState(_spaceEmconGhostBtn, !spaceActionsBlocked, new Color(0.18f, 0.28f, 0.46f));
-            ApplyActionButtonState(_spaceEmconStdBtn, !spaceActionsBlocked, new Color(0.16f, 0.36f, 0.42f));
+            ApplyOrderButtonState(_spaceTacScanBtn, "+tac/scan", new Color(0.16f, 0.46f, 0.40f));
+            ApplyOrderButtonState(_spaceEmconGhostBtn, "+helm/emcon ghost", new Color(0.18f, 0.28f, 0.46f));
+            ApplyOrderButtonState(_spaceEmconStdBtn, "+helm/emcon standard", new Color(0.16f, 0.36f, 0.42f));
 
             string emcon = string.IsNullOrEmpty(_space.EmconPosture) ? "STANDARD" : _space.EmconPosture.ToUpperInvariant();
             int throttlePct = Mathf.RoundToInt(Mathf.Clamp01(_space.ThrottlePermille / 1000f) * 100f);
@@ -1909,7 +1932,7 @@ namespace TacSim.UI
                 {
                     var st = _arena.State;
                     var ti = _arena.CurrentTerrainIntel;
-                    string clockTxt = st.ArenaClockMs > 0 ? $" · {TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)}" : string.Empty;
+                    string clockTxt = st.ClockText.Length > 0 ? $" · {st.ClockRichText}" : string.Empty;
                     string matchTag = st.MatchId > 0 ? $"MATCH #{st.MatchId}{clockTxt}  |  " : string.Empty;
                     sb.AppendFormat("{0}Callsign: <b>{1}</b> ({2})  |  Unit: <b>{3}</b>\n",
                         matchTag,
@@ -1917,21 +1940,16 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(st.Party),
                         MushProtocol.EscapeUnityRichText((st.UnitType ?? string.Empty).Replace("tacsim.unit.", string.Empty)));
 
-                    int shots = st.MatchHits + st.MatchMisses;
-                    int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
                     sb.AppendFormat("Mode: <b>{0}</b> (RED {1} vs BLUE {2})  |  Posture: <b>{3}</b>\n",
                         MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
                         st.RedAliveCount,
                         st.BlueAliveCount,
                         MushProtocol.EscapeUnityRichText((st.Posture ?? "return").ToUpperInvariant()));
-                    sb.AppendFormat("Power: <b>{0}</b>  |  Heat: <b>{1}/{2}</b>  |  Score: <b>{3}K</b> {4}/{5}H ({6}%)\n",
+                    sb.AppendFormat("Power: <b>{0}</b>  |  Heat: <b>{1}/{2}</b>  |  Score: <b>{3}</b>\n",
                         MushProtocol.EscapeUnityRichText((st.Power ?? "online").ToUpperInvariant()),
                         st.Heat,
                         st.HeatMax,
-                        st.MatchKills,
-                        st.MatchHits,
-                        shots,
-                        accPct);
+                        string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText);
 
                     string ecmTxt = !st.HasEcm
                         ? "NO ECM"
@@ -2003,6 +2021,12 @@ namespace TacSim.UI
             }
         }
 
+        private void ApplyOrderButtonState(Button btn, string line, Color activeColor)
+        {
+            ApplyActionButtonState(btn, _space.OrderGate(line).Interactable, activeColor);
+            TacSimOrderButton.Show(btn, _space, line, keepPlace: true);
+        }
+
         private static void ApplyActionButtonState(Button btn, bool enabled, Color activeColor)
         {
             if (btn == null) return;
@@ -2065,15 +2089,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

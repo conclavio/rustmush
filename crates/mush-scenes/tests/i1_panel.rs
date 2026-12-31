@@ -128,9 +128,13 @@ fn lifecycle_publishes_scene_keyframes_to_members_only() {
     assert_eq!(frame["turn"], 1, "the turn cursor advanced: {frame}");
 
     let pause = run(&mut rig.engine, rig.nick, "+timestop/pause");
-    assert_eq!(scene_panels(&pause, rig.ann)[0]["status"], "paused");
+    let paused = &scene_panels(&pause, rig.ann)[0];
+    assert_eq!(paused["status"], "paused");
+    assert_eq!(paused["pause_reason"], "facilitator");
     let resume = run(&mut rig.engine, rig.nick, "+timestop/resume");
-    assert_eq!(scene_panels(&resume, rig.ann)[0]["status"], "active");
+    let resumed = &scene_panels(&resume, rig.ann)[0];
+    assert_eq!(resumed["status"], "active");
+    assert_eq!(resumed.get("pause_reason"), Some(&serde_json::Value::Null));
 
     let release = run(&mut rig.engine, rig.nick, "+timestop/release Ann");
     let ann_frames = scene_panels(&release, rig.ann);

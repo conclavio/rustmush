@@ -1,0 +1,412 @@
+{
+  "manifest": {
+    "id": "tacsim.quests.guided_onboarding",
+    "version": 8,
+    "kind": "campaign_seed",
+    "digest": "4b6c46b029b84e1704243ef74692a62e2af576dd61a74081b46a0d9092bd067e",
+    "requires": [
+      { "id": "neighborhood.ceres_freeport", "version": 4 },
+      { "id": "neighborhood.stickney_yards", "version": 5 }
+    ]
+  },
+  "brief": {
+    "prose": "An optional eight-part guided onboarding chain beginning at Port Watch Arrivals on Ceres Freeport. Maren Halvorsen welcomes new arrivals and walks them step by step through Co-op enrollment, refitting the Dray for surface mining, fitting out with a license, a rig, stores and fuel, scanning and mining carbon ore at a landing site on Ceres, selling it at the Exchange, provisioning and fueling for the corridor, trading metals down to Stickney Yards, and hauling fittings back to Ceres. Every activity remains open without taking these quests, and any guided quest can be abandoned and accepted again later."
+  },
+  "entries": {
+    "npc.maren_halvorsen": {
+      "kind": "npc",
+      "def": {
+        "name": "Maren Halvorsen",
+        "room_pack": "neighborhood.ceres_freeport",
+        "room": "room.c03_arrivals",
+        "tier": "minor",
+        "profile": {
+          "persona": "Port Watch Orientation Steward at Ceres Freeport Arrivals. Keeps a laminated corridor handbook clipped to her belt and welcomes newly arrived pilots with brisk, warm clarity. Explains how the Freeport works without ever pressuring anyone into a contract.",
+          "background": "Twenty years on the Ceres berth deck and Registry intake desk before taking the arrivals welcome watch. Knows every merchant, harbor clerk, and mining surveyor on the station by first name.",
+          "speech_style": "Clear, encouraging, and practical. Names exact rooms and commands without jargon. Reminds newcomers that every job in the corridor is optional.",
+          "goals": [
+            "Welcome newly arrived pilots in Port Watch Arrivals and point them toward the optional guided orientation quest line.",
+            "Use quest.status and quest.offer to show accurate quest availability and commands; never claim someone has enrolled or accepted a quest from dialogue alone."
+          ],
+          "knows": [
+            "Port Watch Arrivals connects directly into Ceres Freeport Concourse, with the Registry & Co-op Desk nearby for First Captain enrollment.",
+            "New pilots can enroll with the Belt Co-op at the Registry & Co-op Desk (+coop, +coop/enroll <ship name>) to charter a Dray bulk hauler.",
+            "Every guided quest is optional and can be abandoned and restarted at any time."
+          ],
+          "does_not_know": [
+            "A pilot's private credit balance, cargo manifest, or quest progress until the service checks it.",
+            "Live market prices at distant ports without checking the boards."
+          ],
+          "interfaces": ["quest", "help", "atlas"],
+          "command_refs": ["+quest", "+coop", "+atlas"],
+          "fallback": [
+            "Welcome to Ceres Freeport! I run the orientation desk here in Arrivals. Open my quest dialog or type +quest/offer Maren if you want a step-by-step tour of the corridor.",
+            "Head over to the Registry & Co-op Desk when you are ready to look over the First Captain charter terms (+coop). Everything here is optional."
+          ]
+        },
+        "lore": [
+          {
+            "tier": "public",
+            "subject": "Freeport orientation",
+            "fact": "Maren Halvorsen staffs the orientation desk at Port Watch Arrivals to help new pilots find the Registry, the Chandlery, the Exchange Hall, and the corridor trade lanes.",
+            "source": "Port Watch Arrivals noticeboard."
+          }
+        ],
+        "tags": ["corridor_trade", "port_ceres"]
+      }
+    },
+    "quest.guide_01_coop_enroll": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.maren_halvorsen",
+        "turn_in_npc": "npc.oduya",
+        "turn_in_npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_destination": "ceres",
+        "prerequisite": "open",
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 1/8 + Co-op Registry introduction (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
+        "title": "First Papers at the Registry",
+        "introduction": "Welcome to Ceres Freeport! If you would like a guided walkthrough of the corridor, start by visiting Ilse Oduya-Brandt at the Registry & Co-op Desk to review the First Captain program and enroll for your own Dray-class hauler. Every step is optional and you can abandon and restart at any time.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "enroll_coop",
+            "title": "Enroll in the Belt Co-op at the Registry & Co-op Desk",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c05_registry",
+            "instructions": "Travel to the Registry & Co-op Desk (room.c05_registry). Type +coop to read the charter terms, then +coop/enroll <ship name> to receive your Dray. Once enrolled, verify this step with +quest/check Ilse and turn in to Ilse Oduya-Brandt with +quest/finish Ilse.",
+            "objective": { "kind": "coop_enrolment" }
+          }
+        ],
+        "completion": "Your Co-op charter is active and your Dray is berthed in the Freeport gallery. Ilse has your next assignment ready whenever you want it: the refit for surface mining, close to home."
+      }
+    },
+    "quest.guide_05_refit_prospector": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.oduya",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_npc": "npc.qureshi",
+        "turn_in_npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_destination": "ceres",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 2/8 + Surface operations introduction (+10 trust, +5 disposition with Rosalind Qureshi-Mbeki)",
+        "title": "Refit the Dray for Surface Mining",
+        "introduction": "Your first work is close to home: the rock under Ceres. The Co-op yard can re-dress your standard Dray in place as a Dray-P prospector with a two-rig surface vehicle bay. Do it now, while your cargo hold is still empty (propellant in the tank and provisions in the stores locker may stay aboard). Run +coop/refit prospector here at the Registry & Co-op Desk, then introduce yourself to Rosalind Qureshi-Mbeki in the Exchange Hall. Rosalind then helps you fit out: license, rig, stores and fuel.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "refit_dray_p",
+            "title": "Refit your Dray into a Dray-P prospector",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c05_registry",
+            "instructions": "With your Dray docked at Ceres and its cargo hold empty (propellant in the tank and provisions in the stores locker may remain aboard), stand at the Registry & Co-op Desk (room.c05_registry) and run +coop/refit prospector. Verify with +quest/check Rosalind, then meet Rosalind Qureshi-Mbeki in the Exchange Hall (room.c07_exchange) and turn in with +quest/finish Rosalind.",
+            "objective": {
+              "kind": "ship_refit",
+              "unit": "tacsim.unit.dray_p"
+            }
+          }
+        ],
+        "completion": "Rosalind inspects your Dray-P bay papers and nods. Your ship is now equipped to carry surface prospecting rigs onto Ceres landing sites. Rosalind has the next job: the fit-out before your first flight."
+      }
+    },
+    "quest.guide_08_preflight": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.qureshi",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 3/8 + Pre-flight sign-off (+10 trust, +5 disposition with Rosalind Qureshi-Mbeki)",
+        "title": "Fit Out for the Surface",
+        "introduction": "Your ship has a vehicle bay now. Before you fly, get four things: a prospecting license, a rig in the bay, provisions and propellant. Together they cost about 9,200 cr, and 5,000 cr of that is a deposit that you get back. What you already have counts. Do not fly without the rig: nobody leaves the ship at a landing site, and the rig does all the work.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "get_license",
+            "title": "Get a prospecting license",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Type +license/buy to read the terms, then +license/buy go to pay. It costs 2,500 cr, and you can do it from anywhere. The license can take a few seconds to arrive. Record this step with +quest/check Rosalind.",
+            "objective": { "kind": "prospecting_license" }
+          },
+          {
+            "id": "lease_rig",
+            "title": "Lease a rig into your bay",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Stand in the Exchange Hall with your ship docked here. Type +tv/lease to read the terms, then +tv/lease go to sign. It costs 1,400 cr, and a deposit of 5,000 cr that you get back. +tv shows the rig in your bay. Record this step with +quest/check Rosalind.",
+            "objective": { "kind": "rig_aboard" }
+          },
+          {
+            "id": "buy_provisions",
+            "title": "Have at least 10 provisions aboard",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "Buy 10 provisions from Dov Akintola in the Co-op Chandlery (+market/buy provisions 10 go, 100 cr). If your docked ship already holds 10, this step is met. Record it with +quest/check Rosalind.",
+            "objective": {
+              "kind": "market_purchase",
+              "market": "ceres",
+              "commodity": "provisions",
+              "quantity": 10
+            }
+          },
+          {
+            "id": "buy_propellant",
+            "title": "Have at least 5 tonnes of propellant aboard",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Buy 5 tonnes of propellant in the Exchange Hall (+market/buy propellant 5 go, 200 cr). If your docked ship already holds 5, this step is met. Record it with +quest/check Rosalind, then turn in with +quest/finish Rosalind.",
+            "objective": {
+              "kind": "market_purchase",
+              "market": "ceres",
+              "commodity": "propellant",
+              "quantity": 5
+            }
+          }
+        ],
+        "completion": "License, rig, stores and fuel: all there. Take the next job from me before you fly. Only a scan, a sounding and ore from after you accept it count."
+      }
+    },
+    "quest.guide_06_surface_mining": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.qureshi",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_08_preflight"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 4/8 + Surface prospecting sign-off (+10 trust, +5 disposition with Rosalind Qureshi-Mbeki)",
+        "title": "Scan, Sound, and Mine a Landing Site",
+        "introduction": "Time to put a rig on the ground. One trip does it all. Fly to Ahuna Flank, a few minutes away. You stay aboard there: the lock stays sealed on a pad, and you work the rig from the ship. Scan, sound, drive to a pocket of carbon ore, mine it, and bring the rig back in. Then fly home.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "scan_landing_site",
+            "title": "Complete a surface scan at a Ceres landing site",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Board your ship and sit at the helm. +ship/plan ahuna shows the trip, and +ship/undock ahuna starts it. On the pad, type +tv/1 scan go: the rig drives down the ramp and reads the nine fields around it. Look for carbon feedstock: that is carbon ore in the ground. Stay at the site for the next steps. You can record each one aboard with +quest/check Rosalind.",
+            "objective": {
+              "kind": "survey",
+              "mode": "scan"
+            }
+          },
+          {
+            "id": "sound_mineral_pocket",
+            "title": "Sound a detected mineral pocket on the surface",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Stay on the pad at Ahuna Flank (+ship/plan ahuna if you left). If another field reads better for carbon, drive there first: +tv/1 drive C-NW go, with the name of your field. Then type +tv/1 sound go. It lists the pockets near the rig, each with an address such as C117. If none has carbon, type +tv/1 drive ne 300 go and sound again.",
+            "objective": {
+              "kind": "survey",
+              "mode": "sound"
+            }
+          },
+          {
+            "id": "mine_carbon_ore",
+            "title": "Mine at least 1 tonne of carbon ore on the surface",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Still at the site (+ship/plan ahuna if you left), drive to a pocket of carbon: +tv/1 drive C117 go, with your address. Then type +tv/1 mine carbon 1 go: one cycle brings up one to three tonnes. When it is done, +tv/1 recover go brings the rig in, and the ore goes into your hold. The ship lifts only with the rig aboard. +ship/undock ceres takes you home. Turn in at the Exchange Hall with +quest/finish Rosalind. Keep the ore for the next step.",
+            "objective": {
+              "kind": "surface_mine",
+              "commodity": "carbon_ore",
+              "quantity": 1
+            }
+          }
+        ],
+        "completion": "Fresh Ceres carbon ore pulled from the surface by your own rig. Rosalind marks your prospecting work complete, and the Exchange across the hall buys what you brought."
+      }
+    },
+    "quest.guide_07_sell_mined_ore": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.qureshi",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_npc": "npc.oduya",
+        "turn_in_npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_destination": "ceres",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 5/8 + First sale on the Exchange (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
+        "title": "Deliver Your Mined Ore to Market",
+        "introduction": "Ore is worth nothing in the hold. The Exchange here at Ceres buys metal ore at about 70 cr a tonne, carbon ore at about 50 cr and ice ore at about 35 cr. Accept this first, then sell ALL that you dug: 1 tonne of carbon ore is enough for this job, but your next cargo needs the room. Then take the news to Ilse Oduya-Brandt at the Registry & Co-op Desk.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "sell_carbon_ore",
+            "title": "Sell at least 1 tonne of carbon ore at the Ceres Exchange",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "With your ship docked at Ceres Freeport, see what ore is in her hold (+ship). In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell your carbon ore in one click (+market/sell). At least 1 tonne of it counts. Then sell the metal ore and the ice ore the same way: the Exchange buys all three, and you need the room next. Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
+            "objective": {
+              "kind": "market_sale",
+              "market": "ceres",
+              "commodity": "carbon_ore",
+              "quantity": 1
+            }
+          }
+        ],
+        "completion": "From the rock to the buyer, and paid. Now hand your rig back: with your ship docked here and the rig in its bay, its hopper empty, go to the Exchange Hall and type +tv/1 lease return go. Your 5,000 cr deposit comes back, and your first cargo needs that money. You can lease a rig again whenever you like. Ilse has the next job: stores and fuel for the corridor."
+      }
+    },
+    "quest.guide_02_provisions_fuel": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.oduya",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 6/8 + Corridor readiness (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
+        "title": "Fill Up for the Long Haul",
+        "introduction": "Your hops to the surface took little. The next haul is far longer, and your ship cannot leave without stores and fuel for all of it. If a rig is still in your bay, hand it back in the Exchange Hall first (+tv/1 lease return go) for its 5,000 cr deposit. Then top up: 30 days of provisions from Dov Akintola in the Co-op Chandlery (at most 300 cr), and at least 74 tonnes of propellant in the Exchange Hall (at most 2,960 cr). That is enough for the next load at any time of the year. Buy no more than that now: your first cargo costs 12,000 cr. What is left aboard from your hops counts.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "buy_provisions",
+            "title": "Have at least 30 provisions aboard",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "Go to the Co-op Chandlery (room.c08_chandlery). Buy what is missing, up to 30, from Dov Akintola or at the Chandlery terminal in one click (or run +market/buy provisions 30 go for all of it). If your locker already holds 30, the step is met. Then verify with +quest/check Ilse.",
+            "objective": {
+              "kind": "market_purchase",
+              "market": "ceres",
+              "commodity": "provisions",
+              "quantity": 30
+            }
+          },
+          {
+            "id": "buy_propellant",
+            "title": "Have at least 74 tonnes of propellant aboard",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "Go to the Exchange Hall (room.c07_exchange). Buy what is missing, up to 74 tonnes, from the Exchange vendor or terminal in one click (or run +market/buy propellant 74 go for all of it). The tank takes 80. The step is met as soon as your docked ship holds 74. Verify with +quest/check Ilse, then return to Ilse at the Registry & Co-op Desk for +quest/finish Ilse.",
+            "objective": {
+              "kind": "market_purchase",
+              "market": "ceres",
+              "commodity": "propellant",
+              "quantity": 74
+            }
+          }
+        ],
+        "completion": "Provisions are stowed and your reaction mass tanks are fueled for the full crossing. Your Dray is ready for its first profitable corridor run."
+      }
+    },
+    "quest.guide_03_metals_delivery": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.oduya",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_npc": "npc.achterberg",
+        "turn_in_npc_pack": "neighborhood.stickney_yards",
+        "turn_in_destination": "stickney",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Step 7/8 + Stickney trade contact (+10 trust, +5 disposition with Jonas Achterberg-Nkemelu)",
+        "title": "Metals Down the Corridor",
+        "introduction": "Time to fly your first profitable freight haul. Buy 60 tonnes of metals at Ceres Exchange Hall (12,000 cr; they sell at Stickney for about 16,800 cr, so you clear a profit after fuel and the Co-op lay), carry them to Stickney Yards, sell them to Kasei's bid at the Receiving Counter, and report to Jonas Achterberg-Nkemelu. Your hold must have 60 tonnes free, so sell all your ore here first. Purchases add up, and so do sales. This is a long haul: about 3 to 6 real hours, depending on where Mars is. Aboard your Dray, +ship/plan stickney gives today's figure. File your plan, then log off. The ship flies by herself and is there when you return.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "buy_metals",
+            "title": "Buy 60 tonnes of metals at Ceres Exchange Hall",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c07_exchange",
+            "instructions": "At Ceres Exchange Hall, interact with the Exchange vendor or terminal to buy at least 60 tonnes of metals (or run +market/buy metals 60 go). Purchases add up, so you can buy what fits now and the rest later, into the same ship. If the hold does not have 60 tonnes free, sell your ore to the Exchange first. Record it from anywhere with +quest/check Ilse, now or together with the delivery.",
+            "objective": {
+              "kind": "market_purchase",
+              "market": "ceres",
+              "commodity": "metals",
+              "quantity": 60
+            }
+          },
+          {
+            "id": "deliver_metals",
+            "title": "Deliver 60 tonnes of metals to Stickney Yards and sell them",
+            "room_pack": "neighborhood.stickney_yards",
+            "room_entry": "room.p07_receiving",
+            "instructions": "Board your ship at the Berth Gallery and sit at the Bridge Helm. +ship/plan stickney shows the route and how long it takes today. Then file the whole run: +ship/order file depart stickney; sell metals all. Stay aboard and log off. The ship departs, docks at Stickney Yards and sells the metals in your name while you are away. To do it by hand, launch with +ship/undock stickney, and after docking sell the 60 tonnes at the Receiving Counter (room.p07_receiving, +market/sell). Sales add up. Only metals count that you bought for this job and sell from the ship that they went into. When you are back, go ashore (+ship/leave), verify with +quest/check Jonas, and turn in at the Receiving Counter with +quest/finish Jonas.",
+            "objective": {
+              "kind": "trade",
+              "origin": "ceres",
+              "destination": "stickney",
+              "commodity": "metals",
+              "quantity": 60
+            }
+          }
+        ],
+        "completion": "Jonas signs off on your metals delivery at Kasei Receiving. You have completed your first interplanetary freight leg, and Stickney has return cargo waiting for Ceres."
+      }
+    },
+    "quest.guide_04_return_haul": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.achterberg",
+        "npc_pack": "neighborhood.stickney_yards",
+        "turn_in_npc": "npc.oduya",
+        "turn_in_npc_pack": "neighborhood.ceres_freeport",
+        "turn_in_destination": "ceres",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"
+          }
+        },
+        "category": "guided",
+        "allow_restart": true,
+        "reward_summary": "Guided Tour Complete (8/8) + Full Corridor Captain recognition (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
+        "title": "A Return Load for Ceres",
+        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
+        "destination": "stickney",
+        "checkpoints": [
+          {
+            "id": "return_industrial_parts",
+            "title": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of yard fittings, crated (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, sell your 20 tonnes of yard fittings to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "objective": {
+              "kind": "trade",
+              "origin": "stickney",
+              "destination": "ceres",
+              "commodity": "industrial_parts",
+              "quantity": 20
+            }
+          }
+        ],
+        "completion": "A clean two-way corridor loop: metals outbound, crated fittings home. You have mastered Co-op charters, Dray-P refits, surface scanning, sounding and mining, ship logistics and freight in both directions. The entire solar corridor is now yours to chart."
+      }
+    }
+  }
+}

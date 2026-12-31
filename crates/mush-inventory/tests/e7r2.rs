@@ -17,8 +17,8 @@ use mush_core::{ActionTxn, Audience, Engine, GOD, ObjId, ObjKind, World};
 use mush_economy::{EconomyStore, ExternalRef, VaultId};
 use mush_inventory::{
     AppliedMarker, EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandles,
-    InventoryModule, Lot, LotId, MAX_SALVAGE_ENDPOINTS, MAX_SALVAGE_SITES, MAX_SALVAGE_WRECKS,
-    NO_SUCH_WRECK, SalvageSource, WreckReport, salvage_holder, salvage_holder_text,
+    InventoryModule, Lot, LotId, MAX_SALVAGE_ENDPOINTS, MAX_SALVAGE_SITES, NO_SUCH_WRECK,
+    SalvageSource, WreckReport, salvage_holder, salvage_holder_text,
 };
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, text_of};
@@ -36,12 +36,10 @@ struct TestWrecks {
 }
 
 impl SalvageSource for TestWrecks {
-    fn wrecks(&self, _world: &World, budget: usize) -> Vec<ObjId> {
-        self.wrecks
-            .iter()
-            .map(|(root, _, _)| *root)
-            .take(budget.min(MAX_SALVAGE_WRECKS))
-            .collect()
+    fn wreck_of(&self, _world: &World, endpoint: EndpointRef) -> Option<ObjId> {
+        let mut wrecks = self.wrecks.iter();
+        let aboard = wrecks.find(|(_, _, endpoints)| endpoints.contains(&endpoint));
+        aboard.map(|(root, _, _)| *root)
     }
     fn wreck(&self, _world: &World, root: ObjId) -> Option<WreckReport> {
         self.wrecks
@@ -730,6 +728,8 @@ fn e7r2_p2_the_salvage_holder_is_deterministic_scoped_and_inside_the_kernel_cap(
         mush_inventory::salvage::parse_site(&token),
         Some((ObjId(7), EndpointRef(VaultId(500))))
     );
+    let signed = mush_inventory::salvage::parse_site("#7/9");
+    assert_eq!(signed, Some((ObjId(7), EndpointRef(VaultId(9)))));
     assert!(mush_inventory::salvage::parse_site("7").is_none());
 }
 
@@ -738,7 +738,6 @@ fn e7r2_p2_the_salvage_holder_is_deterministic_scoped_and_inside_the_kernel_cap(
 /// told does not exist.
 #[test]
 fn e7r2_p2_the_caps_are_encoded_and_an_oversized_report_refuses() {
-    assert_eq!(MAX_SALVAGE_WRECKS, 32);
     assert_eq!(MAX_SALVAGE_ENDPOINTS, 16);
     assert_eq!(MAX_SALVAGE_SITES, 64);
     let over: Vec<EndpointRef> = (0..=MAX_SALVAGE_ENDPOINTS as u64)
@@ -757,6 +756,99 @@ fn e7r2_p2_the_caps_are_encoded_and_an_oversized_report_refuses() {
         WreckReport::new(ObjId(0), None, ObjId(2), Vec::new()).is_none(),
         "and a zero root is no wreck"
     );
+}
+
+/// **A lot in a wreck that somebody holds, as for a listing, is refused at once and in words** (doc 53c,
+/// CL.48a). A site that is not the asker's, and a lot that lies elsewhere, are no wreck to them.
+#[test]
+fn cl48_a_stranded_lot_that_is_held_is_refused_with_the_reason() {
+    let (mut tw, families, fx) = scene();
+    let lot = lot_of(&mut tw, &families, fx.lot);
+    let site = (fx.wreck, fx.hold);
+    let theirs = TestWrecks {
+        wrecks: vec![(fx.wreck, None, vec![fx.hold])],
+    };
+    let elsewhere = TestWrecks {
+        wrecks: vec![(fx.wreck, None, vec![fx.home])],
+    };
+    let none = TestWrecks::default();
+    let check = |source: &TestWrecks, site, lot: Option<&Lot>, held| {
+        mush_inventory::salvage::check_stranded_lot(tw.world(), source, fx.pat, site, lot, held)
+    };
+    assert_eq!(check(&theirs, site, lot.as_ref(), Ok(false)), Ok(()));
+    let held = check(&theirs, site, lot.as_ref(), Ok(true));
+    assert_eq!(held, Err(InventoryError::ExactInput.to_string()));
+    for (source, site, lot) in [
+        (&none, site, lot.as_ref()),
+        (&elsewhere, (fx.wreck, fx.home), lot.as_ref()),
+        (&theirs, site, None),
+    ] {
+        assert_eq!(
+            check(source, site, lot, Ok(true)),
+            Err(NO_SUCH_WRECK.into())
+        );
+    }
+}
+
+/// **The limit bounds what is printed, not what is recovered** (doc 53 unit SF1). Pat lost more ships
+/// than one page lists, and Robin one more after them. Robin's is on their own page, Pat's last is
+/// found by its name, and staff, who may take from them all, are offered the one that they name.
+#[test]
+fn sf1_a_wreck_past_the_end_of_the_list_is_found_by_its_name() {
+    let ships = MAX_SALVAGE_SITES as u64 + 2;
+    let wreck = |n: u64| ObjId(9_000 + u32::try_from(n).expect("few"));
+    let source = TestWrecks {
+        // Vault 0 is the home that all is brought to.
+        wrecks: (1..=ships + 1)
+            .map(|n| (wreck(n), None, vec![EndpointRef(VaultId(n))]))
+            .collect(),
+    };
+    let (mut tw, families) = boot(Some(Arc::new(source)));
+    let secret = mush_core::OfferSecret::new(1, [0x55; 32]).expect("a secret");
+    let keys = mush_core::OfferKeyRing::new(secret, []).expect("the keys");
+    tw.engine_mut().set_offer_keys(keys);
+    let pat = tw.spawn_player("Pat");
+    let robin = tw.spawn_player("Robin");
+    let home = vault_for(&mut tw, pat, "home");
+    assert_eq!(home, EndpointRef(VaultId(0)));
+    for n in 1..=ships {
+        assert_eq!(vault_for(&mut tw, pat, "hold").vault().0, n);
+    }
+    assert_eq!(vault_for(&mut tw, robin, "hold").vault().0, ships + 1);
+
+    let line = |n: u64| format!("Wreck #{} ", wreck(n).0);
+    let page = ok(&mut tw, robin, "@salvage/status");
+    assert!(page.contains(&line(ships + 1)), "{page}");
+    let page = ok(&mut tw, pat, "@salvage/status");
+    assert!(page.contains("more than 64 recoverable sites"), "{page}");
+    assert!(!page.contains(&line(ships)), "{page}");
+    for named in ["#", ""] {
+        let named = format!("@salvage/status {named}{}", wreck(ships).0);
+        assert!(ok(&mut tw, pat, &named).contains(&line(ships)), "{named}");
+        let theirs = ok(&mut tw, robin, &named);
+        assert!(theirs.contains("(nothing to recover)"), "{theirs}");
+    }
+
+    let lot = LotId(0x5a5b);
+    seed_lot(&mut tw, &families, EndpointRef(VaultId(ships)), lot, 40);
+    for who in [pat, GOD] {
+        let site = format!("{}/{ships}", wreck(ships).0);
+        let _ = ok(&mut tw, who, &format!("@salvage/recover {site}/{lot}=0"));
+        let submit = tw.engine_mut().take_authoritative_submit();
+        let submit = submit.expect("the act");
+        let query = tw
+            .engine()
+            .legal_action_query(
+                mush_core::PrincipalId::Object { id: who },
+                who,
+                submit.subject.clone(),
+            )
+            .expect("a query");
+        let offers = tw.engine().project_legal_actions(&query).expect("offers");
+        let offer = offers.projected_for_action(&submit.action).expect("one");
+        let offer = serde_json::to_string(offer).expect("text");
+        assert!(offer.contains(&format!("\"{site}\"")), "{offer}");
+    }
 }
 
 /// **`relocate` refuses every arm** — a lot that is not there, a lot that is somewhere

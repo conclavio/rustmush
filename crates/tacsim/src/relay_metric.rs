@@ -412,21 +412,14 @@ fn ticket_position(
     cursor: usize,
     at: i64,
 ) -> Option<Position> {
-    let loaded = store.pack(&ticket.route_pack, ticket.route_version)?;
+    let version = store.read_version(&ticket.route_pack, ticket.route_version);
+    let loaded = store.pack(&ticket.route_pack, version)?;
     let PackEntry::Route(route) = loaded.pack.entry(&ticket.route)? else {
         return None;
     };
     let leg = ticket.plan.legs.get(cursor)?;
-    if at < leg.t0 || route.legs.len() != ticket.plan.legs.len() {
+    if at < leg.t0 || !crate::port::passage::follows(&loaded.pack, route, &ticket.plan) {
         return None;
-    }
-    for (authored, frozen) in route.legs.iter().zip(&ticket.plan.legs) {
-        let PackEntry::Location(location) = loaded.pack.entry(&authored.to)? else {
-            return None;
-        };
-        if authored.to != frozen.to || location.body.as_ref() != Some(&frozen.body) {
-            return None;
-        }
     }
     let from = if cursor == 0 {
         let PackEntry::Location(location) = loaded.pack.entry(&route.from)? else {

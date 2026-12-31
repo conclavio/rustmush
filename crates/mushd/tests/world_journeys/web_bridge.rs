@@ -642,6 +642,28 @@ async fn requests_round_trip_to_correlated_replies() {
             .any(|f| f["name"] == "inbox")
     );
 
+    // A subscribe to `mail` takes the list's parameters, the letter's id too (CL.51).
+    rig.bridge
+        .request(
+            1_300,
+            18,
+            Query::PanelSubscribe {
+                feed: "mail".into(),
+                params: Some(serde_json::json!({ "folder": "sent", "message_id": 1 })),
+            },
+        )
+        .await;
+    let env = expect_env(&mut rx, "[reply 18]").await;
+    let OutputEvent::Reply { event, .. } = &env.event else {
+        panic!("expected Reply 18, got {:?}", env.event);
+    };
+    let OutputEvent::Panel { feed, data, .. } = event.as_ref() else {
+        panic!("expected Panel, got {event:?}");
+    };
+    assert_eq!(feed, "mail");
+    assert_eq!(data["folder"], "sent");
+    assert_eq!(data.get("message"), Some(&serde_json::Value::Null));
+
     // Speak on Public (auto-joined at creation), then pull the backlog.
     rig.bridge
         .line(1_300, "pub hello backlog".to_string())

@@ -554,6 +554,45 @@ impl Pack {
     pub fn computed_digest(&self) -> Result<DefinitionDigest, PackError> {
         pack_digest(&self.canonical_value())
     }
+
+    /// This pack as a world that holds a newer version of a required pack can apply it. Each pin
+    /// that `newer` answers for names that version, and `version` is the pack's own. The digest
+    /// is computed again.
+    ///
+    /// # Errors
+    ///
+    /// As [`PackManifest::new`] and [`Pack::computed_digest`].
+    pub fn raised(
+        &self,
+        version: u32,
+        newer: impl Fn(&PackRequirement) -> Option<u32>,
+    ) -> Result<Pack, PackError> {
+        let requires = self
+            .manifest
+            .requires
+            .iter()
+            .map(|pin| match newer(pin) {
+                Some(version) => PackRequirement {
+                    id: pin.id.clone(),
+                    version,
+                    digest: None,
+                },
+                None => pin.clone(),
+            })
+            .collect();
+        let mut pack = Pack {
+            manifest: PackManifest::new(
+                self.manifest.id.clone(),
+                version,
+                self.manifest.kind,
+                self.manifest.digest,
+                requires,
+            )?,
+            ..self.clone()
+        };
+        pack.manifest.digest = pack.computed_digest()?;
+        Ok(pack)
+    }
 }
 
 impl From<Pack> for PackWire {
@@ -712,6 +751,16 @@ pub fn check_requires(
         });
     }
     Ok(())
+}
+
+/// `packs` as they are written, but with each one behind those of them that it requires.
+#[must_use]
+pub fn in_load_order(packs: Vec<Pack>) -> Vec<Pack> {
+    crate::load_order::in_load_order(packs, |pack, other| {
+        let other = other.manifest().id();
+        let requires = pack.manifest().requires();
+        pack.manifest().id() != other && requires.iter().any(|pin| pin.id == *other)
+    })
 }
 
 /// The entry kinds the composed server can decode, declared by their owners at

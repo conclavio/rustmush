@@ -1,0 +1,22 @@
+{
+  "used_hulls": {
+    "rows": [
+      {
+        "buy_blocked_text": null,
+        "can_buy": true,
+        "class": "rig",
+        "house_name": "Tycho Mutual Assurance & Salvage",
+        "hull_id": "#567",
+        "hull_name": "OWP-TV-02",
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "price_minor": 2141500,
+        "price_text": "21415.00cr",
+        "unit": "tacsim.unit.tv_prospector",
+        "venue": "ceres"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}

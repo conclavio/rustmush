@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimGoodsAuditTests
     {
         [Test]
-        public void GoodsAuditFlagsInvalidMeasuresAndDensityAndRepairs()
+        public void GoodsAuditFlagsInvalidMeasuresAndDensity()
         {
             var doc = JsonNode.Parse(@"{
                 ""version"": 10,
@@ -27,15 +27,10 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_PRICE"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_MEASURES"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EXTREME_BULK_DENSITY"));
-
-            var fixedDoc = TacSimGoodsAuditModel.RepairInvalidMeasures(doc, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
-            var after = TacSimGoodsAuditModel.Audit(fixedDoc);
-            Assert.AreEqual(0, after.ErrorCount);
         }
 
         [Test]
-        public void GoodsAuditFlagsAndRepairsEmptyIdDuplicateIdAndUnknownStowage()
+        public void GoodsAuditFlagsEmptyIdDuplicateIdAndUnknownStowage()
         {
             var broken = JsonNode.Parse(@"{
                 ""version"": 10,
@@ -50,24 +45,33 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EMPTY_GOOD_ID"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_GOOD_ID"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "UNKNOWN_STOWAGE_CLASS"));
-
-            var fixedDoc = TacSimGoodsAuditModel.RepairInvalidMeasures(broken, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
-            var after = TacSimGoodsAuditModel.Audit(fixedDoc);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(1, after.StowageBuckets.Count);
-            Assert.AreEqual("stow.bulk", after.StowageBuckets[0].Stowage);
-            Assert.AreSame(fixedDoc, TacSimGoodsAuditModel.RepairInvalidMeasures(fixedDoc, out int noopFixes));
-            Assert.AreEqual(0, noopFixes);
         }
 
         [Test]
-        public void GoodsCatalogReadinessAndFullHealer_BootstrapsEmptyCatalogAndHealsThroughView()
+        public void GoodsAuditJudgesNeitherAMineralInCasesNorAFindAsOreThatSomebodyMills()
         {
-            JsonNode committed = null;
+            JsonNode Table(string stowage, string more) => JsonNode.Parse($@"{{ ""version"": 12, ""goods"": [
+                {{ ""id"": ""x_ore"", ""label"": ""X"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""{stowage}"", ""measures"": {{ ""si.mass_kg"": 1000, ""si.volume_l"": 500 }}, ""reference_major"": 9000, {more} }},
+                {{ ""id"": ""metals"", ""label"": ""Metals"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": {{ ""si.mass_kg"": 1000, ""si.volume_l"": 500 }}, ""reference_major"": 200 }}
+            ] }}");
+            (int, int, int) Judged(string more)
+            {
+                var chain = TacSimGoodsAuditModel.AnalyzeValueChain(Table("stow.ore", more));
+                // What a whole hold of them is worth.
+                var dear = Table("stow.bulk", more);
+                Assert.AreEqual(TacSimGoodsAuditModel.AnalyzeValueChain(dear).HoldOutlierCount, TacSimGoodsAuditModel.Audit(dear).Findings.FindAll(f => f.Code == "HIGH_HOLD_VALUE_OUTLIER").Count);
+                return (chain.Links.Count, chain.InvertedLinkCount, TacSimGoodsAuditModel.AnalyzeValueChain(dear).HoldOutlierCount);
+            }
+            Assert.AreEqual((1, 1, 1), Judged(@"""ledger_unit"": ""t"""));
+            Assert.AreEqual((0, 0, 0), Judged(@"""ledger_unit"": ""case"""));
+            Assert.AreEqual((0, 0, 0), Judged(@"""ledger_unit"": ""t"", ""is_find"": true"));
+        }
+
+        [Test]
+        public void GoodsCatalogReadiness_ScoresAnEmptyCatalogThroughView()
+        {
             var host = new GameObject("HostGoodsFull");
-            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
             var emptyCatalog = JsonNode.Parse(@"{ ""version"": 10, ""measures"": [], ""goods"": [] }");
             view.Refresh(emptyCatalog, string.Empty, ContentStudioCatalog.Empty());
@@ -76,18 +80,11 @@ namespace TacSim.Tests
             Assert.AreEqual(5, view.LastGoodsCatalogReadiness.TotalErrors);
             Assert.IsFalse(view.LastGoodsCatalogReadiness.ReadyForRelease);
 
-            var heal = view.TriggerHealGoodsCatalogFull();
-            Assert.IsNotNull(heal);
-            Assert.IsTrue(heal.Changed);
-            Assert.AreEqual(7, heal.SynthesizedMeasuresAndConsumables);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastGoodsCatalogReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastGoodsCatalogReadiness.Grade);
-            Assert.IsTrue(view.LastGoodsCatalogReadiness.ReadyForRelease);
-            Assert.IsFalse(view.TriggerHealGoodsCatalogFull().Changed);
-
+            var oneGood = JsonNode.Parse(@"{
+                ""version"": 10, ""measures"": [""si.mass_kg"", ""si.volume_l""],
+                ""goods"": [{ ""id"": ""metals"", ""label"": ""Metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 }]
+            }");
+            view.Refresh(oneGood, string.Empty, ContentStudioCatalog.Empty());
             Assert.IsNotNull(view.LastGoodsEconomyDensity);
             Assert.Greater(view.LastGoodsEconomyDensity.TotalBenchmarkedGoods, 0);
             Assert.Greater(view.LastGoodsEconomyDensity.DiversityScore, 0);

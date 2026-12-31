@@ -1,8 +1,9 @@
 //! Thin sortie adapters: inspect terms, then submit their exact acceptance.
 use super::{
-    CrewHandles, HireTerms, NpcMissionScope, offers,
-    runtime::{ShownOffers, check_contract},
+    CrewHandles, HireTerms, NpcMissionScope, offers_seen,
+    runtime::{ShownOffers, check_contract, shown_offer},
 };
+use crate::port_tick::Read;
 use mush_core::{CanonicalHash, CmdError, Ctx, IdempotencyKeyText, ObjId, PerceivedRef};
 use serde_json::json;
 
@@ -42,6 +43,15 @@ fn npc(raw: &str) -> Result<ObjId, CmdError> {
 fn line(ctx: &mut Ctx<'_>, text: impl Into<String>) {
     ctx.out
         .sys_to_actor(ctx.actor, "tacsim.detachment", text.into());
+}
+/// A line whose `command` a client may show as a button.
+fn offer_line(ctx: &mut Ctx<'_>, lead: &str, command: &str) {
+    ctx.out.offer_to_actor(
+        ctx.actor,
+        "tacsim.detachment",
+        &format!("{lead}{command}"),
+        &[command],
+    );
 }
 pub(crate) fn describe(terms: &HireTerms) -> String {
     let scope = match terms.mission_scope {
@@ -99,14 +109,8 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if !raw.is_empty() {
             return Err(unavailable());
         }
-        let rows = offers(ctx.w, ctx.actor, |npc| {
-            check_contract(
-                npc,
-                ctx.action_state(&handles.contracts, &npc)
-                    .map_err(|e| e.to_string())?,
-            )
-        })
-        .map_err(|_| unavailable())?;
+        let rows =
+            offers_seen(ctx, &handles, ctx.actor, Read::Current).map_err(|_| unavailable())?;
         if rows.is_empty() {
             line(ctx, "No NPC crew available for hire in this port room.");
         }
@@ -115,6 +119,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if let Some(shown) = ctx.state_mut::<ShownOffers>() {
             shown.show(actor, rows.iter().map(|o| (o.npc, o.terms_hash)));
         }
+        mush_core::panel_offers::look(ctx.w, actor);
         for offer in rows {
             let name = ctx
                 .w
@@ -131,7 +136,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     super::wages::offer_clause(ctx.w, &offer.terms)
                 ),
             );
-            line(ctx, format!("Accept: +sortie/hire #{}", offer.npc.0));
+            offer_line(ctx, "Accept: ", &format!("+sortie/hire #{}", offer.npc.0));
         }
         let wages = super::wages::offers_footer(ctx.w);
         line(ctx, wages);
@@ -172,7 +177,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Contract recorded. Physical presence is checked separately at preparation and launch.",
         );
         if contract.employer == ctx.actor {
-            line(ctx, format!("Board: +sortie/board #{}", npc.0));
+            offer_line(ctx, "Board: ", &format!("+sortie/board #{}", npc.0));
             line(
                 ctx,
                 format!("Leave a returned unit: +sortie/unseat #{}", npc.0),
@@ -210,23 +215,14 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "An authoritative request is already pending.",
         ));
     }
-    let current = offers(ctx.w, ctx.actor, |id| {
-        check_contract(
-            id,
-            ctx.action_state(&handles.contracts, &id)
-                .map_err(|e| e.to_string())?,
-        )
-    })
-    .ok()
-    .and_then(|rows| rows.into_iter().find(|row| row.npc == npc));
+    let current = offers_seen(ctx, &handles, ctx.actor, Read::Current)
+        .ok()
+        .and_then(|rows| rows.into_iter().find(|row| row.npc == npc));
     let terms = match typed {
         Some(terms) => terms.to_owned(),
         None => {
-            let shown = ctx
-                .w
-                .module_state::<ShownOffers>()
-                .and_then(|s| s.shown(ctx.actor, npc))
-                .ok_or_else(|| CmdError::msg(NOT_READ))?;
+            let shown =
+                shown_offer(ctx.w, ctx.actor, npc).ok_or_else(|| CmdError::msg(NOT_READ))?;
             let current = current.as_ref().ok_or_else(unavailable)?;
             if current.terms_hash != shown {
                 return Err(CmdError::msg(CHANGED));

@@ -73,6 +73,12 @@ namespace TacSim.Core
                 (_cameraRig.Mode == CameraRigMode.OrbitalExterior ||
                  _cameraRig.Mode == CameraRigMode.OrbitalTacticalHigh ||
                  _cameraRig.Mode == CameraRigMode.BowDockingCollar);
+            if (inArena && _arenaStage.TerrainGrid != null)
+                InteriorLighting.ApplyOutsideAmbient(_arenaStage.ActiveBiomeLighting.AmbientColor);
+            else if (inArena || inSurface || (orbitalCamActive && CurrentStage != TacSimActiveStage.StationWalk))
+                InteriorLighting.ApplyOutsideAmbient(InteriorLighting.OutsideSky);
+            else
+                InteriorLighting.ApplyAmbient();
             SetActiveIfChanged(_station != null ? _station.gameObject : null, CurrentStage == TacSimActiveStage.StationWalk);
             SetActiveIfChanged(_shipInterior != null ? _shipInterior.gameObject : null, CurrentStage == TacSimActiveStage.ShipInteriorWalk || CurrentStage == TacSimActiveStage.ShipHelmSeated);
             SetActiveIfChanged(_spaceStage != null ? _spaceStage.gameObject : null, CurrentStage == TacSimActiveStage.ShipHelmSeated || (CurrentStage == TacSimActiveStage.ShipInteriorWalk && orbitalCamActive));

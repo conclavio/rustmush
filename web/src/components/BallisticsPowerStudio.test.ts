@@ -120,16 +120,17 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     expect(onPlantChange).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Pack Readiness scorecard and heals broken compute core pack to 100% Grade A in 1 click", async () => {
-    let currentDoc: JsonValue = {
+  it("renders Pack Readiness scorecard and heals a broken compute core without adding stock cores", async () => {
+    const firstDoc: JsonValue = {
       manifest: { id: "tacsim.pack.cores", version: 1, kind: "rules_definition" },
       entries: {
         "tacsim.core.doctrine": {
           kind: "core",
-          def: { label: "doctrine core", class: "I", governed: true },
+          def: { label: "doctrine core", class: "I", governed: "yes" },
         },
       },
     };
+    let currentDoc: JsonValue = firstDoc;
     const handleChange = (next: JsonValue) => {
       currentDoc = next;
     };
@@ -138,13 +139,17 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     });
 
     const barBefore = getByTestId("ballistics-power-readiness-bar");
-    expect(barBefore.textContent).toContain("Cores: 1/3 classes");
+    expect(barBefore.textContent).not.toContain("score: 100%");
     await fireEvent.click(getByTestId("ballistics-power-heal-btn"));
+    // The change is shown first (Q-53-21).
+    expect(currentDoc).toBe(firstDoc);
+    expect(getByTestId("heal-preview").textContent).toContain("governed");
+    await fireEvent.click(getByTestId("heal-accept-btn"));
 
     await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange: handleChange });
     const barAfter = getByTestId("ballistics-power-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("Cores: 3/3 classes");
+    expect(barAfter.textContent).toContain("Pack advice score: 100%");
+    expect(barAfter.textContent).toContain("Cores: 1/3 classes");
     expect(queryByTestId("ballistics-power-heal-btn")).toBeNull();
   });
 });

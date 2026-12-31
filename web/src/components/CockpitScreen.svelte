@@ -55,13 +55,15 @@
     type Marker,
   } from "$lib/cockpit";
   import { biomeTerrainColours } from "$lib/stores/map.svelte";
-  import { isInteractiveControl } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl } from "$lib/keys";
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
+    fireRuleLine,
     gateWord,
     speedLine,
   } from "$lib/picture";
+  import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
   import DollView from "./DollView.svelte";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
@@ -182,6 +184,13 @@
     return isNeutralGroundContact(locked);
   });
   const lockedTargetNonHostile = $derived(lockedTargetFriendly || lockedTargetNeutral);
+
+  /** Whether a fire control may send its order now. When it may not, the pilot is told why. */
+  function mayFire(): boolean {
+    const line = app.cockpit.fireHeldBack();
+    if (line !== null) app.cockpit.pushReply(line);
+    return line === null;
+  }
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const ownArmorAdvisory = $derived(frame?.wreck ? null : evaluateOwnArmorAdvisory(frame?.sections));
   const closestThreat = $derived(
@@ -316,9 +325,20 @@
   const compactOddsFloorPct = $derived(computeCompactOddsFloorPct(frame?.odds_floor_permille));
   const powerNotOnline = $derived(isGroundPowerNotOnline(frame?.power));
   const powerStarting = $derived((frame?.power ?? "").trim().toLowerCase() === "starting");
-  const steeringBlocked = $derived(frame === null || frame.wreck || powerNotOnline);
   const motionBlocked = $derived(
     frame === null || frame.wreck || frame.immobile || powerNotOnline,
+  );
+  /** Why the hull can neither drive nor turn, for the title of a blocked button. */
+  const motionBlockedTitle = $derived(
+    frame?.wreck
+      ? "Vehicle destroyed"
+      : powerStarting
+        ? "Reactor starting"
+        : powerNotOnline
+          ? "Reactor offline — click Startup"
+          : frame?.immobile
+            ? "Drivetrain disabled"
+            : null,
   );
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
@@ -353,9 +373,6 @@
       frame.motor.outcome === null &&
       Boolean(frame.motor.goal),
   );
-  const isDriveHoldLive = $derived(
-    isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
-  );
   const isInterceptingLockedTarget = $derived.by(() => {
     if (!isMotorDriveLive || !lockedDossier?.cell || !frame?.motor) return false;
     const [tx, ty] = lockedDossier.cell;
@@ -377,6 +394,12 @@
         goalTrim.toLowerCase() === frame.objective.letter.trim().toLowerCase(),
     );
   });
+  /** The drive's goal is a cell, so a named spot is compared by its cell. */
+  function isDrivingToSpot(letter: string): boolean {
+    const cell = ground?.spots.find((s) => s.letter.toUpperCase() === letter.toUpperCase())?.cell;
+    const goal = isMotorDriveLive ? frame?.motor?.goalCell : null;
+    return cell != null && goal != null && goal[0] === cell[0] && goal[1] === cell[1];
+  }
   const activeTargetManeuverAspect = $derived.by<
     "face" | "flank_l" | "flank_r" | "break" | null
   >(() => {
@@ -415,9 +438,11 @@
     const delta = ((((targetDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
     return Math.abs(delta) <= 12;
   });
+  // A hull with a pilot has no standing `order`: the leader's order to it is in the
+  // detachment block, as `HOLD` or `ADVANCE 14,18`.
   const activeSquadOrderObjective = $derived(
-    frame !== null && !frame.wreck && frame.order?.objective
-      ? frame.order.objective.trim().toLowerCase()
+    frame !== null && !frame.wreck
+      ? (frame.detachment?.my_order?.objective.trim().toLowerCase().split(/\s+/, 1)[0] ?? null)
       : null,
   );
   const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
@@ -456,13 +481,6 @@
       dismissedDebriefFallback = false;
     }
   });
-  const matchKills = $derived(app.cockpit.matchKills ?? 0);
-  const matchHits = $derived(app.cockpit.matchHits ?? 0);
-  const matchMisses = $derived(app.cockpit.matchMisses ?? 0);
-  const matchShots = $derived(matchHits + matchMisses);
-  const matchAccuracyPct = $derived(
-    matchShots > 0 ? Math.round((matchHits * 100) / matchShots) : 0,
-  );
   const showWreckDebrief = $derived(
     frame !== null &&
       frame.wreck &&
@@ -476,22 +494,19 @@
         (frame.match === null && debriefCopiedFallback)),
   );
 
-  function copyGroundDebrief(): void {
+  async function copyGroundDebrief(): Promise<void> {
     if (!frame) return;
+    const { match } = frame;
     const summary = formatGroundWreckDebriefSummary({
-      matchId: frame.match,
+      matchId: match,
       mode: frame.mode,
-      kills: matchKills,
-      hits: matchHits,
-      misses: matchMisses,
+      score: frame.score,
       elapsedSec: frame.t_ms !== null ? frame.t_ms / 1000 : null,
       heat: frame.heat,
     });
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(summary).catch(() => {});
-    }
-    if (frame.match !== null) {
-      debriefCopiedMatch = frame.match;
+    if (!(await copyText(summary))) return;
+    if (match !== null) {
+      debriefCopiedMatch = match;
     } else {
       debriefCopiedFallback = true;
     }
@@ -505,7 +520,7 @@
   }
 
   function steerHeading(deg: number): void {
-    if (steeringBlocked) return;
+    if (motionBlocked) return;
     const norm = ((Math.round(deg) % 360) + 360) % 360;
     app.helm(`HEADING ${norm} QUIET`);
   }
@@ -550,12 +565,12 @@
         app.helm("FIRE FREE");
       }
       const oddsPct = Math.max(10, compactOddsFloorPct, fireRuleOdds);
-      app.helm(`FIRE ${weapon.id} WHEN odds >= ${oddsPct}`);
+      app.helm(fireRuleLine(weapon.id, oddsPct));
     }
   }
 
   function faceLockedTarget(): void {
-    if (!lockedDossier || steeringBlocked) return;
+    if (!lockedDossier || motionBlocked) return;
     app.helm(`HEADING ${lockedDossier.bearingDeg} QUIET`);
   }
 
@@ -605,7 +620,7 @@
       return { text: `${hostiles.length} Hostile(s) · [Tab] Cycle / [3] Lock`, tone: "warn" };
     }
     if (frame.contacts.length > 0) {
-      return { text: `${frame.contacts.length} Contact(s) · Press [3] Lock`, tone: "warn" };
+      return { text: `${frame.contacts.length} Contact(s) · None hostile`, tone: "default" };
     }
     return { text: "Scope Clear · Press [4] Scan", tone: "default" };
   });
@@ -641,7 +656,7 @@
     const hostiles = listLiveHostileContacts(frame.contacts);
     const lockIdx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
     const targetWrecked = lockedDossier?.readsDead === true;
-    const targetNonFireable = targetWrecked || lockedTargetNonHostile;
+    const targetNonFireable = targetWrecked || lockedTargetFriendly;
     const candNextHostile =
       frame.lock_designator && hostiles.length > 0
         ? pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1)
@@ -650,6 +665,12 @@
       candNextHostile && candNextHostile.designator !== frame.lock_designator
         ? candNextHostile
         : null;
+    // B-451: `LOCK nearest` is only the word of a standing rule, so the order names the contact.
+    const lockPick =
+      nextHostile ??
+      (frame.lock_designator || hostiles.length === 0
+        ? null
+        : hostiles.reduce((a, b) => (b.range_m < a.range_m ? b : a)));
     let hasDryWeapon = false;
     let bestLoadedLockPct: number | null = null;
     for (const w of frame.weapons) {
@@ -707,7 +728,7 @@
             : lockedTargetFriendly
               ? "Friendly target locked — fire blocked"
               : lockedTargetNeutral
-                ? "Neutral target locked — fire blocked"
+                ? "Neutral target locked: fire"
                 : unarmedHull
                   ? "No weapons mounted"
                   : "fire",
@@ -745,7 +766,7 @@
             : lockedTargetFriendly
               ? "Friendly target locked — volley blocked"
               : lockedTargetNeutral
-                ? "Neutral target locked — volley blocked"
+                ? "Neutral target locked: fire all"
                 : unarmedHull
                   ? "No weapons mounted"
                   : "fire all",
@@ -777,14 +798,17 @@
         label: nextHostile ? "Cycle Lock" : "Lock Nearest",
         title: frame.wreck
           ? "Vehicle destroyed"
-          : nextHostile
-            ? `lock ${nextHostile.designator}`
-            : "lock nearest",
+          : lockPick
+            ? `lock ${lockPick.designator}`
+            : frame.lock_designator
+              ? "No other hostile contact to lock"
+              : "No hostile contact to lock",
         tone: "quest",
-        disabled: frame.wreck,
+        disabled: frame.wreck || lockPick === null,
         badge: frame.wreck ? "Wreck" : lockBadge,
-        onTrigger: () =>
-          app.focusComposer(nextHostile ? `lock ${nextHostile.designator}` : "lock nearest"),
+        onTrigger: () => {
+          if (lockPick) app.focusComposer(`lock ${lockPick.designator}`);
+        },
       },
       {
         id: "combat.scan",
@@ -1040,15 +1064,15 @@
     }
   }
 
-  function sendFireRule(): void {
-    if (frame?.wreck) return;
-    fireRuleArmed = true;
-    const clampedOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(fireRuleOdds)));
-    fireRuleOdds = clampedOdds;
-    if (frame?.weapons_free === false) {
-      app.helm("FIRE FREE");
+  function setFireRuleOdds(pct: number): void {
+    if (Number.isFinite(pct)) {
+      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     }
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
+  }
+
+  function sendFireRule(): void {
+    setFireRuleOdds(fireRuleOdds);
+    app.helm(fireRuleLine(fireRuleWeapon, fireRuleOdds));
   }
 
   function isAllWeaponsDry(): boolean {
@@ -1064,25 +1088,28 @@
     );
   }
 
+  // B-450: these choose the rule's values and never give the order to open fire. An armed rule is
+  // sent again with its new value, once a drag ends; an unarmed one waits for the toggle.
   function onFireWeaponChange(ev: Event): void {
     if (frame?.wreck || isFireRuleArmingBlocked()) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
-    sendFireRule();
+    if (fireRuleArmed) sendFireRule();
+  }
+
+  function onFireOddsInput(ev: Event): void {
+    if (frame?.wreck || isFireRuleArmingBlocked()) return;
+    setFireRuleOdds(Number((ev.currentTarget as HTMLInputElement).value));
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || isFireRuleArmingBlocked()) return;
-    const raw = Number((ev.currentTarget as HTMLInputElement).value);
-    if (Number.isFinite(raw)) {
-      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
-    }
-    sendFireRule();
+    onFireOddsInput(ev);
+    if (fireRuleArmed && !frame?.wreck) sendFireRule();
   }
 
   function applyFireOddsPreset(pct: number): void {
     if (frame?.wreck || pct < compactOddsFloorPct || isFireRuleArmingBlocked()) return;
-    fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
-    sendFireRule();
+    setFireRuleOdds(pct);
+    if (fireRuleArmed) sendFireRule();
   }
 
   /** Arm the fire rule, or remove the slots the frame shows holding fire
@@ -1097,6 +1124,8 @@
       if (slots.length === 0) app.helm(`FIRE ${fireRuleWeapon} OFF`);
       for (const slot of slots) app.helm(`MIND RULE ${slot} OFF`);
     } else {
+      fireRuleArmed = true;
+      if (frame?.weapons_free === false) app.helm("FIRE FREE");
       sendFireRule();
     }
   }
@@ -1128,6 +1157,24 @@
       return { text: part, cmd: null, kind: "plain" };
     });
   }
+
+  /** The seconds that the match still has, counted on from the last frame: a tank that stands still is
+   * sent none. `null` where there is no time limit. */
+  let secondsLeft = $state<number | null>(null);
+  $effect(() => {
+    const left = frame?.time_left_ms ?? null;
+    if (left === null) {
+      secondsLeft = null;
+      return;
+    }
+    const read = Date.now();
+    const count = (): void => {
+      secondsLeft = Math.max(0, Math.ceil((left - (Date.now() - read)) / 1_000));
+    };
+    count();
+    const timer = setInterval(count, 1_000);
+    return () => clearInterval(timer);
+  });
 
   function formatSimClock(totalSec: number): string {
     const s = Math.max(0, Math.floor(totalSec));
@@ -1176,9 +1223,7 @@
       );
       if (
         contactRec &&
-        (contactRec.reads_dead === true ||
-          isFriendlyGroundContact(contactRec) ||
-          isNeutralGroundContact(contactRec))
+        (contactRec.reads_dead === true || isFriendlyGroundContact(contactRec))
       ) {
         continue;
       }
@@ -1369,7 +1414,7 @@
     ) {
       return;
     }
-    if (typeof document !== "undefined" && document.querySelector('[role="dialog"], .tac-backdrop') !== null) {
+    if (dialogIsOpen()) {
       return;
     }
     const next = pickNextHostileDesignator(frame.contacts, frame.lock_designator, ev.shiftKey ? -1 : 1);
@@ -1392,20 +1437,16 @@
             >Vehicle Destroyed{#if frame.match !== null} — Match {frame.match} Debrief{/if}</strong
           >
           <span class="debrief-stats">
-            Kills {matchKills} · Hits {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}{#if frame.t_ms !== null}
-              {" "}· {formatSimClock(frame.t_ms / 1000)}{/if}{#if frame.heat}
-              {" "}· Heat {frame.heat.heat}/{frame.heat.max}{/if}
+            {[
+              frame.score,
+              frame.t_ms !== null ? formatSimClock(frame.t_ms / 1000) : null,
+              frame.heat ? `Heat ${frame.heat.heat}/${frame.heat.max}` : null,
+            ]
+              .filter((part) => part !== null)
+              .join(" · ")}
           </span>
         </div>
         <div class="debrief-actions">
-          {#if frame.match !== null && frame.match > 0}
-            <button
-              type="button"
-              class="inline-btn"
-              title={`sim replay ${frame.match}`}
-              onclick={() => app.helm(`sim replay ${frame.match}`)}>Watch Replay</button
-            >
-          {/if}
           <button
             type="button"
             class="inline-btn"
@@ -1553,7 +1594,8 @@
         headingDeg={frame.heading_deg}
         {frame}
         {prefill}
-        combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
+        {mayFire}
+        combatTally={frame.score}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
         targetTerrainCover={!lockedDossier?.readsDead &&
         !lockedTargetNonHostile &&
@@ -1578,6 +1620,14 @@
           <header>
             <strong>{view.heading}</strong>
             <span class="grow"></span>
+            {#if secondsLeft !== null}
+              <span
+                class="map-hdr-pill time"
+                class:warn={secondsLeft <= 120}
+                class:danger={secondsLeft <= 30}
+                aria-label="time left in the match">TIME LEFT {formatSimClock(secondsLeft)}</span
+              >
+            {/if}
             {#if sensorForceTally && sensorForceTally.unknown > 0}
               <span class="map-hdr-pill unid" aria-label="map unidentified contacts"
                 >{sensorForceTally.unknown} Unid</span
@@ -1637,13 +1687,10 @@
                       )
                     : undefined}{@const legendContactBlocked =
                   legendContact !== undefined &&
-                  (legendContact.reads_dead === true ||
-                    isFriendlyGroundContact(legendContact) ||
-                    isNeutralGroundContact(legendContact))}{@const isLegendActive =
+                  (legendContact.reads_dead === true || isFriendlyGroundContact(legendContact))}{@const isLegendActive =
                   item.cmd !== null &&
                   ((item.kind === "spot" &&
-                    isMotorDriveLive &&
-                    frame.motor?.goal?.trim().toUpperCase() === item.cmd.slice(6).toUpperCase()) ||
+                    isDrivingToSpot(item.cmd.slice(6))) ||
                     (item.kind === "contact" &&
                       !frame.wreck &&
                       Boolean(frame.lock_designator) &&
@@ -1659,9 +1706,7 @@
                       title={legendContactBlocked
                         ? legendContact?.reads_dead === true
                           ? "Target destroyed"
-                          : isFriendlyGroundContact(legendContact)
-                            ? "Friendly unit"
-                            : "Neutral unit"
+                          : "Friendly unit"
                         : item.cmd}
                       onclick={() => app.helm(item.cmd!)}>{item.text}</button>{:else}<span>{item.text}</span>{/if}{/each}</p>
             {/if}
@@ -1740,14 +1785,12 @@
                 type="button"
                 class="desig"
                 aria-pressed={row.designator === frame.lock_designator}
-                disabled={frame.wreck || ctObj?.reads_dead === true || isFriendlyGroundContact(ctObj) || isNeutralGroundContact(ctObj)}
+                disabled={frame.wreck || ctObj?.reads_dead === true || isFriendlyGroundContact(ctObj)}
                 title={ctObj?.reads_dead === true
                   ? "Target destroyed"
                   : isFriendlyGroundContact(ctObj)
                     ? "Friendly unit"
-                    : isNeutralGroundContact(ctObj)
-                      ? "Neutral unit"
-                      : contactText(row)}
+                    : contactText(row)}
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
@@ -1776,8 +1819,6 @@
               <button
                 type="button"
                 class="scanbtn"
-                class:stale-rescan={ctObj !== undefined && ctObj.reads_dead !== true && ctObj.age_s >= 10}
-                data-stale={ctObj && ctObj.reads_dead !== true && ctObj.age_s >= 10 ? "true" : undefined}
                 disabled={frame.wreck || ctObj?.reads_dead === true}
                 title={ctObj?.reads_dead === true ? "Target destroyed" : `SCAN ${row.designator}`}
                 onclick={() => app.helm(`SCAN ${row.designator}`)}>scan</button
@@ -1964,7 +2005,7 @@
                     : lockedTargetFriendly
                       ? "Friendly target locked — fire blocked"
                       : lockedTargetNeutral
-                        ? "Neutral target locked — fire blocked"
+                        ? "Neutral target locked: press twice to fire"
                         : frame.armed === false || frame.weapons.length === 0
                           ? "No weapons mounted"
                           : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
@@ -1976,15 +2017,16 @@
                   powerNotOnline ||
                   frame.armed === false ||
                   lockedDossier.readsDead ||
-                  lockedTargetNonHostile ||
+                  lockedTargetFriendly ||
                   frame.weapons.length === 0 ||
                   (weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0)}
-                onclick={() => app.helm("FIRE")}>Fire Locked</button
+                onclick={() => {
+                  if (mayFire()) app.helm("FIRE");
+                }}>Fire Locked</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:stale-rescan={!frame.wreck && lockedDossier.stalePlot}
                 title={frame.wreck ? "Vehicle destroyed" : `SCAN ${lockedDossier.designator}`}
                 disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
@@ -1992,83 +2034,63 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedDossier.readsDead
-                      ? "Target destroyed"
-                      : `HEADING ${lockedDossier.bearingDeg} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead}
+                class:active={!motionBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
+                title={motionBlockedTitle ??
+                  (lockedDossier.readsDead
+                    ? "Target destroyed"
+                    : `HEADING ${lockedDossier.bearingDeg} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead}
                 onclick={faceLockedTarget}>Face Target</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
                 >Flank L</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
                 >Flank R</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
               >
@@ -2104,22 +2126,17 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
-                  aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
-                  title={frame.wreck
-                    ? "Vehicle destroyed"
-                    : powerNotOnline
-                      ? powerStarting
-                        ? "Reactor starting"
-                        : "Reactor offline — click Startup"
-                      : lockedTargetFriendly
-                        ? "Friendly target locked — maneuver blocked"
-                        : lockedTargetNeutral
-                          ? "Neutral target locked — maneuver blocked"
-                          : lockedDossier.readsDead
-                            ? "Target destroyed"
-                            : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
-                  disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                  class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
+                  aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
+                  title={motionBlockedTitle ??
+                    (lockedTargetFriendly
+                      ? "Friendly target locked — maneuver blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — maneuver blocked"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`)}
+                  disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                   onclick={() =>
                     app.helm(
                       `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg! + 360) % 360} QUIET`,
@@ -2502,12 +2519,8 @@
           <button
             type="button"
             class="inline-btn face-threat-btn"
-            disabled={steeringBlocked}
-            title={powerNotOnline
-              ? powerStarting
-                ? "Reactor starting"
-                : "Reactor offline — click Startup"
-              : `HEADING ${closestThreat.bearingDeg} QUIET`}
+            disabled={motionBlocked}
+            title={motionBlockedTitle ?? `HEADING ${closestThreat.bearingDeg} QUIET`}
             aria-label="turn front armor toward closest threat"
             onclick={() => app.helm(`HEADING ${closestThreat.bearingDeg} QUIET`)}
             >Face {closestThreat.designator}</button
@@ -2537,15 +2550,7 @@
         >
       {/if}
       {#if unscannedContact}
-        <button
-          type="button"
-          class="inline-btn unscanned-btn"
-          disabled={frame.wreck}
-          title={frame.wreck ? "Vehicle destroyed" : `SCAN ${unscannedContact.designator}`}
-          aria-label="unscanned contact advisory"
-          onclick={() => app.helm(`SCAN ${unscannedContact.designator}`)}
-          >{unscannedContact.label}</button
-        >
+        <span class="unscanned-pill" aria-label="unscanned contact advisory">{unscannedContact.label}</span>
       {/if}
       {#if standingOrderBadge}
         <span
@@ -2554,10 +2559,8 @@
           aria-label="active standing order">{standingOrderBadge.label}</span
         >
       {/if}
-      {#if matchKills > 0 || matchShots > 0}
-        <span class="combat-score-pill" aria-label="match combat tally">
-          {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
-        </span>
+      {#if frame.score}
+        <span class="combat-score-pill" aria-label="match combat tally">{frame.score}</span>
       {/if}
       <button
         type="button"
@@ -2764,7 +2767,7 @@
                 { label: "W", aria: "Heading West", deg: 270 },
               ] as card (card.deg)}
                 {@const isHdgActive =
-                  !steeringBlocked &&
+                  !motionBlocked &&
                   Math.abs(((((frame.heading_deg - card.deg) % 360) + 540) % 360) - 180) <= 15}
                 <button
                   type="button"
@@ -2772,8 +2775,8 @@
                   class:active={isHdgActive}
                   aria-pressed={isHdgActive}
                   aria-label={card.aria}
-                  title={`HEADING ${card.deg} QUIET`}
-                  disabled={steeringBlocked}
+                  title={motionBlockedTitle ?? `HEADING ${card.deg} QUIET`}
+                  disabled={motionBlocked}
                   onclick={() => steerHeading(card.deg)}>{card.label}</button
                 >
               {/each}
@@ -2781,8 +2784,6 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!motionBlocked && isDriveHoldLive}
-                aria-pressed={!motionBlocked && isDriveHoldLive}
                 title="DRIVE HOLD"
                 disabled={motionBlocked}
                 onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
@@ -2790,9 +2791,9 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
-                aria-pressed={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
-                data-driving={!frame.wreck && isMotorDriveLive ? "true" : "false"}
+                class:active={isMotorDriveLive}
+                aria-pressed={isMotorDriveLive}
+                data-driving={isMotorDriveLive ? "true" : "false"}
                 title={frame.wreck ? "Vehicle destroyed" : "DRIVE OFF"}
                 disabled={frame.wreck}
                 onclick={() => app.helm("DRIVE OFF")}>Drive Off</button
@@ -2960,7 +2961,7 @@
                           ? "No weapons mounted"
                           : isAllWeaponsDry()
                             ? "All weapons out of ammo"
-                            : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                            : fireRuleLine(fireRuleWeapon, effectiveFireRuleOdds)}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
@@ -2984,7 +2985,7 @@
               max="100"
               step="5"
               value={effectiveFireRuleOdds}
-              oninput={onFireOddsChange}
+              oninput={onFireOddsInput}
               onchange={onFireOddsChange}
             />
             <span class="wf-odds">&gt;={effectiveFireRuleOdds}%</span>
@@ -3011,7 +3012,9 @@
                             ? "No weapons mounted"
                             : !fireRuleArmed && isAllWeaponsDry()
                               ? "All weapons out of ammo"
-                              : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                              : fireRuleArmed
+                                ? fireRuleLine(fireRuleWeapon, pct)
+                                : `Set the odds to ${pct}%`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}
@@ -3027,7 +3030,7 @@
                 powerNotOnline ||
                 frame.armed === false ||
                 lockedDossier?.readsDead === true ||
-                lockedTargetNonHostile ||
+                lockedTargetFriendly ||
                 (weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.ready === 0)}
@@ -3044,13 +3047,15 @@
                       : lockedTargetFriendly
                         ? "Friendly target locked — volley blocked"
                         : lockedTargetNeutral
-                          ? "Neutral target locked — volley blocked"
+                          ? "Neutral target locked: press twice to fire"
                           : thermalTelemetry?.volleyWouldOverheat
                             ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
                             : weaponsReadiness && weaponsReadiness.total > 0
                               ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
                               : "FIRE ALL"}
-              onclick={() => app.helm("FIRE ALL")}>Volley</button
+              onclick={() => {
+                if (mayFire()) app.helm("FIRE ALL");
+              }}>Volley</button
             >
             {#if weaponsReadiness}
               <span
@@ -3106,7 +3111,7 @@
                 class:ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo}
                 class:cycling={!frame.wreck && !powerNotOnline && !weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
-                disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetNonHostile}
+                disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetFriendly}
                 data-ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
@@ -3125,9 +3130,11 @@
                         : lockedTargetFriendly
                           ? "Friendly target locked — fire blocked"
                           : lockedTargetNeutral
-                            ? "Neutral target locked — fire blocked"
+                            ? "Neutral target locked: press twice to fire"
                             : `FIRE ${weapon.id}`}
-                onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
+                onclick={() => {
+                  if (mayFire()) app.helm(`FIRE ${weapon.id}`);
+                }}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
               {#if isBestWeapon}
                 <span class="best-wpn-pill" aria-label={`recommended best weapon ${weapon.id}`}
@@ -3180,7 +3187,7 @@
                         : "Reactor offline — click Startup"
                       : fit.outOfAmmo
                         ? `${weapon.id} out of ammo`
-                        : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
+                        : fireRuleLine(weapon.id, effectiveFireRuleOdds)}
                 onclick={() => toggleWeaponArm(weapon)}
                 >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${effectiveFireRuleOdds}%`}</button
               >
@@ -3256,7 +3263,7 @@
                   frame.contacts.some(
                     (c) =>
                       c.designator.toLowerCase() === evDesig.toLowerCase() &&
-                      (c.reads_dead || isFriendlyGroundContact(c) || isNeutralGroundContact(c)),
+                      (c.reads_dead || isFriendlyGroundContact(c)),
                   )}
                 {#if evDesig !== null && !evNonLockable}
                   {@const evLocked =
@@ -3356,6 +3363,21 @@
     padding: 0.08rem 0.32rem;
     border-radius: 3px;
     border: 1px solid var(--border);
+  }
+
+  .map-hdr-pill.time {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+  }
+
+  .map-hdr-pill.time.warn {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fbbf24;
+  }
+
+  .map-hdr-pill.time.danger {
+    background: rgba(239, 68, 68, 0.28);
+    color: #fca5a5;
   }
 
   .map-hdr-pill.lock {
@@ -3782,6 +3804,7 @@
 
   .damage-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
     gap: 0.2rem;
@@ -3831,6 +3854,7 @@
 
   .contact {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0.4rem;
     padding: 0.05rem 0.2rem;
@@ -3856,6 +3880,7 @@
   }
 
   .ct-tag {
+    white-space: nowrap;
     font-size: 0.66rem;
     font-weight: 700;
     padding: 0.01rem 0.24rem;
@@ -4208,7 +4233,7 @@
     padding: 0.05rem 0.32rem;
     border-radius: 3px;
     border: 1px solid var(--border);
-    color: var(--muted);
+    color: var(--fg-muted);
   }
 
   .dossier-scan-age[data-stale="true"] {
@@ -4275,10 +4300,13 @@
     font-weight: 700;
   }
 
-  .unscanned-btn {
-    border-color: rgba(56, 189, 248, 0.65);
+  .unscanned-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.65);
     background: rgba(12, 74, 110, 0.3);
     color: #bae6fd;
+    font-size: 0.7rem;
     font-weight: 600;
   }
 
@@ -4614,12 +4642,6 @@
 
   .catchup-text {
     font-weight: 600;
-  }
-
-  .inline-btn.stale-rescan,
-  .scanbtn.stale-rescan {
-    border-color: rgba(251, 146, 60, 0.75);
-    color: #fed7aa;
   }
 
   .dossier-fatal {

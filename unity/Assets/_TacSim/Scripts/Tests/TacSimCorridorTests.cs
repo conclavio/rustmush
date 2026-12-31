@@ -86,9 +86,6 @@ namespace TacSim.Tests
             Assert.AreEqual(40, blocks[0].WorkedPct);
             Assert.AreEqual("commons", blocks[0].Tenure);
 
-            var cycled = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(doc, "commons_port", "A");
-            Assert.AreEqual("held", cycled["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
-
             // Deterministic tie-breaking by intake & MaxInterdiction parity
             var tieDoc = JsonNode.Parse(@"{
                 ""entries"": {
@@ -178,6 +175,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(16, modal.CorridorView.ActiveTileCount);
 
                 modal.CorridorView.CycleClaimBlock("A");
+                Assert.AreEqual(0, modal.Workspace.Count, "a block waits for its holder");
+                modal.CorridorView.PickClaimHolder("org.ex");
                 Assert.AreEqual("held", modal.ActiveDocument["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
                 Assert.AreEqual(1, modal.Workspace.Count);
 
@@ -207,6 +206,92 @@ namespace TacSim.Tests
             }
 
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        private static JsonNode BlockOf(JsonNode doc, string id) =>
+            doc["entries"]["occator"]["def"]["site"]["blocks"][id];
+
+        /// <summary>53a, B-207: the click obeys the loader's rules for a site block.</summary>
+        [Test]
+        public void CorridorView_AClaimBlockIsHeldByAnOrgAndAPaperKeepsItOpen()
+        {
+            var host = new GameObject("ClaimBlockHost");
+            try
+            {
+                JsonNode doc = JsonNode.Parse(@"{ ""entries"": { ""occator"": { ""kind"": ""port"", ""def"": {
+                    ""orgs"": [{ ""id"": ""pallas"" }, { ""id"": ""coop"" }],
+                    ""site"": { ""name"": ""Occator"", ""tenure"": { ""default"": ""open"" }, ""blocks"": {
+                        ""A"": { ""tenure"": ""held"", ""holder"": ""coop"", ""prospectivity"": 1 },
+                        ""B"": { ""paper"": { ""issuer"": ""pallas"", ""contract"": ""outer"" } } } } } } } }");
+                TacSimCorridorView view = null;
+                int commits = 0;
+                view = new TacSimCorridorView(host.transform, null, (next, _) =>
+                {
+                    commits++;
+                    doc = next;
+                    view.Refresh(doc, "occator", ContentStudioCatalog.Empty());
+                }, _ => { }, () => { });
+                view.Refresh(doc, "occator", ContentStudioCatalog.Empty());
+                view.SetMode(CorridorVisualMode.Claims);
+
+                view.CycleClaimBlock("A");
+                Assert.AreEqual("open", BlockOf(doc, "A").Str("tenure"));
+                Assert.IsFalse(BlockOf(doc, "A").ContainsKey("holder"));
+                Assert.AreEqual(1, BlockOf(doc, "A").Int("prospectivity"));
+
+                view.CycleClaimBlock("B");
+                Assert.AreEqual(1, commits, "a filed paper keeps its block open");
+                Assert.IsTrue(BlockOf(doc, "B").ContainsKey("paper"));
+
+                view.CycleClaimBlock("C");
+                Assert.AreEqual("commons", BlockOf(doc, "C").Str("tenure"));
+                view.CycleClaimBlock("C");
+                Assert.AreEqual(2, commits, "the view asks who holds it");
+                Assert.AreEqual(3, view.ActiveTileCount, "two orgs and Cancel");
+                view.PickClaimHolder(string.Empty);
+                Assert.AreEqual(16, view.ActiveTileCount);
+                Assert.AreEqual("commons", BlockOf(doc, "C").Str("tenure"));
+                view.CycleClaimBlock("C");
+                view.PickClaimHolder("pallas");
+                Assert.AreEqual("held", BlockOf(doc, "C").Str("tenure"));
+                Assert.AreEqual("pallas", BlockOf(doc, "C").Str("holder"));
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator", "D", "held", null, out string refusal);
+                Assert.IsNotNull(refusal, "no holder, no hold");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
+        /// <summary>53a, B-207: YardDef::check refuses a yard block that the yard's org does not hold.</summary>
+        [Test]
+        public void CorridorView_AYardKeepsTheBlocksThatItWorks()
+        {
+            var host = new GameObject("YardBlockHost");
+            try
+            {
+                JsonNode doc = TacSimEncounterStudioTests.Shipped("lane", "ceres_phobos.json");
+                int commits = 0;
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => commits++, _ => { }, () => { });
+                view.Refresh(doc, "occator_port", ContentStudioCatalog.Empty());
+                view.SetMode(CorridorVisualMode.Claims);
+                view.CycleClaimBlock("F");
+                view.CycleClaimBlock("G");
+                Assert.AreEqual(0, commits);
+                view.CycleClaimBlock("J");
+                Assert.AreEqual(1, commits, "occator holds J, but no yard works it");
+
+                Assert.AreSame(doc, TacSimCorridorArbitrageModel.SetClaimBlockTenure(
+                    doc, "occator_port", "F", "held", "pallas_syndicate", out string refusal));
+                Assert.AreEqual("Block F stays held by occator: its yard works it.", refusal);
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator_port", "F", "held", "occator", out refusal);
+                Assert.IsNull(refusal);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
         }
 
         [Test]
@@ -240,7 +325,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorArbitrageStability_AuditsAndStabilizesShippedCorridorAndModalView()
+        public void CorridorArbitrageStability_AuditsTheShippedCorridorAndShowsIt()
         {
             var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
             string lanePath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "lane", "ceres_phobos.json");
@@ -256,18 +341,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, before.IntraPortLoopCount);
             Assert.IsFalse(before.Ready);
 
-            var stab1 = TacSimCorridorArbitrageModel.StabilizeArbitrage(shippedDoc);
-            Assert.IsTrue(stab1.Changed);
-            Assert.IsTrue(stab1.AfterReport.Ready);
-            Assert.AreEqual("A", stab1.AfterReport.Grade);
-            Assert.AreEqual(0, stab1.AfterReport.ErrorCount);
-            Assert.AreEqual(0, stab1.AfterReport.IntraPortLoopCount);
-            Assert.AreEqual(0, stab1.AfterReport.RunawaySpreadCount);
-
-            var stab2 = TacSimCorridorArbitrageModel.StabilizeArbitrage(stab1.Doc);
-            Assert.IsFalse(stab2.Changed);
-            Assert.AreEqual(0, stab2.FixesApplied);
-
             // Verify TacSimCorridorView wiring
             var go = new GameObject("CorridorArbitrageStabilityHost");
             var view = new TacSimCorridorView(go.transform, null, (next, msg) => { }, id => { }, () => { });
@@ -275,12 +348,35 @@ namespace TacSim.Tests
             view.SetMode(CorridorVisualMode.Arbitrage);
             Assert.IsNotNull(view.LastArbitrageStability);
             Assert.AreEqual(1, view.LastArbitrageStability.IntraPortLoopCount);
-
-            var viewStab = view.TriggerAutoStabilizeArbitrage();
-            Assert.IsTrue(viewStab.Changed);
-            Assert.AreEqual("A", view.LastArbitrageStability.Grade);
-            Assert.IsTrue(view.LastArbitrageStability.Ready);
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        // B-184: Titan sells water cheaply, but no route joins Titan to Stickney.
+        [Test]
+        public void CorridorArbitrage_ComparesABidOnlyWithAsksAtPortsARouteJoinsToIt()
+        {
+            JsonNode Lane(bool joined) => JsonNode.Parse(@"{ ""entries"": {
+                ""titan"": { ""kind"": ""port"", ""def"": { ""location"": ""titan_loc"", ""vendors"": [{ ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 40 }], ""bids"": [] }] } },
+                ""ceres"": { ""kind"": ""port"", ""def"": { ""location"": ""ceres_loc"", ""vendors"": [{ ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 100 }], ""bids"": [] }] } },
+                ""stickney"": { ""kind"": ""port"", ""def"": { ""location"": ""stickney_loc"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""volatiles"", ""price_major"": 200, ""intake"": 10 }] }] } },
+                ""ceres_stickney"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_loc"", ""to"": ""stickney_loc"", ""legs"": [{ ""to"": ""stickney_loc"", ""base_s"": 86400 }] } }"
+                + (joined ? @", ""titan_stickney"": { ""kind"": ""route"", ""def"": { ""from"": ""titan_loc"", ""to"": ""stickney_loc"", ""legs"": [{ ""to"": ""stickney_loc"", ""base_s"": 86400 }] } }" : string.Empty)
+                + "} }");
+
+            var goods = new List<StudioGoodEntry>();
+            var apart = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(Lane(false), goods)[0];
+            Assert.AreEqual("ceres", apart.BuyPortId);
+            Assert.AreEqual("stickney", apart.SellPortId);
+            Assert.AreEqual(100, apart.MarginPct, 0.01);
+            Assert.AreEqual(0, TacSimCorridorArbitrageModel.AuditArbitrageStability(Lane(false)).RunawaySpreadCount);
+            Assert.AreEqual("titan", TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(Lane(true), goods)[0].BuyPortId);
+            Assert.AreEqual(1, TacSimCorridorArbitrageModel.AuditArbitrageStability(Lane(true)).RunawaySpreadCount);
+
+            // Nothing joins the only two ports that trade: the row shows no route, and it is not a finding.
+            var alone = Lane(false);
+            alone["entries"].RemoveKey("ceres");
+            Assert.IsFalse(TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(alone, goods)[0].RouteDays.HasValue);
+            Assert.AreEqual(0, TacSimCorridorArbitrageModel.AuditArbitrageStability(alone).RunawaySpreadCount);
         }
     }
 }

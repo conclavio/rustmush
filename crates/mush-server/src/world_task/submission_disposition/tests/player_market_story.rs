@@ -1301,6 +1301,26 @@ async fn part_three(w: &mut World, sold: &Sold) -> TestResult {
         price_minor,
         "RENEW_OFFER shows the market row's frozen price"
     );
+    // Doc 53 unit CL.23: a client is shown the same offer on the license's row.
+    let paid = serde_json::json!({"section": "paid"});
+    let shown = super::player_market_typed::panel(&w.server, cy, "mind.holdings", paid).await?;
+    let offer = shown
+        .pointer("/rows")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .find(|row| row.get("licence").map(Value::to_string).as_ref() == Some(sealed))
+        })
+        .and_then(|row| row.get("renewal_offer"))
+        .ok_or("the license's row")?;
+    check_eq!(offer.get("price_text"), Some(&Value::from(price.as_str())));
+    check_eq!(
+        offer.get("price_minor"),
+        Some(&Value::from(price_minor.to_string()))
+    );
+    check_eq!(offer.get("term_days"), Some(&Value::from(90)));
+    let left = offer.get("expires_in_ic_seconds").and_then(Value::as_i64);
+    check!(left.is_some_and(|seconds| seconds > 0), "{offer}");
     let held = w.server.command(cy, "+minds/holdings".into()).await?;
     check!(
         held.iter()

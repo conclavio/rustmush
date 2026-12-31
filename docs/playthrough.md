@@ -23,6 +23,9 @@ abbreviated with `…`. Ship and rig names will differ for you.
 - **An SSH client.** Any terminal works (Windows Terminal, macOS Terminal, PuTTY). A window at
   least 120 columns wide makes the maps readable.
 - **A fresh account of your own.** Each account can join the Co-op only once, ever.
+- **The guided quests take the same order.** Maren Halvorsen in Port Watch Arrivals starts them
+  (`+quest/offer Maren`): a fit-out and a mining trip at Ceres first, and then a long haul to
+  Stickney that you can file and leave.
 - **Every action previews first.** Commands for rigs, licenses and leases show what they would do
   and end with "… `go` starts it." Repeat the command with `go` on the end to do it.
 - **Lost?** `help`, `help mining`, `help ports` and `help orders` explain everything here in more
@@ -73,7 +76,9 @@ abbreviated with `…`. Ship and rig names will differ for you.
 
 You will convert your ship to carry a mining rig, buy a prospecting license, lease a rig, fly down
 to an asteroid site, find a good pocket of ore, drill it, and bring the ore home to sell. Do these
-steps in this order: the conversion needs an empty hold.
+steps in this order: the conversion needs an empty hold. The guided quests "Fit Out for the
+Surface" and "Scan, Sound, and Mine a Landing Site" go the same way, and count what you already
+have.
 
 ### Kit up at Ceres
 

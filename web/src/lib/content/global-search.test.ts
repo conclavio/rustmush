@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { countCatalogHitsByKind, findEntityReferences, searchCatalog } from "./global-search";
+import type { JsonValue } from "../proto";
+import {
+  countCatalogHitsByKind,
+  findEntityReferences,
+  previewWorkspaceFindReplace,
+  refactorBlockedReasons,
+  searchCatalog,
+} from "./global-search";
 import { emptyCatalog } from "./store";
 import { ContentWorkspace } from "./workspace-pr";
 
@@ -273,5 +282,70 @@ describe("global-search & workspace snapshots", () => {
 
     const clusterImpact = findEntityReferences("ceres_port", cat);
     expect(clusterImpact.references.some((r) => r.sourceKind === "Mining Cluster")).toBe(true);
+  });
+
+  it("B-159: Find and Replace leaves pack ids, requirements and entry kinds alone", () => {
+    const path = "atlas/neighborhood.occator_rim.json";
+    const doc = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content", path), "utf8"),
+    ) as { manifest: unknown; entries: Record<string, { kind: string; def: { region?: string } }> };
+    const file = (repoPath: string) => {
+      const text = JSON.parse(
+        readFileSync(resolve(process.cwd(), "../crates/tacsim/content", repoPath), "utf8"),
+      ) as { manifest: { id: string } };
+      return { id: text.manifest.id, repoPath, baselineDoc: text as JsonValue, currentDoc: text as JsonValue };
+    };
+    const staged = file(path);
+    const region = file("atlas/region.occator_rim.json");
+    const lane = file("lane/ceres_phobos.json");
+    const preview = (files: typeof staged[], findText: string, replaceText: string, cat = emptyCatalog()) =>
+      previewWorkspaceFindReplace(
+        files,
+        { findText, replaceText, includeKeys: true, exactStringOnly: false, matchCase: true, fileFilter: "" },
+        cat,
+      );
+    const run = (findText: string, replaceText: string) =>
+      preview([staged], findText, replaceText).updatedDocs[0]!.nextDoc as typeof doc;
+
+    // The region pack is not staged, so the new region name would be in no pack.
+    const alone = preview([staged], "occator_rim", "occator_edge");
+    expect((alone.updatedDocs[0]!.nextDoc as typeof doc).manifest).toEqual(doc.manifest);
+    expect([alone.safetyVerdict, alone.crossPackBrokenDelta]).toEqual(["blocked", 1]);
+    expect(refactorBlockedReasons(alone)).toEqual(["breaks 1 reference(s) between packs"]);
+    // With it, both ends get the new name.
+    const both = preview([staged, region], "occator_rim", "occator_edge");
+    expect(both.crossPackBrokenDelta).toBe(0);
+    // A port names the pack itself, whose id stays.
+    expect(preview([staged, region, lane], "occator_rim", "occator_edge").safetyVerdict).toBe("blocked");
+    expect(preview([lane], "ceres_freeport", "ceres_hub").safetyVerdict).toBe("blocked");
+    // A text that names nothing, and a reference to a room that the catalog has, stay possible.
+    expect(preview([lane], "Ceres Freeport", "Ceres Hub").safetyVerdict).toBe("safe");
+    const cat = sampleCatalog();
+    cat.stations[0]!.rooms.push({ ...cat.stations[0]!.rooms[0]!, id: "room.c02_pressure" });
+    expect(preview([lane], "room.c01_berth_gallery", "room.c02_pressure", cat).safetyVerdict).toBe("safe");
+    expect(preview([lane], "room.c01_berth_gallery", "room.c99_gone", cat).safetyVerdict).toBe("blocked");
+
+    // The catalog does not list localities: a new one is not checked, unless the old one is in a staged pack.
+    const moved = preview([staged], "locality.occator_rim", "locality.ahuna_flank");
+    expect([moved.safetyVerdict, moved.crossPackBrokenDelta]).toEqual(["caution", 0]);
+    expect(moved.summary).toContain("Not checked, because no staged pack holds it: locality.ahuna_flank.");
+    const lost = previewWorkspaceFindReplace([staged, region], {
+      findText: "locality.occator_rim", replaceText: "locality.gone", includeKeys: true, exactStringOnly: false,
+      matchCase: true, fileFilter: "neighborhood",
+    });
+    expect([lost.safetyVerdict, lost.crossPackBrokenDelta]).toEqual(["blocked", 1]);
+    // A region is known from its pack, whatever that pack is called.
+    const arena = file("arenas/mars_canyon.json");
+    cat.packs.push({ ...cat.packs[0]!, id: "tacsim.winter_valley", kind: "region" });
+    expect(preview([arena], "region.mars_canyon", "region.winter_valley", cat).crossPackBrokenDelta).toBe(0);
+    expect(preview([arena], "region.mars_canyon", "region.gone", cat).crossPackBrokenDelta).toBe(1);
+    // A site kind and an NPC interface are words from a list, not references.
+    const stickney = file("atlas/neighborhood.stickney_yards.json");
+    expect(preview([stickney], "site.transit", "site.bar").safetyVerdict).toBe("safe");
+    expect(preview([file("cast/ceres_freeport.json")], "npc.lore", "npc.relationship").crossPackBrokenDelta).toBe(0);
+
+    const kinds = (d: typeof doc) => Object.values(d.entries).map((e) => e.kind).sort();
+    expect(kinds(doc)).toContain("room");
+    expect(kinds(run("room", "chamber"))).toEqual(kinds(doc));
   });
 });

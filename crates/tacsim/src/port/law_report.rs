@@ -267,6 +267,7 @@ fn put_book(ctx: &mut Ctx<'_>, book: &ReceiptBook) {
         store.sale_receipts.insert(book.party, book.clone());
     }
     crate::port::owned::write(ctx, receipts_key(book.party).to_string(), book);
+    crate::port_network_feed::law_receipts::changed(ctx.w, book.party);
 }
 
 /// **A private sale settled** (the proceeds policy's `private_sale`, Q-50-66; `P2-TSW-21`): a
@@ -476,43 +477,83 @@ fn org_name_of(w: &World, org: OrgId) -> String {
         .unwrap_or_else(|| format!("organization #{}", org.0))
 }
 
+/// **What `+law/report` tells the party who holds a receipt**, once nothing in [`refusal`] stands
+/// against the report. `port.network` sends the same.
+pub(crate) struct ReportTerms {
+    /// The other party.
+    pub(crate) other: PrincipalId,
+    /// Their name, as the preview gives it.
+    pub(crate) other_name: String,
+    /// Whether the reporter is the buyer, who hands over the goods.
+    pub(crate) hands_over_goods: bool,
+    /// What the report is filed with, or why the port cannot take it.
+    pub(crate) filing: Result<Filing, String>,
+}
+
+/// What a report is filed with.
+pub(crate) struct Filing {
+    action: DefinitionRef,
+    /// Who takes a reporting buyer's goods. None for a seller, who hands over nothing.
+    taker: Option<crate::port::seized::SeizingAuthority>,
+}
+
+/// The terms on which `who` may report the sale of `r`, or the line that refuses them.
+pub(crate) fn report_terms(w: &World, who: ObjId, r: &SaleReceipt) -> Result<ReportTerms, String> {
+    if let Some(line) = refusal(w, who, r) {
+        return Err(line);
+    }
+    let (other, other_name) = match r.other_offender(who) {
+        Some(Offender::Character(o)) => (PrincipalId::Object(o), crate::port::coop::name_of(w, o)),
+        Some(Offender::Organization(org)) => (PrincipalId::Organization(org), org_name_of(w, org)),
+        Some(Offender::Account(_)) | None => return Err(REPORT_NOTHING.to_owned()),
+    };
+    Ok(ReportTerms {
+        other,
+        other_name,
+        hands_over_goods: r.is_buyer(who),
+        filing: filing(w, who, r),
+    })
+}
+
+fn filing(w: &World, who: ObjId, r: &SaleReceipt) -> Result<Filing, String> {
+    let taker = if r.is_buyer(who) {
+        let authority = mush_market::MarketId::new(r.venue.as_str())
+            .and_then(|venue| crate::port::law::port_entry_of(w, &venue))
+            .and_then(|entry| crate::port::seized::port_authority(w, &entry))
+            .ok_or("The port has no authority to take your report.")?;
+        Some(authority)
+    } else {
+        None
+    };
+    let action = w
+        .module_state::<ReportHandles>()
+        .and_then(|h| h.action.clone())
+        .ok_or("The authority cannot take a report here.")?;
+    Ok(Filing { action, taker })
+}
+
 fn report_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let who = ctx.actor;
     let word = rest.trim().trim_start_matches('#');
     let quote: u64 = word.parse().map_err(|_| LAW_USAGE.to_owned())?;
     let r = receipt(ctx.w, who, quote)
         .ok_or_else(|| NO_SUCH_RECEIPT.replace("{quote}", &quote.to_string()))?;
-    if let Some(line) = refusal(ctx.w, who, &r) {
-        return Err(line);
-    }
-    let buyer = r.is_buyer(who);
+    let terms = report_terms(ctx.w, who, &r)?;
     if !go {
-        let other = match r.other_offender(who) {
-            Some(Offender::Character(o)) => crate::port::coop::name_of(ctx.w, o),
-            Some(Offender::Organization(org)) => org_name_of(ctx.w, org),
-            _ => String::new(),
+        let goods = if terms.hands_over_goods {
+            REPORT_HANDOVER
+        } else {
+            ""
         };
         return Ok(REPORT_PREVIEW
-            .replace("{who}", &other)
-            .replace("{goods}", if buyer { REPORT_HANDOVER } else { "" }));
+            .replace("{who}", &terms.other_name)
+            .replace("{goods}", goods));
     }
+    let Filing { action, taker } = terms.filing?;
     // A reporting buyer's goods go to the authority's vault, made now on first use.
-    if buyer {
-        let authority = crate::port::law::port_entry_of(
-            ctx.w,
-            &mush_market::MarketId::new(r.venue.as_str()).ok_or_else(|| LAW_USAGE.to_owned())?,
-        )
-        .and_then(|entry| crate::port::seized::port_authority(ctx.w, &entry))
-        .ok_or("The port has no authority to take your report.")?;
-        crate::port::seized::ensure_vault(ctx, &authority)?;
+    if let Some(authority) = &taker {
+        crate::port::seized::ensure_vault(ctx, authority)?;
     }
-    let Some(action) = ctx
-        .w
-        .module_state::<ReportHandles>()
-        .and_then(|h| h.action.clone())
-    else {
-        return Err("The authority cannot take a report here.".to_owned());
-    };
     if ctx.out.authoritative_pending(who) {
         return Err("Wait for your last action to settle.".to_owned());
     }

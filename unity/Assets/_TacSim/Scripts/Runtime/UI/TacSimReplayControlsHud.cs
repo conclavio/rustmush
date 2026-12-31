@@ -38,6 +38,8 @@ namespace TacSim.UI
         public event Action OnFocusUnitChanged;
 
         private const int MaxRosterRows = 24;
+        private const float RosterRowHeight = 22f;
+        private const float RosterRowSpacing = 3f;
         private const int MaxTimelineMarkers = 32;
         private const int MaxClickableEventRows = 6;
 
@@ -127,6 +129,8 @@ namespace TacSim.UI
         private Button _eventFilterBtn;
         private Text _eventFilterBtnLabel;
         private readonly List<PooledUnitRow> _rosterPool = new List<PooledUnitRow>(MaxRosterRows);
+        private ScrollRect _rosterScroll;
+        private int _rosterFocusInView = -1;
         private readonly List<PooledEventRow> _eventRowPool = new List<PooledEventRow>(MaxClickableEventRows);
         private readonly List<ReplayFeedEntry> _feedScratch = new List<ReplayFeedEntry>(24);
         private readonly List<(RectTransform rect, Image img)> _timelineMarkers = new List<(RectTransform, Image)>(MaxTimelineMarkers);
@@ -277,7 +281,7 @@ namespace TacSim.UI
 
         public void BuildHud(Transform gameplayHudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _rosterPool.Clear();
             _eventRowPool.Clear();
             _timelineMarkers.Clear();
@@ -289,15 +293,21 @@ namespace TacSim.UI
             _root = CreatePanel(gameplayHudRoot, "ArenaReplayTheaterHud", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
             // 1. Top-Center Theater Header & Provenance Banner
-            var topCard = CreatePanel(_root.transform, "ReplayTopBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-390f, -132f), new Vector2(390f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var topCard = CreatePanel(_root.transform, "ReplayTopBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-390f, -148f), new Vector2(390f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
             CreatePanel(topCard.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.68f, 0.22f, 0.95f));
 
             _headerBannerText = CreateTxt(topCard.transform, "3D ARENA REPLAY THEATER", 15, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _headerBannerText.supportRichText = true;
+            _headerBannerText.resizeTextForBestFit = true;
+            _headerBannerText.resizeTextMinSize = 9;
+            _headerBannerText.resizeTextMaxSize = 15;
             SetRect(_headerBannerText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-12f, -4f));
 
             _provenanceLabelText = CreateTxt(topCard.transform, "Waiting for replay document...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.76f, 0.88f, 0.96f));
             _provenanceLabelText.supportRichText = false;
+            _provenanceLabelText.resizeTextForBestFit = true;
+            _provenanceLabelText.resizeTextMinSize = 7;
+            _provenanceLabelText.resizeTextMaxSize = 11;
             SetRect(_provenanceLabelText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.48f), new Vector2(12f, 4f), new Vector2(-12f, 0f));
 
             // 2. Right-Edge Spectator Roster (with ALL/RED/BLUE filter) & Clickable Shot/Wreck Feed
@@ -321,9 +331,21 @@ namespace TacSim.UI
             }
             UpdateTeamFilterPillVisuals();
 
-            var rosterArea = CreatePanel(sideCard.transform, "ReplayRosterRows", new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 6f), new Vector2(-8f, -30f), Color.clear);
+            // About ten rows fit, and a 12v12 has 24, so the rows scroll inside a mask.
+            var rosterViewport = CreatePanel(sideCard.transform, "ReplayRosterViewport", new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 6f), new Vector2(-8f, -30f), Color.clear);
+            rosterViewport.AddComponent<RectMask2D>();
+            var rosterArea = CreatePanel(rosterViewport.transform, "ReplayRosterRows", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
+            var rosterContent = rosterArea.GetComponent<RectTransform>();
+            rosterContent.pivot = new Vector2(0.5f, 1f);
+            _rosterScroll = TacSimScroll.AddTo(rosterViewport);
+            _rosterScroll.viewport = rosterViewport.GetComponent<RectTransform>();
+            _rosterScroll.content = rosterContent;
+            _rosterScroll.horizontal = false;
+            _rosterScroll.movementType = ScrollRect.MovementType.Clamped;
+            _rosterScroll.scrollSensitivity = 28f;
+            _rosterFocusInView = -1;
             var vlg = rosterArea.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 3f;
+            vlg.spacing = RosterRowSpacing;
             vlg.childControlWidth = true;
             vlg.childControlHeight = false;
             vlg.childForceExpandWidth = true;
@@ -341,7 +363,7 @@ namespace TacSim.UI
                         RefreshView();
                     }
                 });
-                btn.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 22f);
+                btn.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, RosterRowHeight);
                 var lbl = btn.GetComponentInChildren<Text>();
                 if (lbl != null)
                 {
@@ -637,15 +659,8 @@ namespace TacSim.UI
         {
             if (_arena == null || _arena.IsLiveObserverActive) return false;
             var doc = _arena.ActiveReplayDoc;
-            if (doc == null) return false;
-            var frame = _arena.LatestReplayFrame;
-            var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
-            string plainTopGun = string.IsNullOrEmpty(TopGunSummarySnapshot)
-                ? string.Empty
-                : System.Text.RegularExpressions.Regex.Replace(TopGunSummarySnapshot, "<[^>]+>", string.Empty);
-            string aar = TacSimArenaReplayModel.FormatReplayAfterActionReport(doc, frame, teamStats, plainTopGun);
-            if (string.IsNullOrEmpty(aar)) return false;
-            aar = System.Text.RegularExpressions.Regex.Replace(aar, "<[^>]+>", string.Empty);
+            if (doc == null || string.IsNullOrEmpty(doc.Score.Report)) return false;
+            string aar = doc.Score.Report;
             LastCopiedAarSummary = aar;
             try { GUIUtility.systemCopyBuffer = aar; } catch { /* headless runtime */ }
             _copiedAarUntil = Time.unscaledTime + 1.8f;
@@ -730,9 +745,8 @@ namespace TacSim.UI
                     : (blueAlive > redAlive
                         ? $"  ·  <color=#77BBFF>BLUE +{blueAlive - redAlive}</color>"
                         : "  ·  <color=#CCDDEE>TIED</color>");
-                var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
-                string redAcc = teamStats.RedShots > 0 ? $" ({teamStats.RedAccuracyPct}%)" : string.Empty;
-                string blueAcc = teamStats.BlueShots > 0 ? $" ({teamStats.BlueAccuracyPct}%)" : string.Empty;
+                int blueTotal = doc.Roster.FindAll(r => r.IsBlue).Count;
+                int redTotal = doc.Roster.Count - blueTotal;
                 string truncTag = (doc.Truncated || doc.Cut.Count > 0)
                     ? (doc.Cut.Count > 0
                         ? $"   <color=#FFAA44>[TRUNCATED: {MushProtocol.EscapeUnityRichText(string.Join(",", doc.Cut))}]</color>"
@@ -740,11 +754,13 @@ namespace TacSim.UI
                     : string.Empty;
                 _headerBannerText.text =
                     $"<color=#FFCC55>[REPLAY]</color> MATCH #{doc.MatchId}{modeTag} — {outcomeTxt}   |   " +
-                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>{leadTag}{truncTag}";
+                    $"<color=#FF6655>RED {redAlive}/{redTotal}</color> vs <color=#55AAFF>BLUE {blueAlive}/{blueTotal}</color>{leadTag}{truncTag}";
                 string baseProv = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
                 _provenanceLabelText.text = (doc.Truncated || doc.Cut.Count > 0)
                     ? $"{baseProv} (Tape truncated{(doc.Cut.Count > 0 ? $": {string.Join(", ", doc.Cut)}" : string.Empty)})"
                     : baseProv;
+                if (!string.IsNullOrEmpty(doc.Score.Red))
+                    _provenanceLabelText.text += $"   |   {doc.Score.Red} · {doc.Score.Blue}";
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
                 int pct = Mathf.RoundToInt(frac * 100f);
@@ -809,7 +825,7 @@ namespace TacSim.UI
                 _closeBtnLabel.text = isLive ? "STOP WATCH [ESC]" : "CLOSE [ESC]";
 
             RefreshTimelineMarkers(doc, isLive);
-            ComputeCumulativeUnitStats(doc, isLive, out int[] unitShots, out int[] unitHits, out int[] unitKills, out int topGunIdx);
+            int topGunIdx = !isLive && doc != null ? doc.Score.BestUnit : -1;
             _lastTopGunIdx = topGunIdx;
             if (_topGunBtn != null)
             {
@@ -824,10 +840,11 @@ namespace TacSim.UI
                     _topGunBg.color = following
                         ? new Color(0.68f, 0.52f, 0.14f, 1f)
                         : new Color(0.38f, 0.30f, 0.12f, 0.94f);
+                    TacSimUiTheme.StayWhenOff(_topGunBg, following);
                 }
             }
-            RefreshRosterRows(doc, frame, obs, isLive, unitShots, unitHits, unitKills);
-            RefreshEventFeed(doc, obs, isLive, unitShots, unitHits, unitKills, topGunIdx);
+            RefreshRosterRows(doc, frame, obs, isLive);
+            RefreshEventFeed(doc, obs, isLive);
         }
 
         private bool FocusTopGunUnit()
@@ -848,31 +865,6 @@ namespace TacSim.UI
             _arena.SeekReplayMs(_arena.ActiveReplayDoc.EndMs);
             RefreshView();
             return true;
-        }
-
-        private void ComputeCumulativeUnitStats(
-            ArenaReplayDocument doc,
-            bool isLive,
-            out int[] unitShots,
-            out int[] unitHits,
-            out int[] unitKills,
-            out int topGunIdx)
-        {
-            if (isLive || doc == null || _arena == null)
-            {
-                unitShots = Array.Empty<int>();
-                unitHits = Array.Empty<int>();
-                unitKills = Array.Empty<int>();
-                topGunIdx = -1;
-                return;
-            }
-            TacSimArenaReplayModel.ComputeUnitScorecard(
-                doc,
-                _arena.ReplayCursorMs,
-                out unitShots,
-                out unitHits,
-                out unitKills,
-                out topGunIdx);
         }
 
         private void RefreshTimelineMarkers(ArenaReplayDocument doc, bool isLive)
@@ -926,16 +918,29 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>Sizes the scrolled list to its rows, and brings the followed unit's row into view when the
+        /// player turns to another unit. Between those the list stays where the player scrolled it.</summary>
+        private void FitRosterScroll(int shown, int focusRow, int focusUnit)
+        {
+            float pitch = RosterRowHeight + RosterRowSpacing;
+            var content = _rosterScroll.content;
+            content.sizeDelta = new Vector2(content.sizeDelta.x, shown * pitch);
+            if (focusUnit == _rosterFocusInView) return;
+            _rosterFocusInView = focusUnit;
+            if (focusRow < 0) return;
+            float top = focusRow * pitch;
+            float lowest = Mathf.Max(0f, top + pitch - _rosterScroll.viewport.rect.height);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, Mathf.Clamp(content.anchoredPosition.y, lowest, top));
+        }
+
         private void RefreshRosterRows(
             ArenaReplayDocument doc,
             ArenaReplaySampledFrame frame,
             ArenaObserverPicture obs,
-            bool isLive,
-            int[] unitShots,
-            int[] unitHits,
-            int[] unitKills)
+            bool isLive)
         {
             int shown = 0;
+            int focusRow = -1;
             int total = doc != null ? doc.Roster.Count : 0;
             int redCount = 0;
             int blueCount = 0;
@@ -961,6 +966,7 @@ namespace TacSim.UI
 
                 var slot = _rosterPool[shown++];
                 bool focused = i == _arena.ReplayFocusUnitIndex;
+                if (focused) focusRow = shown - 1;
                 bool wrecked = frame != null && i < frame.IsWrecked.Length && frame.IsWrecked[i];
                 ArenaReplayUnitPose? pose = frame != null && i < frame.Units.Length ? frame.Units[i] : null;
 
@@ -969,13 +975,8 @@ namespace TacSim.UI
                     ? "<color=#AA6666>WRECK</color>"
                     : (pose.HasValue ? $"({Mathf.RoundToInt(pose.Value.CellX)},{Mathf.RoundToInt(pose.Value.CellY)}) {Mathf.RoundToInt(pose.Value.HeadingDeg):000}°" : "off-map");
 
-                string combatSuffix = string.Empty;
-                if (!isLive && unitShots != null && i < unitShots.Length && unitShots[i] > 0)
-                {
-                    combatSuffix = $" · <color=#99DDFF>{unitHits[i]}H/{unitShots[i]}S</color>";
-                    if (unitKills != null && i < unitKills.Length && unitKills[i] > 0)
-                        combatSuffix += $" <color=#FFCC44>{unitKills[i]}K</color>";
-                }
+                string unitScore = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
+                string combatSuffix = !string.IsNullOrEmpty(unitScore) ? $" · <color=#99DDFF>{unitScore}</color>" : string.Empty;
 
                 string staffSuffix = string.Empty;
                 if (isLive && obs != null && i < obs.Units.Count)
@@ -1004,6 +1005,7 @@ namespace TacSim.UI
             {
                 if (_rosterPool[i].Root.activeSelf) _rosterPool[i].Root.SetActive(false);
             }
+            if (_rosterScroll != null) FitRosterScroll(shown, focusRow, _arena != null ? _arena.ReplayFocusUnitIndex : -1);
         }
 
         private void HideAllClickableEventRows()
@@ -1018,11 +1020,7 @@ namespace TacSim.UI
         private void RefreshEventFeed(
             ArenaReplayDocument doc,
             ArenaObserverPicture obs,
-            bool isLive,
-            int[] unitShots,
-            int[] unitHits,
-            int[] unitKills,
-            int topGunIdx)
+            bool isLive)
         {
             TopGunSummarySnapshot = string.Empty;
             FocusUnitSummarySnapshot = string.Empty;
@@ -1071,26 +1069,9 @@ namespace TacSim.UI
             }
 
             float curMs = _arena.ReplayCursorMs;
-            int shotsUpToNow = 0, hitsUpToNow = 0, wrecksUpToNow = 0;
-            for (int i = 0; i < doc.Shots.Count; i++)
-            {
-                if (doc.Shots[i].TimeMs > curMs) continue;
-                shotsUpToNow++;
-                if (string.Equals(doc.Shots[i].Outcome, "hit", StringComparison.OrdinalIgnoreCase)) hitsUpToNow++;
-            }
-            for (int i = 0; i < doc.Destroyed.Count; i++)
-            {
-                if (doc.Destroyed[i].TimeMs <= curMs) wrecksUpToNow++;
-            }
-            if (topGunIdx >= 0 && topGunIdx < doc.Roster.Count && unitHits != null && unitKills != null &&
-                topGunIdx < unitHits.Length && topGunIdx < unitKills.Length)
-            {
-                string tgCs = MushProtocol.EscapeUnityRichText(doc.Roster[topGunIdx].Callsign);
-                TopGunSummarySnapshot = $"TOP GUN: {tgCs} ({unitHits[topGunIdx]}H/{unitKills[topGunIdx]}K)";
-            }
+            TopGunSummarySnapshot = MushProtocol.EscapeUnityRichText(doc.Score.Best);
             int focusIdx = _arena.ReplayFocusUnitIndex;
-            if (focusIdx >= 0 && focusIdx < doc.Roster.Count && unitShots != null && unitHits != null && unitKills != null &&
-                focusIdx < unitShots.Length && focusIdx < unitHits.Length && focusIdx < unitKills.Length)
+            if (focusIdx >= 0 && focusIdx < doc.Roster.Count)
             {
                 string fCs = MushProtocol.EscapeUnityRichText(doc.Roster[focusIdx].Callsign);
                 bool focusWrecked = false;
@@ -1103,23 +1084,13 @@ namespace TacSim.UI
                     }
                 }
                 string wreckedTag = focusWrecked ? " [WRECKED]" : string.Empty;
-                if (unitShots[focusIdx] > 0)
-                {
-                    int fAcc = Mathf.RoundToInt((unitHits[focusIdx] * 100f) / unitShots[focusIdx]);
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} ({unitHits[focusIdx]}/{unitShots[focusIdx]} {fAcc}% · {unitKills[focusIdx]}K){wreckedTag}";
-                }
-                else
-                {
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} (0 SHOTS){wreckedTag}";
-                }
+                string focusScore = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(focusIdx));
+                FocusUnitSummarySnapshot = $"FOCUS: {fCs}{(focusScore.Length > 0 ? $" · {focusScore}" : string.Empty)}{wreckedTag}";
             }
             if (_feedTitleText != null)
-            {
-                int acc = shotsUpToNow > 0 ? Mathf.RoundToInt((hitsUpToNow * 100f) / shotsUpToNow) : 0;
-                string tgPart = !string.IsNullOrEmpty(TopGunSummarySnapshot) ? $" · {TopGunSummarySnapshot}" : string.Empty;
-                string focusPart = !string.IsNullOrEmpty(FocusUnitSummarySnapshot) ? $" · {FocusUnitSummarySnapshot}" : string.Empty;
-                _feedTitleText.text = $"{shotsUpToNow} SHOTS ({hitsUpToNow} HITS {acc}%) · {wrecksUpToNow} WRECK{(wrecksUpToNow == 1 ? "" : "S")}{tgPart}{focusPart}";
-            }
+                _feedTitleText.text = string.IsNullOrEmpty(TopGunSummarySnapshot) || string.IsNullOrEmpty(FocusUnitSummarySnapshot)
+                    ? TopGunSummarySnapshot + FocusUnitSummarySnapshot
+                    : $"{TopGunSummarySnapshot} · {FocusUnitSummarySnapshot}";
 
             _feedScratch.Clear();
             for (int i = 0; i < doc.Destroyed.Count; i++)
@@ -1206,15 +1177,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

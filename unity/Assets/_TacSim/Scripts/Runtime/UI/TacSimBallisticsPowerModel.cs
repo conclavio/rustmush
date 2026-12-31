@@ -20,6 +20,7 @@ namespace TacSim.UI
         public int ErrorTargetLateralSpeed = 800;
         public int ErrorGunnery = 1000;
         public int ErrorSensorCondition = 500;
+        public int ErrorBeamAttenuation = 1000;
         public readonly List<StudioResolutionKnot> Knots = new List<StudioResolutionKnot>();
         public readonly List<string> Warnings = new List<string>();
     }
@@ -120,6 +121,19 @@ namespace TacSim.UI
     {
         public const int BeamArmorPermille = 200;
 
+        /// <summary>The heaviest error weight the loader takes: MAX_ERROR_WEIGHT in
+        /// crates/tacsim/src/definitions/resolution.rs.</summary>
+        public const int MaxErrorWeight = 10000;
+
+        /// <summary>error_terms keys with the figure each editor shows when a table does not name one.</summary>
+        private static readonly (string key, long fallback)[] ErrorTermDefaults =
+        {
+            ("shooter_speed", 1000L),
+            ("target_lateral_speed", 800L),
+            ("gunnery", 1000L),
+            ("sensor_condition", 500L),
+        };
+
         private static readonly (string label, int armor)[] Benchmarks =
         {
             ("Light Plate", 100),
@@ -165,6 +179,7 @@ namespace TacSim.UI
                 res.ErrorTargetLateralSpeed = et.Int("target_lateral_speed", 800);
                 res.ErrorGunnery = et.Int("gunnery", 1000);
                 res.ErrorSensorCondition = et.Int("sensor_condition", 500);
+                res.ErrorBeamAttenuation = et.Int("beam_attenuation", 1000);
             }
 
             var curve = def["hit_curve"].AsArray();
@@ -180,7 +195,7 @@ namespace TacSim.UI
 
             if (rawPMin < 0 || rawPMin > 1000) res.Warnings.Add($"p_min ({rawPMin}) must be within 0..1000.");
             if (rawPMax < 0 || rawPMax > 1000) res.Warnings.Add($"p_max ({rawPMax}) must be within 0..1000.");
-            if (res.PMin >= res.PMax) res.Warnings.Add($"p_min ({res.PMin}) must be < p_max ({res.PMax}).");
+            if (res.PMin > res.PMax) res.Warnings.Add($"p_min ({res.PMin}) must not be above p_max ({res.PMax}).");
             if (res.Knots.Count < 2) res.Warnings.Add("hit_curve requires at least two knots.");
             for (int i = 0; i < res.Knots.Count; i++)
             {
@@ -203,14 +218,17 @@ namespace TacSim.UI
                     break;
                 }
             }
-            if (res.ErrorShooterSpeed < 0 || res.ErrorShooterSpeed > 5000)
-                res.Warnings.Add($"error_terms.shooter_speed ({res.ErrorShooterSpeed}) must be within 0..5000.");
-            if (res.ErrorTargetLateralSpeed < 0 || res.ErrorTargetLateralSpeed > 5000)
-                res.Warnings.Add($"error_terms.target_lateral_speed ({res.ErrorTargetLateralSpeed}) must be within 0..5000.");
-            if (res.ErrorGunnery < 0 || res.ErrorGunnery > 5000)
-                res.Warnings.Add($"error_terms.gunnery ({res.ErrorGunnery}) must be within 0..5000.");
-            if (res.ErrorSensorCondition < 0 || res.ErrorSensorCondition > 5000)
-                res.Warnings.Add($"error_terms.sensor_condition ({res.ErrorSensorCondition}) must be within 0..5000.");
+            (string key, int value)[] weights =
+            {
+                ("shooter_speed", res.ErrorShooterSpeed),
+                ("target_lateral_speed", res.ErrorTargetLateralSpeed),
+                ("gunnery", res.ErrorGunnery),
+                ("sensor_condition", res.ErrorSensorCondition),
+                ("beam_attenuation", res.ErrorBeamAttenuation),
+            };
+            foreach (var (key, value) in weights)
+                if (value < 0 || value > MaxErrorWeight)
+                    res.Warnings.Add($"error_terms.{key} ({value}) must be within 0..{MaxErrorWeight}.");
             return res;
         }
 
@@ -466,29 +484,34 @@ namespace TacSim.UI
             return res;
         }
 
-        private static readonly (string label, double widthCm, double rangeM, double errMrad)[] ReferenceEngagements =
+        // The widths are the front silhouettes of the unit packs line_tank, scout_mk1, biped_mk1 and drone_mk1;
+        // dispersionMrad is the gun's own band.
+        private static readonly (string label, double widthCm, double rangeM, double dispersionMrad)[] ReferenceEngagements =
         {
             ("Line Tank Front @ 500m", 350.0, 500.0, 3.0),
             ("Line Tank Front @ 1.0km", 350.0, 1000.0, 3.0),
             ("Line Tank Front @ 2.0km", 350.0, 2000.0, 6.0),
-            ("Scout Buggy @ 1.0km", 220.0, 1000.0, 3.0),
-            ("Heavy Walker @ 1.5km", 420.0, 1500.0, 4.0),
-            ("Recon Drone @ 500m", 100.0, 500.0, 3.0),
+            ("Scout Buggy @ 1.0km", 260.0, 1000.0, 3.0),
+            ("Heavy Walker @ 1.5km", 520.0, 1500.0, 4.0),
+            ("Recon Drone @ 500m", 150.0, 500.0, 3.0),
         };
 
+        /// <summary>The reference shots of a sound shooter at a target at rest: the game adds the table's
+        /// gunnery term to every cone then (cone_urad, crates/tacsim/src/arena/resolution.rs).</summary>
         public static List<StudioReferenceEngagementRow> EvaluateReferenceEngagements(StudioResolutionAnalysis analysis)
         {
             var rows = new List<StudioReferenceEngagementRow>(ReferenceEngagements.Length);
             for (int i = 0; i < ReferenceEngagements.Length; i++)
             {
                 var r = ReferenceEngagements[i];
-                var shot = EvaluateShot(analysis, r.widthCm, r.rangeM, r.errMrad);
+                double errMrad = r.dispersionMrad + analysis.ErrorGunnery / 1000.0;
+                var shot = EvaluateShot(analysis, r.widthCm, r.rangeM, errMrad);
                 rows.Add(new StudioReferenceEngagementRow
                 {
                     Label = r.label,
                     TargetWidthCm = r.widthCm,
                     RangeM = r.rangeM,
-                    ErrorConeMrad = r.errMrad,
+                    ErrorConeMrad = errMrad,
                     AngularSizeMrad = shot.AngularSizeMrad,
                     XRatio = shot.XRatio,
                     HitChancePct = shot.HitChancePct,
@@ -497,6 +520,34 @@ namespace TacSim.UI
             return rows;
         }
 
+        /// <summary>Put each number of a hit curve in range. Null when the curve is still too short or out of
+        /// order: nothing says which of its points is wrong, so that mend is the author's.</summary>
+        private static JsonNode MendHitCurve(JsonNode raw)
+        {
+            var points = raw.AsArray();
+            if (points == null || points.Count < 2) return null;
+            var mended = JsonNode.NewArray();
+            long prevX = -1L;
+            long prevP = 0L;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var pt = points[i].AsArray();
+                if (pt == null || pt.Count != 2) return null;
+                long x = Math.Max(0L, pt[0].AsLong(0L));
+                long p = Math.Max(0L, Math.Min(1000L, pt[1].AsLong(0L)));
+                if (x <= prevX || p < prevP) return null;
+                var node = JsonNode.NewArray();
+                node.Add(JsonNode.FromLong(x));
+                node.Add(JsonNode.FromLong(p));
+                mended.Add(node);
+                prevX = x;
+                prevP = p;
+            }
+            return mended;
+        }
+
+        /// <summary>Bring a resolution table within ResolutionDef::check: p_min/p_max, the numbers of hit_curve
+        /// and error_terms. A curve that is too short or out of order stays as written.</summary>
         public static JsonNode NormalizeResolutionCurve(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
@@ -509,105 +560,40 @@ namespace TacSim.UI
 
             int origMin = def.Int("p_min", 10);
             int origMax = def.Int("p_max", 950);
-            int pMin = Math.Max(0, Math.Min(990, origMin));
-            int pMax = Math.Max(0, Math.Min(1000, origMax));
-            if (pMax <= pMin)
-            {
-                pMax = Math.Min(1000, Math.Max(pMin + 10, pMax > 0 ? pMax : 950));
-                if (pMax <= pMin) pMin = Math.Max(0, pMax - 10);
-            }
+            bool maxInRange = origMax >= 0 && origMax <= 1000;
+            int pMin = origMin >= 0 && origMin <= 1000 ? origMin : maxInRange ? Math.Min(10, origMax) : 10;
+            int pMax = origMax;
+            if (!maxInRange || pMax < pMin) pMax = Math.Min(1000, Math.Max(pMin + 10, pMax != 0 ? pMax : 950));
             if (pMin != origMin) { def["p_min"] = JsonNode.FromLong(pMin); fixes++; }
             if (pMax != origMax) { def["p_max"] = JsonNode.FromLong(pMax); fixes++; }
 
-            var rawCurve = def["hit_curve"].AsArray();
-            var parsed = new List<(long x, long p)>();
-            if (rawCurve != null)
+            var curve = MendHitCurve(def["hit_curve"]);
+            if (curve != null)
             {
-                for (int i = 0; i < rawCurve.Count; i++)
-                {
-                    var pt = rawCurve[i].AsArray();
-                    if (pt != null && pt.Count >= 2)
-                    {
-                        long x = Math.Max(0L, pt[0].AsLong(0L));
-                        long p = Math.Max(0L, Math.Min(1000L, pt[1].AsLong(0L)));
-                        parsed.Add((x, p));
-                    }
-                }
+                if (curve.ToJson() != def["hit_curve"].ToJson()) fixes++;
+                def["hit_curve"] = curve;
             }
-
-            var normalized = new List<(long x, long p)>();
-            if (parsed.Count < 2)
-            {
-                normalized.Add((0L, 0L));
-                normalized.Add((1000L, 350L));
-                normalized.Add((16000L, 980L));
-                fixes++;
-            }
-            else
-            {
-                parsed.Sort((a, b) => a.x.CompareTo(b.x));
-                for (int i = 0; i < parsed.Count; i++)
-                {
-                    long x = parsed[i].x;
-                    long p = parsed[i].p;
-                    if (i > 0)
-                    {
-                        var prev = normalized[i - 1];
-                        if (x <= prev.x) x = prev.x + 1;
-                        if (p < prev.p) p = prev.p;
-                    }
-                    normalized.Add((x, p));
-                }
-                bool changed = rawCurve == null || normalized.Count != rawCurve.Count;
-                if (!changed)
-                {
-                    for (int i = 0; i < normalized.Count; i++)
-                    {
-                        var origPt = rawCurve[i].AsArray();
-                        if (origPt == null || origPt.Count < 2 || origPt[0].AsLong(-1) != normalized[i].x || origPt[1].AsLong(-1) != normalized[i].p)
-                        {
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-                if (changed) fixes++;
-            }
-
-            var curveNode = JsonNode.NewArray();
-            for (int i = 0; i < normalized.Count; i++)
-            {
-                var ptNode = JsonNode.NewArray();
-                ptNode.Add(JsonNode.FromLong(normalized[i].x));
-                ptNode.Add(JsonNode.FromLong(normalized[i].p));
-                curveNode.Add(ptNode);
-            }
-            def["hit_curve"] = curveNode;
 
             if (!def["error_terms"].IsObject) def["error_terms"] = JsonNode.NewObject();
             var et = def["error_terms"];
-            (string key, long fallback)[] defaults =
+            foreach (var (key, fallback) in ErrorTermDefaults) MendWeight(key, fallback);
+            if (et.ContainsKey("beam_attenuation")) MendWeight("beam_attenuation", 1000L);
+
+            void MendWeight(string key, long fallback)
             {
-                ("shooter_speed", 1000L),
-                ("target_lateral_speed", 800L),
-                ("gunnery", 1000L),
-                ("sensor_condition", 500L),
-            };
-            for (int i = 0; i < defaults.Length; i++)
-            {
-                long raw = et.ContainsKey(defaults[i].key) ? et.Long(defaults[i].key, defaults[i].fallback) : defaults[i].fallback;
-                long clamped = Math.Max(0L, Math.Min(5000L, raw));
-                if (!et.ContainsKey(defaults[i].key) || raw != clamped)
-                {
-                    et[defaults[i].key] = JsonNode.FromLong(clamped);
-                    fixes++;
-                }
+                long raw = et.Long(key, fallback);
+                long clamped = Math.Max(0L, Math.Min(MaxErrorWeight, raw));
+                if (et.ContainsKey(key) && et[key].IsNumber && raw == clamped) return;
+                et[key] = JsonNode.FromLong(clamped);
+                fixes++;
             }
 
             fixedCount = fixes;
             return next;
         }
 
+        /// <summary>Bring a power plant within PlantDef::check in crates/tacsim/src/definitions/plant.rs: a mass
+        /// of 1 to 1,000,000 kg, and at least one state, none named twice.</summary>
         public static JsonNode NormalizePowerPlant(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
@@ -619,8 +605,8 @@ namespace TacSim.UI
             int fixes = 0;
 
             double origMass = def.Double("mass_kg", 0.0);
-            long massKg = !double.IsNaN(origMass) && !double.IsInfinity(origMass) && origMass >= 50.0
-                ? (long)Math.Round(origMass, MidpointRounding.AwayFromZero)
+            long massKg = !double.IsNaN(origMass) && !double.IsInfinity(origMass) && origMass >= 1.0
+                ? (long)Math.Min(1_000_000.0, Math.Round(origMass, MidpointRounding.AwayFromZero))
                 : 300L;
             if (Math.Abs(massKg - origMass) > 1e-9 || !def.ContainsKey("mass_kg"))
             {
@@ -638,14 +624,10 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(s) && seen.Add(s)) uniqueStates.Add(s);
             }
             if (uniqueStates.Count != rawStates.Count) fixes++;
-            string[] req = { "off", "starting", "online" };
-            for (int i = 0; i < req.Length; i++)
+            if (uniqueStates.Count == 0)
             {
-                if (seen.Add(req[i]))
-                {
-                    uniqueStates.Add(req[i]);
-                    fixes++;
-                }
+                uniqueStates.AddRange(new[] { "off", "starting", "online" });
+                fixes++;
             }
             var statesNode = JsonNode.NewArray();
             for (int i = 0; i < uniqueStates.Count; i++) statesNode.Add(JsonNode.FromString(uniqueStates[i]));
@@ -821,18 +803,19 @@ namespace TacSim.UI
             }
             def["hit_curve"] = curve;
 
-            var et = JsonNode.NewObject();
+            // Laid over the table's own terms, so a weight the preset does not name (beam_attenuation) stays.
+            if (!def["error_terms"].IsObject) def["error_terms"] = JsonNode.NewObject();
+            var et = def["error_terms"];
             et["shooter_speed"] = JsonNode.FromLong(eShoot);
             et["target_lateral_speed"] = JsonNode.FromLong(eLat);
             et["gunnery"] = JsonNode.FromLong(eGun);
             et["sensor_condition"] = JsonNode.FromLong(eSens);
-            def["error_terms"] = et;
             return next;
         }
 
         // =========================================================================
         // Unified Ballistics, Ammunition, Compute Core & Power Plant Pack Readiness
-        // Scorecard & 1-Click 4-Domain Pack Healer (PR 208 / Engine #90)
+        // Scorecard & Pack Healer (PR 208 / Engine #90)
         // =========================================================================
 
         private static readonly HashSet<string> KnownPenetrationClasses = new HashSet<string>(StringComparer.Ordinal)
@@ -852,28 +835,19 @@ namespace TacSim.UI
             "Capital Ship",
         };
 
-        private static string ComputeBpReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         private static bool ResolutionHasErrorTermIssue(JsonNode def)
         {
             var et = def["error_terms"];
             if (!et.IsObject) return true;
-            string[] keys = { "shooter_speed", "target_lateral_speed", "gunnery", "sensor_condition" };
-            for (int i = 0; i < keys.Length; i++)
+            foreach (var (key, _) in ErrorTermDefaults)
+                if (Refused(et[key])) return true;
+            return et.ContainsKey("beam_attenuation") && Refused(et["beam_attenuation"]);
+
+            static bool Refused(JsonNode node)
             {
-                var node = et[keys[i]];
-                if (node == null || (node.Kind != JsonKind.Int && node.Kind != JsonKind.Float)) return true;
                 double v = node.AsDouble(-1.0);
-                if (double.IsNaN(v) || double.IsInfinity(v) || v < 0.0 || v > 5000.0) return true;
+                return !node.IsNumber || !(v >= 0.0 && v <= MaxErrorWeight);
             }
-            return false;
         }
 
         private static bool ResolutionHasCurveIssue(StudioResolutionAnalysis analysis)
@@ -891,6 +865,25 @@ namespace TacSim.UI
             }
             return false;
         }
+
+        /// <summary>Findings on what the loader refuses, which are the only ones a healer may mend (Q-53-21).</summary>
+        private static readonly HashSet<string> HealableFindings = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "RESOLUTION_MISSING_LABEL",
+            "RESOLUTION_BOUNDS_INVALID",
+            "RESOLUTION_CURVE_OUT_OF_RANGE",
+            "RESOLUTION_ERROR_TERM_INVALID",
+            "AMMO_MISSING_LABEL",
+            "AMMO_MISSING_PENETRATION_CLASS",
+            "AMMO_NON_POSITIVE_DAMAGE",
+            "AMMO_NON_POSITIVE_LOAD",
+            "CORE_MISSING_LABEL",
+            "CORE_INVALID_GOVERNED_FLAG",
+            "PLANT_MISSING_LABEL",
+            "PLANT_NON_POSITIVE_MASS",
+            "PLANT_NO_STATES",
+            "PLANT_DUPLICATE_STATES",
+        };
 
         public sealed class StudioBallisticsPowerReadinessFinding
         {
@@ -919,7 +912,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioBallisticsPowerReadinessFinding> Findings = new List<StudioBallisticsPowerReadinessFinding>();
         }
@@ -931,14 +923,17 @@ namespace TacSim.UI
             public int RepairedResolutions;
             public int RepairedAmmunition;
             public int RepairedCores;
-            public int SynthesizedCores;
             public int RepairedPlants;
-            public int SynthesizedPlants;
             public int TotalActions;
             public StudioBallisticsPowerPackReadinessReport BeforeReadiness;
             public StudioBallisticsPowerPackReadinessReport AfterReadiness;
         }
 
+        /// <summary>
+        /// Audit the resolution, ammunition, core and plant entries of one pack. The core classes and plant tiers
+        /// it holds are shown and not scored, because one pack cannot see what other packs hold:
+        /// <see cref="AuditCatalogBallisticsPowerSuite"/> judges coverage.
+        /// </summary>
         public static StudioBallisticsPowerPackReadinessReport AnalyzePackReadiness(JsonNode doc)
         {
             var res = new StudioBallisticsPowerPackReadinessReport();
@@ -980,7 +975,7 @@ namespace TacSim.UI
                     var analysis = AnalyzeResolution(def);
                     int rawPMin = def.Int("p_min", 10);
                     int rawPMax = def.Int("p_max", 950);
-                    if (rawPMin < 0 || rawPMin > 1000 || rawPMax < 0 || rawPMax > 1000 || analysis.PMin >= analysis.PMax)
+                    if (rawPMin < 0 || rawPMin > 1000 || rawPMax < 0 || rawPMax > 1000 || analysis.PMin > analysis.PMax)
                     {
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
@@ -994,13 +989,16 @@ namespace TacSim.UI
                     }
                     if (ResolutionHasCurveIssue(analysis))
                     {
+                        bool mends = MendHitCurve(def["hit_curve"]) != null;
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
-                            Code = "RESOLUTION_CURVE_INVALID",
+                            Code = mends ? "RESOLUTION_CURVE_OUT_OF_RANGE" : "RESOLUTION_CURVE_INVALID",
                             Severity = "error",
                             Kind = kind,
                             EntryId = id,
-                            Message = $"Resolution \"{id}\" hit_curve must have >= 2 strictly increasing monotonic knots.",
+                            Message = mends
+                                ? $"Resolution \"{id}\" hit_curve has a number out of range (x >= 0, chance 0..1000)."
+                                : $"Resolution \"{id}\" hit_curve must have >= 2 strictly increasing monotonic knots.",
                         });
                         penalty += 16;
                     }
@@ -1012,7 +1010,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Kind = kind,
                             EntryId = id,
-                            Message = $"Resolution \"{id}\" error_terms must define all 4 weights in 0..5000.",
+                            Message = $"Resolution \"{id}\" error_terms must define its weights in 0..{MaxErrorWeight}.",
                         });
                         penalty += 12;
                     }
@@ -1033,17 +1031,30 @@ namespace TacSim.UI
                         penalty += 5;
                     }
                     string pen = def.Str("penetration_class", string.Empty).Trim();
-                    if (!KnownPenetrationClasses.Contains(pen))
+                    if (pen.Length == 0)
                     {
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
-                            Code = "AMMO_UNKNOWN_PENETRATION_CLASS",
+                            Code = "AMMO_MISSING_PENETRATION_CLASS",
                             Severity = "error",
                             Kind = kind,
                             EntryId = id,
-                            Message = $"Ammunition \"{id}\" uses unknown penetration_class \"{(string.IsNullOrEmpty(pen) ? "(missing)" : pen)}\".",
+                            Message = $"Ammunition \"{id}\" has no penetration_class.",
                         });
                         penalty += 14;
+                    }
+                    else if (!KnownPenetrationClasses.Contains(pen))
+                    {
+                        // The loader carries any class: AmmunitionDef in definitions/ammunition.rs.
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_UNKNOWN_PENETRATION_CLASS",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Ammunition \"{id}\" uses a penetration_class no shipped round has: \"{pen}\".",
+                        });
+                        penalty += 5;
                     }
                     int rawDmg = def.Int("damage", 0);
                     if (rawDmg <= 0)
@@ -1063,7 +1074,7 @@ namespace TacSim.UI
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
                             Code = "AMMO_BEAM_ZERO_ARMOR_DAMAGE",
-                            Severity = "error",
+                            Severity = "warning",
                             Kind = kind,
                             EntryId = id,
                             Message = $"Beam ammunition \"{id}\" damage ({rawDmg}) deals 0 armor damage under the 1/5th rule (needs >= 5).",
@@ -1117,19 +1128,19 @@ namespace TacSim.UI
                         coreClassSeen.Add(rawCls);
                     }
                     var govNode = def["governed"];
-                    if (govNode == null || govNode.Kind != JsonKind.Bool)
+                    if (def.ContainsKey("governed") && govNode.Kind != JsonKind.Bool)
                     {
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
-                            Code = "CORE_MISSING_GOVERNED_FLAG",
-                            Severity = "warning",
+                            Code = "CORE_INVALID_GOVERNED_FLAG",
+                            Severity = "error",
                             Kind = kind,
                             EntryId = id,
-                            Message = $"Compute core \"{id}\" must explicitly set boolean governed flag.",
+                            Message = $"Compute core \"{id}\" governed flag must be true or false.",
                         });
-                        penalty += 6;
+                        penalty += 14;
                     }
-                    else if (govNode.AsBool(true))
+                    else if (govNode.AsBool(true)) // An absent flag means governed: CoreDef in definitions/core.rs.
                     {
                         res.HasGovernedCore = true;
                     }
@@ -1176,12 +1187,25 @@ namespace TacSim.UI
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
                             Code = "PLANT_DUPLICATE_STATES",
-                            Severity = "warning",
+                            Severity = "error",
                             Kind = kind,
                             EntryId = id,
                             Message = $"Power plant \"{id}\" states list contains duplicate entries.",
                         });
                         penalty += 6;
+                    }
+                    if (pl.States.Count == 0)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "PLANT_NO_STATES",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Power plant \"{id}\" names no states.",
+                        });
+                        penalty += 12;
+                        continue;
                     }
                     string[] reqStates = { "off", "starting", "online" };
                     for (int si = 0; si < reqStates.Length; si++)
@@ -1191,12 +1215,12 @@ namespace TacSim.UI
                             res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                             {
                                 Code = "PLANT_MISSING_LIFECYCLE_STATE",
-                                Severity = "error",
+                                Severity = "warning",
                                 Kind = kind,
                                 EntryId = id,
                                 Message = $"Power plant \"{id}\" is missing lifecycle state \"{reqStates[si]}\".",
                             });
-                            penalty += 12;
+                            penalty += 5;
                         }
                     }
                 }
@@ -1230,57 +1254,6 @@ namespace TacSim.UI
                 });
                 penalty += 50;
             }
-            else
-            {
-                for (int i = 0; i < res.MissingCoreClasses.Count; i++)
-                {
-                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
-                    {
-                        Code = "MISSING_CORE_CLASS_TIER",
-                        Severity = "warning",
-                        Kind = "core",
-                        EntryId = "(pack)",
-                        Message = $"Compute core pack is missing Class {res.MissingCoreClasses[i]} coverage.",
-                    });
-                    penalty += 8;
-                }
-                if (res.CoreCount > 0 && !res.HasGovernedCore)
-                {
-                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
-                    {
-                        Code = "MISSING_GOVERNED_CORE",
-                        Severity = "warning",
-                        Kind = "core",
-                        EntryId = "(pack)",
-                        Message = "Compute core pack has no governed (Registry-compliant) core entry.",
-                    });
-                    penalty += 8;
-                }
-                if (res.CoreCount > 0 && !res.HasUngovernedCore)
-                {
-                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
-                    {
-                        Code = "MISSING_UNGOVERNED_CORE",
-                        Severity = "warning",
-                        Kind = "core",
-                        EntryId = "(pack)",
-                        Message = "Compute core pack has no ungoverned refit core variant.",
-                    });
-                    penalty += 8;
-                }
-                for (int i = 0; i < res.MissingPlantTiers.Count; i++)
-                {
-                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
-                    {
-                        Code = "MISSING_PLANT_MASS_TIER",
-                        Severity = "warning",
-                        Kind = "plant",
-                        EntryId = "(pack)",
-                        Message = $"Power plant pack is missing a \"{res.MissingPlantTiers[i]}\" mass-tier entry.",
-                    });
-                    penalty += 5;
-                }
-            }
 
             int errs = 0;
             int warns = 0;
@@ -1292,13 +1265,17 @@ namespace TacSim.UI
 
             res.TotalErrors = errs;
             res.TotalWarnings = warns;
-            res.AutoFixableCount = errs + warns;
+            res.AutoFixableCount = res.Findings.FindAll(f => HealableFindings.Contains(f.Code)).Count;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeBpReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
 
+        /// <summary>
+        /// Mend what the loader refuses in a pack of resolution, ammunition, core and plant entries, and nothing
+        /// else (Q-53-21). A core class that is not I, II or III stays as written. It adds no entry: a stock id
+        /// belongs to the shipped pack that declares it, and the server refuses one id in two packs.
+        /// </summary>
         public static StudioBallisticsPowerPackHealResult HealPack(JsonNode doc)
         {
             var before = AnalyzePackReadiness(doc);
@@ -1313,55 +1290,14 @@ namespace TacSim.UI
                 };
             }
 
-            JsonNode workingDoc;
-            if (doc == null || !doc.IsObject)
-            {
-                workingDoc = JsonNode.NewObject();
-                var m = JsonNode.NewObject();
-                m["id"] = JsonNode.FromString("tacsim.pack.resolution");
-                m["version"] = JsonNode.FromLong(1);
-                m["kind"] = JsonNode.FromString("rules_definition");
-                workingDoc["manifest"] = m;
-                workingDoc["entries"] = JsonNode.NewObject();
-            }
-            else
-            {
-                workingDoc = doc.Clone();
-                if (!workingDoc["entries"].IsObject)
-                    workingDoc["entries"] = JsonNode.NewObject();
-            }
-
+            var workingDoc = doc.Clone();
             int repairedResolutions = 0;
             int repairedAmmunition = 0;
             int repairedCores = 0;
-            int synthesizedCores = 0;
             int repairedPlants = 0;
-            int synthesizedPlants = 0;
-
-            string AllocateUniqueEntryId(string stem)
-            {
-                var eMap = workingDoc["entries"].AsObject();
-                if (!eMap.ContainsKey(stem)) return stem;
-                int suffix = 2;
-                while (eMap.ContainsKey($"{stem}_{suffix}")) suffix++;
-                return $"{stem}_{suffix}";
-            }
-
-            if (before.TotalEntries == 0)
-            {
-                string resId = AllocateUniqueEntryId("tacsim.resolution.stock");
-                var entryNode = JsonNode.NewObject();
-                entryNode["kind"] = JsonNode.FromString("resolution");
-                entryNode["def"] = JsonNode.NewObject();
-                workingDoc["entries"][resId] = entryNode;
-                workingDoc = ApplyResolutionCurvePreset(workingDoc, resId, "stock_direct_fire");
-                repairedResolutions++;
-            }
 
             var entryIds = new List<string>(workingDoc["entries"].AsObject().Keys);
             entryIds.Sort(StringComparer.Ordinal);
-            int coreCount = 0;
-            int plantCount = 0;
 
             for (int i = 0; i < entryIds.Count; i++)
             {
@@ -1394,7 +1330,7 @@ namespace TacSim.UI
                         repairedAmmunition++;
                     }
                     string pen = def.Str("penetration_class", string.Empty).Trim();
-                    if (!KnownPenetrationClasses.Contains(pen))
+                    if (pen.Length == 0)
                     {
                         def["penetration_class"] = JsonNode.FromString("he");
                         pen = "he";
@@ -1406,11 +1342,6 @@ namespace TacSim.UI
                         def["damage"] = JsonNode.FromLong(pen == "beam" ? 25L : 20L);
                         repairedAmmunition++;
                     }
-                    else if (string.Equals(pen, "beam", StringComparison.Ordinal) && ((rawDmg * BeamArmorPermille) / 1000) <= 0)
-                    {
-                        def["damage"] = JsonNode.FromLong(25L);
-                        repairedAmmunition++;
-                    }
                     int rawLoad = def.Int("count_per_load", 0);
                     if (rawLoad <= 0)
                     {
@@ -1420,16 +1351,8 @@ namespace TacSim.UI
                 }
                 else if (kind == "core")
                 {
-                    coreCount++;
                     string cls = def.Str("class", string.Empty).Trim();
-                    if (cls != "I" && cls != "II" && cls != "III")
-                    {
-                        def["class"] = JsonNode.FromString("I");
-                        cls = "I";
-                        repairedCores++;
-                    }
-                    var govNode = def["governed"];
-                    if (govNode == null || govNode.Kind != JsonKind.Bool)
+                    if (def.ContainsKey("governed") && def["governed"].Kind != JsonKind.Bool)
                     {
                         def["governed"] = JsonNode.FromBool(true);
                         repairedCores++;
@@ -1443,7 +1366,6 @@ namespace TacSim.UI
                 }
                 else if (kind == "plant")
                 {
-                    plantCount++;
                     if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
                     {
                         def["label"] = JsonNode.FromString("power plant");
@@ -1458,69 +1380,8 @@ namespace TacSim.UI
                 }
             }
 
-            if (coreCount > 0)
-            {
-                var midCore = AnalyzePackReadiness(workingDoc);
-                for (int i = 0; i < midCore.MissingCoreClasses.Count; i++)
-                {
-                    string missingCls = midCore.MissingCoreClasses[i];
-                    string stem = missingCls == "III" ? "tacsim.core.command" : (missingCls == "II" ? "tacsim.core.line" : "tacsim.core.doctrine");
-                    string preset = missingCls == "III" ? "command" : (missingCls == "II" ? "line" : "doctrine");
-                    string newId = AllocateUniqueEntryId(stem);
-                    var entryNode = JsonNode.NewObject();
-                    entryNode["kind"] = JsonNode.FromString("core");
-                    entryNode["def"] = JsonNode.NewObject();
-                    workingDoc["entries"][newId] = entryNode;
-                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, preset);
-                    synthesizedCores++;
-                }
-                var postClassCore = AnalyzePackReadiness(workingDoc);
-                if (!postClassCore.HasGovernedCore)
-                {
-                    string newId = AllocateUniqueEntryId("tacsim.core.doctrine");
-                    var entryNode = JsonNode.NewObject();
-                    entryNode["kind"] = JsonNode.FromString("core");
-                    entryNode["def"] = JsonNode.NewObject();
-                    workingDoc["entries"][newId] = entryNode;
-                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, "doctrine");
-                    synthesizedCores++;
-                }
-                if (!postClassCore.HasUngovernedCore)
-                {
-                    string newId = AllocateUniqueEntryId("tacsim.core.command_ungoverned");
-                    var entryNode = JsonNode.NewObject();
-                    entryNode["kind"] = JsonNode.FromString("core");
-                    entryNode["def"] = JsonNode.NewObject();
-                    workingDoc["entries"][newId] = entryNode;
-                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, "command_ungoverned");
-                    synthesizedCores++;
-                }
-            }
-
-            if (plantCount > 0)
-            {
-                var midPlant = AnalyzePackReadiness(workingDoc);
-                for (int i = 0; i < midPlant.MissingPlantTiers.Count; i++)
-                {
-                    string tier = midPlant.MissingPlantTiers[i];
-                    string presetId = tier == "Light / Drone" ? "light_mk1"
-                        : tier == "Armored Vehicle" ? "vehicle_mk1"
-                        : tier == "Biped / Walker" ? "walker_mk1"
-                        : tier == "Station / Aux" ? "station_mk1"
-                        : tier == "Orbital Hauler" ? "hauler_mk1"
-                        : "capital_mk1";
-                    string newId = AllocateUniqueEntryId("tacsim.plant." + presetId);
-                    var entryNode = JsonNode.NewObject();
-                    entryNode["kind"] = JsonNode.FromString("plant");
-                    entryNode["def"] = JsonNode.NewObject();
-                    workingDoc["entries"][newId] = entryNode;
-                    workingDoc = ApplyPowerPlantPreset(workingDoc, newId, presetId);
-                    synthesizedPlants++;
-                }
-            }
-
             var after = AnalyzePackReadiness(workingDoc);
-            int totalActions = repairedResolutions + repairedAmmunition + repairedCores + synthesizedCores + repairedPlants + synthesizedPlants;
+            int totalActions = repairedResolutions + repairedAmmunition + repairedCores + repairedPlants;
             return new StudioBallisticsPowerPackHealResult
             {
                 Doc = workingDoc,
@@ -1528,9 +1389,7 @@ namespace TacSim.UI
                 RepairedResolutions = repairedResolutions,
                 RepairedAmmunition = repairedAmmunition,
                 RepairedCores = repairedCores,
-                SynthesizedCores = synthesizedCores,
                 RepairedPlants = repairedPlants,
-                SynthesizedPlants = synthesizedPlants,
                 TotalActions = totalActions,
                 BeforeReadiness = before,
                 AfterReadiness = after,
@@ -1565,7 +1424,6 @@ namespace TacSim.UI
             public int PlantCount;
             public int EntryCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1596,7 +1454,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int SuiteScore;
-            public string Grade = "F";
             public readonly List<StudioSupportPackSummaryRow> Packs = new List<StudioSupportPackSummaryRow>();
             public readonly List<StudioBallisticsPowerSuiteFinding> Findings = new List<StudioBallisticsPowerSuiteFinding>();
             public string Summary = string.Empty;
@@ -1628,15 +1485,6 @@ namespace TacSim.UI
             "Orbital Hauler",
             "Capital Ship",
         };
-
-        private static string SupportSuiteGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         public static bool IsBallisticsPowerPackDoc(JsonNode doc)
         {
@@ -1676,13 +1524,18 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// Audit the support packs and the guns handed in. A gun's ammunition is looked up in them, then in
+        /// <paramref name="guns"/>, by default the shipped catalog.
+        /// </summary>
         public static StudioCatalogBallisticsPowerSuiteReport AuditCatalogBallisticsPowerSuite(
-            IReadOnlyList<StudioBallisticsPowerCatalogPackInput> inputs)
+            IReadOnlyList<StudioBallisticsPowerCatalogPackInput> inputs,
+            GunCatalog guns = null)
         {
             var rep = new StudioCatalogBallisticsPowerSuiteReport();
             var entryIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var ammoById = new Dictionary<string, (string penetrationClass, double damage)>(StringComparer.Ordinal);
-            var ammoConsumerCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            var suppliedAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+            var docs = new List<JsonNode>();
             var penSeen = new HashSet<string>(StringComparer.Ordinal);
             var coreSeen = new HashSet<string>(StringComparer.Ordinal);
             var plantTierSeen = new HashSet<string>(StringComparer.Ordinal);
@@ -1704,6 +1557,7 @@ namespace TacSim.UI
                     bool isSupport = IsBallisticsPowerPackDoc(input.Doc);
                     bool isWeapon = HasWeaponEntriesBp(input.Doc);
                     if (!isSupport && !isWeapon) continue;
+                    docs.Add(input.Doc);
 
                     var manifest = input.Doc["manifest"];
                     string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
@@ -1748,11 +1602,8 @@ namespace TacSim.UI
                         {
                             ammunitionCount++;
                             string pen = def.Str("penetration_class", string.Empty).Trim();
-                            var dmgNode = def["damage"];
-                            double dmg = dmgNode != null && dmgNode.IsNumber ? dmgNode.AsDouble(0.0) : 0.0;
                             if (!string.IsNullOrEmpty(pen)) penSeen.Add(pen);
-                            if (!ammoById.ContainsKey(eid))
-                                ammoById[eid] = (pen, dmg);
+                            suppliedAmmoIds.Add(eid);
                         }
                         else if (k == "core")
                         {
@@ -1782,7 +1633,6 @@ namespace TacSim.UI
                         PlantCount = ready.PlantCount,
                         EntryCount = ready.TotalEntries,
                         ReadinessScore = ready.ReadinessScore,
-                        Grade = ready.Grade,
                         ReadyForRelease = ready.ReadyForRelease,
                         ErrorCount = ready.TotalErrors,
                         WarningCount = ready.TotalWarnings,
@@ -1803,6 +1653,7 @@ namespace TacSim.UI
             });
 
             // Cross-pack weapon -> ammunition linkage
+            guns = TacSimGunCatalogModel.Lay(docs, guns);
             int totalWeaponsChecked = 0;
             int linkedWeaponAmmoCount = 0;
             int unresolvedWeaponAmmoCount = 0;
@@ -1811,6 +1662,7 @@ namespace TacSim.UI
             for (int wi = 0; wi < weaponPacks.Count; wi++)
             {
                 var wp = weaponPacks[wi];
+                bool mayMiss = TacSimGunCatalogModel.MayMissReferences(wp.doc, guns);
                 var entriesDict = wp.doc["entries"].AsObject();
                 var wIds = new List<string>();
                 if (entriesDict != null)
@@ -1835,11 +1687,12 @@ namespace TacSim.UI
                     string rawDel = def.Str("delivery", "direct").Trim();
                     string delivery = !string.IsNullOrEmpty(rawDel) ? rawDel : "direct";
                     string ammoRef = def.Str("ammunition", string.Empty).Trim();
-                    if (ammunitionCount == 0) continue;
                     if (string.IsNullOrEmpty(ammoRef) || string.Equals(ammoRef, "none", StringComparison.Ordinal)) continue;
 
-                    if (!ammoById.TryGetValue(ammoRef, out var ammoInfo))
+                    if (!guns.Ammunition.TryGetValue(ammoRef, out var ammo))
                     {
+                        // A pack that nobody here has read may hold it, so it is not checked.
+                        if (mayMiss) continue;
                         unresolvedWeaponAmmoCount++;
                         weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
                         {
@@ -1852,9 +1705,9 @@ namespace TacSim.UI
                     else
                     {
                         linkedWeaponAmmoCount++;
-                        ammoConsumerCount[ammoRef] = (ammoConsumerCount.TryGetValue(ammoRef, out int cc) ? cc : 0) + 1;
+                        string penetrationClass = ammo.Def.Str("penetration_class", string.Empty).Trim();
                         bool weaponIsBeam = string.Equals(delivery, "beam", StringComparison.Ordinal);
-                        bool ammoIsBeam = string.Equals(ammoInfo.penetrationClass, "beam", StringComparison.Ordinal);
+                        bool ammoIsBeam = string.Equals(penetrationClass, "beam", StringComparison.Ordinal);
                         if (weaponIsBeam != ammoIsBeam)
                         {
                             weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
@@ -1862,7 +1715,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "WEAPON_AMMO_DELIVERY_MISMATCH",
                                 TargetId = wid,
-                                Message = $"Weapon '{wid}' ({delivery} delivery) is paired with incompatible '{ammoInfo.penetrationClass}' ammunition '{ammoRef}'.",
+                                Message = $"Weapon '{wid}' ({delivery} delivery) is paired with incompatible '{penetrationClass}' ammunition '{ammoRef}'.",
                             });
                         }
                     }
@@ -1890,12 +1743,14 @@ namespace TacSim.UI
 
             if (ammunitionCount > 0 && totalWeaponsChecked > 0)
             {
-                var sortedAmmoIds = new List<string>(ammoById.Keys);
+                var usedAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var gun in guns.Guns.Values) usedAmmoIds.Add(gun.Def.Str("ammunition", string.Empty).Trim());
+                var sortedAmmoIds = new List<string>(suppliedAmmoIds);
                 sortedAmmoIds.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < sortedAmmoIds.Count; i++)
                 {
                     string aid = sortedAmmoIds[i];
-                    if (!ammoConsumerCount.TryGetValue(aid, out int cnt) || cnt == 0)
+                    if (!usedAmmoIds.Contains(aid))
                         rep.UnusedAmmoIds.Add(aid);
                 }
             }
@@ -1929,7 +1784,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "SUPPORT_PACK_NOT_READY",
                             TargetId = pr.PackId,
-                            Message = $"Support pack '{pr.PackId}' is not release-ready (Grade {pr.Grade} {pr.ReadinessScore}%, {pr.ErrorCount}e/{pr.WarningCount}w).",
+                            Message = $"Support pack '{pr.PackId}' needs work (advice score {pr.ReadinessScore}%, {pr.ErrorCount}e/{pr.WarningCount}w).",
                         });
                     }
                 }
@@ -2037,7 +1892,7 @@ namespace TacSim.UI
                         Severity = "warning",
                         Code = "UNUSED_AMMUNITION_ENTRY",
                         TargetId = uaid,
-                        Message = $"Ammunition '{uaid}' is not referenced by any weapon pack in the suite.",
+                        Message = $"Ammunition '{uaid}' is not named by any known weapon.",
                     });
                 }
             }
@@ -2053,7 +1908,6 @@ namespace TacSim.UI
             int suiteScore = totalSupportPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
-            string grade = SupportSuiteGradeForScore(suiteScore);
 
             rep.TotalSupportPacks = totalSupportPacks;
             rep.ReadyPackCount = readyPackCount;
@@ -2071,13 +1925,12 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.SuiteScore = suiteScore;
-            rep.Grade = grade;
-            rep.Summary = $"Ground Support Matrix Grade {grade} ({suiteScore}%) · {readyPackCount}/{totalSupportPacks} packs · {ammunitionCount} ammo ({rep.CoveredPenetrationClasses.Count}/5 pen) · {coreCount} core ({rep.CoveredCoreClasses.Count}/3 cls) · {plantCount} plant ({rep.CoveredPlantTiers.Count}/6 tier) · {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapons linked · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Ground Support Matrix: advice score {suiteScore}% · {readyPackCount}/{totalSupportPacks} packs · {ammunitionCount} ammo ({rep.CoveredPenetrationClasses.Count}/5 pen) · {coreCount} core ({rep.CoveredCoreClasses.Count}/3 cls) · {plantCount} plant ({rep.CoveredPlantTiers.Count}/6 tier) · {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapons linked · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Packs:** {totalSupportPacks} support pack(s) ({readyPackCount}/{totalSupportPacks} release-ready) · {totalSupportEntries} total entries ({resolutionCount} resolution / {ammunitionCount} ammo / {coreCount} core / {plantCount} plant)\n");
+            md.Append($"- **Advice score:** {suiteScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalSupportPacks} support pack(s) ({readyPackCount}/{totalSupportPacks} clear) · {totalSupportEntries} total entries ({resolutionCount} resolution / {ammunitionCount} ammo / {coreCount} core / {plantCount} plant)\n");
             string penStr = rep.CoveredPenetrationClasses.Count > 0 ? string.Join(", ", rep.CoveredPenetrationClasses) : "none";
             md.Append($"- **Coverage:** Penetration {rep.CoveredPenetrationClasses.Count}/5 ({penStr}) · Cores {rep.CoveredCoreClasses.Count}/3 (governed={(hasGovernedCore ? "yes" : "no")}, ungoverned={(hasUngovernedCore ? "yes" : "no")}) · Plants {rep.CoveredPlantTiers.Count}/6\n");
             md.Append($"- **Weapon Cross-Links:** {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapon(s) matched ({unresolvedWeaponAmmoCount} unresolved, {rep.UnusedAmmoIds.Count} unused ammo)");
@@ -2085,12 +1938,12 @@ namespace TacSim.UI
             if (rep.Packs.Count > 0)
             {
                 md.Append("\n\n### Support Packs (Weakest First)\n\n");
-                md.Append("| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n");
+                md.Append("| Pack | Res | Ammo | Core | Plant | Advice score | Status |\n");
                 md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Packs.Count; i++)
                 {
                     var pr = rep.Packs[i];
-                    md.Append($"\n| `{pr.PackId}` | {pr.ResolutionCount} | {pr.AmmunitionCount} | {pr.CoreCount} | {pr.PlantCount} | {pr.Grade} ({pr.ReadinessScore}%) | {(pr.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{pr.PackId}` | {pr.ResolutionCount} | {pr.AmmunitionCount} | {pr.CoreCount} | {pr.PlantCount} | {pr.ReadinessScore}% | {(pr.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

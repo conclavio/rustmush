@@ -7,8 +7,6 @@ import {
   analyzeGoodsValueChain,
   auditGoodsCatalog,
   benchmarkGoodsEconomyDensity,
-  healGoodsCatalogFull,
-  normalizeGoodsPriceTiers,
   repairInvalidGoodMeasures,
 } from "./goods-catalog-audit";
 
@@ -94,7 +92,7 @@ describe("goods-catalog-audit", () => {
     expect(auditGoodsCatalog(ultraLight).findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
   });
 
-  it("audits shipped market/goods.json value-chain at 100% Grade A with zero adjustments", () => {
+  it("audits shipped market/goods.json value-chain at 100%", () => {
     const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
     const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;
     const rep = analyzeGoodsValueChain(shipped);
@@ -103,8 +101,6 @@ describe("goods-catalog-audit", () => {
     expect(rep.underBreakEvenCount).toBe(0);
     expect(rep.holdOutlierCount).toBe(0);
     expect(rep.valueChainScore).toBe(100);
-    expect(rep.valueChainGrade).toBe("A");
-    expect(normalizeGoodsPriceTiers(shipped).adjustedCount).toBe(0);
 
     const ready = analyzeGoodsCatalogReadiness(shipped);
     expect(ready.isGoodsTable).toBe(true);
@@ -114,31 +110,45 @@ describe("goods-catalog-audit", () => {
     expect(ready.totalErrors).toBe(0);
     expect(ready.totalWarnings).toBe(0);
     expect(ready.readinessScore).toBe(100);
-    expect(ready.grade).toBe("A");
     expect(ready.readyForRelease).toBe(true);
-    expect(healGoodsCatalogFull(shipped).changed).toBe(false);
   });
 
-  it("bootstraps an empty goods table with measures, starter cargo, and voyage consumables to 100% Grade A", () => {
+  it("judges neither a mineral counted in cases nor a find as ore that somebody mills", () => {
+    const good = (over: Record<string, JsonValue>): JsonValue => ({
+      id: "x_ore", label: "X", family: "metals", class: "trade", ledger_unit: "t", stowage: "stow.ore",
+      measures: { "si.mass_kg": 1000, "si.volume_l": 500 }, reference_major: 9000, ...over,
+    });
+    const table = (over: Record<string, JsonValue>): JsonValue => ({
+      version: 12,
+      goods: [good(over), good({ id: "metals", label: "Metals", stowage: "stow.bulk", reference_major: 200 })],
+    });
+    const links = (over: Record<string, JsonValue>) => {
+      const rep = analyzeGoodsValueChain(table(over));
+      return [rep.links.length, rep.invertedLinkCount];
+    };
+    expect(links({})).toEqual([1, 1]);
+    expect(links({ ledger_unit: "case" })).toEqual([0, 0]);
+    expect(links({ is_find: true })).toEqual([0, 0]);
+    // Nor by what a whole hold of them is worth.
+    const dear = (over: Record<string, JsonValue>) => {
+      const doc = table({ stowage: "stow.bulk", ...over });
+      return [analyzeGoodsValueChain(doc).holdOutlierCount, auditGoodsCatalog(doc).findings.filter((it) => it.code === "HIGH_HOLD_VALUE_OUTLIER").length];
+    };
+    expect(dear({})).toEqual([1, 1]);
+    expect(dear({ ledger_unit: "case" })).toEqual([0, 0]);
+  });
+
+  it("scores an empty goods table as faulty", () => {
     const emptyGoods: JsonValue = { version: 10, measures: [], goods: [] };
     const before = analyzeGoodsCatalogReadiness(emptyGoods);
     expect(before.totalErrors).toBe(5);
     expect(before.readyForRelease).toBe(false);
-
-    const healed = healGoodsCatalogFull(emptyGoods);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedMeasuresAndConsumables).toBe(7); // 2 measures + 3 starter goods + propellant + provisions
-    expect(healed.afterReadiness.readinessScore).toBe(100);
-    expect(healed.afterReadiness.grade).toBe("A");
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healGoodsCatalogFull(healed.doc).changed).toBe(false);
   });
 
   it("benchmarks shipped market/goods.json economy price tiers, value density, and stowage balance (PR 256)", () => {
     const empty = benchmarkGoodsEconomyDensity(null);
     expect(empty.totalBenchmarkedGoods).toBe(0);
     expect(empty.diversityScore).toBe(0);
-    expect(empty.diversityGrade).toBe("F");
 
     const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
     const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;

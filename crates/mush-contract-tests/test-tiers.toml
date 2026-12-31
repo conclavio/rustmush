@@ -302,6 +302,13 @@ by_hand = "a2ef4075"
 
 # ---- by-hand ----
 
+# Not a measurement and not a check: it writes the screens of the terminal client for the pictures of a design
+# round (docs/interface/09-screens.md). scripts/screens/run.mjs runs it.
+[[test]]
+id = "mush-net-ssh/src/tui/screens.rs::take_the_pictures"
+tier = "by-hand"
+by_hand = "20855f4e4"
+
 # 17g C4 item 5 (doc 17f §9): a genuine Registry rating beside live AI-filled simulator
 # matches, measured and reported (`C4_LOAD` lines), never a timing gate. Configured by
 # C4_LOAD_SIDE (0 to 6 units a side) and C4_LOAD_AUTHORS (2 = the queue probe); the

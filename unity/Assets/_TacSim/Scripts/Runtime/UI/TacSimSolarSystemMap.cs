@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
@@ -77,7 +78,7 @@ namespace TacSim.UI
         public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
         public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
         public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
-        public bool IsClusterLicenseArmed => _clusterLicenseBuyArmed;
+        public bool IsClusterLicenseArmed => _license != null && _license.Act != null && _twice.IsArmed(_license.Act.Command, _license.Act.Names);
         public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
@@ -89,7 +90,6 @@ namespace TacSim.UI
         public bool GroundChartQuestHighlighted { get; private set; }
         public string GroundChartButtonLabel => _groundBtnLbl != null ? _groundBtnLbl.text : string.Empty;
         public string FirstSidebarRouteLabelSnapshot { get; private set; } = string.Empty;
-        public string BestSellRoutePortId { get; private set; } = string.Empty;
         public string SidebarRoutesSummarySnapshot { get; private set; } = string.Empty;
         public bool IsArrivedAtQuestDestination { get; private set; }
         public string DossierSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
@@ -136,11 +136,10 @@ namespace TacSim.UI
         private Text _clusterAutopilotBtnLbl;
         private string _activeClusterAutopilotCmd = string.Empty;
         private Button _clusterLicenseBtn;
-        private Image _clusterLicenseBtnImg;
+        private TacSimActButton _license;
         private Text _clusterLicenseBtnLbl;
-        private bool _clusterLicenseBuyArmed;
-        private string _clusterLicenseArmedState = string.Empty;
-        private string _activeClusterLicenseCmd = string.Empty;
+        /// <summary>The second press of BUY LICENSE.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private Button _questFocusBtn;
@@ -162,6 +161,7 @@ namespace TacSim.UI
         private Button _pfFixBtn;
         private Text _pfFixBtnLbl;
         private List<string> _inlineTurnaroundCmds = new List<string>();
+        private string _inlineTurnaroundTotal = string.Empty;
         private bool _inlineFixOpensExchange;
         private bool _inlineFixStepsAshore;
 
@@ -174,6 +174,14 @@ namespace TacSim.UI
         private bool _showLagRings = true;
         private bool _showRoutes = true;
         private bool _dirty = true;
+        // The chart selects a route by itself when it opens. An order to depart needs one that the player picked.
+        private bool _routePicked;
+        // The pick ends with the trip, so it goes when a voyage starts and when it is over.
+        private bool _underWay;
+        // The port that FocusPort was asked for. The frame at hand may be from before a trip, so the next one decides.
+        private string _focusAwaitsFrame;
+        // A trade update came while the chart was closed. It is drawn once, when the chart opens.
+        private bool _staleWhileClosed;
         private bool _needsRigRecovery;
         private bool _oreHoldReady;
         private string _statusMessage;
@@ -190,7 +198,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform canvasRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             if (_overlay != null)
             {
                 if (Application.isPlaying) Destroy(_overlay);
@@ -206,7 +214,7 @@ namespace TacSim.UI
                 Vector2.one,
                 Vector2.zero,
                 Vector2.zero,
-                new Color(0.01f, 0.02f, 0.05f, 0.86f));
+                Color.clear); // It dims nothing: the log beside the chart is read and written in while it is open.
 
             var card = CreatePanel(
                 _overlay.transform,
@@ -243,7 +251,7 @@ namespace TacSim.UI
             CreateButton(toolbar.transform, "ZOOM +", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(+0.25f));
             CreateButton(toolbar.transform, "RESET", new Color(0.22f, 0.26f, 0.34f), ResetView);
 
-            // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [3/7]: STICKNEY`) never wrap or clip.
+            // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [4/8]: AHUNA`) never wrap or clip.
             var quickBar = CreatePanel(leftPane.transform, "OrreryQuickBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -40f), Color.clear);
             var qbHlg = quickBar.AddComponent<HorizontalLayoutGroup>();
             qbHlg.spacing = 6f;
@@ -292,9 +300,9 @@ namespace TacSim.UI
             var listHdr = CreateText(rightPane.transform, "CORRIDOR DESTINATIONS & SYSTEM BODIES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.98f));
             SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -6f));
 
-            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.50f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
+            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.60f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
             listViewport.AddComponent<RectMask2D>();
-            var listScroll = listViewport.AddComponent<ScrollRect>();
+            var listScroll = TacSimScroll.AddTo(listViewport);
             var contentGo = new GameObject("DestinationsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             contentGo.transform.SetParent(listViewport.transform, false);
             var contentRt = contentGo.GetComponent<RectTransform>();
@@ -307,7 +315,8 @@ namespace TacSim.UI
             vlg.spacing = 4f;
             vlg.padding = new RectOffset(6, 6, 6, 6);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            // The height of a row is in its layout element, which the group reads only when it controls the height.
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             var fitter = contentGo.GetComponent<ContentSizeFitter>();
@@ -320,12 +329,9 @@ namespace TacSim.UI
             listScroll.scrollSensitivity = 26f;
             _routeListRoot = contentGo.transform;
 
-            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.495f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
+            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.595f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
             _dossierText = CreateText(dossierBox.transform, "Press <b>REFRESH SKY</b> or wait for the server's live <i>sky.chart</i> ephemeris feed to inspect orbital bodies, light lag, and corridor launch windows.", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.98f));
-            _dossierText.supportRichText = true;
-            _dossierText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dossierText.verticalOverflow = VerticalWrapMode.Overflow;
-            SetRect(_dossierText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
+            TacSimEconomyPanels.MakeScrolling(dossierBox, _dossierText);
 
             // Wave C (P3): Map-First 3-Icon Route & Preflight Drawer Strip
             _preflightDrawerBar = CreatePanel(rightPane.transform, "PreflightDrawerBar", new Vector2(0f, 0.155f), new Vector2(1f, 0.25f), new Vector2(10f, 2f), new Vector2(-10f, -2f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
@@ -388,7 +394,11 @@ namespace TacSim.UI
             _clusterAutopilotBtn.gameObject.SetActive(false);
 
             _clusterLicenseBtn = CreateButton(actRow2.transform, "CHECK LICENSE", new Color(0.18f, 0.42f, 0.52f), () => TriggerClusterLicenseAction());
-            _clusterLicenseBtnImg = _clusterLicenseBtn.GetComponent<Image>();
+            _license = new TacSimActButton(_clusterLicenseBtn, _twice, () => _boundTradeState?.Charter.License ?? PortSectionView.Loading, command =>
+            {
+                OnCommandRequested?.Invoke(command);
+                _boundTradeState?.Charter.AskLicense();
+            });
             _clusterLicenseBtnLbl = _clusterLicenseBtn.GetComponentInChildren<Text>();
             _clusterLicenseBtn.gameObject.SetActive(false);
 
@@ -412,10 +422,10 @@ namespace TacSim.UI
         {
             if (_boundTradeState == trade) return;
             if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged -= RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
             _boundTradeState = trade;
             if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged += RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged += HandleTradeStateChanged;
             RefreshQuestGuidance();
         }
 
@@ -429,7 +439,7 @@ namespace TacSim.UI
             _boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive);
 
         private bool IsAshoreBlocked() =>
-            IsPlanBlocked() || (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
+            IsPlanBlocked() || (_boundTradeState != null && (_boundTradeState.HasActiveVoyage || _boundTradeState.IsOnPad));
 
         private bool IsDepartureBlocked(out string label)
         {
@@ -451,6 +461,11 @@ namespace TacSim.UI
             if (_needsRigRecovery)
             {
                 label = "RECOVER RIG FIRST";
+                return true;
+            }
+            if (!_routePicked)
+            {
+                label = "PICK A ROUTE FIRST";
                 return true;
             }
             label = "QUEUE DEPART";
@@ -507,6 +522,7 @@ namespace TacSim.UI
 
         public void RefreshQuestGuidance()
         {
+            _staleWhileClosed = false;
             var tracked = _questJournal?.GetTrackedActiveQuest();
             int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked?.Key);
             string holdSummary = string.Empty;
@@ -537,7 +553,7 @@ namespace TacSim.UI
                 {
                     if (_needsRigRecovery)
                     {
-                        _questFocusBtnLbl.text = stepNo > 0 ? $"RECOVER RIG [{stepNo}/7]" : "RECOVER RIG";
+                        _questFocusBtnLbl.text = stepNo > 0 ? $"RECOVER RIG [{TacSimQuestJournal.StepOf(stepNo)}]" : "RECOVER RIG";
                     }
                     else
                     {
@@ -545,7 +561,7 @@ namespace TacSim.UI
                             ? "ARRIVED"
                             : (_oreHoldReady ? "RETURN" : "QUEST");
                         _questFocusBtnLbl.text = stepNo > 0
-                            ? $"{prefix} [{stepNo}/7]: {hint.PortId.ToUpperInvariant()}"
+                            ? $"{prefix} [{TacSimQuestJournal.StepOf(stepNo)}]: {hint.PortId.ToUpperInvariant()}"
                             : $"{prefix}: {hint.PortId.ToUpperInvariant()}";
                     }
                 }
@@ -575,12 +591,23 @@ namespace TacSim.UI
             RedrawOrreryTexture();
         }
 
+        private void HandleTradeStateChanged()
+        {
+            if (_underWay != _boundTradeState.HasActiveVoyage)
+            {
+                _underWay = !_underWay;
+                _routePicked = false;
+            }
+            if (IsOpen) RefreshQuestGuidance();
+            else _staleWhileClosed = true;
+        }
+
         public bool FocusQuestDestinationPort()
         {
             if (_needsRigRecovery)
             {
                 SetOpen(false);
-                OnCommandRequested?.Invoke("+tv/1 recover go");
+                OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                 return true;
             }
             if (!TryResolveQuestDestinationHint(out var hint))
@@ -594,6 +621,7 @@ namespace TacSim.UI
             CurrentFrame = null;
             SelectedBodyId = null;
             SelectedPortId = null;
+            _focusAwaitsFrame = null;
             LastOrreryHasQuestDestinationRing = false;
             QuestDestinationPortId = string.Empty;
             QuestDestinationPortLabel = string.Empty;
@@ -621,13 +649,14 @@ namespace TacSim.UI
             {
                 _overlay.transform.SetAsLastSibling();
                 _overlay.SetActive(true);
-                _dirty = true;
-                RedrawOrreryTexture();
+                if (_staleWhileClosed) RefreshQuestGuidance();
+                else RedrawOrreryTexture();
                 OnRefreshChartRequested?.Invoke();
             }
             else
             {
                 _overlay.SetActive(false);
+                _twice.Disarm();
             }
         }
 
@@ -650,11 +679,18 @@ namespace TacSim.UI
             CurrentFrame = frame;
 
             // Default selection: first cleared route's body/port, else the vantage body
-            if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
+            if (_focusAwaitsFrame != null)
             {
+                PickPort(_focusAwaitsFrame);
+                _focusAwaitsFrame = null;
+            }
+            else if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
+            {
+                _routePicked = false;
+                SelectedClusterId = string.Empty;
                 if (frame.Routes.Count > 0)
                 {
-                    SelectedPortId = frame.Routes[0].To;
+                    SelectedPortId = frame.Routes[0].PortId;
                     SelectedBodyId = !string.IsNullOrEmpty(frame.Routes[0].Body) ? frame.Routes[0].Body : frame.Routes[0].To;
                 }
                 else
@@ -681,17 +717,15 @@ namespace TacSim.UI
         public void SelectBody(string bodyId, string explicitPortId = null)
         {
             if (CurrentFrame == null) return;
+            _focusAwaitsFrame = null;
             SelectedClusterId = string.Empty;
             SelectedBodyId = bodyId;
-            if (!string.IsNullOrEmpty(explicitPortId))
-            {
-                SelectedPortId = explicitPortId;
-            }
-            else
-            {
-                var route = CurrentFrame.FindRouteForBodyOrPort(bodyId);
-                SelectedPortId = route != null ? route.To : null;
-            }
+            SelectedPortId = !string.IsNullOrEmpty(explicitPortId)
+                ? explicitPortId
+                : CurrentFrame.FindRouteForBodyOrPort(bodyId)?.PortId;
+            _routePicked = SelectedPortId != null;
+            ShowDossierFromTop();
+            RebuildSidebarList();
             RefreshSelectedDossier();
             _dirty = true;
             RedrawOrreryTexture();
@@ -704,27 +738,38 @@ namespace TacSim.UI
                 SetOpen(true);
                 return;
             }
-            string cleanSlug = portSlug.Trim().ToLowerInvariant();
-            SelectedPortId = cleanSlug;
-            if (CurrentFrame != null)
-            {
-                var route = CurrentFrame.FindRouteForBodyOrPort(cleanSlug);
-                if (route != null)
-                {
-                    SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
-                    SelectedPortId = route.To;
-                }
-                else
-                {
-                    var body = CurrentFrame.FindBody(cleanSlug);
-                    if (body != null)
-                        SelectedBodyId = body.Id;
-                }
-            }
+            _focusAwaitsFrame = portSlug.Trim().ToLowerInvariant();
+            PickPort(_focusAwaitsFrame);
+            ShowDossierFromTop();
             SetOpen(true);
             RefreshSelectedDossier();
             _dirty = true;
             RedrawOrreryTexture();
+        }
+
+        /// <summary>The text of what is picked begins with what the place is.</summary>
+        private void ShowDossierFromTop()
+        {
+            if (_dossierText != null) _dossierText.rectTransform.anchoredPosition = Vector2.zero;
+        }
+
+        private void PickPort(string slug)
+        {
+            SelectedClusterId = string.Empty;
+            SelectedPortId = slug;
+            var route = CurrentFrame?.FindRouteForBodyOrPort(slug);
+            _routePicked = route != null;
+            if (route != null)
+            {
+                SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
+                SelectedPortId = route.PortId;
+            }
+            else
+            {
+                var body = CurrentFrame?.FindBody(slug);
+                if (body != null)
+                    SelectedBodyId = body.Id;
+            }
         }
 
         public void ToggleTiltMode()
@@ -790,7 +835,7 @@ namespace TacSim.UI
                 _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
                 _boundTradeState = null;
             }
             if (_orreryTex != null)
@@ -836,7 +881,7 @@ namespace TacSim.UI
             safePort = null;
             string raw = !string.IsNullOrEmpty(SelectedPortId)
                 ? SelectedPortId
-                : CurrentFrame?.FindRouteForBodyOrPort(SelectedBodyId)?.To;
+                : CurrentFrame?.FindRouteForBodyOrPort(SelectedBodyId)?.PortId;
             if (string.IsNullOrEmpty(raw)) return false;
             return MushProtocol.TryValidateSafeCommandToken(raw, out safePort, maxLen: 48);
         }
@@ -846,7 +891,7 @@ namespace TacSim.UI
             if (IsPlanBlocked())
                 return;
             if (TryResolveSelectedSafePort(out string port))
-                OnCommandRequested?.Invoke($"+ship/plan {port}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", port));
             else
                 OnCommandRequested?.Invoke("+ship/plan");
         }
@@ -856,7 +901,7 @@ namespace TacSim.UI
             if (IsDepartureBlocked(out _))
                 return;
             if (TryResolveSelectedSafePort(out string port))
-                OnCommandRequested?.Invoke($"+ship/order depart {port}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/order depart", port));
         }
 
         public void DispatchWindowScan()
@@ -909,10 +954,13 @@ namespace TacSim.UI
             return false;
         }
 
+        private static string RealTime(SolarChartPassage passage) => TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
+        /// <summary>The load that `loaded` of a route is for.</summary>
+        private string LoadWords => CurrentFrame.Vantage.IsAboard ? "at her load now" : "with a full hold";
+
         private void RebuildSidebarList()
         {
             FirstSidebarRouteLabelSnapshot = string.Empty;
-            BestSellRoutePortId = string.Empty;
             SidebarRoutesSummarySnapshot = string.Empty;
             if (_routeListRoot == null) return;
             for (int i = _routeListRoot.childCount - 1; i >= 0; i--)
@@ -935,65 +983,32 @@ namespace TacSim.UI
             }
             orderedRoutes.AddRange(restRoutes);
 
-            // Wave LZ: Identify highest-paying cargo destination route across listed passages
-            long bestRouteGrossMinor = 0;
-            if (_boundTradeState != null)
-            {
-                for (int i = 0; i < orderedRoutes.Count; i++)
-                {
-                    var r = orderedRoutes[i];
-                    string pId = !string.IsNullOrEmpty(r.Venue) ? r.Venue : r.To;
-                    if (_boundTradeState.TryEstimateDestinationCargoPayout(pId, out var pay) &&
-                        pay.EstimatedGrossMinor > bestRouteGrossMinor)
-                    {
-                        bestRouteGrossMinor = pay.EstimatedGrossMinor;
-                        BestSellRoutePortId = pId;
-                    }
-                }
-            }
 
             var sidebarSummary = new StringBuilder(256);
             for (int i = 0; i < orderedRoutes.Count; i++)
             {
                 var r = orderedRoutes[i];
                 string bodyId = !string.IsNullOrEmpty(r.Body) ? r.Body : r.To;
-                string portId = !string.IsNullOrEmpty(r.Venue) ? r.Venue : r.To;
+                string portId = r.PortId;
                 bool isQuest = IsQuestDestinationRoute(r);
-                bool isBestSell = !string.IsNullOrEmpty(BestSellRoutePortId) &&
-                                  string.Equals(BestSellRoutePortId, portId, StringComparison.OrdinalIgnoreCase);
-                string realEta = r.Loaded != null && r.Loaded.TotalSeconds > 0.0
-                    ? TacSimTradeAndShipState.FormatRealTransitDuration(r.Loaded.TotalSeconds)
-                    : string.Empty;
-                string realSuffix = !string.IsNullOrEmpty(realEta) ? $" · {realEta}" : string.Empty;
                 string tradeBadge = string.Empty;
                 if (_boundTradeState != null)
                 {
                     if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portId, out var netPnl))
                     {
-                        string netTag = string.Empty;
-                        if (netPnl.HasCostBasis)
-                        {
-                            long netCr = netPnl.NetPnlMinor / 100;
-                            netTag = netCr > 0 ? $" +{netCr}cr net" : (netCr < 0 ? $" {netCr}cr net" : " even");
-                        }
-                        string bestTag = isBestSell ? "BEST SELL " : string.Empty;
-                        tradeBadge = $"  [{bestTag}~{netPnl.Payout.EstimatedGrossMinor / 100}cr{netTag}]";
+                        tradeBadge = $"  [~{netPnl.Payout.EstimatedGrossMinor / 100}cr {netPnl.Label}]";
                     }
                     else if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portId, out var arb))
                     {
                         tradeBadge = $"  [+{arb.UnitSpreadMinor / 100}cr/t {arb.ItemLabel}]";
                     }
                 }
-                string summary = r.Loaded != null
-                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}{realSuffix}, {r.Loaded.BurnTonnes:0.#}t){tradeBadge}"
-                    : $"{r.To.ToUpperInvariant()}  (overweight){tradeBadge}";
+                string summary = $"{r.To.ToUpperInvariant()}  ({(r.Loaded != null ? $"{RealTime(r.Loaded)}, {r.Loaded.BurnTonnes:0.#}t {LoadWords}" : $"not plannable {LoadWords}")}){tradeBadge}";
                 bool isSel = string.Equals(SelectedPortId, portId, StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(SelectedPortId, r.To, StringComparison.OrdinalIgnoreCase);
                 Color col = isQuest
                     ? (isSel ? new Color(0.68f, 0.48f, 0.14f) : new Color(0.54f, 0.38f, 0.12f))
-                    : (isBestSell
-                        ? (isSel ? new Color(0.18f, 0.54f, 0.38f) : new Color(0.12f, 0.38f, 0.28f))
-                        : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.14f, 0.28f, 0.40f)));
+                    : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.14f, 0.28f, 0.40f));
                 string prefix = isQuest ? "[QUEST] ROUTE: " : "ROUTE: ";
                 string labelText = prefix + summary;
                 if (i == 0) FirstSidebarRouteLabelSnapshot = labelText;
@@ -1034,7 +1049,7 @@ namespace TacSim.UI
                     ? new Color(0.48f, 0.36f, 0.12f)
                     : (b.Here
                         ? new Color(0.42f, 0.34f, 0.12f)
-                        : (isSel ? new Color(0.18f, 0.44f, 0.58f) : new Color(0.10f, 0.17f, 0.25f)));
+                        : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.10f, 0.17f, 0.25f)));
                 string prefix = isQuest ? "[QUEST] " : string.Empty;
                 var btn = CreateButton(_routeListRoot, $"{prefix}{b.Label}  —  {b.RadiusAu:0.00} AU  [{tag}]", col, () => SelectBody(bId));
                 var le = btn.gameObject.AddComponent<LayoutElement>();
@@ -1145,6 +1160,8 @@ namespace TacSim.UI
 
         public void SelectOrbitalCluster(string clusterId)
         {
+            _focusAwaitsFrame = null;
+            _routePicked = true;
             SelectedClusterId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(SelectedClusterId))
             {
@@ -1167,6 +1184,14 @@ namespace TacSim.UI
             _boundTradeState != null &&
             !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) &&
             !_boundTradeState.HasActiveVoyage;
+
+        /// <summary>The server's chart for a player who is aboard can name a port where the ship is not.</summary>
+        private bool IsShipAtVantagePort() =>
+            _boundTradeState != null &&
+            string.Equals(
+                TacSimTradeAndShipState.FormatArrivalPortDisplayName(_boundTradeState.ShipDockedPort),
+                TacSimTradeAndShipState.FormatArrivalPortDisplayName(CurrentFrame.Vantage.Port),
+                StringComparison.OrdinalIgnoreCase);
 
         private void RefreshClusterAutopilotButton()
         {
@@ -1192,12 +1217,12 @@ namespace TacSim.UI
             bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
             bool docked = IsShipDockedForClusterAutopilot();
-            // Review B-144: Disable Belt Autopilot while the ship is already on an active port voyage.
             bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            bool canAutopilot = !hullWrecked && !dockingActive && !docked && !underway;
+            // The server takes no autopilot from a berth or on a passage to a port (B-144): its row says so.
+            TacSimOrderButton.Show(_clusterAutopilotBtn, _boundSpaceStage, target.AutopilotCommand, keepPlace: true);
+            bool canAutopilot = _clusterAutopilotBtn.interactable;
             _activeClusterAutopilotCmd = canAutopilot ? target.AutopilotCommand : string.Empty;
             _clusterAutopilotBtn.gameObject.SetActive(true);
-            _clusterAutopilotBtn.interactable = canAutopilot;
             if (_clusterAutopilotBtnLbl != null)
             {
                 _clusterAutopilotBtnLbl.text = hullWrecked
@@ -1219,124 +1244,54 @@ namespace TacSim.UI
             RefreshClusterLicenseReadiness();
         }
 
-        private ParsedAccountStanding ResolveClusterLicenseStanding()
+        private PortSectionView LicenseView => _boundTradeState?.Charter.License ?? PortSectionView.Loading;
+
+        /// <summary>Draws the license again when the feed has brought it.</summary>
+        public void ReadLicense()
         {
-            return _boundTradeState != null
-                ? TacSimEconomyParsers.ParseAccountStandingLines(_boundTradeState.AccountStandingLines)
-                : new ParsedAccountStanding();
+            if (!IsOpen) return;
+            string was = ClusterLicenseStatusSnapshot;
+            RefreshClusterLicenseReadiness();
+            if (was != ClusterLicenseStatusSnapshot) RefreshSelectedDossier();
         }
 
         private void RefreshClusterLicenseReadiness()
         {
-            _activeClusterLicenseCmd = string.Empty;
             ClusterLicenseStatusSnapshot = string.Empty;
-            if (_cachedClusters.Count == 0)
-            {
-                if (_clusterLicenseBtn != null) _clusterLicenseBtn.gameObject.SetActive(false);
-                return;
-            }
-
-            var standing = ResolveClusterLicenseStanding();
-            bool showBtn = true;
-            bool interactable = true;
-            string btnLabel = "CHECK LICENSE";
-            Color btnCol = new Color(0.16f, 0.40f, 0.52f);
-
-            if (!standing.HasLicense)
-            {
-                ClusterLicenseStatusSnapshot = "License: Unchecked (+license)";
-                _activeClusterLicenseCmd = "+license";
-                btnLabel = "CHECK LICENSE";
-            }
-            else if (string.Equals(standing.LicenseState, "active", StringComparison.OrdinalIgnoreCase))
-            {
-                string daysPart = standing.LicenseDaysLeft > 0 ? $" ({standing.LicenseDaysLeft}d left)" : string.Empty;
-                ClusterLicenseStatusSnapshot = $"License: Active{daysPart}";
-                showBtn = false;
-            }
-            else if (string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase))
-            {
-                ClusterLicenseStatusSnapshot = $"License: Grace — {standing.LicenseDetail}";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "RENEW LICENSE";
-                btnCol = new Color(0.58f, 0.42f, 0.10f);
-            }
-            else if (string.Equals(standing.LicenseState, "preview", StringComparison.OrdinalIgnoreCase))
-            {
-                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "QUOTE";
-                ClusterLicenseStatusSnapshot = $"License: {badge} — {standing.LicenseDetail}";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "BUY LICENSE (2500cr)";
-                btnCol = new Color(0.58f, 0.42f, 0.10f);
-            }
-            else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))
-            {
-                ClusterLicenseStatusSnapshot = $"License: Suspended — {standing.LicenseDetail}";
-                interactable = false;
-                btnLabel = "LICENSE SUSPENDED";
-                btnCol = new Color(0.42f, 0.16f, 0.16f);
-            }
-            else
-            {
-                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "Required";
-                ClusterLicenseStatusSnapshot = $"License: {badge} (2,500cr / 168d)";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "BUY LICENSE (2500cr)";
-                btnCol = new Color(0.56f, 0.24f, 0.14f);
-            }
-
-            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            string licenseSig = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
-            if (!isPaidBuy || !string.Equals(_clusterLicenseArmedState, licenseSig, StringComparison.OrdinalIgnoreCase))
-            {
-                _clusterLicenseBuyArmed = false;
-                _clusterLicenseArmedState = string.Empty;
-            }
-            if (isPaidBuy && _clusterLicenseBuyArmed)
-            {
-                btnLabel = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
-                    ? "CONFIRM RENEW (2500cr)"
-                    : "CONFIRM BUY (2500cr)";
-                btnCol = new Color(0.74f, 0.24f, 0.14f);
-            }
-
-            if (_clusterLicenseBtn != null)
-            {
-                _clusterLicenseBtn.gameObject.SetActive(showBtn);
-                _clusterLicenseBtn.interactable = showBtn && interactable;
-                if (_clusterLicenseBtnLbl != null) _clusterLicenseBtnLbl.text = btnLabel;
-                if (_clusterLicenseBtnImg != null) _clusterLicenseBtnImg.color = btnCol;
-            }
+            // One that is in force needs no button here. The character sheet has it.
+            var row = LicenseView.Data;
+            _license?.Show(_cachedClusters.Count == 0 || row == null || row.Str("status") == "in_force" ? null : TacSimTreasury.LicenseAct(row));
+            if (_cachedClusters.Count == 0) return;
+            string line = _license != null ? _license.Line : string.Empty;
+            ClusterLicenseStatusSnapshot = TacSimTreasury.LicenseLine(LicenseView) + (line.Length > 0 ? $" — {line}" : string.Empty);
         }
 
-        public bool TriggerClusterLicenseAction()
-        {
-            RefreshClusterLicenseReadiness();
-            if (!IsClusterLicenseButtonVisible || !IsClusterLicenseButtonInteractable || string.IsNullOrEmpty(_activeClusterLicenseCmd))
-                return false;
-            // Review B-85: Require 2-click confirm before spending 2,500 cr on `+license/buy go`.
-            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            if (isPaidBuy && !_clusterLicenseBuyArmed)
-            {
-                var standing = ResolveClusterLicenseStanding();
-                _clusterLicenseBuyArmed = true;
-                _clusterLicenseArmedState = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
-                RefreshClusterLicenseReadiness();
-                return false;
-            }
-            _clusterLicenseBuyArmed = false;
-            _clusterLicenseArmedState = string.Empty;
-            OnCommandRequested?.Invoke(_activeClusterLicenseCmd);
-            return true;
-        }
+        public bool TriggerClusterLicenseAction() => _license.Press(RefreshSelectedDossier);
 
         public bool TriggerSelectedClusterAutopilot()
         {
+            // The press answers the label. If the ship or the list changed since, the label is drawn again and nothing is sent.
+            string shown = _activeClusterAutopilotCmd;
             RefreshClusterAutopilotButton();
-            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(_activeClusterAutopilotCmd))
+            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(shown) || shown != _activeClusterAutopilotCmd)
                 return false;
-            OnCommandRequested?.Invoke(_activeClusterAutopilotCmd);
+            OnCommandRequested?.Invoke(shown);
             return true;
+        }
+
+        /// <summary>
+        /// What the port or site is that is picked. Without a route it is the port where the ship lies, when its body is picked. A
+        /// belt is no place with a text.
+        /// </summary>
+        private string PlaceBlock(SolarChartRoute route, SolarChartBody body)
+        {
+            if (!string.IsNullOrEmpty(SelectedClusterId)) return string.Empty;
+            var here = CurrentFrame.Vantage;
+            bool isHere = route == null && body != null && string.Equals(body.Id, here.Body, StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrEmpty(SelectedPortId) || string.Equals(SelectedPortId, body.Id, StringComparison.OrdinalIgnoreCase));
+            var about = route != null ? route.About : isHere ? here.About : null;
+            if (about == null) return string.Empty;
+            return $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(route != null ? route.To : here.Port)}</b></color>\n{about.MarkupWithKind}\n";
         }
 
         private void RefreshSelectedDossier()
@@ -1355,10 +1310,10 @@ namespace TacSim.UI
                 : CurrentFrame.FindRouteForBodyOrPort(body?.Id);
             string questHeader = string.Empty;
             int stepNo = TacSimQuestJournal.GuidedStepNumber(_questJournal?.GetTrackedActiveQuest()?.Key);
-            string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
             if (_needsRigRecovery && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
-                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore (+tv/1 recover go) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
+                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
             }
             else if (IsArrivedAtQuestDestination && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
@@ -1375,13 +1330,13 @@ namespace TacSim.UI
                     ? CurrentFrame.Vantage.Port
                     : CurrentFrame?.Vantage?.Body;
                 bool hasPf = trackedQ != null
-                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady)
-                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfReady);
+                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfStocked)
+                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfStocked);
                 if (hasPf)
                 {
-                    string pfCol = pfReady ? "#55EE99" : "#FFD166";
+                    string pfCol = TacSimQuestJournal.PreflightColorHex(pfSummary);
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
-                    if (!pfReady)
+                    if (!pfStocked)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
                         bool isAboardDocked = !aboardBlocked && _boundTradeState != null &&
@@ -1393,11 +1348,11 @@ namespace TacSim.UI
                             _questJournal.TryGetSailingPreflightReadiness(_boundTradeState, out mapPf);
                         bool missingMinedOre = hasMapPf && !mapPf.CargoOk && !mapPf.CargoNeedsBuy;
                         bool buyCargoMissing = hasMapPf && !mapPf.CargoOk && mapPf.CargoNeedsBuy;
-                        bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
+                        bool isSurfacePad = (_boundTradeState != null && _boundTradeState.IsOnPad) || TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
                             TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState?.ActiveVenue);
                         if (missingMinedOre && !hasRestock)
                         {
-                            questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.</color>\n";
+                            questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>{TacSimRecoverRig.Command}</b> or <b>+chart/ground</b>) before undocking.</color>\n";
                         }
                         else if (isSurfacePad)
                         {
@@ -1439,103 +1394,38 @@ namespace TacSim.UI
                 _questJournal.TryGetActiveSurfaceMiningStatus(out var solarMine) &&
                 !solarMine.MineDone)
             {
-                var trackedQ = _questJournal.GetTrackedActiveQuest();
-                string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
-                    ? CurrentFrame.Vantage.Port
-                    : CurrentFrame?.Vantage?.Body;
-                if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-                {
-                    int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
-                    int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-                    bool pfOk = fuelT > 0 && provD > 0;
-                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
-                    string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                    questHeader += $"<color={pfCol}><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
-                    if (!pfOk && trackedQ != null)
-                    {
-                        bool aboardBlocked = IsAshoreBlocked();
-                        bool isAboardDocked = !aboardBlocked && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
-                        QuestTradeNeed restockNeed = default;
-                        bool hasRestock = !aboardBlocked && _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
-                        if (aboardBlocked)
-                        {
-                            string blockNote = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked
-                                ? "Hull wrecked — drive offline."
-                                : (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive
-                                    ? "6-DOF docking active — complete or abort dock first."
-                                    : "Voyage under way — dock first to restock.");
-                            questHeader += $"<color=#FF9977>{blockNote}</color>\n";
-                        }
-                        else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
-                        {
-                            questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
-                        }
-                        else if (isAboardDocked)
-                        {
-                            questHeader += "<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock before undocking.</color>\n";
-                        }
-                        else if (hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
-                        {
-                            questHeader += $"<color=#FFD166>Restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b> (<b>+market/list</b>).</color>\n";
-                        }
-                    }
-                }
+                questHeader += $"<b>{MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b>: <color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(solarMine))}</color>\n";
             }
             // Wave 177: Real wall-clock ETA, live ship fuel/stores readiness, and destination cargo payout
             string liveRouteBlock = string.Empty;
             if (route != null)
             {
-                var passage = route.Loaded ?? route.Empty;
-                if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
+                if (route.Loaded != null || route.Full != null)
                 {
                     var rsb = new StringBuilder(180);
-                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
-                    int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-                    int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
                     int legCount = Math.Max(1, route.Legs.Count);
-                    if (!string.IsNullOrEmpty(realEta))
-                    {
-                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {realEta} ({legCount} {(legCount == 1 ? "leg" : "legs")} · {needFuelT}t fuel · {needStoresD}d stores)\n");
-                    }
+                    string Takes(SolarChartPassage it) => $"{RealTime(it)}, {it.BurnTonnes:0.#}t fuel and {it.CrewDays:0.#}d stores";
+                    var takes = new List<string>();
+                    if (route.Loaded != null) takes.Add($"{LoadWords} {Takes(route.Loaded)}");
+                    if (route.Full != null && CurrentFrame.Vantage.IsAboard) takes.Add($"with a full hold {Takes(route.Full)}");
+                    if (takes.Count > 0)
+                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {string.Join("; ", takes)} ({legCount} {(legCount == 1 ? "leg" : "legs")})\n");
                     if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                     {
-                        bool lowFuel = needFuelT > 0 && _boundTradeState.TankTonnes < needFuelT;
-                        bool lowStores = needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD;
-                        if (!lowFuel && !lowStores)
-                        {
-                            rsb.Append($"<color=#55EE99><b>[SHIP READY]</b></color> Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
-                        }
-                        else
-                        {
-                            var shortParts = new List<string>(2);
-                            if (lowFuel)
-                                shortParts.Add($"Fuel {_boundTradeState.TankTonnes}/{needFuelT}t (+{needFuelT - _boundTradeState.TankTonnes}t)");
-                            if (lowStores)
-                                shortParts.Add($"Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d (+{needStoresD - _boundTradeState.StoresCrewDays}d)");
-                            rsb.Append($"<color=#FFAA44><b>[LOW SUPPLIES]</b></color> {string.Join(" · ", shortParts)}\n");
-                        }
-                        string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+                        rsb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, route.PortId));
+                        string portKey = route.PortId;
                         if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
                         {
                             var payout = netPnl.Payout;
-                            bool isBestRoute = !string.IsNullOrEmpty(BestSellRoutePortId) &&
-                                string.Equals(BestSellRoutePortId, portKey, StringComparison.OrdinalIgnoreCase);
-                            string bestTag = isBestRoute ? " <color=#55EE99><b>[BEST SELL]</b></color>" : string.Empty;
-                            string netText = string.Empty;
-                            if (netPnl.HasCostBasis)
-                            {
-                                long netCr = netPnl.NetPnlMinor / 100;
-                                string netColor = netCr > 0 ? "#55EE99" : (netCr < 0 ? "#FF7766" : "#CCCCCC");
-                                string netSign = netCr > 0 ? "+" : string.Empty;
-                                string netLabel = netCr == 0 ? "break-even" : $"{netSign}{netCr}cr net";
-                                netText = $" <color={netColor}>({netLabel})</color>";
-                            }
-                            rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr{netText} at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}{bestTag}\n");
+                            long netCr = netPnl.NetPnlMinor / 100;
+                            string netColor = netCr > 0 ? "#55EE99" : (netCr < 0 ? "#FF7766" : "#CCCCCC");
+                            string netText = $" <color={netColor}>({netPnl.Label})</color>";
+                            rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr{netText} at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}\n");
                         }
                         if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portKey, out var arb))
                         {
                             string qtyHint = arb.LoadableQty > 0
-                                ? $", est. +{arb.EstTotalProfitMinor / 100}cr for {arb.LoadableQty}t"
+                                ? $", est. +{arb.EstTotalProfitMinor / 100}cr for {arb.LoadableQty}t, before fuel"
                                 : string.Empty;
                             rsb.Append($"<color=#66EEAA><b>Outbound trade:</b></color> Buy {MushProtocol.EscapeUnityRichText(arb.ItemLabel)} @ {arb.AskUnitMinor / 100}cr → Sell {MushProtocol.EscapeUnityRichText(arb.DestLabel)} @ {arb.DestBidMinor / 100}cr (+{arb.UnitSpreadMinor / 100}cr/t{qtyHint})\n");
                         }
@@ -1559,14 +1449,8 @@ namespace TacSim.UI
                     RefreshClusterLicenseReadiness();
                     if (!string.IsNullOrEmpty(ClusterLicenseStatusSnapshot))
                     {
-                        var st = ResolveClusterLicenseStanding();
-                        string licColor = !st.HasLicense
-                            ? "#88CCEE"
-                            : string.Equals(st.LicenseState, "active", StringComparison.OrdinalIgnoreCase)
-                                ? "#55EE99"
-                                : string.Equals(st.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
-                                    ? "#FFDD66"
-                                    : "#FF7766";
+                        var may = LicenseView.Data != null && LicenseView.Data["authorized"].Kind == JsonKind.Bool ? LicenseView.Data.Bool("authorized") : (bool?)null;
+                        string licColor = may == null ? "#88CCEE" : may == true ? "#55EE99" : "#FF7766";
                         licLine = $"<color={licColor}><b>Prospecting {MushProtocol.EscapeUnityRichText(ClusterLicenseStatusSnapshot)}</b></color>\n";
                     }
                     clusterDossierBlock =
@@ -1576,16 +1460,19 @@ namespace TacSim.UI
                     break;
                 }
             }
-            _dossierText.text = clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            _dossierText.text = PlaceBlock(route, body) + clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
             RefreshPreflightDrawer(route);
 
-            bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
+            bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.PortId, out _, maxLen: 48);
             bool departBlocked = IsDepartureBlocked(out string departLabel);
             // Review B-208: Clarify that the port DEPART CTA targets the cluster's anchor port (not the belt itself).
-            if (!departBlocked && hasPort && !string.IsNullOrEmpty(SelectedClusterId) &&
-                departLabel.StartsWith("DEPART", StringComparison.OrdinalIgnoreCase))
+            if (!departBlocked && !string.IsNullOrEmpty(SelectedClusterId))
             {
-                departLabel = $"ANCHOR PORT ({route.To.ToUpperInvariant()})";
+                if (hasPort)
+                    departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
+                else if (string.Equals(SelectedBodyId, CurrentFrame.Vantage.Body, StringComparison.OrdinalIgnoreCase) &&
+                    IsShipAtVantagePort())
+                    departLabel = "AT ANCHOR PORT";
             }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
@@ -1602,11 +1489,18 @@ namespace TacSim.UI
             }
             if (_inlineTurnaroundCmds.Count > 0)
             {
+                string sends = string.Join("\n", _inlineTurnaroundCmds);
+                if (_boundTradeState.AreSuppliesOut(sends)) return false;
+                if (!_twice.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
                 OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                _boundTradeState.NoteTradeSent(sends);
+                DrawInlineFixAsSent(sends);
                 return true;
             }
             if (_inlineFixStepsAshore)
             {
+                // The character walks to the airlock, and does not while a window is open.
+                SetOpen(false);
                 OnCommandRequested?.Invoke("+ship/leave");
                 return true;
             }
@@ -1619,6 +1513,14 @@ namespace TacSim.UI
             return false;
         }
 
+        private bool DrawInlineFixAsSent(string sends)
+        {
+            bool isOut = _boundTradeState.AreSuppliesOut(sends);
+            if (isOut && _pfFixBtnLbl != null) _pfFixBtnLbl.text = TacSimHudController.SentLabel;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = !isOut;
+            return isOut;
+        }
+
         private void RefreshPreflightDrawer(SolarChartRoute route)
         {
             _inlineTurnaroundCmds.Clear();
@@ -1628,18 +1530,17 @@ namespace TacSim.UI
             PreflightStoresReady = true;
 
             if (_preflightDrawerBar == null) return;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = true;
 
             Color okBg = new Color(0.08f, 0.32f, 0.22f, 0.95f);
             Color warnBg = new Color(0.46f, 0.20f, 0.12f, 0.96f);
             Color infoBg = new Color(0.08f, 0.18f, 0.28f, 0.94f);
             Color goldBg = new Color(0.38f, 0.28f, 0.08f, 0.95f);
 
-            var passage = route?.Loaded ?? route?.Empty;
-            int needFuelT = passage != null && passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-            int needStoresD = passage != null && passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
+            var passage = hasHull && route != null ? _boundTradeState.Passages.To(route.PortId) : null;
 
-            if (!hasHull || route == null || (needFuelT <= 0 && needStoresD <= 0))
+            if (passage?.TankNeededT == null)
             {
                 if (_pfFuelPillBg != null) _pfFuelPillBg.color = infoBg;
                 if (_pfFuelPillText != null) _pfFuelPillText.text = hasHull ? $"FUEL {_boundTradeState.TankTonnes}t" : "FUEL —";
@@ -1651,38 +1552,30 @@ namespace TacSim.UI
                 return;
             }
 
-            int haveFuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
-            int haveStoresD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            PreflightFuelReady = needFuelT <= 0 || haveFuelT >= needFuelT;
-            PreflightStoresReady = needStoresD <= 0 || haveStoresD >= needStoresD;
+            PreflightFuelReady = !(passage.TankShortT > 0);
+            PreflightStoresReady = !(passage.StoresShortDays > 0);
 
-            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? okBg : warnBg;
+            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? infoBg : warnBg;
             if (_pfFuelPillText != null)
             {
                 _pfFuelPillText.text = PreflightFuelReady
-                    ? $"✓ FUEL {haveFuelT}/{needFuelT}t"
-                    : $"✗ FUEL {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)";
+                    ? $"FUEL {passage.TankT}/{passage.TankNeededT}t"
+                    : $"✗ FUEL {passage.TankT}/{passage.TankNeededT}t (+{passage.TankShortT}t)";
             }
 
-            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? okBg : warnBg;
+            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? infoBg : warnBg;
             if (_pfStoresPillText != null)
             {
                 _pfStoresPillText.text = PreflightStoresReady
-                    ? $"✓ STORES {haveStoresD}/{needStoresD}d"
-                    : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
+                    ? $"STORES {passage.StoresDays}/{passage.StoresNeededDays}d"
+                    : $"✗ STORES {passage.StoresDays}/{passage.StoresNeededDays}d (+{passage.StoresShortDays}d)";
             }
 
-            string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+            string portKey = route.PortId;
             if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
             {
                 if (_pfHoldPillBg != null) _pfHoldPillBg.color = goldBg;
-                string netSuffix = string.Empty;
-                if (netPnl.HasCostBasis)
-                {
-                    long netCr = netPnl.NetPnlMinor / 100;
-                    netSuffix = netCr > 0 ? $" (+{netCr}cr net)" : (netCr < 0 ? $" ({netCr}cr net)" : " (even)");
-                }
-                if (_pfHoldPillText != null) _pfHoldPillText.text = $"★ CARGO ~{netPnl.Payout.EstimatedGrossMinor / 100}cr{netSuffix}";
+                if (_pfHoldPillText != null) _pfHoldPillText.text = $"★ CARGO ~{netPnl.Payout.EstimatedGrossMinor / 100}cr ({netPnl.Label})";
             }
             else if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portKey, out var arb))
             {
@@ -1709,8 +1602,8 @@ namespace TacSim.UI
             }
 
             var plan = _boundTradeState.ComputeDockedTurnaroundPlan(
-                targetFuelTonnes: PreflightFuelReady ? -1 : needFuelT,
-                targetStoresDays: PreflightStoresReady ? -1 : needStoresD);
+                targetFuelTonnes: PreflightFuelReady ? -1 : _boundTradeState.FuelForVoyage(passage).Value,
+                targetStoresDays: PreflightStoresReady ? -1 : passage.StoresNeededDays.Value);
 
             if (!PreflightFuelReady && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))
                 _inlineTurnaroundCmds.Add(plan.FuelBuyCommand);
@@ -1720,14 +1613,15 @@ namespace TacSim.UI
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                bool both = _inlineTurnaroundCmds.Count == 2;
+                bool fuel = !both && !PreflightFuelReady && plan.HasFuelBuy;
+                _inlineTurnaroundTotal = $"{(both ? plan.TotalCostMinor : fuel ? plan.FuelBuy.CostMinor : plan.StoresBuy.CostMinor) / 100.0:0.00}cr";
                 if (_pfFixBtnLbl != null)
                 {
-                    if (_inlineTurnaroundCmds.Count == 2)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL & STORES ({plan.TotalCostMinor / 100.0:0.00}cr)";
-                    else if (!PreflightFuelReady && plan.HasFuelBuy)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL +{plan.FuelBuy.BuyQuantity}t ({plan.FuelBuy.CostMinor / 100.0:0.00}cr)";
-                    else
-                        _pfFixBtnLbl.text = $"TOP UP STORES +{plan.StoresBuy.BuyQuantity}d ({plan.StoresBuy.CostMinor / 100.0:0.00}cr)";
+                    string what = both ? "FUEL & STORES" : fuel ? $"FUEL +{plan.FuelBuy.BuyQuantity}t" : $"STORES +{plan.StoresBuy.BuyQuantity}d";
+                    _pfFixBtnLbl.text = $"TOP UP {what} ({_inlineTurnaroundTotal})";
+                    string sends = string.Join("\n", _inlineTurnaroundCmds);
+                    if (!DrawInlineFixAsSent(sends)) _twice.RedrawnToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl);
                 }
             }
             else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))
@@ -1833,7 +1727,7 @@ namespace TacSim.UI
                     {
                         var route = CurrentFrame.Routes[i];
                         bool isQuestRoute = IsQuestDestinationRoute(route);
-                        bool isSel = string.Equals(route.To, SelectedPortId, StringComparison.OrdinalIgnoreCase) ||
+                        bool isSel = string.Equals(route.PortId, SelectedPortId, StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(route.Body, SelectedBodyId, StringComparison.OrdinalIgnoreCase);
                         bool highlight = isSel || isQuestRoute;
                         Color32 routeCol = isQuestRoute
@@ -2043,15 +1937,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

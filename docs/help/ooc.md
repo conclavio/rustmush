@@ -18,5 +18,5 @@ Limbo, so `+ic` is the way back to it.
 field, aboard a ship or another vehicle, on your way somewhere, or held in
 custody. Leave those the way the story leaves them, then step out.
 
-Related topics: "help ports" (the five ports and the way in), "help
+Related topics: "help ports" (the six ports and the way in), "help
 getting-started".

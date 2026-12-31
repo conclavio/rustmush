@@ -25,6 +25,7 @@
 #[cfg_attr(test, macro_use)]
 mod test_checks;
 
+pub mod billets;
 pub mod boot;
 pub mod commands;
 pub mod crew_control;
@@ -103,12 +104,12 @@ pub use graph::{
     verify_projections,
 };
 pub use journey::{
-    CarrierHooks, CarrierHooksState, CarrierJourney, CarrierJourneyError, CarrierJourneyWire,
-    JourneyBook, JourneyId, JourneyState, MAX_CARRIER_JOURNEYS, MAX_CARRIER_SUBTREE,
-    MAX_JOURNEY_ANOMALY_BYTES, MAX_JOURNEYS_VISITED_PER_FIRE, MAX_JOURNEYS_WORKED_PER_FIRE,
-    carrier_journey_key, dock_carrier_at_destination, fail_carrier_journey,
-    promote_carrier_journey, recouple_carrier_journey, resume_carrier_journey,
-    retire_finished_journey, same_place, under_way_root_of,
+    AfterChange, CarrierHooks, CarrierHooksState, CarrierJourney, CarrierJourneyError,
+    CarrierJourneyWire, CarrierPhase, JourneyBook, JourneyId, JourneyState, MAX_CARRIER_JOURNEYS,
+    MAX_CARRIER_SUBTREE, MAX_JOURNEY_ANOMALY_BYTES, MAX_JOURNEYS_VISITED_PER_FIRE,
+    MAX_JOURNEYS_WORKED_PER_FIRE, carrier_journey_key, dock_carrier_at_destination,
+    fail_carrier_journey, promote_carrier_journey, recouple_carrier_journey,
+    resume_carrier_journey, retire_finished_journey, same_place, under_way_root_of,
 };
 pub use route::{
     CadenceId, DistanceLaw, DriveProfile, DriveProfileWire, LegDef, LegDefWire, MAX_HAZARD_BAND,
@@ -124,7 +125,9 @@ pub use station::{
     MAX_STATION_FALLBACKS, StationFallback, StationFallbacks, StationTopologyError,
     declare_station, vacate_station,
 };
-pub use transition::{Plan, SpatialError, Transition, apply, move_carrier_subtree, plan, run};
+pub use transition::{
+    Plan, SpatialError, Transition, apply, compartment_takes, move_carrier_subtree, plan, run,
+};
 pub use window::{
     MAX_WINDOWS, OpenWindow, arc_between, close_window, declare_compartment, metric_between,
     open_passive_domain, open_window, participants, place, place_interior, pose_of,
@@ -998,6 +1001,9 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     // must also stop granting control).
     for actor in crew_refresh {
         links::refresh_actor_links(ctx.w, actor);
+    }
+    for unit in actor_seats {
+        journey::helm_changed(ctx, unit);
     }
     if let Some(d) = retired_hosted {
         let _ = domain::release_activation(ctx, d);

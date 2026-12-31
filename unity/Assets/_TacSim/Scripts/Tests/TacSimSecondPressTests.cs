@@ -1,0 +1,328 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.Tests
+{
+    /// <summary>The second press for an act that spends or ends something (ruling Q-53-7).</summary>
+    public sealed class TacSimSecondPressTests
+    {
+        [SetUp]
+        public void Rest()
+        {
+            TacSimSecondPress.DropWaiting();
+            Time.unscaledTime = 100f;
+        }
+
+        [TearDown]
+        public void PutBack()
+        {
+            TacSimSecondPress.DropWaiting();
+            Time.unscaledTime = 0f;
+        }
+
+        /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
+        internal static void ReadEmptyPlan(TacSimHudController hud) => hud.ReadHulls(HullsFeed.With());
+
+        [Test]
+        public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
+        {
+            var twice = new TacSimSecondPress();
+            Assert.IsFalse(twice.Press("@econ/pay 1/12=5", "pays 5cr"));
+            Assert.IsTrue(twice.IsArmed("@econ/pay 1/12=5", "pays 5cr"));
+
+            // Another destination, and then another price, are each a new act.
+            Assert.IsFalse(twice.IsArmed("@econ/pay 1/13=5", "pays 5cr"));
+            Assert.IsFalse(twice.Press("@econ/pay 1/13=5", "pays 5cr"));
+            Assert.IsFalse(twice.Press("@econ/pay 1/13=5", "pays 6cr"));
+            Assert.IsTrue(twice.Press("@econ/pay 1/13=5", "pays 6cr"));
+            Assert.IsFalse(twice.Waits);
+            Assert.IsFalse(twice.Press(string.Empty));
+            Assert.IsFalse(twice.Waits);
+        }
+
+        [Test]
+        public void OneActWaitsAtATime_AndTheOtherButtonGoesBackToRest()
+        {
+            var trade = new TacSimSecondPress();
+            var law = new TacSimSecondPress();
+            bool shown = false;
+            trade.Press("+coop/release", "Salt Moth", waits => shown = waits);
+            Assert.IsTrue(shown);
+            law.Press("+debts/pay 12");
+            Assert.IsFalse(shown);
+            Assert.IsFalse(trade.Press("+coop/release", "Salt Moth"));
+        }
+
+        [Test]
+        public void ForgetsTheActWhenItsTimeEnds_WhenTheWindowCloses_AndOnAnotherCharacter()
+        {
+            var root = new GameObject("SecondPressRoot");
+            try
+            {
+                bool shown = false;
+                bool open = true;
+                var twice = new TacSimSecondPress(() => open);
+                twice.Press("+coop/release", string.Empty, waits => shown = waits);
+                Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
+                Assert.IsFalse(twice.IsArmed("+coop/release"));
+                TacSimSecondPress.Tick();
+                Assert.IsFalse(shown);
+
+                twice.Press("+coop/release", string.Empty, waits => shown = waits);
+                open = false;
+                Assert.IsFalse(twice.Press("+coop/release"));
+
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                twice.Disarm();
+                twice.Press("+coop/release", string.Empty, waits => shown = waits);
+                Assert.IsTrue(shown);
+                hud.ResetSessionState();
+                Assert.IsFalse(shown);
+                Assert.IsFalse(twice.Waits);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void NoDeskKeepsAnArmedFlagOfItsOwn()
+        {
+            // These are states of the ship or of the server's own quote, and the typing focus.
+            var allowed = new Regex("AutoLock|EndUserPreview|chatFocus|Unarmed|ArmedSlot|ArmedMount|AutoTarget|FireRule");
+            var field = new Regex(@"^\s*private\s+(?:static\s+)?(?:bool|string|float|int|Text|Button)\s+(_\w*[aA]rmed\w*|_\w*(?:ConfirmKey|ConfirmUntil))\b");
+            var bad = new List<string>();
+            var files = Directory.GetFiles(Path.GetDirectoryName(Path.GetDirectoryName(ScriptPath("Runtime/UI/TacSimSecondPress.cs"))), "*.cs", SearchOption.AllDirectories);
+            Assert.Greater(files.Length, 50);
+            foreach (string file in files)
+            {
+                string name = Path.GetFileName(file);
+                // The Content Studio edits a draft on this computer, with an Undo, and sends no order. Two of its
+                // screens do not say Studio in their names.
+                if (name.Contains("Studio") || name.Contains("Audit") ||
+                    name == "TacSimQuestNpcView.cs" || name == "TacSimStationLayoutView.cs") continue;
+                foreach (string line in File.ReadLines(file))
+                {
+                    var m = field.Match(line);
+                    if (m.Success && !allowed.IsMatch(m.Groups[1].Value)) bad.Add($"{name}: {m.Groups[1].Value}");
+                }
+            }
+            CollectionAssert.IsEmpty(bad);
+        }
+
+        private static JsonNode PortFeed(string hull = "Starling") => JsonNode.Parse(@"{
+            ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""credits_minor"": 5000000,
+            ""market_bulletins"": { ""by_good"": {
+                ""metals"": [
+                    { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 25, ""is_current_port"": true },
+                    { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 25, ""is_current_port"": false }
+                ] } },
+            ""ship"": { ""hull_id"": ""#99"", ""hull_name"": """ + hull + @""", ""docked"": true,
+                ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                    ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] } }
+        }");
+
+        [Test]
+        public void LoadPlan_WaitsForTheFiledPlan_AndStartsWhereThatEnds()
+        {
+            var root = new GameObject("LoadPlanRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(PortFeed());
+                void LoadPlan()
+                {
+                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                    sent.Clear();
+                    hud.TriggerBulletinSpreadLoadPlanForTests(0);
+                }
+
+                // Nobody read the plan since login: it can end at another port, so the run waits for it.
+                LoadPlan();
+                CollectionAssert.IsEmpty(sent, "B-133");
+                ReadEmptyPlan(hud);
+
+                LoadPlan();
+                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals all short=partial min=270" }, sent);
+
+                // A second run buys where the filed plan ends.
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
+                    HullsFeed.Step(1, "", HullsFeed.Buy("metals", 25), "ceres"), HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, "", HullsFeed.Sell("metals"), "stickney"))));
+                hud.PlanDraft.Close();
+                LoadPlan();
+                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Checked(sent)[0], "B-133");
+                Assert.AreEqual("+ship/order buy metals 25 short=hold max=210", PassageFeed.Checked(sent)[1]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void ARunSailsToItsFirstPortOnlyWhenTheFiledPlanEndsElsewhere()
+        {
+            var plan = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("stickney"), "ceres"));
+            Assert.AreEqual("ceres", TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "ceres"));
+            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "stickney"));
+            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new TacSimSailingPlan(), "ceres", "ceres"));
+        }
+
+        [Test]
+        public void TheSimulator_AsksAgainBeforeTheMatchIsGivenUp()
+        {
+            var root = new GameObject("GiveUpRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.Overlays.OnCommandRequested += sent.Add;
+                hud.Overlays.ShowArenaLobbyModal(true);
+                sent.Clear();
+                var row = Part(root, "SimMgmtRow");
+                foreach (string act in new[] { "CONCEDE", "ABORT" })
+                {
+                    Click(row, act);
+                    CollectionAssert.IsEmpty(sent);
+                    Click(row, "CONFIRM " + act);
+                    CollectionAssert.AreEqual(new[] { "sim " + act.ToLowerInvariant() }, sent);
+                    sent.Clear();
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TradeFields_StartFreshForTheNextCharacter()
+        {
+            var root = new GameObject("TradeFieldsRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var fields = new List<InputField>();
+                var starts = new List<string>();
+                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody,
+                    Part(root, "SailingTabBody"), Part(root, "ExchangeTabBody") })
+                    foreach (var f in body.GetComponentsInChildren<InputField>(true))
+                    {
+                        fields.Add(f);
+                        starts.Add(f.text);
+                    }
+                Assert.Greater(fields.Count, 40);
+                string leg = hud.SailingLegPreviewCommandSnapshot;
+                foreach (var f in fields) f.text = "Old Name";
+                hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
+                Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
+                Click(root, "Cryst: Hold");
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                // The leg builder: a departure at the next preset hour and a later arrival, then a wait for the next rig.
+                Click(root, "Sched Depart");
+                Click(root, "At: Now");
+                Click(root, "There: Soonest");
+                Click(root, "LEG: DEPART");
+                Click(root, "Good: metals");
+                Click(root, "LEG: BUY");
+                Click(root, "Mode: Qty");
+                Click(root, "LEG: SELL");
+                Click(root, "All Rigs");
+                Assert.AreNotEqual(leg, hud.SailingLegPreviewCommandSnapshot);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.SellBids);
+                hud.SetExchangeOnlyInHold(true);
+                hud.SetExchangeOnlyProfitable(true);
+                hud.SetExchangeSpreadsFromHereOnly(true);
+
+                hud.ResetSessionState();
+
+                for (int i = 0; i < fields.Count; i++)
+                    Assert.AreEqual(starts[i], fields[i].text, fields[i].gameObject.name);
+                Assert.AreEqual("passage", hud.EconomyPanels.SelectedEscortMode);
+                Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
+                Assert.IsTrue(Shows(root, "Board: Here"));
+                Assert.IsTrue(Shows(root, "Cryst: Hold"));
+                Assert.AreEqual(leg, hud.SailingLegPreviewCommandSnapshot);
+                Click(root, "Sched Depart");
+                Assert.IsTrue(Shows(root, "There: Soonest"));
+                Click(root, "At: Now");
+                Assert.IsTrue(Shows(root, "At: +15m"));
+                Click(root, "LEG: DEPART");
+                Click(root, "LEG: BUY");
+                Click(root, "LEG: SELL");
+                Assert.IsTrue(Shows(root, "All Rigs"));
+                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.All, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
+                Assert.IsFalse(hud.ExchangeOnlyInHold || hud.ExchangeOnlyProfitable || hud.ExchangeSpreadsFromHereOnly);
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);
+                hud.EconomyPanels.SetJobsVenueForTests("stickney");
+                StringAssert.DoesNotContain("haul", hud.EconomyPanels.BoardAskedForTests);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+        private static bool Shows(GameObject root, string label)
+        {
+            foreach (var text in root.GetComponentsInChildren<Text>(true))
+                if (text.text == label) return true;
+            return false;
+        }
+
+        private static GameObject Part(GameObject root, string name)
+        {
+            foreach (var part in root.GetComponentsInChildren<Transform>(true))
+                if (part.gameObject.name == name) return part.gameObject;
+            Assert.Fail($"no part '{name}'");
+            return null;
+        }
+
+        private static void Click(GameObject root, string label)
+        {
+            foreach (var button in root.GetComponentsInChildren<Button>(true))
+            {
+                var text = button.GetComponentInChildren<Text>(true);
+                if (text == null || text.text != label || !button.interactable) continue;
+                button.onClick.Invoke();
+                return;
+            }
+            Assert.Fail($"no button '{label}'");
+        }
+
+        private static string ScriptPath(string relative)
+        {
+            for (string dir = Directory.GetCurrentDirectory(); !string.IsNullOrEmpty(dir); dir = Directory.GetParent(dir)?.FullName)
+                foreach (string assets in new[] { "Assets", Path.Combine("unity", "Assets") })
+                {
+                    string path = Path.Combine(dir, assets, "_TacSim", "Scripts", relative);
+                    if (File.Exists(path)) return path;
+                }
+            throw new FileNotFoundException(relative);
+        }
+    }
+}

@@ -139,7 +139,11 @@ fn refit(rig: &mut Rig, pilot: ObjId, escort: ObjId) -> tacsim::port::bay_work::
         pilot,
         &format!("+bay/order #{}=replace", escort.0),
     );
-    assert!(taken.contains("taken in the workshop"), "{taken}");
+    // The part is the workshop's, so nothing says that it came from her hold.
+    assert!(
+        taken.contains("taken in the workshop: fit cannon with 105 mm cannon mount."),
+        "{taken}"
+    );
     let queued = drain(&mut rig.tw);
     land_all(rig, &queued);
     let due = order(rig, escort).due_ic;

@@ -22,7 +22,7 @@
 //! the story sends each number-taking action on another principal's real
 //! licence and filed mind (`foreign_reads_as_missing`).
 use super::paid_purchase::runtime::{Running, STEP, rows};
-use super::player_market::{CREDIT, acknowledged};
+use super::player_market::{CREDIT, acknowledged, organization};
 use super::player_market_commands::{
     Known, TestResult, World, active, assert_private, await_own, known_accounts, open_shells,
     same_refusal, saved, until_own, world,
@@ -41,6 +41,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout};
 
 const NOT_OPEN: &str = "The mind market is not open here.";
+const NOT_FOR_ORG: &str = "You do not act for that organization.";
 const COUNTER: &str = "Listing and buying minds happen at a market counter.";
 const EMPTY: &str = "No minds are for sale at this counter.";
 /// The engine's ingress refusal of a request that fails `validate`.
@@ -74,7 +75,12 @@ fn refused(response: MindResponse) -> TestResult<(String, String)> {
     }
 }
 /// One panel query as `actor`: the keyframe's data on `feed`.
-async fn panel(server: &Running, actor: ObjId, feed: &str, params: Value) -> TestResult<Value> {
+pub(super) async fn panel(
+    server: &Running,
+    actor: ObjId,
+    feed: &str,
+    params: Value,
+) -> TestResult<Value> {
     match server.query(actor, feed, params).await? {
         OutputEvent::Panel {
             feed: got, data, ..
@@ -138,31 +144,52 @@ fn thirteen(n: u64, at: &str) -> TestResult<Vec<(MarketAction, String)>> {
     let c = || code(at);
     Ok(vec![
         (
-            MarketAction::Quote { code: c()? },
+            MarketAction::Quote {
+                code: c()?,
+                organization: None,
+            },
             format!("+minds/buy {at}"),
         ),
         (
-            MarketAction::Pay { code: c()? },
+            MarketAction::Pay {
+                code: c()?,
+                organization: None,
+            },
             format!("+minds/buy/pay {at}"),
         ),
         (
-            MarketAction::Complete { code: c()? },
+            MarketAction::Complete {
+                code: c()?,
+                organization: None,
+            },
             format!("+minds/buy/complete {at}"),
         ),
         (
-            MarketAction::Refund { code: c()? },
+            MarketAction::Refund {
+                code: c()?,
+                organization: None,
+            },
             format!("+minds/buy/refund {at}"),
         ),
         (
-            MarketAction::Renew { licence: n },
+            MarketAction::Renew {
+                licence: n,
+                organization: None,
+            },
             format!("+minds/renew {n}"),
         ),
         (
-            MarketAction::RenewPay { licence: n },
+            MarketAction::RenewPay {
+                licence: n,
+                organization: None,
+            },
             format!("+minds/renew/pay {n}"),
         ),
         (
-            MarketAction::RenewDecline { licence: n },
+            MarketAction::RenewDecline {
+                licence: n,
+                organization: None,
+            },
             format!("+minds/renew/decline {n}"),
         ),
         (
@@ -307,6 +334,7 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
                 p.buyer,
                 MarketAction::Pay {
                     code: code("feed0001")?,
+                    organization: None,
                 },
             )
             .await?,
@@ -360,12 +388,16 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
             (
                 MarketAction::Quote {
                     code: code("feed0001")?,
+                    organization: None,
                 },
                 "+minds/buy feed0001",
                 "no_listing",
             ),
             (
-                MarketAction::Renew { licence: 999 },
+                MarketAction::Renew {
+                    licence: 999,
+                    organization: None,
+                },
                 "+minds/renew 999",
                 "no_licence",
             ),
@@ -414,11 +446,289 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
     result?
 }
 
+/// Doc 53 unit CL.23: what the raw exchange and the raw draft desk alone could do, typed, each beside
+/// its line.
+/// - An organization, by its number: every act whose line takes `org=`, and both panels, refuse
+///   `NOT_FOR_ORG` to a character without the grant, for an organization that does not exist too. With
+///   the grant each reads the organization's own nothing, as `org=Guild` does.
+/// - The author's: `Rate`, `File`, `Update`, `Attest` and `Claim` refuse with the line's bytes; a
+///   `File` reserves the charter, and then wants a rating; a `Fork` is staged, and what became of it
+///   follows on the actor's output; a `Rate` is handed to the Registry, whose own line follows.
+/// - The author's are behind the workshop's gate, as the line is: the accountless character is
+///   told of no mind of theirs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn typed_author_and_organization_requests_answer_as_their_lines() -> TestResult {
+    let mut w = world("mush-cl23-typed", 2).await?;
+    let budget = mush_storykit::StoryBudget::new(10);
+    let story = async {
+        let p = w.launch.principals;
+        let guild = organization(&w.server, "Guild").await?.0;
+        let acts = |organization| -> TestResult<Vec<(MarketAction, String)>> {
+            let code = || code("feed0001");
+            Ok(vec![
+                (
+                    MarketAction::Quote {
+                        code: code()?,
+                        organization,
+                    },
+                    "+minds/buy feed0001".into(),
+                ),
+                (
+                    MarketAction::Pay {
+                        code: code()?,
+                        organization,
+                    },
+                    "+minds/buy/pay feed0001".into(),
+                ),
+                (
+                    MarketAction::Complete {
+                        code: code()?,
+                        organization,
+                    },
+                    "+minds/buy/complete feed0001".into(),
+                ),
+                (
+                    MarketAction::Refund {
+                        code: code()?,
+                        organization,
+                    },
+                    "+minds/buy/refund feed0001".into(),
+                ),
+                (
+                    MarketAction::Renew {
+                        licence: 1,
+                        organization,
+                    },
+                    "+minds/renew 1".into(),
+                ),
+                (
+                    MarketAction::RenewPay {
+                        licence: 1,
+                        organization,
+                    },
+                    "+minds/renew/pay 1".into(),
+                ),
+                (
+                    MarketAction::RenewDecline {
+                        licence: 1,
+                        organization,
+                    },
+                    "+minds/renew/decline 1".into(),
+                ),
+                (
+                    MarketAction::Attest {
+                        filed: 1,
+                        organization,
+                    },
+                    "@mind/attest 1".into(),
+                ),
+            ])
+        };
+        let theirs = |organization: u64, section: &str| json!({"section": section, "after": null, "organization": organization});
+        for organization in [guild, 999_999] {
+            for (action, line) in acts(Some(organization))? {
+                let reply = refused(typed(&w.server, p.buyer, action).await?)?;
+                check_eq!(
+                    reply,
+                    ("not_for_org".to_owned(), NOT_FOR_ORG.to_owned()),
+                    "{line}"
+                );
+            }
+            for section in ["owner", "paid"] {
+                let asked = theirs(organization, section);
+                let data = panel(&w.server, p.buyer, "mind.holdings", asked).await?;
+                check_eq!(data.get("notice"), Some(&json!(NOT_FOR_ORG)), "{data}");
+                check_eq!(rows_of(&data)?, Vec::<Value>::new());
+            }
+            own_strip_refused(&w, p.buyer, organization).await?;
+        }
+        let grant = format!("@org/grant #{}=Guild roll.holder.org", p.buyer.0);
+        acknowledged(&w.server, grant, "Granted").await?;
+        printed(&w.server, p.buyer)?;
+        for (action, line) in acts(Some(guild))? {
+            let (code, message) = refused(typed(&w.server, p.buyer, action).await?)?;
+            check!(code != "not_for_org", "{line}: {message}");
+            check_eq!(
+                w.server
+                    .command(p.buyer, format!("{line} org=Guild"))
+                    .await?,
+                vec![message],
+                "{line}"
+            );
+        }
+        for section in ["owner", "paid"] {
+            let asked = theirs(guild, section);
+            let data = panel(&w.server, p.buyer, "mind.holdings", asked).await?;
+            check_eq!(data.get("notice"), Some(&Value::Null), "{data}");
+            check_eq!(data.get("organization"), Some(&json!(guild)), "{data}");
+            check_eq!(
+                data.get("offers"),
+                Some(&Value::Null),
+                "offers name a player"
+            );
+        }
+
+        // The author's requests, each beside its line.
+        let _ = saved(&w, p.author, "Sentinel").await?;
+        printed(&w.server, p.author)?;
+        let w = &w;
+        let mind = |request: MindRequest| async move {
+            match w
+                .server
+                .invoke(p.author, InvokeRequest::Mind(request))
+                .await?
+            {
+                InvokeResult::Mind(response) => Ok::<_, Box<dyn std::error::Error>>(response),
+                other => Err(format!("a mind result, not {other:?}").into()),
+            }
+        };
+        let (name, first, no_such) = ("Sentinel", "1", "7");
+        for (request, line, word) in [
+            (
+                MindRequest::Rate {
+                    name: name.into(),
+                    revision: no_such.into(),
+                },
+                "@mind/rate Sentinel@7",
+                "no_revision",
+            ),
+            (
+                MindRequest::File {
+                    name: name.into(),
+                    revision: no_such.into(),
+                    charter_name: None,
+                },
+                "@mind/file Sentinel@7",
+                "no_revision",
+            ),
+            (
+                MindRequest::File {
+                    name: name.into(),
+                    revision: first.into(),
+                    charter_name: Some("c".repeat(81)),
+                },
+                "@mind/file Sentinel@",
+                "refused",
+            ),
+            (
+                MindRequest::Update {
+                    filed: 1,
+                    name: name.into(),
+                    revision: first.into(),
+                },
+                "@mind/update 1 Sentinel@1",
+                "no_filed",
+            ),
+            (
+                MindRequest::Claim {
+                    hulls: vec![77],
+                    text: "They fly like mine.".into(),
+                },
+                "@mind/claim #77 They fly like mine.",
+                "",
+            ),
+        ] {
+            let (code, message) = refused(mind(request).await?)?;
+            check!(word.is_empty() || code == word, "{line}: {code}");
+            check_eq!(
+                w.server.command(p.author, line.into()).await?,
+                vec![message],
+                "{line}"
+            );
+        }
+        let file = || MindRequest::File {
+            name: name.into(),
+            revision: first.into(),
+            charter_name: Some(" Sentinel Line ".into()),
+        };
+        let reserving = "Reserving a charter for this filing first. Once that is confirmed, type \
+                         @mind/file sentinel@1=Sentinel Line again.";
+        check_eq!(
+            mind(file()).await?,
+            MindResponse::Staged {
+                line: reserving.into()
+            }
+        );
+        let outcome = await_own(&w.server, p.author, answered).await?.own;
+        check_eq!(
+            outcome.last().map(String::as_str),
+            Some("Done."),
+            "{outcome:?}"
+        );
+        let (code, message) = refused(mind(file()).await?)?;
+        check_eq!(code, "not_rated");
+        let line = "@mind/file Sentinel@1=Sentinel Line";
+        check_eq!(
+            w.server.command(p.author, line.into()).await?,
+            vec![message]
+        );
+
+        // Staged, and what became of it follows: no Open license 1 is the author's.
+        let fork = MarketAction::Fork {
+            licence: 1,
+            name: "Sentinel Copy".into(),
+        };
+        let (line, outcome) = staged(w, p.author, fork).await?;
+        check_eq!(line, "Forking license 1 as sentinel copy.");
+        check_eq!(
+            outcome.last().map(String::as_str),
+            Some(DRIVER),
+            "{outcome:?}"
+        );
+
+        let rate = MindRequest::Rate {
+            name: name.into(),
+            revision: first.into(),
+        };
+        let handed = "Handing sentinel@1 to the Registry for its rating.";
+        check_eq!(
+            mind(rate).await?,
+            MindResponse::Staged {
+                line: handed.into()
+            }
+        );
+        check!(
+            printed(&w.server, p.author)?.contains(&"Registry preparation queued.".to_owned()),
+            "the Registry says so itself"
+        );
+
+        // Behind the workshop's gate, as the line: each says so in its own words.
+        let gated = InvokeRequest::Mind(file());
+        let InvokeResult::Mind(reply) = w.server.invoke(p.accountless, gated).await? else {
+            return Err("a mind result".into());
+        };
+        let (code, _) = refused(reply)?;
+        check_eq!(code, "missing");
+        let said = w
+            .server
+            .command(p.accountless, "@mind/file Sentinel@1".into())
+            .await?;
+        check_eq!(said, vec!["No such owned mind or revision.".to_owned()]);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let result = budget.hold(story).await;
+    w.server.stop().await?;
+    let _ = std::fs::remove_dir_all(&w.data_dir);
+    result
+}
+
+/// Doc 53 unit CL.23: `mind.market` to `actor`, who does not act for `organization`: it says so, and
+/// tells nothing of what that one buys.
+async fn own_strip_refused(w: &World, actor: ObjId, organization: u64) -> TestResult {
+    let asked = json!({"organization": organization});
+    let data = panel(&w.server, actor, "mind.market", asked).await?;
+    let mut expected = empty_market(NOT_FOR_ORG);
+    expected["organization"] = json!(organization);
+    check_eq!(data, expected);
+    Ok(())
+}
+
 /// The closed `mind.market` keyframe (a format-1 launch).
 fn closed_market() -> Value {
     json!({
         "schema": {"id": "mind.market", "version": 1}, "open": false, "notice": NOT_OPEN,
-        "rows": [], "after": null, "own": {"quotes": [], "waiting": []},
+        "rows": [], "after": null, "own": {"quotes": [], "waiting": []}, "organization": null,
     })
 }
 /// The closed `mind.holdings` keyframe for `section`.
@@ -426,6 +736,7 @@ fn closed_holdings(section: &str) -> Value {
     json!({
         "schema": {"id": "mind.holdings", "version": 1}, "open": false, "notice": NOT_OPEN,
         "section": section, "rows": [], "after": null,
+        "organization": null, "offers": null, "more_offers": false,
     })
 }
 
@@ -491,14 +802,16 @@ async fn typed_market_on_format_one_refuses_not_open_and_the_panels_report_close
 fn empty_market(notice: &str) -> Value {
     json!({
         "schema": {"id": "mind.market", "version": 1}, "open": true, "notice": notice,
-        "rows": [], "after": null, "own": {"quotes": [], "waiting": []},
+        "rows": [], "after": null, "own": {"quotes": [], "waiting": []}, "organization": null,
     })
 }
-/// The open `mind.holdings` keyframe for `section` with no rows.
-fn empty_holdings(section: &str) -> Value {
+/// The open `mind.holdings` keyframe for `section` with no rows, and the `offers` to the actor, which
+/// only the first page of their own paid licenses has.
+fn empty_holdings(section: &str, offers: Value) -> Value {
     json!({
         "schema": {"id": "mind.holdings", "version": 1}, "open": true, "notice": null,
         "section": section, "rows": [], "after": null,
+        "organization": null, "offers": offers, "more_offers": false,
     })
 }
 
@@ -547,12 +860,12 @@ async fn typed_market_panels_are_closed_private_and_own_only() -> TestResult {
             cases.push((
                 "mind.holdings",
                 json!({"section": section, "after": null}),
-                empty_holdings(section),
+                empty_holdings(section, if section == "paid" { json!([]) } else { Value::Null }),
             ));
             cases.push((
                 "mind.holdings",
                 json!({"section": section, "after": 7}),
-                empty_holdings(section),
+                empty_holdings(section, Value::Null),
             ));
         }
         for actor in principals {
@@ -905,6 +1218,85 @@ async fn own_strip_empty(w: &World, others: &[ObjId]) -> TestResult {
     }
     Ok(())
 }
+/// Doc 53 unit CL.23: the buyer, who acts for the Guild, buys a license from listing `at` for it. The
+/// panels that name the Guild show the quote, the waiting purchase and the license to one who acts for
+/// it, as they show the buyer's own; the panels that name nobody show none of it, and the author, who
+/// does not act for the Guild, is told so. A quote is only its maker's to pay, so only they see it.
+async fn guild_buys(w: &World, at: &str, faucet: u64) -> TestResult {
+    let p = w.launch.principals;
+    let guild = organization(&w.server, "Guild").await?.0;
+    let opened = format!("@account/open org:Guild={CREDIT}");
+    let opened = acknowledged(&w.server, opened, "Opened account #").await?;
+    let treasury = opened
+        .iter()
+        .find_map(|line| line.split_once("Opened account #"))
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .ok_or("the treasury's number")?;
+    let mint = format!("@econ/mint {faucet}={treasury} 200000");
+    acknowledged(&w.server, mint, "Minted").await?;
+    for member in [p.buyer, w.bystander] {
+        let grant = format!("@org/grant #{}=Guild roll.holder.org", member.0);
+        acknowledged(&w.server, grant, "Granted").await?;
+    }
+    let own = |actor: ObjId| async move {
+        let asked = json!({"organization": guild});
+        let data = panel(&w.server, actor, "mind.market", asked).await?;
+        check_eq!(data.get("organization"), Some(&json!(guild)), "{data}");
+        Ok::<_, Box<dyn std::error::Error>>(data.get("own").cloned().ok_or("the own strip")?)
+    };
+    let nothing = json!({"quotes": [], "waiting": []});
+    let others = [p.author, p.buyer, w.bystander];
+    let organization = Some(guild);
+    let done = |outcome: &[String]| outcome.last().map(String::as_str) == Some("Done.");
+
+    let quote = MarketAction::Quote {
+        code: code(at)?,
+        organization,
+    };
+    let (_, outcome) = staged(w, p.buyer, quote).await?;
+    check!(done(&outcome), "{outcome:?}");
+    let quoted = own(p.buyer).await?;
+    let quote = quoted.pointer("/quotes/0").ok_or("the Guild's quote")?;
+    check_eq!(text(quote, "code")?, at);
+    check_eq!(quote.get("expired"), Some(&json!(false)));
+    check_eq!(own(w.bystander).await?, nothing, "another member's quote");
+    own_strip_empty(w, &others).await?;
+
+    let pay = MarketAction::Pay {
+        code: code(at)?,
+        organization,
+    };
+    let (_, outcome) = staged(w, p.buyer, pay).await?;
+    check!(done(&outcome), "{outcome:?}");
+    for member in [p.buyer, w.bystander] {
+        let waits = json!({"quotes": [], "waiting": [{"code": at}]});
+        check_eq!(own(member).await?, waits, "#{}", member.0);
+    }
+    own_strip_empty(w, &others).await?;
+    own_strip_refused(w, p.author, guild).await?;
+
+    let complete = MarketAction::Complete {
+        code: code(at)?,
+        organization,
+    };
+    let (_, outcome) = staged(w, p.buyer, complete).await?;
+    check!(done(&outcome), "{outcome:?}");
+    check_eq!(own(p.buyer).await?, nothing);
+    let asked = json!({"section": "paid", "organization": guild});
+    let held = panel(&w.server, p.buyer, "mind.holdings", asked).await?;
+    let [licence]: [Value; 1] = rows_of(&held)?
+        .try_into()
+        .map_err(|_| format!("the Guild's one license: {held}"))?;
+    check_eq!(licence.get("actions"), Some(&json!(["renew"])), "{licence}");
+    Ok(())
+}
+/// Doc 53 unit CL.23: the resale offers that `mind.holdings` lists to `actor`.
+async fn offers_to(w: &World, actor: ObjId) -> TestResult<Value> {
+    let paid = json!({"section": "paid"});
+    let data = panel(&w.server, actor, "mind.holdings", paid).await?;
+    check_eq!(data.get("more_offers"), Some(&json!(false)), "{data}");
+    Ok(data.get("offers").cloned().ok_or("the offers")?)
+}
 /// 17g C3a (reviewer finding tests/T-7): the author's `mind.holdings` owner
 /// section against `+minds/holdings`: exactly one row, for `filed`, whose
 /// name (cut to 20) and phase make the very `HOLD_OWNER` row the line
@@ -951,9 +1343,9 @@ async fn owner_row_matches_the_line(
         other => return Err(format!("the row's phase {other:?}: {row}").into()),
     };
     let actions = if selling {
-        json!(["publish", "withdraw"])
+        json!(["publish", "withdraw", "attest"])
     } else {
-        json!(["publish", "withdraw", "charter"])
+        json!(["publish", "withdraw", "charter", "attest"])
     };
     check_eq!(row.get("actions"), Some(&actions), "{row}");
     let flags = if selling { "; selling" } else { "" };
@@ -979,7 +1371,9 @@ async fn owner_row_matches_the_line(
 ///   strip carries the quote at the line's price, then the waiting purchase;
 ///   `mind.holdings` (`paid`) carries the new licence with its name and phase
 ///   and the actions `renew` and `resell`, as `+minds/holdings` lists it;
-/// - the buyer's typed `Resell` to the author stages `RESELLING`; the
+/// - the buyer does the same for an organization (`guild_buys`);
+/// - the buyer's typed `Resell` to the author stages `RESELLING`, and the
+///   author alone is then shown the offer in `mind.holdings`; the
 ///   author's typed `ResellAccept` without a price is `Shown` with the offer
 ///   and its confirming line, and with the price stages `ACCEPTING` (the
 ///   outcome either the provider's commit or the driver's refusal, every
@@ -1129,7 +1523,15 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
 
         // The buyer's typed Quote, Pay and Complete.
         let before = total(&w).await?;
-        let (line, outcome) = staged(&w, buyer, MarketAction::Quote { code: code(&at)? }).await?;
+        let (line, outcome) = staged(
+            &w,
+            buyer,
+            MarketAction::Quote {
+                code: code(&at)?,
+                organization: None,
+            },
+        )
+        .await?;
         check_eq!(
             line,
             format!(
@@ -1157,7 +1559,15 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
                 .is_some_and(|l| l.starts_with(&format!("Your quote: {price_text}, good for "))),
             "{shown:?}"
         );
-        let (line, outcome) = staged(&w, buyer, MarketAction::Pay { code: code(&at)? }).await?;
+        let (line, outcome) = staged(
+            &w,
+            buyer,
+            MarketAction::Pay {
+                code: code(&at)?,
+                organization: None,
+            },
+        )
+        .await?;
         check_eq!(
             line,
             format!("Paying your quote on listing {at} into escrow.")
@@ -1174,8 +1584,15 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
             "{paid}"
         );
         own_strip_empty(&w, &[author, w.bystander]).await?;
-        let (line, outcome) =
-            staged(&w, buyer, MarketAction::Complete { code: code(&at)? }).await?;
+        let (line, outcome) = staged(
+            &w,
+            buyer,
+            MarketAction::Complete {
+                code: code(&at)?,
+                organization: None,
+            },
+        )
+        .await?;
         check_eq!(line, format!("Taking the license from listing {at}."));
         check_eq!(
             outcome.last().map(String::as_str),
@@ -1244,7 +1661,16 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
                 "Licence {licence} is not due for renewal; its term has "
             )) && l.ends_with(" IC days left.")
         };
-        match typed(&w.server, buyer, MarketAction::Renew { licence }).await? {
+        match typed(
+            &w.server,
+            buyer,
+            MarketAction::Renew {
+                licence,
+                organization: None,
+            },
+        )
+        .await?
+        {
             MindResponse::Staged { line } => check_eq!(
                 line,
                 format!("Handing license {licence} to the renewal service.")
@@ -1271,8 +1697,11 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
             "the line prints nothing of its own: {renew:?}"
         );
 
+        guild_buys(&w, &at, faucet.id.0).await?;
+
         // The buyer's typed resale offer to the author, and the author's
         // typed accept: shown without a price, staged with it.
+        check_eq!(offers_to(&w, author).await?, json!([]));
         let (line, outcome) = staged(
             &w,
             buyer,
@@ -1292,6 +1721,22 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
             Some("Done."),
             "{outcome:?}"
         );
+        let mut offered = offers_to(&w, author).await?;
+        let expires = offered
+            .pointer_mut("/0/expires_in_seconds")
+            .map(Value::take)
+            .and_then(|seconds| seconds.as_i64());
+        check!(expires.is_some_and(|seconds| seconds > 0), "{expires:?}");
+        check_eq!(
+            offered,
+            json!([{
+                "licence": licence, "price_minor": "21", "price_text": "0.21cr",
+                "expires_in_seconds": null,
+            }])
+        );
+        for other in [buyer, w.bystander] {
+            check_eq!(offers_to(&w, other).await?, json!([]), "#{}", other.0);
+        }
         let lines = match typed(
             &w.server,
             author,
@@ -1335,6 +1780,9 @@ async fn typed_market_story_quote_pay_complete_panels_resale_and_restart() -> Te
             "{outcome:?}"
         );
         check_eq!(total(&w).await?, before, "every account's sum is unchanged");
+        if outcome.last().map(String::as_str) == Some("Done.") {
+            check_eq!(offers_to(&w, author).await?, json!([]), "accepted");
+        }
         let holder = if paid_licences(&w, author).await?.contains(&licence) {
             author
         } else {

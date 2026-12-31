@@ -13,8 +13,9 @@
 //! contract does **not** point back at the party. That is enforced by the dependency
 //! list, not by a comment: `mush-party` depends on `mush-core`, `serde`, `serde_json`
 //! and `smol_str`, and `cargo tree` shows no `mush-economy`, `mush-org` or
-//! `mush-faction` edge. (`tracing` is the fifth entry: the logging facade a loud drop
-//! at boot needs.)
+//! `mush-faction` edge. (Two more entries are no game crates either: `tracing`, the
+//! logging facade a loud drop at boot needs, and `mush-proto`, whose types a panel
+//! frame is made of.)
 //!
 //! ## The state machine (§3.2)
 //!
@@ -40,7 +41,8 @@
 //! | `module.rs` | [`PartyStore`], [`PartyModule`], the persistence keys, the staff predicate |
 //! | `boot.rs` | hydration: the wire, the saturating allocator floor, the loud drop |
 //! | `tick.rs` | idle expiry and invitation pruning, bounded per fire |
-//! | `commands.rs` | the `+party` surface and the disambiguation rule |
+//! | `commands.rs` | the `+party` surface, the disambiguation rule, and the gates of the verbs |
+//! | `panel.rs` | the `party` feed: the same reader rules and the same gates, as JSON |
 //! | `hooks.rs` | a destroyed object leaves every live, unlocked roster |
 //!
 //! ## Disciplines this crate keeps
@@ -86,6 +88,7 @@ mod error;
 mod hooks;
 mod ids;
 mod module;
+mod panel;
 mod record;
 mod tick;
 
@@ -97,6 +100,7 @@ pub use module::{
     MAX_PARTY_EXPIRIES_PER_FIRE, META_KEY, NS, PartyModule, PartyStore, TICK_PERIOD_SECS, TICK_TAG,
     is_character, is_staff, party_key, render_actor,
 };
+pub use panel::PARTY_FEED;
 pub use record::{
     DisbandCause, Invitation, MAX_PARTIES, MAX_PARTIES_PER_LEADER, MAX_PARTIES_PER_MEMBER,
     MAX_PARTY_INVITES, MAX_PARTY_NAME_BYTES, MAX_PARTY_ROLE_BYTES, MAX_PARTY_SIZE,

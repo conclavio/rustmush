@@ -54,19 +54,20 @@ use smol_str::SmolStr;
 
 use crate::definitions::content::LANE_PACK;
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::board::{group_thousands, house_name, label_of, money, unit_of};
+use crate::port::board::{goods_words, house_name, label_of, money, rate_words};
 use crate::port::coop::{EnrolmentStatus, name_of, programme_port, trust_lease_on};
 use crate::port::def::PortDef;
 use crate::port::map::{PortMap, PortMapState};
 use crate::port::market::{governed_hold, port_of_venue};
+use crate::port::shops::signatory_of;
 use crate::store::{TacsimStore, put_enrolment};
 
 /// The sale line for an enrolled hold (doc 18 §6, adapted; owner item O1). `{qty}`,
-/// `{unit}`, `{label}`, `{house}`, `{price}`, `{gross}`, `{share}`, `{net}`,
+/// `{units}` (the unit beside the number), `{unit}`, `{label}`, `{house}`, `{price}`, `{gross}`, `{share}`, `{net}`,
 /// `{signatory}`.
-pub const SALE_LINE: &str = "Sold {qty} {unit} of {label} to {house} at {price}/{unit}: {gross}; Co-op share {share}; you receive {net} when the goods are in. {signatory} countersigns.";
+pub const SALE_LINE: &str = "Sold {qty} {units} of {label} to {house} at {price}/{unit}: {gross}; Co-op share {share}; you receive {net} when the goods are in. {signatory} countersigns.";
 /// The sale line for a hold off the programme (no share).
-pub const SALE_LINE_NO_SHARE: &str = "Sold {qty} {unit} of {label} to {house} at {price}/{unit}: {gross}; you receive {gross} when the goods are in. {signatory} countersigns.";
+pub const SALE_LINE_NO_SHARE: &str = "Sold {qty} {units} of {label} to {house} at {price}/{unit}: {gross}; you receive {gross} when the goods are in. {signatory} countersigns.";
 /// A live charter whose enrolment cannot be read: refused before any contract.
 pub const SALE_BOOKS_DARK: &str =
     "The Co-op's books for your charter cannot be read right now, so nothing was sold.";
@@ -342,26 +343,31 @@ fn coop_proceeds(w: &World, sale: &SaleTerms<'_>) -> Result<Proceeds, ProceedsRe
         });
     };
     let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
-    let (label, unit) = goods.map_or_else(
-        || (sale.commodity.to_string(), String::new()),
-        |g| (label_of(g, sale.commodity), unit_of(g, sale.commodity)),
+    let price = money(w, sale.price);
+    let (label, load, rate) = goods.map_or_else(
+        || {
+            let label = sale.commodity.to_string();
+            let load = format!("{} of {label}", sale.quantity);
+            (label, load, price.clone())
+        },
+        |g| {
+            (
+                label_of(g, sale.commodity),
+                goods_words(g, sale.commodity, sale.quantity),
+                rate_words(g, sale.commodity, &price),
+            )
+        },
     );
     let vendor = house.def.vendors.iter().find(|v| v.org == house.org);
     let bid = vendor.and_then(|v| v.bids.iter().find(|b| &b.good == sale.commodity));
     let house_label = house_name(house.def, &house.org, bid);
-    let signatory = house
-        .map
-        .vendors
-        .get(&house.org)
-        .map_or_else(String::new, |row| name_of(w, ObjId(row.signatory)));
-    let qty = group_thousands(sale.quantity);
+    let signatory = signatory_of(w, house.def, house.map, &house.org, sale.commodity.as_str())
+        .map_or_else(String::new, |who| name_of(w, who));
     let fill = |template: &str| {
         template
-            .replace("{qty}", &qty)
-            .replace("{unit}", &unit)
-            .replace("{label}", &label)
+            .replace("{qty} {units} of {label}", &load)
             .replace("{house}", &house_label)
-            .replace("{price}", &money(w, sale.price))
+            .replace("{price}/{unit}", &rate)
             .replace("{gross}", &money(w, sale.gross))
             .replace("{signatory}", &signatory)
     };
@@ -482,28 +488,12 @@ impl ProceedsPolicy for CoopProceeds {
     }
 
     fn settled_purchase(&self, ctx: &mut Ctx<'_>, purchase: &SettledPurchase<'_>) {
-        if matches!(purchase.buyer, PrincipalId::Object(_)) {
-            crate::port::bulletin::record_purchase(
-                ctx,
-                purchase.destination.vault().0,
-                purchase.commodity.as_str(),
-                purchase.quantity,
-                purchase.price.minor(),
-            );
+        if let PrincipalId::Object(buyer) = purchase.buyer {
+            crate::port::bulletin::record_purchase(ctx, *buyer, purchase);
         }
     }
 
     fn settled(&self, ctx: &mut Ctx<'_>, sale: &SettledSale<'_>) {
-        // Update per-vault acquisition cost basis for every settled player sale out of a hold,
-        // including graduated or privately owned hulls outside the Co-op programme.
-        if matches!(sale.seller, PrincipalId::Object(_)) {
-            crate::port::bulletin::record_sale(
-                ctx,
-                sale.source.vault().0,
-                sale.commodity.as_str(),
-                sale.quantity,
-            );
-        }
         // Doc 50b item 8: a fill of the tank farm's bid is Occator's, counted in its month.
         crate::stockpile::on_fill(
             ctx,

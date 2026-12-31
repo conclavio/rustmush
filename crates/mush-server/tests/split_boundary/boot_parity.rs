@@ -276,20 +276,33 @@ fn expected_roster() -> Vec<&'static str> {
 fn expected_panels() -> Vec<&'static str> {
     let mut panels = vec![
         "commands.list",
+        // Doc 53 unit CL.19a: core's pushed signal that a section changed, which the boot
+        // registers before the modules.
+        "panel.changed",
+        "panel.offers",
         "comsys",
         "scenes",
         "tactics.unit",
         "tactics.vitals",
         "tactics.contacts",
-        "relay.board",
+        // Doc 53 unit CL.45a: the declared operations that the reader may know, a pulled feed.
+        "campaign",
         "mail",
+        // Doc 53 unit CL.43: the reader's homes and invitations, a pulled feed.
+        "home",
         // S1/S4 + CRIT-17: the atlas composes after `mush-housing` (after every
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
         // frame is the feed it publishes.
         "atlas.map",
+        // Doc 53c, unit CL.44: the reader's journey, watch and holds, a pulled feed.
+        "atlas.travel",
         "weather",
+        // Doc 53 unit CL.27: the reader's parties and invitations, a pulled feed.
+        "party",
         "worldgen.draft",
         "llm.dashboard",
+        // Doc 53 unit CL.46: the reader's own proposals and standing, a pulled feed.
+        "build",
         "npc.thinking",
         "intel",
     ];
@@ -300,8 +313,12 @@ fn expected_panels() -> Vec<&'static str> {
     // and no `.vitals` feed — doc 16 §3.3 leaves M32's `TacticalUnit` cells the
     // one damage authority, so the sheet declares no health track to publish.
     panels.push("tacsim.sheet");
-    // Structured quest markers, dialog offers, tracker, and completed history.
+    // Structured dialog offers, tracker, and completed history.
     panels.push("tacsim.quests");
+    // The pushed people of the reader's room, registered right after the quests and before the marks.
+    panels.push("tacsim.people");
+    // Doc 53 unit CL.14b: the pushed marks over people.
+    panels.push("tacsim.marks");
     // Doc 19 cut A.3b: the sky chart's feed, registered by the tacsim layer with
     // its port verbs — before `arena_bridge::register` and so before the arena's.
     panels.push("sky.chart");
@@ -322,6 +339,17 @@ fn expected_panels() -> Vec<&'static str> {
     // receive live telemetry immediately on subscribe/resync.
     panels.push("space.holotank");
     panels.push("space.cockpit");
+    // Structured graphical client sync port workbench feeds (pull-only,
+    // registered in `client_sync::register` right after `space.cockpit`).
+    panels.push("port.industry");
+    panels.push("port.finance");
+    panels.push("port.fleet");
+    panels.push("port.operations");
+    panels.push("port.network");
+    // Doc 53c CL.7: a voyage before it is filed, and the pushed answer to a plan filed whole.
+    panels.push("port.passage");
+    panels.push("port.plan");
+    panels.push("port.jobs");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after
     // `tacsim.sheet` in registration order. It is registered whether or not
@@ -574,6 +602,47 @@ async fn the_roster_and_hello_manifest_are_golden_across_the_matrix() {
              the only thing it decides ({case})"
         );
     }
+}
+
+/// Doc 53 units CL.19a and CL.27: the booted server runs the `panel.changed` service. A section
+/// that a module counts is told to its reader within the second.
+#[tokio::test]
+async fn the_booted_server_says_which_section_changed() {
+    let mut fx = boot_fixture("panel-changed", |_| {}).await;
+    let engine = &mut fx.booted.engine;
+    let started = engine.world.now();
+    let (mut out, mut effects) = (Outbox::new(), Effects::new());
+    engine.step(
+        Inbound::ConnUp {
+            conn: 1,
+            actor: GOD,
+            caps_structured: true,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut effects,
+    );
+    let answer = run(engine, "+party/create Night Shift");
+    assert!(answer.contains("You lead it."), "{answer}");
+    engine.set_now(started + 1);
+    engine.fire_due((started + 1) * 1_000, &mut out, &mut effects);
+    let frames: Vec<_> = out
+        .events()
+        .iter()
+        .filter_map(|(audience, event)| match event {
+            mush_proto::OutputEvent::Panel { feed, data, .. } if feed == "panel.changed" => {
+                Some((audience.clone(), data["revisions"].clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        frames,
+        [(
+            mush_core::Audience::Actor(GOD),
+            serde_json::json!({ "party/invitations": 1, "party/parties": 1 })
+        )]
+    );
 }
 
 // ---- doc 20 cut SM.1: the geology key ----------------------------------------
@@ -905,19 +974,14 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     ] {
         assert!(after.contains_key(pack), "{pack} applied: {after:?}");
     }
-    // Doc 18 cut IC12: `neighborhood.ceres_freeport` ships at version 2 and
-    // `neighborhood.stickney_yards` at 3 (the five 18a details; Stickney was 2 from
-    // cut IC8's P11 fittings card), the two region packs at 1; doc 18 cut IC14
-    // re-published Stickney at 4 (three verb meta-text clauses struck).
-    let station_version = |pack: &str| match pack {
-        CERES_PACK => 4,
-        STICKNEY_PACK => 4,
-        _ => 1,
+    let version_of = |json: &str| {
+        let pack = mush_content::parse_pack(json).expect("the pack parses");
+        pack.manifest().version()
     };
-    for (pack, _) in STATION_SOURCES {
+    for (pack, json) in STATION_SOURCES {
         assert_eq!(
             after.get(pack).map(|l| l.0),
-            Some(station_version(pack)),
+            Some(version_of(json)),
             "{pack}: {after:?}"
         );
     }
@@ -928,30 +992,22 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
         Some(LANE_VERSION),
         "{LANE_PACK}: {after:?}"
     );
-    // Doc 20 cut SM.2: the twelve site packs, each at 1.
+    // Doc 20 cut SM.2: the twelve site packs.
     // Doc 32 cut S.1: and the two wide site packs after them.
-    for (pack, _) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
-        assert_eq!(after.get(*pack).map(|l| l.0), Some(1), "{pack}: {after:?}");
+    for (pack, json) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
+        let version = Some(version_of(json));
+        assert_eq!(after.get(*pack).map(|l| l.0), version, "{pack}: {after:?}");
     }
-    // Doc 20 cut SM.12a: the relay seed ships at 3 (v2 re-signed for lane v14).
-    // Doc 20 cut SM.12b: relay v4 requires lane v15.
-    // Qureshi's trust service: relay v6 requires Ceres v4. Doc 32 cut S.1: relay v8 requires
-    // lane v17; doc 36 cut GC.7: relay v9 requires lane v18; cut GC.13: relay v10, lane v19;
-    // doc 39 IN.1: relay v11, lane v20; doc 41 cut RS.1: relay v12, lane v21; doc 39 cut IN.6:
-    // relay v13, lane v22; doc 42 cut CR.2: relay v14, lane v23; doc 39 cut IN.5: relay v15, lane
-    // v24.
-    // Doc 39 cut IN.9: relay v18, lane v27; doc 41 cut RS.6a: relay v19, lane v28.
-    // Doc 39 cut IN.10: relay v20, lane v29; the player-response floor: relay v22, lane v31.
-    // Doc 39 cut IN.11: relay v23, lane v32; the IN.11 house-restock ruling: relay v24, lane v33.
-    // Doc 47 unit CO.10: relay v25, lane v34; doc 48 unit PL.1: relay v26, lane v35.
-    // Doc 48 unit PL.2: relay v27, lane v36; doc 48 unit PL.3: relay v28, lane v37.
-    // Doc 48 unit EX.3: relay v29, lane v38.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(46));
+    assert_eq!(
+        after.get("tacsim.relay.luna_ceres").map(|l| l.0),
+        Some(version_of(tacsim::relay_content::JSON))
+    );
     assert!(after.contains_key(tacsim::port::passenger::content::PACK));
+    let listed = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
     assert_eq!(
         after.len(),
-        54,
-        "five, twelve station packs, six station cast packs (doc 50 cut OP.1: Isidis's three), twelve site packs, two wide site packs, the lane, seven R10 relay/geography packs, two passenger packs, the crew pack and starter & guided quests"
+        listed.len(),
+        "every pack of the boot list is latched"
     );
     lane_resolves(&on.engine);
     let atlas = on

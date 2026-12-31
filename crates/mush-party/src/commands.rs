@@ -337,12 +337,125 @@ fn as_line(e: &str) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Gates
+// ---------------------------------------------------------------------------
+//
+// What a verb refuses before it does anything, apart from what the player typed. The verbs ask
+// these, and so does the `party` feed (`panel.rs`), so that a button is never drawn by a second
+// copy of a rule.
+
+/// `/create`: whether `who` may start one more party.
+pub(crate) fn create_gate(store: &PartyStore, who: ObjId) -> Result<(), CmdError> {
+    if store.live_parties_led_by(who).len() >= MAX_PARTIES_PER_LEADER {
+        return Err(CmdError::msg(format!(
+            "You already lead {MAX_PARTIES_PER_LEADER} parties. Disband one first."
+        )));
+    }
+    if store.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER {
+        return Err(too_many_parties());
+    }
+    if store.live_count() >= MAX_PARTIES {
+        return Err(CmdError::msg(
+            "There are too many parties right now. Try again later.",
+        ));
+    }
+    Ok(())
+}
+
+/// Every verb of the leader: `/uninvite`, `/role` and `/disband` ask no more than this.
+pub(crate) fn leader_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    if !p.is_leader(who) {
+        return Err(CmdError::msg("You do not lead that party."));
+    }
+    p.check_open().map_err(open_refusal)
+}
+
+/// `/invite`: the leader's verb, while an invitation is free.
+pub(crate) fn invite_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    leader_gate(p, who)?;
+    p.check_room_for_invite().map_err(|_| {
+        CmdError::msg(format!(
+            "That party already has {MAX_PARTY_INVITES} invitations outstanding."
+        ))
+    })
+}
+
+/// `/kick` of `victim`: the leader's verb, for a member who is not the leader.
+pub(crate) fn kick_gate(p: &Party, who: ObjId, victim: ObjId) -> Result<(), CmdError> {
+    leader_gate(p, who)?;
+    if victim == p.leader {
+        return Err(CmdError::msg(
+            "You lead that party; use +party/disband to end it.",
+        ));
+    }
+    if !p.is_member(victim) {
+        return Err(CmdError::msg("They are not in that party."));
+    }
+    Ok(())
+}
+
+/// `/leave`.
+pub(crate) fn leave_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    p.check_open().map_err(open_refusal)?;
+    if !p.is_member(who) {
+        return Err(CmdError::msg("You are not in that party."));
+    }
+    Ok(())
+}
+
+/// `/accept`.
+pub(crate) fn accept_gate(w: &World, p: &Party, who: ObjId) -> Result<(), CmdError> {
+    if p.is_member(who) {
+        return Err(CmdError::msg("You are already in that party."));
+    }
+    p.check_open().map_err(open_refusal)?;
+    // Only staff reach the `else`: everybody else who is not invited was already
+    // refused with `NO_SUCH_PARTY` by `resolve`.
+    let Some(inv) = p.invitation_of(who) else {
+        return Err(CmdError::msg("You are not invited to that party."));
+    };
+    if inv.is_expired(w.now()) {
+        return Err(CmdError::msg("That invitation has expired."));
+    }
+    if w.module_state::<PartyStore>()
+        .is_some_and(|s| s.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER)
+    {
+        return Err(too_many_parties());
+    }
+    p.check_room_for_member()
+        .map_err(|_| CmdError::msg(format!("That party is full ({MAX_PARTY_SIZE} members).")))
+}
+
+/// `/decline`.
+pub(crate) fn decline_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    p.check_open().map_err(open_refusal)?;
+    if !p.is_invited(who) {
+        return Err(CmdError::msg("You are not invited to that party."));
+    }
+    Ok(())
+}
+
+fn too_many_parties() -> CmdError {
+    CmdError::msg(format!(
+        "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
+    ))
+}
+
 fn notify(ctx: &mut Ctx<'_>, who: ObjId, msg: impl Into<String>) {
     ctx.out.sys_to_actor(who, NS, msg);
 }
 
-/// Tell every member except `except` — bounded by [`MAX_PARTY_SIZE`].
-fn notify_members(ctx: &mut Ctx<'_>, p: &Party, except: ObjId, msg: &str) {
+/// Tell `who` a line that holds words a player chose, marked as theirs: a
+/// party's name or a role label may copy any line the game prints.
+fn notify_words(ctx: &mut Ctx<'_>, who: ObjId, before: &str, words: &str, after: &str) {
+    ctx.out
+        .player_text_to_actor(who, NS, before, words, after, None);
+}
+
+/// Tell every member except `except` a line that holds the party's name —
+/// bounded by [`MAX_PARTY_SIZE`].
+fn notify_members(ctx: &mut Ctx<'_>, p: &Party, except: ObjId, before: &str, after: &str) {
     let members: Vec<ObjId> = p
         .members
         .iter()
@@ -351,7 +464,7 @@ fn notify_members(ctx: &mut Ctx<'_>, p: &Party, except: ObjId, msg: &str) {
         .take(MAX_PARTY_SIZE)
         .collect();
     for m in members {
-        notify(ctx, m, msg.to_string());
+        notify_words(ctx, m, before, &p.name, after);
     }
 }
 
@@ -359,10 +472,19 @@ fn notify_members(ctx: &mut Ctx<'_>, p: &Party, except: ObjId, msg: &str) {
 // Verbs
 // ---------------------------------------------------------------------------
 
+/// One line of the list: the game's words, a player's words after them (often
+/// none), and the game's words that close it.
+type Line = (String, String, String);
+
+/// A line with no player's words in it.
+fn plain(line: impl Into<String>) -> Line {
+    (line.into(), String::new(), String::new())
+}
+
 /// `+party` — the actor's own parties and invitations; `+party <id>` — one party.
 fn list(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let who = ctx.actor;
-    let mut lines: Vec<String> = Vec::new();
+    let mut lines: Vec<Line> = Vec::new();
 
     if let Some(id) = only_id(lhs)? {
         if !may_view(ctx.w, who, id) {
@@ -397,31 +519,34 @@ fn list(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
             (mine, invites)
         };
         if mine.is_empty() && invites.is_empty() {
-            lines.push("You are not in a party.".to_string());
+            lines.push(plain("You are not in a party."));
         }
         if !mine.is_empty() {
-            lines.push("Parties you are in:".to_string());
+            lines.push(plain("Parties you are in:"));
             for p in &mine {
                 lines.extend(show_lines(ctx.w, who, p));
             }
         }
         if !invites.is_empty() {
-            lines.push("Invitations:".to_string());
+            lines.push(plain("Invitations:"));
             for p in &invites {
-                lines.push(format!(
-                    "  {} {} — from {} (+party/accept {} or +party/decline {})",
-                    p.id,
-                    p.name,
+                let after = format!(
+                    " — from {} (+party/accept {} or +party/decline {})",
                     render_actor(ctx.w, p.leader),
                     p.id,
                     p.id
-                ));
+                );
+                lines.push((format!("  {} ", p.id), p.name.to_string(), after));
             }
         }
     }
 
-    for line in lines {
-        notify(ctx, who, line);
+    for (before, words, after) in lines {
+        if words.is_empty() {
+            notify(ctx, who, before);
+        } else {
+            notify_words(ctx, who, &before, &words, &after);
+        }
     }
     Ok(())
 }
@@ -435,7 +560,7 @@ fn list(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
 /// contract's own view gate never admitted them to. Members read "locked to a job";
 /// staff, who may already read the contract through the economy's own surface, keep
 /// the id for support.
-fn show_lines(w: &World, viewer: ObjId, p: &Party) -> Vec<String> {
+fn show_lines(w: &World, viewer: ObjId, p: &Party) -> Vec<Line> {
     let status = match p.status {
         PartyStatus::Forming => "forming".to_string(),
         PartyStatus::Locked { by } => {
@@ -447,27 +572,31 @@ fn show_lines(w: &World, viewer: ObjId, p: &Party) -> Vec<String> {
         }
         PartyStatus::Disbanded { how } => format!("disbanded ({})", how.label()),
     };
-    let mut lines = vec![format!(
-        "  {} {} — {}, led by {}",
-        p.id,
-        p.name,
-        status,
-        render_actor(w, p.leader)
+    let mut lines = vec![(
+        format!("  {} ", p.id),
+        p.name.to_string(),
+        format!(" — {status}, led by {}", render_actor(w, p.leader)),
     )];
-    let roster: Vec<String> = p
-        .members
-        .iter()
-        .take(MAX_PARTY_SIZE)
-        .map(|m| match p.role_of(*m) {
-            Some(label) => format!("{} [{label}]", render_actor(w, *m)),
-            None => render_actor(w, *m),
-        })
-        .collect();
-    if roster.is_empty() {
-        lines.push("      (nobody)".to_string());
-    } else {
-        lines.push(format!("      {}", roster.join(", ")));
+    // A role label is the leader's words. The line is marked from the first label
+    // on, because nothing after it can be told from them.
+    let (mut roster, mut labeled) = (String::new(), String::new());
+    for m in p.members.iter().take(MAX_PARTY_SIZE) {
+        let line = if labeled.is_empty() {
+            &mut roster
+        } else {
+            &mut labeled
+        };
+        line.push_str(if line.is_empty() { "      " } else { ", " });
+        line.push_str(&render_actor(w, *m));
+        if let Some(label) = p.role_of(*m) {
+            line.push_str(" [");
+            labeled.push_str(&format!("{label}]"));
+        }
     }
+    if roster.is_empty() {
+        roster.push_str("      (nobody)");
+    }
+    lines.push((roster, labeled, String::new()));
     if !p.invited.is_empty() {
         let invited: Vec<String> = p
             .invited
@@ -475,7 +604,7 @@ fn show_lines(w: &World, viewer: ObjId, p: &Party) -> Vec<String> {
             .take(MAX_PARTY_INVITES)
             .map(|i| render_actor(w, i.who))
             .collect();
-        lines.push(format!("      invited: {}", invited.join(", ")));
+        lines.push(plain(format!("      invited: {}", invited.join(", "))));
     }
     lines
 }
@@ -492,21 +621,7 @@ fn create(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         let Some(store) = ctx.w.module_state_mut::<PartyStore>() else {
             return Err(CmdError::msg("The party system is not running."));
         };
-        if store.live_parties_led_by(who).len() >= MAX_PARTIES_PER_LEADER {
-            return Err(CmdError::msg(format!(
-                "You already lead {MAX_PARTIES_PER_LEADER} parties. Disband one first."
-            )));
-        }
-        if store.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER {
-            return Err(CmdError::msg(format!(
-                "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
-            )));
-        }
-        if store.live_count() >= MAX_PARTIES {
-            return Err(CmdError::msg(
-                "There are too many parties right now. Try again later.",
-            ));
-        }
+        create_gate(store, who)?;
         match store.alloc_party() {
             Some(id) => id,
             None => return Err(CmdError::msg("No party can be created right now.")),
@@ -517,11 +632,8 @@ fn create(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
     let label = p.name.to_string();
     put_party(ctx, p);
     persist_meta(ctx);
-    notify(
-        ctx,
-        who,
-        format!("Party {id} created: {label}. You lead it."),
-    );
+    let before = format!("Party {id} created: ");
+    notify_words(ctx, who, &before, &label, ". You lead it.");
     Ok(())
 }
 
@@ -533,10 +645,7 @@ fn invite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/invite <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let guest = character(ctx, &name)?;
     if p.is_member(guest) {
         return Err(CmdError::msg("They are already in that party."));
@@ -544,11 +653,7 @@ fn invite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     if p.is_invited(guest) {
         return Err(CmdError::msg("They are already invited."));
     }
-    if p.check_room_for_invite().is_err() {
-        return Err(CmdError::msg(format!(
-            "That party already has {MAX_PARTY_INVITES} invitations outstanding."
-        )));
-    }
+    invite_gate(&p, who)?;
     let now = ctx.w.now();
     p.invited.push(Invitation::new(guest, who, now));
     p.touch(now);
@@ -556,19 +661,11 @@ fn invite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let guest_name = render_actor(ctx.w, guest);
     let leader_name = render_actor(ctx.w, who);
     put_party(ctx, p);
-    notify(
-        ctx,
-        who,
-        format!("You invited {guest_name} to {label} (party {id})."),
-    );
-    notify(
-        ctx,
-        guest,
-        format!(
-            "{leader_name} invited you to {label} (party {id}). \
-             +party/accept {id} or +party/decline {id}."
-        ),
-    );
+    let before = format!("You invited {guest_name} to ");
+    notify_words(ctx, who, &before, &label, &format!(" (party {id})."));
+    let before = format!("{leader_name} invited you to ");
+    let after = format!(" (party {id}). +party/accept {id} or +party/decline {id}.");
+    notify_words(ctx, guest, &before, &label, &after);
     Ok(())
 }
 
@@ -580,10 +677,7 @@ fn uninvite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/uninvite <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let guest = character(ctx, &name)?;
     if !p.is_invited(guest) {
         return Err(CmdError::msg("They are not invited to that party."));
@@ -607,44 +701,27 @@ fn accept(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Invited, "+party/accept <id>")?;
     let who = ctx.actor;
-    if p.is_member(who) {
-        return Err(CmdError::msg("You are already in that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
     let now = ctx.w.now();
-    // Only staff reach the `else`: everybody else who is not invited was already
-    // refused with `NO_SUCH_PARTY` by `resolve`.
-    let Some(inv) = p.invitation_of(who).copied() else {
-        return Err(CmdError::msg("You are not invited to that party."));
-    };
-    if inv.is_expired(now) {
-        p.invited.retain(|i| i.who != who);
-        p.bump();
-        put_party(ctx, p);
-        return Err(CmdError::msg("That invitation has expired."));
-    }
-    if ctx
-        .w
-        .module_state::<PartyStore>()
-        .is_some_and(|s| s.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER)
-    {
-        return Err(CmdError::msg(format!(
-            "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
-        )));
-    }
-    if p.check_room_for_member().is_err() {
-        return Err(CmdError::msg(format!(
-            "That party is full ({MAX_PARTY_SIZE} members)."
-        )));
+    if let Err(refused) = accept_gate(ctx.w, &p, who) {
+        // A lapsed invitation goes when somebody tries to use it.
+        if p.is_forming() && p.invitation_of(who).is_some_and(|i| i.is_expired(now)) {
+            p.invited.retain(|i| i.who != who);
+            p.bump();
+            put_party(ctx, p);
+            // Written although the command is refused.
+            ctx.out.pin_deferred();
+        }
+        return Err(refused);
     }
     p.invited.retain(|i| i.who != who);
     p.members.push(who);
     p.touch(now);
     let (id, label) = (p.id, p.name.to_string());
-    let joined = format!("{} joined {label} (party {id}).", render_actor(ctx.w, who));
-    notify_members(ctx, &p, who, &joined);
+    let after = format!(" (party {id}).");
+    let joined = format!("{} joined ", render_actor(ctx.w, who));
+    notify_members(ctx, &p, who, &joined, &after);
     put_party(ctx, p);
-    notify(ctx, who, format!("You joined {label} (party {id})."));
+    notify_words(ctx, who, "You joined ", &label, &after);
     Ok(())
 }
 
@@ -653,21 +730,16 @@ fn decline(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Invited, "+party/decline <id>")?;
     let who = ctx.actor;
-    p.check_open().map_err(open_refusal)?;
-    if !p.is_invited(who) {
-        return Err(CmdError::msg("You are not invited to that party."));
-    }
+    decline_gate(&p, who)?;
     let now = ctx.w.now();
     p.invited.retain(|i| i.who != who);
     p.touch(now);
     let (id, leader, label) = (p.id, p.leader, p.name.to_string());
     put_party(ctx, p);
-    notify(ctx, who, format!("You declined {label} (party {id})."));
-    let line = format!(
-        "{} declined {label} (party {id}).",
-        render_actor(ctx.w, who)
-    );
-    notify(ctx, leader, line);
+    let after = format!(" (party {id}).");
+    notify_words(ctx, who, "You declined ", &label, &after);
+    let before = format!("{} declined ", render_actor(ctx.w, who));
+    notify_words(ctx, leader, &before, &label, &after);
     Ok(())
 }
 
@@ -676,10 +748,7 @@ fn leave(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Member, "+party/leave <id>")?;
     let who = ctx.actor;
-    p.check_open().map_err(open_refusal)?;
-    if !p.is_member(who) {
-        return Err(CmdError::msg("You are not in that party."));
-    }
+    leave_gate(&p, who)?;
     let now = ctx.w.now();
     let was_leader = p.is_leader(who);
     let prior_others: Vec<ObjId> = p.members.iter().copied().filter(|m| *m != who).collect();
@@ -692,18 +761,17 @@ fn leave(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
         return Err(CmdError::msg("You are not in that party."));
     }
     let (id, label) = (p.id, p.name.to_string());
-    let mut mine = format!("You left {label} (party {id}).");
+    let theirs = format!("{} left ", render_actor(ctx.w, who));
+    let mut mine = format!(" (party {id}).");
     if p.is_terminal() {
         if prior_others.is_empty() {
             mine.push_str(" It disbanded — you were the last member.");
         } else {
             mine.push_str(" It disbanded — no remaining member could take leadership.");
-            let line = format!(
-                "{} left {label} (party {id}); it disbanded because no remaining member could lead it.",
-                render_actor(ctx.w, who)
-            );
+            let after =
+                format!(" (party {id}); it disbanded because no remaining member could lead it.");
             for other in prior_others {
-                notify(ctx, other, line.clone());
+                notify_words(ctx, other, &theirs, &label, &after);
             }
         }
     } else {
@@ -712,11 +780,10 @@ fn leave(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
             let next = render_actor(ctx.w, p.leader);
             mine.push_str(&format!(" {next} now leads it."));
         }
-        let line = format!("{} left {label} (party {id}).", render_actor(ctx.w, who));
-        notify_members(ctx, &p, who, &line);
+        notify_members(ctx, &p, who, &theirs, &format!(" (party {id})."));
     }
     put_party(ctx, p);
-    notify(ctx, who, mine);
+    notify_words(ctx, who, "You left ", &label, &mine);
     Ok(())
 }
 
@@ -728,19 +795,9 @@ fn kick(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/kick <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let victim = character(ctx, &name)?;
-    if victim == p.leader {
-        return Err(CmdError::msg(
-            "You lead that party; use +party/disband to end it.",
-        ));
-    }
-    if !p.is_member(victim) {
-        return Err(CmdError::msg("They are not in that party."));
-    }
+    kick_gate(&p, who, victim)?;
     let now = ctx.w.now();
     if !p.remove_member(victim) {
         return Err(CmdError::msg("They are not in that party."));
@@ -748,14 +805,11 @@ fn kick(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     p.touch(now);
     let (id, label) = (p.id, p.name.to_string());
     let victim_name = render_actor(ctx.w, victim);
-    let line = format!("{victim_name} was removed from {label} (party {id}).");
-    notify_members(ctx, &p, victim, &line);
+    let after = format!(" (party {id}).");
+    let before = format!("{victim_name} was removed from ");
+    notify_members(ctx, &p, victim, &before, &after);
     put_party(ctx, p);
-    notify(
-        ctx,
-        victim,
-        format!("You were removed from {label} (party {id})."),
-    );
+    notify_words(ctx, victim, "You were removed from ", &label, &after);
     Ok(())
 }
 
@@ -770,10 +824,7 @@ fn role(ctx: &mut Ctx<'_>, lhs: &str, rhs: Option<&str>) -> Result<(), CmdError>
     };
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/role <id> <who>=<label>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let member = character(ctx, &name)?;
     if !p.is_member(member) {
         return Err(CmdError::msg("They are not in that party."));
@@ -803,16 +854,13 @@ fn disband(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/disband <id>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     p.disband(DisbandCause::Disbanded);
     let (id, label) = (p.id, p.name.to_string());
-    let line = format!("{label} (party {id}) has disbanded.");
-    notify_members(ctx, &p, who, &line);
+    notify_members(ctx, &p, who, "", &format!(" (party {id}) has disbanded."));
     put_party(ctx, p);
-    notify(ctx, who, format!("You disbanded {label} (party {id})."));
+    let after = format!(" (party {id}).");
+    notify_words(ctx, who, "You disbanded ", &label, &after);
     Ok(())
 }
 

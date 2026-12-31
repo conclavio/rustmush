@@ -58,6 +58,13 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, booking: u64) -> (String, Val
     let source = source(&rig.tw, npc);
     let (offer, queued) = command(rig, actor, &format!("+quest/offer #{}", npc.0));
     assert!(queued.is_empty(), "an offer is read-only: {offer}");
+    let events = rig.tw.run(actor, &format!("+quest/offer #{}", npc.0));
+    let offered = mush_testkit::offered(&events);
+    assert!(
+        matches!(&offered[..], [yes, no] if yes.starts_with("+quest/accept #")
+            && no.starts_with("+quest/decline #")),
+        "an offer marks its two commands as the server's own: {offered:?}"
+    );
     assert!(progress(rig, &source, booking).is_none());
     let (out, queued) = command(rig, actor, &acceptance(&offer));
     assert_eq!(
@@ -75,7 +82,7 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, booking: u64) -> (String, Val
     (source, row)
 }
 
-fn reply(
+pub(super) fn reply(
     rig: &mut Rig,
     npc: ObjId,
     asker: ObjId,
@@ -122,7 +129,7 @@ fn return_to_giver(rig: &mut Rig, actor: ObjId, npc: ObjId) {
 fn passenger_v1_paid_journey_survives_explicit_quest_pack_upgrade() {
     const PACK: &str = "tacsim.passengers.stickney";
     let (mut rig, captain, npc, booking) =
-        passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
+        passengers::paid_arrival_at_ceres_from(stocked_with_packs(true, Packs::PassengerV1));
     let version = |rig: &Rig| {
         rig.tw
             .world()
@@ -174,12 +181,13 @@ fn passenger_v1_paid_journey_survives_explicit_quest_pack_upgrade() {
         GOD,
         &format!("@atlas/pack apply {fingerprint}"),
     );
+    let shipped = crate::support::version_of(tacsim::port::passenger::content::JSON);
     assert!(
-        applied.contains(&format!("Applied {PACK}@2:")),
+        applied.contains(&format!("Applied {PACK}@{shipped}:")),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(version(&rig), 2);
+    assert_eq!(version(&rig), shipped);
     assert_eq!(
         mush_atlas::travel::latched_object(
             rig.tw.world(),

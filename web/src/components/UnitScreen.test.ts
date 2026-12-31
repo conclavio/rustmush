@@ -7,7 +7,7 @@
 // rewrite that keeps the behaviour passes and one that loses it fails,
 // whatever the markup is spelled like.
 
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import GenericView from "./GenericView.svelte";
@@ -16,7 +16,7 @@ import KeyValue from "./widgets/KeyValue.svelte";
 import Table from "./widgets/Table.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { parseGenericView } from "$lib/genericview";
-import { journalRows, NO_UNIT_LINE, UNIT_PANE_TITLES, UnitStore } from "$lib/stores/unit.svelte";
+import { CONTACTS_FEED, journalRows, NO_UNIT_LINE, UNIT_PANE_TITLES, UnitStore } from "$lib/stores/unit.svelte";
 
 /** A journal delta for `#7`, the contract fixture F3's shape. */
 const DELTA = {
@@ -32,12 +32,24 @@ const DELTA = {
 };
 
 /** The screen's whole reach: the unit store and the contacts' generic view. */
-function mountUnit(set: (unit: UnitStore) => void): void {
+function mountUnit(set: (unit: UnitStore) => void, panels: string[] = []): void {
   const unit = new UnitStore();
   set(unit);
-  const app = { unit, genericViews: { get: () => null } } as unknown as GameApp;
+  const session = { hasPanel: (feed: string) => panels.includes(feed) };
+  const app = { unit, session, genericViews: { get: () => null } } as unknown as GameApp;
   render(UnitScreen, { props: { app } });
 }
+
+it("says that contacts are not published only where the server has no such feed", () => {
+  const words = (panels: string[]): string => {
+    mountUnit((unit) => unit.applyKeyframe({ object: { id: "#7", name: "Atlas" }, revision: 1 }), panels);
+    const text = screen.getByRole("region", { name: "contacts" }).textContent!;
+    cleanup();
+    return text;
+  };
+  expect(words([])).toContain("(not published by this server)");
+  expect(words([CONTACTS_FEED])).toContain("(loading...)");
+});
 
 describe("KeyValue and Table take what comes off the wire", () => {
   it("KeyValue renders every row when producers repeat an id", () => {

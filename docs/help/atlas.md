@@ -11,6 +11,11 @@ in it or you are staff.
   +atlas <place>     a neighborhood by name
   +atlas/region      the region: neighborhoods, corridors and checkpoints
 
+A room's row names the people you would see if you looked into it from where you
+stand, eight at most, and yourself with `(you)`. Nobody is named in a dark room.
+A room that is closed to view shows its people only from inside. Somebody who is
+hidden from you is not on your map.
+
 Map glyphs: `#` wall, `+` a door or a way through, `@` you, a letter for each
 room (listed below the map), `=` a corridor, `o` a checkpoint on it. A building
 is drawn floor by floor; the ground shows its outline.
@@ -79,7 +84,9 @@ someone. Each finding is typed (`[error] room.yard: … (geometry.outside) — h
 to fix it`); an error withholds the fingerprint and `apply` refuses, a warning
 prints through, an info is a note. The building agent's `pack.validate` runs the
 same rules. `apply` demands the fingerprint `plan` printed: a pack or a world
-that changed since gives a new one and refuses. `retire` is refused, naming the reference,
+that changed since gives a new one and refuses. When `plan` says "No entry
+changes", `apply` only moves the world to the new version; packs that require that
+version need it. `retire` is refused, naming the reference,
 while any room of the pack is occupied, holds something the pack did not put
 there, or is the destination of an exit from outside the pack. A retired pack
 stays retired across restarts; `plan` it again to bring it back.

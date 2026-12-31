@@ -20,7 +20,6 @@ use crate::support;
 use crate::geology_keyed;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use mush_atlas::{AtlasState, ValidateContext, validate};
@@ -48,8 +47,8 @@ use tacsim::port::site::{
 };
 use tacsim::port::voyage::{
     LANDING_REFUSED, LIFT_SEALS, LIFT_USAGE, SETTLED_NOTICE, SITE_CLOSED, SITE_HOME,
-    SITE_STORES_SHORT, SITE_TANK_SHORT, THROTTLE_LATER_SITE, THROTTLE_NONE_SITE, Voyage,
-    VoyageState,
+    SITE_STORES_SHORT, SITE_TANK_SHORT, THROTTLE_LATER_SITE, THROTTLE_NONE_ABOARD,
+    THROTTLE_NONE_SITE, Voyage, VoyageState,
 };
 use tacsim::port::{
     BLOCK_LETTERS, Binding, HullDrive, HullRow, LineState, PortDef, PortHandles, PortMap,
@@ -68,75 +67,6 @@ use support::sites::{SITE_PORTS, SITE_VENUES, strip_sites};
 // ---------------------------------------------------------------------------
 // The content pins
 // ---------------------------------------------------------------------------
-
-fn content_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("content")
-}
-
-fn writing() -> bool {
-    std::env::var("TACSIM_WRITE_CONTENT").is_ok_and(|v| v == "1")
-}
-
-/// The twelve site packs' files, in [`SITE_SOURCES`] order.
-fn site_files() -> Vec<String> {
-    SITE_SOURCES
-        .iter()
-        .map(|(name, _)| format!("atlas/{name}.json"))
-        .collect()
-}
-
-/// The pinned digests, in [`SITE_SOURCES`] order. Re-sign in place with
-/// `TACSIM_WRITE_CONTENT=1 cargo test -p tacsim --test domain_economy sites::sm2_the_site_packs`.
-const PINNED: [(&str, &str); 12] = [
-    (
-        "region.freeport_commons",
-        "2a59fbb1a546539122c0fcde151f78bd0127ea85c1802ab5b7b1c681e6c30f63",
-    ),
-    (
-        "neighborhood.freeport_commons",
-        "4b958d78af312544f069d33a72b17387a2fcb43e0cd457e63982349b8337a0f3",
-    ),
-    (
-        "region.kerwan_floor",
-        "0a0c58ab4fc1a35b805bcf7d5b6634c148662c306ce0adfaa7b5c3ae281ee015",
-    ),
-    (
-        "neighborhood.kerwan_floor",
-        "50cc744eb80cb4735f51cc6f153feb98867619f926f488a0dac77ee392d26668",
-    ),
-    (
-        "region.ahuna_flank",
-        "0669f6eba46df999d9e92c92f3b53120046a2fcaac251377b8ca32fa8d31b0f3",
-    ),
-    (
-        "neighborhood.ahuna_flank",
-        "e30fa62c389ba5492600d9695dc6514e6e47a645a8831449475240de8dcd8bc8",
-    ),
-    (
-        "region.juling_shadow",
-        "8c1b558d1e6aa3430284c7730687c8fb7a15a34a5339a7401816fcd1d1a16ec7",
-    ),
-    (
-        "neighborhood.juling_shadow",
-        "7e57dfc4457aaca49fd4fca9a7d881ee803814d0cc84d744ca7e6441a7f24001",
-    ),
-    (
-        "region.occator_rim",
-        "171783a21970a23210c22e93ab93125bb0e39922e963845eaee1a446c2dd1909",
-    ),
-    (
-        "neighborhood.occator_rim",
-        "48160fa84c67c263342907e61376f29f3ff3180365f4b0dda4a47421230692b1",
-    ),
-    (
-        "region.rheasilvia_commons",
-        "2ead006147af1a5daddfdc2d86f6e43e89c911e78e8046ba0dcea3aa77b74466",
-    ),
-    (
-        "neighborhood.rheasilvia_commons",
-        "d4c3ab02e43759152620e495aed3074318a821c70026dbb08b5bbb7f663e1689",
-    ),
-];
 
 /// Lane v8's published digest (doc 19 cut A.8), which `strip_sites` rebuilds.
 const LANE_V8_DIGEST: &str = "be733686a1630175e541346c693fcb2cce9f658db876121c73c4d476e04ca330";
@@ -240,7 +170,8 @@ fn lane() -> RulesPack {
 
 /// The lane at `version` with `edit` applied, re-signed (`commerce.rs`'s `lane_variant`).
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -1008,18 +939,6 @@ fn plan_and_apply(tw: &mut TestWorld) -> (String, String) {
 fn sm2_the_lane_carries_six_sites() {
     let pack = lane();
     assert_eq!(pack.manifest().version(), LANE_VERSION);
-    // Doc 20 cut SM.3a: v10 (the refit row and Occator's rigs; no new entry). Doc 20 cut
-    // SM.5: v11 (the ore bids, the fixed references, the licence, Occator's raise; no new
-    // entry). Doc 20 cut SM.10: v12 (the claim fees, the Pallas Syndicate org, Occator Rim's
-    // paper; no new entry). Doc 20 cut SM.12a: v14 (the two mill rows; no new entry). Doc 20
-    // cut SM.12b: v15 (Occator Rim's yard; no new entry). Doc 32 cut CF.6c: v16 (Occator's
-    // escort design; no new entry). Doc 32 cut S.1: v17 (Urvara Reach, the 512 site: its place,
-    // its port and its two routes, four entries; `s1_the_lane_carries_the_512_site`). Doc 36 cut
-    // GC.7: v18 (the munitions rows and the two workshops; no new entry).
-    assert_eq!(
-        LANE_VERSION, 55,
-        "lane v9 since doc 20 cut SM.2, v10 since SM.3a, v11 since SM.5, v12 since SM.10, v13 since relay R9b, v14 since doc 20 cut SM.12a, v15 since doc 20 cut SM.12b, v16 since doc 32 cut CF.6c, v17 since doc 32 cut S.1, v18 since doc 36 cut GC.7, v19 since doc 36 cut GC.13, v20 since doc 39 cut IN.1, v21 since doc 41 cut RS.1, v22 since doc 39 cut IN.6, v23 since doc 42 cut CR.2, v24 since doc 39 cut IN.5, v26 since doc 39 cut IN.7, v27 since doc 39 cut IN.9, v28 since doc 41 cut RS.6a, v29 since doc 39 cut IN.10, v31 since the player-response floor, v32 since doc 39 cut IN.11, v33 since the owner's IN.11 house-restock ruling, v34 since doc 47 unit CO.10, v35 since doc 48 unit PL.1, v36 since doc 48 unit PL.2, v37 since doc 48 unit PL.3, v38 since doc 48 unit EX.3, v39 since doc 48 unit PL.5, v40 since doc 48 unit PL.6, v41 since doc 48 unit PL.8, v42 since doc 48 unit EX.9, v43 since doc 48 unit EX.10, v44 since doc 48e lane L4, v45 since doc 50 cut KC.0, v46 since doc 50 cut OP.1, v47 since doc 50 cut KC.2, v48 since doc 50 cut KC.4, v49 since doc 50 cut OP.4, v50 since doc 50 cut OP.5, v51 since doc 50 cut OP.7, v52 since doc 50b item 9, v53 since doc 50 cut OP.8, v54 since doc 50 cut OP.8's second Ceres hull, v55 since Wave 168's direct Ceres↔Stickney routes"
-    );
     assert_eq!(
         parse_pack(LANE_JSON).expect("parses").entries().len(),
         71,
@@ -1167,50 +1086,15 @@ fn distance_to_polygon(p: (f64, f64), polygon: &[(f64, f64)]) -> f64 {
     best
 }
 
-/// **The site packs load clean and are pinned** (§3.1; the brief's item 4): the twelve digests;
+/// **The site packs load clean** (§3.1; the brief's item 4):
 /// each region is a 2,560 m regolith square with ice and rock in its mix, relief at most 150 cm,
 /// ground at 10 m; each neighborhood holds one room carrying `port.dock` over the centre cell
 /// and two to four craters inside the extent, at least 300 m from the centre, 120 to 400 m
 /// across, `z_range [0, 15]`, blocking sight and not movement; each validates on the
 /// production roster with no blocking finding and no warning.
 #[test]
-fn sm2_the_site_packs_load_clean_and_are_pinned() {
-    if writing() {
-        for relative in site_files() {
-            let path = content_dir().join(&relative);
-            let raw = std::fs::read_to_string(&path).expect("the content file exists");
-            let declared = parse_pack(&raw)
-                .expect("the pack parses")
-                .manifest()
-                .digest()
-                .to_hex();
-            let unsigned = raw.replace(&declared, UNSIGNED);
-            std::fs::write(&path, sign(&unsigned)).expect("the content file is writable");
-        }
-        return;
-    }
-    let mut report = Vec::new();
-    for ((name, json), (pack, pinned)) in SITE_SOURCES.iter().zip(PINNED) {
-        let parsed = parse_pack(json).expect(name);
-        assert_eq!(parsed.manifest().id().as_str(), pack);
-        assert_eq!(parsed.manifest().version(), 1);
-        let actual = parsed.computed_digest().expect("digests").to_hex();
-        if actual != pinned {
-            report.push(format!("    ({pack:?}, {actual:?}),"));
-        }
-    }
-    assert!(
-        report.is_empty(),
-        "site pack digests moved; if the edit was reviewed, pin them:\n{}",
-        report.join("\n")
-    );
+fn sm2_the_site_packs_load_clean() {
     for (name, json) in SITE_SOURCES {
-        let pack = parse_pack(json).expect(name);
-        assert_eq!(
-            pack.computed_digest().expect("digests").to_hex(),
-            pack.manifest().digest().to_hex(),
-            "{name}: the digest field must be re-derived, never hand-edited"
-        );
         let doc: Value = serde_json::from_str(json).expect(name);
         let entries = doc["entries"].as_object().expect("entries");
         if name.starts_with("region.") {
@@ -2028,6 +1912,7 @@ fn sm2_a_hop_settles_on_the_pad_and_lifts_home() {
     let settles = SETTLES_PREFIX.to_owned() + " Stores 119 crew-days: ";
     assert!(heard.contains(&settles), "{heard}");
     assert!(heard.contains("here before short rations."), "{heard}");
+    assert!(!heard.contains("in the bay"), "a Dray has none: {heard}");
     match berth_of(rig.tw.world(), hull) {
         Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "ahuna"),
         other => panic!("not on the pad: {other:?}"),
@@ -2206,6 +2091,29 @@ fn sm2_land_and_leave_survives_a_restart() {
     );
 }
 
+/// **A lift filed under a studio trial of the lane can still burn after a restart**: the pad's
+/// ascent is read from the lane that the server was built with.
+#[test]
+fn a_lift_filed_under_a_trial_of_the_lane_burns_after_a_restart() {
+    let (mut rig, pilot, row) = aboard(0, 80, 120);
+    let hull = ObjId(row.hull);
+    let (_, t) = file_and_launch(&mut rig, pilot, hull, "+ship/undock ahuna");
+    let _ = to_ic(&mut rig, arrival_of(&t));
+    let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
+    assert!(out.contains("Clearance filed for "), "{out}");
+    fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
+    support::lane_trial(&mut rig.store, &mut rig.typed);
+    let mut rig = reboot(rig);
+    land_all(&mut rig, &queued);
+    let _ = fire_quietly(&mut rig);
+    let back = ticket(&mut rig.tw, hull, t.seq + 1).expect("the lift's ticket");
+    let events = to_ic(&mut rig, arrival_of(&back));
+    assert!(
+        said(&rig.tw, &events, pilot).contains("Salt Moth docks at Ceres Freeport."),
+        "she docks"
+    );
+}
+
 /// **A departure for a site holds back the leg home** (decision 7): an empty tank plans the
 /// shortfall and the leg home and refuses with `SITE_TANK_SHORT`, never a dark plan (reviewer
 /// F1); a tank of exactly the outbound burn refuses with `SITE_TANK_SHORT`; a tonne more and a locker of exactly the
@@ -2221,50 +2129,84 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("Burn 1 t (tank 0 t; 1 t short). ")),
+        lines.iter().any(|l| l.starts_with(
+            "Burn 1 t (tank 0 t; 2 t short with the leg home, the weight of that fuel counted). "
+        )),
         "{plan}"
     );
     let home = SITE_HOME
         .replace("{port}", "Ahuna Flank")
         .replace("{burn}", "1")
         .replace("{days}", "1")
-        .replace("{throttle}", &floor_of("ahuna_ceres", 100).to_string());
+        .replace("{throttle}", &floor_of("ahuna_ceres", 1_104).to_string());
     assert!(
         lines.contains(&home.as_str()),
         "{home}
 {plan}"
     );
     assert!(!plan.contains("cannot be planned"), "{plan}");
+    // B-575: a second line says what is missing at the throttle that comes nearest, the floor
+    // when the tank is short and full thrust when only the locker is.
+    let missing = |payload: u64, throttle: Option<u32>, missing: &str| {
+        let floor = floor_of("ceres_ahuna", payload);
+        THROTTLE_NONE_ABOARD
+            .replace("{min}", &floor.to_string())
+            .replace("{throttle}", &throttle.unwrap_or(floor).to_string())
+            .replace("{missing}", missing)
+    };
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_TANK_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{burn}", "2")
+        .replace("{tank}", "0")
+        .replace(
+            " Nothing",
+            " Buy 2 t of reaction mass and 1 crew-days of stores. Nothing",
+        );
     assert_eq!(
         out,
-        SITE_TANK_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{burn}", "2")
-            .replace("{tank}", "0")
+        format!(
+            "{short}\n{}",
+            missing(100, None, "2 t of reaction mass and 1 crew-days of stores")
+        )
     );
     seed_pool(&mut rig, vault, "propellant", 1, LotId(9_200));
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_TANK_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{burn}", "2")
+        .replace("{tank}", "1")
+        .replace(
+            " Nothing",
+            " Buy 1 t of reaction mass and 1 crew-days of stores. Nothing",
+        );
     assert_eq!(
         out,
-        SITE_TANK_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{burn}", "2")
-            .replace("{tank}", "1")
+        format!(
+            "{short}\n{}",
+            missing(
+                1_100,
+                None,
+                "1 t of reaction mass and 1 crew-days of stores"
+            )
+        )
     );
     seed_pool(&mut rig, vault, "propellant", 1, LotId(9_201));
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_STORES_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{days}", "2")
+        .replace("{have}", "1")
+        .replace(" Nothing", " Buy 1 crew-days of stores. Nothing");
     assert_eq!(
         out,
-        SITE_STORES_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{days}", "2")
-            .replace("{have}", "1")
+        format!(
+            "{short}\n{}",
+            missing(2_100, Some(1_000), "1 crew-days of stores")
+        )
     );
     seed_pool(&mut rig, vault, "provisions", 1, LotId(9_202));
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
@@ -2281,6 +2223,96 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(out.contains("Clearance filed for Ahuna Flank"), "{out}");
     assert_eq!(queued.len(), 1);
+}
+
+/// A hull at Ceres with an empty hold, `tank` t and 120 crew-days, on a `day` when the far site fits.
+fn in_season(day: i64, tank: u64) -> (Rig, ObjId, HullRow) {
+    let mut rig = stocked_on(Roster::moving_sky());
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1);
+    load(&mut rig, &row, 0, tank, 120, 9_500);
+    board(&mut rig, pilot);
+    set_rate(&mut rig.tw, 1_000);
+    let start = ic_now(&rig.tw);
+    let _ = to_ic(&mut rig, start + day * 86_400);
+    (rig, pilot, row)
+}
+
+/// **What `+ship/plan` says that she is short of is enough for the leg home too** (tour of 2026-12-27):
+/// a tonne less is refused, and that much leaves. The fuel to be bought weighs, so it is more than the
+/// two burns are over the tank. A tank that holds the passage out and not the leg home is short as well,
+/// and what is aboard weighs once. A plan that buys that much is not short, and one that buys a tonne
+/// less is.
+#[test]
+fn the_fuel_short_for_a_site_is_enough_when_it_is_bought() {
+    for tank in [5, 60] {
+        let (mut rig, pilot, row) = in_season(180, tank);
+        let vault = hold_vault(&rig.tw, &row);
+        let line = "rheasilvia throttle=457";
+        let plan = run(&mut rig.tw, pilot, &format!("+ship/plan {line}"));
+        let figure = |before: &str| -> u64 {
+            let rest = plan.split_once(before).expect(&plan).1;
+            rest.split(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .expect(&plan)
+        };
+        assert!(
+            plan.contains("t short with the leg home, the weight"),
+            "{plan}"
+        );
+        let (out, home) = (
+            figure("Burn "),
+            figure("Leg home from Rheasilvia Commons: burn "),
+        );
+        assert_eq!(out < tank, tank == 60, "{plan}");
+        let short = figure(&format!("(tank {tank} t; "));
+        assert_eq!(
+            short,
+            out + home - tank,
+            "the plan has the weight in it: {plan}"
+        );
+        let mut check = |bought: u64| {
+            let orders = format!("check buy propellant {bought}; depart {line}");
+            run(&mut rig.tw, pilot, &format!("+ship/order {orders}"))
+        };
+        let said = check(short - 1);
+        assert!(
+            said.contains("she lacks 1 t of reaction mass."),
+            "{said}\n{plan}"
+        );
+        let said = check(short);
+        assert!(!said.contains("As things stand"), "{said}\n{plan}");
+        seed_pool(&mut rig, vault, "propellant", short - 1, LotId(9_300));
+        let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+        assert!(queued.is_empty(), "{said}");
+        seed_pool(&mut rig, vault, "propellant", 1, LotId(9_301));
+        let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+        assert_eq!(queued.len(), 1, "{said}\n{plan}");
+    }
+}
+
+/// **A ship that can leave for a site is not told that she cannot**: at the throttle that
+/// `+ship/plan` names, a full tank holds both legs and no more, and none of it weighs twice. The order
+/// departs.
+#[test]
+fn a_full_tank_that_covers_both_legs_is_not_called_short() {
+    let (mut rig, pilot, row) = in_season(300, 80);
+    let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
+    let hint = throttle_line(&plan);
+    let throttle = number_after(hint, "throttle=");
+    assert!(hint.contains("burn 45 t and 35 t held back"), "{hint}");
+    let order = format!("depart rheasilvia throttle={throttle}");
+    let said = run(&mut rig.tw, pilot, &format!("+ship/order check {order}"));
+    assert!(said.contains("These can be filed"), "{said}");
+    assert!(!said.contains("As things stand"), "{said}");
+    let said = run(&mut rig.tw, pilot, &format!("+ship/order file {order}"));
+    assert!(!said.contains("As things stand"), "{said}");
+    assert!(said.contains("fires on the next tick"), "{said}");
+    let hull = ObjId(row.hull);
+    let _ = fire_quietly(&mut rig);
+    let _ = fire_quietly(&mut rig);
+    let filed = ticket(&mut rig.tw, hull, 1).expect("the departure's ticket");
+    assert_eq!(i64::from(filed.plan.throttle_permille), throttle);
 }
 
 /// **The landing refusal's player sentence** (D-20-3; reviewer T8): at Ceres with a full tank
@@ -2315,13 +2347,12 @@ fn sm2_the_landing_refusal_names_the_body_and_the_weight() {
 }
 
 /// **Rheasilvia under the moving sky** (decision 7; reviewers T4 and F3): at the lane's epoch a
-/// full tank and an empty hold plan the passage out at 64 t and hold back the leg home at 37 t
-/// and throttle 366 — `tests/landing.rs`'s `EPOCH_FIGURES`, here through `site_reserve` itself
-/// — so the filing refuses 101 t against the tank's 80; at the passage's landing floor (457)
+/// full tank and an empty hold plan the passage out at 68 t and hold back the leg home at 40 t
+/// and throttle 400, at the weight of all that fuel, so the filing refuses 108 t against the tank's 80; at the passage's landing floor (457)
 /// it still refuses at the epoch, and 180 IC days on it files. Settled on the pad, the tank
 /// holds what the reserve kept back: the full-throttle lift overruns it, `+ship/plan ceres`'s
-/// `Throttle:` line reads the tank aboard (nothing is sold on a pad) and names a throttle from
-/// the leg home's landing floor up, and the lift at that throttle files.
+/// `Arrival:` line reads the tank aboard (nothing is sold on a pad) and names it, and the lift on
+/// that fuel files.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
@@ -2342,10 +2373,10 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 65 t (tank 80 t; 15 t left). ")),
+            .any(|l| l.starts_with("Burn 68 t (tank 80 t; 28 t short with the leg home, ")),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(37, 9, 365).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(40, 9, 400).as_str()), "{plan}");
     // The SM.2 fixer (the lead's item 2): a live refusal names the hint on its second line —
     // here, that no throttle from the floor fits today, and the first day of `+chart`'s year
     // on which the floor does: 156 IC days on, inside the 180 below
@@ -2363,8 +2394,12 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
             "{}\n{later}",
             SITE_TANK_SHORT
                 .replace("{port}", "Rheasilvia Commons")
-                .replace("{burn}", "102")
+                .replace("{burn}", "108")
                 .replace("{tank}", "80")
+                .replace(
+                    " Nothing",
+                    " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                )
         )
     );
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia throttle=457");
@@ -2377,6 +2412,10 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
                 .replace("{port}", "Rheasilvia Commons")
                 .replace("{burn}", "84")
                 .replace("{tank}", "80")
+                .replace(
+                    " Nothing",
+                    " She is 4 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                )
         )
     );
 
@@ -2414,53 +2453,35 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
         other => panic!("not on the pad: {other:?}"),
     }
 
-    // On the pad: 38 t aboard. The full-throttle lift overruns it; the hint names the throttle
-    // that fits the tank as it stands, from the leg home's landing floor up.
+    // On the pad: 38 t aboard. The soonest lift overruns it; the hint names the fuel that is aboard,
+    // since nothing is sold there.
     let vault = hold_vault(&rig.tw, &row);
     let tank = pool(&mut rig.tw, vault, "propellant");
     assert_eq!(tank, 38);
-    let locker = pool(&mut rig.tw, vault, "provisions");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn ") && l.contains(" t short). ")),
+            .any(|l| l.starts_with("Burn ") && l.contains(" t short, ")),
         "{plan}"
     );
     let hint = lines
         .iter()
-        .find(|l| l.starts_with("Throttle: "))
-        .unwrap_or_else(|| panic!("a Throttle: line: {plan}"));
-    let throttle: u32 = hint
-        .strip_prefix("Throttle: with the tank and locker as they stand, throttle=")
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|word| word.parse().ok())
-        .unwrap_or_else(|| panic!("THROTTLE_FITS_PAD: {hint}"));
-    let payload = tank * 1_000 + locker * 4 + 100;
-    let floor = floor_of("rheasilvia_ceres", payload);
+        .find(|l| l.starts_with("Arrival: "))
+        .unwrap_or_else(|| panic!("an Arrival: line: {plan}"));
     assert!(
-        (floor..1_000).contains(&throttle),
-        "{throttle} from the floor {floor}: {hint}"
+        hint.contains("Arrival: fuel=38 fits what is aboard: "),
+        "{hint}"
     );
-    let burn: u64 = hint
-        .split("burn ")
-        .nth(1)
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|word| word.parse().ok())
-        .unwrap_or_else(|| panic!("the hinted burn: {hint}"));
-    assert!(burn <= tank, "{hint}");
+    assert!(hint.contains(", on 38 t and "), "{hint}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     assert!(queued.is_empty());
     assert!(
         out.starts_with("The plan for Ceres Freeport burns "),
         "{out}"
     );
-    let (out, queued) = command(
-        &mut rig,
-        pilot,
-        &format!("+ship/lift ceres throttle={throttle}"),
-    );
+    let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres fuel=38");
     assert!(out.contains("Clearance filed for Ceres Freeport"), "{out}");
     assert_eq!(queued.len(), 1);
 }
@@ -2544,8 +2565,12 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
     assert!(queued.is_empty());
     let short = SITE_TANK_SHORT
         .replace("{port}", "Rheasilvia Commons")
-        .replace("{burn}", "102")
-        .replace("{tank}", "80");
+        .replace("{burn}", "108")
+        .replace("{tank}", "80")
+        .replace(
+            " Nothing",
+            " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing",
+        );
     assert_eq!(out, format!("{short}\n{later}"));
     // The queue's dry run reads the filing's refusal (without its last sentence), never the
     // hint: a waiting note keeps the bare sentence.
@@ -2561,8 +2586,9 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         .unwrap_or_else(|| panic!("the dry run's depart: {plan}"));
     assert!(
         dry.ends_with(
-            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 102 t of \
-             reaction mass; the tank holds 80 t."
+            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 108 t of \
+             reaction mass; the tank holds 80 t. She is 28 t of reaction mass short. Her \
+             tank takes 80 t at most."
         ),
         "{dry}"
     );
@@ -2724,11 +2750,9 @@ fn sm2_a_closed_site_refuses_departures_and_never_closes_the_desk() {
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     let lines: Vec<&str> = plan.lines().collect();
-    assert_eq!(
-        lines.get(..2),
-        Some(&["Plan for Ahuna Flank:", closed.as_str()][..]),
-        "{plan}"
-    );
+    assert_eq!(lines.first(), Some(&"Plan for Ahuna Flank:"), "{plan}");
+    // What the place is stands between the two.
+    assert_eq!(lines.get(3), Some(&closed.as_str()), "{plan}");
     // Kerwan is open.
     let (out, _) = command(&mut rig, pilot, "+ship/undock kerwan");
     assert!(out.contains("Clearance filed for Kerwan Floor"), "{out}");
@@ -2777,7 +2801,7 @@ fn sm2_an_unreadable_site_map_closes_the_pad_and_never_the_desk() {
     assert_eq!(out, closed);
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
-    assert_eq!(plan.lines().nth(1), Some(closed.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(closed.as_str()), "{plan}");
     // The queue's depart holds on the same refusal, burning nothing.
     let out = run(&mut rig.tw, pilot, "+ship/order depart ahuna");
     assert!(
@@ -2924,8 +2948,12 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     );
     let mut rig = boot(Roster::seeded(v8));
     let shelf = run(&mut rig.tw, GOD, "@atlas/pack list");
-    for (name, _) in SITE_SOURCES {
-        assert!(shelf.contains(&format!(" {name}@1 (")), "{name}:\n{shelf}");
+    for (name, json) in SITE_SOURCES {
+        let version = support::version_of(json);
+        assert!(
+            shelf.contains(&format!(" {name}@{version} (")),
+            "{name}:\n{shelf}"
+        );
     }
     for entry in SITE_PORTS {
         assert!(

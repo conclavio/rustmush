@@ -10,7 +10,8 @@
 //! Quote-to-Accept buy state machine, and the interactive Ratatui Port Drawers
 //! (`Exchange`, `Jobs`, `Works`, `Sailing`, `Co-op`, `Simulator`, `Talk`).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -23,17 +24,48 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
+mod arrival;
+mod coop;
+mod departure;
+mod feeds;
+mod goods_meta;
+mod hold_sale;
+mod layouts;
+mod matches;
+mod plan;
+mod purchase;
+mod shops;
+mod spending;
+mod voyage;
+
+pub use self::feeds::TRADE_SECTIONS;
+use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
+use self::layouts::{builtin_ceres_layout, builtin_dray_layout, builtin_ooc_layout};
 use super::backend::sanitize_control_sequences as sanitize;
+use super::desk::{DeskTab, HeldKey, word};
+use super::exchange_desk::{ExchangeTab, JobsTab};
+use super::fit::{cut as truncate_str, cut_line, window_width};
+use super::full_hold::{amount, sells_here};
 use super::keys::{Arrow, Key};
+use super::pad::{PAD_LOCK_REASON, PadStep, sealed_lock};
+use super::passage::{Destination, Passages, departure_style};
+use super::port_feeds::PortSections;
 use super::quests::{
-    QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
-    QuestTradeNeed, infer_station_port_from_room_entry, parse_room_markers,
+    GUIDED_TOUR_KEYS, LICENSE_COMMAND, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
+    QuestSurfaceMiningStatus, QuestTradeNeed, WORKS_COMMAND, infer_station_port_from_room_entry,
+    port_label, recover_rig_command, tour_step,
 };
+use super::render::{CHART_FEED, wrap_spans};
+use super::second_press::SecondPress;
+use purchase::supply_of;
 
 /// Panel/query name for port trade & stowage telemetry.
 pub const PORT_TRADE_FEED: &str = "port.trade";
 /// Panel/query name for projected tacsim content packs.
 pub const TACSIM_CONTENT_FEED: &str = "tacsim.content";
+
+/// Sends the first rig down the ramp.
+const LAUNCH: &str = "+tv/1 launch go";
 
 const WALK_SPEED_MPS: f64 = 5.4;
 const TURN_MDEG_PER_S: i64 = 135_000;
@@ -111,6 +143,18 @@ pub struct WalkKeyOutcome {
     pub redraw: bool,
     pub commands: Vec<String>,
     pub queries: Vec<(String, Value)>,
+    /// Ask for what the drawer shows again: the player pressed `r`, or has done something.
+    pub refresh_trade: bool,
+    /// Ask again whether the ship can leave.
+    pub ask_passages: bool,
+    /// A list of the Exchange desk to open, on this good.
+    pub open_list: Option<(ExchangeTab, Option<String>)>,
+    /// Open the Treasury desk.
+    pub open_treasury: bool,
+    /// Sections of a feed beside `port.trade` to ask for again.
+    pub refresh: Vec<PortSections>,
+    /// A tab of the Jobs desk to open, the board with the jobs of one kind.
+    pub open_jobs: Option<(JobsTab, Option<String>)>,
     pub enter_helm_cockpit: bool,
     pub close_pixel_view: bool,
     /// When `[E]` targets an NPC with an `available` or `turn_in` quest marker,
@@ -133,7 +177,7 @@ pub struct QuestStowageReadiness {
     pub gauge_kind: &'static str, // "propellant" | "provisions" | "cargo"
 }
 
-/// Live Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores may remain).
+/// Live Step 2 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores may remain).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestRefitHoldReadiness {
     pub cargo_empty: bool,
@@ -155,23 +199,6 @@ pub struct NpcQuestBrief {
     pub quick_action_cmd: String,
 }
 
-/// Live Sailing Plan departure pre-flight readiness for an active destination quest
-/// (checks propellant tank, crew stores, and any required non-tank quest cargo in the hold).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuestSailingPreflightReadiness {
-    pub propellant_tonnes: i64,
-    pub propellant_ok: bool,
-    pub provisions_days: i64,
-    pub provisions_ok: bool,
-    pub cargo_required: bool,
-    pub cargo_needs_buy: bool,
-    pub cargo_label: String,
-    pub cargo_qty: i64,
-    pub cargo_target: i64,
-    pub cargo_ok: bool,
-    pub ready: bool,
-}
-
 /// Immediate next-hop station exit breadcrumb toward the tracked quest's objective room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestExitBreadcrumb {
@@ -183,6 +210,14 @@ pub struct QuestExitBreadcrumb {
 }
 
 impl QuestExitBreadcrumb {
+    /// How far the goal is, in words: "1 room" or "3 rooms".
+    pub fn rooms_away(&self) -> String {
+        match self.hops {
+            1 => "1 room".to_string(),
+            hops => format!("{hops} rooms"),
+        }
+    }
+
     /// True when a `RoomView` exit (by name or alias) matches the first hop of this route.
     #[must_use]
     pub fn matches_exit(&self, exit_name: &str, aliases: &[String]) -> bool {
@@ -328,8 +363,19 @@ struct InteractableTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum InteractAction {
     OpenDrawer(PortDrawerKind),
-    OpenNpc { id: String, name: String },
+    /// The Trade tab on this shop of the port.
+    OpenShop(String),
+    OpenNpc {
+        id: String,
+        name: String,
+    },
     Command(&'static str),
+    /// The first step of the way to another compartment of the ship.
+    GoTo(&'static str),
+    /// The plan of the way to the landing site of the mining quest.
+    PlanSite,
+    /// The next act of the mining quest on a pad.
+    PadStep,
     TakeBridgeHelm,
 }
 
@@ -728,6 +774,8 @@ pub struct StowageState {
     pub stores_days: i64,
     /// The provisions compartment's limit in crew-days (`stores_limit_days`).
     pub max_stores_days: i64,
+    /// Whether the last answer left out the mass, the volume, the tank or the stores.
+    unknown: [bool; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -736,8 +784,13 @@ pub struct AskRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
-    pub quantity: i64,
-    pub unit_price_minor: i64,
+    /// The shop that deals in the good, by its id. `None` when no shop does, or the server says no shops.
+    pub shop: Option<String>,
+    /// `None` when the server did not say, and so for the price.
+    pub quantity: Option<i64>,
+    /// The server sells this lot only whole (`is_exact_lot`).
+    pub sold_whole: bool,
+    pub unit_price_minor: Option<i64>,
     pub unit_mass_kg: i64,
     pub unit_vol_dm3: i64,
 }
@@ -748,9 +801,10 @@ pub struct BidRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
-    pub quantity_wanted: i64,
-    pub unit_price_minor: i64,
-    pub funded: bool,
+    pub shop: Option<String>,
+    pub quantity_wanted: Option<i64>,
+    pub unit_price_minor: Option<i64>,
+    pub funded: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -787,28 +841,6 @@ struct PendingInteraction {
     manifest_panels: Vec<String>,
     created_at: Instant,
 }
-
-/// The lane's venue words (48e L8, clients:G7 / `H-40`): every `port` entry's
-/// `venue` in `crates/tacsim/content/lane/ceres_phobos.json`, with its
-/// location's label. `+ship/undock`, `+ship/plan` and `+ship/order depart` take
-/// exactly these; `vesta`, `pallas`, `hygiea` and `juno` name no venue and were
-/// refused.
-const CORRIDORS: [(&str, &str, &str); 13] = [
-    ("ceres", "Ceres Freeport", "Ceres port"),
-    ("stickney", "Stickney Yards", "Phobos port"),
-    ("luna", "Aitken Highport", "Luna port"),
-    ("deimos", "Voltaire Anchorage", "Deimos port"),
-    ("titan", "Ligeia Terminal", "Titan port"),
-    ("commons", "Freeport Commons", "Ceres extraction site"),
-    ("kerwan", "Kerwan Floor", "Ceres extraction site"),
-    ("ahuna", "Ahuna Flank", "Ceres extraction site"),
-    ("juling", "Juling Shadow", "Ceres extraction site"),
-    ("occator", "Occator Rim", "Ceres extraction site"),
-    ("rheasilvia", "Rheasilvia Commons", "Vesta extraction site"),
-    ("urvara", "Urvara Reach", "Ceres extraction site"),
-    // Doc 50 cut OP.1: the Isidis Concession, a ground port of the lane.
-    ("isidis", "Isidis Concession", "Mars port"),
-];
 
 const HULL_SUGGESTIONS: [&str; 6] = [
     "Salt Moth",
@@ -851,36 +883,11 @@ const SIM_LOADOUTS: [(&str, &str); 9] = [
     ("Jack In & Start Match", "SIM START"),
 ];
 
-const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
-    ("All Open Port Jobs", "+market/jobs"),
-    ("Haulage Contracts", "+market/jobs haul"),
-    ("Armed Escort Contracts", "+market/jobs escort"),
-    ("Survey Commissions", "+market/jobs survey"),
-    ("Salvage Retrieval Jobs", "+market/jobs retrieval"),
-    ("Crew Terms In Room", "+sortie/crew"),
-    ("Active Crew Agreements", "+sortie/contract"),
-    ("Port Locker Status", "+locker"),
-    ("Arrears & Obligations", "+debts"),
-];
+/// The first rows of [`SIM_LOADOUTS`]: the drills.
+const SIM_DRILL_ROWS: usize = 4;
 
-const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
-    ("Port Works & Orders", "+works"),
-    ("Shipyard Queue & Orders", "+yard"),
-    (
-        "24-Week Volatiles Trend",
-        "+market/history tacsim:volatiles",
-    ),
-    ("24-Week Metals Trend", "+market/history tacsim:metals"),
-    (
-        "24-Week Alloys Trend",
-        "+market/history tacsim:structural_alloys",
-    ),
-    ("Quote Metal Ore Milling", "+works/quote metals"),
-    ("Quote 30mm AP Munitions", "+works/quote ap_30"),
-    ("Quote Dray Hull Build", "+yard/quote dray"),
-    ("Core Fitting Counter", "+core"),
-    ("Titled Facilities List", "@facility/list"),
-];
+/// What the simulator center says of a drill. The server flies one only in a ship's own bay.
+const SIM_DRILLS_ELSEWHERE: &str = "Drills launch from your ship's Engineering bay.";
 
 /// Per-connection spatial walk + port services state.
 const NPC_ADDRESS_STOPWORDS: &[&str] = &[
@@ -981,13 +988,10 @@ pub fn resolve_unambiguous_npc_address_name(target: &str, room_actor_names: &[St
 }
 
 /// Wave 213: Builds or cleanly swaps a `say <Npc>, ...` composer prefill without dropping typed speech.
+/// It has the full name: only by that does the server tell that the person left while the player typed.
 #[must_use]
-pub fn apply_npc_address_prefill(
-    current_input: &str,
-    target: &str,
-    room_actor_names: &[String],
-) -> String {
-    let addr = resolve_unambiguous_npc_address_name(target, room_actor_names);
+pub fn apply_npc_address_prefill(current_input: &str, target: &str) -> String {
+    let addr = primary_actor_name(target);
     if addr.is_empty() {
         return "say ".to_string();
     }
@@ -996,15 +1000,22 @@ pub fn apply_npc_address_prefill(
     if trimmed.is_empty() {
         return prefix;
     }
-    if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("say ") {
+    let opens = |word: &str| {
+        trimmed
+            .get(..word.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    if opens("say ") {
         let after_say = trimmed[4..].trim_start();
         if after_say.is_empty() {
             return prefix;
         }
+        // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
         if let Some(sep) = after_say.find([',', ':'])
             && sep > 0
             && sep <= 64
-            && !after_say[..sep].contains('"')
+            && !after_say.starts_with('"')
+            && after_say[..sep].matches('"').count().is_multiple_of(2)
         {
             let remainder = after_say[sep + 1..].trim_start();
             return if remainder.is_empty() {
@@ -1015,15 +1026,13 @@ pub fn apply_npc_address_prefill(
         }
         return format!("{prefix}{after_say}");
     }
-    if trimmed.starts_with(['+', '@', '/', ':'])
-        || (trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("page "))
-    {
+    if trimmed.starts_with(['+', '@', '/', ':']) || opens("page ") {
         return prefix;
     }
     format!("{prefix}{trimmed}")
 }
 
-/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 2/3/4/7 trade objectives complete.
+/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 5/6/7/8 trade objectives complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestReadyTurnIn {
     pub quest_title: String,
@@ -1099,7 +1108,13 @@ pub struct PortWalkState {
     quest_room_turn_in: bool,
     quest_ship_target: Option<String>,
     quest_coop_action: Option<QuestSuggestedAction>,
+    /// The license or the lease that the tracked quest asks for next.
+    quest_fit_out: Option<QuestSuggestedAction>,
     quest_mining_status: Option<QuestSurfaceMiningStatus>,
+    /// The rig that is out, which the recover command names.
+    rig_out: Option<u8>,
+    /// The bay is known to hold no rig.
+    no_rig: bool,
     quest_step_badge: String,
     quest_ready_turn_in: Option<QuestReadyTurnIn>,
     secondary_quest_ready_turn_in: Option<QuestReadyTurnIn>,
@@ -1112,8 +1127,18 @@ pub struct PortWalkState {
     focus_idx: usize,
 
     // Trade & Goods
+    /// The Trade tab has opened before its board: see [`Self::show_quest_bid`].
+    quest_bid_due: bool,
+    /// The Trade tab has opened before the board has said which shop to show: see [`Self::show_first_shop`].
+    shop_due: bool,
+    shops: Vec<shops::Shop>,
+    /// The shop that the board shows, by its id. `None` is the whole port.
+    shop: Option<String>,
     goods_meta: HashMap<String, (String, i64, i64)>, // id -> (label, mass_kg, vol_l)
-    credits_minor: i64,
+    /// What the goods are counted in, by their id, once the table of the server has come.
+    goods_units: HashMap<String, String>,
+    /// What the player can spend, `None` before the first answer.
+    credits_minor: Option<i64>,
     balance_text: String,
     current_venue: Option<String>,
     port_name: String,
@@ -1121,22 +1146,38 @@ pub struct PortWalkState {
     stowage_loaded: bool,
     hold_vault_id: Option<u64>,
     hold_charter_locked: bool,
+    /// Why the cargo cannot go into a locker, in the server's words.
+    hold_stays_aboard: Option<String>,
+    /// What was sold out of the hold: the number of each sale, and what the player gets for it.
+    hold_sales: Vec<(i64, i64)>,
     stowage_details: Vec<super::trade_desk::StowageItemDetail>,
     supply_details: Vec<super::trade_desk::StowageItemDetail>,
     locker: Option<super::trade_desk::LockerState>,
     bulletins: Option<super::trade_desk::MarketBulletinState>,
-    voyage: Option<super::trade_desk::VoyageTransitState>,
+    flights: super::trade_desk::FullHoldFlights,
+    /// How many seconds the clock of the game goes in a real one, as the last answer of the port said.
+    ic_rate: i64,
+    /// Where the ship is that the player is aboard, or ashore the one that they command.
+    place: super::voyage_strip::ShipPlace,
+    /// The ship that the player is aboard, as her room names her.
+    aboard_hull_id: Option<String>,
     last_trade_snapshot: Option<super::trade_desk::TradeDeltaSnapshot>,
     trade_delta_toasts: Vec<String>,
     asks: Vec<AskRow>,
     bids: Vec<BidRow>,
     trade_next_after: Option<u64>,
-    awaiting_trade_page: bool,
+    /// The further page of the board that is asked for, by the listing id it goes on after.
+    trade_page: Option<u64>,
+    /// Why the Trade tab has nothing new to show.
+    trade_note: Option<Line<'static>>,
     cargo_lots: Vec<CargoLotRow>,
     own_quotes: Vec<OwnQuoteRow>,
     pending_quote: Option<PendingQuote>,
+    spending: spending::Spending,
+    /// The sale of the whole hold, while it is on.
+    hold_sale: hold_sale::HoldSale,
+    coop: coop::CoopTab,
     content_asked: bool,
-    trade_asked_at: Option<Instant>,
 
     // Wave N Avatar Sprite Tints
     self_avatar_tint: Option<(String, String)>,
@@ -1144,8 +1185,12 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85).
-    armed_drawer_action: Option<String>,
+    /// The act of the drawer that waits for its second press (B-64, B-85).
+    armed_drawer_action: SecondPress<String, Instant>,
+    /// The key of the Sailing tab that asked for a second press last.
+    asks_key: HeldKey,
+    /// The player has pressed twice for what the last key sends.
+    asked: bool,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -1157,18 +1202,27 @@ pub struct PortWalkState {
     sim_ai_count: u64,
     sim_ai_class_idx: usize,
     sim_doctrine_idx: usize,
-    sim_history_matches: Vec<super::ground_tactics::SimHistoryReplayEntry>,
+    /// The last matches of the simulator, in place of the Sim tab's rows while the list is open.
+    matches: matches::MatchList,
+    filed: plan::FiledPlan,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
-    corridor_idx: usize,
+    /// The port that the player picked on the Sailing tab, by its venue word.
+    picked_port: Option<String>,
+    /// When she is to be there.
+    arrival: arrival::ArrivalChoice,
+    passages: Passages,
+    /// Whether a test answers for the server.
+    #[cfg(test)]
+    pub hops: bool,
     queue_depart: bool,
     hull_suggestion_idx: usize,
     custom_hull_input: String,
     editing_hull_name: bool,
     selected_npc_name: String,
     thinking_npcs: HashSet<String>,
-    drawer_log: VecDeque<String>,
+    pub(super) drawer_log: VecDeque<String>,
     drawer_log_scroll: usize,
 }
 
@@ -1244,7 +1298,10 @@ impl PortWalkState {
             quest_room_turn_in: false,
             quest_ship_target: None,
             quest_coop_action: None,
+            quest_fit_out: None,
             quest_mining_status: None,
+            rig_out: None,
+            no_rig: false,
             quest_step_badge: String::new(),
             quest_ready_turn_in: None,
             secondary_quest_ready_turn_in: None,
@@ -1255,8 +1312,13 @@ impl PortWalkState {
             deck_transition_cue: None,
             interactables: Vec::new(),
             focus_idx: 0,
+            quest_bid_due: false,
+            shop_due: false,
+            shops: Vec::new(),
+            shop: None,
             goods_meta: default_goods_meta(),
-            credits_minor: 0,
+            goods_units: HashMap::new(),
+            credits_minor: None,
             balance_text: String::new(),
             current_venue: None,
             port_name: String::new(),
@@ -1264,26 +1326,36 @@ impl PortWalkState {
             stowage_loaded: false,
             hold_vault_id: None,
             hold_charter_locked: false,
+            hold_stays_aboard: None,
+            hold_sales: Vec::new(),
             stowage_details: Vec::new(),
             supply_details: Vec::new(),
             locker: None,
             bulletins: None,
-            voyage: None,
+            flights: super::trade_desk::FullHoldFlights::default(),
+            ic_rate: super::rig_doing::ic_rate(&Value::Null),
+            place: super::voyage_strip::ShipPlace::default(),
+            aboard_hull_id: None,
             last_trade_snapshot: None,
             trade_delta_toasts: Vec::new(),
             asks: Vec::new(),
             bids: Vec::new(),
             trade_next_after: None,
-            awaiting_trade_page: false,
+            trade_page: None,
+            trade_note: None,
             cargo_lots: Vec::new(),
             own_quotes: Vec::new(),
             pending_quote: None,
+            spending: spending::Spending::default(),
+            hold_sale: hold_sale::HoldSale::default(),
+            coop: coop::CoopTab::default(),
             content_asked: false,
-            trade_asked_at: None,
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
             drawer: None,
-            armed_drawer_action: None,
+            armed_drawer_action: SecondPress::default(),
+            asks_key: HeldKey::default(),
+            asked: false,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
             inv_category: super::trade_desk::InventoryCategoryFilter::All,
@@ -1295,11 +1367,16 @@ impl PortWalkState {
             sim_ai_count: 1,
             sim_ai_class_idx: 1,
             sim_doctrine_idx: 0,
-            sim_history_matches: Vec::new(),
+            matches: matches::MatchList::default(),
+            filed: plan::FiledPlan::default(),
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
-            corridor_idx: 0,
+            picked_port: None,
+            arrival: arrival::ArrivalChoice::default(),
+            passages: Passages::default(),
+            #[cfg(test)]
+            hops: true,
             queue_depart: true,
             hull_suggestion_idx: 0,
             custom_hull_input: HULL_SUGGESTIONS
@@ -1424,7 +1501,7 @@ impl PortWalkState {
     }
 
     #[must_use]
-    pub fn credits_minor(&self) -> i64 {
+    pub fn credits_minor(&self) -> Option<i64> {
         self.credits_minor
     }
 
@@ -1439,6 +1516,11 @@ impl PortWalkState {
         self.held_fwd = 0;
         self.held_strafe = 0;
         self.held_turn = 0;
+    }
+
+    /// Whether the player has pressed twice for what the last key sends.
+    pub(super) fn take_asked(&mut self) -> bool {
+        std::mem::take(&mut self.asked)
     }
 
     /// Drain queued commands emitted by 20 Hz continuous walking or 1-click Quote verification.
@@ -1502,9 +1584,14 @@ impl PortWalkState {
         self.stowage_loaded = false;
         self.hold_vault_id = None;
         self.hold_charter_locked = false;
+        self.hold_stays_aboard = None;
+        self.hold_sales.clear();
         self.stowage_details.clear();
         self.supply_details.clear();
+        let picked = self.picked_listing();
         self.cargo_lots.clear();
+        // Which bids the whole port shows goes by the hold.
+        self.sort_trade_listings(picked);
         // B-145: switching or unassigning ships must not diff the new hull against the old hull.
         self.last_trade_snapshot = None;
     }
@@ -1529,10 +1616,11 @@ impl PortWalkState {
         subtab: usize,
         manifest_panels: &[String],
         queries: &mut Vec<(String, Value)>,
-        now: Instant,
     ) {
-        self.open_drawer(PortDrawerKind::Trade, manifest_panels, queries, now);
+        self.open_drawer(PortDrawerKind::Trade, manifest_panels, queries);
+        self.show_whole_board();
         self.trade_subtab = subtab.min(3);
+        self.ask_flights(manifest_panels, queries);
         self.cursor_row = 0;
     }
 
@@ -1541,35 +1629,47 @@ impl PortWalkState {
         std::mem::take(&mut self.trade_delta_toasts)
     }
 
-    /// Multi-port ore payout alert for the Quarry screen from daily market bulletins (Wave LV).
+    /// What each port pays for the ore aboard, for the Quarry screen, from daily market bulletins (Wave LV).
     #[must_use]
-    pub fn best_ore_payout_hint(&self) -> Option<String> {
-        let bulletins = self.bulletins.as_ref()?;
-        let (_port_id, port_name, best_minor, delta_minor) =
-            super::trade_desk::best_ore_payout_port(&self.stowage_details, bulletins)?;
-        let best_txt = super::trade_desk::format_minor_credits(best_minor);
-        if delta_minor > 0 {
-            let delta_txt = super::trade_desk::format_minor_credits(delta_minor);
-            Some(format!(
-                "Best Ore Port: {port_name} ~{best_txt} (+{delta_txt} vs next)"
-            ))
-        } else {
-            Some(format!("Best Ore Port: {port_name} ~{best_txt}"))
-        }
+    pub fn ore_payout_lines(&self) -> Vec<String> {
+        let Some(bulletins) = &self.bulletins else {
+            return Vec::new();
+        };
+        let from = self.place.port_name.as_deref().unwrap_or_default();
+        super::trade_desk::ore_payouts(&self.stowage_details, bulletins, from, &self.flights)
+            .into_iter()
+            .map(|port| {
+                let pays = super::trade_desk::format_minor_credits(port.minor);
+                let flight = self.flight_words(port.flight_ic_secs);
+                format!("{}: {pays}, {flight}", port.port_name)
+            })
+            .collect()
     }
 
-    /// Living Bridge live transit strip when aboard a hull departing or under way (Wave L).
+    /// How long a flight takes by the player's own clock.
+    fn flight_words(&self, ic_secs: Option<i64>) -> String {
+        ic_secs.map_or_else(
+            || "time unknown".to_owned(),
+            |secs| super::passage::real_time(secs, self.ic_rate),
+        )
+    }
+
+    /// How many seconds the clock of the game goes in a real one.
     #[must_use]
-    pub fn living_bridge_transit_banner(&self) -> Option<String> {
-        let voyage = self.voyage.as_ref()?;
-        let est_payout = self.bulletins.as_ref().and_then(|b| {
-            super::trade_desk::estimate_hold_payout_at_port(
-                &self.stowage_details,
-                b,
-                &voyage.destination,
-            )
-        });
-        Some(voyage.format_bridge_strip(est_payout))
+    pub fn ic_rate(&self) -> i64 {
+        self.ic_rate
+    }
+
+    /// A frame of the solar chart has come.
+    pub fn observe_chart(&mut self, frame: &Value) {
+        self.flights = super::trade_desk::FullHoldFlights::read(frame);
+    }
+
+    /// The list of the goods that another port buys has the flights of the solar chart.
+    fn ask_flights(&self, manifest_panels: &[String], out: &mut Vec<(String, Value)>) {
+        if self.trade_subtab == 3 && manifest_panels.iter().any(|p| p == CHART_FEED) {
+            out.push((CHART_FEED.to_owned(), json!({})));
+        }
     }
 
     /// Tick using internal `last_tick` timestamp and queue any emitted movement commands.
@@ -1585,29 +1685,15 @@ impl PortWalkState {
         self.scene_gen != before
     }
 
-    /// Lazily enqueue `tacsim.content` and `port.trade` queries only when the
-    /// server advertises them and the player engages the walk view or drawer.
-    pub fn ensure_queries(
-        &mut self,
-        manifest_panels: &[String],
-        out: &mut Vec<(String, Value)>,
-        now: Instant,
-    ) {
+    /// Lazily enqueue `tacsim.content` queries only when the server advertises
+    /// it and the player engages the walk view or drawer.
+    pub fn ensure_queries(&mut self, manifest_panels: &[String], out: &mut Vec<(String, Value)>) {
         let has_content = manifest_panels.iter().any(|p| p == TACSIM_CONTENT_FEED);
         if has_content && !self.content_asked {
             self.content_asked = true;
             out.push((TACSIM_CONTENT_FEED.to_string(), json!({ "op": "manifest" })));
         }
         out.extend(self.drain_pack_queries(manifest_panels));
-        let has_trade = manifest_panels.iter().any(|p| p == PORT_TRADE_FEED);
-        let trade_due = self
-            .trade_asked_at
-            .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(3));
-        if has_trade && trade_due {
-            self.trade_asked_at = Some(now);
-            self.awaiting_trade_page = false;
-            out.push((PORT_TRADE_FEED.to_string(), json!({})));
-        }
     }
 
     /// Toggle or open the contextual Port Services Drawer (`Ctrl+T` or `[E]`).
@@ -1615,7 +1701,6 @@ impl PortWalkState {
         &mut self,
         manifest_panels: &[String],
         queries: &mut Vec<(String, Value)>,
-        now: Instant,
     ) {
         if self.drawer.is_some() {
             self.close_drawer();
@@ -1651,7 +1736,9 @@ impl PortWalkState {
             || key.contains("customs")
         {
             PortDrawerKind::Jobs
-        } else if !self.actors.is_empty() && self.asks.is_empty() {
+        } else if is_market_room(key) {
+            PortDrawerKind::Trade
+        } else if !self.actors.is_empty() && self.current_venue.is_none() {
             if let Some(first_npc) = self
                 .actors
                 .iter()
@@ -1664,7 +1751,7 @@ impl PortWalkState {
         } else {
             PortDrawerKind::Trade
         };
-        self.open_drawer(default_kind, manifest_panels, queries, now);
+        self.open_drawer(default_kind, manifest_panels, queries);
     }
 
     pub fn open_drawer(
@@ -1672,42 +1759,32 @@ impl PortWalkState {
         kind: PortDrawerKind,
         manifest_panels: &[String],
         queries: &mut Vec<(String, Value)>,
-        now: Instant,
     ) {
         self.stop_motion();
         self.drawer = Some(kind);
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.cursor_row = 0;
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
+        self.quest_bid_due = false;
+        self.shop_due = false;
         if kind == PortDrawerKind::Sailing {
             self.apply_quest_destination_jump();
-        } else if kind == PortDrawerKind::Trade
-            && let Some(need) = self.effective_quest_trade_need()
-            && !need.wants_buy
-            && need.wants_sell
-            && !self.bids.is_empty()
-        {
-            self.trade_subtab = 1;
-            if let Some(idx) = self
-                .bids
-                .iter()
-                .position(|b| need.matches_listing(&b.good_id, &b.good_name, true))
-            {
-                self.cursor_row = idx;
-            }
+        } else if kind == PortDrawerKind::Trade {
+            self.show_board();
         }
-        self.ensure_queries(manifest_panels, queries, now);
+        self.ensure_queries(manifest_panels, queries);
     }
 
     pub fn close_drawer(&mut self) {
         self.drawer = None;
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.editing_hull_name = false;
+        self.matches.open = false;
         self.drawer_log_scroll = 0;
     }
 
-    /// Sync live quest markers from `"tacsim.quests"` onto 2.5D NPC actors & `[E]` focus labels.
+    /// Sync the marks of `"tacsim.marks"` onto 2.5D NPC actors & `[E]` focus labels.
     pub fn observe_quest_markers(&mut self, markers: &[QuestMarker]) {
         if self.quest_markers == markers {
             return;
@@ -1726,25 +1803,14 @@ impl PortWalkState {
         self.quest_trade_need = trade_need.clone();
         self.quest_trade_needs = trade_need.into_iter().collect();
         self.quest_dest_port = dest_port;
-        self.sort_trade_listings_for_quest();
+        self.sort_trade_listings(self.picked_listing());
     }
 
-    /// Sync all pending trade needs on the tracked quest (e.g. Step 2 provisions + propellant).
+    /// Sync all pending trade needs on the tracked quest (e.g. Step 6 provisions + propellant).
     pub fn observe_quest_trade_needs(&mut self, needs: Vec<QuestTradeNeed>) {
         self.quest_trade_need = needs.first().cloned();
         self.quest_trade_needs = needs;
-        self.sort_trade_listings_for_quest();
-    }
-
-    /// Stably float quest-matching asks and bids to the top of the Port Trade drawer lists.
-    fn sort_trade_listings_for_quest(&mut self) {
-        let Some(need) = self.effective_quest_trade_need() else {
-            return;
-        };
-        self.asks
-            .sort_by_key(|a| !need.matches_listing(&a.good_id, &a.good_name, false));
-        self.bids
-            .sort_by_key(|b| !need.matches_listing(&b.good_id, &b.good_name, true));
+        self.sort_trade_listings(self.picked_listing());
     }
 
     /// Sync the tracked active quest's next station room target onto the 2.5D station cutaway feed.
@@ -1766,18 +1832,29 @@ impl PortWalkState {
         self.quest_coop_action = action;
     }
 
+    /// Which rig is out. Call it before [`Self::observe_quest_mining_status`], which draws the bay anew.
+    pub fn observe_rig_out(&mut self, rig_out: Option<u8>, none_aboard: bool) {
+        self.rig_out = rig_out;
+        self.no_rig = none_aboard;
+    }
+
+    /// Sync the license or the lease that the tracked quest asks for next.
+    pub fn observe_quest_fit_out(&mut self, act: Option<QuestSuggestedAction>) {
+        self.quest_fit_out = act;
+    }
+
     /// Sync active surface prospecting quest status for Vehicle Bay HUD guidance.
     pub fn observe_quest_mining_status(&mut self, status: Option<QuestSurfaceMiningStatus>) {
         self.quest_mining_status = status;
         self.refresh_npc_quest_labels();
     }
 
-    /// Sync active tracked guided quest step badge (e.g., `" [Step 3/7]"`).
+    /// Sync active tracked guided quest step badge (e.g., `" [Step 7/8]"`).
     pub fn observe_quest_step_badge(&mut self, badge: String) {
         self.quest_step_badge = badge;
     }
 
-    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 2, 3, 4, 7).
+    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 5, 6, 7, 8).
     pub fn observe_quest_ready_turn_in(&mut self, ready: Option<QuestReadyTurnIn>) {
         self.quest_ready_turn_in = ready;
     }
@@ -1797,7 +1874,7 @@ impl PortWalkState {
         }
     }
 
-    /// Sync Guided Captain's Tour 7/7 completion mastery state for post-graduation Jobs Board greeting.
+    /// Sync Guided Captain's Tour completion mastery state for post-graduation Jobs Board greeting.
     pub fn observe_quest_tour_mastered(&mut self, mastered: bool) {
         self.quest_tour_mastered = mastered;
     }
@@ -1889,6 +1966,8 @@ impl PortWalkState {
                 )),
                 "turn_in" => Some((format!("Complete: {}", m.quest_title), Color::Green)),
                 "available" => Some((format!("Offer: {}", m.quest_title), Color::Yellow)),
+                "passenger" => Some((format!("{} ({})", m.quest_title, m.command), Color::Green)),
+                "crew_hire" => Some((format!("{} ({})", m.quest_title, m.command), Color::Cyan)),
                 _ => Some((format!("Active: {}", m.quest_title), Color::Cyan)),
             };
         }
@@ -1902,7 +1981,8 @@ impl PortWalkState {
             let ore = qm.target_ore_slug.replace('_', " ");
             return Some((
                 format!(
-                    "[RECOVER RIG FIRST] Stow mined {ore} before turn-in! (f:+tv/1 recover go){step_suffix}"
+                    "[RECOVER RIG FIRST] Stow mined {ore} before turn-in! (f:{}){step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ),
                 Color::LightRed,
             ));
@@ -1935,8 +2015,9 @@ impl PortWalkState {
 
     fn try_trigger_quest_ready_turn_in(&mut self, out: &mut WalkKeyOutcome) -> bool {
         if self.quest_mining_ore_stowed() == Some(false) {
-            out.commands.push("+tv/1 recover go".to_string());
-            self.push_drawer_log("> +tv/1 recover go".to_string());
+            out.commands
+                .push(recover_rig_command(self.rig_out).to_string());
+            self.push_drawer_log(format!("> {}", recover_rig_command(self.rig_out)));
             self.drawer = None;
             return true;
         }
@@ -2001,6 +2082,15 @@ impl PortWalkState {
             return first;
         }
         None
+    }
+
+    /// The mark of the person selected in the Talk drawer, when they want passage or are for hire.
+    fn selected_npc_service_mark(&self) -> Option<&QuestMarker> {
+        let selected = self.selected_npc_name.trim();
+        self.quest_markers.iter().find(|m| {
+            matches!(m.marker.as_str(), "passenger" | "crew_hire")
+                && m.npc_name.trim().eq_ignore_ascii_case(selected)
+        })
     }
 
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
@@ -2107,9 +2197,9 @@ impl PortWalkState {
     }
 
     /// Resolve the most relevant active quest trade need for the pilot's live stowage & venue book:
-    /// - Advances Step 2 past buy-only items already satisfied in live stowage and prefers an
+    /// - Advances Step 6 past buy-only items already satisfied in live stowage and prefers an
     ///   unsatisfied item present on the current venue's book.
-    /// - Narrows dual buy+sell delivery quests (Steps 3 & 4) to SELL-only once the required cargo
+    /// - Narrows dual buy+sell delivery quests (Steps 7 & 8) to SELL-only once the required cargo
     ///   is loaded in the ship's hold.
     #[must_use]
     pub fn effective_quest_trade_need(&self) -> Option<QuestTradeNeed> {
@@ -2190,24 +2280,19 @@ impl PortWalkState {
         need.venue_hint_label()
     }
 
-    /// Returns `Some(true)` once Step 6 post-mine target ore is stowed in ship cargo,
-    /// `Some(false)` when mining finished but 0t target ore is stowed yet (`[RECOVER RIG FIRST]`),
-    /// or `None` if stowage is not loaded or Step 6 post-mine is not active.
+    /// [`QuestSurfaceMiningStatus::ore_stowed`] for the hold, `None` while stowage is not loaded.
     #[must_use]
     pub fn quest_mining_ore_stowed(&self) -> Option<bool> {
         if !self.stowage_loaded {
             return None;
         }
         let qm = self.quest_mining_status.as_ref()?;
-        if !qm.mine_done {
-            return None;
-        }
         let telemetry = self.quest_stowage_telemetry()?;
-        Some(telemetry.commodity_qty(&qm.target_ore_slug) >= 1)
+        qm.ore_stowed(telemetry.commodity_qty(&qm.target_ore_slug))
     }
 
     /// Returns true when the pilot is already docked or ashore at the active quest's corridor
-    /// destination port (excluding Step 6 pre-mine or unrecovered post-mine ore).
+    /// destination port (excluding Step 4 pre-mine or unrecovered post-mine ore).
     #[must_use]
     pub fn quest_arrived_at_destination(&self) -> bool {
         let Some(ref dest) = self.quest_dest_port else {
@@ -2246,7 +2331,7 @@ impl PortWalkState {
         Some(dest)
     }
 
-    /// Live stowage telemetry for F11 Quest Overlay trade & Step 5 refit readiness lines.
+    /// Live stowage telemetry for F11 Quest Overlay trade & Step 2 refit readiness lines.
     #[must_use]
     pub fn quest_stowage_telemetry(&self) -> Option<super::quests::QuestStowageTelemetry> {
         if !self.stowage_loaded {
@@ -2261,10 +2346,11 @@ impl PortWalkState {
                 .iter()
                 .map(|l| (l.good_id.clone(), l.good_name.clone(), l.quantity))
                 .collect(),
+            passages: self.passages().into_owned(),
         })
     }
 
-    /// Evaluate Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores stay OK).
+    /// Evaluate Step 2 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores stay OK).
     #[must_use]
     pub fn quest_refit_hold_readiness(&self) -> Option<QuestRefitHoldReadiness> {
         if !self.stowage_loaded {
@@ -2290,7 +2376,7 @@ impl PortWalkState {
         })
     }
 
-    /// True when Step 5 Dray-P refit requires clearing cargo and `bid` buys a stowed cargo
+    /// True when Step 2 Dray-P refit requires clearing cargo and `bid` buys a stowed cargo
     /// commodity that must be unloaded before `+coop/refit prospector`.
     #[must_use]
     pub fn is_refit_clear_bid(&self, bid: &BidRow) -> bool {
@@ -2316,68 +2402,46 @@ impl PortWalkState {
         false
     }
 
-    /// Evaluate Sailing Plan departure pre-flight readiness for an active destination quest
-    /// (propellant tank, crew stores, and any required non-tank quest cargo in the hold).
-    #[must_use]
-    pub fn quest_sailing_preflight_readiness(&self) -> Option<QuestSailingPreflightReadiness> {
-        let is_pre_mine =
-            self.is_pre_mine_surface_expedition() && !(self.aboard_ship && self.settled_pad);
-        if !self.stowage_loaded
-            || (self.quest_dest_port.is_none()
-                && self.quest_mining_ore_stowed() != Some(true)
-                && !is_pre_mine)
-        {
-            return None;
-        }
-        let propellant_tonnes = self.stowage.reaction_kg.max(0) / 1000;
-        let propellant_ok = self.stowage.reaction_kg > 0;
-        let provisions_days = self.stowage.stores_days.max(0);
-        let provisions_ok = provisions_days > 0;
+    /// The next act of the mining quest on the pad where the ship stands.
+    fn pad_step(&self) -> Option<&PadStep> {
+        self.quest_mining_status.as_ref()?.pad.as_ref()
+    }
 
-        let mut cargo_required = false;
-        let mut cargo_needs_buy = false;
-        let mut cargo_label = String::new();
-        let mut cargo_qty = 0i64;
-        let mut cargo_target = 0i64;
-        let mut cargo_ok = true;
-        if let Some(need) = self.quest_trade_need.as_ref()
-            && need.commodity_slug != "propellant"
-            && need.commodity_slug != "provisions"
-        {
-            cargo_required = true;
-            cargo_needs_buy = need.wants_buy;
-            cargo_label = need.commodity_slug.replace('_', " ");
-            cargo_target = need.target_quantity.max(1);
-            let norm = |raw: &str| -> String {
-                let trimmed = raw.trim().to_ascii_lowercase();
-                let tail = trimmed
-                    .rsplit_once(':')
-                    .map_or(trimmed.as_str(), |(_, r)| r);
-                tail.replace(['-', ' '], "_")
-            };
-            for lot in &self.cargo_lots {
-                if norm(&lot.good_id) == need.commodity_slug
-                    || norm(&lot.good_name) == need.commodity_slug
-                {
-                    cargo_qty += lot.quantity.max(0);
-                }
-            }
-            cargo_ok = cargo_qty >= cargo_target;
-        }
+    /// The plan of the way to the landing site of the mining quest.
+    fn plan_site_command(&self) -> Option<String> {
+        let mining = self.quest_mining_status.as_ref()?;
+        Some(format!("+ship/plan {}", mining.site))
+    }
 
-        Some(QuestSailingPreflightReadiness {
-            propellant_tonnes,
-            propellant_ok,
-            provisions_days,
-            provisions_ok,
-            cargo_required,
-            cargo_needs_buy,
-            cargo_label,
-            cargo_qty,
-            cargo_target,
-            cargo_ok,
-            ready: propellant_ok && provisions_ok && cargo_ok,
-        })
+    fn plan_site_label(&self) -> String {
+        let site = self.quest_mining_status.as_ref().map_or("", |it| it.site);
+        let name = port_label(site).unwrap_or(site);
+        format!("Plan {name} (+ship/plan {site})")
+    }
+
+    fn pad_step_label(&self) -> String {
+        // Until the rooms and the quest have said enough for the rule, a rig can go down the ramp.
+        let words = self.pad_step().map(PadStep::words);
+        format!(
+            "[Q] {}",
+            words.unwrap_or_else(|| format!("Launch Surface Rig ({LAUNCH})"))
+        )
+    }
+
+    /// The name of the landing site where the ship stands.
+    fn pad_name(&self) -> String {
+        let port = self.place.port_name.clone().unwrap_or_default();
+        if port.is_empty() {
+            "the site".to_owned()
+        } else {
+            port
+        }
+    }
+
+    fn has_bay(&self) -> bool {
+        // The plan of the ship comes a moment after the player.
+        self.ship_unit_id.ends_with("dray_p")
+            || self.ship_rooms.iter().any(|room| room.entry_id == "bay")
     }
 
     fn is_pre_mine_surface_expedition(&self) -> bool {
@@ -2398,7 +2462,7 @@ impl PortWalkState {
     }
 
     /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
-    /// or a Step 6 surface expedition is docked at a station before launch, fuel/stores telemetry
+    /// or a Step 4 surface expedition is docked at a station before launch, fuel/stores telemetry
     /// is populated, and either provisions or propellant is still empty.
     /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
     #[must_use]
@@ -2424,14 +2488,16 @@ impl PortWalkState {
             if self.aboard_ship && self.settled_pad {
                 return None;
             }
-            if self.stowage.stores_days <= 0 {
+            let site = self.quest_mining_status.as_ref().map_or("", |it| it.site);
+            let (has_fuel, has_provisions) = self.has_for(site);
+            if !has_provisions {
                 return Some(if is_stickney {
                     ("provisions", "room.p09_commissary", "Yard Commissary")
                 } else {
                     ("provisions", "room.c08_chandlery", "Co-op Chandlery")
                 });
             }
-            if self.stowage.reaction_kg <= 0 {
+            if !has_fuel {
                 return Some(if is_stickney {
                     ("propellant", "room.p08_exchange", "Materials Exchange")
                 } else {
@@ -2444,7 +2510,7 @@ impl PortWalkState {
         if cur.eq_ignore_ascii_case(&dest.port_id) {
             return None;
         }
-        let pf = self.quest_sailing_preflight_readiness()?;
+        let pf = self.quest_departure()?;
         if !pf.cargo_ok {
             return None;
         }
@@ -2466,35 +2532,29 @@ impl PortWalkState {
     }
 
     /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
-    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 6 launch.
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 4 launch.
     #[must_use]
     pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
         let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
-            let Some(pf) = self.quest_sailing_preflight_readiness() else {
+            let Some(pf) = self.quest_departure() else {
                 return false;
             };
             (pf.provisions_ok, pf.propellant_ok)
         } else if self.origin_port_restock_desk().is_some() {
-            (self.stowage.stores_days > 0, self.stowage.reaction_kg > 0)
+            let site = self.quest_mining_status.as_ref().map_or("", |it| it.site);
+            let (has_fuel, has_provisions) = self.has_for(site);
+            (has_provisions, has_fuel)
         } else {
             return false;
         };
-        let gid = super::quests::normalize_good_slug(&ask.good_id);
-        let gname = super::quests::normalize_good_slug(&ask.good_name);
-        if !provisions_ok && (gid == "provisions" || gname.contains("provisions")) {
-            return true;
+        match supply_of(ask) {
+            Some("provisions") => !provisions_ok,
+            Some(_) => !propellant_ok,
+            None => false,
         }
-        if !propellant_ok
-            && (gid == "propellant"
-                || gname.contains("propellant")
-                || gname.contains("reaction_mass"))
-        {
-            return true;
-        }
-        false
     }
 
-    /// True when the tracked quest is a cross-port buy+deliver trade run whose required cargo
+    /// True when the tracked quest is a cross-port trade run whose cargo to buy
     /// is not yet loaded in live ship stowage, so wayfinding should route to the local Exchange
     /// before heading to Berth Gallery.
     #[must_use]
@@ -2505,7 +2565,7 @@ impl PortWalkState {
         let Some(need) = self.quest_trade_need.as_ref() else {
             return false;
         };
-        if !need.wants_buy || !need.wants_sell {
+        if !need.wants_buy {
             return false;
         }
         if need.commodity_slug == "propellant" || need.commodity_slug == "provisions" {
@@ -2522,6 +2582,21 @@ impl PortWalkState {
             self.docked_port.as_deref()
         } else {
             None
+        }
+    }
+
+    /// Whether the simulator that the pilot stands at is the center and not a ship's own bay. The
+    /// server refuses every drill there (B-471).
+    fn in_sim_center(&self) -> bool {
+        self.simulator.as_ref().is_some_and(|s| !s.is_ship_sim)
+    }
+
+    /// The rows of the simulator drawer.
+    fn sim_loadouts(&self) -> &'static [(&'static str, &'static str)] {
+        if self.in_sim_center() {
+            &SIM_LOADOUTS[SIM_DRILL_ROWS..]
+        } else {
+            &SIM_LOADOUTS
         }
     }
 
@@ -2551,7 +2626,7 @@ impl PortWalkState {
             Line::from(Span::styled("Simulator Honors", header_style)),
             Line::from(Span::raw(career.plain_summary_text)),
         ];
-        if !career.recommended_action_label.is_empty() {
+        if !career.recommended_action_label.is_empty() && !self.in_sim_center() {
             out.push(Line::from(Span::styled(
                 format!(
                     "Next Drill: {} (SIM DRILL {})",
@@ -2641,14 +2716,11 @@ impl PortWalkState {
     /// Compute the immediate next station exit OR ship interior compartment hatch
     /// along the shortest BFS path to the tracked quest's objective room/compartment.
     /// Supports cross-port Berth Gallery boarding (`+ship/board`), docked Airlock
-    /// disembark (`+ship/leave`), and Step 6 surface expedition / settled-pad routing.
+    /// disembark (`+ship/leave`), and Step 4 surface expedition / settled-pad routing.
     #[must_use]
     pub fn next_quest_hop(&self) -> Option<QuestExitBreadcrumb> {
         let mut extra_step_label: Option<&'static str> = None;
         let (target_id, portals): (String, &[PortalGeom]) = if self.aboard_ship {
-            if self.seated_at_helm {
-                return None;
-            }
             let docked_at_station = self.docked_port_slug().is_some();
             let docked_at_objective_port = self
                 .docked_port_slug()
@@ -2662,7 +2734,9 @@ impl PortWalkState {
                 .quest_mining_status
                 .as_ref()
                 .is_some_and(|m| !m.mine_done);
-            let raw_target = if mining_blocking {
+            let raw_target = if let Some(step) = self.pad_step() {
+                if step.home { "bridge" } else { "bay" }
+            } else if mining_blocking {
                 if docked_at_station && !self.settled_pad {
                     if self.origin_port_restock_desk().is_some() {
                         "airlock"
@@ -2686,6 +2760,10 @@ impl PortWalkState {
                     .as_deref()
                     .or_else(|| self.quest_dest_port.as_ref().map(|_| "bridge"))?
             };
+            // Whoever sits at the helm is where the way to the bridge ends, and is shown the way out alone.
+            if self.seated_at_helm && raw_target != "airlock" {
+                return None;
+            }
             if raw_target == "airlock" && self.active_location_key == "airlock" {
                 return Some(QuestExitBreadcrumb {
                     next_room_entry: "ashore".into(),
@@ -2846,7 +2924,21 @@ impl PortWalkState {
         let Some(need) = self.effective_quest_trade_need() else {
             return false;
         };
-        let target_qty = need.target_quantity.max(1);
+        let is_aboard = self
+            .stowage_readiness_for(&need)
+            .is_some_and(|has| has.ready);
+        if self.quest_trade_ready_to_sail_dest().is_some() || (need.wants_buy && is_aboard) {
+            let said = self
+                .purchase_unrecorded()
+                .unwrap_or("All that it asks for is aboard.");
+            self.push_wrapped_log(format!("[QUEST] {said}"));
+            return true;
+        }
+        // What is aboard counts. Nothing at all is no quantity here: 0 stands for the most.
+        let target_qty = self
+            .quest_purchase()
+            .map_or(need.target_quantity, |buy| buy.possible())
+            .max(1);
         if let Some(pidx) = QTY_PRESETS.iter().position(|&p| p == target_qty) {
             self.qty_preset_idx = pidx;
             self.custom_trade_qty = None;
@@ -2859,16 +2951,14 @@ impl PortWalkState {
                 .iter()
                 .position(|a| need.matches_listing(&a.good_id, &a.good_name, false))
         {
-            self.trade_subtab = 0;
-            self.cursor_row = idx;
+            self.show_row(0, idx);
         } else if need.wants_sell
             && let Some(idx) = self
                 .bids
                 .iter()
                 .position(|b| need.matches_listing(&b.good_id, &b.good_name, true))
         {
-            self.trade_subtab = 1;
-            self.cursor_row = idx;
+            self.show_row(1, idx);
         }
         self.push_drawer_log(format!(
             "[QUEST] Target {} x {target_qty} ({})",
@@ -2882,53 +2972,30 @@ impl PortWalkState {
         if let Some(ref hint) = self.quest_dest_port {
             return Some(hint.port_id.as_str());
         }
-        if self
-            .quest_mining_status
+        // On a pad and on the way it sends her nowhere.
+        let lies_at_port = !self.aboard_ship || (self.docked && !self.settled_pad);
+        self.quest_mining_status
             .as_ref()
-            .is_some_and(|m| !m.mine_done)
-        {
-            return Some("commons");
-        }
-        None
-    }
-
-    fn ordered_sailing_corridor_indices(&self) -> Vec<usize> {
-        let mut indices: Vec<usize> = (0..CORRIDORS.len()).collect();
-        if let Some(target) = self.sailing_quest_target_code()
-            && let Some(pos) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case(target))
-        {
-            indices.remove(pos);
-            indices.insert(0, pos);
-        }
-        indices
+            .filter(|m| !m.mine_done && lies_at_port)
+            .map(|m| m.site)
     }
 
     fn apply_quest_destination_jump(&mut self) -> bool {
         if let Some(hint) = self.quest_dest_port.clone() {
-            if let Some(idx) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case(&hint.port_id))
-            {
-                self.corridor_idx = idx;
-                self.push_drawer_log(format!(
-                    "[QUEST] Selected corridor destination: {} ({})",
-                    hint.port_label, hint.quest_title
-                ));
-                return true;
-            }
-            return false;
+            self.push_drawer_log(format!(
+                "[QUEST] Selected corridor destination: {} ({})",
+                hint.port_label, hint.quest_title
+            ));
+            self.picked_port = Some(hint.port_id);
+            return true;
         }
         if let Some(qm) = self.quest_mining_status.clone()
             && !qm.mine_done
-            && let Some(idx) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case("commons"))
         {
-            self.corridor_idx = idx;
+            self.picked_port = Some(qm.site.to_owned());
             self.push_drawer_log(format!(
-                "[QUEST] Selected surface extraction site: Freeport Commons ({})",
+                "[QUEST] Selected surface extraction site: {} ({})",
+                port_label(qm.site).unwrap_or(qm.site),
                 qm.target_ore_slug.replace('_', " ")
             ));
             return true;
@@ -2994,6 +3061,8 @@ impl PortWalkState {
                 "turn_in" if recover_rig => format!("[!] {name} — Recover Rig First{step}{more}"),
                 "turn_in" => format!("[?] {name} — Turn In Quest{step}{more}"),
                 "available" => format!("[!] {name} — Quest Available{step}{more}"),
+                "passenger" => format!("[$] {name} — Seeking Passage"),
+                "crew_hire" => format!("[#] {name} — Crew for Hire"),
                 _ => format!("[?] Talk to {name}{step}{more}"),
             };
         }
@@ -3026,6 +3095,9 @@ impl PortWalkState {
                         .is_some_and(|hop| hop.next_exit_command == *cmd);
                 if is_bay_quest || is_hop_cmd { 1 } else { 3 }
             }
+            InteractAction::PlanSite | InteractAction::PadStep => 1,
+            InteractAction::OpenShop(shop) if self.quest_shop() == Some(shop) => 1,
+            InteractAction::GoTo(room) if self.quest_ship_target.as_deref() == Some(*room) => 1,
             _ => 3,
         }
     }
@@ -3091,6 +3163,12 @@ impl PortWalkState {
                         updates.push((idx, next_label));
                     }
                 }
+                InteractAction::OpenShop(shop) => {
+                    let next_label = self.shop_label(shop);
+                    if target.label != next_label {
+                        updates.push((idx, next_label));
+                    }
+                }
                 InteractAction::Command("+tv/bay in") => {
                     let next_label = if bay_recover {
                         "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)".to_string()
@@ -3099,6 +3177,12 @@ impl PortWalkState {
                     } else {
                         "Enter Vehicle Bay (+tv/bay in)".to_string()
                     };
+                    if target.label != next_label {
+                        updates.push((idx, next_label));
+                    }
+                }
+                InteractAction::PadStep => {
+                    let next_label = self.pad_step_label();
                     if target.label != next_label {
                         updates.push((idx, next_label));
                     }
@@ -3124,6 +3208,43 @@ impl PortWalkState {
         self.sort_interactables_quest_first(true);
     }
 
+    /// The people of the room on screen are now those of `view`. If the talk drawer is open with somebody
+    /// who was there and is not any more, it closes, and their name comes back.
+    pub(super) fn observe_people(&mut self, view: &RoomView) -> Option<String> {
+        let focused = self.interactables.get(self.focus_idx);
+        let focused = focused.map(|target| target.action.clone());
+        let talking = self.drawer == Some(PortDrawerKind::Npc)
+            && self.actors.iter().any(|a| a.name == self.selected_npc_name);
+        self.last_room_view = Some(view.clone());
+        self.rebuild_last_room_interactions();
+        // The keys go on to act on what they acted on.
+        if let Some(at) = focused.and_then(|action| {
+            let mut targets = self.interactables.iter();
+            targets.position(|target| target.action == action)
+        }) {
+            self.focus_idx = at;
+        }
+        self.bump_scene();
+        if !talking || self.actors.iter().any(|a| a.name == self.selected_npc_name) {
+            return None;
+        }
+        self.close_drawer();
+        Some(std::mem::take(&mut self.selected_npc_name))
+    }
+
+    /// Whether a figure with this name stands in the room.
+    #[cfg(test)]
+    pub(super) fn has_person(&self, name: &str) -> bool {
+        self.actors.iter().any(|a| a.name == name)
+    }
+
+    /// Open the talk drawer with this person.
+    #[cfg(test)]
+    pub(super) fn talk_to(&mut self, name: &str) {
+        self.selected_npc_name = name.into();
+        self.drawer = Some(PortDrawerKind::Npc);
+    }
+
     /// Observe a live `RoomView` from the server.
     pub fn observe_room(&mut self, view: &RoomView, self_name: Option<&str>) {
         let was_aboard = self.aboard_ship;
@@ -3133,7 +3254,6 @@ impl PortWalkState {
         let clean_self = self_name.map(sanitize);
         self.last_room_view = Some(view.clone());
         self.last_self_name.clone_from(&clean_self);
-        self.quest_markers = parse_room_markers(view);
 
         let tac = view.ambient.get("tacsim").and_then(Value::as_object);
         let atlas = view.ambient.get("atlas").and_then(Value::as_object);
@@ -3238,6 +3358,7 @@ impl PortWalkState {
                 self.reset_stowage();
             }
             self.hull_name = new_hull_name;
+            let was_docked = was_aboard.then_some(self.docked);
             self.docked = tac
                 .and_then(|t| t.get("docked"))
                 .and_then(Value::as_bool)
@@ -3246,16 +3367,7 @@ impl PortWalkState {
                 .and_then(|t| t.get("settled_pad"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            // PR #1346: climbing stairs inside a docked or settled hull must clear any
-            // stale `under_way` voyage state rather than re-showing a departure/transit banner.
-            if (self.docked || self.settled_pad)
-                && self
-                    .voyage
-                    .as_ref()
-                    .is_some_and(super::trade_desk::VoyageTransitState::is_under_way)
-            {
-                self.voyage = None;
-            }
+            self.follow_room(tac, was_docked);
             if !self.docked || self.settled_pad {
                 self.docked_port = None;
             } else if let Some(raw_port) = tac
@@ -3301,7 +3413,7 @@ impl PortWalkState {
                 self.snap_to_room(&comp);
             }
             self.rebuild_actors_and_interactables(view, clean_self.as_deref());
-            self.resume_pending_interaction_if_arrived(now);
+            self.resume_pending_interaction_if_arrived();
             self.bump_scene();
             return;
         }
@@ -3468,7 +3580,7 @@ impl PortWalkState {
         }
 
         self.rebuild_actors_and_interactables(view, clean_self.as_deref());
-        self.resume_pending_interaction_if_arrived(now);
+        self.resume_pending_interaction_if_arrived();
         self.bump_scene();
     }
 
@@ -3536,12 +3648,9 @@ impl PortWalkState {
         self.speech_bubbles.insert(key, (text, exp));
     }
 
-    pub fn observe_sys(&mut self, text: &str) {
-        // Always parse `SIM HISTORY` replay rows even if drawer was briefly closed.
-        let parsed_hist = super::ground_tactics::parse_sim_history_lines(text);
-        if !parsed_hist.is_empty() {
-            self.sim_history_matches = parsed_hist;
-        }
+    /// Puts the game's lines into the log of the open drawer. It shows them as they came and takes nothing
+    /// from them.
+    pub fn show_in_drawer(&mut self, text: &str) {
         if self.drawer.is_none() {
             return;
         }
@@ -3558,21 +3667,22 @@ impl PortWalkState {
     /// (`build_port_trade_frame`) and run 1-click Quote-to-Accept verification (`SSH-H-02`, `C-20`).
     ///
     /// Any auto-accepted `+market/accept` command is queued once into `self.pending_orders`
-    /// (retrieved via [`take_orders`](Self::take_orders)); returns only follow-up queries (`SSH-L-02`).
-    pub fn observe_port_trade(&mut self, data: &Value, now: Instant) -> Vec<(String, Value)> {
-        let mut queries = Vec::new();
+    /// (retrieved via [`take_orders`](Self::take_orders)); returns whether to ask again after it.
+    pub fn observe_port_trade(&mut self, data: &Value, now: Instant) -> bool {
+        let mut asks_again = false;
         let Some(obj) = data.as_object() else {
-            return queries;
+            return false;
         };
         let mut visual_changed = false;
+        self.ic_rate = super::rig_doing::ic_rate(data);
+        let venue_before = self.current_venue.clone();
+        let picked = self.picked_listing();
+        let desks = self.shop_desks();
 
-        if let Some(cr) = obj
+        let balance = obj
             .get("balance_minor")
-            .or_else(|| obj.get("credits_minor"))
-            .and_then(Value::as_i64)
-        {
-            self.credits_minor = cr;
-        }
+            .or_else(|| obj.get("credits_minor"));
+        self.credits_minor = balance.and_then(Value::as_i64).or(self.credits_minor);
         if let Some(bt) = obj.get("balance_text").and_then(Value::as_str) {
             self.balance_text = sanitize(bt);
         }
@@ -3606,7 +3716,9 @@ impl PortWalkState {
                 self.docked_port = Self::normalize_port_slug(&sanitize(adp));
             }
         }
-        self.trade_next_after = obj.get("next_after").and_then(Value::as_u64);
+        if self.current_venue != venue_before {
+            self.forget_port();
+        }
 
         // Live `port.trade.ship` (`client_sync.rs:1296-1327`)
         if let Some(ship_val) = obj.get("ship") {
@@ -3622,6 +3734,7 @@ impl PortWalkState {
                 self.own_hull_id = None;
                 self.own_hull_name.clear();
                 self.reset_stowage();
+                self.place = super::voyage_strip::ShipPlace::default();
             } else if let Some(ship_obj) = ship_val.as_object() {
                 let new_hull_id = ship_obj
                     .get("hull_id")
@@ -3677,13 +3790,7 @@ impl PortWalkState {
                     self.reset_stowage();
                     visual_changed = true;
                 }
-                if let Some(voy_val) = ship_obj.get("voyage") {
-                    if voy_val.is_null() {
-                        self.voyage = None;
-                    } else if let Some(v) = super::trade_desk::VoyageTransitState::decode(voy_val) {
-                        self.voyage = Some(v);
-                    }
-                }
+                self.follow_feed(ship_val, now);
             }
         }
 
@@ -4000,12 +4107,32 @@ impl PortWalkState {
 
         // Live `port.trade.listings[]` (`client_sync.rs:1280-1292`; 48e L8, clients:G3)
         if let Some(listings_arr) = obj.get("listings").and_then(Value::as_array) {
-            let append = std::mem::take(&mut self.awaiting_trade_page);
-            if !append {
-                self.asks.clear();
-                self.bids.clear();
+            self.decode_shops(obj.get("shops"));
+            // A further page belongs to the list only where the list ends. A refresh may have been
+            // answered since that page was asked for, and it begins the list anew.
+            let after = data["params"]["after"].as_u64();
+            let belongs = after.is_none() || after == self.trade_next_after;
+            let (mut old_asks, mut old_bids) = (Vec::new(), Vec::new());
+            if belongs {
+                let next = obj.get("next_after").and_then(Value::as_u64);
+                self.trade_next_after = next.filter(|next| after.is_none_or(|after| *next < after));
+                self.trade_page = None;
+                // The rows of the page are new. Those behind it stay on the open board until their page is read again.
+                let from = after.map_or(i64::MAX, purchase::listing_id);
+                let to = self.trade_next_after.map_or(0, purchase::listing_id);
+                let keeps = after.is_some() || self.board_open();
+                old_asks = std::mem::take(&mut self.asks);
+                old_bids = std::mem::take(&mut self.bids);
+                self.asks = old_asks
+                    .extract_if(.., |ask| ask.listing_id >= from)
+                    .collect();
+                self.bids = old_bids
+                    .extract_if(.., |bid| bid.listing_id >= from)
+                    .collect();
+                old_asks.retain(|ask| keeps && ask.listing_id < to);
+                old_bids.retain(|bid| keeps && bid.listing_id < to);
             }
-            for item in listings_arr.iter().take(128) {
+            for item in listings_arr.iter().take(128).filter(|_| belongs) {
                 let lid = item
                     .get("id")
                     .or_else(|| item.get("listing_id"))
@@ -4036,14 +4163,13 @@ impl PortWalkState {
                     .get("available_qty")
                     .or_else(|| item.get("quantity"))
                     .or_else(|| item.get("qty"))
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
+                    .and_then(Value::as_i64);
                 let price = item
                     .get("unit_price_minor")
                     .or_else(|| item.get("price_minor"))
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                let funded = item.get("funded").and_then(Value::as_bool).unwrap_or(true);
+                    .and_then(Value::as_i64);
+                let funded = item.get("funded").and_then(Value::as_bool);
+                let shop = item.get("shop").and_then(Value::as_str).map(sanitize);
                 if side == "bid" {
                     if !self.bids.iter().any(|b| b.listing_id == lid) && self.bids.len() < 256 {
                         self.bids.push(BidRow {
@@ -4051,6 +4177,7 @@ impl PortWalkState {
                             good_id: gid,
                             good_name: gname,
                             vendor_name,
+                            shop,
                             quantity_wanted: qty,
                             unit_price_minor: price,
                             funded,
@@ -4062,11 +4189,20 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name,
+                        shop,
                         quantity: qty,
+                        sold_whole: item.get("is_exact_lot").and_then(Value::as_bool) == Some(true),
                         unit_price_minor: price,
                         unit_mass_kg: mass_kg,
                         unit_vol_dm3: vol_dm3,
                     });
+                }
+            }
+            if belongs && self.reads_on() {
+                self.asks.append(&mut old_asks);
+                self.bids.append(&mut old_bids);
+                if self.board_open() {
+                    self.trade_page = self.trade_next_after;
                 }
             }
         } else {
@@ -4093,19 +4229,19 @@ impl PortWalkState {
                         .get("available_qty")
                         .or_else(|| item.get("quantity"))
                         .or_else(|| item.get("qty"))
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
+                        .and_then(Value::as_i64);
                     let price = item
                         .get("unit_price_minor")
                         .or_else(|| item.get("price_minor"))
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
+                        .and_then(Value::as_i64);
                     self.asks.push(AskRow {
                         listing_id: lid,
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        shop: None,
                         quantity: qty,
+                        sold_whole: false,
                         unit_price_minor: price,
                         unit_mass_kg: mass_kg,
                         unit_vol_dm3: vol_dm3,
@@ -4135,21 +4271,20 @@ impl PortWalkState {
                         .get("available_qty")
                         .or_else(|| item.get("quantity_wanted"))
                         .or_else(|| item.get("quantity"))
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
+                        .and_then(Value::as_i64);
                     let price = item
                         .get("unit_price_minor")
                         .or_else(|| item.get("price_minor"))
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
+                        .and_then(Value::as_i64);
                     self.bids.push(BidRow {
                         listing_id: lid,
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        shop: None,
                         quantity_wanted: qty,
                         unit_price_minor: price,
-                        funded: true,
+                        funded: None,
                     });
                 }
             }
@@ -4211,7 +4346,7 @@ impl PortWalkState {
         // Verify pending 1-click Quote -> Accept: require exact `listing_id`, exact `quantity`,
         // a fresh `quote_id` not present prior to `+market/quote`, and total <= authorized total.
         if let Some(pq) = self.pending_quote.clone() {
-            if now.saturating_duration_since(pq.created_at) > Duration::from_secs(12) {
+            if now.saturating_duration_since(pq.created_at) > spending::QUOTE_WAIT {
                 self.pending_quote = None;
             } else if let Some(matched) = self.own_quotes.iter().find(|q| {
                 !q.expired
@@ -4236,29 +4371,41 @@ impl PortWalkState {
                         matched.quote_id, matched.quantity
                     ));
                     self.pending_orders.push(accept);
-                    self.awaiting_trade_page = false;
-                    queries.push((PORT_TRADE_FEED.to_string(), json!({})));
+                    self.spending.went_out(spending::BOARD);
+                    asks_again = true;
                 } else {
                     self.push_drawer_log(format!(
-                        "[PRICE MOVED] Quote {} (total {}) > expected {} (max total {}); purchase halted.",
-                        format_credits(matched.unit_price_minor),
-                        effective_total.map_or_else(|| "overflow".to_string(), format_credits),
-                        format_credits(pq.max_unit_price_minor),
+                        "[PRICE MOVED] Nothing was bought. It costs {} now, and you agreed to {}.",
+                        effective_total.map_or_else(|| "too much".to_string(), format_credits),
                         format_credits(pq.authorized_total_minor),
                     ));
                 }
             }
         }
 
-        self.sort_trade_listings_for_quest();
+        self.sort_trade_listings(picked);
+        if self.shop_due && obj.contains_key("listings") {
+            self.show_first_shop();
+            self.shop_due &= self.reads_on();
+        }
+        if self.quest_bid_due && obj.contains_key("listings") {
+            self.show_quest_bid();
+            self.quest_bid_due &= self.reads_on();
+        }
+        // A shorter list keeps the cursor on its last row, where it is drawn.
+        if self.drawer == Some(PortDrawerKind::Trade) {
+            let last = self.trade_row_count().saturating_sub(1);
+            self.cursor_row = self.cursor_row.min(last);
+        }
         // Wave D: Diff consecutive `port.trade` snapshots for live delta notifications.
-        if self.stowage_loaded {
+        if self.stowage_loaded
+            && let Some(credits_minor) = self.credits_minor
+        {
             let curr_snap = super::trade_desk::TradeDeltaSnapshot {
-                credits_minor: self.credits_minor,
+                credits_minor,
                 cargo_kg: self.stowage.cargo_kg,
                 reaction_kg: self.stowage.reaction_kg,
                 stores_days: self.stowage.stores_days,
-                docked: self.docked,
             };
             if let Some(prev_snap) = self.last_trade_snapshot {
                 let deltas = super::trade_desk::diff_trade_deltas(prev_snap, curr_snap);
@@ -4273,13 +4420,14 @@ impl PortWalkState {
         }
         if (self.aboard_ship && self.active_location_key == "bay")
             || self.quest_mining_status.is_some()
+            || self.shop_desks() != desks
         {
             self.rebuild_last_room_interactions();
         }
         if visual_changed {
             self.bump_scene();
         }
-        queries
+        asks_again
     }
 
     /// Observe `tacsim.content` manifest or pack JSON keyframe (`SSH-C-02`, `C-18`).
@@ -4510,6 +4658,9 @@ impl PortWalkState {
                     .and_then(Value::as_i64)
                     .unwrap_or(1000)
                     .max(1);
+                if let Some(unit) = item.get("ledger_unit").and_then(Value::as_str) {
+                    self.goods_units.insert(gid.clone(), sanitize(unit));
+                }
                 self.goods_meta.insert(gid, (label, mass, vol));
             }
             self.refresh_trade_rows_from_goods_meta();
@@ -4801,9 +4952,11 @@ impl PortWalkState {
     ) -> Option<String> {
         let mut trimmed = speech_text.trim_start();
         for opener in ["hey ", "hi "] {
-            if trimmed.len() > opener.len() && trimmed[..opener.len()].eq_ignore_ascii_case(opener)
+            if let Some((start, rest)) = trimmed.split_at_checked(opener.len())
+                && !rest.is_empty()
+                && start.eq_ignore_ascii_case(opener)
             {
-                trimmed = trimmed[opener.len()..].trim_start();
+                trimmed = rest.trim_start();
                 break;
             }
         }
@@ -4881,7 +5034,10 @@ impl PortWalkState {
         {
             let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
             let short = resolve_unambiguous_npc_address_name(thinking_npc, &all_names);
-            return format!("Awaiting: {}…", truncate_str(&short, 20));
+            return format!(
+                "Awaiting: {}…",
+                truncate_str(&short, 20).trim_end_matches('…')
+            );
         }
         if let Some(target) = self.interactables.get(self.focus_idx)
             && !target.label.is_empty()
@@ -5025,34 +5181,19 @@ impl PortWalkState {
                 self.trigger_focused_interactable(manifest_panels, now, &mut out);
             }
             Key::Char('m' | 'M') => {
-                self.open_drawer(
-                    PortDrawerKind::Trade,
-                    manifest_panels,
-                    &mut out.queries,
-                    now,
-                );
+                self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
             }
             Key::Char('j' | 'J') => {
-                self.open_drawer(PortDrawerKind::Jobs, manifest_panels, &mut out.queries, now);
+                self.open_drawer(PortDrawerKind::Jobs, manifest_panels, &mut out.queries);
             }
             Key::Char('i' | 'I') => {
-                self.open_drawer(
-                    PortDrawerKind::Industry,
-                    manifest_panels,
-                    &mut out.queries,
-                    now,
-                );
+                self.open_drawer(PortDrawerKind::Industry, manifest_panels, &mut out.queries);
             }
             Key::Char('k' | 'K') => {
-                self.open_drawer(
-                    PortDrawerKind::Sailing,
-                    manifest_panels,
-                    &mut out.queries,
-                    now,
-                );
+                self.open_drawer(PortDrawerKind::Sailing, manifest_panels, &mut out.queries);
             }
             Key::Char('o' | 'O') => {
-                self.open_drawer(PortDrawerKind::Coop, manifest_panels, &mut out.queries, now);
+                self.open_drawer(PortDrawerKind::Coop, manifest_panels, &mut out.queries);
             }
             Key::Char('f' | 'F') => {
                 self.trigger_walk_quest_quick_action(manifest_panels, now, &mut out);
@@ -5198,9 +5339,6 @@ impl PortWalkState {
 
     fn resolved_feed_quest_target(&self) -> Option<String> {
         if self.aboard_ship {
-            if self.seated_at_helm {
-                return None;
-            }
             let docked_at_station = self.docked_port_slug().is_some();
             let docked_at_objective_port = self
                 .docked_port_slug()
@@ -5214,7 +5352,9 @@ impl PortWalkState {
                 .quest_mining_status
                 .as_ref()
                 .is_some_and(|m| !m.mine_done);
-            let raw_target = if mining_blocking {
+            let raw_target = if let Some(step) = self.pad_step() {
+                if step.home { "bridge" } else { "bay" }
+            } else if mining_blocking {
                 if docked_at_station && !self.settled_pad {
                     if self.origin_port_restock_desk().is_some() {
                         "airlock"
@@ -5238,7 +5378,9 @@ impl PortWalkState {
                     .as_deref()
                     .or_else(|| self.quest_dest_port.as_ref().map(|_| "bridge"))?
             };
-            if self.ship_rooms.iter().any(|r| r.entry_id == raw_target) {
+            if self.seated_at_helm && raw_target != "airlock" {
+                None
+            } else if self.ship_rooms.iter().any(|r| r.entry_id == raw_target) {
                 Some(raw_target.to_string())
             } else if raw_target == "bay" && self.ship_rooms.iter().any(|r| r.entry_id == "hold") {
                 Some("hold".to_string())
@@ -5405,10 +5547,13 @@ impl PortWalkState {
             .filter_map(|it| {
                 let kind = match &it.action {
                     InteractAction::OpenDrawer(PortDrawerKind::Sim) => "pod",
-                    InteractAction::OpenDrawer(_) => "desk",
+                    InteractAction::OpenDrawer(_) | InteractAction::OpenShop(_) => "desk",
                     InteractAction::TakeBridgeHelm => "helm",
                     InteractAction::Command(c) if c.starts_with("+ship/") => "airlock",
-                    InteractAction::Command(_) => "plaque",
+                    InteractAction::GoTo(_) => "airlock",
+                    InteractAction::Command(_)
+                    | InteractAction::PlanSite
+                    | InteractAction::PadStep => "plaque",
                     InteractAction::OpenNpc { .. } => return None,
                 };
                 Some(json!({
@@ -5543,13 +5688,7 @@ impl PortWalkState {
             format!(
                 "{}  |  {}",
                 self.hull_name,
-                if self.settled_pad {
-                    "Settled Pad"
-                } else if self.docked {
-                    "Docked"
-                } else {
-                    "Under Way"
-                }
+                self.place.words(Instant::now()).0
             )
         } else if !self.own_hull_name.is_empty() {
             format!("Deck {:+}  |  Hull: {}", self.you_floor, self.own_hull_name)
@@ -5601,6 +5740,12 @@ impl PortWalkState {
         has_north_door && !has_south_door
     }
 
+    /// Whether the quest goes on ashore at the station where she lies.
+    #[must_use]
+    pub fn goes_ashore(&self) -> bool {
+        self.docked_step_ashore_reason().is_some()
+    }
+
     fn docked_step_ashore_reason(&self) -> Option<&'static str> {
         if !self.is_docked_at_station_port()
             || self.quest_mining_ore_stowed() == Some(false)
@@ -5649,18 +5794,44 @@ impl PortWalkState {
             });
         !arrived_dest
             && self
-                .quest_sailing_preflight_readiness()
+                .quest_departure()
                 .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
     }
 
-    /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
+    /// contextual quick-action buttons for Step 2 refit & Step 4 rig recovery).
     #[must_use]
-    pub fn walk_quest_quick_action_label(&self) -> Option<&'static str> {
+    pub fn walk_quest_quick_action_label(&self) -> Option<Cow<'static, str>> {
+        if let Some(step) = self.pad_step() {
+            let key = if step.command.is_some() { "f:" } else { "" };
+            return Some(format!("[Q] {key}{}", step.words()).into());
+        }
+        if let Some(act) = &self.quest_fit_out {
+            return Some(format!("[Q] f:{} ({})", act.label, act.command).into());
+        }
+        if self.can_plan_site() {
+            return Some(format!("[Q] f:{}", self.plan_site_label()).into());
+        }
         if self.quest_mining_ore_stowed() == Some(false)
             || (self.aboard_ship && self.is_step7_missing_mined_ore())
         {
-            return Some("[!] f:Recover Rig (+tv/1 recover go)");
+            let recover = recover_rig_command(self.rig_out);
+            return Some(format!("[!] f:Recover Rig ({recover})").into());
         }
+        self.walk_quest_other_action_label().map(Cow::Borrowed)
+    }
+
+    /// In the bay, with the ship at a station and ready for the hop to the landing site.
+    fn can_plan_site(&self) -> bool {
+        self.is_docked_at_station_port()
+            && self.active_location_key == "bay"
+            && self.is_pre_mine_surface_expedition()
+            && self.stowage_loaded
+            && self.origin_port_restock_desk().is_none()
+            && self.docked_step_ashore_reason().is_none()
+    }
+
+    /// The quick action of a quest that waits for no rig.
+    fn walk_quest_other_action_label(&self) -> Option<&'static str> {
         if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
             return Some("[!] f:Step Ashore to Restock (+ship/leave)");
         }
@@ -5677,13 +5848,6 @@ impl PortWalkState {
             && self.quest_mining_ore_stowed() == Some(true)
         {
             return Some("[Q] f:Back to Hold (+tv/bay out)");
-        }
-        if self.is_docked_at_station_port()
-            && self.active_location_key == "bay"
-            && self.is_pre_mine_surface_expedition()
-            && self.stowage_loaded
-        {
-            return Some("[Q] f:Plan Freeport Commons (+ship/plan commons)");
         }
         if let Some(ref act) = self.quest_coop_action
             && act.command.starts_with("+coop/refit")
@@ -5709,17 +5873,39 @@ impl PortWalkState {
         now: Instant,
         out: &mut WalkKeyOutcome,
     ) {
+        if let Some(step) = self.pad_step() {
+            out.commands.extend(step.command.clone());
+            return;
+        }
+        if let Some(act) = &self.quest_fit_out {
+            if act.command == LICENSE_COMMAND {
+                // The desk of the Co-op has the terms, and sells the license with two presses.
+                out.open_treasury = true;
+            } else if act.command == WORKS_COMMAND {
+                out.open_list = Some((ExchangeTab::Works, None));
+            } else {
+                // The server says the terms, and the line waits for the player's Enter.
+                out.commands.push(act.command.clone());
+                out.prefill_input = Some(format!("{} go", act.command));
+            }
+            return;
+        }
+        if self.can_plan_site() {
+            out.commands.extend(self.plan_site_command());
+            return;
+        }
         if self.quest_mining_ore_stowed() == Some(false)
             || (self.aboard_ship && self.is_step7_missing_mined_ore())
         {
-            out.commands.push("+tv/1 recover go".to_string());
+            out.commands
+                .push(recover_rig_command(self.rig_out).to_string());
             return;
         }
         if self.is_docked_at_station_port()
             && (self.origin_port_restock_desk().is_some()
                 || self.docked_step_ashore_reason().is_some())
         {
-            out.commands.push("+ship/leave".to_string());
+            self.step_ashore(now, out);
             return;
         }
         if self.aboard_ship
@@ -5729,14 +5915,6 @@ impl PortWalkState {
             out.commands.push("+tv/bay out".to_string());
             return;
         }
-        if self.is_docked_at_station_port()
-            && self.active_location_key == "bay"
-            && self.is_pre_mine_surface_expedition()
-            && self.stowage_loaded
-        {
-            out.commands.push("+ship/plan commons".to_string());
-            return;
-        }
         if let Some(act) = self.quest_coop_action.clone()
             && act.command.starts_with("+coop/refit")
             && let Some(refit) = self.quest_refit_hold_readiness()
@@ -5744,12 +5922,7 @@ impl PortWalkState {
             if refit.ready {
                 out.commands.push(act.command);
             } else {
-                self.open_drawer(
-                    PortDrawerKind::Trade,
-                    manifest_panels,
-                    &mut out.queries,
-                    now,
-                );
+                self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
             }
             return;
         }
@@ -5773,11 +5946,7 @@ impl PortWalkState {
         } else {
             "Spaceport"
         };
-        let wallet = if self.balance_text.is_empty() {
-            format_credits(self.credits_minor)
-        } else {
-            self.balance_text.clone()
-        };
+        let wallet = self.wallet_text();
         let mut top = format!(
             "{mode_word} ({cam_name})  |  {}  |  {wallet}  |  drawing {encoder_name}",
             self.room_title,
@@ -5785,15 +5954,17 @@ impl PortWalkState {
         if let Some(deck) = self.deck_footing_badge() {
             top.push_str(&format!("  |  {deck}"));
         }
-        if self.aboard_ship
-            && let Some(transit) = self.living_bridge_transit_banner()
-        {
-            top.push_str(&format!("  |  {transit}"));
+        if self.aboard_ship {
+            let strip = self.living_bridge_transit_banner(Instant::now());
+            top.push_str(&format!("  |  {strip}"));
         }
         if let Some((cue, _)) = self.deck_transition_cue {
             top.push_str(&format!("  |  {cue}"));
         } else if let Some((emote, _)) = self.active_emote {
             top.push_str(&format!("  |  {}", emote.badge()));
+        } else if self.settled_pad() && self.active_location_key == "airlock" {
+            let (title, line) = sealed_lock(&self.pad_name(), self.has_bay());
+            top.push_str(&format!("  |  {title}. {line}"));
         } else if self.seated_at_helm {
             top.push_str("  |  Seated: Helm");
         } else if let Some(target) = self.interactables.get(self.focus_idx)
@@ -5805,16 +5976,8 @@ impl PortWalkState {
             ));
         }
         let step_suffix = self.quest_step_badge.as_str();
-        let needs_rig_recovery = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) == 0
-        });
-        let ore_hold_ready = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) > 0
-        });
+        let needs_rig_recovery = self.quest_mining_ore_stowed() == Some(false);
+        let ore_hold_ready = self.quest_mining_ore_stowed() == Some(true);
         if let Some(hop) = self.next_quest_hop() {
             let hop_word = if hop.hops == 1 { "hop" } else { "hops" };
             top.push_str(&format!(
@@ -5829,7 +5992,8 @@ impl PortWalkState {
             let lower = target_comp.to_ascii_lowercase();
             if lower == "bay" && needs_rig_recovery {
                 top.push_str(&format!(
-                    "  |  [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)]{step_suffix}"
+                    "  |  [RECOVER RIG FIRST -> Deck: Vehicle Bay ({})]{step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ));
             } else {
                 let deck_lbl = match lower.as_str() {
@@ -5858,28 +6022,32 @@ impl PortWalkState {
                 None
             };
             let hold_state_tag = if qm.mine_done {
-                match ore_qty {
-                    Some(q) if q > 0 => "[ORE HOLD READY]",
-                    Some(_) => "[RECOVER RIG FIRST]",
+                match self.quest_mining_ore_stowed() {
+                    Some(true) => "[ORE HOLD READY]",
+                    Some(false) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
             } else if docked_restock.is_some() {
-                "[CHECK BEFORE UNDOCK]"
+                "[CHECK HOLD]"
             } else if docked_pre_mine && self.stowage_loaded {
-                "[PRE-FLIGHT OK]"
+                &self.passages().to(qm.site).tag
             } else {
                 "[QUEST]"
             };
-            let rig_cmd = if qm.mine_done && ore_hold_ready {
+            let plan_site = format!("+ship/plan {}", qm.site);
+            let pad_words = self.pad_step().map(PadStep::words);
+            let rig_cmd = if let Some(words) = &pad_words {
+                words.as_str()
+            } else if qm.mine_done && (ore_hold_ready || !qm.recover_rig) {
                 "+tv/bay out"
             } else if qm.mine_done {
-                "+tv/1 recover go"
+                recover_rig_command(self.rig_out)
             } else if docked_restock.is_some() {
                 "+ship/leave"
             } else if docked_pre_mine && self.stowage_loaded {
-                "+ship/plan commons"
+                plan_site.as_str()
             } else {
-                "+tv/1 launch go"
+                LAUNCH
             };
             top.push_str(&format!(
                 "  |  {hold_state_tag} Rig Bay: {} Scan {} Sound {} Mine {} ({rig_cmd}){step_suffix}",
@@ -5919,17 +6087,19 @@ impl PortWalkState {
                         .as_deref()
                         .and_then(infer_station_port_from_room_entry)
                         .unwrap_or("ceres");
-                    let ret_label = CORRIDORS
-                        .iter()
-                        .find(|(id, _, _)| id.eq_ignore_ascii_case(ret_slug))
-                        .map_or("Ceres Freeport", |(_, lbl, _)| *lbl);
+                    let ret_label = port_label(ret_slug).unwrap_or("Ceres Freeport");
                     top.push_str(&format!("  |  Return: {ret_label} (+ship/plan {ret_slug})"));
                 }
                 if ore_qty.is_some_and(|q| q > 0)
                     && let Some(ref ready) = self.quest_ready_turn_in
                 {
                     top.push_str(&format!(
-                        "  |  [QUEST READY] +ship/leave -> Turn in to {}",
+                        "  |  [QUEST READY] {}Turn in to {}",
+                        if self.settled_pad {
+                            ""
+                        } else {
+                            "+ship/leave -> "
+                        },
                         ready.turn_in_name
                     ));
                 }
@@ -5943,7 +6113,8 @@ impl PortWalkState {
                     .is_some_and(|p| p.eq_ignore_ascii_case(&dest.port_id));
             if needs_rig_recovery {
                 top.push_str(&format!(
-                    "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_suffix}"
+                    "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ));
             } else if arrived_dest {
                 top.push_str(&format!(
@@ -5955,11 +6126,11 @@ impl PortWalkState {
                     "  |  [ORE HOLD READY] Dest: {}{step_suffix}",
                     dest.port_label
                 ));
-            } else if let Some(pf) = self.quest_sailing_preflight_readiness() {
-                if pf.ready {
+            } else if let Some(pf) = self.quest_departure() {
+                if pf.stocked {
                     top.push_str(&format!(
-                        "  |  [QUEST] Dest: {}{step_suffix} | [PRE-FLIGHT OK]",
-                        dest.port_label
+                        "  |  [QUEST] Dest: {}{step_suffix} | {}",
+                        dest.port_label, pf.passage.tag
                     ));
                 } else if self.is_docked_at_station_port()
                     && let Some((slug, _, _)) = self.origin_port_restock_desk()
@@ -5975,8 +6146,9 @@ impl PortWalkState {
                     ));
                 } else if !pf.cargo_ok && !pf.cargo_needs_buy {
                     top.push_str(&format!(
-                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig (+tv/1 recover go)",
-                        dest.port_label
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig ({})",
+                        dest.port_label,
+                        recover_rig_command(self.rig_out)
                     ));
                 } else {
                     top.push_str(&format!(
@@ -5994,7 +6166,7 @@ impl PortWalkState {
         let bottom = if self.drawer.is_some() {
             "Tab: tab  Up/Dn: row  [/]: qty  PgUp/PgDn: log  Enter: run  Esc: close".to_string()
         } else {
-            let base = "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close";
+            let base = "WASD/Arr: walk  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  v: 2.5D/1P  Enter:chat  Esc:close";
             if let Some(quick) = self.walk_quest_quick_action_label() {
                 format!("{quick}  |  {base}")
             } else {
@@ -6011,7 +6183,7 @@ impl PortWalkState {
         frame: &mut Frame<'_>,
         area: Rect,
         utf8: bool,
-        comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+        comms: &dyn Fn(Rect),
     ) {
         if area.height < 2 {
             return;
@@ -6021,7 +6193,7 @@ impl PortWalkState {
                 Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
                     .spacing(1)
                     .areas(area);
-            self.draw_drawer_box(frame, drawer_area, utf8);
+            self.draw_drawer(frame, drawer_area, utf8, "Ctrl+G");
             draw_comms_col(frame, talk_area, comms);
             return;
         }
@@ -6112,7 +6284,7 @@ impl PortWalkState {
         if self.drawer.is_none() || body.width < 30 || body.height < 8 {
             return;
         }
-        let w = body.width.saturating_sub(4).min(108);
+        let w = window_width(body.width, 120);
         let h = body.height.saturating_sub(2).min(26);
         let x = body.x + (body.width.saturating_sub(w)) / 2;
         let y = body.y + (body.height.saturating_sub(h)) / 2;
@@ -6137,6 +6309,16 @@ impl PortWalkState {
         let Some(kind) = self.drawer else {
             return out;
         };
+        // Letting go of a key, or holding it, is no press: it neither cancels nor confirms.
+        if matches!(
+            key,
+            Key::Release(_) | Key::CharRelease(_) | Key::CharRepeat(_)
+        ) {
+            out.redraw = false;
+            return out;
+        }
+        self.quest_bid_due = false;
+        self.shop_due = false;
 
         // Free-text hull name editing inside Co-op drawer
         if kind == PortDrawerKind::Coop && self.editing_hull_name {
@@ -6147,11 +6329,7 @@ impl PortWalkState {
                 }
                 Key::Enter => {
                     self.editing_hull_name = false;
-                    let trimmed = self.custom_hull_input.trim();
-                    if !trimmed.is_empty() {
-                        out.commands.push(format!("+coop/enroll {trimmed}"));
-                        self.push_drawer_log(format!("> +coop/enroll {trimmed}"));
-                    }
+                    self.press_sign_on(now, &mut out);
                 }
                 Key::Char(c)
                     if (c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '\'')
@@ -6164,13 +6342,28 @@ impl PortWalkState {
             return out;
         }
 
+        if kind == PortDrawerKind::Sailing && self.takes_hour_key(&key) {
+            return out;
+        }
+
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
-            (PortDrawerKind::Sailing, Key::Char('x' | 'u')) | (PortDrawerKind::Trade, Key::Enter)
+            (
+                PortDrawerKind::Sailing,
+                Key::Enter | Key::Char('x' | 'u' | 'w' | 'P')
+            ) | (PortDrawerKind::Coop, Key::Enter)
+                | (
+                    PortDrawerKind::Trade,
+                    Key::Enter | Key::Char('b' | 'B' | 'u' | 'U' | 'v' | 'V')
+                )
         );
         if !keep_arm {
-            self.armed_drawer_action = None;
+            self.let_go_of_the_first();
+        }
+
+        if kind == PortDrawerKind::Sim && self.matches.open && self.match_list_key(&key, &mut out) {
+            return out;
         }
 
         match key {
@@ -6178,16 +6371,18 @@ impl PortWalkState {
                 self.close_drawer();
                 return out;
             }
-            Key::Tab => {
-                self.drawer = Some(kind.next());
+            Key::Tab | Key::BackTab => {
+                let next = if key == Key::Tab {
+                    kind.next()
+                } else {
+                    kind.prev()
+                };
+                self.drawer = Some(next);
                 self.cursor_row = 0;
                 self.drawer_log_scroll = 0;
-                return out;
-            }
-            Key::BackTab => {
-                self.drawer = Some(kind.prev());
-                self.cursor_row = 0;
-                self.drawer_log_scroll = 0;
+                if next == PortDrawerKind::Trade {
+                    self.show_board();
+                }
                 return out;
             }
             Key::PgUp => {
@@ -6204,18 +6399,7 @@ impl PortWalkState {
 
         match kind {
             PortDrawerKind::Trade => {
-                let row_count = match self.trade_subtab {
-                    0 => self.asks.len(),
-                    1 => self.bids.len(),
-                    2 => {
-                        if self.locker_pane_right {
-                            self.locker.as_ref().map_or(0, |l| l.items.len())
-                        } else {
-                            self.filtered_hold_items().len()
-                        }
-                    }
-                    _ => self.current_arbitrage_opps().len(),
-                };
+                let row_count = self.trade_row_count();
                 match key {
                     Key::Left | Key::Right | Key::Char('h' | 'l') => {
                         if self.trade_subtab == 2 {
@@ -6236,10 +6420,17 @@ impl PortWalkState {
                     Key::Char('a' | 'A') => {
                         self.trade_subtab = if self.trade_subtab == 3 { 0 } else { 3 };
                         self.cursor_row = 0;
+                        // The list is of the goods of every shop.
+                        self.set_shop(None);
+                        self.ask_flights(manifest_panels, &mut out.queries);
                     }
                     Key::Char('v' | 'V') if self.trade_subtab <= 1 => {
+                        self.let_go_of_the_first();
                         self.trade_filter = self.trade_filter.cycle();
                         self.cursor_row = 0;
+                    }
+                    Key::Char('v' | 'V') if self.trade_subtab == 2 => {
+                        self.sell_every_lot(now);
                     }
                     Key::Char('m' | 'M') => {
                         self.custom_trade_qty = None;
@@ -6250,24 +6441,16 @@ impl PortWalkState {
                             || self.stowage.reaction_kg < self.stowage.max_reaction_kg;
                         let need_stores = self.stowage.max_stores_days <= 0
                             || self.stowage.stores_days < self.stowage.max_stores_days;
-                        let cmds =
-                            super::trade_desk::build_turnaround_commands(need_fuel, need_stores);
-                        if cmds.is_empty() {
-                            self.push_drawer_log(
-                                "[Turnaround] Fuel tank and crew stores are already full."
-                                    .to_string(),
-                            );
-                        } else {
-                            for cmd in cmds {
-                                self.push_drawer_log(format!("> {cmd}"));
-                                out.commands.push(cmd);
-                            }
-                        }
+                        self.top_up(need_fuel, need_stores, now, &mut out);
                     }
+                    Key::Char('o' | 'O') if self.trade_subtab <= 1 => self.switch_shop(),
                     Key::Char('o' | 'O') if self.trade_subtab == 2 => {
                         out.commands.push("+locker/open".to_string());
                         self.push_drawer_log("> +locker/open".to_string());
-                        out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
+                        out.refresh_trade = true;
+                    }
+                    Key::Char('e' | 'E') => {
+                        out.open_list = Some((ExchangeTab::default(), None));
                     }
                     Key::Up | Key::Char('k') => {
                         self.cursor_row = self.cursor_row.saturating_sub(1);
@@ -6290,20 +6473,16 @@ impl PortWalkState {
                             || self.origin_port_restock_desk().is_some())
                             && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
                         {
-                            self.trade_subtab = 0;
-                            self.cursor_row = idx;
-                            let target_qty =
-                                self.origin_port_restock_desk().map_or(10, |(slug, _, _)| {
-                                    if slug == "propellant" { 5 } else { 10 }
-                                });
-                            self.custom_trade_qty = Some(target_qty);
+                            // With both short, the quantity is that of the row, and not of the desk to walk to.
+                            let supply = supply_of(&self.asks[idx]);
+                            self.custom_trade_qty = supply.map(|slug| self.restock_qty(slug));
+                            self.show_row(0, idx);
                         } else if !self.apply_quest_trade_jump()
                             && self.quest_refit_hold_readiness().is_some_and(|r| !r.ready)
                             && let Some(idx) =
                                 self.bids.iter().position(|b| self.is_refit_clear_bid(b))
                         {
-                            self.trade_subtab = 1;
-                            self.cursor_row = idx;
+                            self.show_row(1, idx);
                         }
                     }
                     Key::Char('c' | 'C') => {
@@ -6338,15 +6517,12 @@ impl PortWalkState {
                         }
                     }
                     Key::Char('r') => {
-                        self.trade_asked_at = None;
-                        self.awaiting_trade_page = false;
-                        self.ensure_queries(manifest_panels, &mut out.queries, now);
+                        self.ensure_queries(manifest_panels, &mut out.queries);
+                        out.refresh_trade = true;
                     }
                     Key::Char('>' | 'p') => {
                         if let Some(after) = self.trade_next_after {
-                            self.awaiting_trade_page = true;
-                            out.queries
-                                .push((PORT_TRADE_FEED.to_string(), json!({ "after": after })));
+                            self.trade_page = Some(after);
                             self.push_drawer_log(format!(
                                 "[TRADE] Loading next page after #{after}..."
                             ));
@@ -6361,6 +6537,9 @@ impl PortWalkState {
                             self.cursor_row = 0;
                         }
                     }
+                    Key::Char('s' | 'S') if self.held_bid().is_some() => {
+                        self.sell_from_hold(&mut out);
+                    }
                     Key::Char('s' | 'S') => {
                         if self.trade_subtab == 1 {
                             self.execute_trade_sell(&mut out);
@@ -6374,10 +6553,19 @@ impl PortWalkState {
                             self.execute_trade_buy(now, &mut out);
                         } else if self.trade_subtab == 1 {
                             self.execute_trade_sell(&mut out);
+                        } else if self.trade_subtab == 2
+                            && !self.locker_pane_right
+                            && let Some(why) = self.hold_stays_aboard.clone()
+                        {
+                            if self.held_bid().is_some() {
+                                self.sell_from_hold(&mut out);
+                            } else {
+                                self.push_drawer_log(format!("[Locker] {why}"));
+                            }
                         } else if self.trade_subtab == 2 {
                             self.execute_locker_transfer(&mut out);
                         } else {
-                            self.execute_arbitrage_loop(&mut out);
+                            self.execute_arbitrage_buy(now, &mut out);
                         }
                     }
                     _ => {}
@@ -6388,7 +6576,7 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(DOC48_JOB_ACTIONS.len() - 1);
+                    self.cursor_row = (self.cursor_row + 1).min(JOB_ROWS.len() - 1);
                 }
                 Key::Char('o') => {
                     out.commands.push("+locker/open".to_string());
@@ -6402,23 +6590,19 @@ impl PortWalkState {
                     if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     } else if self.quest_dest_port.is_some() || self.quest_tour_mastered {
-                        out.commands.push("+market/jobs haul".to_string());
-                        self.push_drawer_log("> +market/jobs haul".to_string());
+                        self.press_row(HAULAGE, &mut out);
                     }
                 }
                 Key::Char('s' | 'S') => {
                     if self.quest_tour_mastered {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     }
                 }
                 Key::Enter => {
-                    if let Some(&(label, cmd)) = DOC48_JOB_ACTIONS.get(self.cursor_row) {
-                        out.commands.push(cmd.to_string());
-                        self.push_drawer_log(format!("[Jobs] {label}: {cmd}"));
+                    if let Some((_, does)) = JOB_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
@@ -6428,11 +6612,10 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(DOC48_INDUSTRY_ACTIONS.len() - 1);
+                    self.cursor_row = (self.cursor_row + 1).min(WORKS_ROWS.len() - 1);
                 }
                 Key::Char('m') => {
-                    out.commands.push("+market/mine".to_string());
-                    self.push_drawer_log("> +market/mine".to_string());
+                    out.open_list = Some((ExchangeTab::Listings, None));
                 }
                 Key::Char('p') => {
                     if let Some(ref act) = self.quest_coop_action
@@ -6440,24 +6623,19 @@ impl PortWalkState {
                     {
                         if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
                             self.drawer = Some(PortDrawerKind::Trade);
+                            self.show_whole_board();
                             self.trade_subtab = 1;
-                            self.cursor_row = 0;
-                            out.commands.push("+market/list".to_string());
                             self.push_drawer_log(
-                                "[Refit] Hold not empty — opening Exchange SELL (+market/list)"
-                                    .to_string(),
+                                "[Refit] Hold not empty — opening Exchange SELL".to_string(),
                             );
                         } else {
                             out.commands.push(act.command.clone());
-                            self.push_drawer_log(format!("> {}", act.command));
                         }
                     }
                 }
                 Key::Char('h') => {
                     if let Some(need) = self.effective_quest_trade_need() {
-                        let cmd = format!("+market/history tacsim:{}", need.commodity_slug);
-                        out.commands.push(cmd.clone());
-                        self.push_drawer_log(format!("> {cmd}"));
+                        out.open_list = Some((ExchangeTab::History, Some(need.commodity_slug)));
                     }
                 }
                 Key::Char('f' | 'F') => {
@@ -6470,36 +6648,15 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
-                    if let Some(&(label, cmd)) = DOC48_INDUSTRY_ACTIONS.get(self.cursor_row) {
-                        out.commands.push(cmd.to_string());
-                        self.push_drawer_log(format!("[Works] {label}: {cmd}"));
+                    if let Some((_, does)) = WORKS_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
             },
             PortDrawerKind::Sailing => match key {
-                Key::Up | Key::Char('k') => {
-                    let ordered = self.ordered_sailing_corridor_indices();
-                    let cur_pos = ordered
-                        .iter()
-                        .position(|&ci| ci == self.corridor_idx)
-                        .unwrap_or(0);
-                    let next_pos = cur_pos.saturating_sub(1);
-                    if let Some(&ci) = ordered.get(next_pos) {
-                        self.corridor_idx = ci;
-                    }
-                }
-                Key::Down | Key::Char('j') => {
-                    let ordered = self.ordered_sailing_corridor_indices();
-                    let cur_pos = ordered
-                        .iter()
-                        .position(|&ci| ci == self.corridor_idx)
-                        .unwrap_or(0);
-                    let next_pos = (cur_pos + 1).min(ordered.len().saturating_sub(1));
-                    if let Some(&ci) = ordered.get(next_pos) {
-                        self.corridor_idx = ci;
-                    }
-                }
+                Key::Up | Key::Char('k') => self.step_port(false),
+                Key::Down | Key::Char('j') => self.step_port(true),
                 Key::Char('r') => {
                     self.queue_depart = !self.queue_depart;
                 }
@@ -6512,17 +6669,18 @@ impl PortWalkState {
                 }
                 Key::Char('b' | 'B') => {
                     self.drawer = Some(PortDrawerKind::Trade);
+                    self.show_board();
                 }
                 Key::Char('l' | 'L') => {
                     let preflight_blocked = self.docked
                         && !self.settled_pad
-                        && self
-                            .quest_sailing_preflight_readiness()
-                            .is_some_and(|pf| !pf.ready);
-                    if self.aboard_ship
+                        && self.quest_departure().is_some_and(|pf| !pf.stocked);
+                    if self.settled_pad() {
+                        self.push_drawer_log(PAD_LOCK_REASON.to_string());
+                    } else if self.aboard_ship
                         && (self.quest_arrived_at_destination() || preflight_blocked)
                     {
-                        out.commands.push("+ship/leave".to_string());
+                        self.step_ashore(now, &mut out);
                         self.push_drawer_log("> +ship/leave".to_string());
                         self.drawer = None;
                     }
@@ -6534,45 +6692,26 @@ impl PortWalkState {
                 }
                 Key::Char('v' | 'V') => {
                     if self.quest_mining_ore_stowed() == Some(false) {
-                        out.commands.push("+tv/1 recover go".to_string());
-                        self.push_drawer_log("[Sailing] Recover Rig: +tv/1 recover go".to_string());
+                        out.commands
+                            .push(recover_rig_command(self.rig_out).to_string());
+                        self.push_drawer_log(format!(
+                            "[Sailing] Recover Rig: {}",
+                            recover_rig_command(self.rig_out)
+                        ));
                     }
                 }
-                Key::Char('u') => {
-                    if let Some((dest_id, _, _)) = CORRIDORS.get(self.corridor_idx) {
-                        let arm_key = format!("sailing:undock:{dest_id}");
-                        if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
-                            self.armed_drawer_action = None;
-                            out.commands.push(format!("+ship/undock {dest_id}"));
-                            self.push_drawer_log(format!("> +ship/undock {dest_id}"));
-                        } else {
-                            self.armed_drawer_action = Some(arm_key);
-                            self.push_drawer_log(format!(
-                                "[Confirm] Press u again to run +ship/undock {dest_id} (any other key cancels)."
-                            ));
-                        }
-                    }
-                }
-                Key::Char('o') => {
-                    out.commands.push("+ship/orders".to_string());
-                    self.push_drawer_log("> +ship/orders".to_string());
-                }
-                Key::Char('p') => {
-                    out.commands.push("+ship/order pause".to_string());
-                    self.push_drawer_log("> +ship/order pause".to_string());
-                }
-                Key::Char('P') => {
-                    out.commands.push("+ship/order resume".to_string());
-                    self.push_drawer_log("> +ship/order resume".to_string());
-                }
+                Key::Char('u') => self.undock(now, &mut out),
+                Key::Char('a') => self.step_arrival(),
+                Key::Char('h') => self.write_hour(),
+                Key::Char('o') => Self::open_plan(&mut out),
+                Key::Char('p') => self.act_on_plan("Pause", &mut out),
+                Key::Char('P') => self.resume_plan(now, &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
-                    if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
-                        self.armed_drawer_action = None;
-                        out.commands.push("+ship/order clear".to_string());
-                        self.push_drawer_log("> +ship/order clear".to_string());
+                    if self.is_second(ARM_KEY, now) {
+                        self.act_on_plan("Clear", &mut out);
                     } else {
-                        self.armed_drawer_action = Some(ARM_KEY.to_string());
+                        self.armed_drawer_action.wait(ARM_KEY.to_string(), now);
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),
@@ -6580,9 +6719,10 @@ impl PortWalkState {
                     }
                 }
                 Key::Char('w') => {
-                    for cmd in super::trade_desk::build_turnaround_commands(true, true) {
-                        self.push_drawer_log(format!("> {cmd}"));
-                        out.commands.push(cmd);
+                    if self.has_room_in_plan(2) {
+                        self.top_up(true, true, now, &mut out);
+                    } else {
+                        self.armed_drawer_action.disarm();
                     }
                 }
                 Key::Char('d') => {
@@ -6593,28 +6733,23 @@ impl PortWalkState {
                             "[Sailing] Board your ship before issuing +helm/dock.".to_string(),
                         );
                     } else if let Some(target_id) = if !self.docked {
-                        CORRIDORS
-                            .get(self.corridor_idx)
-                            .map(|(id, _, _)| *id)
-                            .or(self.current_venue.as_deref())
+                        self.picked_port.as_ref().or(self.current_venue.as_ref())
                     } else {
-                        self.current_venue
-                            .as_deref()
-                            .or_else(|| CORRIDORS.get(self.corridor_idx).map(|(id, _, _)| *id))
+                        self.current_venue.as_ref().or(self.picked_port.as_ref())
                     } {
                         out.commands.push(format!("+helm/dock {target_id}"));
                         self.push_drawer_log(format!("> +helm/dock {target_id}"));
                     }
                 }
+                Key::Enter if self.queue_depart => self.file_departure(now, &mut out),
                 Key::Enter => {
-                    if let Some((dest_id, label, _)) = CORRIDORS.get(self.corridor_idx) {
-                        let cmd = if self.queue_depart {
-                            format!("+ship/order depart {dest_id}")
-                        } else {
-                            format!("+ship/plan {dest_id}")
-                        };
+                    self.let_go_of_the_first();
+                    if let Some(port) = self.sail_to() {
+                        let cmd = format!("+ship/plan {}", self.port_words(&port));
                         out.commands.push(cmd.clone());
-                        self.push_drawer_log(format!("[Sailing] {label}: {cmd}"));
+                        self.push_drawer_log(format!("[Sailing] {}: {cmd}", port.name));
+                    } else {
+                        self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
                     }
                 }
                 _ => {}
@@ -6634,23 +6769,17 @@ impl PortWalkState {
                     out.commands.push("+coop".to_string());
                     self.push_drawer_log("> +coop".to_string());
                 }
-                Key::Char('s') => {
-                    out.commands.push("+coop/statement".to_string());
-                    self.push_drawer_log("> +coop/statement".to_string());
-                }
+                Key::Char('s') => out.open_treasury = true,
                 Key::Char('p') => {
                     if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
                         self.drawer = Some(PortDrawerKind::Trade);
+                        self.show_whole_board();
                         self.trade_subtab = 1;
-                        self.cursor_row = 0;
-                        out.commands.push("+market/list".to_string());
                         self.push_drawer_log(
-                            "[Refit] Hold not empty — opening Exchange SELL (+market/list)"
-                                .to_string(),
+                            "[Refit] Hold not empty — opening Exchange SELL".to_string(),
                         );
                     } else {
                         out.commands.push("+coop/refit prospector".to_string());
-                        self.push_drawer_log("> +coop/refit prospector".to_string());
                     }
                 }
                 Key::Char('f' | 'F') => {
@@ -6658,13 +6787,7 @@ impl PortWalkState {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     }
                 }
-                Key::Enter => {
-                    let hull = self.custom_hull_input.trim();
-                    if !hull.is_empty() {
-                        out.commands.push(format!("+coop/enroll {hull}"));
-                        self.push_drawer_log(format!("> +coop/enroll {hull}"));
-                    }
-                }
+                Key::Enter => self.press_sign_on(now, &mut out),
                 _ => {}
             },
             PortDrawerKind::Sim => match key {
@@ -6672,7 +6795,7 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(SIM_LOADOUTS.len() - 1);
+                    self.cursor_row = (self.cursor_row + 1).min(self.sim_loadouts().len() - 1);
                 }
                 Key::Left | Key::Char('[' | 'h') => {
                     let count = self.simulator.as_ref().map_or(0, |s| s.tournaments.len());
@@ -6690,6 +6813,9 @@ impl PortWalkState {
                 }
                 Key::Char('v' | 'V') => {
                     self.sim_tour_scope = self.sim_tour_scope.cycle();
+                }
+                Key::Char('r' | 'R' | 'n' | 'N' | 'c' | 'C') if self.in_sim_center() => {
+                    self.push_drawer_log(format!("[SIM] {SIM_DRILLS_ELSEWHERE}"));
                 }
                 Key::Char('r' | 'R') => {
                     if let Some(drill_id) = self
@@ -6802,29 +6928,9 @@ impl PortWalkState {
                         out.commands.push(cmd);
                     }
                 }
-                Key::Char('H') => {
-                    out.commands.push("SIM HISTORY".to_string());
-                    self.push_drawer_log("> SIM HISTORY".to_string());
-                }
-                Key::Char('e' | 'E') => {
-                    // B-108: onboard ship simulators reject `SIM REPLAY` (`ship_sim.rs:1837`).
-                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
-                        self.push_drawer_log(
-                            "[Sim] Match replay is unavailable in onboard ship simulator bays."
-                                .to_string(),
-                        );
-                    } else if let Some(latest) = self.sim_history_matches.first() {
-                        let cmd = format!("SIM REPLAY {}", latest.match_id);
-                        self.push_drawer_log(format!("> {cmd}"));
-                        out.commands.push(cmd);
-                        self.close_drawer();
-                    } else {
-                        out.commands.push("SIM HISTORY".to_string());
-                        self.push_drawer_log("[Sim] Fetching recent match history...".to_string());
-                    }
-                }
+                Key::Char('H' | 'e' | 'E') => self.show_matches(true),
                 Key::Enter => {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(self.cursor_row) {
+                    if let Some(&(label, cmd)) = self.sim_loadouts().get(self.cursor_row) {
                         let running = self
                             .simulator
                             .as_ref()
@@ -6851,7 +6957,8 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(NPC_TOPICS.len() - 1);
+                    let rows = self.keepers_shops().len() + NPC_TOPICS.len();
+                    self.cursor_row = (self.cursor_row + 1).min(rows - 1);
                 }
                 Key::Char('n') => {
                     if !self.actors.is_empty() {
@@ -6863,6 +6970,14 @@ impl PortWalkState {
                         if let Some(next_act) = self.actors.get((cur + 1) % self.actors.len()) {
                             self.selected_npc_name.clone_from(&next_act.name);
                         }
+                    }
+                }
+                // A quote or the crew terms book nothing and spend nothing, so one press sends it.
+                Key::Char('p' | 'P') => {
+                    if let Some(m) = self.selected_npc_service_mark() {
+                        let cmd = m.command.clone();
+                        self.push_drawer_log(format!("> {cmd}"));
+                        out.commands.push(cmd);
                     }
                 }
                 Key::Char('q' | 'Q') => {
@@ -6892,8 +7007,6 @@ impl PortWalkState {
                     }
                 }
                 Key::Char('t' | 'T') => {
-                    let room_names: Vec<String> =
-                        self.actors.iter().map(|a| a.name.clone()).collect();
                     let target = if self.selected_npc_name.is_empty() {
                         self.actors
                             .first()
@@ -6902,23 +7015,24 @@ impl PortWalkState {
                     } else {
                         self.selected_npc_name.as_str()
                     };
-                    let prefill = apply_npc_address_prefill("", target, &room_names);
+                    let prefill = apply_npc_address_prefill("", target);
                     self.push_drawer_log(format!("[TALK] Prefilled `{prefill}` into composer."));
                     self.close_drawer();
                     out.prefill_input = Some(prefill);
                 }
                 Key::Enter => {
-                    if let Some(&(_, question)) = NPC_TOPICS.get(self.cursor_row) {
+                    let shops = self.keepers_shops();
+                    if let Some(shop) = shops.get(self.cursor_row) {
+                        let shop = shop.id.clone();
+                        self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
+                        self.open_shop(shop);
+                    } else if let Some(&(_, question)) =
+                        NPC_TOPICS.get(self.cursor_row - shops.len())
+                    {
                         let cmd = if self.selected_npc_name.is_empty() {
                             format!("say {question}")
                         } else {
-                            let room_names: Vec<String> =
-                                self.actors.iter().map(|a| a.name.clone()).collect();
-                            let addr = resolve_unambiguous_npc_address_name(
-                                &self.selected_npc_name,
-                                &room_names,
-                            );
-                            format!("say {addr}, {question}")
+                            apply_npc_address_prefill(question, &self.selected_npc_name)
                         };
                         out.commands.push(cmd);
                     }
@@ -6930,105 +7044,15 @@ impl PortWalkState {
         out
     }
 
-    fn execute_trade_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
-        let Some(ask) = self.asks.get(self.cursor_row).cloned() else {
-            return;
-        };
-        if ask.quantity <= 0 {
-            self.push_drawer_log(format!("[BUY] #{} has no available stock.", ask.listing_id));
-            return;
+    /// The rows of the Trade drawer's open list.
+    fn trade_row_count(&self) -> usize {
+        match self.trade_subtab {
+            0 => self.shown_asks().len(),
+            1 => self.shown_bids().len() + self.folded_shops().len(),
+            2 if self.locker_pane_right => self.locker.as_ref().map_or(0, |l| l.items.len()),
+            2 => self.filtered_hold_items().len(),
+            _ => self.current_arbitrage_opps().len(),
         }
-        let preset = self.active_trade_qty_setting();
-        let want_qty = if preset == 0 {
-            if !self.stowage_loaded {
-                self.push_drawer_log(
-                    "[BUY] Hold stowage unavailable; press r to refresh before using Max Fit."
-                        .to_string(),
-                );
-                return;
-            }
-            let max_fit = self.max_fit_for_ask(&ask);
-            if max_fit <= 0 {
-                self.push_drawer_log(format!(
-                    "[BUY] Cannot fit or afford 1 unit of {} (max fit: 0).",
-                    ask.good_name
-                ));
-                return;
-            }
-            max_fit
-        } else {
-            preset.min(ask.quantity)
-        };
-        if want_qty <= 0 {
-            return;
-        }
-        let Some(authorized_total_minor) = ask.unit_price_minor.checked_mul(want_qty) else {
-            self.push_drawer_log("[BUY] Quote total overflow; purchase halted.".to_string());
-            return;
-        };
-        let prior_quote_ids = self.own_quotes.iter().map(|q| q.quote_id.clone()).collect();
-        self.pending_quote = Some(PendingQuote {
-            listing_id: ask.listing_id,
-            quantity: want_qty,
-            max_unit_price_minor: ask.unit_price_minor,
-            authorized_total_minor,
-            prior_quote_ids,
-            created_at: now,
-        });
-        // Canonical server syntax (`mush-market/src/commands.rs:700-711`): `+market/quote <id>=<qty>` (`C-20`).
-        out.commands
-            .push(format!("+market/quote {}={want_qty}", ask.listing_id));
-        self.awaiting_trade_page = false;
-        out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
-        self.push_drawer_log(format!(
-            "[QUOTE] Requesting {want_qty} x {} @ {}...",
-            ask.good_name,
-            format_credits(ask.unit_price_minor)
-        ));
-    }
-
-    fn execute_trade_sell(&mut self, out: &mut WalkKeyOutcome) {
-        let Some(bid) = self.bids.get(self.cursor_row).cloned() else {
-            return;
-        };
-        if bid.quantity_wanted <= 0 {
-            self.push_drawer_log(format!("[SELL] Bid #{} is already filled.", bid.listing_id));
-            return;
-        }
-        if !self.stowage_loaded {
-            self.push_drawer_log(
-                "[SELL] Hold stowage unavailable; press r to refresh before selling.".to_string(),
-            );
-            return;
-        }
-        let held = self
-            .cargo_lots
-            .iter()
-            .filter(|c| c.good_id == bid.good_id)
-            .map(|c| c.quantity)
-            .sum::<i64>();
-        if held <= 0 {
-            self.push_drawer_log(format!("[SELL] Hold carries 0 units of {}.", bid.good_name));
-            return;
-        }
-        let preset = self.active_trade_qty_setting();
-        let sell_qty = if preset == 0 {
-            held.min(bid.quantity_wanted)
-        } else {
-            preset.min(held).min(bid.quantity_wanted)
-        };
-        if sell_qty <= 0 {
-            return;
-        }
-        // Canonical server syntax (`mush-market/src/commands.rs:889-910`): `+market/sell <id>=<qty>` (`C-20`).
-        out.commands
-            .push(format!("+market/sell {}={sell_qty}", bid.listing_id));
-        self.awaiting_trade_page = false;
-        out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
-        self.push_drawer_log(format!(
-            "[SELL] Selling {sell_qty} x {} into bid #{}...",
-            bid.good_name, bid.listing_id
-        ));
     }
 
     fn filtered_hold_items(&self) -> Vec<(super::trade_desk::StowageItemDetail, bool)> {
@@ -7051,7 +7075,8 @@ impl PortWalkState {
             super::trade_desk::compute_arbitrage_opportunities(
                 b,
                 self.current_venue.as_deref(),
-                self.credits_minor,
+                self.credits_minor.unwrap_or(0),
+                &self.flights,
                 12,
             )
         })
@@ -7070,7 +7095,11 @@ impl PortWalkState {
     fn execute_locker_transfer(&mut self, out: &mut WalkKeyOutcome) {
         let Some(ref locker) = self.locker else {
             self.push_drawer_log(
-                "[Locker] No port locker data here (press o to open).".to_string(),
+                if self.current_venue.is_some() && self.trade_note.is_none() {
+                    format!("[Locker] {}", super::trade_desk::LOCKER_UNREAD)
+                } else {
+                    "[Locker] No port locker data here (press o to open).".to_string()
+                },
             );
             return;
         };
@@ -7087,9 +7116,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 self.hold_vault_id,
@@ -7103,9 +7132,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 locker.vault_id,
@@ -7115,11 +7144,18 @@ impl PortWalkState {
                 false,
             )
         };
+        if qty <= 0 && !locked {
+            self.push_drawer_log(
+                "[Locker] Parts and sealed lots stay where they are: only loose goods move."
+                    .to_string(),
+            );
+            return;
+        }
         match super::trade_desk::build_vault_transfer_command(from_v, to_v, &good, qty, locked) {
             Ok(cmd) => {
                 self.push_drawer_log(format!("> {cmd}"));
                 out.commands.push(cmd);
-                out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
+                out.refresh_trade = true;
             }
             Err(reason) => {
                 self.push_drawer_log(format!("[Locker] {reason}"));
@@ -7127,14 +7163,14 @@ impl PortWalkState {
         }
     }
 
-    fn execute_arbitrage_loop(&mut self, out: &mut WalkKeyOutcome) {
+    fn execute_arbitrage_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
         let opps = self.current_arbitrage_opps();
         let Some(opp) = opps.get(self.cursor_row) else {
             return;
         };
         // B-64: refuse non-orderable goods (Parts/Kits) and remote buy ports.
         if !super::trade_desk::is_standing_orderable_good(&opp.good) {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] {} cannot be filed as a standing order.",
                 opp.good
@@ -7146,7 +7182,7 @@ impl PortWalkState {
             .as_deref()
             .is_some_and(|cv| cv.eq_ignore_ascii_case(&opp.buy_port_id))
         {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] Dock at {} before filing this buy order.",
                 opp.buy_port_name
@@ -7160,24 +7196,21 @@ impl PortWalkState {
             preset.min(opp.avail_qty).max(1)
         };
         let buy_cmd = super::trade_desk::build_arbitrage_buy_leg(opp, qty);
-        let arm_key = format!("arb:{}:{}:{qty}", opp.good, opp.sell_port_id);
-        if self.armed_drawer_action.as_deref() != Some(arm_key.as_str()) {
-            let est_cost =
-                super::trade_desk::format_minor_credits(opp.buy_minor.saturating_mul(qty));
-            self.armed_drawer_action = Some(arm_key);
-            self.push_drawer_log(format!(
-                "[Confirm] Press Enter again to queue `{buy_cmd}` (est. {est_cost}, sell at {}; any other key cancels).",
-                opp.sell_port_name
-            ));
+        let most = super::trade_desk::most_whole_credits(opp.buy_minor).saturating_mul(100);
+        let terms = format!(
+            "{qty} x {} for {} at most, to sell at {}",
+            opp.good,
+            format_credits(most.saturating_mul(qty)),
+            opp.sell_port_name
+        );
+        if !self.confirms(&buy_cmd, &terms, spending::PLAN, now) {
             return;
         }
-        self.armed_drawer_action = None;
-        self.push_drawer_log(format!("> {buy_cmd}"));
+        self.send_plan_orders(vec![buy_cmd], out);
         self.push_drawer_log(format!(
             "[Arbitrage] Queued buy leg only; depart for {} after buy confirms.",
             opp.sell_port_id
         ));
-        out.commands.push(buy_cmd);
     }
 
     fn trigger_focused_interactable(
@@ -7208,19 +7241,22 @@ impl PortWalkState {
             return;
         }
 
-        self.execute_interact_action(target.action, manifest_panels, now, out);
+        self.execute_interact_action(target.action, manifest_panels, out);
     }
 
     fn execute_interact_action(
         &mut self,
         action: InteractAction,
         manifest_panels: &[String],
-        now: Instant,
         out: &mut WalkKeyOutcome,
     ) {
         match action {
             InteractAction::OpenDrawer(kind) => {
-                self.open_drawer(kind, manifest_panels, &mut out.queries, now);
+                self.open_drawer(kind, manifest_panels, &mut out.queries);
+            }
+            InteractAction::OpenShop(shop) => {
+                self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
+                self.open_shop(shop);
             }
             InteractAction::OpenNpc { id, name } => {
                 if let Some(m) = self.find_quest_marker(&id, &name)
@@ -7230,10 +7266,24 @@ impl PortWalkState {
                     return;
                 }
                 self.selected_npc_name = name;
-                self.open_drawer(PortDrawerKind::Npc, manifest_panels, &mut out.queries, now);
+                self.open_drawer(PortDrawerKind::Npc, manifest_panels, &mut out.queries);
             }
             InteractAction::Command(cmd) => {
                 out.commands.push(cmd.to_string());
+            }
+            InteractAction::GoTo(room) => {
+                let way = |room| self.first_bfs_step(&self.active_location_key, room);
+                // The bay is entered from the hold.
+                let hop = way(room).or_else(|| way("hold").filter(|_| room == "bay"));
+                out.commands.extend(hop.map(|(cmd, _)| cmd));
+            }
+            InteractAction::PlanSite => out.commands.extend(self.plan_site_command()),
+            InteractAction::PadStep => {
+                let launch = || Some(LAUNCH.to_owned());
+                let step = self
+                    .pad_step()
+                    .map_or_else(launch, |step| step.command.clone());
+                out.commands.extend(step);
             }
             InteractAction::TakeBridgeHelm => {
                 self.seated_at_helm = true;
@@ -7241,6 +7291,30 @@ impl PortWalkState {
                 out.enter_helm_cockpit = true;
             }
         }
+    }
+
+    /// The lock lets out only who stands in it. From another deck this gives the first step there, and
+    /// `+ship/leave` follows when they have come to it. `None` where there is no way to walk.
+    pub fn walk_ashore(&mut self, now: Instant) -> Option<Vec<String>> {
+        let (from, lock) = (self.server_location_key.clone(), "airlock");
+        if !self.aboard_ship || self.first_bfs_step(&from, lock).is_none() {
+            return None;
+        }
+        let mut first = Vec::new();
+        self.try_send_single_move_hop(&from, lock, now, &mut first);
+        self.pending_interaction = Some(PendingInteraction {
+            action: InteractAction::Command("+ship/leave"),
+            target_room: lock.to_owned(),
+            manifest_panels: Vec::new(),
+            created_at: now,
+        });
+        Some(first)
+    }
+
+    fn step_ashore(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        let way = self.walk_ashore(now);
+        out.commands
+            .extend(way.unwrap_or_else(|| vec!["+ship/leave".to_owned()]));
     }
 
     fn try_send_single_move_hop(
@@ -7283,7 +7357,7 @@ impl PortWalkState {
         }
     }
 
-    fn resume_pending_interaction_if_arrived(&mut self, now: Instant) {
+    fn resume_pending_interaction_if_arrived(&mut self) {
         let arrived = self.pending_interaction.as_ref().is_some_and(|pi| {
             self.pending_move_target.is_none() && self.server_location_key == pi.target_room
         });
@@ -7294,7 +7368,7 @@ impl PortWalkState {
             return;
         };
         let mut out = WalkKeyOutcome::default();
-        self.execute_interact_action(pi.action, &pi.manifest_panels, now, &mut out);
+        self.execute_interact_action(pi.action, &pi.manifest_panels, &mut out);
         self.pending_orders.extend(out.commands);
         self.pending_followup_queries.extend(out.queries);
     }
@@ -7786,6 +7860,23 @@ impl PortWalkState {
                         action: InteractAction::Command("passage"),
                     });
                 }
+                "airlock" if self.settled_pad => {
+                    // Nobody steps out onto a pad, so the lock leads to the bay and to the bridge.
+                    let bay = self.has_bay().then_some(("Go to Vehicle Bay", "bay"));
+                    let ways = bay.into_iter().chain([("Go to Bridge", "bridge")]);
+                    for (idx, (label, room)) in ways.enumerate() {
+                        self.interactables.insert(
+                            idx,
+                            InteractableTarget {
+                                label: format!("Outer lock sealed: {label}"),
+                                x_m: rcx + 1.6 * idx as f64,
+                                y_m: rmax_y - 1.0,
+                                floor: rfloor,
+                                action: InteractAction::GoTo(room),
+                            },
+                        );
+                    }
+                }
                 "airlock" => {
                     let restock_ashore = self.is_docked_at_station_port()
                         && self.origin_port_restock_desk().is_some();
@@ -7855,39 +7946,45 @@ impl PortWalkState {
                     }
                 }
                 "bay" => {
-                    let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
                         let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
-                        let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
+                        let recover_label =
+                            format!("[Q] Recover Rig ({})", recover_rig_command(self.rig_out));
+                        let plan_label = format!("[Q] {}", self.plan_site_label());
+                        let pad_label = self.pad_step_label();
+                        let run = InteractAction::Command;
+                        let (lbl, action, y_m) = if self.settled_pad && qm.has_mine_step {
+                            let label = pad_label.as_str();
+                            (label, InteractAction::PadStep, rmax_y - 1.0)
+                        } else if qm.mine_done
+                            && (!qm.recover_rig || self.quest_mining_ore_stowed() == Some(true))
+                        {
                             bay_exit_promoted = true;
                             (
                                 "[Q] Return to Cargo Hold (+tv/bay out)",
-                                "+tv/bay out",
+                                run("+tv/bay out"),
                                 rmin_y + 1.2,
                             )
                         } else if qm.mine_done {
                             (
-                                "[Q] Recover Rig (+tv/1 recover go)",
-                                "+tv/1 recover go",
+                                recover_label.as_str(),
+                                run(recover_rig_command(self.rig_out)),
                                 rmax_y - 1.0,
                             )
                         } else if docked_pre_mine && self.origin_port_restock_desk().is_some() {
                             (
                                 "[!] Step Ashore to Restock (+ship/leave)",
-                                "+ship/leave",
+                                run("+ship/leave"),
                                 rmin_y + 1.2,
                             )
                         } else if docked_pre_mine && self.stowage_loaded {
-                            (
-                                "[Q] Plan Freeport Commons (+ship/plan commons)",
-                                "+ship/plan commons",
-                                rmin_y + 1.2,
-                            )
+                            let label = plan_label.as_str();
+                            (label, InteractAction::PlanSite, rmin_y + 1.2)
                         } else {
                             (
                                 "[Q] Launch Surface Rig (+tv/1 launch go)",
-                                "+tv/1 launch go",
+                                run(LAUNCH),
                                 rmax_y - 1.0,
                             )
                         };
@@ -7898,7 +7995,7 @@ impl PortWalkState {
                                 x_m: rcx,
                                 y_m,
                                 floor: rfloor,
-                                action: InteractAction::Command(cmd),
+                                action,
                             },
                         );
                     }
@@ -7972,20 +8069,16 @@ impl PortWalkState {
                         action: InteractAction::OpenDrawer(PortDrawerKind::Coop),
                     },
                 );
-            } else if key.contains("exchange")
-                || key.contains("chandlery")
-                || key.contains("commissary")
-            {
-                self.interactables.insert(
-                    0,
-                    InteractableTarget {
-                        label: "Port Commodity Exchange Board".to_string(),
-                        x_m: rcx,
-                        y_m: rmax_y - 1.8,
-                        floor: rfloor,
-                        action: InteractAction::OpenDrawer(PortDrawerKind::Trade),
-                    },
-                );
+            } else if is_market_room(key) {
+                // Where the server says the shops of the room, each has a desk of its own, below.
+                let board = self.shop_desks().is_empty().then(|| InteractableTarget {
+                    label: "Port Commodity Exchange Board".to_string(),
+                    x_m: rcx,
+                    y_m: rmax_y - 1.8,
+                    floor: rfloor,
+                    action: InteractAction::OpenDrawer(PortDrawerKind::Trade),
+                });
+                self.interactables.splice(0..0, board);
                 self.interactables.push(InteractableTarget {
                     label: "Port Works, Shipyard & 24-Wk Trends".to_string(),
                     x_m: (rcx + 3.0).min(rmax_x - 1.5),
@@ -8090,6 +8183,20 @@ impl PortWalkState {
                     },
                 );
             }
+            // Side by side along the counter, which stays first for its other desks.
+            let desks = self.shop_desks().into_iter().enumerate();
+            let desks: Vec<_> = desks
+                .map(|(n, (id, label))| InteractableTarget {
+                    label,
+                    x_m: (rcx - 3.0 * (n + 1) as f64).max(rmin_x + 1.5),
+                    y_m: rmax_y - 1.8,
+                    floor: rfloor,
+                    action: InteractAction::OpenShop(id),
+                })
+                .collect();
+            let at = usize::from(!is_market_room(&self.active_location_key));
+            let at = at.min(self.interactables.len());
+            self.interactables.splice(at..at, desks);
         }
 
         self.sort_interactables_quest_first(false);
@@ -8123,6 +8230,16 @@ impl PortWalkState {
     /// Decode live `hull_stowage_json` (`crates/tacsim/src/port/ship.rs:1763-1773`) with legacy fallbacks.
     fn decode_stowage_obj(&mut self, st: &serde_json::Map<String, Value>) {
         self.stowage_loaded = true;
+        self.stowage.unknown = [
+            ["cargo_kg", "cargo_limit_kg"],
+            ["cargo_l", "cargo_limit_l"],
+            ["tank_kg", "tank_limit_kg"],
+            ["stores_days", "stores_limit_days"],
+        ]
+        .map(|keys| {
+            keys.iter()
+                .any(|key| !st.get(*key).is_some_and(Value::is_number))
+        });
         if let Some(v) = st.get("cargo_kg").and_then(Value::as_i64) {
             self.stowage.cargo_kg = v;
         }
@@ -8188,6 +8305,14 @@ impl PortWalkState {
             .get("charter_locked")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let stays = st.get("stays_aboard").and_then(Value::as_str);
+        self.hold_stays_aboard = stays.map(sanitize).filter(|words| !words.is_empty());
+        let sales = st.get("sales").and_then(Value::as_array);
+        self.hold_sales = sales
+            .into_iter()
+            .flatten()
+            .filter_map(|sale| Some((sale["id"].as_i64()?, sale["net_minor"].as_i64()?)))
+            .collect();
         if let Some(items) = st.get("items").and_then(Value::as_array) {
             self.decode_cargo_items_arr(items);
             self.stowage_details = items
@@ -8231,39 +8356,7 @@ impl PortWalkState {
         }
     }
 
-    fn max_fit_for_ask(&self, ask: &AskRow) -> i64 {
-        if !self.stowage_loaded
-            || self.stowage.max_cargo_kg <= 0
-            || self.stowage.max_cargo_m3 <= 0.0
-        {
-            return 0;
-        }
-        let (unit_mass_kg, unit_vol_dm3) = self
-            .lookup_goods_meta_opt(&ask.good_id)
-            .map_or((ask.unit_mass_kg, ask.unit_vol_dm3), |(_, m, v)| (m, v));
-        let by_avail = ask.quantity.max(0);
-        let by_cash = if ask.unit_price_minor > 0 {
-            (self.credits_minor.max(0)) / ask.unit_price_minor
-        } else {
-            by_avail
-        };
-        let free_kg = (self.stowage.max_cargo_kg - self.stowage.cargo_kg).max(0);
-        let by_mass = if unit_mass_kg > 0 {
-            free_kg / unit_mass_kg
-        } else {
-            by_avail
-        };
-        let free_dm3 =
-            ((self.stowage.max_cargo_m3 - self.stowage.cargo_m3).max(0.0) * 1000.0).floor() as i64;
-        let by_vol = if unit_vol_dm3 > 0 {
-            free_dm3 / unit_vol_dm3
-        } else {
-            by_avail
-        };
-        by_avail.min(by_cash).min(by_mass).min(by_vol).max(0)
-    }
-
-    fn push_drawer_log(&mut self, line: String) {
+    pub(super) fn push_drawer_log(&mut self, line: String) {
         let clean = sanitize(&line);
         if clean.is_empty() {
             return;
@@ -8326,35 +8419,19 @@ impl PortWalkState {
 
     fn stowage_gauge_lines(&self, utf8: bool) -> Vec<Line<'static>> {
         let st = &self.stowage;
-        let wallet = if self.balance_text.is_empty() {
-            format_credits(self.credits_minor)
+        let wallet = self.wallet_text();
+        let [no_mass, no_volume, no_tank, no_stores] = if self.stowage_loaded {
+            st.unknown
         } else {
-            self.balance_text.clone()
+            [true; 4]
         };
-        if !self.stowage_loaded {
-            let mut rows = vec![
-                Line::from(vec![
-                    Span::styled("Wallet: ", Style::default().fg(Color::Gray)),
-                    Span::styled(
-                        wallet,
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]),
-                gauge_row("Hold Mass", 0.0, 1.0, "--".to_string(), utf8),
-                gauge_row("Packed Vol", 0.0, 1.0, "--".to_string(), utf8),
-                gauge_row("Reaction", 0.0, 1.0, "--".to_string(), utf8),
-                gauge_row("Stores", 0.0, 1.0, "--".to_string(), utf8),
-            ];
-            if let Some(strip) = self.ship_deckplan_strip(utf8) {
-                rows.push(Line::from(Span::styled(
-                    strip,
-                    Style::default().fg(Color::Cyan),
-                )));
+        let gauge = |unknown: bool, label: &str, used: f64, cap: f64, text: String| {
+            if unknown {
+                gauge_row(label, 0.0, 1.0, "--".to_string(), utf8)
+            } else {
+                gauge_row(label, used, cap, text, utf8)
             }
-            return rows;
-        }
+        };
         let readiness = self.quest_stowage_readiness();
         let hold_label = if readiness.as_ref().is_some_and(|r| r.gauge_kind == "cargo") {
             "*Hold Mass"
@@ -8387,7 +8464,8 @@ impl PortWalkState {
                         .add_modifier(Modifier::BOLD),
                 ),
             ]),
-            gauge_row(
+            gauge(
+                no_mass,
                 hold_label,
                 st.cargo_kg as f64,
                 st.max_cargo_kg.max(1) as f64,
@@ -8396,32 +8474,31 @@ impl PortWalkState {
                     st.cargo_kg as f64 / 1000.0,
                     st.max_cargo_kg as f64 / 1000.0
                 ),
-                utf8,
             ),
-            gauge_row(
+            gauge(
+                no_volume,
                 "Packed Vol",
                 st.cargo_m3,
                 st.max_cargo_m3.max(1.0),
                 format!("{:.0}/{:.0} m3", st.cargo_m3, st.max_cargo_m3),
-                utf8,
             ),
-            gauge_row(
+            gauge(
+                no_tank,
                 react_label,
                 st.reaction_kg as f64,
                 st.max_reaction_kg.max(1) as f64,
                 format!("{:.1} t", st.reaction_kg as f64 / 1000.0),
-                utf8,
             ),
-            gauge_row(
+            gauge(
+                no_stores,
                 stores_label,
                 st.stores_days as f64,
                 st.max_stores_days.max(1) as f64,
                 format!("{}/{} crew-days", st.stores_days, st.max_stores_days),
-                utf8,
             ),
         ];
         if let Some(r) = readiness {
-            let (tag, col) = if r.ready {
+            let (tag, col) = if self.is_quest_loaded() {
                 ("[READY]", Color::Green)
             } else {
                 ("[QUEST]", Color::Yellow)
@@ -8444,6 +8521,12 @@ impl PortWalkState {
     }
 
     pub(crate) fn draw_drawer_box(&self, frame: &mut Frame<'_>, area: Rect, utf8: bool) {
+        self.draw_drawer(frame, area, utf8, "+ship/plan");
+    }
+
+    /// `tells_place` is the key or the command that shows the text of a port that has no room here. Under the walk
+    /// the key closes the picture, and the drawer is then a window with room for it.
+    fn draw_drawer(&self, frame: &mut Frame<'_>, area: Rect, utf8: bool, tells_place: &str) {
         let Some(active) = self.drawer else {
             return;
         };
@@ -8484,11 +8567,30 @@ impl PortWalkState {
         } else {
             ratatui::widgets::BorderType::Plain
         };
-        let block = Block::default()
+        let mut block = Block::default()
             .borders(Borders::ALL)
             .border_type(border_type)
             .border_style(Style::default().fg(Color::Cyan))
             .title(Line::from(title_spans));
+        let own_key = match active {
+            PortDrawerKind::Trade => {
+                let desk = "e: prices, depth, your listings, orders and debts";
+                match self.sells_here() {
+                    Some(sale) if self.trade_subtab == 2 => format!(" v: {sale} | {desk} "),
+                    Some(sale) => format!(" i, v: {sale} | {desk} "),
+                    None => format!(" {desk} "),
+                }
+            }
+            PortDrawerKind::Sim if self.matches.open => String::new(),
+            PortDrawerKind::Sim if self.simulator.as_ref().is_some_and(|sim| sim.is_ship_sim) => {
+                " H: the last runs ".to_owned()
+            }
+            PortDrawerKind::Sim => " H: the last matches and their replays ".to_owned(),
+            _ => String::new(),
+        };
+        if !own_key.is_empty() {
+            block = block.title_bottom(own_key);
+        }
         let inner = block.inner(area);
         frame.render_widget(block, area);
         if inner.height == 0 || inner.width < 20 {
@@ -8498,9 +8600,11 @@ impl PortWalkState {
         let inner_h = usize::from(inner.height);
         let inner_w = usize::from(inner.width);
 
-        // Reserve dedicated bottom viewport for `drawer_log` so 24-week `+market/history` and
-        // multi-line output are ALWAYS visible and scrollable via PgUp/PgDn (`SSH-H-05`).
-        let log_total = self.drawer_log.len();
+        // Reserve dedicated bottom viewport for `drawer_log` so multi-line output is ALWAYS
+        // visible and scrollable via PgUp/PgDn (`SSH-H-05`).
+        // The terms of signing on need the rows of the log, which has only their beginning.
+        let signs = active == PortDrawerKind::Coop && self.armed_sign_on().is_some();
+        let log_total = if signs { 0 } else { self.drawer_log.len() };
         let (log_rows, log_hdr_rows) = if log_total == 0 {
             (0usize, 0usize)
         } else if inner_h >= 14 {
@@ -8559,11 +8663,13 @@ impl PortWalkState {
                 } else {
                     Style::default().fg(Color::DarkGray)
                 };
-                let more_tag = if self.trade_next_after.is_some() {
+                let more = self.trade_next_after.is_some();
+                let more_tag = if more && !self.reads_on() {
                     " >:more"
                 } else {
                     ""
                 };
+                let and_more = if more { "+" } else { "" };
                 let flt_tag = if self.trade_subtab <= 1
                     && self.trade_filter != super::trade_desk::TradeFilterKind::All
                 {
@@ -8573,33 +8679,37 @@ impl PortWalkState {
                 };
                 let count_tag = match self.trade_subtab {
                     0 => format!(
-                        "{}/{}",
-                        self.cursor_row.saturating_add(1).min(self.asks.len()),
-                        self.asks.len()
+                        "{}/{}{and_more}",
+                        self.cursor_row
+                            .saturating_add(1)
+                            .min(self.shown_asks().len()),
+                        self.shown_asks().len()
                     ),
                     1 => format!(
-                        "{}/{}",
-                        self.cursor_row.saturating_add(1).min(self.bids.len()),
-                        self.bids.len()
+                        "{}/{}{and_more}",
+                        self.cursor_row
+                            .saturating_add(1)
+                            .min(self.shown_bids().len()),
+                        self.shown_bids().len()
                     ),
-                    2 => {
-                        let n = if self.locker_pane_right {
-                            self.locker.as_ref().map_or(0, |l| l.items.len())
-                        } else {
-                            self.filtered_hold_items().len()
-                        };
-                        format!("{}/{}", self.cursor_row.saturating_add(1).min(n), n)
-                    }
                     _ => {
-                        let n = self.current_arbitrage_opps().len();
+                        let n = self.trade_row_count();
                         format!("{}/{}", self.cursor_row.saturating_add(1).min(n), n)
                     }
                 };
+                // On these two tabs their letters buy and sell, and an arrow leads to the other one.
+                let (buy, sell) = match self.trade_subtab {
+                    0 => ("Buy(b)", "Sell(l)"),
+                    1 => ("Buy(h)", "Sell(s)"),
+                    _ => ("Buy(b)", "Sell(s)"),
+                };
+                // The names get the room that a row does not need for its numbers.
+                let name_room = inner_w.saturating_sub(69).min(20);
                 lines.push(Line::from(vec![
                     Span::styled("<", Style::default().fg(Color::DarkGray)),
-                    Span::styled("Buy(b)", buy_style),
+                    Span::styled(buy, buy_style),
                     Span::raw("|"),
-                    Span::styled("Sell(s)", sell_style),
+                    Span::styled(sell, sell_style),
                     Span::raw("|"),
                     Span::styled("Hold(i)", hold_style),
                     Span::raw("|"),
@@ -8613,6 +8723,8 @@ impl PortWalkState {
                     ),
                 ]));
 
+                lines.extend(self.shop_lines(inner_w));
+
                 let effective_need = self.effective_quest_trade_need();
                 if let Some(ref need) = effective_need {
                     let side_tag = if need.wants_buy && need.wants_sell {
@@ -8623,8 +8735,9 @@ impl PortWalkState {
                         "BUY"
                     };
                     let readiness = self.stowage_readiness_for(need);
+                    let is_ready = self.is_quest_loaded();
                     let hold_suffix = if let Some(ref r) = readiness {
-                        if r.ready {
+                        if is_ready {
                             format!(" | {}/{} [READY]", r.current_qty, r.target_qty)
                         } else {
                             format!(" | {}/{}", r.current_qty, r.target_qty)
@@ -8660,7 +8773,7 @@ impl PortWalkState {
                         need.target_quantity,
                         need.commodity_slug.replace('_', " ")
                     );
-                    let banner_col = if readiness.as_ref().is_some_and(|r| r.ready) {
+                    let banner_col = if is_ready {
                         Color::Green
                     } else {
                         Color::Yellow
@@ -8669,36 +8782,25 @@ impl PortWalkState {
                         truncate_str(&qline, inner_w),
                         Style::default().fg(banner_col).add_modifier(Modifier::BOLD),
                     )));
+                    let unrecorded = self.purchase_unrecorded().map(str::to_owned);
+                    for words in self.quest_in_the_way().into_iter().chain(unrecorded) {
+                        let bold = Style::new().add_modifier(Modifier::BOLD);
+                        let words = Span::styled(words, bold.fg(Color::LightYellow));
+                        lines.extend(wrap_spans(&[words], inner_w).into_iter().map(Line::from));
+                    }
                     if let Some(haul_dest) = self.quest_trade_ready_to_sail_dest() {
-                        let (haul_msg, haul_col) = if let Some(pf) =
-                            self.quest_sailing_preflight_readiness()
-                            && (!pf.propellant_ok || !pf.provisions_ok)
-                        {
-                            let topup = match (pf.propellant_ok, pf.provisions_ok) {
-                                (false, false) => "Fuel & Stores",
-                                (false, true) => "Fuel",
-                                _ => "Stores",
-                            };
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::LightYellow,
-                            )
-                        } else {
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::Green,
-                            )
-                        };
-                        lines.push(Line::from(Span::styled(
-                            truncate_str(&haul_msg, inner_w),
-                            Style::default().fg(haul_col).add_modifier(Modifier::BOLD),
-                        )));
+                        let pf = self.quest_departure();
+                        let short = pf
+                            .as_ref()
+                            .is_some_and(|pf| !pf.propellant_ok || !pf.provisions_ok);
+                        let top_up = if short { "Top up first | " } else { "" };
+                        let haul_msg = format!(
+                            "[HAUL] -> {} {} (d:Sail | {top_up}do not sell here)",
+                            haul_dest.port_label,
+                            pf.as_ref().map_or("", |pf| pf.passage.tag.as_str())
+                        );
+                        let style = departure_style(&haul_msg);
+                        lines.push(Line::styled(truncate_str(&haul_msg, inner_w), style));
                         if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                             && !self.asks.iter().any(|a| self.is_restock_ask(a))
                         {
@@ -8783,15 +8885,20 @@ impl PortWalkState {
                     )));
                 }
 
+                lines.extend(self.trade_note.clone());
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 if self.trade_subtab == 0 {
-                    if self.asks.is_empty() {
-                        lines.push(Line::from(Span::styled(
-                            "No asks loaded (press r at a port exchange).",
-                            Style::default().fg(Color::DarkGray),
-                        )));
+                    if self.shown_asks().is_empty() {
+                        if self.trade_note.is_none() {
+                            lines.push(Line::from(Span::styled(
+                                self.empty_board(),
+                                Style::default().fg(Color::DarkGray),
+                            )));
+                        }
                     } else {
-                        for idx in visible_window(self.asks.len(), self.cursor_row, list_rows) {
+                        for idx in
+                            visible_window(self.shown_asks().len(), self.cursor_row, list_rows)
+                        {
                             if let Some(ask) = self.asks.get(idx) {
                                 let sel = idx == self.cursor_row;
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
@@ -8799,29 +8906,27 @@ impl PortWalkState {
                                 });
                                 let restock_ask = !q_match && self.is_restock_ask(ask);
                                 let highlighted = q_match || restock_ask;
-                                let fit_opt =
-                                    self.stowage_loaded.then(|| self.max_fit_for_ask(ask));
+                                let fit_opt = self.max_fit_for_ask(ask);
+                                let stock = ask.quantity.unwrap_or(0);
                                 let want_q = {
                                     let p = self.active_trade_qty_setting();
-                                    if p == 0 { 1 } else { p }
-                                };
-                                let aff = super::trade_desk::evaluate_ask_affordability(
-                                    ask.unit_price_minor,
-                                    ask.quantity,
-                                    want_q,
-                                    self.credits_minor,
-                                    fit_opt,
-                                );
-                                let fit_text = if self.stowage_loaded {
-                                    let base = self.max_fit_for_ask(ask);
-                                    if aff.shortfall_minor > 0 {
-                                        format!("fit:{base} {}", aff.badge_text)
+                                    if ask.sold_whole {
+                                        stock
+                                    } else if p == 0 {
+                                        1
                                     } else {
-                                        format!("fit:{base}")
+                                        p
                                     }
+                                };
+                                let why_not = self.purchase_of(ask, want_q).block();
+                                let fit_text = if let Some(base) = fit_opt {
+                                    format!("fit:{base}")
                                 } else {
                                     "fit:--".to_string()
                                 };
+                                let why_text = why_not
+                                    .as_ref()
+                                    .map_or(String::new(), |why| format!(" {why}"));
                                 let held_qty = self
                                     .cargo_lots
                                     .iter()
@@ -8845,7 +8950,7 @@ impl PortWalkState {
                                     super::trade_desk::TradeFilterKind::All => false,
                                     super::trade_desk::TradeFilterKind::InHold => held_qty <= 0,
                                     super::trade_desk::TradeFilterKind::Profitable => {
-                                        aff.shortfall_minor > 0 || fit_opt == Some(0)
+                                        why_not.is_some() || fit_opt == Some(0)
                                     }
                                 };
                                 let st = if sel && highlighted {
@@ -8863,12 +8968,15 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let whole_tag = if ask.sold_whole { "sold whole " } else { "" };
+                                let name_w = (16 + name_room).saturating_sub(qtag.len()).max(16);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<16} {:>5} {:>10} {fit_text}{owned_tag}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}{why_text}{}",
                                     ask.listing_id,
-                                    truncate_str(&ask.good_name, 16),
-                                    ask.quantity,
-                                    format_credits(ask.unit_price_minor)
+                                    truncate_str(&ask.good_name, name_w),
+                                    or_dashes(ask.quantity, |n| n.to_string()),
+                                    or_dashes(ask.unit_price_minor, format_credits),
+                                    self.shop_of_row(ask.shop.as_deref())
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -8878,13 +8986,19 @@ impl PortWalkState {
                         }
                     }
                 } else if self.trade_subtab == 1 {
-                    if self.bids.is_empty() {
-                        lines.push(Line::from(Span::styled(
-                            "No bids loaded (press r at a port exchange).",
-                            Style::default().fg(Color::DarkGray),
-                        )));
+                    let folded = self.folded_shops();
+                    let list_rows = list_rows.saturating_sub(folded.len()).max(1);
+                    if self.shown_bids().is_empty() && folded.is_empty() {
+                        if self.trade_note.is_none() {
+                            lines.push(Line::from(Span::styled(
+                                self.empty_board(),
+                                Style::default().fg(Color::DarkGray),
+                            )));
+                        }
                     } else {
-                        for idx in visible_window(self.bids.len(), self.cursor_row, list_rows) {
+                        for idx in
+                            visible_window(self.shown_bids().len(), self.cursor_row, list_rows)
+                        {
                             if let Some(bid) = self.bids.get(idx) {
                                 let sel = idx == self.cursor_row;
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
@@ -8906,26 +9020,31 @@ impl PortWalkState {
                                 } else {
                                     "--".to_string()
                                 };
+                                let wanted = bid.quantity_wanted.unwrap_or(0);
                                 let sell_preview_qty = {
                                     let p = self.active_trade_qty_setting();
                                     let base = if p == 0 {
-                                        super::trade_desk::clamp_max_sell_qty(
-                                            bid.quantity_wanted,
-                                            held_qty,
-                                        )
+                                        super::trade_desk::clamp_max_sell_qty(wanted, held_qty)
                                     } else {
-                                        p.min(bid.quantity_wanted)
+                                        p.min(wanted)
                                     };
                                     base.max(1)
                                 };
-                                let pl = super::trade_desk::evaluate_bid_profit_loss(
-                                    bid.unit_price_minor,
-                                    sell_preview_qty,
-                                    self.stowage_detail_for_good(&bid.good_id),
-                                );
-                                let pl_suffix = pl
-                                    .as_ref()
-                                    .map_or_else(String::new, |p| format!(" [{}]", p.badge_text));
+                                let held_item = self.stowage_detail_for_good(&bid.good_id);
+                                let pl = bid.unit_price_minor.and_then(|price| {
+                                    super::trade_desk::evaluate_bid_profit_loss(
+                                        price,
+                                        sell_preview_qty,
+                                        held_item,
+                                    )
+                                });
+                                let pl_suffix = match (&pl, held_item) {
+                                    _ if bid.funded == Some(false) => " (unfunded)".to_string(),
+                                    _ if bid.unit_price_minor.is_none() => String::new(),
+                                    (Some(p), _) => format!(" [{}]", p.badge_text),
+                                    (None, Some(_)) => " [Cost unknown]".to_string(),
+                                    (None, None) => String::new(),
+                                };
                                 let dim_by_filter = match self.trade_filter {
                                     super::trade_desk::TradeFilterKind::All => false,
                                     super::trade_desk::TradeFilterKind::InHold => held_qty <= 0,
@@ -8961,12 +9080,14 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let name_w = (14 + name_room).saturating_sub(qtag.len()).max(14);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<14} {:>5} {:>9} hold:{hold_text}{pl_suffix}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>9} hold:{hold_text}{pl_suffix}{}",
                                     bid.listing_id,
-                                    truncate_str(&bid.good_name, 14),
-                                    bid.quantity_wanted,
-                                    format_credits(bid.unit_price_minor)
+                                    truncate_str(&bid.good_name, name_w),
+                                    or_dashes(bid.quantity_wanted, |n| n.to_string()),
+                                    or_dashes(bid.unit_price_minor, format_credits),
+                                    self.shop_of_row(bid.shop.as_deref())
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -8975,39 +9096,67 @@ impl PortWalkState {
                             }
                         }
                     }
+                    for (nth, (shop, count)) in folded.into_iter().enumerate() {
+                        let sel = self.cursor_row == self.shown_bids().len() + nth;
+                        let (mark, style) = if sel {
+                            (
+                                "> ",
+                                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+                            )
+                        } else {
+                            ("  ", Style::new().fg(Color::Gray))
+                        };
+                        let row = format!("{mark}{}", self.fold_line(shop, count));
+                        lines.push(Line::styled(truncate_str(&row, inner_w), style));
+                    }
                 } else if self.trade_subtab == 2 {
                     // Wave C & H: Cargo Hold & Port Locker Transfer Pane
+                    let tonnes =
+                        |kg: Option<i64>| or_dashes(kg, |kg| format!("{:.1}", kg as f64 / 1000.0));
                     let lk_hdr = match &self.locker {
                         Some(lk) if lk.open => {
-                            let arr = if lk.arrears_minor > 0 {
-                                format!(" Arrears:{}", lk.arrears_text)
-                            } else {
+                            let arr = if lk.arrears_minor == Some(0) {
                                 String::new()
+                            } else {
+                                format!(" Arrears:{}", lk.arrears_text)
                             };
                             format!(
-                                "Locker Open ({:.1}/{:.0}t · {}/d{arr})",
-                                (lk.mass_kg as f64) / 1000.0,
-                                (lk.mass_limit_kg as f64) / 1000.0,
+                                "Locker Open ({}/{}t · {}/d{arr})",
+                                tonnes(lk.mass_kg),
+                                tonnes(lk.mass_limit_kg),
                                 lk.rate_text
                             )
                         }
                         Some(_) => "Locker Closed (o: +locker/open)".to_string(),
+                        None if self.trade_note.is_some() => "Locker --".to_string(),
+                        None if self.current_venue.is_some() => {
+                            super::trade_desk::LOCKER_UNREAD.to_string()
+                        }
                         None => "No port locker here (o: +locker/open)".to_string(),
                     };
-                    let lock_badge = if self.hold_charter_locked {
+                    let stays_aboard = self.hold_stays_aboard.as_ref();
+                    let stays_aboard = stays_aboard.filter(|_| !self.locker_pane_right);
+                    let lock_badge = if self.hold_charter_locked && stays_aboard.is_none() {
                         " [Charter Locked]"
                     } else {
                         ""
                     };
-                    let pane_lbl = if self.locker_pane_right {
-                        "Pane: Port Locker -> Hold"
+                    let (pane_lbl, enter) = if self.locker_pane_right {
+                        ("Pane: Port Locker -> Hold", "move")
+                    } else if stays_aboard.is_some() {
+                        ("Pane: Ship Hold", "sell")
                     } else {
-                        "Pane: Ship Hold -> Locker"
+                        ("Pane: Ship Hold -> Locker", "move")
+                    };
+                    let lk_hdr = if stays_aboard.is_some() && !lk_hdr.starts_with("Locker Open") {
+                        "h/l: Port Locker".to_owned()
+                    } else {
+                        lk_hdr
                     };
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "{pane_lbl}{lock_badge} | Cat(c):{} | h/l:pane Enter:move | {lk_hdr}",
+                                "{pane_lbl}{lock_badge} | Cat(c):{} | h/l:pane Enter:{enter} | {lk_hdr}",
                                 self.inv_category.label()
                             ),
                             inner_w,
@@ -9016,24 +9165,41 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
+                    if let Some(why) = stays_aboard {
+                        let why = Span::styled(why.clone(), Color::LightYellow);
+                        lines.extend(wrap_spans(&[why], inner_w).into_iter().map(Line::from));
+                    }
                     let inv_rows = main_budget.saturating_sub(lines.len()).max(1);
+                    let hold_w = 18 + name_room;
+                    let locker_w = 16 + name_room;
                     if !self.locker_pane_right {
                         let items = self.filtered_hold_items();
                         if items.is_empty() {
-                            lines.push(Line::from(Span::styled(
-                                "No matching ship hold items (press c to change category).",
-                                Style::default().fg(Color::DarkGray),
-                            )));
+                            if self.trade_note.is_none() {
+                                lines.push(Line::from(Span::styled(
+                                    "No matching ship hold items (press c to change category).",
+                                    Style::default().fg(Color::DarkGray),
+                                )));
+                            }
                         } else {
                             let cur = self.cursor_row.min(items.len() - 1);
                             for idx in visible_window(items.len(), cur, inv_rows) {
                                 if let Some((item, is_sup)) = items.get(idx) {
                                     let sel = idx == cur;
                                     let mark = if sel { "> " } else { "  " };
-                                    let cost = item
-                                        .avg_cost_text
-                                        .as_deref()
-                                        .map_or_else(String::new, |t| format!(" avg:{t}"));
+                                    let cost = match (item.unit_cost_minor(), &item.avg_cost_text) {
+                                        (None, _) => " cost unknown".to_string(),
+                                        (Some(0), _) => " mined".to_string(),
+                                        (Some(_), Some(t)) => format!(" avg:{t}"),
+                                        (Some(_), None) => String::new(),
+                                    };
+                                    let sells =
+                                        item.bid_here.as_ref().map_or(String::new(), |bid| {
+                                            format!(
+                                                "  {} (s:sell)",
+                                                sells_here(&bid.price_text, &item.unit)
+                                            )
+                                        });
                                     let tag = if *is_sup { "[Sup] " } else { "" };
                                     let st = if sel {
                                         Style::default()
@@ -9045,11 +9211,10 @@ impl PortWalkState {
                                         Style::default().fg(Color::Gray)
                                     };
                                     let row = format!(
-                                        "{mark}{tag}{:<18} {:>4}{} ({:.1}t){cost}",
-                                        truncate_str(&item.label, 18),
-                                        item.qty,
-                                        item.unit,
-                                        (item.total_mass_kg as f64) / 1000.0
+                                        "{mark}{tag}{:<hold_w$} {:>6} ({}t){cost}{sells}",
+                                        truncate_str(&item.label, hold_w),
+                                        amount(item.qty, &item.unit),
+                                        tonnes(item.total_mass_kg)
                                     );
                                     lines.push(Line::from(Span::styled(
                                         truncate_str(&row, inner_w),
@@ -9074,11 +9239,10 @@ impl PortWalkState {
                                     Style::default().fg(Color::Gray)
                                 };
                                 let row = format!(
-                                    "{mark}[Locker] {:<16} {:>4}{} ({:.1}t) <- Enter:load",
-                                    truncate_str(&item.label, 16),
-                                    item.qty,
-                                    item.unit,
-                                    (item.total_mass_kg as f64) / 1000.0
+                                    "{mark}[Locker] {:<locker_w$} {:>6} ({}t) <- Enter:load",
+                                    truncate_str(&item.label, locker_w),
+                                    amount(item.qty, &item.unit),
+                                    tonnes(item.total_mass_kg)
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -9086,19 +9250,26 @@ impl PortWalkState {
                                 )));
                             }
                         }
-                    } else {
+                    } else if self.trade_note.is_none() {
+                        // The header is cut at 120 columns, so an unread locker says so here too.
+                        let empty = if self.locker.is_none() && self.current_venue.is_some() {
+                            super::trade_desk::LOCKER_UNREAD
+                        } else {
+                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open)."
+                        };
                         lines.push(Line::from(Span::styled(
-                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open).",
+                            empty,
                             Style::default().fg(Color::DarkGray),
                         )));
                     }
                 } else {
-                    // Wave G & I: Daily Bulletin Arbitrage Planner + 1-Click Sailing Loop
-                    let age = self.bulletins.as_ref().map_or(0, |b| b.age_ic_hours);
+                    // Wave G & I: Daily Bulletin Arbitrage Planner
+                    let age = self.bulletins.as_ref().and_then(|b| b.age_ic_hours);
+                    let age = or_dashes(age, |hours| hours.to_string());
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "Daily Bulletin Arbitrage ({age}h old) — Enter: queue 1-click buy/depart/sell loop"
+                                "Daily Bulletin Arbitrage ({age}h old), before fuel — Enter: queue the buy order"
                             ),
                             inner_w,
                         ),
@@ -9109,10 +9280,12 @@ impl PortWalkState {
                     let opps = self.current_arbitrage_opps();
                     let arb_rows = main_budget.saturating_sub(lines.len()).max(1);
                     if opps.is_empty() {
-                        lines.push(Line::from(Span::styled(
-                            "No profitable buy-here -> sell-remote spreads in today's bulletin.",
-                            Style::default().fg(Color::DarkGray),
-                        )));
+                        if self.trade_note.is_none() {
+                            lines.push(Line::from(Span::styled(
+                                "No profitable buy-here -> sell-remote spreads in today's bulletin.",
+                                Style::default().fg(Color::DarkGray),
+                            )));
+                        }
                     } else {
                         let cur = self.cursor_row.min(opps.len() - 1);
                         for idx in visible_window(opps.len(), cur, arb_rows) {
@@ -9126,13 +9299,16 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let (good, _, _) = self.lookup_goods_meta(&opp.good);
+                                let (good_w, port_w) = (14 + name_room / 2, 14 + name_room / 2);
                                 let row = format!(
-                                    "{mark}{:<14} -> {:<14} +{} (+{}%) est:{}",
-                                    truncate_str(&opp.good, 14),
-                                    truncate_str(&opp.sell_port_name, 14),
+                                    "{mark}{:<good_w$} -> {:<port_w$} +{} (+{}%) est:+{} {}",
+                                    truncate_str(&good, good_w),
+                                    truncate_str(&opp.sell_port_name, port_w),
                                     super::trade_desk::format_minor_credits(opp.spread_minor),
                                     opp.spread_pct,
                                     super::trade_desk::format_minor_credits(opp.est_profit_minor),
+                                    self.flight_words(opp.flight_ic_secs),
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -9148,7 +9324,7 @@ impl PortWalkState {
                 let can_finish_here = self
                     .effective_ready_turn_in()
                     .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
-                let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
+                let quest_jobs: Option<RowDoes> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)
                 {
@@ -9161,7 +9337,7 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Surface Surveys (f: +market/jobs survey){step_suffix}"
+                                "[QUEST] Surface Surveys (f: Survey Commissions){step_suffix}"
                             ),
                             inner_w,
                         ),
@@ -9169,12 +9345,12 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs survey")
+                    Some(SURVEYS)
                 } else if let Some(ref dest) = self.quest_dest_port {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Corridor Haul -> {} (f: +market/jobs haul){step_suffix}",
+                                "[QUEST] Corridor Haul -> {} (f: Haulage Contracts){step_suffix}",
                                 dest.port_label
                             ),
                             inner_w,
@@ -9183,7 +9359,7 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else if let Some((ready_txt, ready_col)) =
                     self.format_quest_ready_banner(step_suffix)
                 {
@@ -9195,27 +9371,31 @@ impl PortWalkState {
                 } else if self.quest_tour_mastered {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            "[★ CORRIDOR CAPTAIN 7/7] Tour Complete — f:+market/jobs haul | s:+market/jobs survey",
+                            &format!(
+                                "[★ CORRIDOR CAPTAIN {}] Tour Complete — f: Haulage Contracts | s: Survey Commissions",
+                                tour_step(GUIDED_TOUR_KEYS.len())
+                            ),
                             inner_w,
                         ),
                         Style::default()
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else {
                     None
                 };
                 lines.push(Line::from(Span::styled(
-                    truncate_str("Jobs & Crew — Up/Dn Enter:run  o:+locker/open", inner_w),
+                    truncate_str("Jobs & Crew — Up/Dn Enter:open  o:+locker/open", inner_w),
                     Style::default().fg(Color::Cyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(DOC48_JOB_ACTIONS.len() - 1);
-                for idx in visible_window(DOC48_JOB_ACTIONS.len(), cur, list_rows) {
-                    if let Some(&(label, cmd)) = DOC48_JOB_ACTIONS.get(idx) {
+                let cur = self.cursor_row.min(JOB_ROWS.len() - 1);
+                let label_w = label_width(&JOB_ROWS);
+                for idx in visible_window(JOB_ROWS.len(), cur, list_rows) {
+                    if let Some(&(label, does)) = JOB_ROWS.get(idx) {
                         let sel = idx == cur;
-                        let is_quest_row = quest_job_cmd == Some(cmd);
+                        let is_quest_row = quest_jobs == Some(does);
                         let mark = if sel { "> " } else { "  " };
                         let tag = if is_quest_row { "[Q] " } else { "" };
                         let st = if sel {
@@ -9230,7 +9410,7 @@ impl PortWalkState {
                             Style::default().fg(Color::Gray)
                         };
                         let disp = format!("{tag}{label}");
-                        let row = format!("{mark}{disp:<26} ({cmd})");
+                        let row = format!("{mark}{disp:<label_w$} ({})", does.text());
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -9300,8 +9480,8 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] 24w Trend: {lbl} (h: +market/history tacsim:{}){step_suffix}",
-                                need.commodity_slug
+                                "[QUEST] 24w Trend: {lbl} (h: {}){step_suffix}",
+                                ExchangeTab::History.label()
                             ),
                             inner_w,
                         ),
@@ -9310,38 +9490,21 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
-                let log_vec: Vec<String> = self.drawer_log.iter().cloned().collect();
-                if let Some(hist) = super::trade_desk::parse_price_history_lines(&log_vec, utf8) {
-                    let spark = format!(
-                        "24w {} ({}w): Ask {} [{}]  Bid {} [{}]",
-                        hist.good_label,
-                        hist.sample_count,
-                        hist.latest_ask,
-                        hist.ask_sparkline,
-                        hist.latest_bid,
-                        hist.bid_sparkline,
-                    );
-                    lines.push(Line::from(Span::styled(
-                        truncate_str(&spark, inner_w),
-                        Style::default()
-                            .fg(Color::LightCyan)
-                            .add_modifier(Modifier::BOLD),
-                    )));
-                }
                 lines.push(Line::from(Span::styled(
                     truncate_str(
-                        "Works, Yard & 24wk — Up/Dn Enter:run  m:+market/mine",
+                        "Works, Yard & 24wk — Up/Dn Enter:run  m:My Listings",
                         inner_w,
                     ),
                     Style::default().fg(Color::Cyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(DOC48_INDUSTRY_ACTIONS.len() - 1);
-                for idx in visible_window(DOC48_INDUSTRY_ACTIONS.len(), cur, list_rows) {
-                    if let Some(&(label, cmd)) = DOC48_INDUSTRY_ACTIONS.get(idx) {
+                let cur = self.cursor_row.min(WORKS_ROWS.len() - 1);
+                let label_w = label_width(&WORKS_ROWS);
+                for idx in visible_window(WORKS_ROWS.len(), cur, list_rows) {
+                    if let Some(&(label, does)) = WORKS_ROWS.get(idx) {
                         let sel = idx == cur;
                         let is_quest_row = quest_hist_need.as_ref().is_some_and(|need| {
-                            cmd == format!("+market/history tacsim:{}", need.commodity_slug)
+                            matches!(does, RowDoes::List(_, Some(good)) if need.commodity_slug == good)
                         });
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -9360,7 +9523,7 @@ impl PortWalkState {
                         } else {
                             label.to_string()
                         };
-                        let row = format!("{mark}{disp:<26} ({cmd})");
+                        let row = format!("{mark}{disp:<label_w$} ({})", does.text());
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -9377,12 +9540,13 @@ impl PortWalkState {
                 )));
                 lines.push(Line::from(Span::styled(
                     truncate_str(
-                        "u:+ship/undock  d:+helm/dock  o:orders  p/P:pause/res  x:clear  w:refuel",
+                        "u:+ship/undock  d:+helm/dock  o:steps  p/P:pause/res  x:clear  w:refuel",
                         inner_w,
                     ),
                     Style::default().fg(Color::DarkGray),
                 )));
-                if let Some(transit) = self.living_bridge_transit_banner() {
+                if self.aboard_ship {
+                    let transit = self.living_bridge_transit_banner(Instant::now());
                     lines.push(Line::from(Span::styled(
                         truncate_str(&transit, inner_w),
                         Style::default()
@@ -9390,76 +9554,25 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
-                let log_vec: Vec<String> = self.drawer_log.iter().cloned().collect();
-                let orders = super::trade_desk::parse_sailing_orders(&log_vec);
-                if let Some(first) = orders.first() {
-                    let pause_tag = if first.paused { " [Paused]" } else { "" };
-                    lines.push(Line::from(Span::styled(
-                        truncate_str(
-                            &format!(
-                                "Queue ({} legs{pause_tag}): #{} {}",
-                                orders.len(),
-                                first.index,
-                                first.text
-                            ),
-                            inner_w,
-                        ),
-                        Style::default().fg(Color::Yellow),
-                    )));
-                }
+                lines.extend(self.filed.notes.iter().cloned());
+                let legs_at = lines.len();
+                lines.extend(self.filed.lines(inner_w));
                 let ore_stowed = self.quest_mining_ore_stowed();
                 let push_preflight = |lines: &mut Vec<Line<'static>>| {
-                    if let Some(pf) = self.quest_sailing_preflight_readiness() {
-                        let cargo_part = if pf.cargo_required {
-                            let mark = if pf.cargo_ok { "OK" } else { "!" };
-                            format!(
-                                " | {} {}/{} {}",
-                                pf.cargo_label, pf.cargo_qty, pf.cargo_target, mark
-                            )
-                        } else {
-                            String::new()
-                        };
-                        let (msg, col) = if pf.ready {
-                            (
-                                format!(
-                                    "[PRE-FLIGHT OK] Fuel {}t | Stores {}d{cargo_part}",
-                                    pf.propellant_tonnes, pf.provisions_days
-                                ),
-                                Color::Green,
-                            )
-                        } else {
-                            let fuel_txt = if pf.propellant_ok {
-                                format!("{}t OK", pf.propellant_tonnes)
-                            } else {
-                                "0t!".to_string()
-                            };
-                            let stores_txt = if pf.provisions_ok {
-                                format!("{}d OK", pf.provisions_days)
-                            } else {
-                                "0d!".to_string()
-                            };
-                            let show_ex_hint = !self.settled_pad
-                                && (pf.cargo_ok
-                                    || pf.cargo_needs_buy
-                                    || !pf.propellant_ok
-                                    || !pf.provisions_ok);
-                            let ex_suffix = if show_ex_hint { " (b:Exchange)" } else { "" };
-                            (
-                                format!(
-                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
-                                ),
-                                Color::LightYellow,
-                            )
-                        };
-                        lines.push(Line::from(Span::styled(
-                            truncate_str(&msg, inner_w),
-                            Style::default().fg(col).add_modifier(Modifier::BOLD),
-                        )));
-                        if !pf.ready {
+                    if let Some(pf) = self.quest_departure() {
+                        let quest = self.sailing_quest_target_code().unwrap_or("ceres");
+                        if self.sail_to().is_none_or(|port| port.venue != quest) {
+                            let name = port_label(quest).unwrap_or(quest);
+                            let line = self.departure_to(quest, name);
+                            let style = departure_style(&line);
+                            lines.push(Line::styled(truncate_str(&line, inner_w), style));
+                        }
+                        if !pf.stocked {
                             let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
                                 Some(format!(
-                                    "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
-                                    pf.cargo_label
+                                    "[ORE] Stow/mine {} ({} | +chart/ground)",
+                                    pf.cargo_label,
+                                    recover_rig_command(self.rig_out)
                                 ))
                             } else if self.settled_pad {
                                 Some(
@@ -9508,7 +9621,8 @@ impl PortWalkState {
                 {
                     let ore = qm.target_ore_slug.replace('_', " ");
                     let qline = format!(
-                        "[RECOVER RIG FIRST] Stow mined {ore} before return! (v:+tv/1 recover go){step_suffix}"
+                        "[RECOVER RIG FIRST] Stow mined {ore} before return! (v:{}){step_suffix}",
+                        recover_rig_command(self.rig_out)
                     );
                     lines.push(Line::from(Span::styled(
                         truncate_str(&qline, inner_w),
@@ -9599,8 +9713,12 @@ impl PortWalkState {
                 } else if let Some(ref qm) = self.quest_mining_status
                     && !qm.mine_done
                 {
+                    let act = match self.pad_step() {
+                        Some(step) => step.words(),
+                        None => "c:+chart/ground".to_owned(),
+                    };
                     let qline = format!(
-                        "[QUEST] Surface Extraction: {} (g:Commons  c:+chart/ground){step_suffix}",
+                        "[QUEST] Surface Extraction: {} ({act}){step_suffix}",
                         qm.target_ore_slug.replace('_', " ")
                     );
                     lines.push(Line::from(Span::styled(
@@ -9611,43 +9729,81 @@ impl PortWalkState {
                     )));
                     push_preflight(&mut lines);
                 }
+                let mut place_at = lines.len();
+                lines.extend(self.departure_lines(inner_w));
+                // The port that the keys act on keeps its row.
+                let free = main_budget.saturating_sub(lines.len() + 1);
+                let mut legs = self.filed.leg_lines(inner_w);
+                let mut left_out = Vec::new();
+                if legs.len() > free {
+                    let more = legs.len() - free;
+                    left_out.push(format!("Lines about passages with no room here: {more}"));
+                    legs.truncate(free);
+                }
+                place_at += legs.len();
+                lines.splice(legs_at..legs_at, legs);
+                let ordered = self.sailing_ports();
+                // The ports before and after the one that the keys act on keep their rows too.
+                let free = main_budget.saturating_sub(lines.len() + ordered.len().min(3));
+                let (place, is_whole) = self.place_lines(inner_w, free);
+                lines.splice(place_at..place_at, place);
+                if !is_whole {
+                    left_out.push(format!("{tells_place}: about this port"));
+                }
+                if !left_out.is_empty() {
+                    // On the edge of the drawer, where it takes no row.
+                    let edge = Rect::new(inner.x, inner.bottom(), inner.width, 1);
+                    let left_out = format!(" {} ", left_out.join(" · "));
+                    frame.render_widget(Line::raw(left_out), edge);
+                }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let ordered = self.ordered_sailing_corridor_indices();
-                let cur_idx = self.cursor_idx_clamped(CORRIDORS.len());
-                let cur_pos = ordered.iter().position(|&ci| ci == cur_idx).unwrap_or(0);
+                let current = self.sail_to();
+                let cur_pos = ordered
+                    .iter()
+                    .position(|port| Some(port) == current.as_ref());
+                let cur_pos = cur_pos.unwrap_or(0);
                 let quest_target_code = self.sailing_quest_target_code().map(str::to_string);
                 for pos in visible_window(ordered.len(), cur_pos, list_rows) {
-                    let idx = ordered[pos];
-                    if let Some(&(code, name, desc)) = CORRIDORS.get(idx) {
-                        let sel = idx == cur_idx;
-                        let q_match = quest_target_code
-                            .as_deref()
-                            .is_some_and(|t| t.eq_ignore_ascii_case(code));
-                        let is_here = self
-                            .current_venue
-                            .as_deref()
-                            .is_some_and(|v| v.eq_ignore_ascii_case(code));
-                        let mark = if sel { "> " } else { "  " };
-                        let qtag = if q_match { "[Q] " } else { "" };
-                        let here_tag = if is_here { " [HERE]" } else { "" };
-                        let st = if sel && q_match {
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD)
-                        } else if sel {
-                            Style::default()
-                                .fg(Color::Green)
-                                .add_modifier(Modifier::BOLD)
-                        } else if q_match {
-                            Style::default().fg(Color::Yellow)
-                        } else if is_here {
-                            Style::default().fg(Color::Cyan)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        };
-                        let row = format!("{mark}{qtag}{name:<19} {desc}{here_tag}");
-                        lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
-                    }
+                    let Destination {
+                        venue: code,
+                        name,
+                        is_site,
+                        about,
+                    } = &ordered[pos];
+                    let desc = match (self.clears_for(code), about, *is_site) {
+                        (false, ..) => "a later leg",
+                        (_, Some(place), _) => &place.kind,
+                        (_, None, true) => "mining site",
+                        _ => "port",
+                    };
+                    let sel = pos == cur_pos;
+                    let q_match = quest_target_code
+                        .as_deref()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(code));
+                    let is_here = self
+                        .current_venue
+                        .as_deref()
+                        .is_some_and(|v| v.eq_ignore_ascii_case(code));
+                    let mark = if sel { "> " } else { "  " };
+                    let qtag = if q_match { "[Q] " } else { "" };
+                    let here_tag = if is_here { " [HERE]" } else { "" };
+                    let st = if sel && q_match {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else if sel {
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD)
+                    } else if q_match {
+                        Style::default().fg(Color::Yellow)
+                    } else if is_here {
+                        Style::default().fg(Color::Cyan)
+                    } else {
+                        Style::default().fg(Color::Gray)
+                    };
+                    let row = format!("{mark}{qtag}{name:<19} {desc}{here_tag}");
+                    lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                 }
             }
             PortDrawerKind::Coop => {
@@ -9677,7 +9833,7 @@ impl PortWalkState {
                     } else {
                         (
                             format!(
-                                "[QUEST] Enroll Charter Hull (press Enter: +coop/enroll){step_suffix}"
+                                "[QUEST] Enroll Charter Hull (press Enter twice: +coop/enroll){step_suffix}"
                             ),
                             Color::Yellow,
                         )
@@ -9716,32 +9872,10 @@ impl PortWalkState {
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                lines.push(Line::from(Span::styled(
-                    truncate_str(
-                        "First Captains' Lay: zero cash upfront; lay settles from margin.",
-                        inner_w,
-                    ),
-                    Style::default().fg(Color::Gray),
-                )));
-                let edit_tag = if self.editing_hull_name {
-                    " [TYPING: Enter=ok Esc=cancel]"
-                } else {
-                    " (r:next  n:edit  Enter:enroll)"
-                };
-                let hull_line = format!("Hull: {}{edit_tag}", self.custom_hull_input);
-                lines.push(Line::from(Span::styled(
-                    truncate_str(&hull_line, inner_w),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                )));
-                lines.push(Line::from(Span::styled(
-                    truncate_str(
-                        "Keys: Enter:+coop/enroll  p:+coop/refit prospector  t:+coop  s:+coop/statement",
-                        inner_w,
-                    ),
-                    Style::default().fg(Color::Green),
-                )));
+                lines = self.coop_lines(lines, inner_w, main_budget);
+            }
+            PortDrawerKind::Sim if self.matches.open => {
+                lines.extend(self.matches.lines(self.cursor_row, inner_w, main_budget));
             }
             PortDrawerKind::Sim => {
                 let sim_hdr = if let Some(ref sim) = self.simulator {
@@ -9873,7 +10007,12 @@ impl PortWalkState {
                         } else {
                             "Career"
                         };
-                        let cta = if career.recommended_action_label.is_empty() {
+                        // A line of its own: at 120 columns the career line has no room for it.
+                        if !sim.is_ship_sim {
+                            lines.push(Line::from(truncate_str(SIM_DRILLS_ELSEWHERE, inner_w)));
+                        }
+                        let cta = if !sim.is_ship_sim || career.recommended_action_label.is_empty()
+                        {
                             String::new()
                         } else {
                             format!(" · [c] {}", career.recommended_action_label)
@@ -9968,7 +10107,12 @@ impl PortWalkState {
                         );
                         if filtered.is_empty() {
                             let msg = if scope == SimTournamentScope::All {
-                                "  No verified runs yet — launch drill below!".to_string()
+                                let launch = if sim.is_ship_sim {
+                                    " — launch drill below!"
+                                } else {
+                                    "."
+                                };
+                                format!("  No verified runs yet{launch}")
                             } else {
                                 format!(
                                     "  No verified runs matching {scope_tag} — press [v] to switch scope."
@@ -10062,7 +10206,7 @@ impl PortWalkState {
                 };
                 let builder_line = if is_ship_sim {
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:history",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 } else {
@@ -10070,12 +10214,8 @@ impl PortWalkState {
                     let (_, tier_lbl) = tiers[self.sim_ai_class_idx % tiers.len()];
                     let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
                     let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
-                    let replay_tag = self.sim_history_matches.first().map_or_else(
-                        || "H:history".to_string(),
-                        |m| format!("e:replay #{} ({})", m.match_id, m.badge),
-                    );
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | {replay_tag}",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 };
@@ -10084,9 +10224,10 @@ impl PortWalkState {
                     Style::default().fg(Color::LightCyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(SIM_LOADOUTS.len() - 1);
-                for idx in visible_window(SIM_LOADOUTS.len(), cur, list_rows) {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(idx) {
+                let rows = self.sim_loadouts();
+                let cur = self.cursor_row.min(rows.len() - 1);
+                for idx in visible_window(rows.len(), cur, list_rows) {
+                    if let Some(&(label, cmd)) = rows.get(idx) {
                         let sel = idx == cur;
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -10190,6 +10331,20 @@ impl PortWalkState {
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
                     )));
                 }
+                if let Some(m) = self.selected_npc_service_mark() {
+                    let (act, col) = match m.marker.as_str() {
+                        "passenger" => ("Ask for a fare", Color::Green),
+                        _ => ("Crew terms", Color::Cyan),
+                    };
+                    // The key comes first: the terms of a hand can be longer than the row.
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(
+                            &format!("[{}] {act} (p): {}", m.symbol, m.quest_title),
+                            inner_w,
+                        ),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
+                    )));
+                }
                 if let Some(b) = npc_brief
                     && !b.status_line.is_empty()
                 {
@@ -10208,9 +10363,14 @@ impl PortWalkState {
                     )));
                 }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(NPC_TOPICS.len() - 1);
-                for idx in visible_window(NPC_TOPICS.len(), cur, list_rows) {
-                    if let Some(&(topic, q)) = NPC_TOPICS.get(idx) {
+                let shops = self.keepers_shops().into_iter();
+                let rows: Vec<String> = shops
+                    .map(|shop| format!("Open shop: {}", shop.name))
+                    .chain(NPC_TOPICS.map(|(topic, q)| format!("{topic:<20} \"{q}\"")))
+                    .collect();
+                let cur = self.cursor_row.min(rows.len() - 1);
+                for idx in visible_window(rows.len(), cur, list_rows) {
+                    if let Some(text) = rows.get(idx) {
                         let sel = idx == cur;
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -10220,7 +10380,7 @@ impl PortWalkState {
                         } else {
                             Style::default().fg(Color::Gray)
                         };
-                        let row = format!("{mark}{topic:<20} \"{q}\"");
+                        let row = format!("{mark}{text}");
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -10258,14 +10418,6 @@ impl PortWalkState {
         }
 
         frame.render_widget(Paragraph::new(lines), inner);
-    }
-
-    fn cursor_idx_clamped(&self, len: usize) -> usize {
-        if len == 0 {
-            0
-        } else {
-            self.corridor_idx.min(len - 1)
-        }
     }
 }
 
@@ -10988,15 +11140,9 @@ fn format_credits(minor: i64) -> String {
     format!("{sign}{whole}.{cents:02} cr")
 }
 
-fn truncate_str(s: &str, max_chars: usize) -> String {
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i >= max_chars {
-            break;
-        }
-        out.push(ch);
-    }
-    out
+/// A number of the board or a gauge, and "--" when the server did not say.
+fn or_dashes(number: Option<i64>, text: impl Fn(i64) -> String) -> String {
+    number.map_or_else(|| "--".to_owned(), text)
 }
 
 fn gauge_row(label: &str, used: f64, cap: f64, right: String, utf8: bool) -> Line<'static> {
@@ -11030,6 +11176,12 @@ fn gauge_row(label: &str, used: f64, cap: f64, right: String, utf8: bool) -> Lin
     ])
 }
 
+/// How wide the longest of these labels is, with the mark of a quest before it.
+fn label_width(rows: &[(&str, RowDoes)]) -> usize {
+    let long = rows.iter().map(|(label, _)| label.chars().count());
+    "[Q] ".len() + long.max().unwrap_or(0)
+}
+
 fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Line<'static>>) {
     let block = Block::default()
         .borders(Borders::TOP)
@@ -11042,14 +11194,13 @@ fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Li
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let max_h = usize::from(inner.height);
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().take(max_h).collect::<Vec<_>>()),
-        inner,
-    );
+    let (width, height) = (usize::from(inner.width), usize::from(inner.height));
+    let lines = lines.into_iter().take(height);
+    let lines: Vec<_> = lines.map(|line| cut_line(line, width)).collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
-fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Vec<Line<'static>>) {
+fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(Rect)) {
     let block = Block::default()
         .borders(Borders::TOP)
         .border_style(Style::default().fg(Color::DarkGray))
@@ -11061,12 +11212,7 @@ fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Ve
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let rows = comms(usize::from(inner.width));
-    let skip = rows.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(rows.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// Canonical goods metadata matching `crates/tacsim/content/market/goods.json` (`SSH-H-02`).
@@ -11089,698 +11235,14 @@ fn default_goods_meta() -> HashMap<String, (String, i64, i64)> {
         ("ammo_ball_762", "7.62 mm ball, boxed", 3, 3),
         ("ammo_he_105", "105 mm HE rounds", 21, 30),
         ("ammo_missile", "anti-armor missiles, canistered", 50, 100),
+        ("pd_box", "point-defense rounds, boxed", 80, 120),
+        ("spinal_round", "spinal gun rounds", 120, 150),
+        ("torpedo", "space torpedoes, canistered", 400, 600),
+        ("decoy_canister", "decoy canister, crated", 350, 500),
     ] {
         m.insert(id.to_string(), (label.to_string(), mass_kg, vol_l));
     }
     m
-}
-
-/// Canonical Ceres Freeport fallback matching `crates/tacsim/content/atlas/neighborhood.ceres_freeport.json` (`SSH-C-02`).
-fn builtin_ceres_layout() -> (Vec<RoomGeom>, Vec<PortalGeom>) {
-    let rooms = vec![
-        RoomGeom {
-            entry_id: "room.c01_berth_gallery".into(),
-            name: "Visiting Berth Gallery".into(),
-            floor: 1,
-            min_x: 110.0,
-            min_y: 110.0,
-            max_x: 210.0,
-            max_y: 125.0,
-            kind: "berth",
-        },
-        RoomGeom {
-            entry_id: "room.c02_pressure".into(),
-            name: "Pressure Lobby".into(),
-            floor: 1,
-            min_x: 110.0,
-            min_y: 125.0,
-            max_x: 140.0,
-            max_y: 140.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.c03_arrivals".into(),
-            name: "Port Watch Arrivals".into(),
-            floor: 1,
-            min_x: 110.0,
-            min_y: 140.0,
-            max_x: 140.0,
-            max_y: 165.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c04_concourse".into(),
-            name: "Freeport Concourse".into(),
-            floor: 1,
-            min_x: 140.0,
-            min_y: 140.0,
-            max_x: 175.0,
-            max_y: 165.0,
-            kind: "corridor",
-        },
-        RoomGeom {
-            entry_id: "room.c05_registry".into(),
-            name: "Registry & Co-op Desk".into(),
-            floor: 1,
-            min_x: 110.0,
-            min_y: 165.0,
-            max_x: 140.0,
-            max_y: 190.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c06_clearing".into(),
-            name: "Ceres Clearing Office".into(),
-            floor: 1,
-            min_x: 140.0,
-            min_y: 165.0,
-            max_x: 175.0,
-            max_y: 190.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c07_exchange".into(),
-            name: "Exchange Hall".into(),
-            floor: 1,
-            min_x: 175.0,
-            min_y: 140.0,
-            max_x: 210.0,
-            max_y: 165.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c08_chandlery".into(),
-            name: "Co-op Chandlery".into(),
-            floor: 1,
-            min_x: 175.0,
-            min_y: 125.0,
-            max_x: 210.0,
-            max_y: 140.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c09_tycho".into(),
-            name: "Tycho Mutual Agency".into(),
-            floor: 1,
-            min_x: 175.0,
-            min_y: 165.0,
-            max_x: 210.0,
-            max_y: 190.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.c10_slack_line".into(),
-            name: "The Slack Line".into(),
-            floor: 1,
-            min_x: 140.0,
-            min_y: 125.0,
-            max_x: 175.0,
-            max_y: 140.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.c14_dockmaster".into(),
-            name: "Dockmaster's Office".into(),
-            floor: 0,
-            min_x: 110.0,
-            min_y: 140.0,
-            max_x: 140.0,
-            max_y: 165.0,
-            kind: "desk",
-        },
-    ];
-
-    let mut portals = Vec::new();
-    let mut link =
-        |a: &str, b: &str, cmd_ab: &str, cmd_ba: &str, x: f64, y: f64, f_a: i64, f_b: i64| {
-            let stairs_ab = (f_a != f_b).then_some(f_b);
-            let stairs_ba = (f_a != f_b).then_some(f_a);
-            if let Some(command) = super::app::exit_command(cmd_ab) {
-                portals.push(PortalGeom {
-                    from_room: a.into(),
-                    to_room: b.into(),
-                    command,
-                    x_m: x,
-                    y_m: y,
-                    floor: f_a,
-                    width_m: 2.8,
-                    stairs_to: stairs_ab,
-                    teleport: false,
-                });
-            }
-            if let Some(command) = super::app::exit_command(cmd_ba) {
-                portals.push(PortalGeom {
-                    from_room: b.into(),
-                    to_room: a.into(),
-                    command,
-                    x_m: x,
-                    y_m: y,
-                    floor: f_b,
-                    width_m: 2.8,
-                    stairs_to: stairs_ba,
-                    teleport: false,
-                });
-            }
-        };
-
-    link(
-        "room.c01_berth_gallery",
-        "room.c02_pressure",
-        "n",
-        "s",
-        125.0,
-        125.0,
-        1,
-        1,
-    );
-    link(
-        "room.c02_pressure",
-        "room.c03_arrivals",
-        "n",
-        "s",
-        125.0,
-        140.0,
-        1,
-        1,
-    );
-    link(
-        "room.c03_arrivals",
-        "room.c04_concourse",
-        "e",
-        "w",
-        140.0,
-        152.5,
-        1,
-        1,
-    );
-    link(
-        "room.c03_arrivals",
-        "room.c05_registry",
-        "n",
-        "s",
-        125.0,
-        165.0,
-        1,
-        1,
-    );
-    link(
-        "room.c03_arrivals",
-        "room.c14_dockmaster",
-        "d",
-        "u",
-        125.0,
-        150.0,
-        1,
-        0,
-    );
-    link(
-        "room.c04_concourse",
-        "room.c06_clearing",
-        "n",
-        "s",
-        157.5,
-        165.0,
-        1,
-        1,
-    );
-    link(
-        "room.c04_concourse",
-        "room.c07_exchange",
-        "x",
-        "w",
-        175.0,
-        152.5,
-        1,
-        1,
-    );
-    link(
-        "room.c04_concourse",
-        "room.c10_slack_line",
-        "s",
-        "n",
-        157.5,
-        140.0,
-        1,
-        1,
-    );
-    link(
-        "room.c07_exchange",
-        "room.c08_chandlery",
-        "s",
-        "n",
-        192.5,
-        140.0,
-        1,
-        1,
-    );
-    link(
-        "room.c07_exchange",
-        "room.c09_tycho",
-        "n",
-        "s",
-        192.5,
-        165.0,
-        1,
-        1,
-    );
-
-    (rooms, portals)
-}
-
-/// Canonical OOC Area fallback matching `crates/mush-atlas/content/neighborhood.ooc_area.json` (`SSH-C-02`).
-fn builtin_ooc_layout() -> (Vec<RoomGeom>, Vec<PortalGeom>) {
-    let rooms = vec![
-        RoomGeom {
-            entry_id: "room.welcome_hall".into(),
-            name: "Welcome Hall".into(),
-            floor: 0,
-            min_x: 30.0,
-            min_y: 75.0,
-            max_x: 60.0,
-            max_y: 100.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.tutorial_moving".into(),
-            name: "Tutorial: Moving".into(),
-            floor: 0,
-            min_x: 60.0,
-            min_y: 75.0,
-            max_x: 85.0,
-            max_y: 100.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.tutorial_talking".into(),
-            name: "Tutorial: Talking".into(),
-            floor: 0,
-            min_x: 85.0,
-            min_y: 75.0,
-            max_x: 110.0,
-            max_y: 100.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.tutorial_building".into(),
-            name: "Tutorial: Building".into(),
-            floor: 0,
-            min_x: 85.0,
-            min_y: 50.0,
-            max_x: 110.0,
-            max_y: 75.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.lounge".into(),
-            name: "Lounge".into(),
-            floor: 0,
-            min_x: 30.0,
-            min_y: 50.0,
-            max_x: 85.0,
-            max_y: 75.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.bus_stop".into(),
-            name: "Bus Stop (OOC)".into(),
-            floor: 0,
-            min_x: 40.0,
-            min_y: 25.0,
-            max_x: 100.0,
-            max_y: 45.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.bus".into(),
-            name: "Studio Tour Bus".into(),
-            floor: 0,
-            min_x: 41.0,
-            min_y: 22.0,
-            max_x: 53.0,
-            max_y: 25.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "room.simulator_lobby".into(),
-            name: "Simulator Lobby".into(),
-            floor: 0,
-            min_x: 118.0,
-            min_y: 60.0,
-            max_x: 138.0,
-            max_y: 90.0,
-            kind: "desk",
-        },
-        RoomGeom {
-            entry_id: "room.sim_red".into(),
-            name: "Red Room".into(),
-            floor: 0,
-            min_x: 118.0,
-            min_y: 90.0,
-            max_x: 138.0,
-            max_y: 108.0,
-            kind: "pod",
-        },
-        RoomGeom {
-            entry_id: "room.sim_blue".into(),
-            name: "Blue Room".into(),
-            floor: 0,
-            min_x: 118.0,
-            min_y: 32.0,
-            max_x: 138.0,
-            max_y: 60.0,
-            kind: "pod",
-        },
-    ];
-
-    let mut portals = Vec::new();
-    let mut link = |a: &str, b: &str, cmd_ab: &str, cmd_ba: &str, x: f64, y: f64| {
-        if let Some(command) = super::app::exit_command(cmd_ab) {
-            portals.push(PortalGeom {
-                from_room: a.into(),
-                to_room: b.into(),
-                command,
-                x_m: x,
-                y_m: y,
-                floor: 0,
-                width_m: 2.8,
-                stairs_to: None,
-                teleport: false,
-            });
-        }
-        if let Some(command) = super::app::exit_command(cmd_ba) {
-            portals.push(PortalGeom {
-                from_room: b.into(),
-                to_room: a.into(),
-                command,
-                x_m: x,
-                y_m: y,
-                floor: 0,
-                width_m: 2.8,
-                stairs_to: None,
-                teleport: false,
-            });
-        }
-    };
-
-    link(
-        "room.welcome_hall",
-        "room.tutorial_moving",
-        "m",
-        "w",
-        60.0,
-        87.5,
-    );
-    link(
-        "room.tutorial_moving",
-        "room.tutorial_talking",
-        "t",
-        "m",
-        85.0,
-        87.5,
-    );
-    link(
-        "room.tutorial_talking",
-        "room.tutorial_building",
-        "b",
-        "t",
-        97.5,
-        75.0,
-    );
-    link(
-        "room.tutorial_building",
-        "room.lounge",
-        "lounge",
-        "b",
-        85.0,
-        62.5,
-    );
-    link(
-        "room.welcome_hall",
-        "room.lounge",
-        "lounge",
-        "w",
-        45.0,
-        75.0,
-    );
-    link("room.bus_stop", "room.bus", "bus", "ooc", 47.0, 25.0);
-    link(
-        "room.simulator_lobby",
-        "room.sim_red",
-        "r",
-        "lobby",
-        128.0,
-        90.0,
-    );
-    link(
-        "room.simulator_lobby",
-        "room.sim_blue",
-        "b",
-        "lobby",
-        128.0,
-        60.0,
-    );
-
-    // Non-adjacent corridor doorways (lounge <-> bus_stop, welcome_hall <-> simulator_lobby)
-    for (from_room, to_room, raw_cmd, x_m, y_m) in [
-        ("room.lounge", "room.bus_stop", "bs", 70.0, 51.0),
-        ("room.bus_stop", "room.lounge", "lounge", 70.0, 44.0),
-        (
-            "room.welcome_hall",
-            "room.simulator_lobby",
-            "simulator",
-            59.0,
-            82.0,
-        ),
-        (
-            "room.simulator_lobby",
-            "room.welcome_hall",
-            "w",
-            119.0,
-            75.0,
-        ),
-    ] {
-        if let Some(command) = super::app::exit_command(raw_cmd) {
-            portals.push(PortalGeom {
-                from_room: from_room.into(),
-                to_room: to_room.into(),
-                command,
-                x_m,
-                y_m,
-                floor: 0,
-                width_m: 2.8,
-                stairs_to: None,
-                teleport: true,
-            });
-        }
-    }
-
-    (rooms, portals)
-}
-
-/// Canonical Dray interior fallback matching `crates/tacsim/content/units/dray.json` (`SSH-C-02`):
-/// `airlock <-> passage <-> {bridge(u), crew(aft), hold(d) <-> engineering(d)}`, with all stairs
-/// separated > 2.2 m from room centers so zero floor ping-pong can occur.
-fn builtin_dray_layout() -> (Vec<RoomGeom>, Vec<PortalGeom>) {
-    let rooms = vec![
-        RoomGeom {
-            entry_id: "engineering".into(),
-            name: "Engineering Access".into(),
-            floor: -2,
-            min_x: -4.5,
-            min_y: -8.0,
-            max_x: 4.5,
-            max_y: 2.0,
-            kind: "eng",
-        },
-        RoomGeom {
-            entry_id: "hold".into(),
-            name: "Cargo Hold".into(),
-            floor: -1,
-            min_x: -5.5,
-            min_y: -6.0,
-            max_x: 5.5,
-            max_y: 6.0,
-            kind: "hold",
-        },
-        RoomGeom {
-            entry_id: "airlock".into(),
-            name: "Airlock".into(),
-            floor: 0,
-            min_x: -3.5,
-            min_y: 5.0,
-            max_x: 3.5,
-            max_y: 11.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "passage".into(),
-            name: "Central Passage".into(),
-            floor: 0,
-            min_x: -4.0,
-            min_y: -5.0,
-            max_x: 4.0,
-            max_y: 5.0,
-            kind: "corridor",
-        },
-        RoomGeom {
-            entry_id: "crew".into(),
-            name: "Crew Compartment".into(),
-            floor: 0,
-            min_x: -4.5,
-            min_y: -12.0,
-            max_x: 4.5,
-            max_y: -5.0,
-            kind: "room",
-        },
-        RoomGeom {
-            entry_id: "bridge".into(),
-            name: "Bridge".into(),
-            floor: 1,
-            min_x: -4.5,
-            min_y: -1.0,
-            max_x: 4.5,
-            max_y: 9.0,
-            kind: "bridge",
-        },
-    ];
-
-    let mut portals = Vec::new();
-    let link_horiz = |portals: &mut Vec<PortalGeom>,
-                      a: &str,
-                      b: &str,
-                      cmd_ab: &str,
-                      cmd_ba: &str,
-                      x: f64,
-                      y: f64,
-                      f: i64| {
-        if let Some(command) = super::app::exit_command(cmd_ab) {
-            portals.push(PortalGeom {
-                from_room: a.into(),
-                to_room: b.into(),
-                command,
-                x_m: x,
-                y_m: y,
-                floor: f,
-                width_m: 2.0,
-                stairs_to: None,
-                teleport: false,
-            });
-        }
-        if let Some(command) = super::app::exit_command(cmd_ba) {
-            portals.push(PortalGeom {
-                from_room: b.into(),
-                to_room: a.into(),
-                command,
-                x_m: x,
-                y_m: y,
-                floor: f,
-                width_m: 2.0,
-                stairs_to: None,
-                teleport: false,
-            });
-        }
-    };
-    #[allow(clippy::too_many_arguments)]
-    let link_stair = |portals: &mut Vec<PortalGeom>,
-                      a: &str,
-                      b: &str,
-                      cmd_ab: &str,
-                      cmd_ba: &str,
-                      ax: f64,
-                      ay: f64,
-                      f_a: i64,
-                      bx: f64,
-                      by: f64,
-                      f_b: i64| {
-        if let Some(command) = super::app::exit_command(cmd_ab) {
-            portals.push(PortalGeom {
-                from_room: a.into(),
-                to_room: b.into(),
-                command,
-                x_m: ax,
-                y_m: ay,
-                floor: f_a,
-                width_m: 2.0,
-                stairs_to: Some(f_b),
-                teleport: false,
-            });
-        }
-        if let Some(command) = super::app::exit_command(cmd_ba) {
-            portals.push(PortalGeom {
-                from_room: b.into(),
-                to_room: a.into(),
-                command,
-                x_m: bx,
-                y_m: by,
-                floor: f_b,
-                width_m: 2.0,
-                stairs_to: Some(f_a),
-                teleport: false,
-            });
-        }
-    };
-
-    link_horiz(
-        &mut portals,
-        "airlock",
-        "passage",
-        "inner",
-        "airlock",
-        0.0,
-        5.0,
-        0,
-    );
-    link_horiz(
-        &mut portals,
-        "passage",
-        "crew",
-        "crew",
-        "passage",
-        0.0,
-        -5.0,
-        0,
-    );
-    link_stair(
-        &mut portals,
-        "passage",
-        "bridge",
-        "bridge",
-        "passage",
-        0.0,
-        2.8,
-        0,
-        0.0,
-        0.5,
-        1,
-    );
-    link_stair(
-        &mut portals,
-        "passage",
-        "hold",
-        "hold",
-        "passage",
-        0.0,
-        -2.8,
-        0,
-        0.0,
-        3.8,
-        -1,
-    );
-    link_stair(
-        &mut portals,
-        "hold",
-        "engineering",
-        "engineering",
-        "hold",
-        0.0,
-        -3.8,
-        -1,
-        0.0,
-        0.5,
-        -2,
-    );
-
-    (rooms, portals)
 }
 
 #[cfg(test)]
@@ -11940,12 +11402,12 @@ mod tests {
         assert_eq!(st.bids.len(), bids);
         let ask = first_listing(&frame, "ask");
         assert_eq!(Some(st.asks[0].listing_id), ask["id"].as_i64());
-        assert_eq!(Some(st.asks[0].quantity), ask["available_qty"].as_i64());
+        assert_eq!(st.asks[0].quantity, ask["available_qty"].as_i64());
         assert_eq!(
             st.asks[0].good_name,
             ask["good_label"].as_str().expect("good_label")
         );
-        assert_eq!(Some(st.credits_minor()), frame["balance_minor"].as_i64());
+        assert_eq!(st.credits_minor(), frame["balance_minor"].as_i64());
         let stow = &frame["ship"]["stowage"];
         assert_eq!(
             Some(st.stowage().max_cargo_kg),
@@ -11983,7 +11445,7 @@ mod tests {
         let now = Instant::now();
         let _ = st.observe_port_trade(&live_port_trade_fixture(), now);
 
-        assert_eq!(st.credits_minor(), 150_000);
+        assert_eq!(st.credits_minor(), Some(150_000));
         assert_eq!(st.stowage().cargo_kg, 4_000);
         assert_eq!(st.stowage().max_cargo_kg, 100_000);
         assert!((st.stowage().cargo_m3 - 1.6).abs() < 1e-6);
@@ -11995,14 +11457,15 @@ mod tests {
         assert_eq!(st.cargo_lots.len(), 1);
         assert_eq!(st.trade_next_after, Some(99));
 
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
         // Pressing `s` on Buy tab does NOT buy (`SSH-M-05`)
         assert!(
             st.handle_key(Key::Char('s'), false, false, &[], now)
                 .commands
                 .is_empty()
         );
-        // Pressing `b` or `Enter` emits `+market/quote <id>=<qty>` (`C-20`)
+        // Pressing `b` or `Enter` twice emits `+market/quote <id>=<qty>` (`C-20`)
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], now);
         let buy_out = st.handle_key(Key::Char('b'), false, false, &[], now);
         assert_eq!(buy_out.commands, vec!["+market/quote 42=5"]);
 
@@ -12041,6 +11504,32 @@ mod tests {
         st.cargo_lots.clear();
         let zero_sell = st.handle_key(Key::Char('s'), false, false, &[], now);
         assert!(zero_sell.commands.is_empty());
+    }
+
+    /// B-493: a bid whose buyer has no money comes with nothing to sell into it. It is not filled.
+    #[test]
+    fn a_bid_with_no_money_behind_it_is_marked_and_says_why_nothing_sells() {
+        let mut frame = live_port_trade_fixture();
+        frame["listings"][1]["available_qty"] = json!(0);
+        frame["listings"][1]["funded"] = json!(false);
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&frame, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+        let _ = st.handle_key(Key::Right, false, false, &[], now);
+        let sell = st.handle_key(Key::Char('s'), false, false, &[], now);
+        assert!(sell.commands.is_empty(), "{:?}", sell.commands);
+        assert_eq!(
+            st.drawer_log.back().map(String::as_str),
+            Some("[SELL] Bid #43 is not buying right now: the buyer cannot pay, or takes no more.")
+        );
+        let backend = ratatui::backend::TestBackend::new(96, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("test terminal");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw trade drawer");
+        let cells = term.backend().buffer().content.iter();
+        let drawn = cells.map(|c| c.symbol()).collect::<String>();
+        assert!(drawn.contains("(unfunded)"), "{drawn}");
     }
 
     #[test]
@@ -12168,7 +11657,8 @@ mod tests {
         let mut st = PortWalkState::new();
         let now = Instant::now();
         let _ = st.observe_port_trade(&frame, now);
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+        let _ = st.handle_key(Key::Enter, false, false, &[], now);
         let buy_out = st.handle_key(Key::Enter, false, false, &[], now);
         // The quantity rides right of `=`: `+market/quote 42 5` quotes one unit.
         assert_eq!(
@@ -12197,7 +11687,7 @@ mod tests {
         let mut st = PortWalkState::new();
         let now = Instant::now();
         let _ = st.observe_port_trade(&frame, now);
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
         let _ = st.handle_key(Key::Right, false, false, &[], now);
         let out = st.handle_key(Key::Enter, false, false, &[], now);
         assert_eq!(out.commands.len(), 1);
@@ -12368,23 +11858,19 @@ mod tests {
     }
 
     #[test]
-    fn drawer_log_retains_24_week_history_and_sailing_uses_canonical_ports() {
+    fn drawer_log_retains_long_answers_and_sailing_uses_canonical_ports() {
         let mut st = PortWalkState::new();
-        let now = Instant::now();
-        st.open_drawer(PortDrawerKind::Industry, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Industry, &[], &mut Vec::new());
         let history_25 = (0..25)
             .map(|w| format!("Week {w:02}: volatiles 100.00cr"))
             .collect::<Vec<_>>()
             .join("\n");
-        st.observe_sys(&history_25);
-        assert_eq!(
-            st.drawer_log.len(),
-            25,
-            "all 25 lines of +market/history kept"
-        );
+        st.show_in_drawer(&history_25);
+        assert_eq!(st.drawer_log.len(), 25, "all 25 lines kept");
 
         // Canonical ports (`H-40`) plus lane extraction venues (`clients:G7`) — no invalid legacy slugs.
-        let ids: Vec<&str> = CORRIDORS.iter().map(|(id, _, _)| *id).collect();
+        let ports = st.sailing_ports();
+        let ids: Vec<&str> = ports.iter().map(|port| port.venue.as_str()).collect();
         for major in ["ceres", "stickney", "luna", "deimos", "titan"] {
             assert!(ids.contains(&major), "missing canonical port {major}");
         }
@@ -12393,23 +11879,26 @@ mod tests {
         }
     }
 
+    /// The ports and their names are in the file that the server's own test writes for
+    /// the clients (doc 53 unit CL.6). The terminal types them, so they are compared with it here.
     #[test]
-    fn corridor_destinations_are_exactly_the_lanes_venue_words() {
-        let lane: Value = serde_json::from_str(include_str!(
-            "../../../tacsim/content/lane/ceres_phobos.json"
+    fn the_ports_are_the_servers() {
+        let reference: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/tacsim/reference.json"
         ))
-        .expect("the lane pack parses");
-        let mut venues: Vec<&str> = lane["entries"]
+        .expect("the clients' reference data parses");
+        let served: Vec<(&str, &str)> = reference["ports"]
             .as_object()
-            .expect("entries")
-            .values()
-            .filter(|e| e["kind"] == "port")
-            .filter_map(|e| e["def"]["venue"].as_str())
+            .expect("ports")
+            .iter()
+            .map(|(id, port)| (id.as_str(), port["name"].as_str().expect("a name")))
             .collect();
-        venues.sort_unstable();
-        let mut ours: Vec<&str> = CORRIDORS.iter().map(|(id, _, _)| *id).collect();
-        ours.sort_unstable();
-        assert_eq!(ours, venues);
+        let mut destinations: Vec<(&str, &str)> = super::super::quests::KNOWN_DESTINATIONS
+            .iter()
+            .map(|(id, name, _)| (*id, *name))
+            .collect();
+        destinations.sort_unstable();
+        assert_eq!(destinations, served);
     }
 
     #[test]
@@ -12456,9 +11945,10 @@ mod tests {
     fn doc48_jobs_and_industry_drawers_cycle_and_emit_registered_verbs() {
         let mut st = PortWalkState::new();
         let now = Instant::now();
-        st.open_drawer(PortDrawerKind::Jobs, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Jobs, &[], &mut Vec::new());
         let jobs_out = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(jobs_out.commands, vec!["+market/jobs"]);
+        assert_eq!(jobs_out.commands, [""; 0]);
+        assert_eq!(jobs_out.open_jobs, Some((JobsTab::Board, None)));
 
         let locker_out = st.handle_key(Key::Char('o'), false, false, &[], now);
         assert_eq!(locker_out.commands, vec!["+locker/open"]);
@@ -12468,7 +11958,8 @@ mod tests {
         let _ = st.handle_key(Key::Down, false, false, &[], now);
         let _ = st.handle_key(Key::Down, false, false, &[], now);
         let hist_out = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(hist_out.commands, vec!["+market/history tacsim:volatiles"]);
+        let list = Some((ExchangeTab::History, Some("volatiles".to_string())));
+        assert_eq!((hist_out.commands.len(), hist_out.open_list), (0, list));
     }
 
     #[test]
@@ -12556,7 +12047,7 @@ mod tests {
 
         // 1. `ensure_queries` sends explicit `{"op": "manifest"}` to `tacsim.content`
         let mut init_q = Vec::new();
-        st.ensure_queries(&[TACSIM_CONTENT_FEED.to_string()], &mut init_q, now);
+        st.ensure_queries(&[TACSIM_CONTENT_FEED.to_string()], &mut init_q);
         assert_eq!(
             init_q,
             vec![(TACSIM_CONTENT_FEED.to_string(), json!({ "op": "manifest" }))]
@@ -12585,9 +12076,9 @@ mod tests {
             now + Duration::from_secs(1),
         );
         assert_eq!(st.current_venue, None);
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut Vec::new(), now);
-        // Move from index 0 (`ceres`) -> index 1 (`stickney`)
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut Vec::new());
         let _ = st.handle_key(Key::Down, false, false, &[], now);
+        let _ = st.handle_key(Key::Up, false, false, &[], now);
         let dock_out = st.handle_key(Key::Char('d'), false, false, &[], now);
         assert_eq!(dock_out.commands, vec!["+helm/dock stickney"]);
 
@@ -12673,7 +12164,8 @@ mod tests {
             }
         ]);
         let _ = st.observe_port_trade(&initial, now);
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], now);
         let buy = st.handle_key(Key::Char('b'), false, false, &[], now);
         assert_eq!(buy.commands, vec!["+market/quote 42=5"]);
         assert!(st.pending_quote.is_some());
@@ -12743,13 +12235,11 @@ mod tests {
         assert!(st.pending_quote.is_none());
 
         // A fresh exact-listing/qty quote whose total_minor exceeds authorized_total MUST halt without accepting.
-        let buy2 = st.handle_key(
-            Key::Char('b'),
-            false,
-            false,
-            &[],
-            now + Duration::from_millis(300),
-        );
+        // The board was read again, and the key let go.
+        st.spending = spending::Spending::default();
+        let again = now + Duration::from_millis(300);
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], again);
+        let buy2 = st.handle_key(Key::Char('b'), false, false, &[], again);
         assert_eq!(buy2.commands, vec!["+market/quote 42=5"]);
         let _ = st.observe_port_trade(
             &json!({
@@ -13039,7 +12529,7 @@ mod tests {
         assert!(st.stowage_loaded);
         assert_eq!(st.stowage.max_cargo_kg, 100_000);
         assert_eq!(st.cargo_lots.len(), 1);
-        assert!(st.max_fit_for_ask(&st.asks[0]) > 0);
+        assert!(st.max_fit_for_ask(&st.asks[0]) > Some(0));
 
         // Switch to Ship B (#402, Copperfinch) with `stowage: null` -> MUST wipe Ship A's hold!
         let _ = st.observe_port_trade(
@@ -13058,10 +12548,10 @@ mod tests {
         assert_eq!(st.stowage.cargo_kg, 0);
         assert_eq!(st.stowage.max_cargo_kg, 0);
         assert!(st.cargo_lots.is_empty());
-        assert_eq!(st.max_fit_for_ask(&st.asks[0]), 0);
+        assert_eq!(st.max_fit_for_ask(&st.asks[0]), None);
 
         // Max Fit buy and Sell MUST both refuse while stowage is unloaded.
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
         st.qty_preset_idx = 4; // Max Fit
         let blocked_buy = st.handle_key(
             Key::Char('b'),
@@ -13152,7 +12642,7 @@ mod tests {
             now,
         );
         assert_eq!(st.asks.len(), 1);
-        assert_eq!(st.max_fit_for_ask(&st.asks[0]), 96);
+        assert_eq!(st.max_fit_for_ask(&st.asks[0]), Some(96));
 
         // Real `goods` pack lands with 30,000 kg / 30,000 L for `tacsim.part.plant.hauler_mk1`.
         let _ = st.observe_tacsim_content(&json!({
@@ -13172,18 +12662,13 @@ mod tests {
         // Free hold is 96,000 kg / 116,000 L -> 96,000 / 30,000 = 3 units (NOT 96!).
         assert_eq!(st.asks[0].unit_mass_kg, 30_000);
         assert_eq!(st.asks[0].unit_vol_dm3, 30_000);
-        assert_eq!(st.max_fit_for_ask(&st.asks[0]), 3);
+        assert_eq!(st.max_fit_for_ask(&st.asks[0]), Some(3));
 
         // Executing Max Fit buy immediately quotes 3 units, not 96.
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
         st.qty_preset_idx = 4; // Max Fit
-        let buy = st.handle_key(
-            Key::Char('b'),
-            false,
-            false,
-            &[],
-            now + Duration::from_secs(1),
-        );
+        let _ = press(&mut st, Key::Char('b'));
+        let buy = press(&mut st, Key::Char('b'));
         assert_eq!(buy.commands, vec!["+market/quote 99=3"]);
     }
 
@@ -13338,20 +12823,6 @@ mod tests {
                 { "id": "#42", "name": "Maren Halvorsen" }
             ]),
         );
-        ambient.insert(
-            "quest_markers".into(),
-            json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry",
-                    "category": "guided"
-                }
-            ]),
-        );
         let rv = RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -13361,6 +12832,19 @@ mod tests {
             zone: None,
             ambient,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Papers at the Registry",
+                    "category": "guided"
+                }
+            ] }))
+            .1,
+        );
         st.observe_room(&rv, Some("Pilot"));
 
         // 1. Kitty scene JSON carries gold '!' quest marker on Maren
@@ -13382,7 +12866,7 @@ mod tests {
         st.focus_idx = maren_idx;
         assert_eq!(
             st.focused_label(),
-            Some("[!] Maren Halvorsen — Quest Available [Step 1/7]")
+            Some("[!] Maren Halvorsen — Quest Available [Step 1/8]")
         );
 
         let now = Instant::now();
@@ -13406,6 +12890,7 @@ mod tests {
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
             category: "guided".into(),
+            command: String::new(),
         }]);
         let scene2 = st.to_feed_value();
         let maren2 = scene2["actors"]
@@ -13418,7 +12903,7 @@ mod tests {
         assert_eq!(maren2["quest_gold"], false);
         assert_eq!(
             st.focused_label(),
-            Some("[?] Talk to Maren Halvorsen [Step 1/7]")
+            Some("[?] Talk to Maren Halvorsen [Step 1/8]")
         );
 
         let out2 = st.handle_key(Key::Char('e'), false, false, &[], now);
@@ -13465,7 +12950,7 @@ mod tests {
         );
 
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries);
 
         // Render Trade drawer and confirm [QUEST] banner & [Q] row highlight
         let backend = ratatui::backend::TestBackend::new(84, 24);
@@ -13495,7 +12980,8 @@ mod tests {
         assert_eq!(st.asks[st.cursor_row].listing_id, 55);
         assert_eq!(st.active_trade_qty_setting(), 2);
 
-        // Press Enter to submit +market/quote 55=2
+        // Press Enter twice to submit +market/quote 55=2
+        let _ = st.handle_key(Key::Enter, false, false, &[], now);
         let buy_out = st.handle_key(Key::Enter, false, false, &[], now);
         assert!(
             buy_out.commands.iter().any(|c| c == "+market/quote 55=2"),
@@ -13504,7 +12990,7 @@ mod tests {
         );
 
         // Switch to Sailing drawer and verify [QUEST] destination banner + 'g' corridor select
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw sailing drawer");
         let rendered_sail = term
@@ -13525,7 +13011,10 @@ mod tests {
 
         let dest_jump = st.handle_key(Key::Char('g'), false, false, &[], now);
         assert!(dest_jump.consumed);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
     }
 
     #[test]
@@ -13578,7 +13067,7 @@ mod tests {
             command: "+coop/refit prospector".into(),
         }));
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries);
 
         let backend = ratatui::backend::TestBackend::new(84, 16);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
@@ -13618,7 +13107,7 @@ mod tests {
             command: "+coop/refit prospector".into(),
         }));
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries);
 
         let blocked = st.quest_refit_hold_readiness().expect("refit readiness");
         assert!(!blocked.ready);
@@ -13649,27 +13138,19 @@ mod tests {
             "expected blocked refit hold line: {blocked_txt}"
         );
 
-        // Pressing 'p' in Co-op drawer while hold is blocked switches to Exchange SELL (+market/list) instead of refit
+        // Pressing 'p' in Co-op drawer while hold is blocked switches to Exchange SELL instead of refit
         let p_coop_blocked = st.handle_key(Key::Char('p'), false, false, &[], now);
         assert!(p_coop_blocked.consumed);
         assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
         assert_eq!(st.trade_subtab, 1);
         assert!(
-            p_coop_blocked.commands.iter().any(|c| c == "+market/list"),
-            "expected +market/list, got {:?}",
-            p_coop_blocked.commands
-        );
-        assert!(
-            !p_coop_blocked
-                .commands
-                .iter()
-                .any(|c| c.starts_with("+coop/refit")),
-            "must not emit refit while hold has cargo/stores: {:?}",
+            p_coop_blocked.commands.is_empty(),
+            "no refit while the hold has cargo, and no printed board: {:?}",
             p_coop_blocked.commands
         );
 
         // Industry drawer mirrors the same [CLEAR HOLD FIRST] guard & 'p' -> Exchange SELL handoff
-        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries);
         let ind_blocked_txt = draw_text(&st);
         assert!(
             ind_blocked_txt.contains("[CLEAR HOLD FIRST]"),
@@ -13679,11 +13160,11 @@ mod tests {
         assert!(p_ind_blocked.consumed);
         assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
         assert_eq!(st.trade_subtab, 1);
-        assert!(p_ind_blocked.commands.iter().any(|c| c == "+market/list"));
+        assert!(p_ind_blocked.commands.is_empty());
 
         // Clearing cargo makes refit READY even with 4d provisions and 12t propellant aboard
         st.stowage.cargo_kg = 0;
-        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Coop, &[], &mut queries);
         let ready = st.quest_refit_hold_readiness().expect("refit ready");
         assert!(ready.ready);
         let ready_txt = draw_text(&st);
@@ -13705,7 +13186,7 @@ mod tests {
             p_coop_ready.commands
         );
 
-        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries);
         let ind_ready_txt = draw_text(&st);
         assert!(
             ind_ready_txt.contains("[READY TO REFIT]"),
@@ -13826,6 +13307,11 @@ mod tests {
             scan_done: true,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         let (bay_top, _) = st.hud_lines("kitty");
         assert!(
@@ -13843,6 +13329,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         let (bay_done_top, _) = st.hud_lines("kitty");
         assert!(
@@ -13850,7 +13341,7 @@ mod tests {
             "expected recover cue once mine_done: {bay_done_top}"
         );
 
-        // Works & Yard drawer renders Step 5 refit banner + empty-hold readiness and dispatches on 'p'
+        // Works & Yard drawer renders Step 2 refit banner + empty-hold readiness and dispatches on 'p'
         st.stowage_loaded = true;
         st.stowage.cargo_kg = 0;
         st.stowage.stores_days = 0;
@@ -13860,7 +13351,7 @@ mod tests {
             command: "+coop/refit prospector".into(),
         }));
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries);
         let backend = ratatui::backend::TestBackend::new(88, 16);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
@@ -14118,20 +13609,16 @@ mod tests {
             }),
         );
 
-        let blocked = st
-            .quest_sailing_preflight_readiness()
-            .expect("expected preflight readiness");
-        assert!(!blocked.ready);
+        let blocked = st.quest_departure().expect("expected preflight readiness");
+        assert!(!blocked.stocked);
         assert!(!blocked.propellant_ok);
         assert!(!blocked.provisions_ok);
-        assert!(blocked.cargo_required);
-        assert_eq!(blocked.cargo_qty, 2);
-        assert_eq!(blocked.cargo_target, 5);
+        assert_eq!(blocked.cargo_gap, "metals 2/5");
         assert!(!blocked.cargo_ok);
 
-        // Sailing drawer renders [CHECK] pre-flight line and 'b' jumps to Port Exchange (Trade)
+        // Sailing drawer renders [CARGO MISSING] pre-flight line and 'b' jumps to Port Exchange (Trade)
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         let backend = ratatui::backend::TestBackend::new(96, 16);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
@@ -14144,7 +13631,9 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_blocked.contains("[CHECK] Fuel 0t! | Stores 0d! | metals 2/5 ! (b:Exchange)"),
+            rendered_blocked.contains(
+                "[CARGO MISSING] ✗ metals 2/5 · Fuel 0/1 t (1 t short) · Provisions 0/1 d"
+            ),
             "expected blocked pre-flight strip in Sailing drawer: {rendered_blocked}"
         );
 
@@ -14152,23 +13641,20 @@ mod tests {
         assert!(out.consumed);
         assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
 
-        // Top up fuel, stores, and full 5t metals -> pre-flight OK
+        // Top up fuel, stores, and full 5t metals -> nothing is known to be missing
         st.stowage.reaction_kg = 14_000;
         st.stowage.stores_days = 12;
         st.cargo_lots[0].quantity = 5;
-        let ready = st
-            .quest_sailing_preflight_readiness()
-            .expect("expected ready preflight");
-        assert!(ready.ready);
+        let ready = st.quest_departure().expect("expected ready preflight");
+        assert!(ready.stocked);
         assert!(ready.propellant_ok);
-        assert_eq!(ready.propellant_tonnes, 14);
         assert!(ready.provisions_ok);
-        assert_eq!(ready.provisions_days, 12);
         assert!(ready.cargo_ok);
 
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw ready sailing drawer");
+        super::super::quests::assert_ready_to_leave(term.backend().buffer());
         let rendered_ready: String = term
             .backend()
             .buffer()
@@ -14177,7 +13663,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_ready.contains("[PRE-FLIGHT OK] Fuel 14t | Stores 12d | metals 5/5 OK"),
+            rendered_ready.contains("[READY TO LEAVE] Fuel 14/1 t · Provisions 12/1 d"),
             "expected ready pre-flight strip in Sailing drawer: {rendered_ready}"
         );
     }
@@ -14308,6 +13794,11 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
         // 1. Standing right in Rosalind's Exchange Hall ashore -> routes to Berth Gallery (Board Ship)
@@ -14348,6 +13839,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         let lift_off = st.next_quest_hop().expect("expected Bridge lift-off route");
         assert_eq!(lift_off.next_room_entry, "bridge");
@@ -14376,7 +13872,7 @@ mod tests {
                 "stowage": {
                     "cargo_kg": 0,
                     "max_cargo_kg": 100000,
-                    "reaction_kg": 0,
+                    "reaction_kg": 2000,
                     "max_reaction_kg": 80000,
                     "stores_days": 10,
                     "stores_limit_days": 120
@@ -14417,14 +13913,15 @@ mod tests {
         assert_eq!(eff.target_quantity, 5);
 
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries);
         let jump = st.handle_key(Key::Char('g'), false, false, &[], now);
         assert!(jump.consumed);
         assert_eq!(st.trade_subtab, 0);
         assert_eq!(st.asks[st.cursor_row].listing_id, 12);
-        assert_eq!(st.active_trade_qty_setting(), 5);
+        // Two tonnes are in the tank.
+        assert_eq!(st.active_trade_qty_setting(), 3);
 
-        // Step 3 metals loaded in hold -> narrows to SELL and auto-opens Sell Bids tab (#22)
+        // Step 6 metals loaded in hold -> narrows to SELL and auto-opens Sell Bids tab (#22)
         st.observe_port_trade(
             &json!({
                 "enabled": true,
@@ -14465,7 +13962,7 @@ mod tests {
         assert!(!eff3.wants_buy);
         assert!(eff3.wants_sell);
 
-        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut queries);
         assert_eq!(st.trade_subtab, 1, "expected Sell Bids tab auto-selected");
         assert_eq!(st.bids[st.cursor_row].listing_id, 22);
 
@@ -14571,7 +14068,7 @@ mod tests {
     }
 
     #[test]
-    fn industry_drawer_shows_quest_history_banner_highlights_row_and_h_hotkey_runs_trend() {
+    fn industry_drawer_shows_quest_history_banner_highlights_row_and_h_hotkey_opens_trend() {
         let mut st = PortWalkState::new();
         let now = Instant::now();
         st.observe_quest_trade_needs(vec![QuestTradeNeed {
@@ -14584,7 +14081,7 @@ mod tests {
             ..QuestTradeNeed::default()
         }]);
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Industry, &[], &mut queries);
 
         let backend = ratatui::backend::TestBackend::new(96, 18);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
@@ -14598,15 +14095,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] 24w Trend: METALS (h: +market/history tacsim:metals)"),
+            rendered.contains("[QUEST] 24w Trend: METALS (h: Prices)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] 24-Week Metals Trend"), "{rendered}");
 
         let out = st.handle_key(Key::Char('h'), false, false, &[], now);
-        assert_eq!(out.commands, vec!["+market/history tacsim:metals"]);
+        let list = |good: &str| Some((ExchangeTab::History, Some(good.to_string())));
+        assert_eq!((out.commands.len(), out.open_list), (0, list("metals")));
 
-        // Step 7 mined carbon_ore uses exact tacsim:carbon_ore history command
+        // Step 4 opens the history of the mined carbon ore
         st.observe_quest_trade_needs(vec![QuestTradeNeed {
             quest_title: "Deliver Your Mined Ore to Market".into(),
             checkpoint_title: "Sell 1t carbon ore".into(),
@@ -14617,7 +14115,7 @@ mod tests {
             ..QuestTradeNeed::default()
         }]);
         let out7 = st.handle_key(Key::Char('h'), false, false, &[], now);
-        assert_eq!(out7.commands, vec!["+market/history tacsim:carbon_ore"]);
+        assert_eq!(out7.open_list, list("carbon_ore"));
     }
 
     #[test]
@@ -14633,7 +14131,7 @@ mod tests {
             }),
         );
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Jobs, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Jobs, &[], &mut queries);
 
         let backend = ratatui::backend::TestBackend::new(96, 18);
         let mut term = ratatui::Terminal::new(backend).expect("test terminal");
@@ -14647,15 +14145,18 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: +market/jobs haul)"),
+            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: Haulage Contracts)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] Haulage Contracts"), "{rendered}");
 
         let out_haul = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
 
-        // Step 6 surface mining switches cross-link to Survey Commissions
+        // Step 3 surface mining switches cross-link to Survey Commissions
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -14663,6 +14164,11 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw jobs drawer mining");
@@ -14674,13 +14180,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered2.contains("[QUEST] Surface Surveys (f: +market/jobs survey)"),
+            rendered2.contains("[QUEST] Surface Surveys (f: Survey Commissions)"),
             "{rendered2}"
         );
         assert!(rendered2.contains("[Q] Survey Commissions"), "{rendered2}");
 
         let out_survey = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]
@@ -14695,6 +14204,7 @@ mod tests {
                 quest_key: "side.in_progress".into(),
                 quest_title: "In-Progress Favor".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14704,6 +14214,7 @@ mod tests {
                 quest_key: "side.offer".into(),
                 quest_title: "One-Shot Audit".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14713,6 +14224,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
 
@@ -14723,7 +14235,7 @@ mod tests {
         assert_eq!(best.marker, "turn_in");
         assert_eq!(
             st.format_npc_interact_label("#18", "Ilse Oduya-Brandt", true),
-            "[?] Ilse Oduya-Brandt — Turn In Quest [Step 1/7] (+2 more)"
+            "[?] Ilse Oduya-Brandt — Turn In Quest [Step 1/8] (+2 more)"
         );
 
         st.selected_npc_name = "Ilse Oduya-Brandt".into();
@@ -14753,6 +14265,76 @@ mod tests {
     }
 
     #[test]
+    fn a_traveler_and_a_hand_for_hire_have_their_own_act_and_no_quest() {
+        let mut st = PortWalkState::new();
+        let marked =
+            |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str, command: &str| {
+                QuestMarker {
+                    npc_id: npc_id.into(),
+                    npc_name: npc_name.into(),
+                    marker: marker.into(),
+                    symbol: if marker == "passenger" { "$" } else { "#" }.into(),
+                    quest_key: String::new(),
+                    quest_title: quest_title.into(),
+                    category: "service".into(),
+                    command: command.into(),
+                }
+            };
+        st.observe_quest_markers(&[
+            marked(
+                "#805",
+                "Nadia Okafor-Sato",
+                "passenger",
+                "Seeks passage",
+                "+passage/offer #805",
+            ),
+            marked(
+                "#806",
+                "Tomas Lindholm",
+                "crew_hire",
+                "Available for crew",
+                "+sortie/crew",
+            ),
+        ]);
+        for (id, person, label, line, command) in [
+            (
+                "#805",
+                "Nadia Okafor-Sato",
+                "[$] Nadia Okafor-Sato — Seeking Passage",
+                "[$] Ask for a fare (p): Seeks passage",
+                "+passage/offer #805",
+            ),
+            (
+                "#806",
+                "Tomas Lindholm",
+                "[#] Tomas Lindholm — Crew for Hire",
+                "[#] Crew terms (p): Available for crew",
+                "+sortie/crew",
+            ),
+            ("", "", "Talk to ", "(p): ", ""),
+        ] {
+            assert_eq!(st.format_npc_interact_label(id, person, true), label);
+            st.selected_npc_name = person.into();
+            st.drawer = Some(PortDrawerKind::Npc);
+            let backend = ratatui::backend::TestBackend::new(120, 20);
+            let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+            terminal
+                .draw(|f| st.draw_drawer_box(f, f.area(), true))
+                .expect("render npc drawer");
+            let cells = &terminal.backend().buffer().content;
+            let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
+            assert_eq!(drawn.contains(line), !id.is_empty(), "{person}: {drawn}");
+            assert!(!drawn.contains("quest dialog"), "{person}: {drawn}");
+            let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
+            assert_eq!(
+                sent.commands,
+                Vec::from_iter((!id.is_empty()).then_some(command)),
+                "{person}"
+            );
+        }
+    }
+
+    #[test]
     fn port_trade_drawer_sorts_quest_matching_asks_and_bids_first() {
         let mut st = PortWalkState::new();
         let now = Instant::now();
@@ -14772,7 +14354,7 @@ mod tests {
         assert_eq!(st.asks[0].listing_id, 10);
         assert_eq!(st.bids[0].listing_id, 20);
 
-        // 2. Sync Step 3 metals buy/sell need -> matching metals ask (#11) and bid (#21) sort first
+        // 2. Sync Step 6 metals buy/sell need -> matching metals ask (#11) and bid (#21) sort first
         st.observe_quest_trade_needs(vec![QuestTradeNeed {
             quest_title: "Metals Down the Corridor".into(),
             checkpoint_title: "Deliver 5t metals".into(),
@@ -14807,10 +14389,12 @@ mod tests {
             }),
         );
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
-        let ordered = st.ordered_sailing_corridor_indices();
-        assert_eq!(CORRIDORS[ordered[0]].0, "stickney");
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
+        assert_eq!(st.sailing_ports()[0].venue, "stickney");
 
         let render_sailing = |state: &PortWalkState| -> String {
             let backend = ratatui::backend::TestBackend::new(100, 22);
@@ -14845,7 +14429,7 @@ mod tests {
             "expected [HERE] tag on current port:\n{rendered_step3}"
         );
 
-        // 2. Step 6 surface extraction (no port dest) floats Freeport Commons first, shows Step 6 banner, and binds 'c' -> +chart/ground
+        // 2. Step 3 surface extraction (no port dest) floats Freeport Commons first, shows Step 3 banner, and binds 'c' -> +chart/ground
         st.observe_quest_guidance(None, None);
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -14854,15 +14438,22 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "commons");
-        let ordered_step6 = st.ordered_sailing_corridor_indices();
-        assert_eq!(CORRIDORS[ordered_step6[0]].0, "commons");
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("commons")
+        );
+        assert_eq!(st.sailing_ports()[0].venue, "commons");
         let rendered_step6 = render_sailing(&st);
         assert!(
             rendered_step6.contains("[QUEST] Surface Extraction: carbon ore"),
-            "expected Step 6 surface extraction banner:\n{rendered_step6}"
+            "expected Step 3 surface extraction banner:\n{rendered_step6}"
         );
         assert!(
             rendered_step6.contains("[Q] Freeport Commons"),
@@ -14950,6 +14541,7 @@ mod tests {
                 quest_key: "q.avail".into(),
                 quest_title: "First Papers".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14959,6 +14551,7 @@ mod tests {
                 quest_key: "q.turnin".into(),
                 quest_title: "Ready Turn-In".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         assert!(
@@ -14980,7 +14573,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        // Aboard Dray-P in Cargo Hold with Step 6 mining active -> [Q] Enter Vehicle Bay floats to row 0
+        // Aboard Dray-P in Cargo Hold with Step 3 mining active -> [Q] Enter Vehicle Bay floats to row 0
         let mut hold_amb = std::collections::BTreeMap::new();
         hold_amb.insert(
             "tacsim".into(),
@@ -15021,6 +14614,11 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         assert_eq!(
             st.interactables[0].label,
@@ -15096,6 +14694,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
         let mut bay_amb = std::collections::BTreeMap::new();
@@ -15166,7 +14769,7 @@ mod tests {
         use ratatui::backend::TestBackend;
 
         let mut st = PortWalkState::new();
-        st.observe_quest_step_badge(" [Step 3/7]".to_string());
+        st.observe_quest_step_badge(" [Step 7/8]".to_string());
         st.observe_quest_guidance(
             Some(QuestTradeNeed {
                 quest_title: "Metals Down the Corridor".into(),
@@ -15193,6 +14796,7 @@ mod tests {
             marker: "available".into(),
             symbol: "!".into(),
             category: "guided".into(),
+            command: String::new(),
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
         }]);
@@ -15217,37 +14821,37 @@ mod tests {
 
         let trade_txt = render_drawer_text(&mut st, PortDrawerKind::Trade);
         assert!(
-            trade_txt.contains("[Step 3/7]"),
+            trade_txt.contains("[Step 7/8]"),
             "trade drawer missing step badge:\n{trade_txt}"
         );
 
         let sail_txt = render_drawer_text(&mut st, PortDrawerKind::Sailing);
         assert!(
-            sail_txt.contains("[Step 3/7]"),
+            sail_txt.contains("[Step 7/8]"),
             "sailing drawer missing step badge:\n{sail_txt}"
         );
 
         let jobs_txt = render_drawer_text(&mut st, PortDrawerKind::Jobs);
         assert!(
-            jobs_txt.contains("[Step 3/7]"),
+            jobs_txt.contains("[Step 7/8]"),
             "jobs drawer missing step badge:\n{jobs_txt}"
         );
 
         let ind_txt = render_drawer_text(&mut st, PortDrawerKind::Industry);
         assert!(
-            ind_txt.contains("[Step 3/7]"),
+            ind_txt.contains("[Step 7/8]"),
             "industry drawer missing step badge:\n{ind_txt}"
         );
 
         let coop_txt = render_drawer_text(&mut st, PortDrawerKind::Coop);
         assert!(
-            coop_txt.contains("[Step 3/7]"),
+            coop_txt.contains("[Step 7/8]"),
             "coop drawer missing step badge:\n{coop_txt}"
         );
 
         let npc_txt = render_drawer_text(&mut st, PortDrawerKind::Npc);
         assert!(
-            npc_txt.contains("[Step 1/7]"),
+            npc_txt.contains("[Step 1/8]"),
             "npc drawer missing step badge:\n{npc_txt}"
         );
     }
@@ -15284,13 +14888,15 @@ mod tests {
             }),
         );
 
-        let render_trade = |st: &mut PortWalkState| -> String {
+        let draw_trade = |st: &mut PortWalkState| {
             st.drawer = Some(PortDrawerKind::Trade);
             let backend = TestBackend::new(120, 24);
             let mut term = Terminal::new(backend).expect("terminal");
             term.draw(|f| st.draw_drawer_box(f, f.area(), true))
                 .expect("draw");
-            let buf = term.backend().buffer();
+            term.backend().buffer().clone()
+        };
+        let text = |buf: &ratatui::buffer::Buffer| -> String {
             (0..buf.area.height)
                 .map(|y| {
                     (0..buf.area.width)
@@ -15301,22 +14907,36 @@ mod tests {
                 .join("\n")
         };
 
-        let ceres_txt = render_trade(&mut st);
+        let ceres_txt = text(&draw_trade(&mut st));
         assert!(
             ceres_txt.contains(
-                "[HAUL] -> Stickney Yards (d:Sail | Top up Stores first | do not sell here)"
+                "[HAUL] -> Stickney Yards [PROVISIONS SHORT] (d:Sail | Top up first | do not sell here)"
             ),
             "expected cross-port haul guard with missing stores reminder:\n{ceres_txt}"
+        );
+
+        // Any stores above zero send the captain to the plan, and never in green
+        st.stowage.stores_days = 1;
+        let stocked = draw_trade(&mut st);
+        super::super::quests::assert_ready_to_leave(&stocked);
+        let stocked_txt = text(&stocked);
+        assert!(
+            stocked_txt
+                .contains("[HAUL] -> Stickney Yards [READY TO LEAVE] (d:Sail | do not sell here)"),
+            "expected the haul guard to send a stocked ship to its plan:\n{stocked_txt}"
         );
 
         // Pressing `d` switches to Sailing drawer with Stickney Yards selected
         let _ = st.handle_drawer_key(Key::Char('d'), &[], Instant::now());
         assert_eq!(st.drawer, Some(PortDrawerKind::Sailing));
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
 
         // Once docked at Stickney Yards, haul guard clears
         st.current_venue = Some("stickney".into());
-        let stickney_txt = render_trade(&mut st);
+        let stickney_txt = text(&draw_trade(&mut st));
         assert!(
             !stickney_txt.contains("do not sell here"),
             "haul guard should clear at destination port:\n{stickney_txt}"
@@ -15344,33 +14964,36 @@ mod tests {
             good_id: "tacsim:silicates".into(),
             good_name: "Silicates".into(),
             vendor_name: "Ceres Works".into(),
-            quantity_wanted: 20,
-            unit_price_minor: 1200,
-            funded: true,
+            shop: None,
+            quantity_wanted: Some(20),
+            unit_price_minor: Some(1200),
+            funded: Some(true),
         });
         st.bids.push(BidRow {
             listing_id: 902,
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
-            quantity_wanted: 30,
-            unit_price_minor: 400,
-            funded: true,
+            shop: None,
+            quantity_wanted: Some(30),
+            unit_price_minor: Some(400),
+            funded: Some(true),
         });
         st.bids.push(BidRow {
             listing_id: 903,
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Ceres Exchange".into(),
-            quantity_wanted: 25,
-            unit_price_minor: 900,
-            funded: true,
+            shop: None,
+            quantity_wanted: Some(25),
+            unit_price_minor: Some(900),
+            funded: Some(true),
         });
         st.observe_quest_coop_action(Some(QuestSuggestedAction {
             label: "Refit Dray-P".into(),
             command: "+coop/refit prospector".into(),
         }));
-        st.observe_quest_step_badge(" [Step 5/7]".into());
+        st.observe_quest_step_badge(" [Step 2/8]".into());
 
         let render_trade = |st: &mut PortWalkState| -> String {
             st.drawer = Some(PortDrawerKind::Trade);
@@ -15392,9 +15015,9 @@ mod tests {
         let blocked_txt = render_trade(&mut st);
         assert!(
             blocked_txt.contains(
-                "[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 5/7]"
+                "[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 2/8]"
             ),
-            "expected Step 5 refit prep banner:\n{blocked_txt}"
+            "expected Step 2 refit prep banner:\n{blocked_txt}"
         );
 
         // `g` switches to Bids subtab and jumps cursor onto the first refit-clearing cargo bid (#903 Metals; provisions stay aboard)
@@ -15421,12 +15044,42 @@ mod tests {
         let clear_txt = render_trade(&mut st);
         assert!(
             clear_txt.contains(
-                "[REFIT HOLD CLEAR] Ready -> c:Co-op Desk (+coop/refit prospector) [Step 5/7]"
+                "[REFIT HOLD CLEAR] Ready -> c:Co-op Desk (+coop/refit prospector) [Step 2/8]"
             ),
             "expected clear hold banner:\n{clear_txt}"
         );
         let _ = st.handle_drawer_key(Key::Char('c'), &[], Instant::now());
         assert_eq!(st.drawer, Some(PortDrawerKind::Coop));
+    }
+
+    /// B-432: at a port, `locker: null` says that the goods do not read, not that there is no locker.
+    #[test]
+    fn a_locker_that_the_server_cannot_read_is_not_shown_as_none() {
+        use crate::tui::trade_desk::LOCKER_UNREAD;
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut st = PortWalkState::new();
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.trade_subtab = 2;
+        st.locker_pane_right = true;
+        let mut drawn = |venue: Value| -> String {
+            let _ = st.observe_port_trade(
+                &json!({ "enabled": true, "venue": venue, "locker": null }),
+                Instant::now(),
+            );
+            // The drawer has three fifths of the 120-column floor.
+            let mut term = Terminal::new(TestBackend::new(120, 20)).expect("terminal");
+            term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
+                .expect("draw");
+            let cells = term.backend().buffer().content();
+            cells.iter().map(ratatui::buffer::Cell::symbol).collect()
+        };
+        assert!(drawn(Value::Null).contains("Port locker is empty or closed"));
+        let at_ceres = drawn(json!("ceres"));
+        assert!(at_ceres.contains(LOCKER_UNREAD), "{at_ceres}");
+        assert!(!at_ceres.contains("+locker/open"), "{at_ceres}");
+        let _ = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        let last = st.drawer_log.back().expect("an answer to Enter");
+        assert!(last.contains(LOCKER_UNREAD), "{last}");
     }
 
     #[test]
@@ -15444,6 +15097,7 @@ mod tests {
                 unit: "d".into(),
                 stowage: "stow.provisions".into(),
                 qty: 12,
+                movable_qty: 9,
                 ..Default::default()
             });
         st.locker = Some(crate::tui::trade_desk::LockerState {
@@ -15457,6 +15111,15 @@ mod tests {
         // Owned hull: moving provisions from Ship Hold -> Port Locker emits @inv/move.
         let out = st.handle_drawer_key(Key::Enter, &[], Instant::now());
         assert_eq!(out.commands, vec!["@inv/move 41/provisions:5=77"]);
+
+        // Review 53a B-223: a move takes the loose units only, and none of a part or a sealed lot.
+        st.supply_details[0].movable_qty = 3;
+        let some = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert_eq!(some.commands, vec!["@inv/move 41/provisions:3=77"]);
+        st.supply_details[0].movable_qty = 0;
+        let none = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert!(none.commands.is_empty());
+        assert!(st.drawer_log.iter().any(|l| l.contains("sealed lots")));
 
         // Chartered hull: hold-to-locker transfer refuses cleanly.
         st.hold_charter_locked = true;
@@ -15499,7 +15162,7 @@ mod tests {
         use ratatui::{Terminal, backend::TestBackend};
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Trade);
-        st.observe_quest_step_badge(" [Step 3/7]".into());
+        st.observe_quest_step_badge(" [Step 7/8]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Metals to Stickney".into(),
             turn_in_name: "Jonas Achterberg-Nkemelu".into(),
@@ -15535,9 +15198,9 @@ mod tests {
         assert_eq!(out.commands, vec!["+quest/finish #77=tok-step3"]);
         assert_eq!(st.drawer, None);
 
-        // Remote turn-in (Step 2 return to Ilse at Co-op Registry): shows Return banner and `f` does not submit
+        // Remote turn-in (Step 5 return to Ilse at Co-op Registry): shows Return banner and `f` does not submit
         st.drawer = Some(PortDrawerKind::Trade);
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 6/8]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Stock the Dray".into(),
             turn_in_name: "Ilse Oduya-Brandt".into(),
@@ -15579,7 +15242,7 @@ mod tests {
         // 1. Step 1 enrolled in Co-op Desk -> Ilse here -> f submits +quest/finish & closes drawer
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Coop);
-        st.observe_quest_step_badge(" [Step 1/7]".into());
+        st.observe_quest_step_badge(" [Step 1/8]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "First Papers at the Registry".into(),
             turn_in_name: "Ilse Oduya-Brandt".into(),
@@ -15598,9 +15261,9 @@ mod tests {
         assert_eq!(out.commands, vec!["+quest/finish #55=tok-step1"]);
         assert_eq!(st.drawer, None);
 
-        // 2. Step 5 refitted in Works & Yard -> return to Rosalind in Exchange Hall
+        // 2. Step 2 refitted in Works & Yard -> return to Rosalind in Exchange Hall
         st.drawer = Some(PortDrawerKind::Industry);
-        st.observe_quest_step_badge(" [Step 5/7]".into());
+        st.observe_quest_step_badge(" [Step 2/8]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Refit the Dray".into(),
             turn_in_name: "Rosalind Qureshi-Mbeki".into(),
@@ -15613,7 +15276,7 @@ mod tests {
             ind_txt.contains(
                 "[QUEST READY] Refit the Dray -> Return to Rosalind Qureshi-Mbeki (Exchange Hall)"
             ),
-            "expected Step 5 Industry ready banner:\n{ind_txt}"
+            "expected Step 2 Industry ready banner:\n{ind_txt}"
         );
         let out2 = st.handle_drawer_key(Key::Char('f'), &[], Instant::now());
         assert!(out2.commands.is_empty());
@@ -15628,7 +15291,7 @@ mod tests {
         st.stowage_loaded = true;
         st.stowage.stores_days = 10;
         st.stowage.reaction_kg = 0;
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 6/8]".into());
         st.observe_quest_trade_needs(vec![
             QuestTradeNeed {
                 quest_title: "Stock the Locker and Tanks".into(),
@@ -15637,6 +15300,7 @@ mod tests {
                 target_quantity: 10,
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: "room.c08_chandlery".into(),
                 room_name: "Co-op Chandlery".into(),
             },
@@ -15647,6 +15311,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: "room.c07_exchange".into(),
                 room_name: "Exchange Hall".into(),
             },
@@ -15657,8 +15322,10 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
-            quantity: 40,
-            unit_price_minor: 500,
+            shop: None,
+            quantity: Some(40),
+            sold_whole: false,
+            unit_price_minor: Some(500),
             unit_mass_kg: 10,
             unit_vol_dm3: 10,
         }];
@@ -15690,8 +15357,10 @@ mod tests {
             good_id: "tacsim:propellant".into(),
             good_name: "Propellant".into(),
             vendor_name: "Exchange Hall".into(),
-            quantity: 50,
-            unit_price_minor: 800,
+            shop: None,
+            quantity: Some(50),
+            sold_whole: false,
+            unit_price_minor: Some(800),
             unit_mass_kg: 1000,
             unit_vol_dm3: 1000,
         }];
@@ -15727,8 +15396,8 @@ mod tests {
         st.docked = true;
         st.docked_port = Some("stickney".into());
         st.stowage_loaded = true;
-        st.stowage.reaction_kg = 0; // would normally trigger [CHECK] Fuel if not arrived
-        st.observe_quest_step_badge(" [Step 3/7]".into());
+        st.stowage.reaction_kg = 0; // would normally trigger [PROVISIONS SHORT] Fuel if not arrived
+        st.observe_quest_step_badge(" [Step 7/8]".into());
         st.observe_quest_guidance(
             Some(QuestTradeNeed {
                 quest_title: "Metals Down the Corridor".into(),
@@ -15753,7 +15422,7 @@ mod tests {
             ),
             "expected docked arrived banner:\n{aboard_txt}"
         );
-        assert!(!aboard_txt.contains("[CHECK] Fuel"));
+        assert!(!aboard_txt.contains("SHORT] Fuel"));
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
         assert_eq!(out.commands, vec!["+ship/leave"]);
         assert_eq!(st.drawer, None);
@@ -15785,6 +15454,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
         // 1. Mined ore still in rig hopper (hold 0t) -> [RECOVER RIG FIRST]
@@ -15832,6 +15506,7 @@ mod tests {
                 quest_key: "side.extra_shift".into(),
                 quest_title: "Optional Dockside Shift".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#42".into(),
@@ -15841,6 +15516,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         let best = st
@@ -15852,7 +15528,7 @@ mod tests {
         );
         assert_eq!(
             st.format_npc_interact_label("#42", "Maren Halvorsen", true),
-            "[!] Maren Halvorsen — Quest Available [Step 1/7] (+1 more)"
+            "[!] Maren Halvorsen — Quest Available [Step 1/8] (+1 more)"
         );
         st.selected_npc_name = "Maren Halvorsen".into();
         assert_eq!(
@@ -15881,7 +15557,7 @@ mod tests {
         // 1. Active quest ready to turn in here -> [QUEST READY] + f submits +quest/finish
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Jobs);
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 6/8]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Stock the Locker and Tanks".into(),
             turn_in_name: "Ilse Oduya-Brandt".into(),
@@ -15892,7 +15568,7 @@ mod tests {
         let ready_txt = render_drawer(&mut st);
         assert!(
             ready_txt.contains(
-                "[QUEST READY] Stock the Locker and Tanks -> f:Turn In to Ilse Oduya-Brandt (+quest/finish) [Step 2/7]"
+                "[QUEST READY] Stock the Locker and Tanks -> f:Turn In to Ilse Oduya-Brandt (+quest/finish) [Step 6/8]"
             ),
             "{ready_txt}"
         );
@@ -15900,19 +15576,25 @@ mod tests {
         assert_eq!(out_turn.commands, vec!["+quest/finish #18=tok-step2"]);
         assert_eq!(st.drawer, None);
 
-        // 2. Post-graduation 7/7 Corridor Captain -> green open contracts banner with f:haul & s:survey
+        // 2. Post-graduation 8/8 Corridor Captain -> green open contracts banner with f:haul & s:survey
         st.observe_quest_ready_turn_in(None);
         st.observe_quest_tour_mastered(true);
         st.drawer = Some(PortDrawerKind::Jobs);
         let master_txt = render_drawer(&mut st);
         assert!(
-            master_txt.contains("[★ CORRIDOR CAPTAIN 7/7] Tour Complete"),
+            master_txt.contains("[★ CORRIDOR CAPTAIN 8/8] Tour Complete"),
             "{master_txt}"
         );
         let out_haul = st.handle_drawer_key(Key::Char('f'), &[], Instant::now());
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
         let out_survey = st.handle_drawer_key(Key::Char('s'), &[], Instant::now());
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]
@@ -15940,7 +15622,7 @@ mod tests {
 
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Sailing);
-        st.observe_quest_step_badge(" [Step 6/7]".into());
+        st.observe_quest_step_badge(" [Step 4/8]".into());
         st.observe_quest_guidance(
             None,
             Some(QuestDestinationHint {
@@ -15956,6 +15638,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
         // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] + v emits +tv/1 recover go
@@ -15974,7 +15661,7 @@ mod tests {
         let rec_txt = buf_text(&rec_buf);
         assert!(
             rec_txt.contains(
-                "[RECOVER RIG FIRST] Stow mined carbon ore before return! (v:+tv/1 recover go) [Step 6/7]"
+                "[RECOVER RIG FIRST] Stow mined carbon ore before return! (v:+tv/1 recover go) [Step 4/8]"
             ),
             "{rec_txt}"
         );
@@ -16006,7 +15693,7 @@ mod tests {
         let ready_buf = render_drawer_buf(&mut st);
         let ready_txt = buf_text(&ready_buf);
         assert!(
-            ready_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
+            ready_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 4/8]"),
             "{ready_txt}"
         );
         assert_eq!(
@@ -16015,22 +15702,22 @@ mod tests {
             "ore hold ready banner should render in Green"
         );
         assert!(
-            ready_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            ready_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
             "{ready_txt}"
         );
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
         assert!(out_noop.commands.is_empty());
 
-        // 3. Fallback Step 6 (quest_dest_port = None) still renders Green [ORE HOLD READY] + pre-flight summary
+        // 3. Fallback Step 3 (quest_dest_port = None) still renders Green [ORE HOLD READY] + pre-flight summary
         st.observe_quest_guidance(None, None);
         let fallback_buf = render_drawer_buf(&mut st);
         let fallback_txt = buf_text(&fallback_buf);
         assert!(
-            fallback_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
+            fallback_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 4/8]"),
             "{fallback_txt}"
         );
         assert!(
-            fallback_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            fallback_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
             "{fallback_txt}"
         );
     }
@@ -16045,6 +15732,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
             st.ship_rooms.push(RoomGeom {
@@ -16140,7 +15832,7 @@ mod tests {
     fn nearby_interactables_show_focused_npc_quest_brief_and_distinct_marker_colors() {
         let mut st = PortWalkState::new();
         st.interactables = vec![InteractableTarget {
-            label: "[!] Maren Halvorsen — Quest Available [Step 1/7]".to_string(),
+            label: "[!] Maren Halvorsen — Quest Available [Step 1/8]".to_string(),
             action: InteractAction::OpenNpc {
                 id: "#11".to_string(),
                 name: "Maren Halvorsen".to_string(),
@@ -16160,6 +15852,7 @@ mod tests {
             quest_key: crate::tui::quests::GUIDED_TOUR_KEYS[0].to_string(),
             quest_title: "First Papers at the Registry".to_string(),
             category: "guided".to_string(),
+            command: String::new(),
         }]);
         let (sub_offer, col_offer) = st
             .focused_interactable_quest_subtitle()
@@ -16184,7 +15877,7 @@ mod tests {
 
         let backend = ratatui::backend::TestBackend::new(140, 14);
         let mut term = ratatui::Terminal::new(backend).expect("terminal");
-        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
             .expect("draw bottom panel");
         let buf = term.backend().buffer();
         let rendered: String = (0..buf.area.height)
@@ -16206,7 +15899,7 @@ mod tests {
         let mut st = PortWalkState::new();
         st.aboard_ship = true;
         st.active_location_key = "bridge".into();
-        st.observe_quest_step_badge(" [Step 6/7]".to_string());
+        st.observe_quest_step_badge(" [Step 4/8]".to_string());
         st.observe_quest_ship_target(Some("bay"));
         st.quest_dest_port = Some(crate::tui::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16220,9 +15913,14 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
-        // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]
+        // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 4/8]
         let now = std::time::Instant::now();
         let _ = st.observe_port_trade(
             &serde_json::json!({
@@ -16238,15 +15936,15 @@ mod tests {
         let (top_rec, _) = st.hud_lines("kitty");
         assert!(
             top_rec
-                .contains("[RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]"),
-            "expected rig-recovery deck cue with Step 6/7:\n{top_rec}"
+                .contains("[RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 4/8]"),
+            "expected rig-recovery deck cue with Step 4/8:\n{top_rec}"
         );
         assert!(
             !top_rec.contains("[QUEST] Dest: Ceres Freeport"),
             "must not show premature Dest before rig recovery:\n{top_rec}"
         );
 
-        // 2. After rig recovery (1t carbon_ore stowed) while in airlock targeting bridge -> [QUEST -> Deck: Bridge] [Step 6/7] & [ORE HOLD READY] Dest: Ceres Freeport
+        // 2. After rig recovery (1t carbon_ore stowed) while in airlock targeting bridge -> [QUEST -> Deck: Bridge] [Step 4/8] & [ORE HOLD READY] Dest: Ceres Freeport
         st.active_location_key = "airlock".into();
         st.observe_quest_ship_target(Some("bridge"));
         let _ = st.observe_port_trade(
@@ -16265,12 +15963,12 @@ mod tests {
         );
         let (top_ore, _) = st.hud_lines("kitty");
         assert!(
-            top_ore.contains("[QUEST -> Deck: Bridge] [Step 6/7]"),
-            "expected Bridge deck cue with Step 6/7:\n{top_ore}"
+            top_ore.contains("[QUEST -> Deck: Bridge] [Step 4/8]"),
+            "expected Bridge deck cue with Step 4/8:\n{top_ore}"
         );
         assert!(
-            top_ore.contains("[ORE HOLD READY] Dest: Ceres Freeport [Step 6/7]"),
-            "expected [ORE HOLD READY] Dest cue with Step 6/7:\n{top_ore}"
+            top_ore.contains("[ORE HOLD READY] Dest: Ceres Freeport [Step 4/8]"),
+            "expected [ORE HOLD READY] Dest cue with Step 4/8:\n{top_ore}"
         );
     }
 
@@ -16299,7 +15997,7 @@ mod tests {
 
         let now = Instant::now();
         let mut st = PortWalkState::new();
-        st.observe_quest_step_badge(" [Step 6/7]".into());
+        st.observe_quest_step_badge(" [Step 4/8]".into());
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -16307,6 +16005,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16340,7 +16043,7 @@ mod tests {
             let txt = buf_text(&buf);
             assert!(
                 txt.contains(
-                    "[RECOVER RIG FIRST] Stow mined carbon ore before turn-in! (f:+tv/1 recover go) [Step 6/7]"
+                    "[RECOVER RIG FIRST] Stow mined carbon ore before turn-in! (f:+tv/1 recover go) [Step 4/8]"
                 ),
                 "expected [RECOVER RIG FIRST] in drawer {kind:?}:\n{txt}"
             );
@@ -16397,7 +16100,7 @@ mod tests {
             let backend = TestBackend::new(140, 12);
             let mut terminal = Terminal::new(backend).expect("terminal");
             terminal
-                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
                 .expect("render bottom panel");
             terminal.backend().buffer().clone()
         };
@@ -16420,6 +16123,11 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
         st.observe_port_trade(
             &json!({
@@ -16436,18 +16144,6 @@ mod tests {
         // 1. Ceres Exchange with Rosalind turn_in marker while 0t carbon_ore stowed -> LightRed Recover Rig First
         let mut ex_amb = std::collections::BTreeMap::new();
         ex_amb.insert("tacsim".into(), json!({ "npc_ids": ["#31"] }));
-        ex_amb.insert(
-            "quest_markers".into(),
-            json!([{
-                "npc_id": "#31",
-                "npc_name": "Rosalind Qureshi-Mbeki",
-                "marker": "turn_in",
-                "symbol": "?",
-                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
-                "category": "guided"
-            }]),
-        );
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -16460,11 +16156,22 @@ mod tests {
             zone: None,
             ambient: ex_amb,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }] }))
+            .1,
+        );
         st.observe_room(&ex_view, Some("Pilot"));
         assert!(
             st.interactables
                 .iter()
-                .any(|it| it.label == "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]"),
+                .any(|it| it.label == "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 4/8]"),
             "expected guarded Rosalind label, got: {:?}",
             st.interactables
                 .iter()
@@ -16581,7 +16288,7 @@ mod tests {
         assert!(
             st.interactables
                 .iter()
-                .any(|it| it.label == "[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 6/7]"),
+                .any(|it| it.label == "[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 4/8]"),
             "expected Rosalind to flip live to Turn In Quest, got: {:?}",
             st.interactables
                 .iter()
@@ -16617,9 +16324,14 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
 
-        // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
+        // 1. Step 3 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
         //    bottom legend shows [!] f:Recover Rig (+tv/1 recover go), and pressing 'f' runs +tv/1 recover go.
         let (top_rec, bot_rec) = st.hud_lines("kitty");
         assert!(top_rec.contains("[RECOVER RIG FIRST]"), "{top_rec}");
@@ -16656,7 +16368,7 @@ mod tests {
         let out_bay_out = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_bay_out.commands, vec!["+tv/bay out"]);
 
-        // 3. Step 5 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
+        // 3. Step 2 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
         //    once cargo & stores are empty -> [Q] f:Refit Dray-P runs +coop/refit prospector.
         st.observe_quest_mining_status(None);
         st.aboard_ship = false;
@@ -16753,8 +16465,10 @@ mod tests {
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Freeport".into(),
-            quantity: 20,
-            unit_price_minor: 2000,
+            shop: None,
+            quantity: Some(20),
+            sold_whole: false,
+            unit_price_minor: Some(2000),
             unit_mass_kg: 1000,
             unit_vol_dm3: 500,
         }];
@@ -16785,8 +16499,10 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Voyage Provisions".into(),
             vendor_name: "Ceres Co-op".into(),
-            quantity: 50,
-            unit_price_minor: 1000,
+            shop: None,
+            quantity: Some(50),
+            sold_whole: false,
+            unit_price_minor: Some(1000),
             unit_mass_kg: 4,
             unit_vol_dm3: 4,
         });
@@ -16917,8 +16633,13 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
-        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_quest_step_badge("[Step 4/8]".into());
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -16948,7 +16669,7 @@ mod tests {
             Instant::now(),
         );
 
-        // 1. Just refitted in Step 5 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
+        // 1. Just refitted in Step 2 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
         assert!(!st.needs_surface_expedition_boarding());
         assert_eq!(
             st.origin_port_restock_desk(),
@@ -16991,7 +16712,7 @@ mod tests {
             "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
         );
 
-        // 2b. Sailing Drawer during Step 6 pre-mine shows [CHECK] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
+        // 2b. Sailing Drawer during Step 3 pre-mine shows [PROVISIONS SHORT] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
         st.drawer = Some(PortDrawerKind::Sailing);
         let backend = ratatui::backend::TestBackend::new(120, 24);
         let mut term = ratatui::Terminal::new(backend).expect("term");
@@ -17007,16 +16728,17 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            sail_txt.contains("[CHECK] Fuel 12t OK | Stores 0d!"),
-            "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
+            sail_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
+            "expected Step 3 Sailing Drawer pre-flight check:\n{sail_txt}"
         );
         assert!(
             sail_txt
                 .contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
-            "expected Step 6 Sailing Drawer Step Ashore cue:\n{sail_txt}"
+            "expected Step 3 Sailing Drawer Step Ashore cue:\n{sail_txt}"
         );
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
-        assert_eq!(out.commands, vec!["+ship/leave"]);
+        // The lock lets out only who stands in it, so they walk there from the bridge first.
+        assert_eq!(out.commands, vec!["goto passage"]);
         assert!(st.drawer.is_none());
 
         // 3. Provisions stocked -> flips cleanly to bridge (aboard) and Berth Gallery boarding (ashore)
@@ -17037,8 +16759,13 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
+            rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         }));
-        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_quest_step_badge("[Step 4/8]".into());
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -17091,7 +16818,7 @@ mod tests {
         }
         st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Restock (+ship/leave)")
         );
         let mut out_restock = WalkKeyOutcome::default();
@@ -17099,7 +16826,7 @@ mod tests {
         assert_eq!(out_restock.commands, vec!["+ship/leave"]);
         let (bay_blocked_top, _) = st.hud_lines("kitty");
         assert!(
-            bay_blocked_top.contains("[CHECK BEFORE UNDOCK] Rig Bay:")
+            bay_blocked_top.contains("[CHECK HOLD] Rig Bay:")
                 && bay_blocked_top.contains("(+ship/leave)")
                 && bay_blocked_top.contains("Restock provisions at Co-op Chandlery"),
             "expected docked bay restock HUD cue: {bay_blocked_top}"
@@ -17123,7 +16850,7 @@ mod tests {
         st.stowage.stores_days = 10;
         st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Plan Freeport Commons (+ship/plan commons)")
         );
         let mut out_plan = WalkKeyOutcome::default();
@@ -17131,7 +16858,7 @@ mod tests {
         assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
         let (bay_ready_top, _) = st.hud_lines("kitty");
         assert!(
-            bay_ready_top.contains("[PRE-FLIGHT OK] Rig Bay:")
+            bay_ready_top.contains("[READY TO LEAVE] Rig Bay:")
                 && bay_ready_top.contains("(+ship/plan commons)")
                 && bay_ready_top.contains("Sail to Ceres landing site"),
             "expected docked stocked bay flight cue: {bay_ready_top}"
@@ -17143,7 +16870,7 @@ mod tests {
 
         // 4. Settled on Freeport Commons surface pad -> restores normal Launch Surface Rig & [Q] Enter Vehicle Bay
         st.observe_room(&make_ship_room("bay", true, true, "commons"), Some("Pilot"));
-        assert_eq!(st.walk_quest_quick_action_label(), None);
+        assert_eq!(st.walk_quest_quick_action_label().as_deref(), None);
         let (pad_top, _) = st.hud_lines("kitty");
         assert!(
             pad_top.contains("[QUEST] Rig Bay:") && pad_top.contains("(+tv/1 launch go)"),
@@ -17174,6 +16901,7 @@ mod tests {
                 target_quantity: 1,
                 wants_buy: false,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
             }),
@@ -17216,7 +16944,7 @@ mod tests {
             .join("\n");
         assert!(
             sail_txt.contains("[ORE] Stow/mine carbon ore (+tv/1 recover go | +chart/ground)"),
-            "expected Step 7 ore recovery hint in Sailing Drawer:\n{sail_txt}"
+            "expected Step 4 ore recovery hint in Sailing Drawer:\n{sail_txt}"
         );
         assert!(
             !sail_txt.contains("Buy carbon ore"),
@@ -17293,7 +17021,7 @@ mod tests {
         st.current_venue = Some("ceres".into());
         st.active_location_key = "bridge".into();
 
-        // 1. Step 5 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
+        // 1. Step 2 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
         st.observe_quest_coop_action(Some(super::super::quests::QuestSuggestedAction {
             label: "Refit Dray-P".into(),
             command: "+coop/refit prospector".into(),
@@ -17316,7 +17044,7 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Clear Hold (+ship/leave)")
         );
         let out_clear = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17341,13 +17069,13 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Step Ashore to Refit (+ship/leave)")
         );
         let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_refit.commands, vec!["+ship/leave"]);
 
-        // 3. Step 3 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
+        // 3. Step 6 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
         st.observe_quest_coop_action(None);
         st.observe_quest_ship_target(Some("airlock"));
         st.observe_quest_guidance(
@@ -17358,6 +17086,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
             }),
@@ -17368,7 +17097,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Buy Cargo (+ship/leave)")
         );
 
@@ -17392,7 +17121,7 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Step Ashore (+ship/leave)")
         );
         let out_arr = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17416,6 +17145,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
             }),
@@ -17425,7 +17155,7 @@ mod tests {
                 port_label: "Stickney Yards".into(),
             }),
         );
-        // 1. Step 3 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
+        // 1. Step 6 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true, "venue": "ceres", "listings": [],
@@ -17444,10 +17174,10 @@ mod tests {
         let (top_buy, _) = st.hud_lines("kitty");
         assert!(
             top_buy.contains("[CHECK HOLD] Buy metals (+ship/leave)"),
-            "expected Step 3 Buy metals HUD guard:\n{top_buy}"
+            "expected Step 6 Buy metals HUD guard:\n{top_buy}"
         );
 
-        // 2. Step 3 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
+        // 2. Step 6 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true, "venue": "ceres", "listings": [],
@@ -17466,10 +17196,10 @@ mod tests {
         let (top_restock, _) = st.hud_lines("kitty");
         assert!(
             top_restock.contains("[CHECK HOLD] Restock provisions (+ship/leave)"),
-            "expected Step 3 Restock provisions HUD guard:\n{top_restock}"
+            "expected Step 6 Restock provisions HUD guard:\n{top_restock}"
         );
 
-        // 3. Step 7 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
+        // 3. Step 4 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
         st.observe_quest_guidance(
             Some(super::super::quests::QuestTradeNeed {
                 quest_title: "Deliver Your Mined Ore to Market".into(),
@@ -17478,6 +17208,7 @@ mod tests {
                 target_quantity: 1,
                 wants_buy: false,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
             }),
@@ -17505,10 +17236,10 @@ mod tests {
         let (top_s7, _) = st.hud_lines("kitty");
         assert!(
             top_s7.contains("[CHECK HOLD] Recover Rig (+tv/1 recover go)"),
-            "expected Step 7 missing ore HUD guard:\n{top_s7}"
+            "expected Step 4 missing ore HUD guard:\n{top_s7}"
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Recover Rig (+tv/1 recover go)")
         );
         let out_s7 = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17573,7 +17304,7 @@ mod tests {
 
         // Open Sim drawer, cycle filter to Gunnery (`l`), verify filter wraps, then Enter launches drill & closes drawer.
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries);
         assert_eq!(st.drawer, Some(PortDrawerKind::Sim));
         assert_eq!(st.sim_tour_filter, 0);
 
@@ -17586,6 +17317,59 @@ mod tests {
             st.drawer, None,
             "Launching a sim drill must auto-close the drawer"
         );
+    }
+
+    #[test]
+    fn the_simulator_center_offers_no_drill() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": false,
+                    "room": "lobby",
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [{
+                        "id": "gunnery",
+                        "title": "Belt Gunnery Qualification",
+                        "target_s": 180,
+                        "leaderboard": []
+                    }]
+                }
+            }),
+            now,
+        );
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries);
+
+        for key in [Key::Char('r'), Key::Char('n'), Key::Char('c')] {
+            assert!(press(&mut st, key).commands.is_empty());
+            assert_eq!(st.drawer, Some(PortDrawerKind::Sim));
+        }
+        press(&mut st, Key::Char('l'));
+        let text = drawn_drawer(&st);
+        assert!(!text.contains("SIM DRILL"), "{text}");
+        assert!(!text.contains("launch drill below"), "{text}");
+        // On a line of its own, for the career line is cut at the drawer's width.
+        let on_its_own = |l: &str| l.contains(SIM_DRILLS_ELSEWHERE) && !l.contains("Career");
+        assert!(text.lines().any(on_its_own), "{text}");
+        let sheet: String = st
+            .sim_honors_sheet_lines()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(sheet.contains("Simulator Honors"), "{sheet}");
+        assert!(!sheet.contains("SIM DRILL"), "{sheet}");
+
+        // Enter on the fresh drawer, and on its last row.
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM TOURNAMENT"]);
+        for _ in 0..SIM_LOADOUTS.len() {
+            press(&mut st, Key::Down);
+        }
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM START"]);
     }
 
     #[test]
@@ -17752,13 +17536,13 @@ mod tests {
 
         // Open Sim drawer -> `r` launches Re-fly drill and closes drawer
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries);
         let refly = st.handle_key(Key::Char('r'), false, false, &[], now);
         assert_eq!(refly.commands, vec!["SIM DRILL gunnery"]);
         assert_eq!(st.drawer, None);
 
         // Re-open Sim drawer -> `n` launches Next Drill and closes drawer
-        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries);
         let next = st.handle_key(Key::Char('n'), false, false, &[], now);
         assert_eq!(next.commands, vec!["SIM DRILL gauntlet"]);
         assert_eq!(st.drawer, None);
@@ -18142,15 +17926,27 @@ mod tests {
         );
         assert_eq!(
             apply_npc_address_prefill(
-                "say Rosalind, how do I sell ore?",
-                "Margit Søndergaard-Achebe",
-                &cast
+                "say Yusra \"Ma\" Petrossian, how do I sell ore?",
+                "Margit Søndergaard-Achebe"
             ),
-            "say Margit, how do I sell ore?"
+            "say Margit Søndergaard-Achebe, how do I sell ore?"
         );
         assert_eq!(
-            apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki", &cast),
-            "say Rosalind, "
+            apply_npc_address_prefill("say \"Hi\" they said, and left", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, \"Hi\" they said, and left"
+        );
+        assert_eq!(
+            apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, "
+        );
+        assert_eq!(
+            apply_npc_address_prefill("鉱石です", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, 鉱石です"
+        );
+        let nobody = PortWalkState::new();
+        assert_eq!(
+            nobody.detect_handoff_colleague("Rosalind", "鉱石です"),
+            None
         );
 
         let now = Instant::now();
@@ -18213,12 +18009,22 @@ mod tests {
             "Talk drawer must render quick-address chips with thinking pulse: {rendered}"
         );
 
+        let out = st.handle_key(Key::Enter, false, false, &[], now);
+        let question = NPC_TOPICS[0].1;
+        assert_eq!(
+            out.commands,
+            [format!("say Margit Søndergaard-Achebe, {question}")]
+        );
+
         let out = st.handle_key(Key::Char('t'), false, false, &[], now);
         assert!(
             out.commands.is_empty(),
             "t quick-address must prefill, never auto-send"
         );
-        assert_eq!(out.prefill_input.as_deref(), Some("say Margit, "));
+        assert_eq!(
+            out.prefill_input.as_deref(),
+            Some("say Margit Søndergaard-Achebe, ")
+        );
         assert!(!st.drawer_open());
     }
 
@@ -18269,7 +18075,7 @@ mod tests {
         );
         assert_eq!(
             st.avatar_posture_badge(t0 + Duration::from_secs(6)),
-            "Listening: Margit Søndergaard-Acheb"
+            "Listening: Margit Søndergaard-Ache…"
         );
     }
 
@@ -18371,7 +18177,7 @@ mod tests {
         );
 
         let mut queries = Vec::new();
-        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries);
         st.handle_key(Key::Char('l'), false, false, &[], now);
         assert_eq!(st.sim_tour_filter, 1);
         assert_eq!(st.sim_tour_scope, SimTournamentScope::All);
@@ -18455,8 +18261,8 @@ mod tests {
                 "market_bulletins": {
                     "by_good": {
                         "metals": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "ask_qty": 25, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "bid_qty": 20, "is_current_port": false }
+                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "best_ask_qty": 25, "is_current_port": true },
+                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "best_bid_qty": 20, "is_current_port": false }
                         ]
                     }
                 },
@@ -18499,8 +18305,9 @@ mod tests {
         );
 
         // B-85: Sailing `x` and `u` require 2-step confirmation
+        st.read_a_plan();
         let mut q = Vec::new();
-        st.open_drawer(PortDrawerKind::Sailing, &[], &mut q, now);
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut q);
         let x1 = st.handle_key(Key::Char('x'), false, false, &[], now);
         assert!(x1.commands.is_empty(), "1st `x` must only arm");
         let _ = st.handle_key(Key::Down, false, false, &[], now); // cancels arm
@@ -18511,19 +18318,25 @@ mod tests {
 
         let u1 = st.handle_key(Key::Char('u'), false, false, &[], now);
         assert!(u1.commands.is_empty(), "1st `u` must only arm");
-        let u2 = st.handle_key(Key::Char('u'), false, false, &[], now);
+        let held = st.handle_key(Key::Char('u'), false, false, &[], now);
+        assert!(held.commands.is_empty(), "a held key is no second press");
+        let later = now + Duration::from_secs(2);
+        let u2 = st.handle_key(Key::Char('u'), false, false, &[], later);
         assert_eq!(u2.commands.len(), 1);
         assert!(u2.commands[0].starts_with("+ship/undock "));
 
         // B-64: Arbitrage Enter requires 2-step confirm and files ONLY buy leg (short=hold)
-        st.open_trade_subtab(3, &[], &mut q, now);
+        st.open_trade_subtab(3, &[], &mut q);
         let a1 = st.handle_key(Key::Enter, false, false, &[], now);
         assert!(a1.commands.is_empty(), "1st Enter on arbitrage must arm");
         let a2 = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(a2.commands, vec!["+ship/order buy metals 5 short=hold"]);
+        assert_eq!(
+            a2.commands,
+            vec!["+ship/order buy metals 5 max=180 short=hold"]
+        );
 
         // B-108: Onboard ship simulator blocks d/p/e
-        st.open_drawer(PortDrawerKind::Sim, &[], &mut q, now);
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut q);
         assert!(
             st.handle_key(Key::Char('d'), false, false, &[], now)
                 .commands
@@ -18538,6 +18351,192 @@ mod tests {
             st.handle_key(Key::Char('e'), false, false, &[], now)
                 .commands
                 .is_empty()
+        );
+    }
+
+    fn press(st: &mut PortWalkState, key: Key) -> WalkKeyOutcome {
+        st.handle_key(key, false, false, &[], Instant::now())
+    }
+
+    fn drawn_drawer(st: &PortWalkState) -> String {
+        let backend = ratatui::backend::TestBackend::new(120, 34);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| st.draw_modal_overlay(f, f.area(), true))
+            .expect("draw");
+        let buf = term.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                let row = (0..buf.area.width).map(|x| buf[(x, y)].symbol());
+                row.collect::<String>() + "\n"
+            })
+            .collect()
+    }
+
+    /// The real frame with only its 7.62 mm listing, sold whole at 40 units for 25.00 cr each.
+    fn whole_lot_frame() -> Value {
+        let mut frame = trade_fixture();
+        let rows = frame["listings"].as_array().expect("listings");
+        let mut lot = rows
+            .iter()
+            .find(|r| r["good"] == "ammo_ball_762")
+            .expect("the lot")
+            .clone();
+        lot["is_exact_lot"] = true.into();
+        lot["available_qty"] = 40.into();
+        frame["listings"] = json!([lot]);
+        frame
+    }
+
+    /// B-473: a lot that the server sells only whole is quoted whole, and the first press says so.
+    /// Letting go of its key does not cancel.
+    #[test]
+    fn a_lot_sold_whole_is_quoted_whole_and_asks_first() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&whole_lot_frame(), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new());
+        assert!(drawn_drawer(&st).contains("sold whole"));
+
+        for key in [Key::Enter, Key::Char('b')] {
+            assert!(press(&mut st, key).commands.is_empty(), "{key:?} asks");
+            let asked = st.drawer_log.back().expect("the question");
+            assert!(asked.contains("Sold whole: 40 x"), "{asked}");
+            assert!(asked.contains("1000.00 cr"), "{asked}");
+            let _ = press(&mut st, Key::Char('v'));
+            assert!(
+                press(&mut st, key).commands.is_empty(),
+                "another key cancels"
+            );
+            let _ = press(&mut st, Key::CharRelease('b'));
+            assert_eq!(press(&mut st, key).commands, ["+market/quote 68=40"]);
+            // The server refused, and the key was let go.
+            st.pending_quote = None;
+            st.spending = spending::Spending::default();
+        }
+
+        // Max Fit takes all of it or nothing.
+        let _ = press(&mut st, Key::Char('m'));
+        let _ = press(&mut st, Key::Enter);
+        let bought = press(&mut st, Key::Enter);
+        assert_eq!(bought.commands, ["+market/quote 68=40"]);
+        let mut poor = whole_lot_frame();
+        poor["balance_minor"] = 25_000.into();
+        let _ = st.observe_port_trade(&poor, now);
+        assert!(press(&mut st, Key::Enter).commands.is_empty());
+        let said = st.drawer_log.back().expect("the reason");
+        assert_eq!(said, "[BUY] Short 750 cr.");
+    }
+
+    /// B-475: a refresh that lands between the ask for the next page and that page replaces the
+    /// list, and the page still goes under it. The server pages from the newest id down. A page that
+    /// does not go on where the list ends is not in it, or rows in between would be missing.
+    #[test]
+    fn a_refresh_in_flight_does_not_lose_the_first_page() {
+        let page = |after: Option<i64>, ids: &[i64], next: Option<i64>| {
+            let mut frame = trade_fixture();
+            if let Some(after) = after {
+                frame["params"] = json!({ "sections": ["listings"], "after": after });
+            }
+            let row = first_listing(&frame, "ask").clone();
+            frame["listings"] = ids
+                .iter()
+                .map(|id| {
+                    let mut row = row.clone();
+                    row["id"] = (*id).into();
+                    row
+                })
+                .collect();
+            frame["next_after"] = next.into();
+            frame
+        };
+        let ids =
+            |st: &PortWalkState| -> Vec<i64> { st.asks.iter().map(|a| a.listing_id).collect() };
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&page(None, &[73, 71], Some(71)), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new());
+        assert!(press(&mut st, Key::Char('>')).queries.is_empty());
+        assert_eq!(st.trade_page, Some(71));
+        let _ = st.observe_port_trade(&page(None, &[74, 73, 71], Some(71)), now);
+        assert_eq!(ids(&st), [74, 73, 71], "the refresh");
+        let second = page(Some(71), &[66, 64], Some(64));
+        for _ in 0..2 {
+            let _ = st.observe_port_trade(&second, now);
+            assert_eq!(ids(&st), [74, 73, 71, 66, 64]);
+            assert_eq!(st.trade_next_after, Some(64), "the same page again");
+        }
+        let _ = st.observe_port_trade(&page(None, &[75, 74, 73], Some(73)), now);
+        let _ = st.observe_port_trade(&second, now);
+        assert_eq!(
+            ids(&st),
+            [75, 74, 73, 71, 66, 64],
+            "old until they are read again"
+        );
+        assert_eq!(st.trade_next_after, Some(73));
+
+        let mut elsewhere = json!({ "venue": "stickney", "balance_minor": 5 });
+        let _ = st.observe_port_trade(&elsewhere, now);
+        assert_eq!(ids(&st), [0; 0], "the board of the last port");
+        elsewhere["listings"] = page(None, &[12, 11], None)["listings"].clone();
+        let _ = st.observe_port_trade(&elsewhere, now);
+        assert_eq!((ids(&st), st.trade_next_after), (vec![12, 11], None));
+    }
+
+    /// B-373 and B-371: a frame with a shorter list leaves the cursor on the row that is drawn as
+    /// picked, so Enter acts on it; and the arbitrage pane promises only what Enter does.
+    #[test]
+    fn a_shorter_list_keeps_the_picked_row() {
+        let frame = |goods: &[&str]| {
+            let mut frame = trade_fixture();
+            let hold = &mut frame["ship"]["stowage"];
+            hold["charter_locked"] = false.into();
+            hold["stays_aboard"] = Value::Null;
+            let item = hold["items"][0].clone();
+            let rows = goods.iter().map(|good| {
+                let mut item = item.clone();
+                item["good"] = (*good).into();
+                item
+            });
+            hold["items"] = rows.collect();
+            frame["locker"]["open"] = true.into();
+            frame["locker"]["vault_id"] = 77.into();
+            let quotes = json!([
+                { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport",
+                  "best_ask_minor": 18_000, "best_ask_qty": 25, "is_current_port": true },
+                { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards",
+                  "best_bid_minor": 26_000, "best_bid_qty": 20, "is_current_port": false }
+            ]);
+            let by_good: serde_json::Map<String, Value> = goods
+                .iter()
+                .map(|good| ((*good).to_string(), quotes.clone()))
+                .collect();
+            frame["market_bulletins"]["by_good"] = by_good.into();
+            frame
+        };
+        let now = Instant::now();
+        let shorten = |tab: usize| {
+            let mut st = PortWalkState::new();
+            let _ = st.observe_port_trade(&frame(&["metals", "volatiles"]), now);
+            st.open_trade_subtab(tab, &[], &mut Vec::new());
+            let _ = press(&mut st, Key::Down);
+            assert_eq!(st.cursor_row, 1);
+            let _ = st.observe_port_trade(&frame(&["metals"]), now);
+            st
+        };
+        let mut hold = shorten(2);
+        assert_eq!(
+            press(&mut hold, Key::Enter).commands,
+            ["@inv/move 167/metals:3=77"]
+        );
+
+        let mut arbitrage = shorten(3);
+        let text = drawn_drawer(&arbitrage);
+        assert!(text.contains("Enter: queue the buy order"), "{text}");
+        assert!(!text.contains("loop"), "{text}");
+        let _ = press(&mut arbitrage, Key::Enter);
+        assert_eq!(
+            press(&mut arbitrage, Key::Enter).commands,
+            ["+ship/order buy metals 5 max=180 short=hold"]
         );
     }
 }

@@ -139,17 +139,37 @@ pub(crate) fn board_escort(rig: &mut Rig, pilot: ObjId, tv: ObjId) {
         channels, 3,
         "the escort's one console carries helm, sensors and fire"
     );
-    let focus = run(&mut rig.tw, pilot, &format!("+focus #{}/pilot", tv.0));
-    assert!(!focus.contains("Usage"), "{focus}");
+    // The clients read the unit's number from these two lines and send it back: in the cab its
+    // name matches nothing (53a B-080).
+    let billets = run(&mut rig.tw, pilot, "+stations");
+    let unit = number_in(&billets, "`pilot`");
+    let focus = run(&mut rig.tw, pilot, &format!("+focus #{unit}/pilot"));
+    assert!(
+        focus.contains("You take foreground control of `pilot`"),
+        "{focus}"
+    );
+    assert_eq!(unit, tv.0, "{billets}");
     let handoff = run(
         &mut rig.tw,
         pilot,
-        &format!("@station/handoff #{}/pilot", tv.0),
+        &format!("@station/handoff #{unit}/pilot"),
     );
-    let _ = handoff;
+    assert!(!handoff.contains("No such station"), "{handoff}");
+    let shown = run(&mut rig.tw, pilot, "@station/show");
+    assert_eq!(number_in(&shown, "`pilot`"), tv.0, "{shown}");
     for _ in 0..3 {
         let _ = second(rig);
     }
+}
+
+/// The number that the line of `said` with `word` in it prints as `(#<n>)`.
+fn number_in(said: &str, word: &str) -> u32 {
+    said.lines()
+        .find(|line| line.contains(word))
+        .and_then(|line| line.split_once("(#"))
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .and_then(|(number, _)| number.parse().ok())
+        .unwrap_or_else(|| panic!("no unit number for {word}: {said}"))
 }
 
 /// Hits in `lines` fired by `shooter` that struck `target`.

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using TacSim.Arena;
 using TacSim.Core;
@@ -47,15 +49,53 @@ namespace TacSim.Tests
             string portTradeJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "port", "port_trade.json"));
             var tradeState = new TacSimTradeAndShipState();
             tradeState.ApplyPortTradeFeed(JsonNode.Parse(portTradeJson));
-            Assert.IsFalse(string.IsNullOrEmpty(tradeState.ActiveVenue), "port_trade.json must populate ActiveVenue");
+            // Each value under the key that the server sends it by (B-355).
+            Assert.AreEqual("ceres", tradeState.ActiveVenue);
+            Assert.AreEqual("25000.00cr", tradeState.CreditsText);
+            // The client can also read the sum out of its text, so the number is checked without the text.
+            var numberOnly = new TacSimTradeAndShipState();
+            numberOnly.ApplyPortTradeFeed(JsonNode.Parse(portTradeJson.Replace(@"""balance_text"": ""25000.00cr""", @"""balance_text"": """"")));
+            Assert.AreEqual(2_500_000L, numberOnly.CreditsMinor);
+            Assert.AreEqual("#412", tradeState.ShipHullId);
+            Assert.AreEqual("Salt Moth", tradeState.ShipHullName);
+            Assert.AreEqual("Dray", tradeState.ShipHullClass);
+            Assert.AreEqual("ceres_port", tradeState.ShipDockedPort);
+            Assert.AreEqual(100, tradeState.HoldMassLimitTonnes);
+            var held = tradeState.CargoLots.Single();
+            Assert.AreEqual(("metals", 3, 3000L), (held.GoodId, held.Quantity, held.TotalMassKg));
+            Assert.AreEqual(20, tradeState.Listings.Count);
+            Assert.AreEqual(9UL, tradeState.NextAfterListingId);
+            var ask = tradeState.Listings.Single(l => l.ListingId == 63);
+            Assert.AreEqual(("metals", 4000, 20_000L, false, true), (ask.GoodCode, ask.Quantity, ask.UnitPriceMinor, ask.IsWantedBid, ask.IsFunded));
+            Assert.IsTrue(tradeState.Listings.Single(l => l.ListingId == 18).IsWantedBid);
+            Assert.AreEqual(11, tradeState.BerthDockedHulls.Count);
+            Assert.AreEqual("#412 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
 
-            // 2. replay.json -> TacSimArenaReplayModel (with 3-element destroyed [t, victim, by])
+            // 2. replay.json -> TacSimArenaReplayModel
             string replayJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay.json"));
             Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(JsonNode.Parse(replayJson), out var replayDoc));
             Assert.AreEqual(7UL, replayDoc.MatchId);
             Assert.AreEqual(4, replayDoc.Roster.Count);
             Assert.AreEqual(1, replayDoc.Destroyed.Count);
-            Assert.IsTrue(replayDoc.Destroyed[0].HasAuthoritativeKiller, "PR 1 blessed replay.json carries 3-element destroyed row");
+
+            // The recorded match that all three clients are held to (doc 53 unit CL.16): this client prints
+            // the server's score, which the rows of the document do not add up to.
+            string scoreJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay_score.json"));
+            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(JsonNode.Parse(scoreJson), out var scored));
+            CollectionAssert.AreEqual(
+                new[] { "5/9 shots hit (55%), 1 kill", "1/2 shots hit (50%), 1 kill", "1/4 shots hit (25%), 0 kills", "no shots" },
+                scored.Score.Units);
+            Assert.AreEqual("Red: 6/11 shots hit (54%), 2 kills", scored.Score.Red);
+            Assert.AreEqual("Blue: 1/4 shots hit (25%), 0 kills", scored.Score.Blue);
+            Assert.AreEqual("Top Gun: RA, 5/9 shots hit (55%), 1 kill", scored.Score.Best);
+            Assert.AreEqual(0, scored.Score.BestUnit);
+            Assert.AreEqual(
+                "Match 7 [hold]: red won (blue eliminated). Red, 2 of 2 left: 6/11 shots hit (54%), 2 kills. " +
+                "Blue, 1 of 2 left: 1/4 shots hit (25%), 0 kills. Top Gun: RA, 5/9 shots hit (55%), 1 kill.",
+                scored.Score.Report);
+            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(
+                JsonNode.Parse(scoreJson.Replace("\"best_unit\": 0", "\"best_unit\": null")), out var nobody));
+            Assert.AreEqual(-1, nobody.Score.BestUnit);
 
             // 3. cockpit_frame.json -> OocArenaController
             string cockpitJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "cockpit", "cockpit_frame.json"));
@@ -65,7 +105,8 @@ namespace TacSim.Tests
                 var arena = arenaGo.AddComponent<OocArenaController>();
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(cockpitJson));
                 Assert.IsFalse(string.IsNullOrEmpty(arena.State.Callsign), "cockpit_frame.json must hydrate Callsign");
-                Assert.IsFalse(arena.State.HasHoldControlScore, "B-197/B-41: live server frame omits hold_score");
+                // One frame of the match is enough, so a client opened again shows the same score (CL.16).
+                Assert.AreEqual("2/3 shots hit (66%), 0 kills", arena.State.ScoreText);
             }
             finally
             {
@@ -151,7 +192,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""Rock A [S-TYPE]"", ""x_km"": 3, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.015, ""vy_kms"": 0, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 250, ""speed_mps"": 12,
                     ""mining"": { ""cluster"": ""ceres_halo"", ""approaching_rock"": ""A"", ""active_drones"": 1, ""laser"": { ""rock"": ""A"", ""family"": ""metals"" } }
@@ -160,14 +201,14 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.TryGetRockRelSpeedMps("A", out double rockSpd));
                 Assert.AreEqual(15.0, rockSpd, 0.2, "B-196: Rock relative speed must compute from blip velocity");
 
-                overlays.ObserveSpaceSysLine("Decoupled from corridor leg; free flight active.");
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 var sent = new List<string>();
                 overlays.OnCommandRequested += c => sent.Add(c);
                 Assert.IsTrue(overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
+                CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
 
                 // B-168: Disabled hull + mining wing telemetry must clear cleanly on ResetSessionState()
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
                 Assert.IsTrue(space.IsHullWrecked);
                 space.ResetSessionState();
                 Assert.IsFalse(space.HasExplicitHullDisabled);
@@ -185,8 +226,8 @@ namespace TacSim.Tests
                         { ""id"": ""cust_1"", ""label"": ""Customs"", ""kind"": ""ship"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 300,
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
+                    ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 100, ""delta_v_mps"": 300,
                     ""fire"": { ""lock_id"": ""cust_1"", ""lock"": { ""id"": ""cust_1"", ""label"": ""Customs"", ""range_m"": 8000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 Assert.IsTrue(space.IsInActiveSpaceBubble());
@@ -199,20 +240,12 @@ namespace TacSim.Tests
 
                 // B-196: B-31 hull.<N> normalization
                 Assert.AreEqual("+helm/tow #42", TacSimSpaceCombatTactics.BuildSalvageTowCommand("hull.42", release: false));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("hull.42"));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("#42"));
-
-                // B-196: B-30 BridgeSeatHasChannel permissions
-                Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "movement"));
-                Assert.IsFalse(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "fire"));
-                Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("tactical", "fire"));
-                Assert.IsFalse(TacSimSpaceCombatTactics.BridgeSeatHasChannel("tactical", "movement"));
 
                 // B-195: refused clears stale holotank & cockpit
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
                 Assert.AreEqual(0, space.RadarBlips.Count);
                 Assert.AreEqual(string.Empty, space.BubbleTitle);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""refused"": true }"));
                 Assert.IsFalse(space.HasAuthoritativeFireBlock);
                 Assert.AreEqual(string.Empty, space.LockedContactId);
             }
@@ -264,67 +297,6 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(rootGo);
             }
-        }
-
-        [Test]
-        public void B192_B193_B209_T21_UnityReplayScorecard_AuthoritativeByFriendlyFireCutAndFlyingShots()
-        {
-            var raw = JsonNode.Parse(@"{
-                ""schema"": { ""shape"": ""replay"" },
-                ""match"": 505,
-                ""end_ms"": 45000,
-                ""roster"": [
-                    { ""callsign"": ""RA"", ""team"": ""red"" },
-                    { ""callsign"": ""RB"", ""team"": ""red"" },
-                    { ""callsign"": ""BA"", ""team"": ""blue"" },
-                    { ""callsign"": ""BB"", ""team"": ""blue"" }
-                ],
-                ""keyframes"": [[0, [[10, 10, 0], [12, 10, 0], [20, 20, 180], [22, 20, 180]]]],
-                ""shots"": [
-                    [10000, 0, 2, ""hit""],
-                    [12000, 1, 2, ""hit""],
-                    [14000, 0, 1, ""hit""],
-                    [16000, 2, 0, ""flying""]
-                ],
-                ""destroyed"": [
-                    [13000, 2, 0],
-                    [20000, 3, null],
-                    [21000, 1, 0]
-                ],
-                ""truncated"": true,
-                ""cut"": [""shots""]
-            }");
-
-            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(raw, out var doc));
-            Assert.IsTrue(doc.ShotsTruncated);
-            Assert.AreEqual(3, doc.Destroyed.Count);
-            Assert.IsTrue(doc.Destroyed[0].HasAuthoritativeKiller);
-            Assert.AreEqual(0, doc.Destroyed[0].KillerIndex);
-            Assert.AreEqual(-1, doc.Destroyed[1].KillerIndex);
-
-            TacSimArenaReplayModel.ComputeUnitScorecard(doc, 45000f, out var shots, out var hits, out var kills, out int topGun);
-            Assert.AreEqual(2, shots[0], "RA fired 2 resolved shots (enemy hit + friendly fire)");
-            Assert.AreEqual(1, hits[0], "B-192: Friendly fire must NOT count as a credited hit");
-            Assert.AreEqual(1, kills[0], "B-192: Authoritative killer RA gets BA, NOT friendly-fire RB");
-            Assert.AreEqual(0, kills[1], "B-192: Authoritative by overrides RB's later hit");
-            Assert.AreEqual(0, shots[2], "B-209: Flying shot must NOT count in resolved shots");
-            Assert.AreEqual(0, topGun);
-
-            // Legacy 2-element destroyed with cut:["shots"] stays unattributed
-            var cutRaw = JsonNode.Parse(@"{
-                ""schema"": { ""shape"": ""replay"" },
-                ""match"": 506,
-                ""end_ms"": 40000,
-                ""roster"": [{ ""callsign"": ""RA"", ""team"": ""red"" }, { ""callsign"": ""BA"", ""team"": ""blue"" }],
-                ""keyframes"": [],
-                ""shots"": [[5000, 0, 1, ""hit""]],
-                ""destroyed"": [[35000, 1]],
-                ""truncated"": true,
-                ""cut"": [""shots""]
-            }");
-            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(cutRaw, out var cutDoc));
-            TacSimArenaReplayModel.ComputeUnitScorecard(cutDoc, 40000f, out _, out _, out var cutKills, out _);
-            Assert.AreEqual(0, cutKills[0], "B-192: Legacy 2-element fallback must not fire when cut includes shots");
         }
 
         [Test]
@@ -381,8 +353,8 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""published_ic_day"": 5,
                     ""by_good"": {
-                        ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }],
-                        ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }]
+                        ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }],
+                        ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }]
                     }
                 }
             }"));

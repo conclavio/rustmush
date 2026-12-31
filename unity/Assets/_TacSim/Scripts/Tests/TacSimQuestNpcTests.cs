@@ -283,13 +283,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_AuditsGiverWorkloadAndRebalancesExcessQuestsIdempotently()
+        public void QuestNpcView_AuditsGiverWorkload()
         {
             var go = new GameObject("TestGiverWorkloadView");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var view = new TacSimQuestNpcView(go.transform, null, (_, __) => { }, _ => { }, () => { });
                 var cat = ContentStudioCatalog.Empty();
                 var n1 = new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.oduya", Name = "Oduya", RoomPack = "neighborhood.ceres_freeport" };
                 n1.Interfaces.Add("quest");
@@ -311,16 +310,67 @@ namespace TacSim.Tests
                 view.Refresh(ContentStudioTab.Quests, "tacsim.quests.heavy", doc, "quest.a", cat);
                 Assert.IsNotNull(view.LastGiverWorkloadReport);
                 Assert.IsFalse(view.LastGiverWorkloadReport.Balanced);
-                Assert.AreEqual(1, view.LastGiverWorkloadReport.RebalanceableCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
 
-                var reb = view.TriggerRebalanceQuestGivers(3);
-                Assert.IsNotNull(reb);
-                Assert.IsTrue(reb.Changed);
-                Assert.AreEqual(1, reb.ReassignedCount);
-                Assert.AreEqual("npc.akintola", reb.Moves[0].ToNpcId);
-                Assert.IsNotNull(committed);
-                Assert.IsTrue(reb.AfterReport.Balanced);
-                Assert.IsFalse(TacSimQuestNpcGraphModel.RebalanceGiverWorkload(committed, cat, 3).Changed);
+        [Test]
+        public void ChangeRole_NamesTheContractItRemovesAndAsksFirst()
+        {
+            var go = new GameObject("TestChangeRole");
+            try
+            {
+                JsonNode doc = TacSimStationTestGround.Shipped("crew/ceres.json");
+                string message = string.Empty;
+                int commits = 0;
+                const string ilya = "npc.ilya_mendes";
+                TacSimQuestNpcView view = null;
+                void Show() => view.Refresh(ContentStudioTab.Npcs, "tacsim.crew.ceres", doc, ilya, ContentStudioCatalog.Empty());
+                view = new TacSimQuestNpcView(go.transform, null, (d, m) => { doc = d; message = m; commits++; Show(); }, _ => { }, () => { });
+                string Role() => TacSimContentStudioModel.ExtractNpcModels(doc).Find(n => n.EntryId == ilya).Role;
+                string offer = null;
+                foreach (var kv in doc["entries"].AsObject())
+                    if (kv.Value.Str("kind", "") == "crew_offer" && kv.Value["def"].Str("npc", "") == ilya) offer = kv.Key;
+                Show();
+                Assert.AreEqual("crew", Role());
+
+                // The first press on the action only opens the picker, and the first press on a role only asks.
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(3);
+                Assert.AreEqual(0, commits);
+                StringAssert.Contains(offer, view.DetailText);
+                Show();
+                StringAssert.Contains(offer, view.DetailText);
+
+                // Keep crew closes the picker, and the question with it.
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(3);
+                Assert.AreEqual(0, commits);
+                view.TriggerQuickAction(3);
+                Assert.AreEqual(1, commits);
+                Assert.AreEqual("passenger", Role());
+                StringAssert.Contains($"Removed {offer}", message);
+
+                // Back to crew: the passenger contract is named in its turn, and a crew offer is written.
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(2);
+                StringAssert.Contains("passenger.ilya_mendes", view.DetailText);
+                view.TriggerQuickAction(2);
+                Assert.AreEqual("crew", Role());
+
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(1);
+                view.TriggerQuickAction(1);
+                Assert.AreEqual("station", Role());
+                int before = commits;
+                view.TriggerQuickAction(2);
+                view.TriggerQuickAction(2);
+                Assert.AreEqual(before + 1, commits, "Nothing is lost, so one press is enough.");
+                Assert.AreEqual("crew", Role());
             }
             finally
             {

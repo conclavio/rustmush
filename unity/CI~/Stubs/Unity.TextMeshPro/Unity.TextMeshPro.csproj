@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="TextMeshProStubs.cs" />
+    <ProjectReference Include="$(Stubs)UnityEngine/UnityEngine.csproj" />
+    <ProjectReference Include="$(Stubs)UnityEngine.UI/UnityEngine.UI.csproj" />
+  </ItemGroup>
+</Project>

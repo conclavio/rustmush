@@ -45,14 +45,15 @@ pub(super) fn receipt_capacity_fixture() -> Result<
 }
 
 struct Fixture {
-    world: World,
+    /// Boxed, so that a test with two fixtures keeps within the stack limit of CI.
+    world: Box<World>,
     state: EconomyStore,
     action: DefinitionRef,
     request: OriginalPurchase,
 }
 impl Fixture {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let mut world = World::new_minimal();
+        let mut world = Box::new(World::new_minimal());
         world.set_now(1000);
         let buyer = world.create(ObjKind::Player, "Buyer", GOD, None)?;
         let seller = world.create(ObjKind::Player, "Seller", GOD, None)?;

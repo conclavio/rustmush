@@ -48,7 +48,7 @@ describe("ShipUnitStudio Interior Audit & Hatch Repair", () => {
   it("reports crew endurance, fixes 1-way hatch, and syncs berths slot", async () => {
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByRole, getByText } = render(ShipUnitStudio, {
+    const { getByRole, getByText, getByTestId } = render(ShipUnitStudio, {
       props: {
         documentJson: makeShipDoc(),
         catalog: emptyCatalog(),
@@ -62,9 +62,13 @@ describe("ShipUnitStudio Interior Audit & Hatch Repair", () => {
     expect(getByText(/30d/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: /Fix 1-Way Hatch/i }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(getByRole("button", { name: /Sync Berths Slot/i }));
+    expect(getByTestId("heal-preview").textContent).toContain("berths_slot");
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
@@ -86,6 +90,8 @@ describe("ShipUnitStudio Interior Audit & Hatch Repair", () => {
     expect(bar.textContent).toContain("Airlock Hops: max 1");
 
     await fireEvent.click(getByTestId("ship-heal-interior-full-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed ship interior"));
   });

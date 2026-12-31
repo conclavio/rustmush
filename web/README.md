@@ -23,6 +23,7 @@ npm run dev         # proxies /api and /ws to mushd, running in another terminal
 
 ```
 npm run build      # Rust/WASM renderer + typecheck + Vite -> web/dist
+npm run size       # what the login page loads from web/dist, against its budget
 npm run check      # svelte-check only
 npm test           # vitest run (ws, render, stores, auth, sheet, roll, worldgen, unit, ...)
 npm run test:watch # vitest watch mode
@@ -32,11 +33,56 @@ npm run test:watch # vitest watch mode
 (see below). Both `npm run build` and `npm test` invoke Cargo through
 `scripts/build-wasm.mjs`; protocol generation is a separate step.
 
+## What loads when
+
+A browser gets the page in two steps (doc 53, ruling Q-53-27):
+
+- **Before the login form:** the main script, `three` and the styles. This holds the shell, the scene,
+  the cockpit and the other small screens.
+- **When it is first opened:** the two studios of the build screen, each on its own; the windows over
+  the scene (trade desk, cargo, sailing plan and the rest, `TacsimPortModals.svelte`) with their parsers
+  and planners (`lib/tacsim/economy.ts` and `tradePlans.ts`); and the mind workshop with CodeMirror.
+
+**The budget.** What loads before the login form stays under 5 MB, and it holds no studio code and no
+trade planner. `npm run size` reads both from `web/dist`, and CI fails on either. The ruling does not
+say if 5 MB counts minified or compressed bytes. The check counts **minified** bytes, the stricter
+reading. The split took the main script from 5,287 kB to 1,720 kB (2026-12-22 and 2026-12-23), and all
+that the login page loads from 6,653 kB to 2,492 kB. Gzipped, those are 1,492 kB to 514 kB and 1,824 kB
+to 688 kB.
+
+**To load a panel when it is opened,** draw it through `LazyPanel.svelte` and take its import out:
+
+```svelte
+<LazyPanel name="the Content Studio" load={() => import("./ContentStudio.svelte")} props={{ app }} />
+```
+
+For a window that opens over the screen, pass `open` and `onClose` as well. It is then fetched when it
+first opens, and stays mounted when it closes. `LazyPanel` draws the loading line. When the file cannot
+be fetched it offers a second try. When a deploy has replaced the file, it says that the page must be
+reloaded, and that a reload drops what was typed and not sent or saved. It never reloads by itself. The
+Content Studio saves its workspace in the browser at each edit, so a reload loses none of it. It says so
+when the browser could not save.
+
+One ordinary `import` of a studio file from a game screen puts the studio back into the main script.
+Import only the type, or move the shared part out of `lib/content` and `lib/designer`. The trade code
+is the same, so it is in two halves. A store or a screen imports from `economyLines.ts` and `trade.ts`.
+The windows over the scene import from `economy.ts` and `tradePlans.ts`, which pass on all that the
+early halves export. When a store or a screen comes to need a function of a late half, move it over.
+
+**No source file may pass 10,000 lines** (ruling Q-53-27). The longer ones are listed in
+`crates/mush-contract-tests/long-files.toml` with the most lines that each may have, and a row may only
+be lowered.
+
 ## Tests
 
-`vitest` runs with `environment: "node"` — no jsdom, no setup file. Pure
-libs and rune stores are tested directly; the two layers above them have
-their own conventions:
+`vitest` runs with `environment: "node"` and no setup file. A file that needs
+a DOM opts in with `// @vitest-environment jsdom` on its first line. Pure libs
+and rune stores are tested directly; the layers above them have their own
+conventions:
+
+**The components** are mounted with `@testing-library/svelte` in the jsdom
+files. `svelteTesting()` in `vite.config.ts` picks Svelte's browser build and
+cleans up after each test. jsdom does no layout and no drawing.
 
 **The transport** (`ws.test.ts`) injects a `MockWebSocket` through
 `WsClientOptions.webSocketFactory` and drives framing, resume, ping/pong,
@@ -79,6 +125,9 @@ needs no DOM either: `game.test.ts` assigns a recording fake and drives
 `vi.useFakeTimers()` does NOT fake — one `await Promise.resolve()` is enough
 to flush it.
 
+**Pictures of every window** are taken by `node ../scripts/screens/run.mjs`, from the page in `screens/`.
+[09-screens.md](../docs/interface/09-screens.md) says how, and how to add one.
+
 ## Generated protocol types — `src/lib/proto/`
 
 Every file in `src/lib/proto/` is generated from the `mush-proto` crate via
@@ -111,6 +160,7 @@ src/
 ├── components/
 │   ├── Login.svelte          # /api/auth login+register card (friendly errors)
 │   ├── CharSelect.svelte     # character grid from the login payload
+│   ├── LazyPanel.svelte      # a panel or window whose code is fetched when it is first opened (see "What loads when")
 │   ├── Game.svelte           # the shell (I4): tab strip of numbered screens, WHO rail toggle, the composer + palette under every screen but channels (16b cut B.1), legend chips, key help
 │   ├── SceneScreen.svelte    # screen 1: room band + scrollback + vitals strip
 │   ├── RoomBand.svelte       # RoomView + ambient: zone, weather, IC clock, scene pill, exits with nav keys, presence pills
@@ -123,7 +173,6 @@ src/
 │   ├── ChannelTabs.svelte    # the channel list, IC and OOC apart: color chips + unread badges (I7)
 │   ├── GenericView.svelte    # list/detail/form over a view schema, ruleset-blind (I9)
 │   ├── GenericViewScreen.svelte # a screen backed by a `.view` feed (I9)
-│   ├── RollBuilder.svelte    # trait pickers from the schema's categories -> one `+roll` line (I6)
 │   ├── VitalsBoard.svelte    # every `.vitals` frame as widgets + recent rolls (I6)
 │   ├── UnitScreen.svelte     # the unit screen: damage / unit layouts over the `.unit` frame (I8, probed)
 │   ├── UnitSectionMap.svelte # one block per section: state glyph + condition word + cell gauges (I8, probed)
@@ -131,13 +180,13 @@ src/
 │   ├── widgets/              # Gauge, TrackBoxes, KeyValue, Table — ruleset-blind (I6, probed)
 │   ├── ChannelView.svelte    # one channel's backlog/live view + alias input
 │   ├── WhoRail.svelte        # who table, idle ticking, refresh
-│   ├── MailPanel.svelte      # the mail screen: folders + entries; open = `@mail <n>`
+│   ├── MailPanel.svelte      # the mail screen: folders + entries; open = `@mail id:<id>`
 │   ├── ComposeModal.svelte   # one-shot `@mail/quick`
 │   ├── SheetPanel.svelte     # the sheet screen: schema-driven character sheet (M6b — see below)
 │   ├── RollsPanel.svelte     # the rolls screen: wod.roll readout (M6b)
 │   ├── ActionsPanel.svelte   # the actions screen: legal.actions offers
 │   ├── LlmPanel.svelte       # the llm screen: staff cost dashboard
-│   └── WorldgenPanel.svelte  # the build screen: worldgen.draft preview (M7 — see below)
+│   └── WorldgenPanel.svelte  # the build screen: the two studios' tabs, and worldgen.draft preview (M7 — see below)
 └── lib/
     ├── proto/                # GENERATED wire types (cargo gen-ts) — committed
     ├── ws.ts                 # WsClient: connect/send/dispatch/resume/keepalive/backoff
@@ -153,6 +202,7 @@ src/
     ├── roll.ts                # Owod20Outcome types + roll-readout formatting (hand-written)
     ├── worldgen.ts             # worldgen.draft payload parsing + @gen/* Line builders (hand-written)
     ├── auth.ts               # /api/auth/* wrappers + friendly error mapping
+    ├── lazy.ts               # for LazyPanel: is this page older than the server's, and a second fetch of lost styles
     ├── theme.ts, storage.ts, history.ts
     └── stores/               # rune stores: scrollback, channels, who, mail, session, sheet, rolls, worldgen,
                               #   screens, commands, vitals, presence (I4), unit (I8)
@@ -185,11 +235,11 @@ That verb list (`RUN_ALLOWLIST`) is one of two hand-kept copies — the TUI's
 `tui/screen.rs` is the other — and both are pinned to the committed fixture
 `src/lib/run-allowlist.json`, by a vitest here and a Rust test there, so a
 verb added to one and not the other fails a build instead of drifting in
-silence. The look-back took two entries off it: `@mail <n>` marks the
+silence. The look-back took two entries off it: `@mail` marks the
 message read and `+orders` writes work orders, and neither belonged on a
-list whose whole promise is that a bare key mutates nothing. Eleven verbs are
-actually bound: `look`, `inventory`, `+roll/last` and `+contacts`, plus the
-cockpit screen's seven reading verbs (`view`, `contacts`, `status`,
+list whose whole promise is that a bare key mutates nothing. Ten verbs are
+actually bound: `look`, `inventory` and `+contacts`, plus the cockpit
+screen's seven reading verbs (`view`, `contacts`, `status`,
 `weaponstatus`, `range`, `bearing`, `scan`) since 16b cut Q.5; the rest are
 reserved for the screens a ruleset declares.
 
@@ -298,11 +348,8 @@ duplicates cannot squeeze real columns out.
 
 ## Ruleset screens on existing data (interface cut I6)
 
-The rolls screen is the dice-and-damage screen: `RollBuilder.svelte` builds
-one `+roll[/spec] <a>[+<b>] vs <d>` line from the sheet schema's
-`category`-tagged dotted fields (`$lib/rollbuilder.ts` — no trait name
-lives in the client), and `VitalsBoard.svelte` renders every `.vitals`
-frame through the shared widgets in `src/components/widgets/` (`Gauge`
+The rolls screen is the dice-and-damage screen: `VitalsBoard.svelte`
+renders every `.vitals` frame through the shared widgets in `src/components/widgets/` (`Gauge`
 `▰▱`, `TrackBoxes` in rows of three with the level and the frame's
 `detail`, `KeyValue` with condition glyphs, `Table`) plus the recent rolls.
 `vitalsboard.test.ts` greps those files for ruleset words; `widgets.ts`
@@ -430,10 +477,9 @@ they sit, so a phone drops the empty panes before anything real;
 `unitPaneOrder` puts them last so the wide layout reads the real panes
 first. That order is a pure function, which is how it is tested. The
 coalescer, its bounded retry and both reset seams are driven end to end
-through the `GameApp` harness (`game.test.ts` — see Tests above); only the
-`.svelte` render assertions are still source probes, because there is no
-component-render harness on this client (vitest runs
-`environment: "node"`, no jsdom).
+through the `GameApp` harness (`game.test.ts` — see Tests above). The
+`.svelte` render assertions for these panes are still source probes. New ones
+can mount the component instead (see Tests above).
 
 **The web can never name a subject.** `Query::PanelSubscribe` carries only
 a feed, so the browser always gets the server's default subject (its own
@@ -770,10 +816,10 @@ Design notes / deliberate simplifications:
   advances on live delivery (there is no read-marking command), so the tab
   badge tracks the seq last seen while the tab was active, seeded from the
   keyframe cursor.
-- **Reading mail is a Line command** (`@mail <n>` — reading mutates), so the
+- **Reading mail is a Line command** (`@mail id:<id>` — reading mutates), so the
   body renders in scrollback classic-style and the panel re-requests its
-  list; folder switches send `@mail/folder <name>` first because `<n>`
-  ordinals resolve against the server-side current folder. The compose
+  list. The id names one message in any folder, so opening the panel sends no
+  line; only a folder that the player picks sends `@mail/folder <name>`. The compose
   button is one-shot `@mail/quick`; the multi-line compose wizard remains a
   terminal flow.
 - **Channel tab input** wraps lines in the member's alias verb

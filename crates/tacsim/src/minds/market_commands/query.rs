@@ -12,7 +12,8 @@
 //!   listing has is `notice` = `NO_LISTING` over the first page), each row
 //!   named as `ROW` names it (`market::names`); and, at a counter or away,
 //!   the actor's own quotes (the market read's `OwnQuotes`, 17g C3a) and
-//!   waiting purchases (`OwnOpen`, `holdings::waiting`).
+//!   waiting purchases (`OwnOpen`, `holdings::waiting`). Doc 53 unit CL.23:
+//!   with `organization`, those for it, to one who acts for it.
 //! - `mind.holdings` (`HoldingsPanel`): one section of the actor's holdings,
 //!   through the very functions `+minds/holdings owner|paid <cursor>` read
 //!   (`holdings::owner_section`, `paid_section`), with the actions the
@@ -46,8 +47,12 @@
 //! `No such market page.`
 
 use mush_core::module::{HookReadContext, QueryHandler};
+use mush_core::read_service::{OwnerReadError, OwnerReadHandle};
 use mush_core::{CommitToken, ObjId, World};
-use mush_market::mind_commands::{MarketCommandRequest, OwnQuoteRowView, Protocol};
+use mush_market::mind_commands::{
+    MarketCommandReader, MarketCommandRequest, MarketCommandResult, OwnOfferView, OwnQuoteRowView,
+    Protocol, RenewalOfferView, RenewalRef,
+};
 use mush_proto::{ListingCode, MindHoldingsSection, OutputEvent, PanelFrameKind, RichText};
 use mush_roll::commerce::CharterId;
 use mush_roll::commerce::command_reader::{
@@ -59,6 +64,7 @@ use serde_json::{Value, json};
 
 use super::market::{HOLDING_NAME, LISTING_NAME, Shown};
 use super::words::{self, Refusal, cut};
+use crate::port_feed_wire::merged;
 
 /// The listings panel's feed and query name.
 pub(crate) const MARKET_FEED: &str = "mind.market";
@@ -79,6 +85,8 @@ const MAX_KEYFRAME_BYTES: usize = 32 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct ListingsParams {
     pub(super) after: Option<ListingCode>,
+    /// Doc 53 unit CL.23: for whom the reader buys, an organization by its number.
+    pub(super) organization: Option<u64>,
 }
 /// `mind.holdings`'s params.
 #[derive(Debug, Deserialize)]
@@ -86,6 +94,8 @@ pub(super) struct ListingsParams {
 pub(super) struct HoldingsParams {
     pub(super) section: MindHoldingsSection,
     pub(super) after: Option<u64>,
+    /// Doc 53 unit CL.23: whose holdings, an organization's by its number.
+    pub(super) organization: Option<u64>,
 }
 
 fn no_page() -> RichText {
@@ -149,29 +159,46 @@ impl QueryHandler for MarketPanel {
         args: &Value,
     ) -> Result<OutputEvent, RichText> {
         let request: ListingsParams = params(ctx.world(), actor, args)?;
-        let data = match listings(ctx, request.after.as_ref()) {
+        let org = request.organization.map(mush_org::OrgId);
+        let data = match listings(ctx, actor, request.after.as_ref(), org) {
             Ok(data) => data,
+            // The market is open, and the actor has no say for that organization.
+            Err(refusal) if refusal.word == "NOT_FOR_ORG" => {
+                market_keyframe(true, Some(&refusal.text), &[], None, own_strip(&[], &[], 0))
+            }
             Err(_) => closed_market(),
         };
-        keyframe(MARKET_FEED, data)
+        let whose = json!({ "organization": request.organization });
+        keyframe(MARKET_FEED, merged(whose, data))
     }
 }
 
 /// The open `mind.market` keyframe, or a `NOT_OPEN` refusal for the closed
 /// one (no slot, no market read, or a read that cannot run).
-fn listings(ctx: &HookReadContext<'_>, after: Option<&ListingCode>) -> Result<Value, Refusal> {
+///
+/// Doc 53 unit CL.23: with `org`, the own strip is the organization's, by the
+/// rule of `+minds/buy <code> org=<org>`.
+fn listings(
+    ctx: &HookReadContext<'_>,
+    actor: ObjId,
+    after: Option<&ListingCode>,
+    org: Option<mush_org::OrgId>,
+) -> Result<Value, Refusal> {
     let slot = super::slot(ctx.world())?;
     let market = slot.market.as_ref().ok_or_else(Refusal::not_open)?;
+    if let Some(org) = org {
+        super::org_standing(ctx.world(), actor, org, super::OrgScope::Root)?;
+    }
     // `AtCounter` first (the C3 plan §2.3); the own strip is read at a
     // counter or away.
     let here = super::market::here(ctx, market)?;
     let now = ctx.world().now();
     let quotes = ctx
-        .read_owner(market, MarketCommandRequest::own_quotes())
+        .read_owner(market, MarketCommandRequest::own_quotes_for(org))
         .ok()
         .and_then(mush_market::mind_commands::MarketCommandResult::into_own_quotes)
         .ok_or_else(Refusal::not_open)?;
-    let waiting = super::holdings::waiting(ctx, market, None)?;
+    let waiting = super::holdings::waiting(ctx, market, org)?;
     let quotes: Vec<QuoteFacts> = quotes.iter().map(QuoteFacts::of).collect();
     let own = own_strip(&quotes, &waiting, now);
     if !here {
@@ -339,7 +366,7 @@ pub(super) fn closed_market() -> Value {
         Some(words::NOT_OPEN),
         &[],
         None,
-        json!({"quotes": [], "waiting": []}),
+        own_strip(&[], &[], 0),
     )
 }
 
@@ -358,45 +385,157 @@ impl QueryHandler for HoldingsPanel {
         args: &Value,
     ) -> Result<OutputEvent, RichText> {
         let request: HoldingsParams = params(ctx.world(), actor, args)?;
-        let data = match holdings(ctx, request.section, request.after) {
+        let org = request.organization.map(mush_org::OrgId);
+        let data = match holdings(ctx, actor, request.section, request.after, org) {
             Ok(data) => data,
+            // The market is open, and the actor has no say for that organization.
+            Err(refusal) if refusal.word == "NOT_FOR_ORG" => {
+                let data = holdings_keyframe(true, request.section, Vec::new(), None);
+                merged(data, json!({ "notice": refusal.text }))
+            }
             Err(_) => holdings_keyframe(false, request.section, Vec::new(), None),
         };
-        keyframe(HOLDINGS_FEED, data)
+        let beside = json!({
+            "organization": request.organization,
+            "offers": null,
+            "more_offers": false,
+        });
+        keyframe(HOLDINGS_FEED, merged(beside, data))
     }
 }
 
 /// The open `mind.holdings` keyframe for one section, or a `NOT_OPEN`
 /// refusal for the closed one. Like every `+minds` form, it sits behind the
 /// market read (`market::handles`).
+///
+/// Doc 53 unit CL.23: with `org`, the organization's, by the rule of
+/// `+minds/holdings org=<org>` for the section; and beside the first page of the
+/// actor's own paid licenses, the offers of others' that name them.
 fn holdings(
     ctx: &HookReadContext<'_>,
+    actor: ObjId,
     section: MindHoldingsSection,
     after: Option<u64>,
+    org: Option<mush_org::OrgId>,
 ) -> Result<Value, Refusal> {
     let slot = super::slot(ctx.world())?;
-    slot.market.as_ref().ok_or_else(Refusal::not_open)?;
+    let market = slot.market.as_ref().ok_or_else(Refusal::not_open)?;
+    if let Some(org) = org {
+        let scope = match section {
+            MindHoldingsSection::Owner => super::OrgScope::Title,
+            MindHoldingsSection::Paid => super::OrgScope::Root,
+        };
+        super::org_standing(ctx.world(), actor, org, scope)?;
+    }
+    let for_org = org.is_some();
     let (rows, more) = match section {
         MindHoldingsSection::Owner => {
-            let (rows, more) = super::holdings::owner_section(ctx, &slot.roll, after, None)?;
+            let (rows, more) = super::holdings::owner_section(ctx, &slot.roll, after, org)?;
             (
                 rows.iter()
-                    .map(|view| owner_row(&OwnerFacts::of(view)))
+                    .map(|view| owner_row(&OwnerFacts::of(view), for_org))
                     .collect(),
                 more,
             )
         }
         MindHoldingsSection::Paid => {
-            let (rows, more) = super::holdings::paid_section(ctx, &slot.roll, after, None)?;
-            (
-                rows.iter()
-                    .map(|view| paid_row(&PaidFacts::of(view)))
-                    .collect(),
-                more,
-            )
+            let (rows, more) = super::holdings::paid_section(ctx, &slot.roll, after, org)?;
+            let rows: Vec<PaidFacts> = rows.iter().map(PaidFacts::of).collect();
+            let offers = renewal_offers(ctx, market, &rows);
+            let now_ic = ctx.world().world_ic_now().at;
+            let row = |facts: &PaidFacts| {
+                let offer = offers.iter().find(|offer| {
+                    facts.renewal == Some(RenewalMark::Offered)
+                        && facts.renewal_operation == Some(offer.operation)
+                });
+                paid_row(
+                    facts,
+                    for_org,
+                    offer.map(|offer| renewal_offer(offer, now_ic)),
+                )
+            };
+            (rows.iter().map(row).collect(), more)
         }
     };
-    Ok(holdings_keyframe(true, section, rows, more))
+    let data = holdings_keyframe(true, section, rows, more);
+    if section == MindHoldingsSection::Paid && after.is_none() && !for_org {
+        let (offers, more) = own_offers(ctx, market)?;
+        let offered = json!({ "offers": offers, "more_offers": more });
+        return Ok(merged(data, offered));
+    }
+    Ok(data)
+}
+
+/// Doc 53 unit CL.23: the terms of the renewal offers that wait on `rows`, through
+/// the market's own read. One that it cannot give is left out, and its row says
+/// no more than that an offer waits, as `+minds/holdings` does.
+fn renewal_offers(
+    ctx: &HookReadContext<'_>,
+    market: &OwnerReadHandle<MarketCommandReader>,
+    rows: &[PaidFacts],
+) -> Vec<RenewalOfferView> {
+    let waiting: Vec<RenewalRef> = rows
+        .iter()
+        .filter(|row| row.renewal == Some(RenewalMark::Offered))
+        .filter_map(|row| {
+            row.renewal_operation.map(|operation| RenewalRef {
+                house: row.house,
+                operation,
+            })
+        })
+        .collect();
+    if waiting.is_empty() {
+        return Vec::new();
+    }
+    ctx.read_owner(market, MarketCommandRequest::renewal_offers(waiting))
+        .ok()
+        .and_then(MarketCommandResult::into_renewal_offers)
+        .unwrap_or_default()
+}
+
+/// Whole IC days of `seconds`.
+const fn days(seconds: i64) -> i64 {
+    seconds.div_euclid(86_400)
+}
+
+/// Doc 53 unit CL.23: what `renew_pay` pays and gets: the offer's frozen price, the
+/// term it buys and when it closes.
+pub(super) fn renewal_offer(offer: &RenewalOfferView, now_ic: i64) -> Value {
+    json!({
+        "price_minor": offer.price_minor.to_string(),
+        "price_text": crate::launch::credits(offer.price_minor),
+        "term_days": days(offer.term_seconds),
+        "expires_ic": offer.expires_ic,
+        "expires_in_ic_seconds": offer.expires_ic.saturating_sub(now_ic).max(0),
+    })
+}
+
+/// Doc 53 unit CL.23: the paid licenses that others offer the actor, as
+/// `+minds/resell/accept <licence>` lists them, and whether there are more. The
+/// seller is not named there and is not here.
+fn own_offers(
+    ctx: &HookReadContext<'_>,
+    market: &OwnerReadHandle<MarketCommandReader>,
+) -> Result<(Value, bool), Refusal> {
+    let now = ctx.world().now();
+    let (offers, more) = match ctx.read_owner(market, MarketCommandRequest::own_offers()) {
+        Ok(result) => result.into_own_offers().ok_or_else(Refusal::not_open)?,
+        // A market that composes no resale has no offers.
+        Err(OwnerReadError::Unavailable) => (Vec::new(), false),
+        Err(_) => return Err(Refusal::not_open()),
+    };
+    let rows = offers.iter().map(|offer| own_offer(offer, now)).collect();
+    Ok((Value::Array(rows), more))
+}
+
+/// One offer of a license to the actor.
+pub(super) fn own_offer(offer: &OwnOfferView, now: i64) -> Value {
+    json!({
+        "licence": offer.licence.get(),
+        "price_minor": offer.price_minor.to_string(),
+        "price_text": crate::launch::credits(offer.price_minor),
+        "expires_in_seconds": offer.expires_at_utc.saturating_sub(now).max(0),
+    })
 }
 
 /// The `mind.holdings` keyframe. `notice` is null when open (one section a
@@ -457,20 +596,26 @@ impl OwnerFacts {
 
 /// The actions the server offers on an owner row (provisional, the C3 plan
 /// §7): `publish` and `withdraw` always, `charter` unless the charter is
-/// being sold. One listed may still refuse at run (`COUNTER`); one not
-/// listed is simply not offered.
-pub(super) fn owner_actions(selling: bool) -> Vec<&'static str> {
+/// being sold, and `attest` (doc 53 unit CL.23) always: whether the term is due
+/// is the provider's to say. An organization's row (`for_org`) has `attest`
+/// alone, the one of them that takes `org=`. One listed may still refuse at run
+/// (`COUNTER`); one not listed is simply not offered.
+pub(super) fn owner_actions(selling: bool, for_org: bool) -> Vec<&'static str> {
+    if for_org {
+        return vec!["attest"];
+    }
     let mut actions = vec!["publish", "withdraw"];
     if !selling {
         actions.push("charter");
     }
+    actions.push("attest");
     actions
 }
 
 /// One `mind.holdings` owner row: `HOLD_OWNER`'s facts (the name cut to the
 /// row's 20 characters) plus `owner_licence` (`<u64|null>`) so graphical
 /// clients can seal owned minds with the real `LicenceId` (`U-C06`).
-pub(super) fn owner_row(facts: &OwnerFacts) -> Value {
+pub(super) fn owner_row(facts: &OwnerFacts, for_org: bool) -> Value {
     let owner_licence = (facts.owner_licence > 0).then_some(facts.owner_licence);
     json!({
         "kind": "owner",
@@ -480,7 +625,7 @@ pub(super) fn owner_row(facts: &OwnerFacts) -> Value {
         "dependent": facts.dependent,
         "phase": phase(facts.phase),
         "selling": facts.selling,
-        "actions": owner_actions(facts.selling),
+        "actions": owner_actions(facts.selling, for_org),
     })
 }
 
@@ -500,7 +645,6 @@ pub(super) struct PaidFacts {
     pub(super) revoked: bool,
     pub(super) selling: bool,
     pub(super) renewal: Option<RenewalMark>,
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) renewal_operation: Option<CommitToken>,
 }
 impl PaidFacts {
@@ -525,22 +669,24 @@ impl PaidFacts {
 /// §7): `renew` with no renewal, `renew_pay` and `renew_decline` while an
 /// offer waits, none once it is paid; `resell` on a transferable, unrevoked
 /// licence no resale holds. The renewal service may still answer
-/// `RENEW_NOT_DUE`.
-pub(super) fn paid_actions(facts: &PaidFacts) -> Vec<&'static str> {
+/// `RENEW_NOT_DUE`. An organization's license (`for_org`) is never resold: the
+/// resale takes no `org=`.
+pub(super) fn paid_actions(facts: &PaidFacts, for_org: bool) -> Vec<&'static str> {
     let mut actions = match facts.renewal {
         None => vec!["renew"],
         Some(RenewalMark::Offered) => vec!["renew_pay", "renew_decline"],
         Some(RenewalMark::Paid) => Vec::new(),
     };
-    if facts.transferable && !facts.revoked && !facts.selling {
+    if facts.transferable && !facts.revoked && !facts.selling && !for_org {
         actions.push("resell");
     }
     actions
 }
 
 /// One `mind.holdings` paid row: `HOLD_PAID`'s facts (the name cut to the
-/// row's 20 characters, the form as `+minds/holdings` prints it).
-pub(super) fn paid_row(facts: &PaidFacts) -> Value {
+/// row's 20 characters, the form as `+minds/holdings` prints it), and what a
+/// waiting renewal offers (`renewal_offer`, doc 53 unit CL.23).
+pub(super) fn paid_row(facts: &PaidFacts, for_org: bool, offer: Option<Value>) -> Value {
     let form = match facts.form {
         PaidForm::Sealed {} => "sealed",
         PaidForm::Open {} => "open",
@@ -561,6 +707,7 @@ pub(super) fn paid_row(facts: &PaidFacts) -> Value {
         "revoked": facts.revoked,
         "selling": facts.selling,
         "renewal": renewal,
-        "actions": paid_actions(facts),
+        "renewal_offer": offer,
+        "actions": paid_actions(facts, for_org),
     })
 }

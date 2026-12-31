@@ -222,20 +222,7 @@ fn berths_wanted(w: &World) -> BTreeMap<String, Want> {
         {
             continue;
         }
-        // A chartered hull's berth is her charterer's, never the House that lets her: the
-        // pilot berths her (doc 48b G-4(3): a House's treasury must not drain for its charters).
-        let charterer = w
-            .module_state::<crate::store::TacsimStore>()
-            .and_then(|s| s.enrolment_for_hull(hull))
-            .filter(|e| {
-                matches!(
-                    e.status,
-                    crate::port::coop::EnrolmentStatus::Active
-                        | crate::port::coop::EnrolmentStatus::BuyoutPending
-                )
-            })
-            .map(|e| PrincipalId::Object(e.pilot));
-        let Some(debtor) = charterer.or(title) else {
+        let Some(debtor) = berth_debtor(w, hull) else {
             continue;
         };
         let debit = match &debtor {
@@ -259,6 +246,36 @@ fn berths_wanted(w: &World) -> BTreeMap<String, Want> {
         );
     }
     out
+}
+
+/// **Who holds an active Co-op charter on `hull`**, if anyone.
+fn charterer_of(w: &World, hull: ObjId) -> Option<PrincipalId> {
+    w.module_state::<crate::store::TacsimStore>()
+        .and_then(|s| s.enrolment_for_hull(hull))
+        .filter(|e| {
+            matches!(
+                e.status,
+                crate::port::coop::EnrolmentStatus::Active
+                    | crate::port::coop::EnrolmentStatus::BuyoutPending
+            )
+        })
+        .map(|e| PrincipalId::Object(e.pilot))
+}
+
+/// **Who owes for `hull`'s berths**: a chartered hull's charterer, never the House that lets her
+/// (doc 48b G-4(3): a House's treasury must not drain for its charters), else her title holder.
+pub(crate) fn berth_debtor(w: &World, hull: ObjId) -> Option<PrincipalId> {
+    charterer_of(w, hull).or_else(|| crate::port::house_sweep::title_of(w, hull))
+}
+
+/// [`berth_debtor`], when the debts for `hull`'s berths are `reader`'s to read: they are the debtor,
+/// or act for the organization that is.
+pub(crate) fn berth_debtor_for(w: &World, reader: ObjId, hull: ObjId) -> Option<PrincipalId> {
+    berth_debtor(w, hull).filter(|who| match who {
+        PrincipalId::Object(id) => *id == reader,
+        PrincipalId::Organization(_) => mush_economy::acts_for(w, reader, who),
+        PrincipalId::System(_) => false,
+    })
 }
 
 /// An organization's credit account: a lane institution's from the first port map that names it,
@@ -350,21 +367,33 @@ fn parse_berth_namespace(ns: &str) -> Option<(&str, ObjId)> {
     (!entry.is_empty() && hull.0 > 0).then_some((entry, hull))
 }
 
-/// Whether `principal` currently holds an active Co-op charter on `hull`.
-fn is_active_charterer(w: &World, hull: ObjId, principal: &PrincipalId) -> bool {
-    let PrincipalId::Object(pilot) = *principal else {
-        return false;
-    };
-    w.module_state::<crate::store::TacsimStore>()
-        .and_then(|s| s.enrolment_for_hull(hull))
-        .is_some_and(|e| {
-            e.pilot == pilot
-                && matches!(
-                    e.status,
-                    crate::port::coop::EnrolmentStatus::Active
-                        | crate::port::coop::EnrolmentStatus::BuyoutPending
-                )
-        })
+/// The port and the hull whose berth `o` is for, by its namespace. None for anything else.
+pub(crate) fn berth_billed(o: &Obligation) -> Option<(&str, ObjId)> {
+    match &o.cause {
+        mush_economy::ObligationCause::Ruleset { namespace } => {
+            parse_berth_namespace(namespace.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// **The berth arrears `who` owes for `hull`, at every port**: the debts that `+debts` lists, by port
+/// entry. A port has one for each stay that was not paid.
+pub(crate) fn berth_debts(
+    w: &World,
+    who: &PrincipalId,
+    hull: ObjId,
+) -> BTreeMap<String, Vec<Obligation>> {
+    let mut by_port: BTreeMap<String, Vec<Obligation>> = BTreeMap::new();
+    for debt in crate::surface::retrieval::owed(w, who) {
+        if let Some((port, of)) = berth_billed(&debt)
+            && of == hull
+        {
+            let port = port.to_owned();
+            by_port.entry(port).or_default().push(debt);
+        }
+    }
+    by_port
 }
 
 /// **The lien** (Q-48-54; M6): every berth arrears debt `seller` owes for `hull` across all ports
@@ -378,20 +407,10 @@ pub(crate) fn collect_lien(ctx: &mut Ctx<'_>, hull: ObjId, seller: &PrincipalId)
         }
         crate::port::ship::Berth::UnderWay | crate::port::ship::Berth::Elsewhere => None,
     };
-    let mut namespaces: Vec<String> = mush_economy::debts_of(ctx.w, seller, &[])
-        .into_iter()
-        .filter_map(|debt| match debt.cause {
-            mush_economy::ObligationCause::Ruleset { namespace }
-                if parse_berth_namespace(namespace.as_str())
-                    .is_some_and(|(_, debt_hull)| debt_hull == hull) =>
-            {
-                Some(namespace.to_string())
-            }
-            _ => None,
-        })
+    let mut namespaces: Vec<String> = berth_debts(ctx.w, seller, hull)
+        .keys()
+        .map(|port| berth_namespace(port, hull))
         .collect();
-    namespaces.sort();
-    namespaces.dedup();
     if let Some(ref here) = current_ns
         && let Some(pos) = namespaces.iter().position(|ns| ns == here)
     {
@@ -434,14 +453,11 @@ fn collect_sold_liens(ctx: &mut Ctx<'_>) {
                     | ObligationStatus::Delinquent
             )
     }) {
-        let mush_economy::ObligationCause::Ruleset { namespace } = &o.cause else {
-            continue;
-        };
-        let Some((_, hull)) = parse_berth_namespace(namespace.as_str()) else {
+        let Some((_, hull)) = berth_billed(o) else {
             continue;
         };
         let passed = crate::port::house_sweep::title_of(ctx.w, hull).as_ref() != Some(&o.debtor)
-            && !is_active_charterer(ctx.w, hull, &o.debtor);
+            && charterer_of(ctx.w, hull).as_ref() != Some(&o.debtor);
         if passed && !sold.iter().any(|(h, p)| *h == hull && *p == o.debtor) {
             sold.push((hull, o.debtor.clone()));
         }

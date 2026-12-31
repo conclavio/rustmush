@@ -40,9 +40,9 @@ use crate::api::{self, PostAuth, PostOutcome};
 use crate::clock::{EconomicClock, EconomicDeadline, EconomicSchedule};
 use crate::commands::{
     asset_target, cmd_key, emit_list, info, is_admin, is_hidden, mask_account, may_view_account,
-    may_view_asset, may_view_vault, money_on, money_on_or, parse_account, parse_amount,
-    parse_deadline, parse_opts, parse_principal, parse_scope, parse_vault_id, refuse,
-    refuse_if_frozen, refuse_named, render_principal,
+    may_view_asset, may_view_vault, money_on, money_on_or, next_key, parse_account, parse_amount,
+    parse_deadline, parse_opts, parse_principal, parse_scope, parse_vault_id, refusal,
+    refusal_named, refuse, refuse_if_frozen, refuse_named, render_principal,
 };
 use crate::contract::{
     Acceptance, Attestation, AttestorRef, AttestorSet, ConsentSurface, Consideration, ContractAuth,
@@ -61,6 +61,7 @@ use crate::custody::WorldCustody;
 use crate::engine::ValidateEnv;
 use crate::escalation::{EscalationKind, EscalationSubject};
 use crate::facts::scoped;
+use crate::gates::{Asks, Refusal};
 use crate::ids::{AccountId, ContractId, HoldId, InstrumentId};
 use crate::module::{
     EXTERNAL_ORG_OFFER_WINDOW_SECS, EconomyStore, MAX_EXTERNAL_ORG_OFFERS_PER_WINDOW,
@@ -72,6 +73,9 @@ use crate::record::{
     HoldPurpose, InstrumentStatus, MAX_AUDIENCE, MAX_EXTERNAL_REF_FIELD_BYTES,
     MAX_EXTERNAL_REF_ID_BYTES,
 };
+
+/// What a condition reads as whose fact is not for the reader.
+pub(crate) const RESTRICTED_FACT: &str = "a restricted external fact";
 
 /// The refusal text every unviewable contract renders as (§4.5's existence hiding):
 /// "denied" and "there is no such contract" must be one message.
@@ -205,13 +209,16 @@ fn attestor_can_view(w: &World, actor: ObjId, set: &AttestorSet) -> bool {
 }
 
 /// Fetch a contract the actor may see, or the nonexistent-id text.
-fn contract_of(ctx: &Ctx<'_>, s: &str) -> Result<EconomicContract, CmdError> {
+pub(crate) fn contract_of(ctx: &impl Asks, s: &str) -> Result<EconomicContract, CmdError> {
     let unknown = || CmdError::msg(NO_SUCH);
     let id = parse_contract_id(s).ok_or_else(unknown)?;
-    if !may_view_contract(ctx.w, ctx.actor, id) {
+    if !may_view_contract(ctx.world(), ctx.asker(), id) {
         return Err(unknown());
     }
-    let store = ctx.w.module_state::<EconomyStore>().ok_or_else(unknown)?;
+    let store = ctx
+        .world()
+        .module_state::<EconomyStore>()
+        .ok_or_else(unknown)?;
     store.snapshot().contract(id).cloned().ok_or_else(unknown)
 }
 
@@ -266,12 +273,13 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    @contract/roster <id>=lock|open            issuer or staff: freeze/re-open the parties\n\
                    Lifecycle:\n\
                    @contract/offer <id>                       ISSUER or staff: Draft → Offered; freezes the hash\n\
-                   @contract/accept <id>                      a PARTY; places their escrow in the same step\n\
+                   @contract/accept <id> [as=<principal>]     a PARTY; places their escrow in the same step\n\
                    @contract/amend <id>                       ISSUER or staff: Offered → Draft; voids and refunds every\n\
                    \x20  acceptance but the AUTHOR's own (the party you act for, else the issuer), whose escrow stands\n\
                    @contract/attest <id>=<n>                  an ATTESTOR; may settle in the same step (once per condition)\n\
                    @contract/dispute <id>                     a PARTY (or staff); freezes the escrow\n\
-                   @contract/agree <id>=settle|refund         a PARTY; unanimity ends a dispute\n\
+                   @contract/agree <id>=settle|refund [as=<principal>]   a PARTY; unanimity ends a dispute\n\
+                   \x20  as= says for which party, such as org:Name, when you act for more than one\n\
                    @contract/cancel <id>                      the ISSUER (Draft/Offered) or staff\n\
                    @contract/resolve <id>=settle|refund [reason]   staff; /settle attests
 \
@@ -289,6 +297,30 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     Ok(())
 }
 
+/// **What every `@contract` switch that changes contract `id` asks first.** One that the actor may
+/// not see is refused by the switch itself.
+pub(crate) fn check_open_to_edits(ctx: &impl Asks, id: ContractId) -> Result<(), String> {
+    let (w, actor) = (ctx.world(), ctx.asker());
+    let store = w.module_state::<EconomyStore>();
+    let Some(c) = store.and_then(|store| store.snapshot().contract(id)) else {
+        return Ok(());
+    };
+    if !may_view_contract(w, actor, id) {
+        return Ok(());
+    }
+    if c.consent.managed.is_some() {
+        return Err(EconomyError::ManagedContract.to_string());
+    }
+    // Doc 36a P0-2 (doc 36 cut GC.6, Q-36-24, Q-36-27): a salvage claim is the registry's
+    // record, settled by the host's own rules — a contest through `+salvage/contest`, or the
+    // window running its course. No `@contract` switch of a player's edits, shortens, disputes,
+    // agrees away or cancels it; staff keep theirs.
+    if salvage_claim_hull(c).is_some() && !is_admin(w, actor) {
+        return Err(SALVAGE_CLAIM_LOCKED.replace("{id}", &id.0.to_string()));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 fn cmd_contract(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let sw = &ctx.switches;
@@ -299,34 +331,16 @@ fn cmd_contract(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return contract_list(ctx);
     }
     refuse_if_frozen(ctx)?;
+    // `EqPair` cuts at the first `=`, which can be that of `as=`.
+    let id = if sw.has("accept") {
+        split_as(ctx.args.raw()).0
+    } else {
+        ctx.args.lhs()
+    };
     if !sw.has("draft")
-        && let Some(id) = parse_contract_id(ctx.args.lhs())
-        && may_view_contract(ctx.w, ctx.actor, id)
-        && ctx
-            .w
-            .module_state::<EconomyStore>()
-            .is_some_and(|store| crate::contract::managed::at(store.snapshot(), id))
+        && let Some(id) = parse_contract_id(id)
     {
-        return Err(CmdError::msg(EconomyError::ManagedContract.to_string()));
-    }
-    // Doc 36a P0-2 (doc 36 cut GC.6, Q-36-24, Q-36-27): a salvage claim is the registry's
-    // record, settled by the host's own rules — a contest through `+salvage/contest`, or the
-    // window running its course. No `@contract` switch of a player's edits, shortens, disputes,
-    // agrees away or cancels it; staff keep theirs.
-    if !sw.has("draft")
-        && let Some(id) = parse_contract_id(ctx.args.lhs())
-        && !is_admin(ctx.w, ctx.actor)
-        && may_view_contract(ctx.w, ctx.actor, id)
-        && ctx.w.module_state::<EconomyStore>().is_some_and(|store| {
-            store
-                .snapshot()
-                .contract(id)
-                .is_some_and(|c| salvage_claim_hull(c).is_some())
-        })
-    {
-        return Err(CmdError::msg(
-            SALVAGE_CLAIM_LOCKED.replace("{id}", &id.0.to_string()),
-        ));
+        check_open_to_edits(ctx, id).map_err(CmdError::msg)?;
     }
     if sw.has("draft") {
         contract_draft(ctx)
@@ -386,12 +400,24 @@ fn cmd_contract(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// Whether `actor` holds a `contract.*` capability on the contract's own
 /// compartment. An unscoped contract has no compartment, so the answer is `no` and
 /// the party clause is the only way in.
-fn holds_contract_capability(ctx: &Ctx<'_>, scope: Option<OrgScopeId>, capability: &str) -> bool {
+fn holds_contract_capability(ctx: &impl Asks, scope: Option<OrgScopeId>, capability: &str) -> bool {
     let Some(scope) = scope else { return false };
-    api::holds_capability(ctx.w, ctx.actor, capability, scope)
+    api::holds_capability(ctx.world(), ctx.asker(), capability, scope)
 }
 
-/// Which party this actor speaks for on this contract, if any.
+/// Which party this actor speaks for on this contract, if any, unless they name another
+/// ([`named_party`]): the first of [`acting_parties`].
+pub(crate) fn acting_party(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    capability: &str,
+) -> Option<PrincipalId> {
+    let speaks_for = acting_parties(ctx, c, capability, api::WorldAuth::acts_for);
+    speaks_for.into_iter().next()
+}
+
+/// Every party this actor speaks for on this contract, where `acts_for` says whether they do for an
+/// organization: with what staff may do for being staff, or without it.
 ///
 /// Three routes, tried in a fixed order so "which party did I accept for" is never
 /// iteration-dependent: the actor **is** a party; the actor holds `capability` on the
@@ -405,10 +431,16 @@ fn holds_contract_capability(ctx: &Ctx<'_>, scope: Option<OrgScopeId>, capabilit
 /// the same predicate that decides who may spend an organization's money and who may
 /// see its holds (E4b1's A2), so seeing a contract, funding it and acting on it stay
 /// one question.
-fn acting_party(ctx: &Ctx<'_>, c: &EconomicContract, capability: &str) -> Option<PrincipalId> {
-    let me = PrincipalId::Object(ctx.actor);
+fn acting_parties<'w, A: Asks>(
+    ctx: &'w A,
+    c: &EconomicContract,
+    capability: &str,
+    acts_for: impl Fn(&api::WorldAuth<'w>, &PrincipalId, &PrincipalId) -> bool,
+) -> Vec<PrincipalId> {
+    let me = PrincipalId::Object(ctx.asker());
+    let mut found: Vec<PrincipalId> = Vec::new();
     if c.consent.parties.contains(&me) {
-        return Some(me);
+        found.push(me.clone());
     }
     // Canonical order, so a contract naming two principals one actor speaks for
     // resolves to the same party every time.
@@ -416,31 +448,90 @@ fn acting_party(ctx: &Ctx<'_>, c: &EconomicContract, capability: &str) -> Option
     parties.sort_by(|a, b| principal_key(a).cmp(&principal_key(b)));
     if holds_contract_capability(ctx, c.consent.scope, capability)
         && let Some(scope) = c.consent.scope
-        && let Some(store) = ctx.w.module_state::<mush_org::OrgStore>()
+        && let Some(store) = ctx.world().module_state::<mush_org::OrgStore>()
         && let Some(org) = store.state().scope(scope).map(|s| s.org)
     {
         let wanted = PrincipalId::Organization(org);
-        if let Some(p) = parties.iter().find(|p| ***p == wanted) {
-            return Some((*p).clone());
+        if parties.contains(&&wanted) {
+            found.push(wanted);
         }
     }
-    let auth = api::WorldAuth { w: ctx.w };
-    parties
-        .into_iter()
+    let auth = api::WorldAuth { w: ctx.world() };
+    for p in parties {
         // Only for a principal that cannot act for itself. A **person** party is
         // still an identity match: staff and MUSH controllers get no silent power to
         // accept, dispute or agree in somebody else's name (staff already have
         // `@contract/cancel` and `@contract/resolve`, which say whose act it was).
-        .find(|p| matches!(p, PrincipalId::Organization(_)) && auth.acts_for(&me, p))
-        .cloned()
+        if matches!(p, PrincipalId::Organization(_))
+            && !found.contains(p)
+            && acts_for(&auth, &me, p)
+        {
+            found.push(p.clone());
+        }
+    }
+    found
+}
+
+/// The party that `as=` names, or without one that of [`acting_party`], where agreeing or accepting is
+/// the act. An unknown one, a hidden one and one that the actor does not speak for get one answer.
+fn named_party(
+    ctx: &Ctx<'_>,
+    c: &EconomicContract,
+    named: Option<&str>,
+) -> Result<PrincipalId, String> {
+    let speaks_for = acting_parties(ctx, c, "contract.accept", api::WorldAuth::acts_for);
+    let Some(first) = speaks_for.first() else {
+        return Err(NO_SUCH.to_owned());
+    };
+    let Some(named) = named else {
+        return Ok(first.clone());
+    };
+    parse_principal(ctx, named)
+        .filter(|party| speaks_for.contains(party))
+        .ok_or_else(|| format!("You do not act for that party of contract #{}.", c.id))
+}
+
+/// `<words> as=<principal>`, cut in two. The principal is all that follows, since the name of an
+/// organization can have spaces in it.
+fn split_as(text: &str) -> (&str, Option<&str>) {
+    let at = text.to_ascii_lowercase().find(" as=");
+    at.map_or((text.trim(), None), |at| {
+        let (words, named) = text.split_at(at);
+        (words.trim(), Some(named[" as=".len()..].trim()))
+    })
+}
+
+/// What `as=` takes for `party`.
+pub(crate) fn party_word(party: &PrincipalId) -> String {
+    match party {
+        PrincipalId::Object(id) => format!("#{}", id.0),
+        PrincipalId::Organization(id) => format!("org:#{id}"),
+        PrincipalId::System(id) => format!("sys:{id}"),
+    }
+}
+
+/// **The party for whom the actor would accept `c` next**: that of [`acting_party`], or once it has
+/// accepted an offer the next one that they speak for and that has not. Staff may accept for every
+/// organization, and are not pointed to one that is no business of theirs.
+pub(crate) fn next_to_accept(ctx: &impl Asks, c: &EconomicContract) -> Option<PrincipalId> {
+    let first = acting_party(ctx, c, "contract.accept")?;
+    if c.state != ContractState::Offered || !c.accepted_by(&first) {
+        return Some(first);
+    }
+    let by_right = |auth: &api::WorldAuth<'_>, _: &PrincipalId, p: &PrincipalId| {
+        auth.acts_for_by_right(ctx.asker(), p)
+    };
+    let theirs = acting_parties(ctx, c, "contract.accept", by_right);
+    let next = theirs.into_iter().find(|p| !c.accepted_by(p));
+    Some(next.unwrap_or(first))
 }
 
 /// Whether the actor is the contract's issuer (or acts for it), or staff.
-fn is_issuer(ctx: &Ctx<'_>, c: &EconomicContract) -> bool {
-    if is_admin(ctx.w, ctx.actor) {
+fn is_issuer(ctx: &impl Asks, c: &EconomicContract) -> bool {
+    if is_admin(ctx.world(), ctx.asker()) {
         return true;
     }
-    api::WorldAuth { w: ctx.w }.acts_for(&PrincipalId::Object(ctx.actor), &c.issuer)
+    api::WorldAuth { w: ctx.world() }.acts_for(&PrincipalId::Object(ctx.asker()), &c.issuer)
 }
 
 // ---- draft-time editing ---------------------------------------------------
@@ -2071,8 +2162,8 @@ fn counts_as_trade(c: &EconomicContract) -> bool {
 fn party_at_cap(store: &EconomyStore, party: &PrincipalId) -> bool {
     store
         .snapshot()
-        .live_contracts()
-        .filter(|c| c.state.is_live() && c.consent.parties.contains(party))
+        .contracts_of(party, false)
+        .filter(|c| c.state.is_live())
         .count()
         >= MAX_LIVE_CONTRACTS_PER_PARTY
 }
@@ -2243,14 +2334,19 @@ fn freeze_and_offer_authorized(
 /// names *and* (for a refusal that is a policy answer about them) every resource the
 /// surface names.
 fn contract_refusal(ctx: &mut Ctx<'_>, c: &EconomicContract, e: &ContractError) -> CmdError {
+    contract_refused(ctx, c, e).told(ctx)
+}
+
+/// [`contract_refusal`] for one who only asks.
+fn contract_refused(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) -> Refusal {
     match e {
         // One answer for "no such", "not yours to see", "not a party", "not the
         // issuer" (§4.5).
-        ContractError::NoStanding => return CmdError::msg(NO_SUCH),
+        ContractError::NoStanding => return NO_SUCH.into(),
         // M4 (ii): a `System` payer or party renders as the ACCOUNT's own
         // existence-hiding text, never a faucet-shaped message — a faucet's existence
         // is exactly what a probe would be after.
-        ContractError::SystemParty => return CmdError::msg("No such account."),
+        ContractError::SystemParty => return "No such account.".into(),
         _ => {}
     }
     let named = e.named_resources();
@@ -2259,7 +2355,7 @@ fn contract_refusal(ctx: &mut Ctx<'_>, c: &EconomicContract, e: &ContractError) 
     } else {
         Vec::new()
     };
-    refuse_named(
+    refusal_named(
         ctx,
         NamedResource::Contract(c.id),
         named.iter().chain(surface.iter()).copied(),
@@ -2269,70 +2365,61 @@ fn contract_refusal(ctx: &mut Ctx<'_>, c: &EconomicContract, e: &ContractError) 
 
 // ---- @contract/accept -----------------------------------------------------
 
-/// `@contract/accept <id>` — a party, under **their own live authority**.
-///
-/// The step does two independent things, and D-E4-4 requires them to be independent:
-/// it records an acceptance bound to the exact consent hash, and it places that
-/// party's consideration as an escrow hold through the ordinary `post` seam. The
-/// hold is a debit-authority plan (invariant 25), so the account's own rules apply —
-/// including its [`crate::ApprovalRule`], which returns `NeedsApproval` and records
-/// **no acceptance at all** (D-E4-11).
-fn contract_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let c = contract_of(ctx, ctx.args.lhs())?;
+/// **What `@contract/accept` checks before it asks for whom.**
+fn check_accept(c: &EconomicContract) -> Result<(), String> {
     if c.state != ContractState::Offered || c.pending.is_some() {
-        return Err(CmdError::msg(format!(
-            "Contract #{} is not open for acceptance.",
-            c.id
-        )));
+        return Err(format!("Contract #{} is not open for acceptance.", c.id));
     }
     if !c.consent_intact() {
-        return Err(CmdError::msg(format!(
+        return Err(format!(
             "Contract #{}'s consent surface has changed since it was offered; it must be re-offered.",
             c.id
-        )));
+        ));
     }
-    let party = acting_party(ctx, &c, "contract.accept").ok_or_else(|| CmdError::msg(NO_SUCH))?;
+    Ok(())
+}
+
+/// **Whether `@contract/accept` would accept `c`** for the party of [`next_to_accept`], the money that
+/// it escrows and all. An account that needs an approval first is no refusal: the command then asks for one.
+pub(crate) fn would_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<(), Refusal> {
+    check_accept(c)?;
+    let party = next_to_accept(ctx, c).ok_or(NO_SUCH)?;
+    let actor = PrincipalId::Object(ctx.asker());
+    let asked = check_acceptance(ctx, c, &party, &actor).and_then(|()| {
+        let ops = escrow_ops(c.id, &considerations_of(c, &party));
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let visibility = c.consent.visibility.clone();
+        let plan = escrow_plan(ctx.world(), c.id, visibility, actor, 0, ops);
+        api::would_post(ctx, &plan).map_err(ContractError::Refused)
+    });
+    asked.map_err(|e| accept_refusal(ctx, c, &party, &e))
+}
+
+/// Why `@contract/accept` refused for `party`, once [`check_accept`] has passed.
+fn accept_refusal(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    party: &PrincipalId,
+    e: &ContractError,
+) -> Refusal {
     let id = c.id;
-    match accept_core(ctx, c.clone(), party) {
-        Ok(AcceptOutcome::Accepted { escrow, .. }) => {
-            let escrowed: Vec<String> = escrow.iter().map(|h| format!("#{h}")).collect();
-            if escrowed.is_empty() {
-                info(ctx, format!("Contract #{id}: accepted."));
-            } else {
-                info(
-                    ctx,
-                    format!(
-                        "Contract #{id}: accepted; escrow {} placed.",
-                        escrowed.join(", ")
-                    ),
-                );
-                info(
-                    ctx,
-                    "That reservation belongs to the contract now: it is released by its refund \
-                     and captured by its settlement, and by nothing else."
-                        .to_string(),
-                );
-            }
-            Ok(())
-        }
-        // D-E4-11: no acceptance is recorded, the contract stays `Offered`, and the
-        // party re-runs accept once the approval is collected.
-        Ok(AcceptOutcome::NeedsApproval(request)) => {
-            info(
-                ctx,
+    match e {
+        ContractError::AlreadyAccepted => {
+            let said = format!("Contract #{id} is already accepted on your behalf.");
+            let next = next_to_accept(ctx, c).filter(|next| !c.accepted_by(next));
+            next.map_or(said.clone(), |next| {
                 format!(
-                    "Approval required before you can escrow that: request #{request}. Nothing \
-                     was accepted — run @contract/accept #{id} again once it is approved."
-                ),
-            );
-            Ok(())
+                    "{said} To accept for {}: @contract/accept {id} as={}",
+                    render_principal(ctx, &next),
+                    party_word(&next)
+                )
+            })
+            .into()
         }
-        Err(ContractError::AlreadyAccepted) => Err(CmdError::msg(format!(
-            "Contract #{id} is already accepted on your behalf."
-        ))),
-        Err(ContractError::Refused(e)) => {
-            let who = acting_party_or_self(ctx, &c);
-            let who_key = principal_key(&who);
+        ContractError::Refused(e) => {
+            let who_key = principal_key(party);
             let mut also: Vec<NamedResource> = c
                 .consent
                 .terms
@@ -2360,16 +2447,70 @@ fn contract_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             if also.is_empty() {
                 also.push(NamedResource::Account(AccountId(0)));
             }
-            Err(refuse(ctx, NamedResource::Contract(id), &also, &e))
+            refusal(ctx, NamedResource::Contract(id), &also, e)
         }
-        Err(e) => Err(contract_refusal(ctx, &c, &e)),
+        e => contract_refused(ctx, c, e),
     }
 }
 
-/// The party the actor speaks for on `c`, or the actor themself when nobody — the
-/// refusal renderer's `also` list needs *some* account to hide behind.
-fn acting_party_or_self(ctx: &Ctx<'_>, c: &EconomicContract) -> PrincipalId {
-    acting_party(ctx, c, "contract.accept").unwrap_or(PrincipalId::Object(ctx.actor))
+/// `@contract/accept <id> [as=<principal>]` — a party, under **their own live authority**.
+/// Without `as=` it is always the same party, so that typing it twice never commits another.
+///
+/// The step does two independent things, and D-E4-4 requires them to be independent:
+/// it records an acceptance bound to the exact consent hash, and it places that
+/// party's consideration as an escrow hold through the ordinary `post` seam. The
+/// hold is a debit-authority plan (invariant 25), so the account's own rules apply —
+/// including its [`crate::ApprovalRule`], which returns `NeedsApproval` and records
+/// **no acceptance at all** (D-E4-11).
+fn contract_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let raw = ctx.args.raw().to_owned();
+    let (id, named) = split_as(&raw);
+    if id.contains('=') {
+        return Err(CmdError::msg(
+            "Usage: @contract/accept <id> [as=<principal>]",
+        ));
+    }
+    let c = contract_of(ctx, id)?;
+    check_accept(&c).map_err(CmdError::msg)?;
+    let party = named_party(ctx, &c, named).map_err(CmdError::msg)?;
+    let id = c.id;
+    match accept_core(ctx, c.clone(), party.clone()) {
+        Ok(AcceptOutcome::Accepted { escrow, .. }) => {
+            let escrowed: Vec<String> = escrow.iter().map(|h| format!("#{h}")).collect();
+            if escrowed.is_empty() {
+                info(ctx, format!("Contract #{id}: accepted."));
+            } else {
+                info(
+                    ctx,
+                    format!(
+                        "Contract #{id}: accepted; escrow {} placed.",
+                        escrowed.join(", ")
+                    ),
+                );
+                info(
+                    ctx,
+                    "That reservation belongs to the contract now: it is released by its refund \
+                     and captured by its settlement, and by nothing else."
+                        .to_string(),
+                );
+            }
+            Ok(())
+        }
+        // D-E4-11: no acceptance is recorded, the contract stays `Offered`, and the
+        // party re-runs accept once the approval is collected.
+        Ok(AcceptOutcome::NeedsApproval(request)) => {
+            let word = named.map_or_else(String::new, |_| format!(" as={}", party_word(&party)));
+            info(
+                ctx,
+                format!(
+                    "Approval required before you can escrow that: request #{request}. Nothing \
+                     was accepted — run @contract/accept #{id}{word} again once it is approved."
+                ),
+            );
+            Ok(())
+        }
+        Err(e) => Err(accept_refusal(ctx, &c, &party, &e).told(ctx)),
+    }
 }
 
 /// What one acceptance did (E6a step 1's seam, and the command behind it).
@@ -2443,30 +2584,9 @@ fn accept_core_backed(
     actor: PrincipalId,
     backing: Option<&crate::record::Hold>,
 ) -> Result<(AcceptOutcome, Option<HoldId>), ContractError> {
-    api::require_legacy_contract(ctx, &c).map_err(ContractError::Refused)?;
-    if c.state != ContractState::Offered || c.pending.is_some() {
-        return Err(ContractError::State(c.id));
-    }
-    if !c.consent_intact() {
-        return Err(ContractError::ConsentMismatch);
-    }
-    if c.accepted_by(&party) {
-        return Err(ContractError::AlreadyAccepted);
-    }
-    // P2-MOD-1: authorize every deliverable committing `party` (recurring
-    // obligations, title transfers, and collateral pledges) under `actor`'s
-    // live compartment/resource authority BEFORE recording any acceptance,
-    // even when `consideration` is empty.
-    authorize_accept_deliverables(ctx, &c, &party, &actor)?;
+    check_acceptance(ctx, &c, &party, &actor)?;
     // Everything this party owes, escrowed in one plan.
-    let considerations: Vec<Consideration> = c
-        .consent
-        .terms
-        .consideration
-        .iter()
-        .filter(|x| principal_key(&x.from) == principal_key(&party))
-        .cloned()
-        .collect();
+    let considerations = considerations_of(&c, &party);
     // Doc 48 cut EX.1a: a backed acceptance draws exactly one consideration, from the
     // backing hold's own account, and no more than the hold reserves.
     let (backing_ops, remainder_op) = match backing {
@@ -2484,21 +2604,7 @@ fn accept_core_backed(
         .w
         .module_state::<EconomyStore>()
         .map_or(0, EconomyStore::peek_next_hold);
-    let escrow_ops: Vec<HoldOp> = considerations
-        .iter()
-        .map(|x| HoldOp::Place {
-            account: x.account,
-            amount: x.amount,
-            // A beneficiary NOBODY acts for (`WorldAuth::acts_for` refuses every
-            // `System` principal, staff included), so this escrow is capturable
-            // and releasable only through `ContractAuth`.
-            beneficiary: Some(api::contract_principal()),
-            purpose: HoldPurpose::Escrow { contract: c.id },
-            // No deadline: the CONTRACT's deadline governs, and a hold that aged
-            // out on its own would break an agreement that was still standing.
-            expires: None,
-        })
-        .collect();
+    let escrow_ops = escrow_ops(c.id, &considerations);
     let predicted: Vec<HoldId> = if backing.is_none() {
         (0..considerations.len())
             .map(|i| HoldId(floor.saturating_add(u64::try_from(i).unwrap_or(u64::MAX))))
@@ -2520,17 +2626,9 @@ fn accept_core_backed(
         api::install_contract_write(ctx, accepted_write.clone());
         Vec::new()
     } else {
-        let mut plan = EconomyPlan::new(
-            cmd_key(ctx),
-            actor,
-            EconomicCause::Command {
-                serial: ctx.w.next_correlation_id(),
-            },
-            Vec::new(),
-        );
-        plan.visibility = c.consent.visibility.clone();
-        plan.description = format!("escrow for contract {}", c.id);
-        plan.hold_ops = escrow_ops;
+        let serial = ctx.w.next_correlation_id();
+        let visibility = c.consent.visibility.clone();
+        let mut plan = escrow_plan(ctx.w, id, visibility, actor, serial, escrow_ops);
         plan.hold_ops.extend(backing_ops);
         plan.hold_ops.extend(remainder_op);
         let mut committed = c.clone();
@@ -2601,6 +2699,79 @@ fn accept_core_backed(
     ))
 }
 
+/// **What an acceptance by `party` asks before its escrow is placed**, under `actor`'s authority.
+fn check_acceptance(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    party: &PrincipalId,
+    actor: &PrincipalId,
+) -> Result<(), ContractError> {
+    api::require_legacy_contract(ctx, c).map_err(ContractError::Refused)?;
+    if c.state != ContractState::Offered || c.pending.is_some() {
+        return Err(ContractError::State(c.id));
+    }
+    if !c.consent_intact() {
+        return Err(ContractError::ConsentMismatch);
+    }
+    if c.accepted_by(party) {
+        return Err(ContractError::AlreadyAccepted);
+    }
+    // P2-MOD-1: authorize every deliverable committing `party` (recurring
+    // obligations, title transfers, and collateral pledges) under `actor`'s
+    // live compartment/resource authority BEFORE recording any acceptance,
+    // even when `consideration` is empty.
+    authorize_accept_deliverables(ctx, c, party, actor)
+}
+
+/// What `party` puts in when they accept `c`.
+fn considerations_of(c: &EconomicContract, party: &PrincipalId) -> Vec<Consideration> {
+    let paid_in = c.consent.terms.consideration.iter();
+    paid_in
+        .filter(|x| principal_key(&x.from) == principal_key(party))
+        .cloned()
+        .collect()
+}
+
+/// The escrow of `contract` for each of the `considerations`.
+fn escrow_ops(contract: ContractId, considerations: &[Consideration]) -> Vec<HoldOp> {
+    considerations
+        .iter()
+        .map(|x| HoldOp::Place {
+            account: x.account,
+            amount: x.amount,
+            // A beneficiary NOBODY acts for (`WorldAuth::acts_for` refuses every
+            // `System` principal, staff included), so this escrow is capturable
+            // and releasable only through `ContractAuth`.
+            beneficiary: Some(api::contract_principal()),
+            purpose: HoldPurpose::Escrow { contract },
+            // No deadline: the CONTRACT's deadline governs, and a hold that aged
+            // out on its own would break an agreement that was still standing.
+            expires: None,
+        })
+        .collect()
+}
+
+/// The plan that places the escrow of an acceptance.
+fn escrow_plan(
+    w: &World,
+    contract: ContractId,
+    visibility: EconomicVisibility,
+    actor: PrincipalId,
+    serial: u64,
+    escrow_ops: Vec<HoldOp>,
+) -> EconomyPlan {
+    let mut plan = EconomyPlan::new(
+        next_key(w),
+        actor,
+        EconomicCause::Command { serial },
+        Vec::new(),
+    );
+    plan.visibility = visibility;
+    plan.description = format!("escrow for contract {contract}");
+    plan.hold_ops = escrow_ops;
+    plan
+}
+
 /// How many times a schedule can fire within a rolling approval window of
 /// `period_secs` seconds (at least 1).
 fn fires_in_window(schedule: &EconomicSchedule, period_secs: i64) -> i128 {
@@ -2618,17 +2789,17 @@ fn fires_in_window(schedule: &EconomicSchedule, period_secs: i64) -> i128 {
 /// escaping into another compartment or root treasury.
 #[inline(never)]
 fn authorize_accept_deliverables(
-    ctx: &Ctx<'_>,
+    ctx: &impl Asks,
     c: &EconomicContract,
     party: &PrincipalId,
     actor: &PrincipalId,
 ) -> Result<(), ContractError> {
     use crate::engine::AuthEval as _;
-    let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+    let Some(store) = ctx.world().module_state::<EconomyStore>() else {
         return Err(ContractError::Infeasible("no economy"));
     };
     let snap = store.snapshot();
-    let auth = api::WorldAuth { w: ctx.w };
+    let auth = api::WorldAuth { w: ctx.world() };
     let party_key = principal_key(party);
     let mut oblig_per_account: std::collections::BTreeMap<AccountId, Amount> =
         std::collections::BTreeMap::new();
@@ -2725,7 +2896,7 @@ fn authorize_accept_deliverables(
         return Ok(());
     }
 
-    let now = ctx.w.now();
+    let now = ctx.world().now();
     for (debit_id, oblig_sum) in oblig_per_account {
         let acct = snap
             .account(debit_id)
@@ -2771,13 +2942,9 @@ fn authorize_accept_deliverables(
                         projected = projected.saturating_add(commitment);
                     }
                 }
-                for existing in snap.obligations() {
-                    if existing.debit_account == debit_id
-                        && !matches!(
-                            existing.status,
-                            ObligationStatus::Cancelled | ObligationStatus::Satisfied
-                        )
-                    {
+                // The account is `party`'s, so whatever is taken from it is a debt of theirs.
+                for existing in snap.open_obligations_of(party) {
+                    if existing.debit_account == debit_id {
                         let commitment = existing.amount.widen().saturating_mul(fires_in_window(
                             &existing.schedule,
                             window.period_secs,
@@ -3115,8 +3282,12 @@ fn cancel_lease_obligations(ctx: &mut Ctx<'_>, id: ContractId) {
 }
 
 fn live_contract(ctx: &Ctx<'_>, id: ContractId) -> Option<EconomicContract> {
-    ctx.w
-        .module_state::<EconomyStore>()?
+    legacy_contract(ctx.w, id)
+}
+
+/// [`live_contract`] for one who only reads.
+fn legacy_contract(w: &World, id: ContractId) -> Option<EconomicContract> {
+    w.module_state::<EconomyStore>()?
         .snapshot()
         .contract(id)
         .filter(|contract| contract.consent.managed.is_none())
@@ -3125,9 +3296,8 @@ fn live_contract(ctx: &Ctx<'_>, id: ContractId) -> Option<EconomicContract> {
 
 // ---- @contract/attest -----------------------------------------------------
 
-fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    const USAGE: &str = "Usage: @contract/attest <id>=<condition number>";
-    let c = contract_of(ctx, ctx.args.lhs())?;
+/// That `c` is in a state in which its conditions can be attested.
+fn check_attestable(c: &EconomicContract) -> Result<(), String> {
     // `Disputed` is deliberately included: evidence often arrives *because* somebody
     // disputed, and recording it is what lets `@contract/agree`/`resolve` settle
     // afterwards. Attesting a disputed contract records the attestation and settles
@@ -3137,18 +3307,18 @@ fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         c.state,
         ContractState::Active | ContractState::ReadyToSettle | ContractState::Disputed
     ) {
-        return Err(CmdError::msg(format!("Contract #{} is not live.", c.id)));
+        return Err(format!("Contract #{} is not live.", c.id));
     }
-    let n: usize = ctx
-        .args
-        .rhs()
-        .and_then(|s| s.trim().parse().ok())
-        .ok_or_else(|| CmdError::msg(USAGE))?;
-    let Some(TypedCondition::Attestation { by }) = c.consent.conditions.get(n).cloned() else {
-        return Err(CmdError::msg(format!(
+    Ok(())
+}
+
+/// **What `@contract/attest` checks of condition `n`**, and who it says may attest it.
+fn check_attest(ctx: &impl Asks, c: &EconomicContract, n: usize) -> Result<AttestorSet, String> {
+    let Some(TypedCondition::Attestation { by }) = c.consent.conditions.get(n) else {
+        return Err(format!(
             "Contract #{} has no attestable condition {n}.",
             c.id
-        )));
+        ));
     };
     // **An attestation is written once** (E4b2 verify fold, M5). Overwriting a filled
     // slot re-stamped `at`, which is the anchor an `After` condition counts its delay
@@ -3157,14 +3327,14 @@ fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The one exception is an attestor who no longer qualifies live: their record has
     // stopped counting at re-verification anyway, so replacing it is the difference
     // between a contract that can settle and one that is stuck.
-    let filled = c.satisfied.get(n).and_then(|s| s.as_ref()).cloned();
-    let me = PrincipalId::Object(ctx.actor);
-    let auth = api::WorldAuth { w: ctx.w };
+    let filled = c.satisfied.get(n).and_then(|s| s.as_ref());
+    let me = PrincipalId::Object(ctx.asker());
+    let auth = api::WorldAuth { w: ctx.world() };
     let qualifies = |set: &AttestorSet| -> bool {
         use crate::engine::AuthEval;
         auth.authorize_attestor(&me, set)
     };
-    if let Some(recorded) = &filled {
+    if let Some(recorded) = filled {
         let set = c.consent.adjudicator.clone().unwrap_or_else(|| by.clone());
         let stands = match &recorded.by {
             AttestorRef::Principal(p) => {
@@ -3182,10 +3352,10 @@ fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             | AttestorRef::StaffOverride { .. } => true,
         };
         if stands {
-            return Err(CmdError::msg(format!(
+            return Err(format!(
                 "Contract #{}: condition {n} is already attested.",
                 c.id
-            )));
+            ));
         }
     }
     // 08e answer 6: when the surface NAMES an adjudicator, that authority **replaces**
@@ -3193,23 +3363,41 @@ fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // accept, and the whole point of consenting to an authority is that an interested
     // party asserting the same fact is not the same thing. `condition_holds` honours
     // it symmetrically, so the adjudicator's word re-verifies at settlement.
-    match c.consent.adjudicator.clone() {
+    match &c.consent.adjudicator {
         Some(adjudicator) => {
-            if !qualifies(&adjudicator) {
-                return Err(CmdError::msg(format!(
+            if !qualifies(adjudicator) {
+                return Err(format!(
                     "Contract #{} names an adjudicator, and only they may attest its conditions.",
                     c.id
-                )));
+                ));
             }
         }
         None => {
-            if !qualifies(&by) {
-                return Err(CmdError::msg(format!(
-                    "Condition {n} is not yours to attest."
-                )));
+            if !qualifies(by) {
+                return Err(format!("Condition {n} is not yours to attest."));
             }
         }
     }
+    Ok(by.clone())
+}
+
+/// **Whether `@contract/attest` would record condition `n` of `c`.**
+pub(crate) fn would_attest(ctx: &impl Asks, c: &EconomicContract, n: usize) -> Result<(), String> {
+    check_attestable(c)?;
+    check_attest(ctx, c, n).map(drop)
+}
+
+fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    const USAGE: &str = "Usage: @contract/attest <id>=<condition number>";
+    let c = contract_of(ctx, ctx.args.lhs())?;
+    check_attestable(&c).map_err(CmdError::msg)?;
+    let n: usize = ctx
+        .args
+        .rhs()
+        .and_then(|s| s.trim().parse().ok())
+        .ok_or_else(|| CmdError::msg(USAGE))?;
+    let by = check_attest(ctx, &c, n).map_err(CmdError::msg)?;
+    let me = PrincipalId::Object(ctx.actor);
     // **Whose attestation is it?** (A3) When the set names a `Party` and the actor
     // merely acts for that party — an org's capability holder speaking for
     // `org:Ironhold` — the record names the **party**, with the human in `source`.
@@ -3567,31 +3755,37 @@ pub(crate) fn dispute_with(ctx: &mut Ctx<'_>, id: ContractId, context: String) {
     );
 }
 
-fn contract_dispute(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let c = contract_of(ctx, ctx.args.lhs())?;
-    let party = acting_party(ctx, &c, "contract.dispute");
-    let admin = is_admin(ctx.w, ctx.actor);
+/// **What `@contract/dispute` checks.**
+pub(crate) fn check_dispute(ctx: &impl Asks, c: &EconomicContract) -> Result<(), String> {
+    let party = acting_party(ctx, c, "contract.dispute");
+    let admin = is_admin(ctx.world(), ctx.asker());
     if party.is_none() && !admin {
-        return Err(CmdError::msg(NO_SUCH));
+        return Err(NO_SUCH.to_owned());
     }
     // Doc 18 cut IC14 row 7 (lead ruling L6): the composition-frozen veto, asked for
     // a non-admin party only, before the state check — a seller may not dispute their
     // own sale into a bid. Staff resolve through `@contract/resolve`, never asked.
     if let (false, Some(party)) = (admin, party.as_ref()) {
         let guard = ctx
-            .w
+            .world()
             .module_state::<EconomyStore>()
             .and_then(EconomyStore::dispute_guard);
-        if let Some(line) = guard.and_then(|guard| guard.refusal(ctx.w, &c, party)) {
-            return Err(CmdError::msg(line));
+        if let Some(line) = guard.and_then(|guard| guard.refusal(ctx.world(), c, party)) {
+            return Err(line.to_owned());
         }
     }
     if !matches!(
         c.state,
         ContractState::Active | ContractState::ReadyToSettle
     ) {
-        return Err(CmdError::msg(format!("Contract #{} is not live.", c.id)));
+        return Err(format!("Contract #{} is not live.", c.id));
     }
+    Ok(())
+}
+
+fn contract_dispute(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let c = contract_of(ctx, ctx.args.lhs())?;
+    check_dispute(ctx, &c).map_err(CmdError::msg)?;
     let id = c.id;
     dispute_with(ctx, id, format!("contract #{id} was disputed by a party"));
     info(
@@ -3606,14 +3800,10 @@ fn contract_dispute(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn contract_agree(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    const USAGE: &str = "Usage: @contract/agree <id>=settle|refund";
-    let c = contract_of(ctx, ctx.args.lhs())?;
+/// **What `@contract/agree` checks**, whichever party the actor agrees for.
+pub(crate) fn check_agree(ctx: &impl Asks, c: &EconomicContract) -> Result<(), String> {
     if c.state != ContractState::Disputed {
-        return Err(CmdError::msg(format!(
-            "Contract #{} is not disputed.",
-            c.id
-        )));
+        return Err(format!("Contract #{} is not disputed.", c.id));
     }
     // E4b2 verify fold, A5: agreeing is an **accept-level** right, not a dispute-level
     // one. `contract.dispute` is the power to freeze an org's escrow and demand a
@@ -3621,16 +3811,19 @@ fn contract_agree(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // disposes of the money: a unanimous `settle` pays the whole escrow out, a
     // unanimous `refund` unwinds an agreement the org is bound to. Consenting the org
     // to a disposition is exactly what `contract.accept` is.
-    let party = acting_party(ctx, &c, "contract.accept").ok_or_else(|| CmdError::msg(NO_SUCH))?;
-    let resolution = match ctx
-        .args
-        .rhs()
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("settle") => Resolution::Settle,
-        Some("refund") => Resolution::Refund,
+    let speaks = acting_party(ctx, c, "contract.accept").is_some();
+    speaks.then_some(()).ok_or_else(|| NO_SUCH.to_owned())
+}
+
+fn contract_agree(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    const USAGE: &str = "Usage: @contract/agree <id>=settle|refund [as=<principal>]";
+    let c = contract_of(ctx, ctx.args.lhs())?;
+    check_agree(ctx, &c).map_err(CmdError::msg)?;
+    let (word, named) = split_as(ctx.args.rhs().unwrap_or_default());
+    let party = named_party(ctx, &c, named).map_err(CmdError::msg)?;
+    let resolution = match word.to_ascii_lowercase().as_str() {
+        "settle" => Resolution::Settle,
+        "refund" => Resolution::Refund,
         _ => return Err(CmdError::msg(USAGE)),
     };
     let now = ctx.w.now();
@@ -4025,11 +4218,11 @@ fn prune_excess_cancelled_drafts(ctx: &mut Ctx<'_>, keep: ContractId) {
     }
 }
 
-fn contract_cancel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let c = contract_of(ctx, ctx.args.lhs())?;
-    let staff = is_admin(ctx.w, ctx.actor);
-    if !is_issuer(ctx, &c) {
-        return Err(CmdError::msg(NO_SUCH));
+/// **What `@contract/cancel` checks.**
+pub(crate) fn check_cancel(ctx: &impl Asks, c: &EconomicContract) -> Result<(), String> {
+    let staff = is_admin(ctx.world(), ctx.asker());
+    if !is_issuer(ctx, c) {
+        return Err(NO_SUCH.to_owned());
     }
     match c.state {
         ContractState::Draft | ContractState::Offered => {}
@@ -4038,25 +4231,28 @@ fn contract_cancel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ContractState::Active | ContractState::ReadyToSettle | ContractState::Disputed if staff => {
         }
         ContractState::Active | ContractState::ReadyToSettle => {
-            return Err(CmdError::msg(format!(
+            return Err(format!(
                 "Contract #{} is in force. Dispute it (@contract/dispute #{}) and agree a refund, \
                  or wait for its deadline.",
                 c.id, c.id
-            )));
+            ));
         }
         ContractState::Disputed => {
-            return Err(CmdError::msg(format!(
+            return Err(format!(
                 "Contract #{} is disputed; @contract/agree #{}=refund ends it by agreement.",
                 c.id, c.id
-            )));
+            ));
         }
         _ => {
-            return Err(CmdError::msg(format!(
-                "Contract #{} is already finished.",
-                c.id
-            )));
+            return Err(format!("Contract #{} is already finished.", c.id));
         }
     }
+    Ok(())
+}
+
+fn contract_cancel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let c = contract_of(ctx, ctx.args.lhs())?;
+    check_cancel(ctx, &c).map_err(CmdError::msg)?;
     let id = c.id;
     unwind(ctx, id, ContractState::Cancelled);
     // M2+M3: the state moves only once the refund posts, so the confirmation says
@@ -5201,7 +5397,7 @@ fn contract_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if let TypedCondition::Fact { fact } = cond
             && !scoped::permitted(ctx, &c, fact, scoped::FactPurpose::Read)
         {
-            lines.push(format!("  condition {i}: a restricted external fact"));
+            lines.push(format!("  condition {i}: {RESTRICTED_FACT}"));
             continue;
         }
         let mark = match c.satisfied.get(i).and_then(|s| s.as_ref()) {
@@ -5440,21 +5636,37 @@ fn render_deliverable(ctx: &Ctx<'_>, d: &Deliverable) -> String {
     }
 }
 
-fn render_condition_for_contract(
-    ctx: &Ctx<'_>,
+pub(crate) fn render_condition_for_contract(
+    ctx: &impl Asks,
     contract: &EconomicContract,
     c: &TypedCondition,
 ) -> String {
     match c {
         TypedCondition::Before { deadline } => {
-            let eff = contract.effective_before_deadline(*deadline);
-            format!("before {} on {:?}", eff.at, eff.clock)
+            let deadline = contract.effective_before_deadline(*deadline);
+            // The time that is left does not run while the world clock is frozen: what the freeze
+            // recorded is the rest of the contract's last window, which says when it began. A
+            // contract that ended in the freeze keeps the record, and nothing resumes it.
+            let frozen = contract
+                .paused_real_remaining_secs
+                .filter(|_| {
+                    !contract.state.is_terminal() && deadline.clock == EconomicClock::RealUtc
+                })
+                .zip(contract.effective_real_window_end())
+                .map(|(rest, end)| end.saturating_sub(rest));
+            match frozen {
+                Some(at) if deadline.at > at => format!(
+                    "within {} once the world clock runs again",
+                    span(deadline.at.saturating_sub(at))
+                ),
+                _ => before_words(ctx, deadline),
+            }
         }
         other => render_condition(ctx, other),
     }
 }
 
-fn render_condition(ctx: &Ctx<'_>, c: &TypedCondition) -> String {
+fn render_condition(ctx: &impl Asks, c: &TypedCondition) -> String {
     match c {
         TypedCondition::Attestation { by } => {
             format!("attested by {}", render_attestor_set(ctx, by))
@@ -5468,20 +5680,54 @@ fn render_condition(ctx: &Ctx<'_>, c: &TypedCondition) -> String {
         TypedCondition::Fact { fact } => {
             format!("the fact {}/{}/{}", fact.provider, fact.kind, fact.id)
         }
-        TypedCondition::Before { deadline } => {
-            format!("before {} on {:?}", deadline.at, deadline.clock)
-        }
+        TypedCondition::Before { deadline } => before_words(ctx, *deadline),
         TypedCondition::After {
             condition,
             delay,
             clock,
-        } => {
-            format!("{delay} after condition {condition} on {clock:?}")
-        }
+        } => match clock {
+            EconomicClock::RealUtc => format!("{} after condition {condition}", span(*delay)),
+            EconomicClock::WorldIc => {
+                format!("{} (IC) after condition {condition}", span(*delay))
+            }
+            EconomicClock::Manual => {
+                format!("{delay} steps, counted by hand, after condition {condition}")
+            }
+            EconomicClock::Cadence(id) => {
+                format!("{delay} periods of cadence #{id} after condition {condition}")
+            }
+        },
     }
 }
 
-fn render_attestor_set(ctx: &Ctx<'_>, set: &AttestorSet) -> String {
+/// A condition that holds until `deadline`, by the time that is left, as the desks say when a
+/// contract runs out.
+fn before_words(ctx: &impl Asks, deadline: EconomicDeadline) -> String {
+    let (now, ic) = match deadline.clock {
+        EconomicClock::RealUtc => (ctx.world().now(), ""),
+        EconomicClock::WorldIc => (ctx.world().game_now_unix(), " (IC)"),
+        EconomicClock::Manual => return format!("before step {}, counted by hand", deadline.at),
+        EconomicClock::Cadence(id) => {
+            return format!("before period {} of cadence #{id}", deadline.at);
+        }
+    };
+    if deadline.at <= now {
+        return "before a time that has passed".to_owned();
+    }
+    format!("within {}{ic}", span(deadline.at.saturating_sub(now)))
+}
+
+/// A length of time in the largest unit that fits, as the desks print one.
+fn span(secs: i64) -> String {
+    match secs {
+        s @ ..60 => format!("{s}s"),
+        s @ 60..3_600 => format!("{}m", s / 60),
+        s @ 3_600..86_400 => format!("{}h", s / 3_600),
+        s => format!("{}d", s / 86_400),
+    }
+}
+
+fn render_attestor_set(ctx: &impl Asks, set: &AttestorSet) -> String {
     match set {
         AttestorSet::Party(p) => render_principal(ctx, p),
         AttestorSet::Capability { scope, capability } => match scope {
@@ -5966,6 +6212,95 @@ pub struct ContractAmendment {
     pub reoffer: bool,
 }
 
+/// The economy's records, unless the economy is frozen.
+fn thawed(w: &World) -> Result<&EconomyStore, ContractError> {
+    w.module_state::<EconomyStore>()
+        .filter(|store| !store.is_frozen())
+        .ok_or(ContractError::Infeasible("the economy is frozen"))
+}
+
+/// §9's cap on the trade contracts of one issuer, counted over NON-TERMINAL contracts (as
+/// `@contract/draft`).
+fn issuer_has_room(store: &EconomyStore, issuer: &PrincipalId) -> Result<(), ContractError> {
+    // The issuer is always a party, so the index by party has them all.
+    let open = store
+        .snapshot()
+        .contracts_of(issuer, false)
+        .filter(|c| c.issuer == *issuer && counts_as_trade(c))
+        .count();
+    if open >= MAX_OPEN_CONTRACTS_PER_ISSUER {
+        return Err(ContractError::TooLarge(ISSUER_CAP_REFUSAL));
+    }
+    Ok(())
+}
+
+/// **Whether [`offer_contract`] has room for one more contract of `issuer`'s with `other`
+/// now**, whatever its terms: the economy is not frozen, and neither is at a cap of §9. A panel
+/// asks it.
+///
+/// # Errors
+///
+/// [`ContractError::Infeasible`] and [`ContractError::TooLarge`], as the offer refuses.
+pub fn may_offer_contract(
+    w: &World,
+    issuer: &PrincipalId,
+    other: &PrincipalId,
+) -> Result<(), ContractError> {
+    let store = thawed(w)?;
+    issuer_has_room(store, issuer)?;
+    if party_at_cap(store, issuer) || party_at_cap(store, other) {
+        return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
+    }
+    Ok(())
+}
+
+/// **Whether `payer`'s escrow of `amount` from `account` would be placed now**, were they to accept
+/// the next contract themselves or by standing, drawn from the hold `against` when it is named. A
+/// caller asks it before [`offer_contract`]: once a contract is offered its other party is told of
+/// it, so a payer who cannot pay must be found out first. `false` when a rule of the account would
+/// ask for an approval first.
+///
+/// # Errors
+///
+/// As [`accept_contract`] and [`accept_contract_standing`] refuse for the money.
+pub fn may_place_escrow(
+    w: &World,
+    payer: &PrincipalId,
+    account: AccountId,
+    amount: Amount,
+    against: Option<HoldId>,
+) -> Result<bool, ContractError> {
+    let id = ContractId(thawed(w)?.peek_next_contract());
+    let owed = [Consideration {
+        from: payer.clone(),
+        account,
+        amount,
+    }];
+    let mut ops = escrow_ops(id, &owed);
+    if let Some(hold) = against {
+        let (release, remainder) = backed_ops(&standing_backing(w, hold, payer)?, &owed)?;
+        ops.extend(release);
+        ops.extend(remainder);
+    }
+    let visibility = EconomicVisibility::Parties;
+    let plan = escrow_plan(w, id, visibility, payer.clone(), 0, ops);
+    let need = api::would_need(w, &plan).map_err(ContractError::Refused)?;
+    Ok(need.is_none())
+}
+
+/// **Whether the ledger can tell now that the key of the next command's posting is new**, and if it
+/// cannot, the store is asked, so that a later try can. [`may_place_escrow`] only reads and cannot ask:
+/// a caller about to offer asks this first, or each retry meets the same undecided key.
+///
+/// # Errors
+///
+/// [`EconomyError::RetryShortly`] while the store has not answered, and
+/// [`EconomyError::EconomyFrozen`].
+pub fn decide_next_key(ctx: &mut Ctx<'_>) -> Result<(), EconomyError> {
+    let key = next_key(ctx.w);
+    api::resolve_idempotency(ctx, &key).map(|_| ())
+}
+
 /// Who a programmatic offer is issued by: the actor, or the compartment's
 /// organization when `scope` is named and the actor holds `contract.draft` on it.
 fn resolve_issuer(ctx: &Ctx<'_>, scope: Option<OrgScopeId>) -> Result<PrincipalId, ContractError> {
@@ -6084,13 +6419,7 @@ fn consideration_for(
 /// scope, or a frozen economy, and [`ContractError::TooLarge`] for the caps
 /// (including the allocator at its ceiling). Nothing is written on any error path.
 pub fn offer_contract(ctx: &mut Ctx<'_>, spec: ContractSpec) -> Result<ContractId, ContractError> {
-    if ctx
-        .w
-        .module_state::<EconomyStore>()
-        .is_none_or(EconomyStore::is_frozen)
-    {
-        return Err(ContractError::Infeasible("the economy is frozen"));
-    }
+    thawed(ctx.w)?;
     if spec.name.is_empty() || spec.name.len() > MAX_CONTRACT_NAME_BYTES {
         return Err(ContractError::TooLarge("the name is empty or too long"));
     }
@@ -6113,16 +6442,7 @@ pub fn offer_contract(ctx: &mut Ctx<'_>, spec: ContractSpec) -> Result<ContractI
     {
         return Err(ContractError::SystemParty);
     }
-    // §9's cap, counted over NON-TERMINAL contracts (as `@contract/draft`).
-    let open = ctx.w.module_state::<EconomyStore>().map_or(0, |st| {
-        st.snapshot()
-            .contracts()
-            .filter(|c| c.issuer == issuer && counts_as_trade(c))
-            .count()
-    });
-    if open >= MAX_OPEN_CONTRACTS_PER_ISSUER {
-        return Err(ContractError::TooLarge(ISSUER_CAP_REFUSAL));
-    }
+    issuer_has_room(thawed(ctx.w)?, &issuer)?;
     if !spec.deterministic
         && let Some(i) = spec
             .conditions
@@ -7873,10 +8193,8 @@ pub fn job_bond(fee: Amount) -> Option<Amount> {
 fn job_budget_spent(store: &EconomyStore, principal: &PrincipalId) -> bool {
     store
         .snapshot()
-        .contracts()
-        .filter(|c| {
-            c.state.is_live() && job_shape(c).is_some() && c.consent.parties.contains(principal)
-        })
+        .contracts_of(principal, false)
+        .filter(|c| c.state.is_live() && job_shape(c).is_some())
         .count()
         >= MAX_LIVE_JOBS_PER_PRINCIPAL
 }
@@ -7963,107 +8281,13 @@ pub fn accept_retrieval(
 /// that ends past the posted deadline; whatever the bond's escrow refuses (the acceptor's
 /// funds). Nothing is written when a check refuses.
 pub fn join_job(ctx: &mut Ctx<'_>, id: ContractId, terms: JoinTerms) -> Result<(), ContractError> {
-    if ctx
-        .w
-        .module_state::<EconomyStore>()
-        .is_none_or(EconomyStore::is_frozen)
-    {
-        return Err(ContractError::Infeasible("the economy is frozen"));
-    }
+    let (mut c, fee_account) = joinable(ctx.w, ctx.actor, id, &terms)?;
     let JoinTerms {
         acceptor,
         account,
         bond,
-        term_ic,
+        ..
     } = terms;
-    let standing = match &acceptor {
-        PrincipalId::Object(who) => *who == ctx.actor,
-        PrincipalId::Organization(_) => {
-            crate::module::party_cap(ctx.w, &acceptor, crate::contract::PartyCap::Accept)
-                || crate::notice::acts_for(ctx.w, ctx.actor, &acceptor)
-        }
-        PrincipalId::System(_) => false,
-    };
-    if !standing {
-        return Err(ContractError::NoStanding);
-    }
-    let acceptor_instrument = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().account(account).cloned())
-        .filter(|row| {
-            principal_key(&row.owner) == principal_key(&acceptor)
-                && row.status == AccountStatus::Active
-        })
-        .map(|row| row.instrument)
-        .ok_or(ContractError::NoStanding)?;
-    let mut c = live_contract(ctx, id)
-        .filter(|c| job_shape(c).is_some())
-        .ok_or(ContractError::NoStanding)?;
-    if principal_key(&c.issuer) == principal_key(&acceptor) {
-        return Err(ContractError::NoStanding);
-    }
-    if job_acceptor(&c).is_some()
-        || c.state != ContractState::Active
-        || c.pending.is_some()
-        || !c.fully_accepted()
-        || c.escrow.is_empty()
-    {
-        return Err(ContractError::State(id));
-    }
-    if let Some(store) = ctx.w.module_state::<EconomyStore>() {
-        if party_at_cap(store, &acceptor) {
-            return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
-        }
-        if job_budget_spent(store, &acceptor) {
-            return Err(ContractError::TooLarge(JOB_CAP_REFUSAL));
-        }
-    }
-    if bond.is_some_and(|b| b.minor() <= 0) {
-        return Err(ContractError::Infeasible("a bond is positive"));
-    }
-    if let Some(term) = term_ic {
-        if term <= 0 {
-            return Err(ContractError::Infeasible("a job's term is positive"));
-        }
-        let ends = ctx.w.world_ic_now().at.saturating_add(term);
-        let posted = c.consent.deadline.map(|d| d.at);
-        if posted.is_none_or(|at| ends > at) {
-            return Err(ContractError::Infeasible(
-                "the job's term ends past its posted deadline",
-            ));
-        }
-        c.consent.deadline = Some(EconomicDeadline {
-            clock: EconomicClock::WorldIc,
-            at: ends,
-        });
-    }
-    let fee_account = job_shape(&c)
-        .map(|j| j.fee_account)
-        .ok_or(ContractError::NoStanding)?;
-    // P2-MOD-45: verify `acceptor`'s account matches the posted job's fee instrument
-    // (and that the instrument is active) BEFORE mutating the contract or placing bond
-    // escrow, preventing permanently un-settleable / un-forfeitable mixed-instrument jobs.
-    {
-        let store = ctx
-            .w
-            .module_state::<EconomyStore>()
-            .ok_or(ContractError::Infeasible("the economy is frozen"))?;
-        let snap = store.snapshot();
-        let fee_row = snap
-            .account(fee_account)
-            .filter(|row| row.status == AccountStatus::Active)
-            .ok_or(ContractError::NoSuchAccount(fee_account))?;
-        if acceptor_instrument != fee_row.instrument {
-            return Err(ContractError::InstrumentMismatch);
-        }
-        let inst_active = snap
-            .instrument(&fee_row.instrument)
-            .is_some_and(|i| i.status == InstrumentStatus::Active);
-        if !inst_active {
-            return Err(ContractError::Infeasible("instrument is not active"));
-        }
-    }
     c.consent.parties.push(acceptor.clone());
     c.consent.terms.remainder_to = account;
     if let Some(bond) = bond {
@@ -8154,6 +8378,126 @@ pub fn join_job(ctx: &mut Ctx<'_>, id: ContractId, terms: JoinTerms) -> Result<(
     }
     ctx.gate_on_durable_ack();
     Ok(())
+}
+
+/// **Whether [`join_job`] would take these terms from `actor` now**: its own checks, and whether
+/// the acceptor's account covers the bond. A panel asks this before the player does.
+///
+/// # Errors
+///
+/// As [`join_job`].
+pub fn may_join_job(
+    w: &World,
+    actor: ObjId,
+    id: ContractId,
+    terms: &JoinTerms,
+) -> Result<(), ContractError> {
+    joinable(w, actor, id, terms)?;
+    let Some(bond) = terms.bond else {
+        return Ok(());
+    };
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(ContractError::NoStanding)?;
+    let account = store
+        .snapshot()
+        .account(terms.account)
+        .ok_or(ContractError::NoStanding)?;
+    crate::engine::covers_placement(account, bond).map_err(ContractError::Refused)
+}
+
+/// Every check that [`join_job`] makes before it writes. Answers the contract with its deadline
+/// moved to the term's end, and the account that the poster paid the fee from.
+fn joinable(
+    w: &World,
+    actor: ObjId,
+    id: ContractId,
+    terms: &JoinTerms,
+) -> Result<(EconomicContract, AccountId), ContractError> {
+    let store = w
+        .module_state::<EconomyStore>()
+        .filter(|store| !store.is_frozen())
+        .ok_or(ContractError::Infeasible("the economy is frozen"))?;
+    let snap = store.snapshot();
+    let acceptor = &terms.acceptor;
+    let standing = match acceptor {
+        PrincipalId::Object(who) => *who == actor,
+        PrincipalId::Organization(_) => {
+            crate::module::party_cap(w, acceptor, crate::contract::PartyCap::Accept)
+                || crate::notice::acts_for(w, actor, acceptor)
+        }
+        PrincipalId::System(_) => false,
+    };
+    if !standing {
+        return Err(ContractError::NoStanding);
+    }
+    let acceptor_instrument = snap
+        .account(terms.account)
+        .filter(|row| {
+            principal_key(&row.owner) == principal_key(acceptor)
+                && row.status == AccountStatus::Active
+        })
+        .map(|row| &row.instrument)
+        .ok_or(ContractError::NoStanding)?;
+    let mut c = legacy_contract(w, id)
+        .filter(|c| job_shape(c).is_some())
+        .ok_or(ContractError::NoStanding)?;
+    if principal_key(&c.issuer) == principal_key(acceptor) {
+        return Err(ContractError::NoStanding);
+    }
+    if job_acceptor(&c).is_some()
+        || c.state != ContractState::Active
+        || c.pending.is_some()
+        || !c.fully_accepted()
+        || c.escrow.is_empty()
+    {
+        return Err(ContractError::State(id));
+    }
+    if party_at_cap(store, acceptor) {
+        return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
+    }
+    if job_budget_spent(store, acceptor) {
+        return Err(ContractError::TooLarge(JOB_CAP_REFUSAL));
+    }
+    if terms.bond.is_some_and(|b| b.minor() <= 0) {
+        return Err(ContractError::Infeasible("a bond is positive"));
+    }
+    if let Some(term) = terms.term_ic {
+        if term <= 0 {
+            return Err(ContractError::Infeasible("a job's term is positive"));
+        }
+        let ends = w.world_ic_now().at.saturating_add(term);
+        let posted = c.consent.deadline.map(|d| d.at);
+        if posted.is_none_or(|at| ends > at) {
+            return Err(ContractError::Infeasible(
+                "the job's term ends past its posted deadline",
+            ));
+        }
+        c.consent.deadline = Some(EconomicDeadline {
+            clock: EconomicClock::WorldIc,
+            at: ends,
+        });
+    }
+    let fee_account = job_shape(&c)
+        .map(|j| j.fee_account)
+        .ok_or(ContractError::NoStanding)?;
+    // P2-MOD-45: verify `acceptor`'s account matches the posted job's fee instrument
+    // (and that the instrument is active) BEFORE mutating the contract or placing bond
+    // escrow, preventing permanently un-settleable / un-forfeitable mixed-instrument jobs.
+    let fee_row = snap
+        .account(fee_account)
+        .filter(|row| row.status == AccountStatus::Active)
+        .ok_or(ContractError::NoSuchAccount(fee_account))?;
+    if *acceptor_instrument != fee_row.instrument {
+        return Err(ContractError::InstrumentMismatch);
+    }
+    let inst_active = snap
+        .instrument(&fee_row.instrument)
+        .is_some_and(|i| i.status == InstrumentStatus::Active);
+    if !inst_active {
+        return Err(ContractError::Infeasible("instrument is not active"));
+    }
+    Ok((c, fee_account))
 }
 
 /// **Cancel a retrieval** (doc 41 cut RS.5, Q-41-11): the host's clerk ends a lapsed

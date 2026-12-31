@@ -1,0 +1,311 @@
+{
+  "aboard_docked_port_name": "Stickney Yards",
+  "active_hull_id": "#449",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "commanded_hull_id": "#449",
+  "crew_status": {
+    "at_ic": null,
+    "awaiting_pickup": false,
+    "can_extract": false,
+    "condition": "fit",
+    "extract_blocked_text": "You are not stranded: extraction is for a character left in a hull that cannot bring them home.",
+    "extraction": null,
+    "hold": null,
+    "in_custody": false,
+    "location": null,
+    "record_unreadable": false,
+    "treatment": null
+  },
+  "enabled": true,
+  "hull_refused_text": null,
+  "hulls": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "aboard": true,
+        "berth_arrears": {
+          "debts": [],
+          "total_minor": 0,
+          "total_text": "0.00cr"
+        },
+        "berth_state": "docked",
+        "board_blocked_text": "You are already aboard.",
+        "can_board": false,
+        "can_leave": false,
+        "can_order": true,
+        "can_seal": false,
+        "can_undock": false,
+        "can_unseal": false,
+        "class": "Dray",
+        "hull_id": "#449",
+        "hull_name": "Passenger Moth",
+        "is_active": true,
+        "is_captain": true,
+        "is_commanded": true,
+        "leave_blocked_text": "The Passenger Moth has clearance; the lock is sealed.",
+        "mark": "FPC-D-0403",
+        "may_set_posture": true,
+        "may_trade_hold": true,
+        "mind": {
+          "holds_hull": false,
+          "license_id": null,
+          "name": null,
+          "record_unreadable": false,
+          "state": "none"
+        },
+        "order_blocked_text": null,
+        "orders_plan": {
+          "author_id": "#895",
+          "can_pause": true,
+          "can_resume": false,
+          "cursor_step_id": 4,
+          "departs_utc": null,
+          "forecasts_from_utc": null,
+          "hold": null,
+          "inflight": {
+            "attempt": 1,
+            "contract_id": null,
+            "issued_ic": 293095,
+            "line": null,
+            "qty": 0,
+            "quote_id": null,
+            "restaged": 0,
+            "staged_utc": 293095,
+            "step_id": 4,
+            "ticket": "449:2",
+            "want": 0
+          },
+          "max_step_count": 16,
+          "next_due": {
+            "due_utc": null,
+            "state": "inflight",
+            "step_id": 4,
+            "text": "order 4 is at the counter.",
+            "waits_for": null
+          },
+          "next_step_id": 5,
+          "pause_blocked_text": null,
+          "recent_log": {
+            "rows": [],
+            "total": 0,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "resume_blocked_text": "The sailing plan is running; there is nothing to resume.",
+          "rev": 5,
+          "state": "running",
+          "steps": {
+            "rows": [
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 4,
+                "move_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
+                "move_max": null,
+                "move_min": null,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 1,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
+                "state": "inflight",
+                "strike_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
+                "summary": "depart for Ceres Freeport now",
+                "venue": "stickney",
+                "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
+                  "crew_ids": [
+                    "#801"
+                  ],
+                  "daily_utc_secs": null,
+                  "daily_utc_text": null,
+                  "fuel_t": null,
+                  "kind": "depart",
+                  "not_before_utc": null,
+                  "on_fail": "hold",
+                  "throttle_permille": null,
+                  "to": {
+                    "port": "ceres_port",
+                    "port_name": "Ceres Freeport",
+                    "venue": "ceres"
+                  },
+                  "via": null,
+                  "via_label": null,
+                  "when": "now",
+                  "window_utc_secs": null
+                }
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "total_step_count": 1,
+          "unfinished_step_count": 1
+        },
+        "port": "stickney_port",
+        "port_name": "Stickney Yards",
+        "posture": "return",
+        "refit": [
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Passenger Moth docked at Ceres Freeport.",
+            "to": "prospector"
+          },
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Passenger Moth docked at Ceres Freeport.",
+            "to": "standard"
+          }
+        ],
+        "seal_blocked_text": "The Passenger Moth carries no core; her drive ROM flies a filed plan and decides nothing.",
+        "set_posture_blocked_text": null,
+        "standing": "charter",
+        "status_line": "Passenger Moth (Dray): cleared for Ceres Freeport; the lock is sealing.",
+        "structure_damage": null,
+        "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
+        "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "The Passenger Moth has no mind sealed aboard to unseal.",
+        "venue": "stickney",
+        "voyage": {
+          "departed": null,
+          "last_seq": 1,
+          "legs": [],
+          "passage": {
+            "arrival_ic": null,
+            "is_held": false,
+            "phases": null,
+            "progress_permille": 0,
+            "status": "departing",
+            "summary": "Cleared for Ceres Freeport — departing",
+            "to_port_name": "Ceres Freeport"
+          },
+          "pending": {
+            "attempt": 1,
+            "carried_rig_count": 0,
+            "filed_ic": 293095,
+            "filed_utc": 293095,
+            "held_text": null,
+            "left_behind_count": 0,
+            "occupants": 2,
+            "payload_kg": 137784,
+            "pilot_id": "#895",
+            "plan": {
+              "burn_t": 41,
+              "coast_ic_secs": 0,
+              "crew_days": 8,
+              "depart_ic": 293095,
+              "landed_crew_days": 0,
+              "law": "flip",
+              "leg_count": 1,
+              "route": "stickney_ceres_direct",
+              "throttle_permille": 1000,
+              "total_ic_secs": 280702
+            },
+            "seq": 2,
+            "step_id": 4,
+            "to": {
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            }
+          },
+          "record_unreadable": false,
+          "stopped_text": null
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "ic_rate": 24,
+  "no_ship_text": null,
+  "now_ic": 293095,
+  "now_utc": 293095,
+  "params": {
+    "sections": [
+      "hulls",
+      "passengers",
+      "captives",
+      "crew_status",
+      "unit_grants"
+    ]
+  },
+  "passengers": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "accepted_ic": 292451,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+        "canceled_at_ic": null,
+        "captain_id": "#895",
+        "contract_id": 14,
+        "deadline_ic": 31828451,
+        "delivered_at_ic": null,
+        "fare_minor": 35000,
+        "fare_reserved": true,
+        "fare_text": "350.00cr",
+        "from": {
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        },
+        "hull_id": "#449",
+        "hull_name": "Passenger Moth",
+        "id": 14,
+        "journey": null,
+        "npc_id": "#801",
+        "npc_name": "Leila Mensah-Kovács",
+        "paid": false,
+        "phase": "aboard",
+        "remaining_deadline_ic_secs": 31535356,
+        "to": {
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "port": null,
+  "port_name": null,
+  "revisions": {
+    "port.fleet/captives": 0,
+    "port.fleet/crew_status": 0,
+    "port.fleet/hulls": 11,
+    "port.fleet/passengers": 2,
+    "port.fleet/unit_grants": 0
+  },
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "started_utc": 5140,
+  "unit_grants": {
+    "can_lend": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "venue": null
+}

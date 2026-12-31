@@ -1,6 +1,15 @@
 // Pure DOM-free model, geometry/reachability validator, and companion cast/lane
 // mutations for the visual Station Layout & Storefront Editor (Content Studio PR 3).
 import type { JsonValue } from "../proto";
+import {
+  type StationAtlasFacts,
+  localEntryRef,
+  rectRing,
+  ringInside,
+  ringsOverlap,
+  stationAtlasFacts,
+  stationHullRings,
+} from "./station-atlas-rules";
 import type { CatalogData, NpcCatalogEntry, StationCategory } from "./store";
 
 export type Rect2D = [number, number, number, number]; // [x0, y0, x1, y1]
@@ -78,6 +87,8 @@ export interface StationBlueprint {
   crossPackExits: StationExitEdge[];
   features: StationFeatureShape[];
   items: StationStorefrontItem[];
+  /** What the atlas validator would refuse, and the limits the deck tools keep to. */
+  atlas?: StationAtlasFacts;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -87,6 +98,11 @@ export function isCrossPackRoomRef(ref: string, currentPackId: string): boolean 
   if (!trimmed.startsWith("neighborhood.")) return false;
   if (currentPackId && trimmed.startsWith(`${currentPackId}.`)) return false;
   return trimmed.includes(".room.");
+}
+
+/** True when an exit endpoint is a place that has no room in this pack: Limbo, or a room of another pack. */
+export function isOutsideRoomRef(ref: string, currentPackId: string): boolean {
+  return ref.trim() === "limbo" || isCrossPackRoomRef(ref, currentPackId);
 }
 
 export interface StationValidationIssue {
@@ -191,6 +207,11 @@ export function castPackIdForStation(stationPackId: string): string {
     ? stationPackId.slice("neighborhood.".length)
     : stationPackId;
   return `tacsim.cast.${slug}`;
+}
+
+/** Where a station's own cast pack lives, for a station that has none yet. */
+export function castRepoPathForStation(stationPackId: string): string {
+  return `cast/${castPackIdForStation(stationPackId).slice("tacsim.cast.".length)}.json`;
 }
 
 export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint | null {
@@ -429,6 +450,7 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
     crossPackExits,
     features,
     items,
+    atlas: stationAtlasFacts(doc),
     bounds: { minX: minX - 15, minY: minY - 15, maxX: maxX + 15, maxY: maxY + 15 },
   };
 }
@@ -656,6 +678,8 @@ export const VALID_ATLAS_ROOM_ACCESS: readonly string[] = ["public", "restricted
 export const MAX_ATLAS_NAME_BYTES = 128;
 export const MAX_ATLAS_SHORT_DESC_BYTES = 256;
 export const MAX_ATLAS_TEXT_BYTES = 8192;
+/** One examine detail of a room: `MAX_DETAIL_BYTES` in `crates/mush-atlas/src/apply.rs`. */
+export const MAX_ATLAS_DETAIL_BYTES = 2048;
 
 /** True when two axis-aligned room footprints share a wall segment of positive length (mush-atlas `shared_threshold`). */
 export function rectsShareEdge(a: Rect2D, b: Rect2D): boolean {
@@ -676,8 +700,16 @@ export function rectEdgeDistanceM(a: Rect2D, b: Rect2D): number {
   return Math.hypot(dx, dy);
 }
 
+function sameSurface(a: StationRoomNode, b: StationRoomNode): boolean {
+  return a.structureId === b.structureId && a.floorIndex === b.floorIndex;
+}
+
 function round1(v: number): number {
   return Math.round(v * 10) / 10;
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
 }
 
 function utf8ByteLength(s: string): number {
@@ -689,7 +721,7 @@ export function validateStationBlueprint(
   blueprint: StationBlueprint,
   overlays?: StationOverlays | null,
 ): StationValidationIssue[] {
-  const issues: StationValidationIssue[] = [];
+  const issues: StationValidationIssue[] = [...(blueprint.atlas?.issues ?? [])];
   const roomById = new Map<string, StationRoomNode>();
   for (const r of blueprint.rooms) {
     roomById.set(r.id, r);
@@ -779,12 +811,19 @@ export function validateStationBlueprint(
     if (!a.hasRect) continue;
     for (let j = i + 1; j < blueprint.rooms.length; j++) {
       const b = blueprint.rooms[j]!;
-      if (!b.hasRect || a.floorIndex !== b.floorIndex) continue;
+      if (!b.hasRect || !sameSurface(a, b)) continue;
       const overlapX = Math.min(a.rect[2], b.rect[2]) - Math.max(a.rect[0], b.rect[0]);
       const overlapY = Math.min(a.rect[3], b.rect[3]) - Math.max(a.rect[1], b.rect[1]);
       if (overlapX > 0.01 && overlapY > 0.01) {
+        // The atlas refuses two rooms that share a cell; a thinner lap is a drafting slip.
+        const ringA = rectRing(...a.rect);
+        const ringB = rectRing(...b.rect);
+        const refused =
+          ringA !== null &&
+          ringB !== null &&
+          ringsOverlap(ringA, ringB, blueprint.atlas?.resolutionCm ?? 100);
         issues.push({
-          severity: "warning",
+          severity: refused ? "error" : "warning",
           code: "room_overlap",
           message: `Deck ${a.floorIndex}: ${a.name} (${a.id}) overlaps ${b.name} (${b.id}) by ${overlapX.toFixed(1)}m x ${overlapY.toFixed(1)}m.`,
           focusId: a.id,
@@ -807,20 +846,9 @@ export function validateStationBlueprint(
         focusId: ex.id,
       });
     }
-    if (ex.from === "limbo") {
-      if (!roomById.has(ex.to)) {
-        issues.push({
-          severity: "error",
-          code: "dangling_exit",
-          message: `Exit ${ex.id} from limbo targets unknown room ${ex.to}.`,
-          focusId: ex.id,
-        });
-      } else {
-        limboEntry = ex.to;
-      }
-      continue;
-    }
-    if (ex.from === ex.to) {
+    const from = localEntryRef(ex.from, blueprint.packId);
+    const to = localEntryRef(ex.to, blueprint.packId);
+    if (from === to) {
       issues.push({
         severity: "error",
         code: "self_loop_exit",
@@ -829,33 +857,26 @@ export function validateStationBlueprint(
       });
       continue;
     }
-    const hasFrom = roomById.has(ex.from);
-    const hasTo = roomById.has(ex.to);
-    const fromCrossPack = !hasFrom && isCrossPackRoomRef(ex.from, blueprint.packId);
-    const toCrossPack = !hasTo && isCrossPackRoomRef(ex.to, blueprint.packId);
-    if (fromCrossPack && hasTo) {
-      if (!limboEntry) limboEntry = ex.to;
-      continue;
-    }
-    if (toCrossPack && hasFrom) {
-      if (!limboEntry) limboEntry = ex.from;
+    const hasFrom = roomById.has(from);
+    const hasTo = roomById.has(to);
+    if (hasFrom !== hasTo && isOutsideRoomRef(hasFrom ? to : from, blueprint.packId)) {
+      if (from === "limbo" || !limboEntry) limboEntry = hasFrom ? from : to;
       continue;
     }
     if (!hasFrom || !hasTo) {
+      const missing = hasFrom || isOutsideRoomRef(from, blueprint.packId) ? ex.to : ex.from;
       issues.push({
         severity: "error",
         code: "dangling_exit",
-        message: `Exit ${ex.id} links ${ex.from} -> ${ex.to}, but ${!hasFrom ? ex.from : ex.to} does not exist.`,
+        message: `Exit ${ex.id} links ${ex.from} -> ${ex.to}, but ${missing} does not exist.`,
         focusId: ex.id,
       });
       continue;
     }
-    const fromRoom = roomById.get(ex.from)!;
-    const toRoom = roomById.get(ex.to)!;
-    const sameSurface =
-      fromRoom.structureId === toRoom.structureId && fromRoom.floorIndex === toRoom.floorIndex;
+    const fromRoom = roomById.get(from)!;
+    const toRoom = roomById.get(to)!;
     if (!ex.hasPortalAt) {
-      if (!sameSurface) {
+      if (!sameSurface(fromRoom, toRoom)) {
         issues.push({
           severity: "error",
           code: "cross_deck_missing_portal_at",
@@ -876,8 +897,8 @@ export function validateStationBlueprint(
         });
       }
     }
-    adj.get(ex.from)?.add(ex.to);
-    adj.get(ex.to)?.add(ex.from);
+    adj.get(from)?.add(to);
+    adj.get(to)?.add(from);
   }
 
   // BFS connectivity from dock room / limbo target / first room
@@ -1123,10 +1144,86 @@ export function removeStationDeck(
   return { doc, removed: false, error: `Deck ${deckIndex} was not found.` };
 }
 
+/**
+ * The place nearest to `near` where a block of `w` by `h` meters stands on a deck: inside the
+ * neighborhood, site and structure, and clear of every other room there. Null when there is none.
+ */
+export function findStationSpot(
+  doc: JsonValue,
+  bp: StationBlueprint,
+  deck: { structureId: string; floorIndex: number },
+  size: { w: number; h: number },
+  near: [number, number],
+): [number, number] | null {
+  const hull = stationHullRings(doc, bp.primarySiteId, deck.structureId);
+  const onDeck = bp.rooms.filter(
+    (r) => r.structureId === deck.structureId && r.floorIndex === deck.floorIndex,
+  );
+  const others = onDeck.filter((r) => r.hasRect);
+  // Rooms drawn as a polygon or an anchor have a ring but no rectangle.
+  const shapes = onDeck.flatMap((r) => {
+    const ring = r.hasRect ? undefined : bp.atlas?.roomRings.get(r.id);
+    return ring ? [ring] : [];
+  });
+  const free = (x: number, y: number): boolean => {
+    const block = rectRing(x, y, x + size.w, y + size.h);
+    return (
+      block !== null &&
+      hull.every((outer) => ringInside(outer, block)) &&
+      !shapes.some((ring) => ringsOverlap(ring, block, bp.atlas?.resolutionCm ?? 100)) &&
+      !others.some(
+        ({ rect: r }) =>
+          Math.min(x + size.w, r[2]) - Math.max(x, r[0]) > 0.01 &&
+          Math.min(y + size.h, r[3]) - Math.max(y, r[1]) > 0.01,
+      )
+    );
+  };
+  // A nearest place always touches a wall, a neighbor or the 5 m grid.
+  const stops = (axis: 0 | 1, len: number): number[] => {
+    const out = new Set<number>([near[axis]]);
+    for (const r of others) {
+      out.add(r.rect[axis] - len).add(r.rect[axis + 2]!);
+    }
+    const walls = hull.flat().map((p) => p[axis] / 100);
+    const lo = walls.length > 0 ? Math.min(...walls) : Math.min(near[axis], bp.bounds[axis ? "minY" : "minX"]);
+    const hi = walls.length > 0 ? Math.max(...walls) : Math.max(near[axis], bp.bounds[axis ? "maxY" : "maxX"]) + len;
+    for (const wall of walls) out.add(wall).add(wall - len);
+    for (let at = Math.ceil(lo / 5) * 5; at <= hi; at += 5) out.add(at);
+    return [...out];
+  };
+  let best: [number, number] | null = null;
+  let bestGap = Number.POSITIVE_INFINITY;
+  const ys = stops(1, size.h);
+  for (const x of stops(0, size.w)) {
+    for (const y of ys) {
+      const gap = Math.hypot(x - near[0], y - near[1]);
+      const nearer =
+        gap < bestGap || (gap === bestGap && best !== null && (y < best[1] || (y === best[1] && x < best[0])));
+      if (nearer && free(x, y)) {
+        best = [x, y];
+        bestGap = gap;
+      }
+    }
+  }
+  return best;
+}
+
+/** Why `added` more rooms break the pack's room budget, or an empty string when they fit. */
+export function roomBudgetProblem(bp: StationBlueprint, added: number): string {
+  const most = bp.atlas?.maxRooms ?? null;
+  return most !== null && bp.rooms.length + added > most
+    ? `The station has ${bp.rooms.length} rooms and its budget allows ${most}. Raise room_budget.maximum first.`
+    : "";
+}
+
+/**
+ * Copy a room into the nearest free place on its deck. With no free place, or no room left in the
+ * budget, nothing changes and `error` says why.
+ */
 export function duplicateStationRoom(
   doc: JsonValue,
   sourceRoomId: string,
-): { doc: JsonValue; roomId: string } {
+): { doc: JsonValue; roomId: string; error?: string } {
   const next = cloneDoc(doc);
   const entries = asObj(next.entries);
   const srcEntry = asObj(entries?.[sourceRoomId]);
@@ -1137,6 +1234,8 @@ export function duplicateStationRoom(
 
   const bp = extractStationBlueprint(doc);
   const srcRoom = bp?.rooms.find((r) => r.id === sourceRoomId) ?? null;
+  const overBudget = bp ? roomBudgetProblem(bp, 1) : "";
+  if (overBudget) return { doc, roomId: "", error: overBudget };
 
   const baseId = `${sourceRoomId}_copy`;
   let roomId = baseId;
@@ -1155,36 +1254,21 @@ export function duplicateStationRoom(
     else delete clonedDef.markers;
   }
 
-  if (srcRoom) {
+  if (bp && srcRoom) {
     const [x0, y0, x1, y1] = srcRoom.rect;
     const w = Math.max(5, x1 - x0);
     const h = Math.max(5, y1 - y0);
-    const sameDeckRooms = (bp?.rooms ?? []).filter(
-      (r) => r.floorIndex === srcRoom.floorIndex && r.hasRect,
-    );
-    const overlaps = (rx0: number, ry0: number, rx1: number, ry1: number): boolean =>
-      sameDeckRooms.some((r) => {
-        const ox = Math.min(rx1, r.rect[2]) - Math.max(rx0, r.rect[0]);
-        const oy = Math.min(ry1, r.rect[3]) - Math.max(ry0, r.rect[1]);
-        return ox > 0.01 && oy > 0.01;
-      });
-    let nx0 = x1 + 5;
-    let ny0 = y0;
-    for (let step = 0; step < 12 && overlaps(nx0, ny0, nx0 + w, ny0 + h); step++) {
-      if (step % 2 === 0) {
-        ny0 = y1 + 5 + Math.floor(step / 2) * (h + 5);
-        nx0 = x0;
-      } else {
-        nx0 = x1 + 5 + Math.ceil(step / 2) * (w + 5);
-        ny0 = y0;
-      }
+    const spot = findStationSpot(doc, bp, srcRoom, { w, h }, [x1 + 5, y0]);
+    if (!spot) {
+      return {
+        doc,
+        roomId: "",
+        error: `Deck ${srcRoom.floorIndex} has no free ${round1(w)} by ${round1(h)} m inside the hull.`,
+      };
     }
-    const fp = asObj(clonedDef.footprint) ?? {};
-    fp.rect = [
-      [Math.round(nx0 * 10) / 10, Math.round(ny0 * 10) / 10],
-      [Math.round((nx0 + w) * 10) / 10, Math.round((ny0 + h) * 10) / 10],
-    ];
-    clonedDef.footprint = fp;
+    clonedDef.footprint = {
+      rect: [spot, [round2(spot[0] + w), round2(spot[1] + h)]],
+    };
   }
 
   entries[roomId] = { kind: "room", def: clonedDef };
@@ -1270,6 +1354,108 @@ export function addStationRoom(
   return { doc: next as JsonValue, roomId };
 }
 
+/**
+ * Bring the exits of a room that moved up to date: where the way between two decks stands and how
+ * far it climbs, and how far apart two rooms of one deck are. An exit whose rooms touched before
+ * and still touch keeps what its author wrote.
+ */
+function refreshMovedExits(
+  next: Record<string, unknown>,
+  before: StationBlueprint,
+  roomId: string,
+): void {
+  const after = extractStationBlueprint(next as JsonValue);
+  const oldRoom = before.rooms.find((r) => r.id === roomId);
+  const newRoom = after?.rooms.find((r) => r.id === roomId);
+  const entries = asObj(next.entries);
+  if (!after || !oldRoom || !newRoom || !entries) return;
+  const deckZ = (bp: StationBlueprint, r: StationRoomNode): number =>
+    bp.decks.find((d) => d.structureId === r.structureId && d.index === r.floorIndex)?.zOffsetM ?? 0;
+
+  for (const ex of before.exits) {
+    const from = localEntryRef(ex.from, before.packId);
+    const to = localEntryRef(ex.to, before.packId);
+    if (from !== roomId && to !== roomId) continue;
+    const def = asObj(asObj(entries[ex.id])?.def);
+    if (!def) continue;
+    const portal = asObj(def.portal) ?? {};
+    const otherId = from === roomId ? to : from;
+    const other = after.rooms.find((r) => r.id === otherId);
+    if (!other) {
+      // The far end is in another pack: carry this room's end of the way along with the room.
+      if (!Array.isArray(portal.at)) continue;
+      const by = [
+        newRoom.rect[0] - oldRoom.rect[0],
+        newRoom.rect[1] - oldRoom.rect[1],
+        deckZ(after, newRoom) - deckZ(before, oldRoom),
+      ];
+      const carry = (p: unknown): unknown =>
+        Array.isArray(p) ? p.map((v, i) => round2(asNum(v, 0) + (by[i] ?? 0))) : p;
+      if (Array.isArray(portal.at[0])) portal.at[from === roomId ? 0 : 1] = carry(portal.at[from === roomId ? 0 : 1]);
+      else portal.at = carry(portal.at);
+      continue;
+    }
+    const wasSame = sameSurface(oldRoom, other);
+    if (!sameSurface(newRoom, other)) {
+      const [a, b] = from === roomId ? [newRoom, other] : [other, newRoom];
+      Object.assign(portal, crossDeckPortal(after, a, b));
+      if (wasSame) {
+        delete portal.distance_m;
+        portal.mode = climbMode(portal.dz_m as number);
+      }
+    } else {
+      if (!oldRoom.hasRect || !newRoom.hasRect || !other.hasRect) continue;
+      if (!wasSame) {
+        delete portal.dz_m;
+        portal.mode = "door";
+      }
+      delete portal.at;
+      if (!rectsShareEdge(newRoom.rect, other.rect)) {
+        portal.distance_m = Math.max(1, Math.round(rectEdgeDistanceM(newRoom.rect, other.rect)));
+      } else if (!wasSame || !rectsShareEdge(oldRoom.rect, other.rect)) {
+        delete portal.distance_m;
+      }
+    }
+    def.portal = portal;
+  }
+}
+
+/** A stair for a climb of 4 m or more, a ladder for less. */
+function climbMode(dzM: number): string {
+  return Math.abs(dzM) >= 4 ? "stair" : "ladder";
+}
+
+/** `at` and `dz_m` of a way between two decks: over the ground the two rooms share, if any. */
+function crossDeckPortal(
+  bp: StationBlueprint,
+  from: StationRoomNode,
+  to: StationRoomNode,
+): { dz_m: number; at: number[][] } {
+  const z = (r: StationRoomNode): number =>
+    (bp.decks.find((d) => d.structureId === r.structureId && d.index === r.floorIndex) ??
+      bp.decks.find((d) => d.index === r.floorIndex))?.zOffsetM ?? 0;
+  const mid = (axis: 0 | 1): number => {
+    const lo = Math.max(from.rect[axis], to.rect[axis]);
+    const hi = Math.min(from.rect[axis + 2]!, to.rect[axis + 2]!);
+    return round1(
+      hi > lo
+        ? (lo + hi) / 2
+        : (from.rect[axis] + from.rect[axis + 2]! + to.rect[axis] + to.rect[axis + 2]!) / 4,
+    );
+  };
+  return {
+    dz_m: round1(z(to) - z(from)),
+    at: [
+      [mid(0), mid(1), round1(z(from))],
+      [mid(0), mid(1), round1(z(to))],
+    ],
+  };
+}
+
+/**
+ * Move or resize a room. The features that name it move with it, and its exits are brought up to
+ * date.
+ */
 export function updateStationRoomRect(
   doc: JsonValue,
   roomId: string,
@@ -1286,13 +1472,14 @@ export function updateStationRoomRect(
   const ry0 = Math.min(rect[1], rect[3]);
   const rx1 = Math.max(rx0 + 2, Math.max(rect[0], rect[2]));
   const ry1 = Math.max(ry0 + 2, Math.max(rect[1], rect[3]));
+  const before = extractStationBlueprint(doc);
 
-  const fp = asObj(def.footprint) ?? {};
-  fp.rect = [
-    [rx0, ry0],
-    [rx1, ry1],
-  ];
-  def.footprint = fp;
+  def.footprint = {
+    rect: [
+      [rx0, ry0],
+      [rx1, ry1],
+    ],
+  };
 
   if (typeof floorIndex === "number") {
     const surface = asObj(def.surface) ?? {};
@@ -1300,13 +1487,31 @@ export function updateStationRoomRect(
     const structureId =
       existingFloor && typeof existingFloor[0] === "string"
         ? existingFloor[0]
-        : extractStationBlueprint(doc)?.primaryStructureId ?? "";
+        : before?.primaryStructureId ?? "";
     if (structureId) {
       surface.floor = [structureId, floorIndex];
       def.surface = surface;
     }
   }
 
+  const old = before?.rooms.find((r) => r.id === roomId);
+  if (!before || !old) return next as JsonValue;
+  // A drag of one wall is a resize: what stands in the room stays where it is.
+  const by = [rx0 - old.rect[0], ry0 - old.rect[1]];
+  const moved = old.hasRect && round2(rx1 - old.rect[2]) === round2(by[0]!) && round2(ry1 - old.rect[3]) === round2(by[1]!);
+  const shift = (p: unknown): unknown =>
+    moved && Array.isArray(p) ? p.map((v, i) => round2(asNum(v, 0) + (by[i] ?? 0))) : p;
+  for (const f of before.features) {
+    if (localEntryRef(f.room, before.packId) !== roomId) continue;
+    const fd = asObj(asObj(entries?.[f.id])?.def);
+    if (!fd) continue;
+    fd.surface = JSON.parse(JSON.stringify(def.surface ?? "ground"));
+    if (fd.point != null) fd.point = shift(fd.point);
+    for (const key of ["polyline", "polygon"]) {
+      if (Array.isArray(fd[key])) fd[key] = (fd[key] as unknown[]).map(shift);
+    }
+  }
+  refreshMovedExits(next, before, roomId);
   return next as JsonValue;
 }
 
@@ -1350,21 +1555,60 @@ export function updateStationRoomMeta(
   return next as JsonValue;
 }
 
+/** Take exits out of the pack, and out of the entrances that sites list. */
+function dropExits(entries: Record<string, unknown>, gone: ReadonlySet<string>): void {
+  for (const id of gone) delete entries[id];
+  for (const raw of Object.values(entries)) {
+    const def = asObj(asObj(raw)?.def);
+    if (asStr(asObj(raw)?.kind) !== "site" || !Array.isArray(def?.entrances)) continue;
+    def.entrances = def.entrances.filter((e) => !gone.has(e as string));
+  }
+}
+
+/** Remove a room with all that names it in this pack: its exits, features, items and hooks. */
 export function removeStationRoom(doc: JsonValue, roomId: string): JsonValue {
   const next = cloneDoc(doc);
   const entries = asObj(next.entries);
   if (!entries || !(roomId in entries)) return doc;
   delete entries[roomId];
-  // Remove exits referencing the deleted room so no dangling portals remain
+  const packId = asStr(asObj(next.manifest)?.id);
+  const isRoom = (ref: unknown): boolean =>
+    typeof ref === "string" && localEntryRef(ref, packId) === roomId;
+  const exits = new Set<string>();
   for (const [key, raw] of Object.entries(entries)) {
-    const entry = asObj(raw);
-    if (asStr(entry?.kind) !== "exit") continue;
-    const def = asObj(entry?.def);
-    if (asStr(def?.from) === roomId || asStr(def?.to) === roomId) {
-      delete entries[key];
-    }
+    const kind = asStr(asObj(raw)?.kind);
+    const def = asObj(asObj(raw)?.def);
+    if (kind === "exit" && (isRoom(def?.from) || isRoom(def?.to))) exits.add(key);
+    else if (["feature", "item", "hook"].includes(kind) && isRoom(def?.room)) delete entries[key];
   }
+  dropExits(entries, exits);
   return next as JsonValue;
+}
+
+/**
+ * What goes when a room is removed, and what stays behind pointing at it: people, port roles and
+ * storefronts live in other packs, so the author has to move them. Empty when nothing is bound.
+ */
+export function stationRoomRemovalWarnings(
+  bp: StationBlueprint,
+  overlays: StationOverlays | null,
+  roomId: string,
+): string[] {
+  const here = (ref: string): boolean => localEntryRef(ref, bp.packId) === roomId;
+  const items = bp.items.filter((it) => here(it.room));
+  const features = bp.features.filter((f) => here(f.room)).length;
+  const out: string[] = [];
+  if (features > 0) out.push(`${features} feature(s) go with it`);
+  if (items.length > 0) out.push(`items that go with it: ${items.map((it) => it.name).join(", ")}`);
+  const npcs = (overlays?.npcs ?? []).filter((n) => here(n.room));
+  if (npcs.length > 0) out.push(`people left without a room: ${npcs.map((n) => n.name).join(", ")}`);
+  const roles = overlays?.roomRoles[roomId] ?? [];
+  if (roles.length > 0) out.push(`port roles left without a room: ${roles.join(", ")}`);
+  const vendors = (overlays?.vendors ?? []).filter(
+    (v) => v.resolvedRoomId === roomId || items.some((it) => it.id === v.resolvedItemId),
+  );
+  if (vendors.length > 0) out.push(`storefronts left without a place: ${vendors.map((v) => v.org).join(", ")}`);
+  return out;
 }
 
 export function addStationExit(
@@ -1398,25 +1642,11 @@ export function addStationExit(
     suffix++;
   }
 
-  let dzM: number | null = null;
-  let zFrom = 0;
-  let zTo = 0;
-  const sameSurface =
-    !fromRoom ||
-    !toRoom ||
-    (fromRoom.structureId === toRoom.structureId && fromRoom.floorIndex === toRoom.floorIndex);
-  if (fromRoom && toRoom && !sameSurface && bp) {
-    const fromDeck = bp.decks.find((d) => d.index === fromRoom.floorIndex);
-    const toDeck = bp.decks.find((d) => d.index === toRoom.floorIndex);
-    zFrom = fromDeck?.zOffsetM ?? 0;
-    zTo = toDeck?.zOffsetM ?? 0;
-    if (fromDeck && toDeck) {
-      dzM = round1(toDeck.zOffsetM - fromDeck.zOffsetM);
-    }
-  }
-
-  const mode =
-    params.mode || (dzM !== null ? (Math.abs(dzM) >= 4 ? "stair" : "ladder") : "door");
+  const climb =
+    bp && fromRoom && toRoom && !sameSurface(fromRoom, toRoom)
+      ? crossDeckPortal(bp, fromRoom, toRoom)
+      : null;
+  const mode = params.mode || (climb ? climbMode(climb.dz_m) : "door");
   const fwdLabel =
     params.forwardName?.trim() ||
     `${toRoom?.name ?? params.to} <${toSlug.slice(0, 1).toUpperCase()}>;${toSlug}`;
@@ -1424,29 +1654,11 @@ export function addStationExit(
     params.reverseName?.trim() ||
     `${fromRoom?.name ?? params.from} <${fromSlug.slice(0, 1).toUpperCase()}>;${fromSlug}`;
 
-  const portal: Record<string, unknown> = { mode };
-  if (dzM !== null) portal.dz_m = dzM;
-  if (fromRoom && toRoom && !sameSurface) {
-    const ox0 = Math.max(fromRoom.rect[0], toRoom.rect[0]);
-    const ox1 = Math.min(fromRoom.rect[2], toRoom.rect[2]);
-    const oy0 = Math.max(fromRoom.rect[1], toRoom.rect[1]);
-    const oy1 = Math.min(fromRoom.rect[3], toRoom.rect[3]);
-    const px =
-      ox1 > ox0
-        ? (ox0 + ox1) / 2
-        : (fromRoom.rect[0] + fromRoom.rect[2] + toRoom.rect[0] + toRoom.rect[2]) / 4;
-    const py =
-      oy1 > oy0
-        ? (oy0 + oy1) / 2
-        : (fromRoom.rect[1] + fromRoom.rect[3] + toRoom.rect[1] + toRoom.rect[3]) / 4;
-    portal.at = [
-      [round1(px), round1(py), round1(zFrom)],
-      [round1(px), round1(py), round1(zTo)],
-    ];
-  } else if (
+  const portal: Record<string, unknown> = { mode, ...climb };
+  if (
+    !climb &&
     fromRoom &&
     toRoom &&
-    sameSurface &&
     fromRoom.hasRect &&
     toRoom.hasRect &&
     !rectsShareEdge(fromRoom.rect, toRoom.rect)
@@ -1461,7 +1673,12 @@ export function addStationExit(
     names: params.oneWay ? [fwdLabel] : [fwdLabel, revLabel],
     portal,
   };
-  if (params.lock?.trim()) def.lock = params.lock.trim();
+  // The atlas refuses an open way from public ground into a restricted room.
+  const intoRestricted =
+    fromRoom?.access !== toRoom?.access &&
+    (toRoom?.access === "restricted" || (fromRoom?.access === "restricted" && !params.oneWay));
+  const lock = params.lock?.trim() || (intoRestricted ? "staff" : "");
+  if (lock) def.lock = lock;
 
   entries[exitId] = { kind: "exit", def };
   return { doc: next as JsonValue, exitId };
@@ -1503,7 +1720,7 @@ export function removeStationExit(doc: JsonValue, exitId: string): JsonValue {
   const next = cloneDoc(doc);
   const entries = asObj(next.entries);
   if (!entries || !(exitId in entries)) return doc;
-  delete entries[exitId];
+  dropExits(entries, new Set([exitId]));
   return next as JsonValue;
 }
 
@@ -1650,37 +1867,23 @@ export function upsertStationNpcInCastDoc(
     entryId = `npc.${slugifyStationToken(entryId, "clerk")}`;
   }
 
-  const existing = asObj(asObj(entries[entryId])?.def);
-  const existingProfile = asObj(existing?.profile) ?? {};
-
-  const nextBackground =
-    params.background !== undefined && params.background.trim().length > 0
-      ? params.background.trim()
-      : asStr(existingProfile.background) ||
-        "Assigned to the station desk and familiar with port traffic.";
-  const nextSpeechStyle =
-    params.speechStyle !== undefined && params.speechStyle.trim().length > 0
-      ? params.speechStyle.trim()
-      : asStr(existingProfile.speech_style) || "Concise, direct dockside register.";
-
-  const profile: Record<string, unknown> = {
-    ...existingProfile,
-    persona:
-      params.persona.trim() ||
-      asStr(existingProfile.persona) ||
-      "Practical station specialist who keeps the ledger moving.",
-    background: nextBackground,
-    speech_style: nextSpeechStyle,
-    knows: Array.isArray(existingProfile.knows)
-      ? existingProfile.knows
-      : ["Station berth procedures and local desk postings."],
-    does_not_know: Array.isArray(existingProfile.does_not_know)
-      ? existingProfile.does_not_know
-      : ["Unpublished council deliberations."],
-    fallback: Array.isArray(existingProfile.fallback)
-      ? existingProfile.fallback
-      : ["Check the public board for current figures."],
+  const entry = asObj(entries[entryId]);
+  const existing = asObj(entry?.def);
+  const profile: Record<string, unknown> = { ...(asObj(existing?.profile) ?? {}) };
+  // The stock texts are a start for a new person. One who exists gets only what the author gives.
+  const write = (key: string, text: string | undefined, stock: string): void => {
+    const given = text?.trim();
+    if (given) profile[key] = given;
+    else if (!entry) profile[key] = stock;
   };
+  write("persona", params.persona, "Practical station specialist who keeps the ledger moving.");
+  write("background", params.background, "Assigned to the station desk and familiar with port traffic.");
+  write("speech_style", params.speechStyle, "Concise, direct dockside register.");
+  if (!entry) {
+    profile.knows = ["Station berth procedures and local desk postings."];
+    profile.does_not_know = ["Unpublished council deliberations."];
+    profile.fallback = ["Check the public board for current figures."];
+  }
   if (params.interfaces !== undefined) {
     if (params.interfaces.length > 0) profile.interfaces = [...params.interfaces];
     else delete profile.interfaces;
@@ -1705,10 +1908,60 @@ export function upsertStationNpcInCastDoc(
     tier: normalizedTier,
     profile,
   };
-  if (!Array.isArray(def.tags)) def.tags = ["corridor_trade"];
+  if (!entry) def.tags = ["corridor_trade"];
 
   entries[entryId] = { kind: "npc", def };
   return { doc: next as JsonValue, entryId };
+}
+
+/**
+ * One stock, ask or bid row with the edited fields written over the authored row. The overlay reads
+ * only the fields it shows, so a row built from it alone would drop the rest (a bid's daily
+ * `refresh` and its `as` name). A field the authored row left out stays out while it still holds
+ * the value the overlay assumed for it.
+ */
+function patchVendorRow(
+  authored: Record<string, unknown> | undefined,
+  fields: ReadonlyArray<{ key: string; value: number | string | undefined; assumed?: number }>,
+  boards?: readonly string[],
+): Record<string, unknown> {
+  const row: Record<string, unknown> = { ...(authored ?? {}) };
+  for (const { key, value, assumed } of fields) {
+    if (value === undefined) continue;
+    if (authored && !(key in authored) && value === assumed) continue;
+    row[key] = value;
+  }
+  if (boards) {
+    if (boards.length > 0) row.boards = [...boards];
+    else if (asStrArray(authored?.boards).length > 0) delete row.boards;
+  }
+  return row;
+}
+
+/**
+ * Pair each edited line with the authored row it came from: the row at the same place when it
+ * names the same good, else the first unclaimed row for that good. A line with no pair is new.
+ */
+function pairVendorRows<T extends { good: string }>(
+  lines: readonly T[],
+  rawRows: unknown,
+): Array<{ line: T; authored: Record<string, unknown> | undefined }> {
+  const rows = (Array.isArray(rawRows) ? rawRows : [])
+    .map((raw) => asObj(raw))
+    .filter((row): row is Record<string, unknown> => row !== null);
+  const claimed = new Set<number>();
+  const paired = lines.map((line, i) => {
+    const same = rows[i] !== undefined && asStr(rows[i].good) === line.good;
+    if (same) claimed.add(i);
+    return { line, authored: same ? rows[i] : undefined };
+  });
+  return paired.map((pair) => {
+    if (pair.authored) return pair;
+    const idx = rows.findIndex((row, i) => !claimed.has(i) && asStr(row.good) === pair.line.good);
+    if (idx < 0) return pair;
+    claimed.add(idx);
+    return { line: pair.line, authored: rows[idx] };
+  });
 }
 
 export function upsertStationStorefrontInLaneDoc(
@@ -1732,10 +1985,8 @@ export function upsertStationStorefrontInLaneDoc(
   if (!def) return laneDoc;
 
   const vendors = Array.isArray(def.vendors) ? [...(def.vendors as Array<Record<string, unknown>>)] : [];
-  const existing =
-    vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length
-      ? asObj(vendors[vendorIndex]) ?? {}
-      : {};
+  const isAuthored = vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length;
+  const existing = isAuthored ? (asObj(vendors[vendorIndex]) ?? {}) : {};
 
   const updated: Record<string, unknown> = {
     ...existing,
@@ -1743,29 +1994,44 @@ export function upsertStationStorefrontInLaneDoc(
     storefront: params.storefront.trim(),
     agent: params.agent?.trim() || asStr(existing.agent, `${portId}.clerk`),
     signatory: params.signatory.trim(),
-    stock: params.stock.map((s) => ({
-      good: s.good,
-      qty: s.qty,
-      grade: s.grade,
-      issue: s.issue,
-    })),
-    asks: params.asks.map((a) => {
-      const row: Record<string, unknown> = { good: a.good, price_major: a.priceMajor };
-      if (a.boards.length > 0) row.boards = [...a.boards];
-      return row;
-    }),
-    bids: params.bids.map((b) => {
-      const row: Record<string, unknown> = {
-        good: b.good,
-        price_major: b.priceMajor,
-        intake: b.intake ?? 100,
-      };
-      if (b.boards.length > 0) row.boards = [...b.boards];
-      return row;
-    }),
+    stock: pairVendorRows(params.stock, existing.stock).map(({ line, authored }) =>
+      patchVendorRow(authored, [
+        { key: "good", value: line.good },
+        { key: "qty", value: line.qty, assumed: 0 },
+        { key: "grade", value: line.grade, assumed: 50 },
+        { key: "issue", value: line.issue, assumed: 1 },
+      ]),
+    ),
+    asks: pairVendorRows(params.asks, existing.asks).map(({ line, authored }) =>
+      patchVendorRow(
+        authored,
+        [
+          { key: "good", value: line.good },
+          { key: "price_major", value: line.priceMajor, assumed: 0 },
+        ],
+        line.boards,
+      ),
+    ),
+    bids: pairVendorRows(params.bids, existing.bids).map(({ line, authored }) =>
+      patchVendorRow(
+        authored,
+        [
+          { key: "good", value: line.good },
+          { key: "price_major", value: line.priceMajor, assumed: 0 },
+          { key: "intake", value: line.intake ?? (authored ? undefined : 100) },
+        ],
+        line.boards,
+      ),
+    ),
   };
+  // A list that the authored vendor left out stays out while it is empty.
+  for (const key of ["stock", "asks", "bids"]) {
+    if (isAuthored && !(key in existing) && (updated[key] as unknown[]).length === 0) {
+      delete updated[key];
+    }
+  }
 
-  if (vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length) {
+  if (isAuthored) {
     vendors[vendorIndex] = updated;
   } else {
     vendors.push(updated);

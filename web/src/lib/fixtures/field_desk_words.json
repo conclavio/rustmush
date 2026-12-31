@@ -1,0 +1,1694 @@
+{
+ "about": "What the web and Unity say of the pilot's condition, the ship's posture, the captives and the claims, and with the terminal of the loans of a rig and the grades of a reading (doc 53 unit CL.38b). Each case is a sample file of fixtures/port/, with the values of `set` put into it and those of `drop` taken out. `set` also holds each figure that moves when the samples are written anew. `== ` stands before a title and `! ` before a line that warns. An act stands below its line: what it does -> its command, and `off` with the reason when it cannot be done.",
+ "cases": [
+  {
+   "name": "somebody whom no field touched, as the server sent it",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/crew_status/extract_blocked_text": "You are not stranded."
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "The field has nothing on you.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: You are not stranded."
+   ]
+  },
+  {
+   "name": "in processing with an injury and a treatment, and a pickup on its way",
+   "desk": "condition",
+   "sample": "port_fleet_held",
+   "set": {
+    "/now_ic": 0,
+    "/crew_status/extract_blocked_text": "It is already on its way."
+   },
+   "words": [
+    "== Your condition",
+    "! You are injured.",
+    "! You are in processing at Ceres Freeport, and free in about 25 IC hours. The release fee is charged: debt 4.",
+    "A pickup after your ejection takes you to Ceres Freeport in about 23 IC hours.",
+    "You are under treatment at Ceres Freeport, in its medical room: fit again in about 24 IC hours, if you stay at the port.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: It is already on its way."
+   ]
+  },
+  {
+   "name": "stranded, and a recovery service can come",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "incapacitated",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": true,
+     "extract_blocked_text": null,
+     "location": {
+      "kind": "stranded",
+      "unit_id": "#12",
+      "unit_name": "Kestrel",
+      "site": "ahuna_port",
+      "port_name": "Ahuna Flank"
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "! You are incapacitated.",
+    "! You are stranded on Ahuna Flank in the Kestrel (#12).",
+    "Treatment begins at the next port that you stand in.",
+    "Somebody who is stranded or held can be fetched.",
+    "  Ask a recovery service to bring you to a port: your unit, its cargo and its log stay where they are -> +sortie/extract"
+   ]
+  },
+  {
+   "name": "held, and the bound is not passed",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "fit",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": false,
+     "extract_blocked_text": "You are held aboard the Red Moth.",
+     "location": {
+      "kind": "captured",
+      "carrier_id": "#411",
+      "carrier_name": "Red Moth",
+      "captor_id": "#77",
+      "captor_name": "Bob",
+      "since_ic": 90000,
+      "extract_from_ic": 107201
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "! You are held aboard the Red Moth (#411), in the custody of Bob.",
+    "A recovery service may negotiate your release in about 3 IC hours.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to negotiate your release -> +sortie/extract: You are held aboard the Red Moth."
+   ]
+  },
+  {
+   "name": "held, and the bound is passed",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "fit",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": true,
+     "extract_blocked_text": null,
+     "location": {
+      "kind": "captured",
+      "carrier_id": "#411",
+      "carrier_name": "Red Moth",
+      "captor_id": "#77",
+      "captor_name": "Bob",
+      "since_ic": 1,
+      "extract_from_ic": 99999
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "! You are held aboard the Red Moth (#411), in the custody of Bob.",
+    "Somebody who is stranded or held can be fetched.",
+    "  Ask a recovery service to negotiate your release -> +sortie/extract"
+   ]
+  },
+  {
+   "name": "a recovery service on its way, and every bed is taken",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "injured",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": false,
+     "extract_blocked_text": "You are not stranded.",
+     "location": {
+      "kind": "port",
+      "port": "ceres_port",
+      "venue": "ceres",
+      "port_name": "Ceres Freeport"
+     },
+     "hold": null,
+     "treatment": {
+      "due_ic": 172000,
+      "medical": false,
+      "waiting_for_bed": true,
+      "started_ic": 1,
+      "port": "ceres_port",
+      "venue": "ceres",
+      "port_name": "Ceres Freeport"
+     },
+     "extraction": {
+      "abandoned": false,
+      "forced": false,
+      "due_ic": 103600,
+      "port": "ceres_port",
+      "venue": "ceres",
+      "port_name": "Ceres Freeport"
+     }
+    }
+   },
+   "words": [
+    "== Your condition",
+    "! You are injured.",
+    "You are at Ceres Freeport.",
+    "A recovery service takes you to Ceres Freeport in about 1 IC hour.",
+    "You are under treatment at Ceres Freeport: fit again in about 20 IC hours, if you stay at the port. Every bed of its medical room is taken, and it is sooner when one is free.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: You are not stranded."
+   ]
+  },
+  {
+   "name": "aboard a carrier",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "fit",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": true,
+     "extract_blocked_text": null,
+     "location": {
+      "kind": "carrier",
+      "hull_id": "#411",
+      "hull_name": "Red Moth"
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "You are aboard the Red Moth (#411), which carries your unit.",
+    "Somebody who is stranded or held can be fetched.",
+    "  Ask a recovery service to bring you to a port -> +sortie/extract"
+   ]
+  },
+  {
+   "name": "in a unit",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "fit",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": false,
+     "extract_blocked_text": "You are not stranded.",
+     "location": {
+      "kind": "unit",
+      "unit_id": "#12",
+      "unit_name": "Kestrel"
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "You are aboard the Kestrel (#12).",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: You are not stranded."
+   ]
+  },
+  {
+   "name": "a record that cannot be read",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": true,
+     "condition": null,
+     "at_ic": 500,
+     "in_custody": null,
+     "awaiting_pickup": null,
+     "can_extract": false,
+     "extract_blocked_text": "Your record cannot be read.",
+     "location": null,
+     "hold": null,
+     "treatment": null,
+     "extraction": null
+    }
+   },
+   "words": [
+    "== Your condition",
+    "! Your record cannot be read, so nobody knows your condition.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: Your record cannot be read."
+   ]
+  },
+  {
+   "name": "nothing but a header in the answer",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/crew_status": {}
+   },
+   "words": [
+    "== Your condition",
+    "! Your condition is unknown.",
+    "Where you are is unknown.",
+    "Whether somebody is on the way to you is unknown.",
+    "Whether you are under treatment is unknown.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: The server did not say whether you can."
+   ]
+  },
+  {
+   "name": "an unknown place and an unknown time",
+   "desk": "condition",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/crew_status": {
+     "record_unreadable": false,
+     "condition": "fit",
+     "at_ic": 500,
+     "in_custody": false,
+     "awaiting_pickup": false,
+     "can_extract": false,
+     "extract_blocked_text": "You are not stranded.",
+     "location": {
+      "kind": "moon"
+     },
+     "hold": null,
+     "treatment": null,
+     "extraction": {
+      "port": "ceres_port",
+      "venue": "ceres",
+      "port_name": "Ceres Freeport"
+     }
+    }
+   },
+   "words": [
+    "== Your condition",
+    "You are fit.",
+    "Where you are is unknown.",
+    "A recovery service takes you to Ceres Freeport in an unknown time.",
+    "Somebody who is stranded or held can be fetched.",
+    "  off: Ask a recovery service to bring you to a port -> +sortie/extract: You are not stranded."
+   ]
+  },
+  {
+   "name": "a ship on guard",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": "#3",
+    "/hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "posture": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "posture": "guard",
+       "may_set_posture": true,
+       "set_posture_blocked_text": null
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The posture of the Salt Moth (#3)",
+    "While her crew has no link, a mind flies her on GUARD.",
+    "She can fly on RETURN.",
+    "  Order the Salt Moth to RETURN -> +ship/posture return (one press)",
+    "She can fly on HOLD.",
+    "  Order the Salt Moth to HOLD -> +ship/posture hold (one press)"
+   ]
+  },
+  {
+   "name": "a ship that takes no order from here",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": "#3",
+    "/hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "posture": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "posture": "return",
+       "may_set_posture": false,
+       "set_posture_blocked_text": "Set the Salt Moth's from aboard her."
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The posture of the Salt Moth (#3)",
+    "While her crew has no link, a mind flies her on RETURN.",
+    "She can fly on GUARD.",
+    "  off: Order the Salt Moth to GUARD -> +ship/posture guard (one press): Set the Salt Moth's from aboard her.",
+    "She can fly on HOLD.",
+    "  off: Order the Salt Moth to HOLD -> +ship/posture hold (one press): Set the Salt Moth's from aboard her."
+   ]
+  },
+  {
+   "name": "a posture that is not told",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": "#3",
+    "/hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "posture": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "posture": null,
+       "may_set_posture": null,
+       "set_posture_blocked_text": null
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The posture of the Salt Moth (#3)",
+    "Her posture is not told to you."
+   ]
+  },
+  {
+   "name": "no word of the posture",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": "#3",
+    "/hulls": {
+     "rows": [
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The posture of the Salt Moth (#3)",
+    "Her posture is unknown.",
+    "She can fly on RETURN.",
+    "  off: Order the Salt Moth to RETURN -> +ship/posture return (one press): The server did not say whether you can.",
+    "She can fly on GUARD.",
+    "  off: Order the Salt Moth to GUARD -> +ship/posture guard (one press): The server did not say whether you can.",
+    "She can fly on HOLD.",
+    "  off: Order the Salt Moth to HOLD -> +ship/posture hold (one press): The server did not say whether you can."
+   ]
+  },
+  {
+   "name": "no ship",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": null,
+    "/no_ship_text": "You have no ship."
+   },
+   "words": [
+    "== Her posture",
+    "You have no ship."
+   ]
+  },
+  {
+   "name": "no row of the ship that is commanded",
+   "desk": "posture",
+   "sample": "port_fleet",
+   "set": {
+    "/commanded_hull_id": "#3",
+    "/hulls": {
+     "rows": [],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Her posture",
+    "Which ship you command is unknown."
+   ]
+  },
+  {
+   "name": "nobody is held, as the server sent it",
+   "desk": "captives",
+   "sample": "port_fleet",
+   "words": [
+    "== Captives",
+    "You hold nobody aboard."
+   ]
+  },
+  {
+   "name": "four are held, as the server sent it",
+   "desk": "captives",
+   "sample": "port_fleet_captives",
+   "set": {
+    "/now_ic": 285989,
+    "/captives/rows/0/person_id": "#892",
+    "/captives/rows/0/carrier_id": "#411",
+    "/captives/rows/0/carrier_name": "Passenger Moth",
+    "/captives/rows/0/since_ic": 278789,
+    "/captives/rows/1/person_id": "#893",
+    "/captives/rows/1/carrier_id": "#897",
+    "/captives/rows/1/carrier_name": "Red Moth",
+    "/captives/rows/1/since_ic": 278789,
+    "/captives/rows/2/person_id": "#894",
+    "/captives/rows/2/carrier_id": "#411",
+    "/captives/rows/2/carrier_name": "Passenger Moth",
+    "/captives/rows/2/since_ic": 278789,
+    "/captives/rows/3/person_id": "#898",
+    "/captives/rows/3/carrier_id": "#897",
+    "/captives/rows/3/carrier_name": "Red Moth",
+    "/captives/rows/3/since_ic": 278789
+   },
+   "words": [
+    "== Ash (#892)",
+    "Held aboard the Passenger Moth, fit, for 2 IC hours.",
+    "  Release Ash: they are set down in the arrivals of Stickney Yards -> +ship/release #892",
+    "== Birch (#893)",
+    "Held aboard the Red Moth, fit, for 2 IC hours.",
+    "  Release Birch: they stay aboard the Red Moth as a passenger -> +ship/release #893",
+    "== Cedar (#894)",
+    "Held aboard the Passenger Moth, fit, for 2 IC hours.",
+    "  Release Cedar: they are set down in the arrivals of Stickney Yards -> +ship/release #894",
+    "== Yara (#898)",
+    "Held aboard the Red Moth, fit, for 2 IC hours.",
+    "  off: Release Yara -> +ship/release #898: Yara has no way off this ground; hand them over at a port."
+   ]
+  },
+  {
+   "name": "somebody held for days, whom the server does not say where to let go",
+   "desk": "captives",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/captives": {
+     "record_unreadable": false,
+     "rows": [
+      {
+       "can_release": true,
+       "carrier_id": "#411",
+       "carrier_name": "Red Moth",
+       "condition": "injured",
+       "person_id": "#892",
+       "person_name": "Ash",
+       "release_blocked_text": null,
+       "released_to": {
+        "kind": "port",
+        "port": "ceres_port",
+        "venue": "ceres",
+        "port_name": "Ceres Freeport"
+       },
+       "since_ic": -159205
+      },
+      {
+       "can_release": true,
+       "carrier_id": "#411",
+       "carrier_name": "Red Moth",
+       "condition": "injured",
+       "person_id": "#893",
+       "person_name": "Birch",
+       "release_blocked_text": null,
+       "released_to": null,
+       "since_ic": -159205
+      },
+      {
+       "can_release": true,
+       "carrier_id": "#411",
+       "carrier_name": "Red Moth",
+       "condition": "injured",
+       "person_id": null,
+       "person_name": "Cedar",
+       "release_blocked_text": null,
+       "released_to": {
+        "kind": "port",
+        "port": "ceres_port",
+        "venue": "ceres",
+        "port_name": "Ceres Freeport"
+       },
+       "since_ic": 92800
+      }
+     ],
+     "total": 3,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Ash (#892)",
+    "Held aboard the Red Moth, injured, for 3 IC days.",
+    "  Release Ash: they are set down in the arrivals of Ceres Freeport -> +ship/release #892",
+    "== Birch (#893)",
+    "Held aboard the Red Moth, injured, for 3 IC days.",
+    "  off: Release Birch -> +ship/release #893: The server did not say where it leaves them.",
+    "== Cedar ()",
+    "Held aboard the Red Moth, injured, for 2 IC hours.",
+    "  off: Release Cedar -> +ship/release : The server did not say which one it is."
+   ]
+  },
+  {
+   "name": "a record cannot be read",
+   "desk": "captives",
+   "sample": "port_fleet",
+   "set": {
+    "/now_ic": 100000,
+    "/captives": {
+     "record_unreadable": true,
+     "rows": [],
+     "total": null,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Captives",
+    "! A record cannot be read, so there can be more."
+   ]
+  },
+  {
+   "name": "no list",
+   "desk": "captives",
+   "sample": "port_fleet",
+   "set": {
+    "/captives": {}
+   },
+   "words": [
+    "== Captives",
+    "What is in this list is unknown."
+   ]
+  },
+  {
+   "name": "a claim that wants work, as the server sent it",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 5128,
+    "/claims/rows/0/renew_blocked_text": "Too little work.",
+    "/claims/stake_fee_text": "4000.00cr",
+    "/claims/renew_fee_text": "2000.00cr",
+    "/claims/rows/0/block": "C",
+    "/claims/rows/0/claim/worked_t": 0,
+    "/claims/rows/0/claim/term_end_ic": 609922,
+    "/claims/rows/0/claim/contest_until_ic": 2597022,
+    "/claims/stakes/0/block": "K"
+   },
+   "words": [
+    "== Your claims",
+    "You hold 1 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "== Block C at Ahuna Flank",
+    "Its term runs 6 IC days more.",
+    "Worked 0 of 50 t this term.",
+    "It can be contested for 29 IC days more.",
+    "The Registry can add a term.",
+    "  off: Renew block C at Ahuna Flank for one more term -> +claim/renew ahuna_port C go: Too little work.",
+    "You can give it up.",
+    "  Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go",
+    "== The blocks that your rigs stand in",
+    "Rig 1 stands in block K at Ahuna Flank.",
+    "  off: Stake block K at Ahuna Flank -> +claim/stake 1 go: You have no reading of your own of block K since it last opened: scan, sound or core it first."
+   ]
+  },
+  {
+   "name": "a claim that can be renewed",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": true,
+       "renew_blocked_text": null,
+       "can_release": true,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "You hold 1 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "== Block C at Ahuna Flank",
+    "Its term runs 3 IC days more.",
+    "Worked 60 of 50 t this term.",
+    "The Registry can add a term.",
+    "  Renew block C at Ahuna Flank for one more term, for 2000.00cr -> +claim/renew ahuna_port C go",
+    "You can give it up.",
+    "  Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go"
+   ]
+  },
+  {
+   "name": "one that lapses, under a paper, with an ore",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": {
+        "contract_id": 9,
+        "issuer": "pallas_syndicate",
+        "row": "occator_outer",
+        "state": "contested",
+        "suspended_ic": -100
+       },
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": "strategic_elements",
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": true,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": false,
+       "renew_blocked_text": "Its term has ended.",
+       "can_release": true,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "You hold 1 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "== Block C at Ahuna Flank",
+    "! Its term has ended, and it lapses.",
+    "Worked 60 of 50 t this term.",
+    "Declared for strategic elements.",
+    "! It is under a paper of pallas syndicate, which is contested.",
+    "The Registry can add a term.",
+    "  off: Renew block C at Ahuna Flank for one more term -> +claim/renew ahuna_port C go: Its term has ended.",
+    "You can give it up.",
+    "  Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go"
+   ]
+  },
+  {
+   "name": "the claim of an organization of the player",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 0,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": null,
+        "worked_t": null,
+        "holder": {
+         "id": 4,
+         "kind": "organization",
+         "name": "Occator Water & Propellant"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": false,
+        "record_unreadable": false,
+        "term_end_ic": 3000000000
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "You hold 0 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "== Block C at Ahuna Flank",
+    "Occator Water & Propellant holds it, an organization of yours."
+   ]
+  },
+  {
+   "name": "tonnes that cannot be read, and a block that cannot",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": null,
+        "worked_t": null,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": true,
+        "term_end_ic": 359200
+       },
+       "can_renew": false,
+       "renew_blocked_text": "It cannot be read.",
+       "can_release": true,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      },
+      {
+       "block": "D",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": true,
+       "paper": null,
+       "claim": null,
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "You hold 1 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "== Block C at Ahuna Flank",
+    "Its term runs 3 IC days more.",
+    "! What was worked on it cannot be read.",
+    "The Registry can add a term.",
+    "  off: Renew block C at Ahuna Flank for one more term -> +claim/renew ahuna_port C go: It cannot be read.",
+    "You can give it up.",
+    "  Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go",
+    "== Block D at Ahuna Flank",
+    "! Its record cannot be read, so it may be yours."
+   ]
+  },
+  {
+   "name": "rigs that stand in blocks",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 0,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [
+      {
+       "slot": 1,
+       "tv_id": "#5",
+       "block": "K",
+       "site": "ahuna_port",
+       "port_name": "Ahuna Flank",
+       "can_stake": true,
+       "stake_blocked_text": null
+      },
+      {
+       "slot": 2,
+       "tv_id": "#6",
+       "block": null,
+       "site": null,
+       "port_name": null,
+       "can_stake": false,
+       "stake_blocked_text": "Rig 2 is in the bay."
+      }
+     ],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "You hold 0 of at most 2 claims.",
+    "A stake with its first term costs 4000.00cr, and so does a contest. One more term costs 2000.00cr.",
+    "The Registry has no claim of yours.",
+    "== The blocks that your rigs stand in",
+    "Rig 1 stands in block K at Ahuna Flank.",
+    "  Stake block K at Ahuna Flank, for 4000.00cr -> +claim/stake 1 go",
+    "Rig 2 stands in no block.",
+    "  off: Stake a block -> +claim/stake 2 go: Rig 2 is in the bay."
+   ]
+  },
+  {
+   "name": "no price of anything",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": null,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": null,
+     "renew_fee_text": null,
+     "stake_fee_minor": null,
+     "stake_fee_text": null,
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": true,
+       "renew_blocked_text": null,
+       "can_release": true,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 12,
+       "commons_block_count": 0
+      }
+     ],
+     "stakes": [
+      {
+       "slot": 1,
+       "tv_id": "#5",
+       "block": "K",
+       "site": "ahuna_port",
+       "port_name": "Ahuna Flank",
+       "can_stake": true,
+       "stake_blocked_text": null
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your claims",
+    "How many claims you hold is unknown.",
+    "A stake with its first term costs unknown, and so does a contest. One more term costs unknown.",
+    "== Block C at Ahuna Flank",
+    "Its term runs 3 IC days more.",
+    "Worked 60 of 50 t this term.",
+    "The Registry can add a term.",
+    "  off: Renew block C at Ahuna Flank for one more term -> +claim/renew ahuna_port C go: The server did not say how much it is.",
+    "You can give it up.",
+    "  Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go",
+    "== The blocks that your rigs stand in",
+    "Rig 1 stands in block K at Ahuna Flank.",
+    "  off: Stake block K at Ahuna Flank -> +claim/stake 1 go: The server did not say how much it is."
+   ]
+  },
+  {
+   "name": "no gates and no numbers",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "port_name": "Ahuna Flank",
+       "claim": {
+        "is_own": true
+       }
+      }
+     ]
+    }
+   },
+   "words": [
+    "== Your claims",
+    "How many claims you hold is unknown.",
+    "A stake with its first term costs unknown, and so does a contest. One more term costs unknown.",
+    "== Block C at Ahuna Flank",
+    "Its term runs unknown IC days more.",
+    "What was worked on it is unknown.",
+    "The Registry can add a term.",
+    "  off: Renew block C at Ahuna Flank for one more term -> +claim/renew ahuna_port C go: The server did not say whether you can.",
+    "You can give it up.",
+    "  off: Release block C at Ahuna Flank: the claim ends now, and the Registry takes no stake on it from you for some days -> +claim/release ahuna_port C go: The server did not say whether you can.",
+    "== The blocks that your rigs stand in",
+    "Whether a rig of yours stands in a block is unknown."
+   ]
+  },
+  {
+   "name": "no list of claims",
+   "desk": "claims",
+   "sample": "port_operations",
+   "set": {
+    "/claims": {}
+   },
+   "words": [
+    "== Your claims",
+    "How many claims you hold is unknown.",
+    "A stake with its first term costs unknown, and so does a contest. One more term costs unknown.",
+    "What is in this list is unknown.",
+    "== The blocks that your rigs stand in",
+    "Whether a rig of yours stands in a block is unknown."
+   ]
+  },
+  {
+   "name": "a site with claims of others",
+   "desk": "registry",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "A",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": 2692000,
+        "declared_ore": "metals",
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#7",
+         "kind": "object",
+         "name": "Bob"
+        },
+        "is_own": false,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": true,
+       "contest_blocked_text": null
+      },
+      {
+       "block": "B",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#7",
+         "kind": "object",
+         "name": "Bob"
+        },
+        "is_own": false,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": false,
+       "contest_blocked_text": "You have no sounding of block B."
+      },
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      },
+      {
+       "block": "F",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": null,
+        "worked_t": null,
+        "holder": {
+         "id": 4,
+         "kind": "organization",
+         "name": "Occator Water & Propellant"
+        },
+        "is_own": false,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": false,
+        "record_unreadable": false,
+        "term_end_ic": 3000000000
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      },
+      {
+       "block": "G",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": {
+        "contract_id": 9,
+        "issuer": "pallas_syndicate",
+        "row": "occator_outer",
+        "state": "suspended",
+        "suspended_ic": -100
+       },
+       "claim": null,
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      },
+      {
+       "block": "H",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": true,
+       "paper": null,
+       "claim": null,
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 9,
+       "commons_block_count": 1
+      }
+     ],
+     "stakes": [],
+     "total": 6,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Registry at Ahuna Flank",
+    "Block A: held by Bob. Its term runs 3 IC days more. Worked 60 of 50 t this term. Declared for metals. It can be contested for 30 IC days more.",
+    "  Contest block A at Ahuna Flank: the claim is yours for one term, for 4000.00cr -> +claim/contest A go",
+    "Block B: held by Bob. Its term runs 3 IC days more. Worked 60 of 50 t this term.",
+    "  off: Contest block B at Ahuna Flank: the claim is yours for one term -> +claim/contest B go: You have no sounding of block B.",
+    "Block C: held by Digger (yours). Its term runs 3 IC days more. Worked 60 of 50 t this term.",
+    "Block F: held by Occator Water & Propellant.",
+    "Block G: nobody holds it. It is under a paper of pallas syndicate, which is suspended.",
+    "! Block H: its record cannot be read.",
+    "Nobody claims 9 open blocks and 1 common block."
+   ]
+  },
+  {
+   "name": "a site with no claim",
+   "desk": "registry",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "open_block_count": 0,
+       "commons_block_count": 16
+      }
+     ],
+     "stakes": [],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Registry at Ahuna Flank",
+    "No block is under claim.",
+    "Nobody claims 0 open blocks and 16 common blocks."
+   ]
+  },
+  {
+   "name": "a site whose blocks cannot be counted, and a cut list",
+   "desk": "registry",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "sites": [
+      {
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": true,
+       "open_block_count": null,
+       "commons_block_count": null
+      }
+     ],
+     "stakes": [],
+     "total": 70,
+     "truncated": true
+    }
+   },
+   "words": [
+    "== The Registry at Ahuna Flank",
+    "Block C: held by Digger (yours). Its term runs 3 IC days more. Worked 60 of 50 t this term.",
+    "69 more not shown.",
+    "How many blocks nobody claims is unknown."
+   ]
+  },
+  {
+   "name": "no sites in the answer",
+   "desk": "registry",
+   "sample": "port_operations",
+   "set": {
+    "/now_ic": 100000,
+    "/claims": {
+     "claims_held": 1,
+     "max_claims": 2,
+     "record_unreadable": false,
+     "renew_fee_minor": 200000,
+     "renew_fee_text": "2000.00cr",
+     "stake_fee_minor": 400000,
+     "stake_fee_text": "4000.00cr",
+     "rows": [
+      {
+       "block": "C",
+       "site": "ahuna_port",
+       "venue": "ahuna",
+       "port_name": "Ahuna Flank",
+       "record_unreadable": false,
+       "paper": null,
+       "claim": {
+        "contest_until_ic": null,
+        "declared_ore": null,
+        "floor_t": 50,
+        "worked_t": 60,
+        "holder": {
+         "id": "#890",
+         "kind": "object",
+         "name": "Digger"
+        },
+        "is_own": true,
+        "lapsed_ic": null,
+        "lapsing": false,
+        "live": true,
+        "player_held": true,
+        "record_unreadable": false,
+        "term_end_ic": 359200
+       },
+       "can_renew": null,
+       "renew_blocked_text": null,
+       "can_release": null,
+       "release_blocked_text": null,
+       "can_contest": null,
+       "contest_blocked_text": null
+      }
+     ],
+     "stakes": [],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "drop": [
+    "/claims/sites"
+   ],
+   "words": [
+    "== The Registry",
+    "What the Registry has is unknown."
+   ]
+  },
+  {
+   "name": "no loan",
+   "desk": "loans",
+   "sample": "port_operations",
+   "set": {
+    "/rigs/rows/0/loans": []
+   },
+   "words": [
+    ""
+   ]
+  },
+  {
+   "name": "loans that are in force, one that is not, and one of which nobody knows",
+   "desk": "loans",
+   "sample": "port_operations",
+   "set": {
+    "/rigs/rows/0/loans": [
+     {
+      "capability": "unit.operate_crew",
+      "grant_id": 1,
+      "is_allowed": true,
+      "is_delegable": true
+     },
+     {
+      "capability": "unit.deploy",
+      "grant_id": 2,
+      "is_allowed": true,
+      "is_delegable": false
+     },
+     {
+      "capability": "unit.recover_load",
+      "grant_id": 4,
+      "is_allowed": false,
+      "is_delegable": true
+     },
+     {
+      "capability": "unit.maintain_refit",
+      "grant_id": 5
+     }
+    ]
+   },
+   "words": [
+    "loans: operate crew (you can lend it on), deploy, recover load (not in force), maintain refit (in force: unknown)"
+   ]
+  },
+  {
+   "name": "no word of the loans",
+   "desk": "loans",
+   "sample": "port_operations",
+   "drop": [
+    "/rigs/rows/0/loans"
+   ],
+   "words": [
+    "loans: unknown"
+   ]
+  },
+  {
+   "name": "a rig that is somebody else's by now",
+   "desk": "loans",
+   "sample": "port_operations",
+   "set": {
+    "/rigs/rows/0/loans": null
+   },
+   "words": [
+    ""
+   ]
+  },
+  {
+   "name": "the grades of a site",
+   "desk": "grades",
+   "sample": "../site/site_map",
+   "set": {
+    "/site/readings": [
+     {
+      "grade": "rich",
+      "grade_low": "rich"
+     },
+     {
+      "grade": "rich",
+      "grade_low": "fair"
+     },
+     {
+      "grade": "fair",
+      "grade_low": "lean"
+     },
+     {
+      "grade": "lean",
+      "grade_low": "barren"
+     },
+     {
+      "grade": "barren",
+      "grade_low": "barren"
+     },
+     {
+      "grade": null,
+      "grade_low": null
+     },
+     {},
+     {
+      "grade": "odd",
+      "grade_low": "rich"
+     }
+    ]
+   },
+   "words": [
+    "Rich",
+    "Rich or fair",
+    "Fair or lean",
+    "Lean or barren",
+    "Barren",
+    "Unknown",
+    "Unknown",
+    "Unknown"
+   ]
+  }
+ ]
+}

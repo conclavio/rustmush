@@ -14,7 +14,7 @@ import {
   resolveImportDutyReferencePriceMinor,
   type GoodItemDef,
   type MarketBulletinSnapshot,
-} from "./trade";
+} from "./tradePlans";
 
 function makeStowage(
   cargoLines: StowageSnapshot["cargoLines"],
@@ -111,8 +111,8 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       {
         listingId: f.audit_listing_id,
         side: "ask",
-        itemName: "Metals",
-        unitPriceText: f.audit_my_price_text,
+        goodId: f.good,
+        unitPriceMinor: Math.round(Number.parseFloat(f.audit_my_price_text) * 100),
         venue: f.venue,
       },
       trade,
@@ -218,7 +218,6 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       bulletins,
     );
     expect(unchartered).not.toBeNull();
-    expect(unchartered!.payout.totalTonnes).toBe(f.expected_unchartered.total_tonnes);
     expect(unchartered!.payout.estGrossMinor).toBe(f.expected_unchartered.est_gross_minor);
     expect(unchartered!.matchedCostBasisMinor).toBe(f.expected_unchartered.matched_cost_basis_minor);
     expect(unchartered!.netPnlMinor).toBe(f.expected_unchartered.net_pnl_minor);
@@ -229,7 +228,6 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       bulletins,
     );
     expect(chartered).not.toBeNull();
-    expect(chartered!.payout.totalTonnes).toBe(f.expected_chartered.total_tonnes);
     expect(chartered!.payout.estGrossMinor).toBe(f.expected_chartered.est_gross_minor);
     expect(chartered!.matchedCostBasisMinor).toBe(f.expected_chartered.matched_cost_basis_minor);
     expect(chartered!.netPnlMinor).toBe(f.expected_chartered.net_pnl_minor);
@@ -282,6 +280,7 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
             unit: "t",
             stowage: "stow.bulk",
             qty: c.hold_qty,
+            movableQty: c.hold_qty,
             unitMassKg: 1000,
             unitVolumeL: 400,
             massKg: c.hold_qty * 1000,

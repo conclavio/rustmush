@@ -444,6 +444,16 @@ impl MovePolicy for SpyMovePolicy {
         }
         Ok(())
     }
+
+    fn admit_recovery(
+        &self,
+        w: &World,
+        actor: ObjId,
+        from: EndpointRef,
+        to: EndpointRef,
+    ) -> Result<(), String> {
+        self.admit(w, actor, from, to)
+    }
 }
 
 /// `P2-MOD-51`: `@inv/move` must authorize both endpoints (and require live status) BEFORE
@@ -834,8 +844,9 @@ struct StaticWreck {
 }
 
 impl SalvageSource for StaticWreck {
-    fn wrecks(&self, _world: &World, _budget: usize) -> Vec<ObjId> {
-        vec![self.report.root()]
+    fn wreck_of(&self, _world: &World, endpoint: EndpointRef) -> Option<ObjId> {
+        let aboard = self.report.endpoints().contains(&endpoint);
+        aboard.then(|| self.report.root())
     }
 
     fn wreck(&self, _world: &World, root: ObjId) -> Option<WreckReport> {

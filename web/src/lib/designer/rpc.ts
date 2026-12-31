@@ -1,11 +1,10 @@
-// The staff unit designer's server half, asked over the `unit_design` invoke
-// (doc 31 cut UD.2): a design's rules checked by the server's own loader and
-// catalogue build, answered with the refusals or the finished pack.
+// The registry of unit designs, asked over the `unit_design` invoke (doc 31 D-31-9): the server checks a
+// design's rules with its own loader and catalogue build, and keeps the design with its look.
 import type { UnitDesignRequest, UnitDesignResponse } from "../proto";
 import type { WsClient } from "../ws";
 
-/** How long a check may take before the studio says so. */
-export const CHECK_TIMEOUT_MS = 30_000;
+/** How long an answer may take before the studio says so. */
+export const DESIGN_TIMEOUT_MS = 30_000;
 
 /** One connection's `unit_design` requests and their answers. */
 export class UnitDesignRpc {
@@ -33,8 +32,8 @@ export class UnitDesignRpc {
       }
       const timer = setTimeout(() => {
         this.#pending.delete(id);
-        resolve({ status: "error", code: "timeout", message: "The server did not answer the check." });
-      }, CHECK_TIMEOUT_MS);
+        resolve({ status: "error", code: "timeout", message: "The server did not answer about the design." });
+      }, DESIGN_TIMEOUT_MS);
       this.#pending.set(id, { resolve, timer });
     });
   }
@@ -44,7 +43,7 @@ export class UnitDesignRpc {
     this.#off();
     for (const [, pending] of this.#pending) {
       clearTimeout(pending.timer);
-      pending.resolve({ status: "error", code: "closed", message: "The designer was closed." });
+      pending.resolve({ status: "error", code: "closed", message: "The studio was closed." });
     }
     this.#pending.clear();
   }

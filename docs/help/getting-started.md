@@ -29,7 +29,7 @@ The trade run: at Ceres Freeport the Belt Carriers' Cooperative stakes new
 captains with a Dray on charter and working cash. `+coop` at the Registry desk
 reads the terms; "help coop" covers signing, "help trade" the loop of buying at
 one port and selling at another, "help ships" the Dray, "help orders" the
-sailing plan that runs while you are away, and "help ports" the five ports.
+sailing plan that runs while you are away, and "help ports" the six ports.
 Cargo is real stock: every tonne you buy was seeded at a port, in lots, and is
 on record from the board to your hold. The second trade is mining: a Dray-P's
 rigs dig ore on the Registry's sites and the hold carries it home to sell at
@@ -81,6 +81,7 @@ it is part of the story. Type "simulator" from the hall, or read "help
 simulator" first.
 
 Where to go next: "help movement" and "help communication" cover daily
-life; "help chargen" builds your pilot; "help simulator" flies;
+life; "help chargen" builds your pilot; "help appearance" is what people see
+when they look at you; "help simulator" flies;
 "help building" starts you on making rooms of your own; "help
 rules-of-conduct" covers expectations for play.

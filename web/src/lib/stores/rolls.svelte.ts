@@ -5,8 +5,7 @@
 
 import { parseRollPanel, type Owod20Outcome } from "../roll";
 
-/** Ring cap — recent rolls only; this is a live readout, not a log (that's
- * `+roll/last`, a terminal command). The TUI's `ROLLS_RING`. */
+/** Ring cap — recent rolls only; this is a live readout, not a log. The TUI's `ROLLS_RING`. */
 const MAX_ROLLS = 100;
 
 export interface RollEntry {

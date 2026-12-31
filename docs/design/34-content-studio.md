@@ -2,6 +2,160 @@
 
 *Draft 0.2, 2026-10-30 — owner questions `Q-34-1..4` all ruled (`D-34-1..4`); review pass against `f659d907` folded (`D-34-5..9`); cuts `CS.0a`–`CS.4`. As built: CS.0a–CS.5e (PRs #223–#239: CS.5a LLM assist, 5b structured corridor builders, 5c split-boundary and restart tests, 5d station room details, 5e hot reload).*
 
+> **Note, 2026-12-21: what has changed since this draft.** The text below is the draft as it was
+> ruled. Where it differs from the list here, the list is what the code does.
+>
+> - **There are two workbenches.** The web client's (`web/src/components/ContentStudio.svelte`) and
+>   the Unity client's (`TacSimContentStudioModal.cs`, Shift+F8) use the same service. See
+>   [the Unity client's page](../interface/07-unity-client.md#content-studio).
+> - **The web workbench has eight pills (D-34-1):** Stations & Storefronts, NPCs & Cast, Quests,
+>   Ships & Units, Looks & Dolls, Components & Goods, Corridor & Relays, and Workspace & PR.
+> - **The split between studios in the §1 table no longer holds.** On the web each kind of file has one
+>   editor (Q-53-24; the table is in [doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)).
+>   The Content Studio also edits unit files and looks, the stock minds and the industry packs. The Unit
+>   Designer is gone. Its designs start in Ships & Units, with `New Design from This Unit`, and Publish keeps
+>   them in the world's registry. An arena's file is listed under Components & Goods and opens there in the
+>   Terrain & Arena Studio.
+>   A house or acceptance mind can be read there but not changed:
+>   its script, controls and manifest pin each other, so they are edited together as files (Q-53-24).
+>   Both clients also have a station layout
+>   editor for the neighborhood and region files, so spatial layout is no longer only for Room Drafts
+>   and hand edits.
+> - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
+>   new one, except the storefront wizard, which adds to the packs of a port that exists.
+>   - Ten of the twelve wizards are offered. What each writes is pinned in
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check and
+>     Publish on it.
+>   - The manifest of the mind wizard pins the files that a pull request writes for its envelope and its
+>     script. Publish those two first. Check refuses the manifest until the server has both.
+>   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
+>     until the packs it requires are published. The wizard says so.
+>   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
+>     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
+>   - A wizard's preview score is the client's advice. Only the server's Check says that a pack is good.
+>   - An arena stands on the Proving Ground, the only ground that every world has.
+> - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
+>   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
+>   the changes. One Undo takes them all back, as it does for every batch edit.
+>   - It mends quests, resolution tables, rounds, cores, plants, sensors, hull recipes, raider tables, proving
+>     scenarios, picket casts, the relay service, the proving conduct and outer bodies. It finds nothing to change in
+>     the shipped content. A hit curve that is too short or out of order stays as written, because nothing says
+>     which of its points is wrong. So does a scenario mode, a body kind or a core class that the server does not
+>     know, and a line of a hull's bill that names no good. The audits report them, and the author mends them.
+>   - **Gap:** guns, ship fits, space mounts and units are not in it. The heals of guns, fits and mounts put a
+>     stock name or stock figures in place of one that the server does not know. The heal of a unit moves a part
+>     whose section it does not know. Each kind comes back when its heal leaves an unknown name as written.
+>   - A reference to something new in the same workspace is a good reference.
+>   - The heals that added routes, orders, capital, people, drives, bodies or prose are gone from both clients. Those of
+>     mind scripts, encounters, the relay service, the conduct and outer bodies were rewritten to keep the rule. Gone too are
+>     the full heals that retuned legal figures or put a stock name in place of an unknown one, and the buttons that
+>     evened a unit's hit weights, raised its heat figures, retuned the prices of goods, and cut or sorted the pins of
+>     the release graph. The audits still report what these heals used to fill in, and the author decides.
+>   - The repair buttons of one panel keep the same rule. A unit's hit tables, a ship's interior, an arena's roads,
+>     the core prices, the mining tools and the resource codes keep every value that the server takes, and every name
+>     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
+>   - Other repair buttons of the panels stay. On the web each shows its changes first, and the author accepts
+>     them. That is so for units, ships, hulls, sensors, guns, ship fits, space mounts, resolution tables, rounds,
+>     cores, plants, stations, arenas, dolls and sprite sheets, and for the pin sync of the dependency graph. In
+>     Unity's component view and look view a repair button lists its changes before a press applies them.
+>   - The web shows the changes first for these buttons too, which act on the advice of an audit:
+>     `Auto-Balance Fairness` of an arena; `Auto-Tune Matchup` and `Normalize to Class Median` of a unit;
+>     `Balance RCS Damping` and `Flip Laser to Defense` of a ship fit; `Apply Optimal Preset` of a mining
+>     tool; `Assign N Uncovered Unit(s)` of the cab templates; `Prune Dead Functions` of a mind script; `Add
+>     Emergency Escape Hatch` and `Link Bypass Corridor` of a station; `Harden Redundancy Ring` of the relay
+>     network; `Qualify Bare Prereqs` and `Auto-Wire Rooms` of a quest; and `Sync Commands` of an NPC. In
+>     Unity these are in the `Tools` panel, which lists the changes first too.
+>   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
+>     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
+>     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
+>     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
+>     `Auto-Tidy Deck`, `Auto-Size Tank & Provisions`, `Auto-Fit Doll` and `Boost Contrast`, apply at once too.
+>     In Unity the tools for the whole workspace list their changes first, and one Undo takes them back.
+>   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
+>     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
+>     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,
+>     because the port finds a room by its id. The port's staff spine comes back as a staff room. No repair opens a
+>     way into it, so the author links it, behind a staff lock. **Gap:** the full heal still puts a stock value in place of a
+>     room's kind, access, floor or size that the server refuses, and it names an exit that has no name.
+> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
+>   show a percentage and counts, with no letter, and no panel or report calls content ready.
+> - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
+>   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
+> - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
+> - **Publish is a trial on a running world (D-34-2, amended by Q-53-22).** The repository is the only
+>   lasting copy, and the `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built. The
+>   summary starts with one of four outcomes:
+>   - **Applied to the world.** A world pack (a station, a region, a cast, a crew, passengers, quests,
+>     the lane, the relay star, an arena) is applied to the running world and stays there. When the
+>     document is changed but its version is not above the one that the world holds, Publish raises it
+>     to one more than the world's. The studio then drops the signature, because the packs that pin
+>     this one must follow. Check it again before a pull request.
+>   - **After a restart** the world still has the raised version, but only the build's text is loaded.
+>     The studio opens that text. The game reads routes, ports and arenas from it.
+>     A ship that filed or departed during a trial of the lane goes on. The exception is a trial that
+>     added her route or sent it to other places. A launch that has burned is then held until staff
+>     clear it with `@tacsim/port clear`, and a ship under way has no radio lag to measure.
+>     A new pack in the next build is applied over the trial.
+>   - **Live until restart.** `market/goods.json` takes effect at once and is lost at the next
+>     restart. Hold and locker limits still follow the build.
+>   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
+>     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
+>   - **Refused.** The game cannot load the document, and nothing was published.
+>   - A unit design (`tacsim.unit.design.*`) is no pack of the studio until it is merged. Publish sends it with its
+>     look to the world's registry (D-31-9), and the game fields it **after the next restart**, without a new build.
+> - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
+>   checks of `@atlas/pack` before anything is written.
+>   - A fault that the world's own copy already has does not count against the new text.
+>   - A pin that is older than the version in the repository is raised. A trial in the world does not
+>     move a pin, because its version is in no file. Publish applies such a pack against the trial, and
+>     leaves the pin in the document as it is.
+>   - A `terms.port`, `origin` or `destination` is a port's venue word (`ceres`), never its entry id
+>     (`ceres_port`).
+>   - An NPC's name must be free in the world.
+>   - Text that changed after its trial is a second text. Check raises its version above the trial's, so
+>     that the world takes the merged file for a new one. After a restart this also holds for a change to
+>     the build's text, which is older than the trial.
+>   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
+> - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
+>   compares the manifest's digest with the text that a pull request writes for the stored envelope.
+>   Send both in one pull request, so that the envelope is written as that text.
+> - **A person keeps the quest service.** A quest pack gives it to the people of another pack that it
+>   names. A new text of such a person, published or applied, leaves it with them.
+> - **A pull request must hold together.** Both clients block it when a pin differs from the version of
+>   a staged pack or is older than the repository's, and when a manifest's digest is not that of the
+>   script or envelope staged beside it. Taking a pack out of the workspace puts the pins on it back.
+>   - A pin may also name a version that the server was not built with, or a pack that only the running
+>     world has. The clients cannot tell whether the base branch has it, so they warn. The preflight and
+>     the pull request itself are refused when it does not.
+>   - Neither the pin sync nor Prepare PR lowers a pin to the version of the server's build.
+> - **There is a third exit.** A client gives out the workspace as one set. A program apart from the game
+>   commits it to a branch and opens the pull request, which names the character that wrote it
+>   ([ops.md](../ops.md#content-pull-requests)). The client reads the program's answer back.
+> - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
+>   merges the new pins into the author's staged files.
+> - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
+>   last row of the §1 table). They can be edited, checked and published, but publishing them only
+>   stores them for the next build. The studio lists 143 documents.
+> - **Regenerate exists for some fields only (§3.1).** They are persona, background, speech, goals,
+>   knows and fallback for an NPC, and introduction and completion for a quest. No field has a lock.
+>   The only lock is the one on the ID of an entry that the world already holds.
+> - **A quest has twelve kinds of objective, not eight (§3.2).** The four new ones are
+>   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
+> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The forms offer all four, and an
+>   assist draft may name each of them. A draft for an NPC who has hire terms leaves their duties alone.
+> - **The digest pins and the lists of shipped packs moved (D-34-6, Q-53-25).** They are in
+>   `crates/tacsim/content/shipped.json`, which that program writes. So the game loads a new pack of units,
+>   components, stations, cast or quests without a change to the code. A new unit still fails the tests
+>   that list the units, and a developer extends those lists (the gaps in the
+>   [notes on CS.9](53-clients-and-studio-retrospective.md)).
+> - **The counts have grown.**
+>   - Cast: 6 files with 54 NPCs and 11 lore pools.
+>   - Quests: 6 packs. `guided_onboarding` is the new one.
+>   - Atlas: 15 region files and 17 neighborhood files.
+>   - Lane pack: version 55, with 13 ports, 14 locations, 26 routes and 16 bodies. `isidis_port`
+>     and `urvara_port` are the new ports.
+>   - Goods: `market/goods.json` is version 10, with 53 goods.
+
 ## 1. Goal & Scope
 
 Provide a staff-only web workbench under `web/src/components/WorldgenPanel.svelte` (`Builder tools`) to visually browse, author, LLM-draft, tweak, validate, **publish live to a running dev world**, and **download canonically signed JSON assets** for the content families in `crates/tacsim/content/`.
@@ -30,7 +184,14 @@ Every file in `crates/tacsim/content/` (20 directories and 2 root files) is part
 `WorldgenPanel.svelte` (`Builder tools`) adds a `Content Studio` tab alongside `Terrain & Arena Studio`, `Unit Designer`, and `Room Drafts (@gen)`. Inside `Content Studio`, secondary pills switch between **`NPCs & Cast`**, **`Quests`**, **`Components & Goods`**, and **`Corridor & Relays`**.
 
 ### `D-34-2` (Ruling on `Q-34-2`): Live Dev-World Publish + Repo Export
-Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**:
+
+> **Amended 2026-12-21 by Q-53-22** ([doc 53](53-clients-and-studio-retrospective.md)). Nothing is
+> stored for the next boot. Publish names one of four outcomes; the note at the top of this page has
+> them. Items 1 and 2 below are the draft as it was ruled.
+
+Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**.
+To keep an old version beside a downloaded file, copy it in the checkout: the studio names the command, because a
+browser cannot write the old text byte for byte.
 1. **Live Dev-World Publish for `campaign_seed` packs (`cast`, `crew`, `passengers`, `quests`, `relays`, `lane`)**:
    - `@atlas/pack apply` and `@tacsim/seed` only read packs that were pre-loaded into `AtlasState::shelf` or `TacsimStore` at server boot.
    - Instead, the `content_studio` invoke's `Publish` op takes the validated `mush_content::Pack` in memory, bumps `manifest.version` to `max(shipped_version, latched_version) + 1`, inserts/updates the pack in `AtlasState::shelf` (so `@atlas/pack show|plan` sees it), persists a studio shelf record `tacsim:studio_seed:{id}@{version}`, and calls `mush_content::module::apply_pack(ctx, &pack)` directly — the exact live-apply seam used by `mush_worldgen::proposal::go`.
@@ -75,7 +236,7 @@ All shipped content files are compiled into the binary via `include_str!` in `cr
 with a typed `op` enum inside `ContentStudioRequest`:
 - `Catalog`: Returns the live reference index (`ports`, `rooms` with authored + live `details`, `npcs` with `code_bound` flags, `lore_pools`, `goods`, `interfaces`, `command_refs`, and pack latch states).
 - `Check { pack_kind, content, live_check }`: Runs `pack_digest` over `RulesPack::canonical_value` (or standalone table validators), infers `manifest.requires`, and runs applier `.check()` against the live world when `live_check: true`.
-- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack` (or registers a `rules_definition` row for next boot).
+- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack`, or keeps a `rules_definition` pack for the next build (Q-53-22).
 - `Assist(ContentAssistRequest)`: Runs a structured LLM co-authoring pass.
 
 ### `D-34-8`: `LlmFeature::ContentAssist` & `BUILDER_LLM` Gate
@@ -157,13 +318,13 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
 ### 3.2 Deliverable 2 (Slice CS.2): Quest Studio (`quests/*.json` & Mixed Packs)
 
 - **Quest Pack & Cross-Pack DAG View**:
-  - Visualizes both **intra-pack quest chains** (`prerequisite: "open"` | `"paid_passage"` | `"completed:<pack>/<quest>"`, plus `choice: { group, path }` branches) **and** **cross-pack `manifest.requires` pins** (e.g., `tacsim.quests.survey_work` requiring `tacsim.quests.first_steps`, and `passengers/stickney.json` embedding `quest.leila_second_reading` with default `prerequisite: "paid_passage"`).
+  - Visualizes both **intra-pack quest chains** (`prerequisite: "open"` | `"paid_passage"` | `{ completed: { quest } }` | `{ any_of: { quests } }` | `{ not_completed: { quest } }`, plus `choice: { group, path }` branches) **and** **cross-pack `manifest.requires` pins** (e.g., `tacsim.quests.survey_work` requiring `tacsim.quests.first_steps`, and `passengers/stickney.json` embedding `quest.leila_second_reading` with default `prerequisite: "paid_passage"`).
 - **Giver NPC Picker & Profile Bridge**:
   - Lists all 57+ NPCs across `cast/*`, `crew/*`, and `passengers/*`, showing their current quest count against `MAX_QUESTS_PER_NPC = 8` and whether their `profile.interfaces` includes `"quest"` and `command_refs` includes `"+quest"`.
   - If staff attach a quest to a station NPC whose profile lacks `"quest"` in `interfaces`, a warning pill offers a one-click patch to that NPC's card in `cast/<station>.json`.
 - **Checkpoint Editor (1..8 Checkpoints, `MAX_CHECKPOINTS = 8`)**:
   - **Live Room & Detail Picker**: Picking `room_pack` + `room_entry` populates the `detail` dropdown with that room's `details` keywords and verifies against the live world's `atlas:detail:<kw>` attribute on `Check`.
-  - **All 8 `SourceObjective` Forms**:
+  - **Every `SourceObjective` Form**:
     - `observation` (default when `objective` is omitted in JSON; requires non-empty `detail` ≤ 128 B)
     - `coop_enrolment`
     - `survey_commission`
@@ -172,6 +333,11 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
     - `contact { npc_pack, npc }`
     - `paid_passage { npc_pack, npc, origin, destination }`
     - `survey { mode: "scan" | "sound" }`
+    - `market_purchase { market, commodity, quantity }` and `market_sale { market, commodity, quantity }`
+    - `works_order { market, recipe, runs }`
+    - `ship_refit { unit }`
+    - `surface_mine { commodity, quantity }`
+    - `prospecting_license` and `rig_aboard`, which take no other field
 
 ---
 

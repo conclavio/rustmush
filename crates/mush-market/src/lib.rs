@@ -145,11 +145,12 @@ mod trade;
 pub use api::{
     DEFAULT_LISTING_TTL_SECS, ListingSpec, MAX_LISTING_TTL_SECS, MarketError, MarketFilter,
     MarketPage, NO_SUCH_ENTRY, NO_SUCH_LISTING, NO_SUCH_QUOTE, NO_SUCH_SOURCE, NO_SUCH_VENDOR,
-    PackLoad, RestockSpec, WantedSpec, account_instrument, budget_source, create_source,
-    fund_from_faucet, halt_source, hidden_seller_orgs, is_hidden_org, is_staff, list_goods,
-    listing_lapsed, load_pack, may_list_vendor, may_view_listing, org_is_closed, org_may_trade,
-    post_wanted, principal_account, refuse_market, register_vendor, restock_ask, retire_vendor,
-    revise_wanted, shrink_ask, visible, withdraw_listing,
+    NOT_VENDORS_GOODS, PackLoad, RestockSpec, WantedSpec, account_instrument, budget_source,
+    create_source, fund_from_faucet, halt_source, hidden_seller_orgs, is_hidden_org,
+    is_public_listing, is_staff, list_goods, listing_lapsed, load_pack, may_list_vendor,
+    may_view_listing, org_is_closed, org_may_trade, post_wanted, principal_account, refuse_market,
+    register_vendor, restock_ask, retire_vendor, revise_wanted, shrink_ask, visible,
+    withdraw_listing,
 };
 pub use boot::{HOLD_RECHECK_SWEEPS, RESERVE_GRACE_SWEEPS};
 pub use boot::{
@@ -161,16 +162,17 @@ pub use ids::{
     ListingId, MAX_MARKET_ID_BYTES, MarketId, MarketSourceId, QuoteId, VendorId, parse_u64,
 };
 pub use lot::{
-    ACTION_LOT, HoldStanding, LOT_REFUSED, LapsedHold, LotError, LotOp, MAX_LOT_ENDPOINT_CHOICES,
-    MAX_PAID_ENTRIES_PER_KIND, OUTCOME_ID as LOT_OUTCOME_ID, action_ref as lot_action_ref,
-    draw_fact_id, hold_ttl_real_secs, lapsed_holds, lapsed_holds_where, listing_holder,
-    listing_holder_text, listing_reservation, release_lapsed_hold,
+    ACTION_LOT, HoldStanding, LOT_REFUSED, LapsedHold, LotError, LotOp, MAX_DELIVER_ENTRIES,
+    MAX_LOT_ENDPOINT_CHOICES, MAX_PAID_ENTRIES_PER_KIND, OUTCOME_ID as LOT_OUTCOME_ID,
+    action_ref as lot_action_ref, draw_fact_id, hold_ttl_real_secs, is_listing_hold, lapsed_holds,
+    lapsed_holds_where, listing_holder, listing_holder_text, listing_reservation,
+    release_lapsed_hold,
 };
 pub use module::{
     AssetSale, AvailabilityProvider, CapacityPlan, CapacityProvider, CapacityReadError,
     CapacityRefusal, CatalogSource, DeliveryOrder, DeliveryProvider, DrawReceipts,
     MAX_CAPACITY_PLAN_BYTES, MAX_PROCEEDS_MEMO_BYTES, MAX_SALE_LINE_BYTES, MarketModule,
-    MarketObserver, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
+    MarketObserver, MarketWatch, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
     SWEEP_PERIOD_SECS, SWEEP_TAG, SaleTerms, SettledPurchase, SettledSale, VenueCut, VenueGate,
     VenueRefusal, asset_sale, draw_receipts, lot_supply, venue_gate,
 };
@@ -195,7 +197,7 @@ pub use module::venue_fees;
 // Doc 48 cut EX.5: services on the exchange.
 pub use module::service_board;
 pub use record::{MAX_SERVICES_SHOWN, Service, ServiceKind, ServiceSide, ServiceTerm};
-pub use services::{ServiceBoard, service_lines, services_at};
+pub use services::{ServiceBoard, board_to_read, service_lines, services_at};
 // Doc 48 cut EX.8: the price history and the in-place reprice.
 pub use api::reprice_listing;
 pub use history::{
@@ -224,14 +226,17 @@ pub use trade::{
     BID_LAPSED, BUY_NEEDS_APPROVAL, BUY_NOT_AGREED, BidSale, BidSaleRequest, BidTake, CANNOT_COVER,
     CAPACITY_UNREADABLE, DEAL_WINDOW_SECS, DELIVER_LANDED, DELIVER_TOO_LATE, DELIVER_UNCONFIRMED,
     DRAW_SETTLE_MARGIN_SECS, DRAW_TOO_LATE, DRAW_WINDOW_SECS, GRADED_BID, HOLD_ONLY_SOURCE,
-    HOUSE_CANNOT_PAY, MANAGED_CORE_SALE, MAX_LAPSED_SWEEP_PER_CALL, MAX_OPEN_SELLS_PER_VENDOR,
-    NAME_SOURCE, NOT_AS_HELD, NOT_BUYING, ONE_LOT_A_SALE, OVER_INTAKE, PORT_ONLY_ENDPOINT,
-    QUOTE_TTL_LIVE, QUOTE_TTL_REMOTE, QuoteRequest, QuoteWindow, SALE_DISPUTE_REFUSED, SELL_BUSY,
-    SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW, SELL_PREVIEW_ALL,
-    SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE, SELLS_NOT_BUYS,
-    SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED, UNSETTLEABLE,
-    WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, bid_take, is_current, quote,
-    restage_deliver, restage_draw, sell, sell_into_bid,
+    HOUSE_CANNOT_PAY, MANAGED_CORE_SALE, MAX_LAPSED_SWEEP_PER_CALL, MAX_OPEN_SALES_PER_BUYER,
+    MAX_OPEN_SELLS_PER_VENDOR, NAME_SOURCE, NOT_AS_HELD, NOT_BUYING, NOT_SELLERS_GOODS,
+    ONE_LOT_A_SALE, OVER_INTAKE, PORT_ONLY_ENDPOINT, QUOTE_TTL_LIVE, QUOTE_TTL_REMOTE,
+    QuoteRequest, QuoteWindow, SALE_DISPUTE_REFUSED, SALES_SETTLING, SALES_STANDING, SELL_BUSY,
+    SELL_HANDED_OVER, SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW,
+    SELL_PREVIEW_ALL, SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE,
+    SELLS_NOT_BUYS, SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED,
+    UNSETTLEABLE, WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp,
+    being_handed_over, best_bid, bid_take, bid_units, is_current, may_ask_again, may_quote,
+    may_sell_all, quote, restage_deliver, restage_draw, sale_waits, sales_out_of, sell,
+    sell_into_bid, terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.
@@ -239,3 +244,6 @@ pub use lot::sale_in_force;
 
 pub mod mind_house;
 pub mod mind_house_renewal;
+
+#[cfg(test)]
+mod help_figures;

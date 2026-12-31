@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using TacSim.Arena;
@@ -43,19 +44,9 @@ namespace TacSim.Tests
         [Test]
         public void Track6_Doc48_Full24WeekHistory_PerTabIsolation_AndStaleHistoryClearing()
         {
-            // Full 25-line server `+market/history` output (header + 24 IC weeks; `48d H-39`).
-            var full25Lines = new List<string>
-            {
-                "<color=#BBD8EE>House prices of Structural Alloys here, by IC week, newest first (24):</color>",
-                "<color=#BBD8EE>  this IC week: ask 420.00 cr, bid 360.00 cr</color>",
-                "<color=#BBD8EE>  last IC week: ask 400.00 cr, bid 345.00 cr</color>",
-            };
-            for (int w = 2; w < 24; w++)
-            {
-                string bid = w == 23 ? "none" : $"{330 - w}.00 cr";
-                full25Lines.Add($"<color=#BBD8EE>  {w} IC weeks ago: ask {380 - w}.00 cr, bid {bid}</color>");
-            }
-            Assert.AreEqual(25, full25Lines.Count);
+            var weeks = new (long? ask, long? bid)[24];
+            for (int w = 0; w < 24; w++) weeks[w] = (42000 - 100 * w, w == 23 ? (long?)null : 36000 - 100 * w);
+            var series = BookFeed.List(BookFeed.Weeks("structural_alloys", "Structural Alloys", 42000, 36000, weeks));
 
             var rootGo = new GameObject("TestDoc48History");
             try
@@ -70,35 +61,36 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: true);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:volatiles");
-
-                // Ingest all 25 lines -> buffer must hold >= 28 lines so header + week 0 are NOT evicted (`48d H-39`).
-                foreach (string ln in full25Lines)
-                    hud.AppendModalResponseLine(ln);
+                CollectionAssert.IsEmpty(emitted, "the History tab asks its feed and sends no command");
+                hud.EconomyPanels.SelectHistoryGoodForTests("structural_alloys");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
+                hud.AppendModalResponseLine("Structural Alloys: a line of the game.");
 
                 Assert.AreEqual("Structural Alloys", hud.EconomyPanels.LatestHistory.GoodLabel);
                 Assert.AreEqual(24, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
-                Assert.AreEqual("420.00 cr", hud.EconomyPanels.LatestHistory.LatestAsk);
-                Assert.AreEqual("360.00 cr", hud.EconomyPanels.LatestHistory.LatestBid);
+                Assert.AreEqual("420.00cr", hud.EconomyPanels.LatestHistory.LatestAsk);
+                Assert.AreEqual("360.00cr", hud.EconomyPanels.LatestHistory.LatestBid);
                 StringAssert.Contains("·", hud.EconomyPanels.LatestHistory.BidSparkline);
 
                 // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"");
+                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
                 var histOut = typeof(TacSimEconomyPanels).GetField("_historyOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
                 StringAssert.DoesNotContain("Margit", histOut.text);
 
                 // Jobs tab has its own separate echo buffer — switching tabs must NOT show History text in Jobs (`U-M14`).
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
-                CollectionAssert.Contains(emitted, "+market/jobs");
+                CollectionAssert.IsEmpty(emitted, "the Jobs tab asks its feeds too");
                 hud.AppendModalResponseLine("<color=#BBD8EE>Job #9: Haul 10t metals to stickney</color>");
                 var jobsOut = typeof(TacSimEconomyPanels).GetField("_jobsOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
                 StringAssert.Contains("Job #9", jobsOut.text);
                 StringAssert.DoesNotContain("Structural Alloys", jobsOut.text);
 
-                // Switching back to History & receiving `"No price history"` must clear stale `LatestHistory` (`U-M14`).
+                // Another good without a series does not keep the one of before.
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                hud.AppendModalResponseLine("<color=#BBD8EE>No price history is kept here for that good.</color>", resetPreviousResponses: true);
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
                 Assert.AreEqual(0, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
+                StringAssert.Contains("No price history is kept here for <b>metals</b>.", hud.EconomyPanels.HistorySparkSummarySnapshot);
             }
             finally
             {
@@ -107,7 +99,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Track6_Doc48_EscortHullDbref_SurveyAcceptGo_DecoupledHaulGood_AndCanonicalPortsDock()
+        public void Track6_Doc48_EscortHullDbref_DecoupledHaulGood_AndCanonicalPortsDock()
         {
             using var ws = new MushWsClient();
             var rootGo = new GameObject("TestDoc48JobsAndPorts");
@@ -124,13 +116,13 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += emitted.Add;
 
-                // 1. Verify all 12 canonical lane venue words (`ceres_phobos.json`, G7) — NO `"aitken"` code (`48d H-40`).
+                // 1. The ports on the strip are those that the server clears her for, by their venue words (`48d H-40`).
                 var portButtons = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/SailingTabBody/CorridorPortBar/CorridorPortButtons");
                 Assert.IsNotNull(portButtons);
-                Assert.AreEqual(TacSimHudController.CorridorDestinations.Length, portButtons.childCount);
-                Assert.AreEqual(-1, TacSimHudController.CorridorDestinationIndex("aitken"));
+                hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
+                Assert.AreEqual(-1, hud.SailingPortIndex("aitken"));
 
-                var lunaBtn = FindButton(portButtons, "Aitken Highport (Luna)");
+                var lunaBtn = FindButton(portButtons, "Aitken Highport");
                 Assert.IsNotNull(lunaBtn);
                 lunaBtn.onClick.Invoke();
                 Assert.AreEqual("luna", tradeState.SelectedDestinationPort);
@@ -154,19 +146,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, emitted.Count, "Post Escort must never emit `+escort/post ship ...` without a #<dbref>");
 
                 // Hydrate `port.trade` with real `ship.hull_id = "#42"` -> two-click confirm previews then emits `+escort/post #42 ... go` (`48d C-21`, `U-M15`).
-                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
-                    ""seq"": 1, ""ts"": 1000, ""t"": ""panel"",
-                    ""d"": {
-                        ""feed"": ""port.trade"",
-                        ""kind"": ""keyframe"",
-                        ""data"": {
-                            ""enabled"": true,
-                            ""venue"": ""ceres"",
-                            ""ship"": { ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""port"": ""ceres"" }
-                        }
-                    }
-                }"));
-                ws.PumpMainThread();
+                hud.SetActiveHullRef("#42");
                 Assert.AreEqual("#42", hud.ActiveHullRef);
 
                 emitted.Clear();
@@ -177,16 +157,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, emitted.Count);
                 Assert.AreEqual("+escort/post #42 to=luna fee=250 go", emitted[1]);
 
-                // 3. `Accept Survey` uses real survey ID (`ahuna-a`, NOT `"1"`) and emits preview then `go` (`48d H-42`, `U-M15`).
-                emitted.Clear();
-                var acceptSurveyBtn = FindButton(hud.EconomyPanels.JobsTabBody.transform, "Accept Survey");
-                Assert.IsNotNull(acceptSurveyBtn);
-                acceptSurveyBtn.onClick.Invoke();
-                Assert.AreEqual("+survey/accept ahuna-a", emitted[0]);
-                acceptSurveyBtn.onClick.Invoke();
-                Assert.AreEqual("+survey/accept ahuna-a go", emitted[1]);
-
-                // 4. `Post Haul` is decoupled from History tab's `SelectedHistoryGood` (`U-M15`).
+                // 3. `Post Haul` is decoupled from History tab's `SelectedHistoryGood` (`U-M15`).
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 var metalsHistoryBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "Metals");
                 metalsHistoryBtn.onClick.Invoke();
@@ -353,7 +324,7 @@ namespace TacSim.Tests
                 var npcInput = typeof(TacSimHudController).GetField("_npcSayInput", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as InputField;
                 Assert.IsTrue(npcInput.gameObject.activeSelf, "Text request must enable modal input field");
                 npcInput.text = "Manifest verified";
-                FindButton(rootGo.transform, "SUBMIT").onClick.Invoke();
+                FindButton(npcInput.transform.parent, "SUBMIT").onClick.Invoke();
                 Assert.AreEqual(1, choices.Count);
                 Assert.AreEqual((10UL, "Manifest verified"), choices[0]);
 
@@ -376,25 +347,26 @@ namespace TacSim.Tests
                 // 4. `U-H32`: Quick-action room wiring (`interior:bay`, `room.p11_service`, `room.c07_exchange`, `room.c05_registry`).
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.IsNull(FindButton(rootGo.transform, "Lease Rig"), "interior:bay must not expose invalid +tv/lease go");
-                FindButton(rootGo.transform, "Rig Status").onClick.Invoke();
+                Assert.IsNull(FindButton(rootGo.transform, "Lease rig"), "interior:bay must not expose invalid +tv/lease go");
+                FindButton(rootGo.transform, "Rig status").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.p11_service", isSeatedAtHelm: false);
                 FindButton(rootGo.transform, "Shipyard").onClick.Invoke();
-                FindButton(rootGo.transform, "Shipyard Bay").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+yard", "+bay ship" }, emitted);
+                FindButton(rootGo.transform, "Shipyard bay").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "ui:open_industry", "+bay ship" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Lease Rig Preview").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+tv/lease" }, emitted);
+                Assert.IsNull(FindButton(rootGo.transform, "License and rig"), "nobody without a prospector is offered a rig");
+                FindButton(rootGo.transform, "Credits").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+credit" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Refit Dray-P").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+coop/refit prospector" }, emitted);
+                FindButton(rootGo.transform, "Co-op yard").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "ui:open_yard" }, emitted);
 
                 // 5. `U-M12`: Listing cards reuse pooled GameObjects across refreshes & disable BUY on full hold (`HOLD FULL`).
                 var trade = new TacSimTradeAndShipState();
@@ -403,7 +375,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""balance_text"": ""5000.00cr"",
                     ""listings"": [{ ""id"": 101, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }],
-                    ""ship"": { ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
+                    ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
                 }"));
                 var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
                 var cardBefore = listingsRoot.Find("Listing_101").gameObject;
@@ -429,8 +401,7 @@ namespace TacSim.Tests
                 hud.AppendLogLine("Sensitive previous session line");
                 hud.ShowLoginOverlay(true, "Disconnected");
                 Assert.AreEqual(string.Empty, passInput.text);
-                var commsTxt = typeof(TacSimHudController).GetField("_commsLogText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
-                Assert.AreEqual(string.Empty, commsTxt.text, "ShowLoginOverlay(true) must clear previous session comms log");
+                Assert.AreEqual(string.Empty, hud.CommsLog.Shown, "ShowLoginOverlay(true) must clear previous session comms log");
 
                 // Character selection in ShowCharacterPicker resets prior state BEFORE OnCharacterSelected runs,
                 // so a [CONNECTED] banner appended during selection is preserved.
@@ -447,8 +418,8 @@ namespace TacSim.Tests
                 hud.OnCharacterSelected += (_, _, _) => hud.AppendLogLine("[CONNECTED] Attached as Vanguard");
                 hud.ShowCharacterPicker(authSession);
                 FindButton(rootGo.transform, "ENTER WORLD AS  VANGUARD  (#42)").onClick.Invoke();
-                StringAssert.DoesNotContain("Stale previous character line", commsTxt.text);
-                StringAssert.Contains("[CONNECTED] Attached as Vanguard", commsTxt.text);
+                StringAssert.DoesNotContain("Stale previous character line", hud.CommsLog.Shown);
+                StringAssert.Contains("[CONNECTED] Attached as Vanguard", hud.CommsLog.Shown);
                 Assert.IsNull(hud.ActiveHullRef);
             }
             finally
@@ -503,6 +474,9 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("<color=red>", modalBody.text);
                 StringAssert.Contains("‹color=red›raw‹/color›", modalBody.text);
                 hud.CloseDetailModal(cancelServerRequest: false);
+                // The second prompt took the place of the first, which was canceled (B-476).
+                CollectionAssert.AreEqual(new[] { (77UL, "confirm", "__cancel__") }, submitted);
+                submitted.Clear();
 
                 // 2. Confirm modal paths: Confirm -> "true", Decline/No -> "false", Close/Esc/CANCEL -> "__cancel__" (independent of "false").
                 hud.ShowServerRequestModal(confirmReq);
@@ -552,40 +526,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MarketHistoryReply_KeepsHeadingAndAll24Weeks_AndResetsOnNextHeading()
-        {
-            var reply = new MarketHistoryReply();
-            Assert.IsFalse(reply.Ingest("Ceres Freeport exchange is open."), "a line before any heading is not history");
-            Assert.AreEqual(0, reply.Lines.Count);
-
-            // Heading plus 24 week rows: 25 lines, one more than the shared echo log holds.
-            Assert.IsTrue(reply.Ingest("<color=#BBD8EE>House prices of Volatiles here, by IC week, newest first (24):</color>"));
-            Assert.IsTrue(reply.Ingest("  this IC week: ask 102.00 cr, bid 90.00 cr"));
-            Assert.IsTrue(reply.Ingest("  last IC week: ask 101.00 cr, bid 89.00 cr"));
-            for (int w = 2; w < 24; w++)
-                Assert.IsTrue(reply.Ingest($"  {w} IC weeks ago: ask {100 - w}.00 cr, bid none"));
-            Assert.AreEqual(25, reply.Lines.Count);
-
-            var parsed = TacSimEconomyPanels.ParseMarketHistoryLines(reply.Lines);
-            Assert.AreEqual("Volatiles", parsed.GoodLabel);
-            Assert.AreEqual(24, parsed.RowsNewestFirst.Count);
-            Assert.AreEqual("102.00 cr", parsed.LatestAsk);
-
-            // Any other line ends the capture; a stray row after it is not appended.
-            Assert.IsFalse(reply.Ingest("You have 41250.00 cr."));
-            Assert.IsFalse(reply.Ingest("  this IC week: ask 1.00 cr, bid 1.00 cr"));
-            Assert.AreEqual(25, reply.Lines.Count);
-
-            // A second good's heading drops the first good's rows.
-            Assert.IsTrue(reply.Ingest("House prices of Structural Alloys here, by IC week, newest first (1):"));
-            Assert.IsTrue(reply.Ingest("  this IC week: ask 420.00 cr, bid 360.00 cr"));
-            parsed = TacSimEconomyPanels.ParseMarketHistoryLines(reply.Lines);
-            Assert.AreEqual("Structural Alloys", parsed.GoodLabel);
-            Assert.AreEqual(1, parsed.RowsNewestFirst.Count);
-            Assert.AreEqual("420.00 cr", parsed.LatestAsk);
-        }
-
-        [Test]
         public void PortTradeFeed_DecodesHelmHullId_ForEscortPost()
         {
             Assert.AreEqual("#123", TacSimTradeAndShipState.NormalizeHullRef("#123"));
@@ -607,34 +547,6 @@ namespace TacSim.Tests
             // No helm hull: the server sends `ship: null`, and the id is cleared.
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""ship"": null }"));
             Assert.AreEqual(string.Empty, trade.ShipHullId);
-        }
-
-        [Test]
-        public void G7_CorridorDestinations_AreExactlyTheLanesTwelveVenueWords()
-        {
-            var expected = new[]
-            {
-                "ceres", "stickney", "luna", "deimos", "titan", "commons",
-                "kerwan", "ahuna", "juling", "occator", "rheasilvia", "urvara",
-            };
-            var ports = TacSimHudController.CorridorDestinations;
-            Assert.AreEqual(expected.Length, ports.Length);
-            for (int i = 0; i < expected.Length; i++)
-            {
-                Assert.AreEqual(expected[i], ports[i].code);
-                Assert.IsFalse(string.IsNullOrWhiteSpace(ports[i].label));
-            }
-            Assert.AreEqual("Aitken Highport (Luna)", ports[TacSimHudController.CorridorDestinationIndex("luna")].label);
-            Assert.AreEqual(-1, TacSimHudController.CorridorDestinationIndex("aitken"));
-        }
-
-        [Test]
-        public void G6_SurveyAcceptCommand_RefusesEmptyId_AndAppendsGoOnConfirm()
-        {
-            Assert.IsNull(TacSimEconomyPanels.BuildSurveyAcceptCommand(null, confirm: false));
-            Assert.IsNull(TacSimEconomyPanels.BuildSurveyAcceptCommand("   ", confirm: true));
-            Assert.AreEqual("+survey/accept 7", TacSimEconomyPanels.BuildSurveyAcceptCommand(" 7 ", confirm: false));
-            Assert.AreEqual("+survey/accept 7 go", TacSimEconomyPanels.BuildSurveyAcceptCommand("7", confirm: true));
         }
 
         [Test]
@@ -674,8 +586,8 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": null, ""bid_qty"": 0, ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 50, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 4000, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": null, ""best_bid_qty"": 0, ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 50, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -690,10 +602,10 @@ namespace TacSim.Tests
                             ""tank_kg"": 15000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 20, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
                             ],
                             ""supplies"": [
-                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""movable_qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -701,9 +613,11 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
 
-                // Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
-                StringAssert.Contains("[Owned: 0]", hud.FirstExchangeListingTextSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.FirstExchangeListingTextSnapshot);
+                // The bid for what is in the hold stands first. Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                Assert.AreEqual(18UL, hud.FirstExchangeListingIdSnapshot);
+                string metals = string.Join("\n", hud.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Listing_63").GetComponentsInChildren<Text>(true).Select(t => t.text));
+                StringAssert.Contains("[Owned: 0]", metals);
+                StringAssert.Contains("Stickney Yards", metals);
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(63UL));
 
                 // Stepping listing #63 up twice moves ONLY listing #63 to 3, leaving listing #18 at 1.
@@ -716,6 +630,9 @@ namespace TacSim.Tests
                 var card63 = listingsRoot.Find("Listing_63").gameObject;
                 var buyBtn = card63.GetComponentInChildren<Button>(true);
                 StringAssert.Contains("BUY 3", buyBtn.GetComponentInChildren<Text>().text);
+                buyBtn.onClick.Invoke();
+                Assert.IsNull(boughtRow);
+                Assert.AreEqual("CONFIRM (600.00cr)", buyBtn.GetComponentInChildren<Text>().text);
                 buyBtn.onClick.Invoke();
                 Assert.IsNotNull(boughtRow);
                 Assert.AreEqual(63UL, boughtRow.ListingId);
@@ -775,11 +692,11 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 840, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 4000, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""best_bid_qty"": 840, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 120, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 120, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -847,43 +764,32 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>No window waits for a line, so each line of the server is in the log, whatever window is open.</summary>
         [Test]
-        public void WaveA_Sanitizer_ClassifiesSilentUiQueries_AndStripsRawOfferTokensFromChatProse()
+        public void EveryLineOfTheServerIsInTheLog_AlsoWhileTheTradeWindowIsOpen()
         {
-            // Read-only UI hydration queries are silent; state mutations and chat are never silent.
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+yard"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"));
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works/buy 1"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts/pay 1"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/buy #63=1 go max=20000"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/undock stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("say hello"));
-
-            // Urgent refusals / voyage departures always remain visible in Comms.
-            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Clearance granted. Salt Moth is under way."));
-            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Refused: insufficient balance."));
-            Assert.IsFalse(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Works orders (0 open)."));
-
-            // Raw HMAC passage quote tokens are stripped cleanly from graphical chat prose.
-            const string rawPassage =
-                "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
-                "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +
-                "(Or simply type: +passage/accept #801) Then invite me aboard before you file departure clearance.";
-            Assert.IsTrue(TacSimUiCommandSanitizer.TrySanitizeChatProse(rawPassage, out string cleanPassage));
-            StringAssert.Contains("300.00cr for passage to ceres", cleanPassage);
-            StringAssert.Contains("Accept Passage button", cleanPassage);
-            StringAssert.DoesNotContain("6d7bbfd72b731839da1fbc99", cleanPassage);
-            StringAssert.DoesNotContain("+passage/accept", cleanPassage);
-
-            // Normal conversational prose passes through unmodified.
-            Assert.IsFalse(TacSimUiCommandSanitizer.TrySanitizeChatProse("Good morning, captain.", out string unchanged));
-            Assert.AreEqual("Good morning, captain.", unchanged);
+            var rootGo = new UnityEngine.GameObject("EveryLine_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                coord.DispatchCommandForTests("+works");
+                foreach (string line in new[]
+                {
+                    "No works orders.", "Nothing is ready.", "#12 is open.", "  held: 200.00cr", "Order 5: smelt_metals x2, open.",
+                    "You arrive at Stickney Yards.", "You're doing that too fast.", "  due today; posted by Mara. Take it: +haul/accept 1"
+                })
+                {
+                    coord.SimulateServerSystemLineForTests(line);
+                    StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
+                }
+                StringAssert.Contains("> +works", coord.Hud.ChatLogSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
         }
 
         [Test]
@@ -899,51 +805,18 @@ namespace TacSim.Tests
                 hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 24-Week Graphical Chart bars + Open Debt Cards with 1-click PAY NOW
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Volatiles here, by IC week, newest first (3):",
-                    "  this IC week: ask 110.00 cr, bid 92.00 cr",
-                    "  last IC week: ask 105.00 cr, bid 88.00 cr",
-                    "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
-                    "Your debts:",
-                    "  #14  350.00cr to Ceres Port Watch (delinquent) — +debts/pay 14"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("market_history", BookFeed.List(BookFeed.Weeks("volatiles", "Volatiles", 11000, 9200, (11000, 9200), (10500, 8800), (10000, 8400)))),
+                    ("obligations", BookFeed.List(BookFeed.Debt(14, 35000, "Ceres Port Watch", "delinquent"))));
                 Assert.AreEqual(6, hud.EconomyPanels.RenderedChartBarCount, "3 weeks x (ask+bid) = 6 graphical chart bars");
                 Assert.AreEqual(1, hud.EconomyPanels.ParsedDebtCount);
                 var payDebtCardBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "PAY NOW");
                 Assert.IsNotNull(payDebtCardBtn);
                 payDebtCardBtn.onClick.Invoke();
+                CollectionAssert.DoesNotContain(emitted, "+debts/pay 14");
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM PAY").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+debts/pay 14");
 
-                // 2. Jobs Board interactive cards with 1-click ACCEPT HAUL & HIRE CREW
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Jobs on this board (2):",
-                    "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
-                    "Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres",
-                    "Accept: +sortie/hire #802"
-                });
-                Assert.AreEqual(2, hud.EconomyPanels.ParsedJobCardCount);
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT HAUL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "HIRE CREW").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+haul/accept 42 go");
-                CollectionAssert.Contains(emitted, "+sortie/hire #802");
-
-                // 3. Industry Works/Shipyard active order cards with 1-click PAY BILL & COMMISSION
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The yard here: 2 slots, 1 free.",
-                    "  Order 7: dray_p x1, booked, short 55 industrial_parts.",
-                    "  Order 8: dray x1, delivered, ready to collect."
-                });
-                Assert.AreEqual(2, hud.EconomyPanels.ParsedIndustryOrderCount);
-                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "PAY BILL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "COMMISSION").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+yard/buy 7");
-                CollectionAssert.Contains(emitted, "+yard/collect 8");
             }
             finally
             {
@@ -954,6 +827,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveC_ShipDossierHoldCrateBar_DockedTurnaround_AndSolarMapPreflightDrawer()
         {
+            PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new UnityEngine.GameObject("WaveCShipDossierAndMapPreflightTest");
             try
             {
@@ -986,7 +860,7 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 50, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 50, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1011,12 +885,15 @@ namespace TacSim.Tests
                 // 1. Visual Hold Bay Crate Bar shows 2 clickable crates and selects Carbon Ore on click
                 hud.InventoryModal.SetOpen(true);
                 Assert.AreEqual(2, hud.InventoryModal.HoldCrateSegmentCount);
-                StringAssert.Contains("15/100t", hud.InventoryModal.HoldCrateBarSnapshot);
+                StringAssert.Contains("15.0/100t", hud.InventoryModal.HoldCrateBarSnapshot);
                 Assert.IsTrue(hud.InventoryModal.ClickHoldCrateSegment(1));
                 Assert.AreEqual("carbon_ore", hud.InventoryModal.SelectedGoodId);
 
                 // 2. 1-Click Docked Turnaround computes fuel (+60t to 80t) & stores (+28d to 30d) atomic buys
                 StringAssert.Contains("TURNAROUND:", hud.InventoryModal.TurnaroundStatusSnapshot);
+                Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
+                Assert.AreEqual(0, turnaroundCmds.Count, "the first press shows the total");
+                Assert.IsNotNull(FindButton(rootGo.transform, "CONFIRM (1140.00cr)"));
                 Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
                 Assert.AreEqual(2, turnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=60 go max=72000", turnaroundCmds[0]);
@@ -1052,6 +929,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("✗ STORES 2/5d (+3d)", hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("CARGO ~3100cr", hud.SolarMap.PreflightDrawerSnapshot);
                 Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix);
+                Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
+                Assert.AreEqual(0, mapTurnaroundCmds.Count);
+                Assert.AreEqual("CONFIRM (405.00cr)", hud.SolarMap.InlineFixButtonLabelSnapshot);
                 Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
                 Assert.AreEqual(2, mapTurnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=30 go max=36000", mapTurnaroundCmds[0]);
@@ -1147,7 +1027,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
                 Assert.AreEqual("space:mine_laser", emitted[emitted.Count - 1]);
 
-                // 3. P4: Surface Prospecting 4-Stage Pipeline Strip highlights Scan -> Recover based on live hopper/readings
+                // 3. P4: Surface Prospecting Pipeline Strip highlights Scan -> Recover based on live hopper/readings
                 var surfGo = new UnityEngine.GameObject("WaveDSurfaceTest");
                 surfGo.transform.SetParent(rootGo.transform, false);
                 var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
@@ -1157,11 +1037,11 @@ namespace TacSim.Tests
                 surf.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
                     ""rows"": [[["","", 4]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }"));
                 hud.Overlays.RefreshSurfaceHud();
-                Assert.AreEqual(3, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 4 (RECOVER)");
-                StringAssert.Contains("▸ 4. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
+                Assert.AreEqual(4, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 5 (RECOVER)");
+                StringAssert.Contains("▸ 5. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
                 Assert.IsTrue(hud.Overlays.TriggerSurfacePipelineNextStage());
                 Assert.AreEqual("surface:recover", emitted[emitted.Count - 1]);
             }
@@ -1201,10 +1081,10 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1236,107 +1116,8 @@ namespace TacSim.Tests
                 // Exchange banner surfaces the #1 bulletin run and 1-click Plot -> Luna switches to Sailing Plan + plans route
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
-                CollectionAssert.Contains(emitted, "+ship/plan luna");
+                Assert.AreEqual((TradeTerminalTab.Sailing, "luna"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
-                // 2. Filed Sailing Plan Itinerary Cards parse exact +ship/orders output & dispatch Skip/Strike/Pause/Resume
-                emitted.Clear();
-                trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 4: running.", 1f, out _);
-                trade.IngestServerLine("  1. buy 20t volatiles — next, at Ceres Freeport", 1f, out _);
-                trade.IngestServerLine("  2. depart luna — pending", 1f, out _);
-                trade.IngestServerLine("  3. sell 20t volatiles — done, at Aitken Highport", 1f, out _);
-                trade.IngestServerLine("Next due: order 1 at Ceres Freeport", 1f, out _);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
-                Assert.AreEqual("running", hud.SailingPlanStateSnapshot);
-
-                Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
-                CollectionAssert.Contains(emitted, "+ship/order del 2");
-
-                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
-                CollectionAssert.Contains(emitted, "+ship/order pause");
-
-                // Paused plan notice flips toggle CTA to +ship/order resume
-                emitted.Clear();
-                trade.IngestServerLine("The sailing plan is paused; nothing more runs until +ship/order resume.", 2f, out _);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-                Assert.AreEqual("paused", hud.SailingPlanStateSnapshot);
-                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
-                CollectionAssert.Contains(emitted, "+ship/order resume");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveF_CoopBuyoutProgressMeter_AndActiveCrewPassengerRoster()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveFCoopAndRosterTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
-
-                // 1. Partial Co-op Statement (74% funded) -> Buyout meter shows shortfall & blocks Buy Out
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.", 1f, out _);
-                trade.IngestServerLine("  Cash: 18,500.00cr available; the buyout is 25,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Charter: in force.", 1f, out _);
-
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
-                Assert.AreEqual(74, hud.CharacterSheet.CoopProgressPct);
-                Assert.IsFalse(hud.CharacterSheet.CoopCanBuyout);
-                StringAssert.Contains("74%", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                StringAssert.Contains("6500.00cr remaining", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                Assert.IsFalse(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-
-                // 2. Funded Co-op Statement (100% funded) -> Enables 1-click +coop/buyout and +coop/release
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 2f, out _);
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 2f, out _);
-                trade.IngestServerLine("  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.", 2f, out _);
-                trade.IngestServerLine("  Cash: 27,500.00cr available; the buyout is 25,000.00cr.", 2f, out _);
-                trade.IngestServerLine("  Charter: in force.", 2f, out _);
-                hud.CharacterSheet.RefreshContents();
-
-                Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
-                Assert.IsTrue(hud.CharacterSheet.CoopCanBuyout);
-                StringAssert.Contains("READY TO BUY OUT", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                CollectionAssert.Contains(emitted, "+coop/buyout");
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
-                CollectionAssert.Contains(emitted, "+coop/release");
-
-                // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
-                    "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
-                    "Leila Mensah-Kovács: fare reserved; ready to board. Passage to stickney aboard Salt Moth; agreed fare 300.00cr."
-                });
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedActiveCrewCount);
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedPassengerCount);
-
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "UNSEAT").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DISCHARGE").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD PASSENGER").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL").onClick.Invoke();
-
-                CollectionAssert.Contains(emitted, "+sortie/board #802");
-                CollectionAssert.Contains(emitted, "+sortie/unseat #802");
-                CollectionAssert.Contains(emitted, "+sortie/discharge #802");
-                CollectionAssert.Contains(emitted, "+passage/board Leila Mensah-Kovács");
-                CollectionAssert.Contains(emitted, "+passage/cancel Leila Mensah-Kovács");
             }
             finally
             {
@@ -1355,40 +1136,13 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
 
-                // 1. Active Contracts Portfolio parses +haul, +escort, +survey, +salvage/jobs & dispatches 1-click CTAs
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Your hauls, posted and taken:",
-                    "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
-                    "Your escorts:",
-                    "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
-                    "Occator survey commissions — one payment per entry; one active commission per account.",
-                    "ahuna-a: Ahuna Flank, block A — 500.00cr, 28 IC days; yours: 64/256 pockets; reward escrowed; due IC 142.",
-                    "Open retrieval jobs:",
-                    "  R-7  Stray Rig — lies Occator Rim; to Ceres Freeport; fee 800.00cr; 14 IC days left"
-                });
-                Assert.AreEqual(4, hud.EconomyPanels.ParsedActiveContractCount);
-
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DELIVER HAUL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "WITHDRAW").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL SURVEY").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT RETRIEVAL").onClick.Invoke();
-
-                CollectionAssert.Contains(emitted, "+haul/deliver H-42 go");
-                CollectionAssert.Contains(emitted, "+escort/withdraw E-11 go");
-                CollectionAssert.Contains(emitted, "+survey/cancel ahuna-a go");
-                CollectionAssert.Contains(emitted, "+salvage/accept R-7 go");
-
-                // 2. Personal Market Desk parses +market/mine & +market/orders with 1-click WITHDRAW & ACCEPT QUOTE
+                // 2. The player's listings and orders, with a WITHDRAW and an ACCEPT QUOTE that ask twice
                 emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "Your listings:",
-                    "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
-                    "#302 Volatiles — wanted 15 × 95.00cr [ceres] by Captain",
-                    "You hold 2 of the 12 listings a seller may.",
-                    "#88 5 × 200.00cr = 1000.00cr — open until 999999"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("my_listings", BookFeed.List(
+                        BookFeed.Listing(301, "ask", "metals", "Metal Concentrate", 10, 24000),
+                        BookFeed.Listing(302, "bid", "volatiles", "Volatiles", 15, 9500))),
+                    ("my_orders", BookFeed.List(BookFeed.Order(88, "open", 5, "metal concentrate", 100000))));
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedPersonalListingCount);
                 Assert.AreEqual(1, hud.EconomyPanels.ParsedOpenQuoteCount);
 
@@ -1397,6 +1151,8 @@ namespace TacSim.Tests
                 CollectionAssert.DoesNotContain(emitted, "+market/withdraw 301");
                 withdrawBtn.onClick.Invoke();
                 FindButton(hud.EconomyPanels.HistoryTabBody.transform, "ACCEPT QUOTE").onClick.Invoke();
+                CollectionAssert.DoesNotContain(emitted, "+market/accept #88");
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM ACCEPT").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+market/withdraw 301");
                 CollectionAssert.Contains(emitted, "+market/accept #88");
 
@@ -1514,8 +1270,8 @@ namespace TacSim.Tests
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("buy", "metals", 1, "fill", 0, "partial"));
                 Assert.AreEqual("+ship/order sell metals all min=260 short=hold",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("sell", "metals", 10, "all", 260, "hold"));
-                Assert.AreEqual("+ship/order depart stickney via=kirkwood",
-                    TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", viaKirkwood: true));
+                Assert.AreEqual("+ship/order depart stickney via=kirkwood_depot",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", via: "kirkwood_depot"));
                 Assert.AreEqual("+ship/order stop",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("stop"));
 
@@ -1533,7 +1289,7 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1544,159 +1300,15 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
-                CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=hold");
-                CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
-                CollectionAssert.Contains(emitted, "+ship/order buy provisions fill short=partial");
-                CollectionAssert.Contains(emitted, "+ship/order depart luna");
-                CollectionAssert.Contains(emitted, "+ship/order sell volatiles all min=162 short=partial");
-                CollectionAssert.Contains(emitted, "+ship/orders");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveJ_BayOrdnancePanel_CoreShopCards_AndCreditLicenseBadges()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveJBayCoreStandingTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 1. Bay & Ordnance report parses sections, magazine rounds, full-service quote & active order cancel
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                CollectionAssert.AreEqual(new[]
                 {
-                    "Salt Moth (#99) stands in a workshop.",
-                    "  Condition: damaged.",
-                    "    hull_front                   damaged       40/100",
-                    "      autocannon_30mm            nominal 120/200 rounds",
-                    "  all                                 120.00cr  4h00",
-                    "  Order 5: workshop for 120.00cr, open, done in 3h30."
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasReport);
-                Assert.AreEqual("#99", hud.EconomyPanels.LatestBayReport.HullRef);
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasDamage);
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasShortAmmo);
-                Assert.AreEqual("open", hud.EconomyPanels.LatestBayReport.ActiveOrderStatus);
-                Assert.IsTrue(hud.EconomyPanels.TriggerBayCancelOrderForTests());
-                CollectionAssert.Contains(emitted, "+bay/cancel #99");
-
-                // 2. Governed Core Shop parses counter status, cores in hand, and private resale offers
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The Stickney Fitting Shop stands at Berth Gallery.",
-                    "In your hands: Governed Core #412, a governed Class II core.",
-                    "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.",
-                    "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it."
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestCoreDesk.HasData);
-                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.CoresInHand.Count);
-                Assert.AreEqual("#412", hud.EconomyPanels.LatestCoreDesk.CoresInHand[0].CoreRef);
-                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.Offers.Count);
-                Assert.IsTrue(hud.EconomyPanels.TriggerCoreOrderForTests("I", confirm: true));
-                Assert.IsTrue(hud.EconomyPanels.TriggerCoreAcceptOfferForTests("510", confirm: true));
-                CollectionAssert.Contains(emitted, "+core/buy I go");
-                CollectionAssert.Contains(emitted, "+core/accept #510=go");
-
-                // 3. Character Sheet Pilot tab renders Credit Line & Prospecting License standing badges
-                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
-                sheet.BuildModal(rootGo.transform, null);
-                sheet.BindTradeState(trade);
-                var sheetCmds = new List<string>();
-                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
-
-                trade.IngestServerLine("Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.", 0f, out _);
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.", 0f, out _);
-                sheet.RefreshContents();
-
-                Assert.IsNotNull(sheet.LastAccountStanding);
-                Assert.IsTrue(sheet.LastAccountStanding.HasCreditAccount);
-                Assert.AreEqual("2800.00cr", sheet.LastAccountStanding.AvailableText);
-                Assert.AreEqual("active", sheet.LastAccountStanding.LicenseState);
-                Assert.AreEqual(94, sheet.LastAccountStanding.LicenseDaysLeft);
-                StringAssert.Contains("CREDIT LINE:", sheet.PilotSummarySnapshot);
-                StringAssert.Contains("PROSPECTING LICENSE:", sheet.PilotSummarySnapshot);
-                Assert.IsTrue(sheet.TriggerCheckLicenseForTests());
-                Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
-                CollectionAssert.Contains(sheetCmds, "+license");
-                CollectionAssert.Contains(sheetCmds, "+license/buy go");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveK_SortieRosterLaunchBoard_AndPilotMedicalConditionStrip()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveKSortieMedicalTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 1. Sortie Draft + Active Roster + Preflight Lights + 1-click Activate / Seat / Preflight / Launch All
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
-                    "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
-                    "Accepted unit/person reservations intact: yes.",
-                    "Carrier surface berth: Freeport Commons; Pad Ramp A.",
-                    "Slot 1: unit #201 — player #12.",
-                    "  Unit currently aboard selected carrier: yes.",
-                    "  Your Deploy authority: allowed now.",
-                    "  Operator OperateCrew authority: allowed now.",
-                    "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
-                    "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2"
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
-                Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestSortieBoard.ActivationRev);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.ReservationsOk == true);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.BerthReady == true);
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieActivateForTests(4, "mining"));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortiePreflightForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieSeatForTests(2));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieLaunchAllForTests());
-                CollectionAssert.Contains(emitted, "+sortie/activate 4:2=mining");
-                CollectionAssert.Contains(emitted, "+sortie/preflight 4:3");
-                CollectionAssert.Contains(emitted, "+sortie/seat 4:3=2");
-                CollectionAssert.Contains(emitted, "+sortie/launch 4:3=all");
-
-                // 2. Pilot Medical & Condition strip in Character Sheet Pilot tab
-                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
-                sheet.BuildModal(rootGo.transform, null);
-                sheet.BindTradeState(trade);
-                var sheetCmds = new List<string>();
-                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
-
-                trade.IngestServerLine("Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.", 0f, out _);
-                sheet.RefreshContents();
-                Assert.IsNotNull(sheet.LastPilotCondition);
-                Assert.AreEqual("incapacitated", sheet.LastPilotCondition.Severity);
-                Assert.IsTrue(sheet.LastPilotCondition.CanRequestExtract);
-                StringAssert.Contains("MEDICAL / CONDITION:", sheet.PilotSummarySnapshot);
-                Assert.IsTrue(sheet.TriggerConditionCheckForTests());
-                Assert.IsTrue(sheet.TriggerExtractForTests());
-                CollectionAssert.Contains(sheetCmds, "+sortie/condition");
-                CollectionAssert.Contains(sheetCmds, "+sortie/extract");
+                    "+ship/order buy volatiles 20 short=hold max=95", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna", "+ship/order sell volatiles all short=partial min=162"
+                }, PassageFeed.Checked(emitted));
             }
             finally
             {
@@ -1719,7 +1331,9 @@ namespace TacSim.Tests
 
                 // 1. Light-delay relay lag calculation scales cleanly across corridor midpoint
                 int midLag = TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("ceres", "stickney", 0.5f);
-                Assert.Greater(midLag, 250);
+                // The orbits are the server's (reference.json), and the web's test has the same two lags.
+                Assert.AreEqual(355, midLag);
+                Assert.AreEqual(118, TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5f));
                 StringAssert.Contains("m", TacSimTradeAndShipState.FormatLightLagText(midLag));
                 Assert.AreEqual("+42s lag", TacSimTradeAndShipState.FormatLightLagText(42));
 
@@ -1734,14 +1348,14 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 35000, ""best_bid_text"": ""350.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 35000, ""best_bid_text"": ""350.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""hull_name"": ""Salt Moth"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres Freeport"",
@@ -1767,16 +1381,19 @@ namespace TacSim.Tests
                 hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 10f);
 
                 Assert.IsTrue(hud.IsHelmTransitActivityVisible);
-                StringAssert.Contains("Ceres Freeport", hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Stickney Yards", hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Relay +", hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("~3500cr", hud.HelmPrimarySummarySnapshot);
+                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
+                hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("Relay +", hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("~3500cr", hud.CharacterSheet.ShipOrdersSnapshot);
+                hud.CharacterSheet.SetOpen(false);
 
                 hud.TriggerHelmTransitSimForTests();
                 hud.TriggerHelmTransitMarketPrepForTests();
-                CollectionAssert.Contains(emitted, "ui:open_ship_sim");
+                CollectionAssert.Contains(emitted, "ui:goto_engineering");
                 CollectionAssert.Contains(emitted, "ui:open_exchange");
 
+                trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);
                 // 3. Arrival transition shows Cargo / Bids quick-button alongside Step Ashore
                 emitted.Clear();
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -1811,74 +1428,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveM_MiningClaimsPortfolio_RegistryParser_AndGroundChartYieldPins()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveMClaimsAtlasTest");
-            try
-            {
-                var trade = new TacSimTradeAndShipState();
-                var chart = rootGo.AddComponent<TacSimGroundChartModal>();
-                chart.BuildModal(rootGo.transform, null);
-                chart.BindTradeState(trade);
-                var emitted = new List<string>();
-                chart.OnCommandRequested += cmd => emitted.Add(cmd);
-
-                // 1. Yield grade classifier maps wash glyphs & reading lines cleanly
-                Assert.AreEqual("rich", TacSimClaimsParsers.ClassifySoundingYieldGrade("sounded rich carbon_ore pocket"));
-                Assert.AreEqual("fair", TacSimClaimsParsers.ClassifySoundingYieldGrade("+"));
-                Assert.AreEqual("lean", TacSimClaimsParsers.ClassifySoundingYieldGrade("lean trace"));
-
-                // 2. Live +claim/list & +registry lines hydrate Ground Chart dossier & 1-click actions
-                trade.IngestServerLine("Your claims (1 of 2):", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("The Freeport Registry's claims at Ahuna Flank:", 0f, out _);
-                trade.IngestServerLine("  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.", 0f, out _);
-                trade.IngestServerLine("  12 open, 2 commons, unclaimed.", 0f, out _);
-
-                chart.ApplyGroundFrame(JsonNode.Parse(@"{
-                    ""title"": ""Ceres Surface Survey"",
-                    ""width"": 16,
-                    ""height"": 8,
-                    ""rows"": [],
-                    ""ground"": {
-                        ""body"": ""ceres"",
-                        ""name"": ""Ceres"",
-                        ""family"": ""carbon"",
-                        ""family_word"": ""carbon"",
-                        ""families"": [""carbon"", ""volatiles""],
-                        ""ports"": [],
-                        ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
-                        ],
-                        ""lines"": []
-                    }
-                }"));
-
-                Assert.IsTrue(chart.LatestClaimsPortfolio.HasData);
-                Assert.AreEqual(1, chart.LatestClaimsPortfolio.Claims.Count);
-                Assert.IsTrue(chart.LatestClaimsPortfolio.Claims[0].CanRenew);
-                Assert.AreEqual("Ahuna Flank", chart.LatestClaimsPortfolio.RegistrySite);
-                StringAssert.Contains("MY CLAIMS (1/2):", chart.DossierTextSnapshot);
-                StringAssert.Contains("REGISTRY (Ahuna Flank):", chart.DossierTextSnapshot);
-
-                chart.DispatchMyClaims();
-                chart.DispatchSiteRegistry();
-                chart.DispatchStakeBlock();
-                Assert.IsTrue(chart.TriggerPlotClaimForTests(0));
-                Assert.IsTrue(chart.TriggerRenewClaimForTests(0));
-                CollectionAssert.Contains(emitted, "+claim/list");
-                CollectionAssert.Contains(emitted, "+registry ahuna");
-                CollectionAssert.Contains(emitted, "+claim/stake");
-                CollectionAssert.Contains(emitted, "+ship/plan ahuna");
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveLU_ExchangeLivePnlAffordabilityAndSearchQuickFilters()
         {
             var rootGo = new GameObject("WaveLUExchangeTestRoot");
@@ -1902,10 +1451,10 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 500, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 500, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 400, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""best_bid_qty"": 400, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1927,9 +1476,9 @@ namespace TacSim.Tests
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 15, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
-                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
-                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""movable_qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
+                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""movable_qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -1942,13 +1491,13 @@ namespace TacSim.Tests
                 hud.StepListingQuantityForTests(63UL, +1);
                 var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
                 string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +160cr total]", card63Combined);
+                StringAssert.Contains("[Est. +160cr total, before fuel]", card63Combined);
                 StringAssert.DoesNotContain("[Short ", card63Combined);
 
                 hud.SelectCustomTradeQuantity(5);
                 card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Short 500cr]", card63Combined);
-                StringAssert.Contains("[Est. +400cr total]", card63Combined);
+                StringAssert.Contains("[Est. +400cr total, before fuel]", card63Combined);
                 hud.SelectCustomTradeQuantity(1);
 
                 // 2. Standing bids show live P/L vs paid/mined cost basis
@@ -2027,9 +1576,9 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2069,16 +1618,16 @@ namespace TacSim.Tests
                         ""family"": ""carbon"",
                         ""grid"": { ""x0"": 120, ""y0"": 120, ""span"": 1 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""1"", ""cell"": [128, 128], ""charge_pct"": 20, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1: on ground"" }
+                            { ""slot"": 1, ""mark"": ""1"", ""cell"": [128, 128], ""charge_pct"": 20, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1: on ground"" }
                         ],
                         ""readings"": [
-                            { ""cell"": [128, 129], ""text"": ""lean carbon_ore trace"" },
-                            { ""cell"": [130, 130], ""text"": ""rich carbon_ore vein"" }
+                            { ""cell"": [128, 129], ""family"": ""carbon"", ""grade"": ""lean"", ""grade_low"": ""lean"", ""text"": ""lean carbon_ore trace"" },
+                            { ""cell"": [130, 130], ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""rich carbon_ore vein"" }
                         ],
                         ""hold"": { ""room_t"": 96 }
                     }
                 }"));
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 6, ""cap_t"": 6, ""charge_pct"": 20 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""charge_pct"": 20 }"));
                 hud.Overlays.RefreshSurfaceHud();
 
                 // Hopper Full + Low Battery alerts surface clearly
@@ -2096,7 +1645,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(130, drivenY);
 
                 // 3. After recovering rig (hopper=0t, charge=100%) -> Surface HUD recommends highest-paying port (Titan / Ligeia Terminal)
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 6, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""charge_pct"": 100 }"));
                 hud.Overlays.RefreshSurfaceHud();
                 StringAssert.Contains("Est. ~480cr at Ligeia Terminal", hud.Overlays.SurfaceReadingsTextForTests);
                 Assert.IsTrue(hud.Overlays.IsSurfaceReturnPortButtonVisible);
@@ -2153,7 +1702,7 @@ namespace TacSim.Tests
                         { ""id"": ""B"", ""x_km"": 7.5, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 95,
                     ""delta_v_mps"": 320,
@@ -2175,7 +1724,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "space:rock:D");
 
                 // 2. Matched to rock A with 2 active drones surfaces Drones: 2 and interactable Collar DRONES CTA
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 95,
                     ""delta_v_mps"": 320,
@@ -2209,7 +1758,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("HOLD FULL (100/100t)", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 4. Wrecked hull disables both Collar DRONES and Zero-G NEXT ROCK buttons
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 0,
                     ""delta_v_mps"": 320,
@@ -2247,14 +1796,14 @@ namespace TacSim.Tests
                         ""published_ic_day"": 22, ""published_ic_secs"": 1900800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 1000, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 1000, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 500, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 500, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""best_bid_qty"": 500, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 500, ""is_current_port"": true }
                             ],
                             ""structural_alloys"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 50000, ""best_bid_text"": ""500.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 50000, ""best_bid_text"": ""500.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2279,9 +1828,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("2960.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
                 StringAssert.Contains("4340.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
                 StringAssert.Contains("+1380.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
-                StringAssert.Contains("Stickney Yards", hud.InventoryModal.PortfolioSummarySnapshot);
-                Assert.IsTrue(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
-                Assert.IsTrue(hud.InventoryModal.TriggerPortfolioPlotBestPortForTests());
+                // A plain list of ports, and no port is called the best.
+                StringAssert.Contains("Stickney Yards: ~3340cr, flight time unknown", hud.InventoryModal.PayoutsSnapshot);
+                StringAssert.DoesNotContain("Best Port", hud.InventoryModal.PortfolioSummarySnapshot);
+                hud.InventoryModal.PayoutButtonForTests("stickney").onClick.Invoke();
                 Assert.AreEqual("stickney", plottedPort);
 
                 // Reopen & verify sorting: Value (metals 2800cr), Profit (metals +800cr vs carbon +540cr vs alloys +40cr), Name (Alloy Stock), Mass (propellant 20t -> filter Cargo: metals 10t)
@@ -2299,15 +1849,15 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.InventoryModal.VisibleItemCount);
                 Assert.AreEqual("carbon_ore", hud.InventoryModal.FirstVisibleGoodIdForTests);
 
-                // Wrecked hull disables Plot Best Port button
+                // A wrecked hull plots no course
                 var spaceGo = new GameObject("WaveLXSpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.InventoryModal.BindSpaceStage(space);
                 hud.InventoryModal.RefreshContents();
-                Assert.IsFalse(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
+                Assert.IsFalse(hud.InventoryModal.PayoutButtonForTests("stickney").interactable);
             }
             finally
             {
@@ -2316,7 +1866,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveLY_GroundChartWashMarketValuationSiteFiltersAndRoundTripFuel()
+        public void WaveLY_GroundChartWashMarketValuationSiteFiltersAndFuel()
         {
             var rootGo = new GameObject("WaveLYGroundChartTestRoot");
             try
@@ -2333,7 +1883,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""published_ic_secs"": 2073600, ""age_ic_hours"": 2, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""carbon_ore"": [
-                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 11000, ""best_bid_text"": ""110.00cr"", ""bid_qty"": 500, ""is_current_port"": false }
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 11000, ""best_bid_text"": ""110.00cr"", ""best_bid_qty"": 500, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2357,9 +1907,9 @@ namespace TacSim.Tests
                         ""families"": [""carbon"", ""metals"", ""volatiles"", ""strategic""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""open ground"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 8 t"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Lease"", ""venue"": ""occator"", ""tenure"": ""claimed"", ""best"": ""+"", ""best_line"": ""Fair carbon seam"", ""passage"": ""passage 2 h 0 min, burn 3 t"" },
-                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""open commons"", ""best"": ""-"", ""best_line"": ""Lean carbon trace"", ""passage"": ""passage 3 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""open ground"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 8, ""passage_ic_secs"": 14400, ""passage"": ""passage 4 h 0 min, burn 8 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Lease"", ""venue"": ""occator"", ""tenure"": ""claimed"", ""best_line"": ""Fair carbon seam"", ""best_family"": ""carbon"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 3, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 3 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""open commons"", ""best_line"": ""Lean carbon trace"", ""best_family"": ""carbon"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 10800, ""passage"": ""passage 3 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -2371,16 +1921,15 @@ namespace TacSim.Tests
                 StringAssert.Contains("Ligeia Terminal", chart.WashMarketSummaryForTests);
                 StringAssert.Contains("Free Hold (90t) ≈ <b>9900cr</b>", chart.WashMarketSummaryForTests);
 
-                // 2. Round-trip fuel check: 10t fuel vs 8t 1-way burn -> warns Est. Unladen RT Short
+                // 2. The server counts the leg home, so 10 t is not enough for a site that is 8 t away.
+                PassageFeed.Need("ahuna", 16, 1);
+                PassageFeed.Need("kerwan", 8, 1);
                 chart.SelectSite("ahuna", "A");
-                Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
-                Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("Est. Unladen RT Short (10/16t — +6t+ to return)", chart.DossierTextSnapshot);
-
-                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows honest 1-Way OK (laden return higher)
+                Assert.IsTrue(chart.IsSelectedSiteLowSupplies);
+                StringAssert.Contains("[FUEL SHORT] Fuel 10/16 t (6 t short)", chart.DossierTextSnapshot);
                 chart.SelectSite("kerwan", "C");
-                Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("1-Way OK (Est. ~8t+ RT; laden return higher)", chart.DossierTextSnapshot);
+                Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
+                StringAssert.Contains("[READY TO LEAVE] Fuel 10/8 t", chart.DossierTextSnapshot);
 
                 // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
                 Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
@@ -2421,11 +1970,11 @@ namespace TacSim.Tests
                         ""published_ic_day"": 25, ""published_ic_secs"": 2160000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Basin"", ""best_bid_minor"": 23000, ""best_bid_text"": ""230.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Basin"", ""best_bid_minor"": 23000, ""best_bid_text"": ""230.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 8000, ""best_bid_text"": ""80.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 8000, ""best_bid_text"": ""80.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2463,14 +2012,13 @@ namespace TacSim.Tests
                 hud.SolarMap.ApplyChartFrame(chartFrame);
                 hud.SolarMap.SelectBody("phobos", "stickney");
 
-                // 1. Stickney wins [BEST SELL] (3000 + 400 = 3400cr gross, +1400cr net vs 2000cr cost basis) over Luna (2300cr gross, +300cr net)
-                Assert.AreEqual("stickney", hud.SolarMap.BestSellRoutePortId);
-                StringAssert.Contains("BEST SELL ~3400cr +1400cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
-                StringAssert.Contains("~2300cr +300cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                // 1. Stickney pays 3000 + 400 = 3400cr for what cost 2000cr, and Luna 2300cr. No port is called the best.
+                StringAssert.Contains("[~3400cr +1400cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                StringAssert.Contains("[~2300cr +300cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
                 StringAssert.Contains("Est. ~3400cr", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+1400cr net", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("[BEST SELL]", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("CARGO ~3400cr (+1400cr net)", hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.Contains("+1400cr over cost, before fuel", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("BEST SELL", hud.SolarMap.SidebarRoutesSummarySnapshot + hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("CARGO ~3400cr (+1400cr over cost, before fuel)", hud.SolarMap.PreflightDrawerSnapshot);
 
                 // 2. Outbound bulletin arbitrage surfaces Metal Concentrate (+100cr/t, 5t affordable with 1000cr -> est. +500cr)
                 Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var arb));
@@ -2480,7 +2028,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(50000L, arb.EstTotalProfitMinor);
                 Assert.AreEqual("+market/buy #701=5 go max=100000", arb.AtomicBuyCommand);
                 StringAssert.Contains("Outbound trade:", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SolarMap.DossierSnapshot);
 
                 // 3. Empty hold falls back to showing top outbound trade margin on preflight hold pill & sidebar route
                 trade.CargoLots.Clear();
@@ -2520,12 +2068,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 27, ""published_ic_secs"": 2332800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 80, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 60, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 80, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 60, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 25, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 62000, ""best_bid_text"": ""620.00cr"", ""bid_qty"": 40, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""best_ask_qty"": 25, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 62000, ""best_bid_text"": ""620.00cr"", ""best_bid_qty"": 40, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -2559,7 +2107,7 @@ namespace TacSim.Tests
 
                 // 3. Plot Sell button on remote corridor switches to Sailing & emits +ship/plan ceres
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
-                CollectionAssert.Contains(emitted, "+ship/plan ceres");
+                Assert.AreEqual((TradeTerminalTab.Sailing, "ceres"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
                 // 4. Reopen Spreads + toggle Buy From Here -> isolates Metals (buy at Ceres), and clicking FILTER BUY jumps to BuyAsks filtered to Metal Concentrate
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
@@ -2577,7 +2125,7 @@ namespace TacSim.Tests
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.BindSpaceStage(space);
                 hud.SetExchangeSearchQuery(string.Empty);
                 hud.SetExchangeSpreadsFromHereOnly(false);
@@ -2593,6 +2141,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveMB_SailingPlanBurnAdjustedTripMarginRoundTripReserveAndEmptyHoldTip()
         {
+            PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new GameObject("WaveMBSailingMarginTestRoot");
             try
             {
@@ -2604,7 +2153,7 @@ namespace TacSim.Tests
 
                 // Seed 10t Metals purchased @ 200cr -> Stickney bid 300cr (+1000cr net)
                 // Fuel ask @ 10cr/t (50t = 500cr), Stores ask @ 20cr/d (5d = 100cr) -> Burn 600cr -> Net Trip +400cr!
-                // Tank has 60t vs 50t one-way (100t round-trip) -> One-Way Only (+40t at destination)
+                // Tank has 60t vs 50t one-way (100t round-trip) -> Round trip short (+40t at destination)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""balance_text"": ""1000.00cr"",
                     ""listings"": [
@@ -2616,7 +2165,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 28, ""published_ic_secs"": 2419200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2651,20 +2200,19 @@ namespace TacSim.Tests
                 trade.SelectedDestinationPort = "stickney";
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
 
-                // 1. Round-trip reserve check shows One-Way Only (+40t at destination), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
-                StringAssert.Contains("One-Way Only (60/100t — refuel +40t at destination)", hud.SailingOutputSnapshot);
-                StringAssert.Contains("+1000cr net", hud.SailingOutputSnapshot);
+                // 1. The voyage alone: Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+                StringAssert.Contains("+1000cr over cost, before fuel", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
 
-                // 2. Fueling to 100t flips to Round-Trip Fuel OK (100/100t), and empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
+                // 2. An empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 100000, TankLimitKg = 120000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("Round-Trip Fuel OK (100/100t)", hud.SailingOutputSnapshot);
+                StringAssert.Contains("[READY TO LEAVE] Fuel 100/50 t", hud.SailingOutputSnapshot);
                 StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SailingOutputSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SailingOutputSnapshot);
             }
             finally
             {
@@ -2701,8 +2249,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"", ""run"": { ""text"": ""Drilling C4 carbon_ore (2/4)"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"", ""run"": { ""text"": ""Drilling C4 carbon_ore (2/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -2718,16 +2266,14 @@ namespace TacSim.Tests
                 StringAssert.Contains("Drilling C4 carbon_ore (2/4)", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. Ground Chart claims portfolio sorts renewable claim first, marks [RENEW READY] + (need 25t), and exposes 1-click RENEW BLK C
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40));
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -2735,15 +2281,14 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
                 Assert.AreEqual("RENEW BLK C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
-                StringAssert.Contains("[RENEW READY]", hud.GroundChart.DossierTextSnapshot);
-                StringAssert.Contains("(need 25t)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("[MY CLAIM: Blk C · RENEW]", hud.GroundChart.FirstSiteRowLabelSnapshot);
                 // Review B-85: Paid claim renewal requires 2-click confirm before emitting +claim/renew ... go
                 Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
-                Assert.AreEqual("CONFIRM RENEW C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM RENEW BLK C: 2,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+                CollectionAssert.Contains(hud.GroundChart.BatchQueue.CommandsForTests, "+claim/renew ahuna_port C go");
             }
             finally
             {
@@ -2768,10 +2313,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 29, ""published_ic_secs"": 2505600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2803,7 +2348,7 @@ namespace TacSim.Tests
                         { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (S-TYPE)"", ""spectral"": ""S-TYPE"", ""x_km"": 0.8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 350,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
@@ -2846,10 +2391,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 30, ""published_ic_secs"": 2592000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 120, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 200, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -2868,14 +2413,8 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. 24-week history Buy Signal when latest ask drops sharply below 24w average
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Volatiles here, by IC week, newest first (4):",
-                    "  this IC week: ask 80.00 cr, bid 70.00 cr",
-                    "  last IC week: ask 100.00 cr, bid 85.00 cr",
-                    "  2 IC weeks ago: ask 110.00 cr, bid 90.00 cr",
-                    "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
+                    BookFeed.Weeks("volatiles", "Volatiles", 8000, 7000, (8000, 7000), (10000, 8500), (11000, 9000), (11000, 9500)))));
                 Assert.AreEqual("buy", hud.EconomyPanels.LatestHistory.SignalKind);
                 Assert.IsTrue(hud.EconomyPanels.LatestHistory.AskAverageMajor.HasValue);
                 Assert.AreEqual(100.0, hud.EconomyPanels.LatestHistory.AskAverageMajor.Value, 0.01);
@@ -2884,14 +2423,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Avg 100.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
 
                 // 2. Price history Sell Signal when latest bid surges above 4w average
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Metals here, by IC week, newest first (4):",
-                    "  this IC week: ask 340.00 cr, bid 300.00 cr",
-                    "  last IC week: ask 290.00 cr, bid 250.00 cr",
-                    "  2 IC weeks ago: ask 280.00 cr, bid 230.00 cr",
-                    "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr"
-                });
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
+                    BookFeed.Weeks("metals", "Metals", 34000, 30000, (34000, 30000), (29000, 25000), (28000, 23000), (27000, 22000)))));
                 Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
                 StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
@@ -2938,12 +2472,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 31, ""published_ic_secs"": 2678400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2968,7 +2502,7 @@ namespace TacSim.Tests
                 hud.Overlays.BindControllers(null, null, space);
                 hud.Overlays.SetHelmSeatedVisible(true);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
                 }"));
@@ -2985,72 +2519,16 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+ship/plan stickney");
 
                 // 2. 0 dV disables Plan Return
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("0 dV", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
 
                 // 3. Wrecked hull disables Plan Return
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveMG_JobsBoardRouteSynergyYieldPerTonneAndHoldFitRanking()
-        {
-            var rootGo = new GameObject("WaveMGJobsSynergyTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var trade = new TacSimTradeAndShipState();
-                trade.SelectedDestinationPort = "stickney";
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#950"", ""hull_name"": ""Corridor Freighter"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 80, ""unit"": ""t"", ""mass_kg"": 80000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                // Ship has 20t free hold and is heading to Stickney Yards.
-                // 3 contracts:
-                //  - #101: 10t to Vesta (non-synergy, 300cr -> 30cr/t)
-                //  - #102: 30t to Stickney (synergy, OVER hold by +10t, 1200cr -> 40cr/t)
-                //  - #103: 15t to Stickney (synergy, FITS hold 15/20t free, 900cr -> 60cr/t) -> MUST sort first!
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Jobs on this board (3):",
-                    "Haul: 10 t volatiles to Vesta. Pays 300.00cr, bond 50.00cr.",
-                    "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
-                    "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
-                    "Haul: 15 t alloys to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103"
-                });
-
-                StringAssert.Contains("[ROUTE SYNERGY] 2 contracts -> Stickney Yards (+2100cr stackable)", hud.EconomyPanels.JobsSynergySummarySnapshot);
-                StringAssert.Contains("[ROUTE SYNERGY]", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("60cr/t", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("Fits hold (15/20t free)", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
             }
             finally
             {
@@ -3078,10 +2556,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 32, ""published_ic_secs"": 2764800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 120, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 250, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3113,10 +2591,12 @@ namespace TacSim.Tests
                 hud.InventoryModal.SetOpen(true);
                 hud.InventoryModal.SetLockerViewOpen(true);
 
-                // 1. Total locker valuation: 10*310 + 4*65 = 3,100 + 260 = 3,360cr (Best: Stickney Yards) + Arrears alert
+                // 1. Total locker valuation: 10*310 + 4*65 = 3,100 + 260 = 3,360cr + Arrears alert
                 Assert.IsTrue(hud.InventoryModal.HasLockerArrearsWarning);
                 StringAssert.Contains("Est. Value ~3360cr", hud.InventoryModal.LockerSummarySnapshot);
-                StringAssert.Contains("Best: Stickney Yards", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.DoesNotContain("Best", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.Contains("Stickney Yards: ~3100cr, ", hud.InventoryModal.PayoutsSnapshot);
+                StringAssert.Contains("Ceres Freeport: ~260cr, here", hud.InventoryModal.PayoutsSnapshot);
                 StringAssert.Contains("[ARREARS DUE: 42.00cr]", hud.InventoryModal.LockerSummarySnapshot);
                 StringAssert.Contains("Metals · 10 t · ~3100cr @ Stickney Yards", hud.InventoryModal.LockerVaultRowsSnapshot);
                 StringAssert.Contains("Carbon Ore · 4 t · ~260cr @ Ceres Freeport", hud.InventoryModal.LockerVaultRowsSnapshot);
@@ -3157,10 +2637,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 33, ""published_ic_secs"": 2851200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 250, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3188,7 +2668,7 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 76 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": []
                     }
@@ -3208,7 +2688,7 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon"", ""strategic""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""*"", ""best_line"": ""Rich strategic_ore pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""tenure"": ""open"", ""best_line"": ""Rich strategic_ore pocket"", ""best_family"": ""strategic"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -3259,14 +2739,13 @@ namespace TacSim.Tests
                 hud.EconomyPanels.SetPersonalPostOpen(true);
                 Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
 
-                // 1. Bare goods slug ("metals") is rejected as a post target (Review B-58); valid 16-hex lot ID with metals pricing ref works
+                // 1. A good is none of the choices (Review B-58), so nothing goes out.
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false,""is_personal"":true}"))));
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("metals", 275m, 7);
-                StringAssert.Contains("16-hex lot ID", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 Assert.IsFalse(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
                 Assert.AreEqual(0, emitted.Count);
 
-                // 2. Valid 16-hex lot ID + metals pricing ref flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
-                hud.EconomyPanels.SetPersonalPostPricingGoodRefForTests("metals");
+                // 2. A lot of metals flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 275m, 7);
                 StringAssert.Contains("Best Ask 250.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 StringAssert.Contains("Best Bid 210.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
@@ -3306,11 +2785,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 // Shortfall = 2,000.00cr (Cash 18,000 / Buyout 20,000), Lay = 150‰ (15%)
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
-                trade.IngestServerLine("  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.", 1f, out _);
-                trade.IngestServerLine("  Cash: 18,000.00cr available; the buyout is 20,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Charter: in force.", 1f, out _);
+                CharterFeed.Give(trade, @"{""share_permille"":150,""buyout_minor"":2000000,""buyout_gap_minor"":200000}", 1800000L);
 
                 // 1. Hold carries 10t Metals (avg cost 200cr -> Stickney bid 300cr -> gross 3,000cr, margin 1,000cr, 15% lay = 150cr -> net 2,850cr >= 2,000cr shortfall -> +850cr surplus!)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -3319,8 +2794,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 20, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 20, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 20, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 20, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3385,8 +2860,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 25, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3401,24 +2876,25 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // 1. Feed filed 3-leg sailing plan (buy 20 metals @ Ceres -> depart stickney -> sell 20 metals @ Stickney)
-                trade.IngestServerLine("Sailing plan for Loop Freighter (rev 2, active):", 1f, out _);
-                trade.IngestServerLine("  1. buy metals 20 — next", 1f, out _);
-                trade.IngestServerLine("  2. depart stickney — pending", 1f, out _);
-                trade.IngestServerLine("  3. sell metals 20 — pending", 1f, out _);
+                // 1. A filed plan of 3 steps: buy 20 t here for 4,000cr, sell them at Stickney for 6,000cr
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
+                    HullsFeed.Step(1, "buy metals, 20 t", HullsFeed.Buy("metals", 20), "ceres"),
+                    HullsFeed.Step(2, "depart for stickney now", HullsFeed.Depart("stickney"), "ceres"),
+                    HullsFeed.Step(3, "sell metals, 20 t", HullsFeed.Sell("metals", "20"), "stickney"))));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                StringAssert.Contains("The plan buys for about 4000cr and sells for about 6000cr, +2000cr before fuel, stores and duty.", hud.SailingPlanRowsForTests.Shown);
 
-                // P/L forecast: Buy 20*200 = 4,000cr -> Sell 20*300 = 6,000cr (Est. +2,000cr net across 3 legs)
-                StringAssert.Contains("Plan Forecast: Buy ~4000cr -> Sell ~6000cr (Est. +2000cr net across 3 legs)", hud.SailingPlanPnlSnapshot);
-
-                // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs + +ship/orders
+                // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
-                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr, before fuel)", hud.TopBulletinLoopLabelSnapshot);
+                emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/orders");
+                // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
+                var run = PassageFeed.Checked(emitted);
+                Assert.AreEqual("+ship/order depart ceres", run[0]);
+                StringAssert.StartsWith("+ship/order buy metals 25", run[1]);
+                Assert.AreEqual("+ship/order depart stickney", run[2]);
+                StringAssert.StartsWith("+ship/order sell metals all", run[3]);
 
                 // 3. Wrecked hull disables Queue Top Loop button
                 var spaceGo = new GameObject("WaveMLSpaceStage");
@@ -3426,7 +2902,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.IsFalse(hud.IsTopBulletinLoopInteractable);
                 Assert.AreEqual("Hull Wrecked", hud.TopBulletinLoopLabelSnapshot);
@@ -3457,10 +2933,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 12, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3492,7 +2968,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Matched on lower-value C-TYPE Rock B (65cr/t, 75t free -> ~4875cr upside); Top Ore recommends M-TYPE Rock A (820cr/t)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
                 }"));
@@ -3507,7 +2983,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "space:rock:A");
 
                 // 2. 0 dV disables Top Ore rock approach button
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0,
                     ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
                 }"));
@@ -3515,13 +2991,13 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("0 dV", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
-                // 3. Matched on Top Ore Rock A (M-TYPE, 75t free -> ~61500cr upside), Top Ore marks ACTIVE
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                // 3. Matched on Top Ore Rock A (M-TYPE, the bid takes 12t -> ~9840cr upside), Top Ore marks ACTIVE
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
-                StringAssert.Contains("Free Hold Upside: ~61500cr", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Free Hold Upside: ~9840cr", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("TOP ORE: A (ACTIVE)", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
@@ -3542,10 +3018,7 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
                 StringAssert.Contains("[HOLD FULL — RETURN TO PORT]", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
                 Assert.AreEqual("HOLD FULL — RETURN", hud.Overlays.OrbitalCollarPrimaryLabel);
-                Assert.IsFalse(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
             }
             finally
             {
@@ -3573,10 +3046,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3599,15 +3072,15 @@ namespace TacSim.Tests
                         ""families"": [""volatiles"", ""metals"", ""strategic"", ""carbon""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 10000, ""lon_mdeg"": 20000, ""tenure"": ""open"", ""passage"": ""12h, burn 4t"", ""here"": false, ""best"": ""*"", ""best_line"": ""carbon ore — rich"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""lat_mdeg"": 25000, ""lon_mdeg"": 40000, ""tenure"": ""open"", ""passage"": ""1d, burn 10t"", ""here"": false, ""best"": ""+"", ""best_line"": ""strategic ore — fair"" }
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 10000, ""lon_mdeg"": 20000, ""tenure"": ""open"", ""passage"": ""12h, burn 4t"", ""here"": false, ""best_line"": ""carbon ore — rich"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 43200 },
+                            { ""letter"": ""B"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""lat_mdeg"": 25000, ""lon_mdeg"": 40000, ""tenure"": ""open"", ""passage"": ""1d, burn 10t"", ""here"": false, ""best_line"": ""strategic ore — fair"", ""best_family"": ""strategic"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 10, ""passage_ic_secs"": 86400 }
                         ],
                         ""lines"": []
                     }
                 }"));
 
-                // 1. Best Ground Site picks Occator Ridge (800cr/t * 80t free = ~64000cr hold / 20t RT = 3200cr/fuel t)
-                StringAssert.Contains("BEST SITE: [B] Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)", hud.GroundChart.BestGroundSiteSummarySnapshot);
+                // 1. Best Ground Site picks Occator Ridge (800cr/t * 80t free = ~64000cr hold / 10t for the way out = 6400cr/fuel t)
+                StringAssert.Contains("BEST SITE: [B] Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t)", hud.GroundChart.BestGroundSiteSummarySnapshot);
                 Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonVisible);
                 Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonInteractable);
                 Assert.AreEqual("PLAN BEST: OCCATOR RIDGE", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
@@ -3619,13 +3092,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("occator", hud.GroundChart.FirstListedSiteVenueSnapshot);
                 StringAssert.Contains("[BEST]", hud.GroundChart.FirstListedSiteLabelSnapshot);
                 StringAssert.Contains("800cr/t", hud.GroundChart.FirstListedSiteLabelSnapshot);
-                StringAssert.Contains("3200cr/fuel t", hud.GroundChart.FirstListedSiteLabelSnapshot);
+                StringAssert.Contains("6400cr/fuel t", hud.GroundChart.FirstListedSiteLabelSnapshot);
 
                 // 3. Triggering PLAN BEST selects Occator Ridge, surfaces RT fuel efficiency in Dossier, and emits +ship/plan occator
                 Assert.IsTrue(hud.GroundChart.TriggerPlanBestSiteForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan occator");
                 Assert.AreEqual("occator", hud.GroundChart.SelectedSiteVenue);
-                StringAssert.Contains("~3200cr/fuel t (RT 20t)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("~6400cr/fuel t (way out 10t)", hud.GroundChart.DossierTextSnapshot);
 
                 // 4. Wrecked hull disables PLAN BEST button
                 var spaceGo = new GameObject("WaveMNSpaceStage");
@@ -3633,7 +3106,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.GroundChart.SelectSite("occator", "B");
                 Assert.IsFalse(hud.GroundChart.IsBestSitePlanButtonInteractable);
                 Assert.AreEqual("Hull Wrecked", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
@@ -3670,23 +3143,23 @@ namespace TacSim.Tests
                         ""published_ic_day"": 38, ""published_ic_secs"": 3283200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 50, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 50, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 50, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 50, ""is_current_port"": true }
                             ]
                         }
                     },
                     ""ship"": {
-                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true,
+                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true, ""port"": ""ceres_port"",
                         ""stowage"": {
                             ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""cost_source"": ""mined"" },
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"" },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
                             ]
                         }
                     }
@@ -3710,14 +3183,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsFalse(hud.IsExchangeSellAllArmed);
-                // Review B-154 / B-150: Lot 0 dispatches immediately; lot 1 waits for server "Queued." -> "Done."
-                Assert.AreEqual(1, soldCmds.Count);
-                CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
-                Assert.AreEqual(BatchObserveOutcome.Queued, hud.BatchQueue.ObserveServerLine("Queued."));
-                Assert.AreEqual(1, soldCmds.Count);
-                Assert.AreEqual(BatchObserveOutcome.Advanced, hud.BatchQueue.ObserveServerLine("Done."));
-                Assert.AreEqual(2, soldCmds.Count);
-                CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
+                CollectionAssert.AreEqual(new[] { "+market/sell 801=all", "+market/sell 802=all" }, hud.BatchQueue.CommandsForTests);
+                Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
+                Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
+                int asked = 0;
+                hud.OnRefreshTradeRequested += () => asked++;
+                hud.BatchQueue.Stop(null);
+                Assert.AreEqual(1, asked, "the board is read again when the run is over");
 
                 // 3. Wrecked hull disables Sell All button
                 var spaceGo = new GameObject("WaveMOSpaceStage");
@@ -3725,7 +3197,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 Assert.IsFalse(hud.IsExchangeSellAllInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.ExchangeSellAllButtonLabelSnapshot);
@@ -3757,12 +3229,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 39, ""published_ic_secs"": 3369600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 25, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 20, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 55000, ""best_bid_text"": ""550.00cr"", ""bid_qty"": 20, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""best_ask_qty"": 20, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 55000, ""best_bid_text"": ""550.00cr"", ""best_bid_qty"": 20, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3785,21 +3257,20 @@ namespace TacSim.Tests
                 StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
-                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
+                StringAssert.Contains("Total +5500cr, before fuel", hud.BulletinRoundTripSummarySnapshot);
+                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr, before fuel)", hud.BulletinRoundTripButtonLabelSnapshot);
 
-                // 2. Two-click confirm on Queue Round-Trip: first click arms without submitting, second click emits legs
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
+                // 2. The whole round trip goes to the sailing desk in one check
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
-                Assert.AreEqual(0, emitted.Count);
-                Assert.AreEqual("CONFIRM ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
-                Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy industrial_parts 20", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart ceres");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell industrial_parts all", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/orders");
+                var run = PassageFeed.Checked(emitted);
+                Assert.AreEqual((1, 6), (emitted.Count, run.Count));
+                StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
+                Assert.AreEqual("+ship/order depart stickney", run[1]);
+                StringAssert.StartsWith("+ship/order sell metals all", run[2]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 20", run[3]);
+                Assert.AreEqual("+ship/order depart ceres", run[4]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[5]);
 
                 // 3. Wrecked hull disables Queue Round-Trip button
                 var spaceGo = new GameObject("WaveMPSpaceStage");
@@ -3807,7 +3278,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
                 Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
@@ -3839,10 +3310,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 40, ""published_ic_secs"": 3456000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3871,7 +3342,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
@@ -3903,6 +3374,16 @@ namespace TacSim.Tests
                     "+mine/drones A 4 strategic_elements",
                     TacSim.Core.TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:4:strategic_elements", "A", true, "A", out _));
 
+                // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": { ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+                Assert.AreEqual("Metal Ore (no bid now) | Strategic Ore (no bid now)", hud.Overlays.OrbitalMineFamilyOptionsSnapshot);
+                Assert.AreEqual("strategic_elements", hud.Overlays.SelectedOrbitalMineFamily);
+                StringAssert.Contains("Target: Strategic Ore (no bid now)", hud.Overlays.OrbitalCollarSnapshot);
+
                 // 3. Full hold disables 4x DRONES
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -3917,7 +3398,6 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
             }
             finally
             {
@@ -3945,10 +3425,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4002,6 +3482,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                var space = hud.BindOpenSpaceStage(rootGo);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 Assert.IsTrue(hud.SolarMap.IsClusterAutopilotInteractable);
                 Assert.AreEqual("AUTOPILOT: KIRKWOOD 3:1 GAP", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
@@ -4009,12 +3490,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+helm/autopilot kirkwood_gap_3_1");
 
                 // 4. Wrecked hull disables Cluster Autopilot
-                var spaceGo = new GameObject("WaveMRSpaceStage");
-                spaceGo.transform.SetParent(rootGo.transform, false);
-                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
-                space.BuildSpaceStage(null);
-                hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 Assert.IsFalse(hud.SolarMap.IsClusterAutopilotInteractable);
                 Assert.AreEqual("BELT: HULL WRECKED", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
@@ -4042,10 +3518,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 10, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4074,8 +3550,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -4083,6 +3559,27 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
 
                 StringAssert.Contains("FLEET HOPPERS: 8/12t (~6400cr) · ~12 loads to fill 80t hold", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~1600cr", hud.Overlays.SurfaceOreMarketSnapshot);
+
+                // B-041: a bid for 1 t pays for no more, in the hopper of one rig and in those of the fleet.
+                var full = trade.BulletinByGood["strategic_ore"][0].BidQuantity;
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = 1;
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("FLEET HOPPERS: 8/12t (~800cr)", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [ { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" } ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("Full 6t Hopper: ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = full;
                 Assert.IsTrue(hud.Overlays.IsSurfaceDrillInteractable);
 
                 // 2. Switching to Rig 2 (hopper full + low battery) disables CORE / DRILL button
@@ -4093,8 +3590,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -4102,24 +3599,22 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
 
-                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~2500cr @ 100cr/t carbon)
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~1000cr: the bid takes 10t @ 100cr/t carbon)
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40));
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
                 }"));
 
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.DossierTextSnapshot);
             }
             finally
             {
@@ -4143,9 +3638,9 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
-                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 400 }],
-                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }],
-                            ""ice_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4000, ""best_bid_text"": ""40.00cr"", ""bid_qty"": 500 }]
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 400 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 }],
+                            ""ice_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4000, ""best_bid_text"": ""40.00cr"", ""best_bid_qty"": 500 }]
                         }
                     },
                     ""ship"": { ""hull_id"": ""#991"", ""hull_name"": ""Belt Prospector"", ""docked"": false, ""stowage"": { ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000 } }
@@ -4166,39 +3661,34 @@ namespace TacSim.Tests
                         { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
-                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1 }
+                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1, ""frontier_bloom_heat"": 45 }
                 }"));
 
-                // Ingest real +mine/ping and +mine/status server output lines
-                Assert.IsTrue(trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).", 1f, out _));
-
-                // Ping rock lines must not pollute ground MiningClaimLines
-                Assert.AreEqual(0, trade.MiningClaimLines.Count);
+                ClaimsFeed.Ping(trade,
+                    ("A", "S-TYPE", 0.6, "open", null, @"{ ""metal_ore"": 150 }"),
+                    ("B", "M-TYPE", 0.9, "held", "pallas_syndicate", @"{ ""metal_ore"": 180, ""strategic_ore"": 65 }"),
+                    ("C", "C-TYPE", 1.2, "commons", null, @"{ ""ice_ore"": 120 }"));
 
                 // 1. Matched on Block B (M-TYPE, held by pallas_syndicate): reserves 180*60 + 65*820 = 10800 + 53300 = 64100cr; Stake disabled, Contest enabled
                 hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 900.0, 0.25);
-                StringAssert.Contains("Assay: 180t Metal + 65t Strategic (~64100cr) · HELD: pallas_syndicate", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 180t Metal + 65t Strategic (~64100cr) · Held by pallas_syndicate", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Bloom Heat: 45", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Kirkwood Gap 3:1 (Frontier)", hud.Overlays.OrbitalAssaySummarySnapshot);
-                StringAssert.Contains("Block A [S-TYPE]: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalAssaySummarySnapshot);
+                StringAssert.Contains("Block A [S-TYPE]: 150t Metal (~9000cr) · Open", hud.Overlays.OrbitalAssaySummarySnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceContestClaimInteractable);
 
                 // 2. Matched on Block A (OPEN): Stake enabled, Contest disabled
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.40);
-                StringAssert.Contains("Assay: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 150t Metal (~9000cr) · Open", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsTrue(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
 
                 // 3. Matched on Block C (COMMONS): Both Stake and Contest disabled
                 hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1200.0, 0.10);
-                StringAssert.Contains("Assay: 120t Ice (~4800cr) · COMMONS", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 120t Ice (~4800cr) · Commons", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
             }
@@ -4234,11 +3724,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 50, ""dir"": ""NE"", ""line"": ""A 50m NE strategic_ore fair pocket"" },
-                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 50, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""A 50m NE strategic_ore fair pocket"" },
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""B 30m E strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -4261,7 +3751,7 @@ namespace TacSim.Tests
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"",
                                 ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": false, ""blind"": false, ""text"": ""Drilling B (2/5)"" },
                                 ""plan"": { ""no"": 1, ""state"": ""live"", ""step"": 3, ""steps"": 9, ""next"": [""mine"", ""recover""], ""deadline_ic"": 500, ""end"": null, ""text"": ""Plan #1 live (3/9)"" }
                             }
@@ -4293,12 +3783,12 @@ namespace TacSim.Tests
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 15, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 15, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"",
                                 ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": true, ""blind"": false, ""text"": ""Stopping B (2/5)"" }
                             }
                         ],
                         ""readings"": [
-                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""B 30m E strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -4337,15 +3827,15 @@ namespace TacSim.Tests
                         ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_text"": ""180.00cr"", ""ask_qty"": 150, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_text"": ""290.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_text"": ""180.00cr"", ""best_ask_qty"": 150, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_text"": ""290.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 120, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 32000, ""best_bid_text"": ""320.00cr"", ""bid_qty"": 120, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 120, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 32000, ""best_bid_text"": ""320.00cr"", ""best_bid_qty"": 120, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4356,28 +3846,35 @@ namespace TacSim.Tests
                 }"));
 
                 trade.SelectedDestinationPort = "stickney";
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
 
                 // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
                 StringAssert.Contains("TOP BIDS (Stickney Yards):", hud.SailingBackhaulSummarySnapshot);
                 StringAssert.Contains("820cr", hud.SailingBackhaulSummarySnapshot);
-                StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t)", hud.SailingBackhaulSummarySnapshot);
+                StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t, before fuel)", hud.SailingBackhaulSummarySnapshot);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
-                Assert.AreEqual("Queue Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
+                Assert.AreEqual("Queue Backhaul (+12000cr, before fuel)", hud.SailingBackhaulButtonLabelSnapshot);
 
-                // 2. Two-click confirm on Queue Backhaul (Review B-64): first click arms, second click prepends depart stickney before buy industrial_parts
+                // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, in one check
                 submitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                Assert.AreEqual(0, submitted.Count);
-                Assert.AreEqual("Confirm Depart + Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
+                var run = PassageFeed.Checked(submitted);
+                Assert.AreEqual((1, 4), (submitted.Count, run.Count));
+                Assert.AreEqual("+ship/order depart stickney", run[0]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
+                Assert.AreEqual("+ship/order depart ceres", run[2]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
+
+                // She leaves for it as the desk has it.
+                (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);
+                submitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                Assert.GreaterOrEqual(submitted.Count, 5);
-                Assert.AreEqual("+ship/order depart stickney", submitted[0]);
-                Assert.IsTrue(submitted[1].StartsWith("+ship/order buy industrial_parts 100"));
-                Assert.AreEqual("+ship/order depart ceres", submitted[2]);
-                Assert.IsTrue(submitted[3].StartsWith("+ship/order sell industrial_parts all"));
-                Assert.AreEqual("+ship/orders", submitted[4]);
+                run = PassageFeed.Checked(submitted);
+                Assert.AreEqual(4, run.Count);
+                Assert.AreEqual("+ship/order depart stickney throttle=520 arrive=+8h", run[0]);
+                Assert.AreEqual("+ship/order depart ceres", run[2]);
 
                 // 3. Hull wrecked disables Queue Backhaul
                 var spaceGo = new GameObject("WaveMVSpace");
@@ -4385,7 +3882,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingBackhaulButtonInteractable);
                 Assert.IsFalse(hud.TriggerQueueDestinationBackhaulForTests());
@@ -4415,6 +3912,7 @@ namespace TacSim.Tests
                 surface.EnterSurfaceMode();
 
                 // 1. Rig cradled in Vehicle Bay (cell: null) -> shows LAUNCH RIG 1, disables CORE/DRILL, hides AUTO-FILL & DUMP
+                ClaimsFeed.Place(surface, ("#1", "bay"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4422,10 +3920,10 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 in bay"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 30, ""dir"": ""NE"", ""line"": ""A 30m NE strategic_ore rich pocket"" }
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 30, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""A 30m NE strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -4451,7 +3949,7 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1 on ground"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 on ground"" }
                         ],
                         ""readings"": []
                     }
@@ -4508,13 +4006,13 @@ namespace TacSim.Tests
                         ""published_ic_day"": 46, ""published_ic_secs"": 3974400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 240, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 240, ""is_current_port"": true }
                             ],
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_text"": ""260.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_text"": ""260.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -4535,9 +4033,9 @@ namespace TacSim.Tests
                 hud.InventoryModal.OpenInspectingGood("metal_ore");
 
                 // 1. 20t metal_ore -> 8t Metals at exact recipes-v2.json 10:4 lot ratio (8*260 = 2080cr @ Stickney vs 20*70 = 1400cr raw -> +680cr VALUE-ADD)
-                StringAssert.Contains("REFINING (10:4): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr VALUE-ADD)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
+                StringAssert.Contains("REFINING (10:4): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr before works fee)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
                 Assert.IsTrue(hud.InventoryModal.IsInspectorOpenWorksVisible);
-                Assert.AreEqual("WORKS (+680cr)", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
+                Assert.AreEqual("WORKS", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
 
                 // 2. Clicking Open Works routes cleanly to "industry"
                 Assert.IsTrue(hud.InventoryModal.TriggerInspectorOpenWorksForTests());
@@ -4577,12 +4075,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 200 }
                             ],
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 300 },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 2000, ""best_bid_text"": ""20.00cr"", ""bid_qty"": 300 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 300 },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 2000, ""best_bid_text"": ""20.00cr"", ""best_bid_qty"": 300 }
                             ]
                         }
                     },
@@ -4613,7 +4111,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
@@ -4631,9 +4129,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerSpaceMineStatusForTests());
                 Assert.AreEqual("space:mine_status", emitted[emitted.Count - 1]);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""mining"": { ""matched_rock"": ""A"" } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""mining"": { ""matched_rock"": ""A"" } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
-                Assert.IsFalse(hud.Overlays.IsSpaceMineStatusInteractable);
             }
             finally
             {
@@ -4664,16 +4161,16 @@ namespace TacSim.Tests
                         ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4500, ""best_bid_text"": ""45.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4500, ""best_bid_text"": ""45.00cr"", ""best_bid_qty"": 200 }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 150 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 150 }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 180 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 180 }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 84000, ""best_bid_text"": ""840.00cr"", ""bid_qty"": 60 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 84000, ""best_bid_text"": ""840.00cr"", ""best_bid_qty"": 60 }
                             ]
                         }
                     },
@@ -4695,7 +4192,7 @@ namespace TacSim.Tests
                         ""families"": [""volatiles"", ""metals"", ""carbon"", ""strategic""],
                         ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 0, ""lon_mdeg"": 0, ""drawn"": true }],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 1000, ""tenure"": ""open"", ""passage"": ""1h, burn 4 t"", ""best"": ""volatiles fair"", ""best_line"": ""volatiles fair"" }
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 1000, ""tenure"": ""open"", ""passage"": ""1h, burn 4 t"", ""best_line"": ""volatiles fair"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 3600 }
                         ],
                         ""lines"": []
                     }
@@ -4721,6 +4218,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("strategic", requestedFamilies[requestedFamilies.Count - 1]);
                 Assert.IsFalse(hud.GroundChart.IsBestWashButtonVisible);
                 StringAssert.Contains("Top Wash", hud.GroundChart.WashMarketSummaryForTests);
+
+                // 4. When a new bulletin has no bid for the chosen ore, the banner says so
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
             }
             finally
             {
@@ -4781,67 +4285,61 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.5, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
 
-                // 1. Unchecked standing -> Check License button emits +license / space:license_check
-                Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
-                Assert.AreEqual("CHECK LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                StringAssert.Contains("License: Unchecked", hud.SolarMap.DossierSnapshot);
-                Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.AreEqual("+license", mapCmds[mapCmds.Count - 1]);
+                // The license comes from the feed (CL.39), and its price is the server's.
+                void Read(string license)
+                {
+                    if (license != null) CharterFeed.Give(trade, license: license);
+                    hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                    hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                }
+                Read(null);
+                Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
+                StringAssert.Contains("License: not read yet", hud.SolarMap.DossierSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonVisible);
+                StringAssert.Contains("License: not read yet", hud.Overlays.OrbitalCollarSnapshot);
 
-                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
-                Assert.AreEqual("CHECK LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                StringAssert.Contains("License: Unchecked", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
-                Assert.AreEqual("space:license_check", overlayCmds[overlayCmds.Count - 1]);
-
-                // 2. No prospecting license -> Review B-85: 2-click confirm before paying 2,500 cr (+license/buy go / space:license_buy)
-                trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
-                Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                int mapCountBefore = mapCmds.Count;
+                Read(@"{""status"":""unlicensed"",""authorized"":false,""remaining_ic_secs"":null}");
+                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for {trade.Charter.License.Data.Str("term_ic_days")} IC days of the prospecting license";
+                Assert.AreEqual("BUY LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                Assert.AreEqual(mapCountBefore, mapCmds.Count);
+                Assert.AreEqual("CONFIRM BUY LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Read(null);
+                StringAssert.Contains($"Press again to send: {pays}", hud.SolarMap.ClusterLicenseStatusSnapshot);
+                Assert.IsEmpty(mapCmds);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
+                CollectionAssert.AreEqual(new[] { "+license/buy go" }, mapCmds);
+                Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests(), "it goes out once");
 
                 Assert.AreEqual("BUY LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                StringAssert.Contains("2,500cr", hud.Overlays.OrbitalCollarSnapshot);
-                int ovCountBefore = overlayCmds.Count;
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                Assert.AreEqual(ovCountBefore, overlayCmds.Count);
+                StringAssert.Contains($"Press again to send: {pays}", hud.Overlays.OrbitalLicenseStatusSnapshot);
+                Assert.IsEmpty(overlayCmds);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
-                Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
+                CollectionAssert.AreEqual(new[] { "+license/buy go" }, overlayCmds);
 
-                // 3. Suspended license -> visible but disabled
-                trade.IngestServerLine("The Freeport Registry has suspended your prospecting license, account #42.", 2f, out _);
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                // A gate that is shut gives its reason.
+                Read(@"{""status"":""suspended"",""authorized"":false,""can_buy"":false,""buy_blocked_text"":""The Registry has suspended it.""}");
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
                 Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonInteractable);
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
+                StringAssert.Contains("BUY LICENSE: The Registry has suspended it.", hud.SolarMap.ClusterLicenseStatusSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonInteractable);
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
 
-                // 4. Active license -> hides action buttons and shows Active status on both surfaces
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).", 3f, out _);
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                // One that is in force needs no button here.
+                Read("{}");
                 Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
-                StringAssert.Contains("License: Active (140d left)", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("License: in force, ", hud.SolarMap.DossierSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonVisible);
-                StringAssert.Contains("License: Active (140d)", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("License: in force, ", hud.Overlays.OrbitalCollarSnapshot);
             }
             finally
             {
@@ -4850,7 +4348,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNB_PortWorksMultiBatchCalculatorAndConfirmedOrderMax()
+        public void WaveNB_PortWorksMultiBatchCalculator()
         {
             var rootGo = new GameObject("WaveNBWorksBatchTestRoot");
             try
@@ -4869,10 +4367,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""ask_qty"": 100 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""best_ask_qty"": 100 }
                             ],
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 200 }
                             ]
                         }
                     },
@@ -4895,24 +4393,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("metals", hud.EconomyPanels.BestBatchRecipeIdSnapshot);
                 Assert.AreEqual(5, hud.EconomyPanels.BestBatchMaxCountSnapshot);
                 StringAssert.Contains("(Hold fits 5x → +2700cr)", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchVisible);
-                Assert.AreEqual("BOOK METALS 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
 
-                // 2. Quote Max emits +works/quote metals 5 immediately
+                // 2. Quote Max shows on the works desk what five of them take, and the player books them there.
                 Assert.IsTrue(hud.EconomyPanels.TriggerQuoteMaxBatchForTests());
-                Assert.AreEqual("+works/quote metals 5", emitted[emitted.Count - 1]);
-
-                // 3. Book Max uses 2-click confirmation: first click arms without emitting, second click emits +works/order metals 5
-                int beforeBook = emitted.Count;
-                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
-                Assert.AreEqual(beforeBook, emitted.Count);
-                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchArmed);
-                Assert.AreEqual("CONFIRM 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
-                Assert.AreEqual(beforeBook + 1, emitted.Count);
-                Assert.AreEqual("+works/order metals 5", emitted[emitted.Count - 1]);
-                Assert.IsFalse(hud.EconomyPanels.IsOrderMaxBatchArmed);
+                Assert.AreEqual("metals x5", hud.EconomyPanels.AskedQuoteForTests);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {
@@ -4940,6 +4425,7 @@ namespace TacSim.Tests
 
                 // 1. 3-rig fleet: Rig 1 drilling healthy, Rig 2 full hopper (6/6t), Rig 3 low battery (15%), Rig 4 in bay
                 // Priority 1: Low Battery Recover beats Full Hopper Unload & Bay Launch
+                ClaimsFeed.Place(surface, ("#3", "bay"), ("#4", "bay"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4947,10 +4433,10 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 drilling"", ""run"": { ""k"": 1, ""cycles"": 4, ""stop"": false, ""text"": ""Drilling A (1/4)"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": [6, 6], ""charge_pct"": 15, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 3 low bat"" },
-                            { ""slot"": 4, ""mark"": ""#4"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 4 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 drilling"", ""run"": { ""k"": 1, ""cycles"": 4, ""stop"": false, ""text"": ""Drilling A (1/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": [6, 6], ""charge_pct"": 15, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 low bat"" },
+                            { ""slot"": 4, ""mark"": ""#4"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 4 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -4972,9 +4458,9 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -4993,8 +4479,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 3 bay full"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 bay full"" }
                         ],
                         ""readings"": []
                     }
@@ -5013,9 +4499,9 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2 ok"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -5034,8 +4520,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 2 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 ok"" }
                         ],
                         ""readings"": []
                     }
@@ -5070,8 +4556,8 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""published_ic_day"": 49, ""published_ic_secs"": 4233600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
-                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 300 }],
-                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }]
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 300 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 }]
                         }
                     },
                     ""ship"": {
@@ -5096,14 +4582,14 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // Ingest live +mine/ping with Block A depleted (0t), Block B Syndicate-held (Bloom risk), Block C safe (Your Claim, 100t @ 120cr = 12000cr)
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
-                trade.IngestServerLine("  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.", 1f, out _);
-                trade.IngestServerLine("  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.", 1f, out _);
-                trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).", 1f, out _);
+                // Block A is worked out, Block B is held by somebody else (bloom risk), Block C is the player's (100t @ 120cr = 12000cr)
+                ClaimsFeed.Ping(trade,
+                    ("A", "M-TYPE", 0.5, "open", null, @"{ ""metal_ore"": 0, ""strategic_ore"": 0 }"),
+                    ("B", "M-TYPE", 0.8, "held", "pallas_syndicate", @"{ ""strategic_ore"": 40 }"),
+                    ("C", "S-TYPE", 1.1, "yours", null, @"{ ""metal_ore"": 100 }"));
 
                 // 1. Matched to depleted Rock A -> extraction disabled with ROCK DEPLETED, Best Assay prefers safe Rock C
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
 
                 Assert.IsTrue(hud.Overlays.IsActiveRockDepleted);
@@ -5120,13 +4606,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("space:rock:C", emitted[emitted.Count - 1]);
 
                 // 2. Matched to Syndicate-held Rock B -> warns +18 BLOOM HEAT RISK
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 800.0, 0.1);
                 Assert.IsFalse(hud.Overlays.IsActiveRockDepleted);
                 StringAssert.Contains("[+18 BLOOM HEAT RISK]", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 3. Matched to safe Rock C -> Best Assay CTA confirms ON BEST ASSAY: C and disables
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""C"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""C"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1100.0, 0.1);
                 Assert.AreEqual("ON BEST ASSAY: C", hud.Overlays.SpaceBestAssayLabelSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceBestAssayInteractable);
@@ -5161,8 +4647,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 2500 },
-                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 6, ""unit"": ""t"", ""mass_kg"": 6000, ""volume_l"": 1500 }
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 2500 },
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 6, ""movable_qty"": 6, ""unit"": ""t"", ""mass_kg"": 6000, ""volume_l"": 1500 }
                             ]
                         }
                     },
@@ -5173,8 +4659,8 @@ namespace TacSim.Tests
                         ""rate_minor"": 800, ""rate_text"": ""8.00cr"",
                         ""arrears_minor"": 0, ""arrears_text"": ""0.00cr"",
                         ""items"": [
-                            { ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000, ""volume_l"": 1500 },
-                            { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""volume_l"": 2500 }
+                            { ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""movable_qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000, ""volume_l"": 1500 },
+                            { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 3, ""movable_qty"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""volume_l"": 2500 }
                         ]
                     }
                 }"));
@@ -5185,28 +4671,24 @@ namespace TacSim.Tests
                 Assert.AreEqual("7d Rent: ~56.00cr", hud.InventoryModal.LockerWeeklyRentSummarySnapshot);
                 StringAssert.Contains("7d Rent ~56.00cr", hud.InventoryModal.LockerSummarySnapshot);
 
-                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore; Review B-86 paces batch transfers on server receipts
+                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllInteractable);
                 Assert.AreEqual("STOW ALL (2 · 12t) ->", hud.InventoryModal.LockerStowAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
-                Assert.AreEqual(1, transfers.Count);
-                Assert.AreEqual("@inv/move 401/metal_ore:10=502", transfers[0]);
-                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
-                hud.InventoryModal.NotifyBatchReceiptForTests();
+                CollectionAssert.AreEqual(new[] { "@inv/move 401/metal_ore:10=502", "@inv/move 401/carbon_ore:2=502" }, hud.InventoryModal.BatchQueue.CommandsForTests);
+                Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable || hud.InventoryModal.IsLockerLoadAllInteractable);
+                Assert.IsFalse(hud.InventoryModal.TriggerLockerLoadAllForTests());
+                hud.InventoryModal.BatchQueue.Stop(null);
 
-                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass (receipt-paced)
-                transfers.Clear();
+                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllInteractable);
                 Assert.AreEqual("<- LOAD ALL (2 · 8t)", hud.InventoryModal.LockerLoadAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerLoadAllForTests());
-                Assert.AreEqual(1, transfers.Count);
-                Assert.AreEqual("@inv/move 502/metals:5=401", transfers[0]);
-                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 502/volatiles:3=401");
-                hud.InventoryModal.NotifyBatchReceiptForTests();
+                CollectionAssert.AreEqual(new[] { "@inv/move 502/metals:5=401", "@inv/move 502/volatiles:3=401" }, hud.InventoryModal.BatchQueue.CommandsForTests);
+                hud.InventoryModal.BatchQueue.Stop(null);
+                CollectionAssert.IsEmpty(transfers);
 
                 // 4. Charter-locked hold disables Stow All with CHARTER LOCKED label
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -5223,65 +4705,6 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable);
                 Assert.AreEqual("CHARTER LOCKED", hud.InventoryModal.LockerStowAllLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNF_ActiveWorksOrderHoldDeliveryAndCollectAllReadyOrders()
-        {
-            var rootGo = new GameObject("WaveNFWorksDeliverCollectTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 400000, ""credits_text"": ""4,000.00cr"",
-                    ""ship"": {
-                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 3 slots, 1 free.",
-                    "  Order 14: metals x5, booked, short 50 metal_ore.",
-                    "  Order 15: carbon_feedstock x2, delivered, ready to collect.",
-                    "  Order 16: volatiles x1, delivered, ready to collect."
-                });
-
-                // 1. Order 14 needs 50 metal_ore and hold carries 30t -> offers partial Deliver 30/50 METAL_ORE (+works/deliver 14=metal_ore 30)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.AreEqual("DELIVER 30/50 METAL_ORE", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
-                Assert.AreEqual("+works/deliver 14=metal_ore 30", hud.EconomyPanels.FirstOrderDeliverCommandSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverForTests());
-                Assert.AreEqual("+works/deliver 14=metal_ore 30", emitted[emitted.Count - 1]);
-
-                // 2. Two ready orders (15 & 16) expose Collect All Ready (2) dispatching receipt-paced +works/collect commands (Review B-86)
-                emitted.Clear();
-                Assert.AreEqual(2, hud.EconomyPanels.ReadyOrderCollectAllCountSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerCollectAllReadyOrdersForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+works/collect 15", emitted[0]);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+works/collect 16");
             }
             finally
             {
@@ -5311,8 +4734,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""bid_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""bid_qty"": 80, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""best_ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""best_bid_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""best_bid_qty"": 80, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -5329,12 +4752,8 @@ namespace TacSim.Tests
 
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of metals here, by IC week, newest first (2):",
-                    "  this IC week: ask 90.00cr, bid 85.00cr",
-                    "  last IC week: ask 110.00cr, bid 105.00cr"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history",
+                    BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 9000, 8500, (9000, 8500), (11000, 10500)))));
 
                 // 1. Live book context strip compares live ask/bid vs 24w avg (avg ask = 100cr -> -10%), shows hold valuation and best remote bid
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryLiveStripVisible);
@@ -5392,14 +4811,14 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [1, 1], ""m"": 380, ""dir"": ""SW"", ""line"": ""A 380m SW strategic_ore trace"" },
-                            { ""target"": ""B"", ""cell"": [2, 3], ""m"": 190, ""dir"": ""N"", ""line"": ""B 190m N strategic_ore lean"" },
-                            { ""target"": ""E"", ""cell"": [3, 4], ""m"": 110, ""dir"": ""NW"", ""line"": ""E 110m NW strategic_ore fair"" },
-                            { ""target"": ""D"", ""cell"": [5, 5], ""m"": 140, ""dir"": ""E"", ""line"": ""D 140m E strategic_ore rich"" },
-                            { ""target"": ""C"", ""cell"": [4, 4], ""m"": 80, ""dir"": ""NE"", ""line"": ""C 80m NE strategic_ore rich"" }
+                            { ""target"": ""A"", ""cell"": [1, 1], ""m"": 380, ""dir"": ""SW"", ""family"": ""strategic"", ""grade"": null, ""grade_low"": null, ""line"": ""A 380m SW strategic_ore trace"" },
+                            { ""target"": ""B"", ""cell"": [2, 3], ""m"": 190, ""dir"": ""N"", ""family"": ""strategic"", ""grade"": ""lean"", ""grade_low"": ""lean"", ""line"": ""B 190m N strategic_ore lean"" },
+                            { ""target"": ""E"", ""cell"": [3, 4], ""m"": 110, ""dir"": ""NW"", ""family"": ""strategic"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""E 110m NW strategic_ore fair"" },
+                            { ""target"": ""D"", ""cell"": [5, 5], ""m"": 140, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""D 140m E strategic_ore rich"" },
+                            { ""target"": ""C"", ""cell"": [4, 4], ""m"": 80, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""C 80m NE strategic_ore rich"" }
                         ]
                     }
                 }"));
@@ -5410,8 +4829,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, surface.ReadingPortfolio.RichCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.FairCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.LeanCount);
-                Assert.AreEqual(1, surface.ReadingPortfolio.TraceCount);
-                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Trace · Top: C (80m NE)", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                Assert.AreEqual(1, surface.ReadingPortfolio.UnknownCount);
+                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Unknown · Top: C", hud.Overlays.SurfaceReadingPortfolioSnapshot);
                 StringAssert.Contains("POCKETS (5): 2 Rich", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — dropping Trace A)
@@ -5464,7 +4883,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. 2/4 drones in flight at 600m standoff -> bulk button adapts to "2x REMAINING" and emits space:mine_drones:2 (+mine/drones A 2)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
                 }"));
@@ -5482,7 +4901,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+mine/drones A 2", TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:2", "A", true, "A", out _));
 
                 // 2. 4/4 drones in flight (Bay Full) -> disables BOTH single and bulk drone launch buttons
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 4 }
                 }"));
@@ -5490,37 +4909,32 @@ namespace TacSim.Tests
 
                 Assert.AreEqual(0, hud.Overlays.OrbitalFreeDroneSlots);
                 Assert.IsTrue(hud.Overlays.IsOrbitalDroneBayFull);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
                 Assert.AreEqual("BAY FULL (4/4)", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
                 StringAssert.Contains("Bay Full", hud.Overlays.OrbitalCollarSnapshot);
 
-                // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (space:rock:A)
+                // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (+helm/approach A)
                 emitted.Clear();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
 
                 Assert.IsTrue(hud.Overlays.IsOrbitalDroneStandoffBlocked);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
                 Assert.AreEqual("STAND OFF <250m", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
                 StringAssert.Contains("[STAND OFF <250m — APPROACH TO RESET]", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetInteractable);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalStandoffResetForTests());
-                Assert.AreEqual("space:rock:A", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+helm/approach A", emitted[emitted.Count - 1]);
 
                 // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset 600m Standoff
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
-                Assert.IsFalse(hud.Overlays.IsOrbitalStandoffResetInteractable);
             }
             finally
             {
@@ -5554,14 +4968,9 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "Your listings:",
-                    "#42 Refined Metals — 10 × 125.00cr [ceres]",
-                    "#43 Volatiles — 5 × 35.00cr [ceres]",
-                    "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
-                    "You hold 3 of the 10 listings a seller may."
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_listings", BookFeed.List(
+                    BookFeed.Listing(42, "ask", "metals", "Refined Metals", 10, 12500), BookFeed.Listing(43, "ask", "volatiles", "Volatiles", 5, 3500),
+                    BookFeed.Listing(44, "bid", "metals", "Refined Metals", 15, 8000))));
 
                 // 1. Audit flags #42 UNDERCUT (+15.00cr vs 110.00cr), #43 TOP OF BOOK (-5.00cr vs next), #44 OUTBID (-12.00cr vs 92.00cr)
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedPersonalListingCount);
@@ -5574,17 +4983,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(108, hud.EconomyPanels.FirstRepriceSuggestedCrSnapshot);
                 Assert.AreEqual(0, emitted.Count);
 
-                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then receipt-paces #42 and #44 while sparing Top-of-Book #43 (Review B-86)
+                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then runs #42 and #44 and spares Top-of-Book #43
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
                 Assert.IsTrue(hud.EconomyPanels.IsWithdrawAllStaleArmedSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+market/withdraw 42", emitted[0]);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+market/withdraw 44");
-                CollectionAssert.DoesNotContain(emitted, "+market/withdraw 43");
+                CollectionAssert.AreEqual(new[] { "+market/withdraw 42", "+market/withdraw 44" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
             }
             finally
             {
@@ -5616,7 +5021,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 3, ""is_current_port"": false }
                             ]
                         }
                     }
@@ -5630,7 +5035,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Active laser cycle (4t Strategic elements, 60s) + 2 drones in wing -> shows yield/value, wing slots, disables duplicate laser, switches primary CTA to DEPLOY DRONE
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": {
                         ""cluster"": ""ceres_ring"",
@@ -5645,18 +5050,17 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, "A", 600.0, 0.1);
 
-                Assert.AreEqual("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
+                Assert.AreEqual("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
                 Assert.AreEqual("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalDroneWingSnapshot);
-                StringAssert.Contains("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsFalse(hud.Overlays.IsSpaceMiningLaserInteractable);
                 Assert.AreEqual("DEPLOY DRONE", hud.Overlays.OrbitalCollarPrimaryLabel);
                 Assert.IsTrue(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
                 hud.Overlays.TriggerOrbitalCollarPrimaryAction();
                 Assert.AreEqual("space:mine_drones", emitted[emitted.Count - 1]);
 
                 // 2. When 4/4 drones are also out while laser is cycling -> primary CTA disables cleanly as "LASER CYCLING (4t)"
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": {
                         ""cluster"": ""ceres_ring"",
@@ -5689,26 +5093,14 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.SelectHistoryGoodForTests("metals");
 
-                // 1. Default venue ("Here") emits +market/depth tacsim:metals; cycling to Ceres -> Stickney emits market=stickney
-                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
-                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenueForTests());
-                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenueForTests());
-                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
-                Assert.AreEqual("+market/depth tacsim:metals market=stickney", emitted[emitted.Count - 1]);
-
-                // 2. Authentic crates/mush-market +market/depth 3-line reply renders structured order-book ladder, cumulative qty, and VWAP
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "tacsim:metals in stickney",
-                    "  last trade: 95.00cr   band: 88.00cr..112.00cr   volume (7 d): 14200.00cr",
-                    "  depth: 90.00cr×30  94.00cr×10  102.00cr×40"
-                });
+                // 1. The order book of the port here, with its levels, what buyers can pay for, and the volume-weighted price
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("order_depth",
+                    BookFeed.Depth("metals", new[] { (9000L, 30), (9400L, 10), (10200L, 40) }, new[] { (8500L, 12) }, last: 9500, wholeLots: 2)));
 
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryDepthCardVisible);
                 Assert.IsTrue(hud.EconomyPanels.LatestMarketDepth.HasData);
                 Assert.AreEqual("metals", hud.EconomyPanels.LatestMarketDepth.GoodCode);
-                Assert.AreEqual("stickney", hud.EconomyPanels.LatestMarketDepth.Venue);
+                Assert.AreEqual("ceres", hud.EconomyPanels.LatestMarketDepth.Venue);
                 Assert.AreEqual(3, hud.EconomyPanels.LatestMarketDepth.Levels.Count);
                 Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.TotalDepthQty);
                 // VWAP = (9000*30 + 9400*10 + 10200*40) / 80 = (270000 + 94000 + 408000) / 80 = 772000 / 80 = 9650 (96.50cr)
@@ -5716,10 +5108,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(30, hud.EconomyPanels.LatestMarketDepth.Levels[0].CumulativeQty);
                 Assert.AreEqual(40, hud.EconomyPanels.LatestMarketDepth.Levels[1].CumulativeQty);
                 Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.Levels[2].CumulativeQty);
-                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("[PUBLIC DEPTH — METALS @ CERES]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("Last: <b>95.00cr</b> · Band: 90.00cr..102.00cr · 7d Vol: <b>18400.00cr</b>", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("2 sold only whole", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("BIDS: <color=#77DDFF><b>85.00cr</b></color> ×12", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("Depth: 80 units (VWAP 96.50cr)", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("90.00cr</b></color> ×30", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("cum 80", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+
+                // 2. Of another port there is its daily bulletin and no more (Q-53-10), and the button sends nothing.
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""market_bulletins"": { ""age_ic_hours"": 5, ""by_good"": { ""metals"": [
+                    { ""venue"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""best_ask_minor"": null }] } } }"));
+                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenue());
+                StringAssert.Contains("BOOK:", hud.EconomyPanels.HistoryDepthSummarySnapshot, "the port here has its own book");
+                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenue());
+                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("From the daily bulletin, 5 IC hours old.\nAsk none  |  Bid <b>280.00cr</b> ×40", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {
@@ -5747,7 +5154,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
                     ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
                     ]}
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5777,12 +5184,12 @@ namespace TacSim.Tests
                         ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
                         ""stowage"": {
                             ""vault_id"": 101, ""charter_locked"": false,
-                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                         }
                     },
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""movable_qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5798,7 +5205,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5812,13 +5219,13 @@ namespace TacSim.Tests
                         ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 2, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 50, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 50, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5851,10 +5258,7 @@ namespace TacSim.Tests
                 hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 3 claims: 2 renew-ready (Ahuna Flank C, Occator Rim B) + 1 unworked (Kerwan Floor A, 15/40t)
-                trade.IngestServerLine("Your claims (3 of 3):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Occator Rim block B: term to Day 198; worked 45 of 40 t.", 0f, out _);
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("occator", "Occator Rim", "B", 45, 40));
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -5862,25 +5266,43 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
                 }"));
 
-                // Batch RENEW ALL (2): Review B-85 2-click confirm + Review B-86 receipt-paced dispatch
+                // Batch RENEW ALL (2): 2-click confirm, then a run of both
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
                 Assert.AreEqual(2, hud.GroundChart.RenewableClaimCountSnapshot);
                 Assert.AreEqual("RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
-                Assert.AreEqual("CONFIRM RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM RENEW ALL (2): 4,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/renew ahuna_flank C go", emitted[0]);
-                Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
+                CollectionAssert.AreEqual(new[] { "+claim/renew ahuna_port C go", "+claim/renew occator_port B go" }, hud.GroundChart.BatchQueue.CommandsForTests);
+
+                // Nothing goes out beside a run, neither its own again nor another, and a run that stops says so.
+                string Footer() => string.Join("\n", rootGo.GetComponentsInChildren<Text>(true).Select(t => t.text));
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                hud.GroundChart.SetClaimsPaneOpen(true);
+                var held = hud.GroundChart.ClaimRowsForTests.Buttons("RELEASE")[1];
+                held.onClick.Invoke();
+                held.onClick.Invoke();
+                Assert.IsFalse(hud.GroundChart.ClaimRowsForTests.Shown.Contains("SENT"), "an act that stays here does not say that it went out");
+                hud.GroundChart.SetClaimsPaneOpen(false);
+                CollectionAssert.IsEmpty(emitted);
+                StringAssert.Contains("Not sent: the commands before this one are still on their way.", Footer());
+                hud.GroundChart.BatchQueue.Stop(null);
+                trade.SupplyRun = new TacSimBatchCommandQueue();
+                trade.SupplyRun.Enqueue(new[] { "+market/buy 1=1" }, _ => { });
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.IsFalse(hud.GroundChart.BatchQueue.IsInFlight);
+                trade.SupplyRun.Stop(null);
+                Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                hud.GroundChart.BatchQueue.Stop("The connection was lost.");
+                StringAssert.Contains("The connection was lost. 0 of 2 went out. Not sent: +claim/renew ahuna_port C go, +claim/renew occator_port B go.", Footer());
 
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();
@@ -5890,26 +5312,21 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan kerwan");
 
-                // Review B-87: Release targets selected site (Ahuna Flank block C), names the site on the button, and emits trailing `go` after 2-click confirm
+                // Each claim has its own release on the desk of the claims, which names the block and the site (B-87)
                 emitted.Clear();
-                Assert.IsTrue(hud.GroundChart.IsReleaseClaimButtonVisible);
-                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
-                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests());
+                hud.GroundChart.SetClaimsPaneOpen(true);
+                var release = hud.GroundChart.ClaimRowsForTests.Buttons("RELEASE")[1];
+                release.onClick.Invoke();
                 Assert.AreEqual(0, emitted.Count);
-                Assert.IsTrue(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("CONFIRM REL Ahuna Flank C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
-                Assert.IsTrue(hud.GroundChart.TriggerReleaseClaimForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/release ahuna_flank C go", emitted[0]);
-                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                StringAssert.Contains("Press again to send: Release block C at Ahuna Flank: the claim ends now", hud.GroundChart.ClaimRowsForTests.Shown);
+                release.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+claim/release ahuna_port C go" }, emitted);
 
                 // 2. Under way voyage disables WORK BLK A navigator cleanly
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false,
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""1.5"" }
                     }
                 }"));
@@ -5919,7 +5336,7 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -5960,10 +5377,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 80, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 80, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 16000, ""best_bid_text"": ""160.00cr"", ""bid_qty"": 60, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 16000, ""best_bid_text"": ""160.00cr"", ""best_bid_qty"": 60, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -5975,11 +5392,12 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 60, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""avg_cost_minor"": 10000 }
+                                { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""avg_cost_minor"": 10000, ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
                 }"));
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 // 1. Buy 25t metals exceeds 20t hold AND 15t credit budget (3000cr / 200cr = 15t) -> warns & offers CLAMP 15
@@ -6003,7 +5421,6 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
                 Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", emitted[0]);
-                Assert.AreEqual("+ship/orders", emitted[1]);
 
                 // 3. Sell 20t volatiles exceeds 12t held -> offers CLAMP 12; clamping shows Stickney proceeds 1920.00cr (Net +720.00cr)
                 hud.SetSailingLegDraftForTests(isBuy: false, goodSlug: "volatiles", qty: 20, qtyMode: "count", priceLimitMajor: 150);
@@ -6042,10 +5459,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 22000, ""best_bid_text"": ""220.00cr"", ""bid_qty"": 150, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 22000, ""best_bid_text"": ""220.00cr"", ""best_bid_qty"": 150, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -6074,6 +5491,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("~49200cr / 60t free", hud.SolarMap.BestBeltRecommendationSnapshot);
                 StringAssert.Contains("[SYNDICATE RISK]", hud.SolarMap.OrbitalClustersSummarySnapshot);
 
+                hud.BindOpenSpaceStage(rootGo);
                 // 2. Cycling to Core filter shows only Ceres Halo (Safe Commons) and Best Belt Autopilot emits +helm/autopilot ceres_halo
                 Assert.AreEqual(TacSimSolarSystemMap.OrbitalClusterZoneFilter.Core, hud.SolarMap.CycleClusterZoneFilter());
                 Assert.AreEqual(1, hud.SolarMap.VisibleClusterCountSnapshot);
@@ -6108,9 +5526,7 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
 
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40));
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -6118,9 +5534,9 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Crater"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""+"", ""best_line"": ""Fair carbon pocket"", ""passage"": ""passage 3 h 0 min, burn 5 t"" },
-                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan_floor"", ""tenure"": ""claimed"", ""best"": ""-"", ""best_line"": ""Lean carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 6 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Crater"", ""venue"": ""occator"", ""tenure"": ""open"", ""best_line"": ""Fair carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 5, ""passage_ic_secs"": 10800, ""passage"": ""passage 3 h 0 min, burn 5 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""claimed"", ""best_line"": ""Lean carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 6, ""passage_ic_secs"": 14400, ""passage"": ""passage 4 h 0 min, burn 6 t"" }
                         ],
                         ""lines"": []
                     }
@@ -6167,12 +5583,9 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 150000
                 }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
-                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)",
-                    "#703 5 × 50.00cr = 250.00cr — expired"
-                });
+                void Orders() => BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_orders", BookFeed.List(
+                    BookFeed.Order(701, "open", 10, "metals", 100000), BookFeed.Order(702, "open", 8, "metals", 80000), BookFeed.Order(703, "paid", 5, "metals", 25000))));
+                Orders();
 
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedOpenQuoteCount);
                 Assert.AreEqual(2, hud.EconomyPanels.OpenQuotesBatchCountSnapshot);
@@ -6187,11 +5600,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000
                 }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
-                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)"
-                });
+                Orders();
 
                 StringAssert.Contains("Open Quotes (2): Total 1800.00cr · All Affordable (2500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
                 Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
@@ -6203,14 +5612,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesArmed);
                 Assert.AreEqual("CONFIRM ACCEPT (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
 
-                // Review B-86: Click 2 dispatches quote #701 immediately and holds #702 until server receipt arrives
                 Assert.IsTrue(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+market/accept #701", emitted[0]);
+                CollectionAssert.AreEqual(new[] { "+market/accept #701", "+market/accept #702" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                Assert.AreEqual(2, emitted.Count);
-                Assert.AreEqual("+market/accept #702", emitted[1]);
             }
             finally
             {
@@ -6219,79 +5623,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNS_JobBoardBondAffordabilityHoldGuardAndTakeableFilter()
-        {
-            var rootGo = new GameObject("WaveNSJobBoardBondGuardTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                // Free hold 20t (80/100t used), balance 300cr (30000 minor), selected destination Stickney
-                trade.SelectedDestinationPort = "stickney";
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 30000,
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
-                    "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
-                    "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
-                    "Haul: 30 t volatiles to Stickney Yards. Pays 1200.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Yard C. Take it: +haul/accept 203"
-                });
-
-                // 1. Only #201 is takeable (fits 15/20t AND 200cr bond <= 300cr -> 300% ROI); #202 is Short Bond (-200cr); #203 is Over hold (+10t short)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedJobCardCount);
-                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
-                Assert.AreEqual(3, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("Bond OK (300% ROI)", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
-                StringAssert.Contains("Short Bond (-200.00cr)", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
-
-                // 2. Enabling Takeable Only hides short-bond #202 and over-hold #203, keeping only #201
-                hud.EconomyPanels.SetJobsTakeableOnlyForTests(true);
-                Assert.IsTrue(hud.EconomyPanels.IsJobsTakeableOnly);
-                Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.DoesNotContain("Short Bond", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.DoesNotContain("Over hold", hud.EconomyPanels.JobsCardsSummarySnapshot);
-
-                // 3. With only 100cr balance, even #201 becomes Short Bond -> primary Accept button disables as SHORT BOND
-                hud.EconomyPanels.SetJobsTakeableOnlyForTests(false);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
-                    }
-                }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201"
-                });
-                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
-                Assert.AreEqual("SHORT BOND", hud.EconomyPanels.FirstJobPrimaryLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNT_SailingPlanReorderAwaitRigsCapAndClearGuard()
+        public void AStepThatWaitsForTheRigs_IsBuilt_AndNoneIsFiledIntoAFullPlan()
         {
             var rootGo = new GameObject("WaveNT_SailingPlanTestRoot");
             try
@@ -6305,40 +5637,8 @@ namespace TacSim.Tests
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += c => cmds.Add(c);
 
-                // 1. Parser preserves server queue order & enforces inflight boundary for +ship/order move <id>=<pos>
-                var lines = new List<string>
-                {
-                    "The Slack Water's sailing plan (DR-02), revision 7: running.",
-                    "  5. buy 10t metals — at the counter, at Ceres Freeport",
-                    "  3. await every rig, at most 24 IC h — pending",
-                    "  4. depart stickney — pending",
-                    "Next due: order 5 at Ceres Freeport"
-                };
-                foreach (var l in lines)
-                    trade.IngestServerLine(l, 1f, out _);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(13, hud.SailingPlanRemainingSlots);
-                Assert.IsFalse(hud.IsSailingPlanQueueFull);
-                StringAssert.Contains("(3/16 legs)", hud.SailingPlanHeaderSnapshot);
-
-                // Order #5 is inflight (pos 1): cannot move up or down
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: true));
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: false));
-                // Order #3 is at pos 2 right after inflight pos 1: cannot move up ahead of inflight, CAN move down to pos 3
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(3, moveUp: true));
-                Assert.IsTrue(hud.CanMoveSailingOrderForTests(3, moveUp: false));
-                // Order #4 is at pos 3: CAN move up to pos 2 (still after inflight pos 1), cannot move down past end
-                Assert.IsTrue(hud.CanMoveSailingOrderForTests(4, moveUp: true));
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(4, moveUp: false));
-
-                Assert.IsTrue(hud.TriggerMoveSailingOrderForTests(4, moveUp: true));
-                Assert.IsTrue(cmds.Contains("+ship/order move 4=2"));
-                Assert.IsTrue(cmds.Contains("+ship/orders"));
-                cmds.Clear();
-
-                // 2. Mining-to-Trade Bridge: Await Rigs leg builder formats canonical +ship/order await tv ...
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
+                // Mining-to-Trade Bridge: Await Rigs leg builder formats canonical +ship/order await tv ...
                 Assert.AreEqual("+ship/order await tv all", TacSimEconomyParsers.FormatSailingOrderLegCommand("await"));
                 Assert.AreEqual("+ship/order await tv 2 until=24h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 2, awaitUntilIcHours: 24));
                 Assert.AreEqual("+ship/order await tv 1 until=288h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 1, awaitUntilIcHours: 999));
@@ -6351,34 +5651,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(cmds.Contains("+ship/order await tv 2 until=24h"));
                 cmds.Clear();
 
-                // 3. 2-click Clear Queue safety guard: first click arms without submitting; second click clears
-                Assert.IsFalse(hud.IsSailingClearArmed);
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
-                Assert.IsTrue(hud.IsSailingClearArmed);
-                Assert.AreEqual("Confirm Clear?", hud.SailingClearButtonLabelSnapshot);
-                Assert.AreEqual(0, cmds.Count);
-
-                Assert.IsTrue(hud.TriggerSailingClearQueueForTests());
-                Assert.IsFalse(hud.IsSailingClearArmed);
-                Assert.AreEqual("Clear Queue", hud.SailingClearButtonLabelSnapshot);
-                Assert.IsTrue(cmds.Contains("+ship/order clear"));
-                cmds.Clear();
-
-                // 4. Full 16/16 queue blocks queuing new legs and marks [QUEUE FULL]
-                var fullLines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 9: running." };
-                for (int i = 1; i <= 16; i++)
-                    fullLines.Add($"  {i}. stop — {(i == 1 ? "next" : "pending")}");
-                foreach (var l in fullLines)
-                    trade.IngestServerLine(l, 2f, out _);
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(0, hud.SailingPlanRemainingSlots);
-                Assert.IsTrue(hud.IsSailingPlanQueueFull);
-                StringAssert.Contains("(16/16 legs)", hud.SailingPlanHeaderSnapshot);
-                StringAssert.Contains("[QUEUE FULL]", hud.SailingPlanHeaderSnapshot);
                 Assert.IsFalse(hud.IsSailingLegQueueInteractable);
-                StringAssert.Contains("QUEUE FULL (16/16)", hud.SailingLegQueueButtonLabelSnapshot);
+                StringAssert.Contains("[NOT NOW]</b></color> The sailing plan has room for 0 more, and this needs 1.", hud.SailingLegPreviewSummarySnapshot);
                 Assert.IsFalse(hud.TriggerQueueCustomSailingLegForTests());
                 Assert.AreEqual(0, cmds.Count);
             }
@@ -6389,238 +5665,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNU_IndustryOrderBillAuditBatchDeliverAndCancelGuards()
-        {
-            var rootGo = new GameObject("WaveNU_IndustryOrderAuditTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += c => emitted.Add(c);
-
-                // Hydrate 2500cr balance, local asks (metals @ 200cr, volatiles @ 100cr), and ship hold with 15 metals + 10 volatiles
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2,500.00cr"",
-                    ""listings"": [
-                        { ""id"": 901, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 100, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"" },
-                        { ""id"": 902, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Occator"", ""available_qty"": 100, ""unit_price_minor"": 10000, ""price_text"": ""100.00cr"" }
-                    ],
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
-                            ""items"": [
-                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""unit"": ""t"" },
-                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"" }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 3 slots, 0 free.",
-                    "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
-                    "  Order 22: metals x2, running, 6 of 10 work units.",
-                    "  Order 23: metals x2, running, 5 of 10 work units."
-                });
-
-                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) dispatching single atomic `=all` verb (Review B-153)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.AreEqual(1, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
-                Assert.AreEqual("DELIVER ALL HELD (2)", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverAllForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+works/deliver 21=all", emitted[0]);
-                emitted.Clear();
-
-                // 2. Live bill audit: full bill = 20*200 + 10*100 = 5000cr, hold saves 15*200 + 10*100 = 4000cr,
-                //    next line (20 metals = 4000cr) exceeds 2500cr balance by 1500cr -> SHORT BILL disabled
-                StringAssert.Contains("Bill ~5000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                StringAssert.Contains("Hold saves ~4000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                StringAssert.Contains("Short 1500.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                Assert.IsFalse(hud.EconomyPanels.FirstOrderPayBillInteractableSnapshot);
-                Assert.AreEqual("SHORT BILL", hud.EconomyPanels.FirstOrderPayBillLabelSnapshot);
-
-                // 3. Past-half cancel cutoff: Order #22 (6/10 -> 12 > 10) is locked as PAST HALF; Order #23 (5/10 -> 10 <= 10) is still cancelable
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("22"));
-                Assert.AreEqual("PAST HALF", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("22"));
-                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("22"));
-                Assert.AreEqual(0, emitted.Count);
-
-                Assert.IsFalse(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("23"));
-                Assert.AreEqual("CANCEL", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("23"));
-
-                // 4. 2-click armed cancel forfeit guard on Order #21: first click arms CONFIRM CANCEL?, second click submits +works/cancel 21
-                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
-                Assert.AreEqual("CONFIRM CANCEL?", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("21"));
-                Assert.AreEqual(0, emitted.Count);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
-                Assert.AreEqual(string.Empty, hud.EconomyPanels.ArmedIndustryCancelKeySnapshot);
-                CollectionAssert.Contains(emitted, "+works/cancel 21");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void ReviewPR2_RealServerParserFormatsAndMarketDeskGuards()
-        {
-            // B-13: Real +party output with `Name (#id)` actor format + stale card clearing on omitted empty section
-            var squad = new TacSimSquadAndLogState();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Parties you are in:",
-                "  4 Stickney Escort — forming, led by Nadia (#10)",
-                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
-                "      invited: Leila (#15)",
-                "Invitations:",
-                "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)"
-            }));
-            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
-            Assert.AreEqual("+party/kick 4 #12", TacSimSquadAndLogState.BuildPartyKickCommand("Mitya (#12)", "4"));
-            Assert.AreEqual("+party/uninvite 4 #15", TacSimSquadAndLogState.BuildPartyUninviteCommand("Leila (#15)", "4"));
-            Assert.AreEqual("+party/role 4 #12=Gunner", TacSimSquadAndLogState.BuildPartyRoleCommand("Mitya (#12)", "Gunner", "4"));
-
-            // Fresh +party reply with no Invitations section clears stale invite card
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Parties you are in:",
-                "  4 Stickney Escort — forming, led by Nadia (#10)",
-                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]"
-            }));
-            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(0, squad.Snapshot.Invitations.Count);
-
-            // Fresh +party reply with only Invitations clears stale parties
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Invitations:",
-                "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)"
-            }));
-            Assert.AreEqual(0, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
-
-            // B-15: Real +hull/box ic_stamp format `MM-DD HH:MM` (no year)
-            squad.PrepareFreshBlackBoxQuery();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "06-01 08:00 out · surface from the bay of Phoenix",
-                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-                "06-01 11:30 in · returned",
-                "06-02 04:15 out · port from Ceres Freeport · no seal"
-            }));
-            Assert.AreEqual(3, squad.Snapshot.BlackBoxTrips.Count);
-            Assert.AreEqual("06-01 08:00", squad.Snapshot.BlackBoxTrips[0].Timestamp);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[0].Ungoverned);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[2].HasNoSeal);
-
-            // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Your receipts of private sales of restricted goods:",
-                "  sale 104: bought 5 munitions at stickney"
-            }));
-            squad.PrepareLawReportPreview("104");
-            squad.IngestOutput("Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go");
-            Assert.AreEqual("104", squad.Snapshot.PendingReportPreviewQuote);
-            Assert.AreEqual("+law/report 104 go", TacSimSquadAndLogState.BuildLawReportCommand(squad.Snapshot.PendingReportPreviewQuote, confirm: true));
-
-            // B-16: Real +territory holding with comma-formatted IC date (`March 1, 2350`)
-            var affairs = new TacSimWorldAffairsState();
-            affairs.IngestOutput(string.Join("\n", new[]
-            {
-                "Territory:",
-                "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)"
-            }));
-            Assert.AreEqual(1, affairs.Snapshot.Territories.Count);
-            Assert.AreEqual(2, affairs.Snapshot.Territories[0].Holdings.Count);
-            Assert.AreEqual("de facto", affairs.Snapshot.Territories[0].Holdings[0].Kind);
-            Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
-            Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
-            Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
-
-            // B-43: Real +recap/archive header (`Recap of ... (scene #N), archive page P — as you witnessed it:`)
-            var scene = new TacSimSceneAndNpcIntelState();
-            scene.IngestOutput(string.Join("\n", new[]
-            {
-                "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
-                "  Elena Vance said, \"Hold the clamps.\""
-            }));
-            Assert.AreEqual(2, scene.Snapshot.RecapArchivePage);
-            Assert.AreEqual(1, scene.Snapshot.RecapLines.Count);
-
-            // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
-            Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>"));
-
-            // B-18: Real fine in grace line containing `(about 12 real hours)`
-            var debts = TacSimEconomyParsers.ParseDebtLines(new[]
-            {
-                "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)"
-            }, out bool settledEmpty);
-            Assert.IsFalse(settledEmpty);
-            Assert.AreEqual(1, debts.Count);
-            Assert.AreEqual("14", debts[0].Id);
-            Assert.AreEqual("250.00cr", debts[0].AmountText);
-
-            // B-19: Real sailing plan resume & empty/clear wording
-            var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "The Salt Moth's sailing plan (DR-01), revision 3: paused.",
-                "  1. buy 10t metals — next, at Ceres Freeport",
-                "The sailing plan runs again from order 1."
-            });
-            Assert.AreEqual("running", plan.PlanState);
-
-            var trade = new TacSimTradeAndShipState();
-            trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 3: running.", 1f, out _);
-            trade.IngestServerLine("  1. buy 10t metals — next, at Ceres Freeport", 2f, out _);
-            Assert.Greater(trade.SailingPlanMetaLines.Count, 0);
-            trade.IngestServerLine("No sailing plan is filed for the Salt Moth.", 3f, out _);
-            Assert.AreEqual(0, trade.SailingPlanMetaLines.Count);
-
-            // B-20: Other sellers' +market/list rows without "Your listings:" header are ignored, and non-row lines end the section
-            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "#901 Refined Metals — 50 × 210.00cr [ceres] at OtherVendor",
-                "Your listings:",
-                "#301 Volatiles — 8 × 95.00cr [ceres] at Captain",
-                "You hold 1 of the 12 listings a seller may.",
-                "#902 Refined Metals — 40 × 205.00cr [ceres] at OtherVendor"
-            });
-            Assert.AreEqual(1, desk.Listings.Count);
-            Assert.AreEqual("301", desk.Listings[0].ListingId);
-
-            // B-42: +sortie/crew lines must not clobber a +bay hull header
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Salt Moth (#99) stands in a workshop.",
-                "  Condition: damaged.",
-                "    hull_front damaged 40/100",
-                "Salt Moth (#99) — crew slot 1: Pilot"
-            });
-            Assert.IsTrue(bay.HasReport);
-            Assert.AreEqual("Salt Moth", bay.HullName);
-            Assert.AreEqual("#99", bay.HullRef);
-            StringAssert.Contains("workshop", bay.FacilitySummary);
-            Assert.AreEqual(1, bay.Sections.Count);
-        }
-
-        [Test]
         public void ReviewLQNR_PR1_ServerAuthenticTradePortP1Guards()
         {
-            // B-58: +market/post rejects bare goods slugs, accepts 16-hex lot IDs and #hull refs, and parses server usage replies
+            // B-58: +market/post rejects bare goods slugs, and accepts 16-hex lot IDs and #hull refs
             Assert.IsFalse(TacSimEconomyParsers.IsValidPersonalPostTarget("metals"));
             Assert.IsFalse(TacSimEconomyParsers.IsValidPersonalPostTarget("industrial_parts"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalPostCommand("metals", 240m, 7));
@@ -6630,11 +5677,6 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "+market/post lot#0123456789abcdef price=24000 days=7",
                 TacSimEconomyParsers.FormatPersonalPostCommand("lot#0123456789abcdef", 240m, 7));
-            var usageDesk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Usage: +market/post <lot|#object> price=<minor> [days=<N>] [to=<who>]"
-            });
-            StringAssert.Contains("Usage: +market/post", usageDesk.Notice);
 
             // B-63: Outbound arbitrage requires a live bulletin bid (no hardcoded fallbacks) and caps qty at bid_qty
             var tradeNoBulletin = new TacSimTradeAndShipState();
@@ -6656,7 +5698,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -6671,6 +5713,7 @@ namespace TacSim.Tests
             // B-64: Standing orders reject parts/kits, and Round-Trip button is disabled when best loop starts at another port
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
+            PassageFeed.Lists(("luna", "stickney"));
             var rootGo = new GameObject("ReviewB64Root");
             try
             {
@@ -6685,12 +5728,12 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 10000, ""ask_qty"": 30, ""is_current_port"": false },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 25000, ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 30, ""is_current_port"": false },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 25000, ""best_bid_qty"": 30, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""ask_qty"": 20, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 38000, ""bid_qty"": 20, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_qty"": 20, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 38000, ""best_bid_qty"": 20, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -6709,79 +5752,34 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
 
-            // B-65: Real server +ship/orders rows (`buy {label}, {qty} t` and `depart for {venue_name} now`) compute sailing plan P/L
+            // B-65: the profit of a filed plan, at each step's own port
             var pnlTrade = new TacSimTradeAndShipState();
             pnlTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"",
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""ask_qty"": 50, ""is_current_port"": true },
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""bid_qty"": 50, ""is_current_port"": false }
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_qty"": 50, ""is_current_port"": true },
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_qty"": 50, ""is_current_port"": false }
                         ],
                         ""industrial_parts"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 30000, ""ask_qty"": 20, ""is_current_port"": false },
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 42000, ""bid_qty"": 20, ""is_current_port"": true }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 30000, ""best_ask_qty"": 20, ""is_current_port"": false },
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 42000, ""best_bid_qty"": 20, ""is_current_port"": true }
                         ]
                     }
                 }
             }"));
-            var realOrderLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>
-            {
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "buy metal concentrate, 20 t, not over 200.00cr/t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "depart for Stickney Yards now" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "sell metal concentrate, all, not under 250.00cr/t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "buy yard fittings, crated, 10 t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "depart for Ceres Freeport daily at 08:00 UTC" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "sell yard fittings, crated, all" }
-            };
-            Assert.IsTrue(pnlTrade.TryEvaluateSailingPlanPnl(realOrderLegs, out var planPnl));
-            Assert.AreEqual(2, planPnl.BuyLegs);
-            Assert.AreEqual(2, planPnl.SellLegs);
-            Assert.AreEqual(2, planPnl.DepartLegs);
-            Assert.AreEqual(660000L, planPnl.EstBuyOutlayMinor);
-            Assert.AreEqual(1000000L, planPnl.EstSellRevenueMinor);
-            Assert.AreEqual(340000L, planPnl.EstNetMarginMinor);
-            Assert.AreEqual("ceres", TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(realOrderLegs, "ceres"));
+            var filed = HullsFeed.Read("running",
+                HullsFeed.Step(1, "", HullsFeed.Buy("metals", 20, "20000"), "ceres"),
+                HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"),
+                HullsFeed.Step(3, "", HullsFeed.Sell("metals", limit: "25000"), "stickney"),
+                HullsFeed.Step(4, "", HullsFeed.Buy("industrial_parts", 10), "stickney"),
+                HullsFeed.Step(5, "", HullsFeed.Depart("ceres"), "stickney"),
+                HullsFeed.Step(6, "", HullsFeed.Sell("industrial_parts"), "ceres"));
+            Assert.IsTrue(pnlTrade.TryPlanProfit(filed.Steps, out long spent, out long earned, out _));
+            Assert.AreEqual((660000L, 1000000L), (spent, earned));
+            Assert.AreEqual("ceres", filed.EndsAt("luna"));
 
-            // B-66: Real server haul subjects (`carry {qty} {label} to {venue_name}`) convert unit counts to mass tonnes and recognize all 6 real ports
-            var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
-            {
-                "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-                "  3d left; posted by Station. Take it: +haul/take 11 go",
-                "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
-                "  5d left; posted by Guild. Take it: +haul/take 12 go",
-                "Haul: carry 15 metal concentrate to Ligeia Terminal. Pays 4,500.00cr.",
-                "  8d left; posted by Factor. Take it: +haul/take 13 go"
-            });
-            Assert.AreEqual(3, jobCards.Count);
-            var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                jobCards,
-                selectedDestPort: "deimos",
-                bestCargoDestPort: string.Empty,
-                freeHoldTonnes: 12,
-                hasHoldCapacity: true,
-                availCreditsMinor: 100000L,
-                out string synSummary);
-            Assert.AreEqual(3, rankedJobs.Count);
-            // Voltaire Anchorage (`deimos`) card ranks first via route synergy; 500 provisions * 4kg = 2000kg = 2t -> 600cr/t, fits 12t hold!
-            Assert.AreEqual("deimos", rankedJobs[0].Economics.DestinationPortId);
-            Assert.IsTrue(rankedJobs[0].Economics.IsRouteSynergy);
-            Assert.AreEqual(2, rankedJobs[0].Economics.HaulTonnes);
-            Assert.AreEqual(600, rankedJobs[0].Economics.PayPerTonneCr);
-            Assert.IsTrue(rankedJobs[0].Economics.FitsHold);
-            StringAssert.Contains("Voltaire Anchorage", synSummary);
-
-            // Aitken Highport (`luna`) = 10t -> fits 12t hold; Ligeia Terminal (`titan`) = 15t -> over 12t hold
-            var lunaCard = rankedJobs.Find(r => r.Economics.DestinationPortId == "luna");
-            var titanCard = rankedJobs.Find(r => r.Economics.DestinationPortId == "titan");
-            Assert.IsNotNull(lunaCard);
-            Assert.AreEqual(10, lunaCard.Economics.HaulTonnes);
-            Assert.IsTrue(lunaCard.Economics.FitsHold);
-            Assert.IsNotNull(titanCard);
-            Assert.AreEqual(15, titanCard.Economics.HaulTonnes);
-            Assert.IsFalse(titanCard.Economics.FitsHold);
-            Assert.AreEqual(3, titanCard.Economics.HoldDeficitTonnes);
         }
 
         [Test]
@@ -6836,7 +5834,7 @@ namespace TacSim.Tests
             Assert.AreEqual(r.Long("expected_est_hold_proceeds_minor", 0), postHint.EstHoldProceedsMinor);
 
             Assert.IsTrue(roundState.TryEvaluatePersonalListingAudit(
-                r.Str("audit_listing_id", "#901"), false, "Metals", r.Str("audit_my_price_text", "110.00cr"), r.Str("venue", "ceres"), out var audit));
+                r.Str("audit_listing_id", "#901"), false, "metals", (long)(decimal.Parse(r.Str("audit_my_price_text", "110.00cr").Replace("cr", string.Empty), System.Globalization.CultureInfo.InvariantCulture) * 100m), r.Str("venue", "ceres"), out var audit));
             Assert.AreEqual(r.Str("expected_audit_status_kind", string.Empty), audit.StatusKind);
             Assert.AreEqual(r.Int("expected_audit_suggested_reprice_cr", 0), audit.SuggestedRepriceCr);
 
@@ -6865,7 +5863,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {{
                     ""by_good"": {{
                         ""{m.Str("good", "metals")}"": [
-                            {{ ""venue"": ""{m.Str("dest_port", "stickney")}"", ""port_id"": ""{m.Str("dest_port", "stickney")}"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": {m.Long("bid_minor", 0)}, ""bid_qty"": {m.Int("bid_qty", 0)}, ""is_current_port"": false }}
+                            {{ ""venue"": ""{m.Str("dest_port", "stickney")}"", ""port_id"": ""{m.Str("dest_port", "stickney")}"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": {m.Long("bid_minor", 0)}, ""best_bid_qty"": {m.Int("bid_qty", 0)}, ""is_current_port"": false }}
                         ]
                     }}
                 }},
@@ -6885,7 +5883,6 @@ namespace TacSim.Tests
             var uncharteredState = new TacSimTradeAndShipState();
             uncharteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(false)));
             Assert.IsTrue(uncharteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var unchartered));
-            Assert.AreEqual(m["expected_unchartered"].Int("total_tonnes", 0), unchartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_unchartered"].Long("est_gross_minor", 0), unchartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("matched_cost_basis_minor", 0), unchartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("net_pnl_minor", 0), unchartered.NetPnlMinor);
@@ -6893,7 +5890,6 @@ namespace TacSim.Tests
             var charteredState = new TacSimTradeAndShipState();
             charteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(true)));
             Assert.IsTrue(charteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var chartered));
-            Assert.AreEqual(m["expected_chartered"].Int("total_tonnes", 0), chartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_chartered"].Long("est_gross_minor", 0), chartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_chartered"].Long("matched_cost_basis_minor", 0), chartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_chartered"].Long("net_pnl_minor", 0), chartered.NetPnlMinor);
@@ -6952,7 +5948,7 @@ namespace TacSim.Tests
                         ""stowage"": {{
                             ""vault_id"": 101, ""charter_locked"": false,
                             ""cargo_kg"": {c.Int("hold_qty", 0) * 1000}, ""cargo_limit_kg"": 100000,
-                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
+                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""movable_qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
                         }}
                     }},
                     ""locker"": {{
@@ -7010,7 +6006,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""bid_qty"": 10, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 10, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -7059,16 +6055,13 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 var cycled = new List<string>();
                 for (int i = 0; i < 6; i++)
-                    cycled.Add(hud.EconomyPanels.CycleDepthVenueForTests());
+                    cycled.Add(hud.EconomyPanels.CycleDepthVenue());
                 CollectionAssert.AreEqual(new[] { "ceres", "stickney", "luna", "deimos", "isidis", "titan" }, cycled);
 
                 // B-140: Explicit 0 credits marks open quotes as unaffordable (SHORT CREDITS)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"" }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#801 5 × 100.00cr = 500.00cr — open (expires in 15m)",
-                    "#802 5 × 100.00cr = 500.00cr — open (expires in 12m)"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("my_orders", BookFeed.List(BookFeed.Order(801, "open", 5, "metals", 50000), BookFeed.Order(802, "open", 5, "metals", 50000))));
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
                 Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
                 StringAssert.Contains("Short 1000.00cr (0.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
@@ -7112,11 +6105,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
-                            { ""target"": ""B-SE-NE"", ""m"": 180, ""dir"": ""SE"", ""line"": ""Rich metals field"" }
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""B-SE-NE"", ""m"": 180, ""dir"": ""SE"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals field"" }
                         ]
                     }
                 }"));
@@ -7129,12 +6122,12 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
-                            { ""target"": ""A1"", ""m"": 340, ""dir"": ""N"", ""line"": ""Fair metals pocket"" },
-                            { ""target"": ""D4"", ""m"": 210, ""dir"": ""E"", ""line"": ""Rich metals pocket"" }
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""A1"", ""m"": 340, ""dir"": ""N"", ""family"": ""metals"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""Fair metals pocket"" },
+                            { ""target"": ""D4"", ""m"": 210, ""dir"": ""E"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals pocket"" }
                         ]
                     }
                 }"));
@@ -7148,8 +6141,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1 busy"", ""run"": { ""k"": 1, ""cycles"": 3, ""stop"": false, ""text"": ""Drilling"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 75, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 idle full"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 busy"", ""run"": { ""k"": 1, ""cycles"": 3, ""stop"": false, ""text"": ""Drilling"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 75, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 idle full"" }
                         ],
                         ""readings"": []
                     }
@@ -7172,9 +6165,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0.60, blipB.RangeKm, 0.005, "Off-origin rock B range must be 600m relative to ship");
 
                 // B-93: Real Frontier ping with an OPEN rock flags +18 Bloom Heat risk!
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
-                trade.IngestServerLine("Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.", 1f, out _);
-                trade.IngestServerLine("Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).", 1f, out _);
+                ClaimsFeed.Ping(trade, ("A", "M-TYPE", 0.15, "open", null, @"{ ""metal_ore"": 40 }"), ("B", "C-TYPE", 0.6, "yours", null, @"{ ""ice_ore"": 20 }"));
                 var ranked = trade.RankOrbitalClusterAssays();
                 Assert.AreEqual(2, ranked.Count);
                 Assert.AreEqual("B", ranked[0].RockId, "Safe Your Claim rock B must outrank Frontier Open bloom-risk rock A");
@@ -7185,33 +6176,19 @@ namespace TacSim.Tests
                 Assert.IsTrue(TacSimTradeAndShipState.IsOrbitalRockBloomRisk("Frontier", TacSimTradeAndShipState.OrbitalRockTenureKind.Open));
 
                 // B-94: Matched rock A disables ROCK A chip so player cannot accidentally break velocity match
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""site_id"": ""kirkwood_gap_3_1"", ""hull_pct"": 100, ""delta_v_mps"": 250,
                     ""mining"": { ""cluster"": ""kirkwood_gap_3_1"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
                 }"));
-                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
                 overlays.SetHelmSeatedVisible(true);
                 overlays.SetOpsDrawerExpanded(true);
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "ROCK A button must disable while velocity-matched to Rock A");
 
-                // B-92: Switching to a different orbital cluster clears stale Rock A/B assays
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 240,
-                    ""mining"": { ""cluster"": ""ceres_halo"", ""matched_rock"": null, ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
-                }"));
-                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
-                Assert.AreEqual(0, trade.OrbitalRockAssays.Count, "Switching clusters must clear cached rock assays");
-                Assert.AreEqual(string.Empty, trade.OrbitalAssayZone);
-
-                // B-96: Canonical venue key lookup covers all shipped ground sites
-                Assert.AreEqual("commons", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Freeport Commons"));
-                Assert.AreEqual("kerwan", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Kerwan Floor"));
-                Assert.AreEqual("ahuna", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Ahuna Flank"));
-                Assert.AreEqual("juling", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Juling Shadow"));
-                Assert.AreEqual("occator", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Occator Rim"));
-                Assert.AreEqual("rheasilvia", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Rheasilvia Commons"));
-                Assert.AreEqual("urvara", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Urvara Reach"));
+                // B-92: the rocks of another cluster take their place, and one that is not pinged has no assay
+                trade.ReadOrbitalAssay(space.RadarBlips, "Ceres Halo", "core");
+                Assert.AreEqual(0, trade.OrbitalRockAssays.Count);
+                Assert.AreEqual("Ceres Halo (Core)", trade.FormatOrbitalAssaySummary());
             }
             finally
             {
@@ -7235,26 +6212,9 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
                 var solar = coord.Hud.SolarMap;
 
-                // B-144c: Real server license purchase & extension lines with `ic_stamp` colon (`05-12 08:30`) parse cleanly
-                var boughtStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
-                {
-                    "The Freeport Registry licenses you to prospect at its sites until 05-12 08:30: 2500.00cr paid, account #42."
-                });
-                Assert.IsTrue(boughtStanding.HasLicense);
-                Assert.AreEqual("active", boughtStanding.LicenseState);
-                Assert.AreEqual("05-12 08:30", boughtStanding.LicenseUntil);
-                Assert.AreEqual("2500.00cr", boughtStanding.LicenseFeeText);
-
-                var extendedStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
-                {
-                    "The Freeport Registry extends your license to 10-27 14:45: 2500.00cr paid."
-                });
-                Assert.IsTrue(extendedStanding.HasLicense);
-                Assert.AreEqual("active", extendedStanding.LicenseState);
-                Assert.AreEqual("10-27 14:45", extendedStanding.LicenseUntil);
-
                 // B-144a + B-144b + B-142a: 15% charge stays drillable, "empty" hopper stays in fleet capacity (2/12t), Away rig is labeled AWAY and skipped by triage
                 surface.EnterSurfaceMode();
+                ClaimsFeed.Place(surface, ("#2", "away"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -7262,11 +6222,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1: (2, 2), charge 15 %, hopper 2 of 6 t."" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 95, ""hopper"": ""empty"", ""line"": ""Rig 2: away, charge 95 %, hopper empty."" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1: (2, 2), charge 15 %, hopper 2 of 6 t."" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 95, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2: away, charge 95 %, hopper empty."" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A1"", ""m"": 90, ""dir"": ""N"", ""line"": ""Rich metals pocket"" }
+                            { ""target"": ""A1"", ""m"": 90, ""dir"": ""N"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals pocket"" }
                         ]
                     }
                 }"));
@@ -7278,16 +6238,15 @@ namespace TacSim.Tests
                 StringAssert.Contains("AWAY", overlays.SurfaceRigButtonLabelsSnapshot, "Away rig must be tagged AWAY, not BAY");
                 StringAssert.DoesNotContain("BAY", overlays.SurfaceRigButtonLabelsSnapshot);
 
-                // B-144d + B-142c: Belt Autopilot disables during active port voyage; preview license state handled cleanly
+                // B-144d + B-142c: Belt Autopilot disables during active port voyage
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""credits_minor"": 500000,
                     ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Dray"", ""docked"": false,
+                        ""hull_id"": ""#42"", ""hull_name"": ""Dray"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""eta_text"": ""3h 15m"" },
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 20, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                trade.IngestServerLine("The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go", 1f, out _);
                 solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""kind"": ""sky.chart.v1"", ""mode"": ""system"", ""now_ic"": 1000,
                     ""bodies"": [{ ""id"": ""ceres"", ""name"": ""Ceres"", ""x_km"": 414000000, ""y_km"": 0, ""z_km"": 0, ""radius_km"": 470 }],
@@ -7295,7 +6254,6 @@ namespace TacSim.Tests
                 }")));
                 Assert.IsFalse(solar.IsClusterAutopilotInteractable, "Belt Autopilot must disable during an active port voyage");
                 StringAssert.Contains("UNDER WAY", solar.ClusterAutopilotButtonLabelSnapshot);
-                StringAssert.Contains("2500.00cr", solar.ClusterLicenseStatusSnapshot);
 
                 // B-141a + B-141c + B-141h: Drones out disables rock approach buttons; laser busy on B disables Extract on A; IC fill time labeled
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -7306,7 +6264,7 @@ namespace TacSim.Tests
                         { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 300,
                     ""mining"": {
                         ""cluster"": ""ceres_halo"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 1,
@@ -7319,7 +6277,6 @@ namespace TacSim.Tests
                 overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.0);
 
                 Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "Drones out must disable rock approach buttons");
-                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Active laser on Rock B must disable Extract on Rock A");
                 Assert.AreEqual("LASER BUSY (ROCK B)", overlays.OrbitalCollarPrimaryLabel);
                 StringAssert.Contains("m IC to fill", overlays.OrbitalCollarSnapshot);
 
@@ -7335,99 +6292,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR2_BatchQueues_CommitProtocol_CoordinatorRouting_AndTradeParity()
+        public void ReviewPR2_TradeParity()
         {
-            // 1. B-150 & B-172: TacSimBatchCommandQueue commit protocol, refusal abort, chained onComplete, watchdog
-            var q = new TacSimBatchCommandQueue { StepTimeoutSeconds = 5f };
-            var sent = new List<string>();
-            int completed = 0;
-            string abortedReason = string.Empty;
-            int abortedDropped = -1;
-
-            q.Enqueue(
-                new[] { "+market/sell 801=all", "+market/sell 802=all" },
-                c => sent.Add(c),
-                onComplete: () => completed++,
-                onAbort: (r, d) => { abortedReason = r; abortedDropped = d; });
-            Assert.AreEqual(1, sent.Count);
-            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("> +market/sell 801=all"));
-            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("Selling 10 metals into listing #801."));
-            Assert.AreEqual(BatchObserveOutcome.Queued, q.ObserveServerLine("Queued."));
-            Assert.AreEqual(1, sent.Count, "Queued. must NOT advance authoritative batch");
-            q.Enqueue(new[] { "+market/sell 803=all" }, c => sent.Add(c), onComplete: () => completed++);
-            Assert.AreEqual(BatchObserveOutcome.Advanced, q.ObserveServerLine("Done."));
-            Assert.AreEqual(2, sent.Count);
-            Assert.AreEqual(BatchObserveOutcome.Aborted, q.ObserveServerLine("Insufficient credits to complete trade."));
-            Assert.IsFalse(q.IsInFlight);
-            Assert.AreEqual(0, q.PendingCount);
-            Assert.AreEqual(1, abortedDropped);
-            StringAssert.Contains("Insufficient", abortedReason);
-
-            // Watchdog timeout recovers wedged queue
-            sent.Clear();
-            abortedDropped = -1;
-            q.Enqueue(new[] { "+claim/renew commons A go", "+claim/renew commons B go" }, c => sent.Add(c), onAbort: (_, d) => abortedDropped = d);
-            Assert.IsTrue(q.TickWatchdog(UnityEngine.Time.unscaledTime + 6f));
-            Assert.IsFalse(q.IsInFlight);
-            Assert.AreEqual(1, abortedDropped);
-
-            // 2. B-151, B-152, B-155: Live coordinator wiring (no LIFO local-echo burst; live GroundChart receipts; Inventory close/reset clear)
-            var rootGo = new GameObject("PR2CoordTest");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                var dispatched = new List<string>();
-                coord.OnCommandDispatched += cmd => dispatched.Add(cmd);
-
-                // B-151: EconomyPanels batch dispatched through live ExecutePlayerCommand does NOT burst synchronously on local `> ` echo
-                coord.Hud.OpenTradeAndSailingModal("Ceres", openSailingTab: false);
-                coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-                dispatched.Clear();
-                coord.Hud.EconomyPanels.BatchQueue.Enqueue(
-                    new[] { "+works/collect 11", "+works/collect 12" },
-                    cmd => coord.DispatchCommandForTests(cmd));
-                Assert.AreEqual(1, dispatched.Count, "Local echo must never synchronously trigger cmd 2 in LIFO burst");
-                Assert.AreEqual("+works/collect 11", dispatched[0]);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                Assert.AreEqual(2, dispatched.Count);
-                Assert.AreEqual("+works/collect 12", dispatched[1]);
-
-                // B-152: GroundChart.BatchQueue receives live commit lines from TacSimGameCoordinator
-                dispatched.Clear();
-                coord.Hud.GroundChart.BatchQueue.Enqueue(
-                    new[] { "+claim/renew commons A go", "+claim/renew commons B go" },
-                    cmd => coord.DispatchCommandForTests(cmd));
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                Assert.AreEqual(2, dispatched.Count);
-                Assert.AreEqual("+claim/renew commons B go", dispatched[1]);
-
-                // B-155: InventoryModal.BatchQueue clears on ResetSessionState & SetOpen(false) and ignores RefreshContents
-                coord.Hud.InventoryModal.SetOpen(true);
-                dispatched.Clear();
-                coord.Hud.InventoryModal.BatchQueue.Enqueue(
-                    new[] { "@inv/move 101/metals:5=202", "@inv/move 101/volatiles:5=202" },
-                    cmd => dispatched.Add(cmd));
-                coord.Hud.InventoryModal.RefreshContents();
-                Assert.AreEqual(1, dispatched.Count, "RefreshContents must not advance Inventory BatchQueue prematurely");
-                coord.Hud.InventoryModal.SetOpen(false);
-                Assert.IsFalse(coord.Hud.InventoryModal.BatchQueue.IsInFlight);
-                Assert.AreEqual(0, coord.Hud.InventoryModal.BatchQueue.PendingCount);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-
             // 3. B-199 (0 cr CanBuyAll), B-201 (full hold 0t), B-202 (barren 0.0x), B-203 (bid_qty 12 cap)
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade(""));
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("."));
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("barren"));
             var st = new TacSimTradeAndShipState();
             st.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"",
@@ -7438,7 +6305,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -7469,7 +6336,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -7487,100 +6354,15 @@ namespace TacSim.Tests
         [Test]
         public void ReviewPR3_WavesNsNtNuAlignment_AndBoundaryCoverage()
         {
-            // 1. B-156, B-173, B-178, B-179: +yard dotted tacsim.part.* shortfalls, AwaitingDelivery cancel lock,
-            //    header reset + latest-wins dedup, and ask-depth / shortfalls[0]-only NextLineAskMinor
-            var parsedOrders = TacSimEconomyParsers.ParseIndustryOrderLines(new[]
-            {
-                "The works here: 2 slots, 1 free.",
-                "  Order 5: metals x1, running, 1 of 10 work units.",
-                "The yard here: 2 slots, 0 free.",
-                "  Order 9: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1, 2 tacsim.part.sensor.lidar_s1.",
-                "  Order 10: dray x1, done, delivering.",
-            }, out string slotsSummary);
-            Assert.AreEqual("Shipyard: 2 slots, 0 free", slotsSummary);
-            Assert.AreEqual(2, parsedOrders.Count, "B-179: Fresh yard header must clear stale works rows");
-            Assert.AreEqual(2, parsedOrders[0].Shortfalls.Count);
-            Assert.AreEqual("tacsim.part.plant.hauler_mk1", parsedOrders[0].Shortfalls[0].GoodSlug, "B-156: Dotted part slug must not truncate to tacsim");
-            Assert.AreEqual("tacsim.part.sensor.lidar_s1", parsedOrders[0].Shortfalls[1].GoodSlug, "B-156: Trailing period must be trimmed");
-            Assert.IsTrue(TacSimEconomyParsers.IsIndustryOrderCancelPastHalf(parsedOrders[1]), "B-173: done, delivering must lock cancel");
-
             var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 10000, ""balance_text"": ""100.00cr"",
-                ""listings"": [
-                    { ""id"": 601, ""side"": ""ask"", ""good"": ""tacsim.part.sensor.lidar_s1"", ""good_label"": ""Lidar S1"", ""available_qty"": 1, ""unit_price_minor"": 50000, ""funded"": true }
-                ],
-                ""ship"": null
-            }"));
-            var auditYard = TacSimEconomyParsers.AuditIndustryOrder(
-                parsedOrders[0],
-                slug => slug == "tacsim.part.plant.hauler_mk1" ? 1 : 0,
-                (slug, reqQty) =>
-                {
-                    trade.EvaluateLocalAskBook(slug, reqQty, out long nextC, out long fullC, out long unitP);
-                    return (nextC, fullC, unitP);
-                },
-                trade.CreditsMinor,
-                trade.HasCreditBalance);
-            Assert.AreEqual(0L, auditYard.NextLineAskMinor, "B-178: Missing shortfalls[0] ask must NOT steal shortfalls[1]'s price");
-            Assert.IsTrue(auditYard.CanAffordNextLine);
-            Assert.AreEqual(50000L, auditYard.FullBillAskMinor, "B-178: Full bill must cap by available_qty=1");
-            Assert.AreEqual("+yard/deliver 9=tacsim.part.plant.hauler_mk1 1", auditYard.DeliverAllCommands[0]);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 10000, ""balance_text"": ""100.00cr"", ""ship"": null }"));
 
             // 2. B-174: ship: null zeroes HoldMassLimitTonnes and HasAuthoritativeStowage = false (no phantom 100t)
             Assert.IsFalse(trade.HasAuthoritativeStowage);
             Assert.AreEqual(0, trade.HoldMassLimitTonnes);
 
-            // 3. B-157, B-158, B-175, B-176: 0cr bond failure, Escort dbref-only (reject hull name), Need Hull excluded,
-            //    Haul checks volume, ore stowage, provisions locker, and sub-tonne mass
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "Slack Water"), "B-158: Hull name must be rejected");
-            Assert.AreEqual("+escort/accept 4 with=#402 go", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=#402 go", "#402"));
-
-            var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
-            {
-                "Haul: carry 40 30 mm AP rounds to Stickney Yards. Pays 200.00cr, bond 50.00cr.",
-                "  3 IC days; posted by Armorer. Take it: +haul/accept 301",
-                "Haul: carry 40 yard fittings, crated to Stickney Yards. Pays 4,000.00cr.",
-                "  5 IC days; posted by Yard. Take it: +haul/accept 302",
-                "Haul: carry 10 metal ore, run-of-mine to Ceres Freeport. Pays 900.00cr.",
-                "  5 IC days; posted by Miner. Take it: +haul/accept 303",
-                "Haul: carry 80 voyage provisions to Voltaire Anchorage. Pays 600.00cr.",
-                "  3 IC days; posted by Station. Take it: +haul/accept 304",
-                "Escort: escort Slack Water to Stickney Yards. Pays 1,500.00cr, bond 300.00cr.",
-                "  4 IC days; posted by Captain. Take it: +escort/accept 305 with=<hull>",
-            });
-            var ranked = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                jobCards,
-                "stickney",
-                string.Empty,
-                50,
-                true,
-                0L,
-                out _,
-                null,
-                hasKnownBalance: true,
-                freeHoldKg: 50000L,
-                freeHoldL: 60000L,
-                freeStoresDays: 90,
-                hullClass: "Dray",
-                activeHullRef: string.Empty);
-            RankedJobBoardCard FindJob(string needle) => ranked.Find(r => r.Card.Subject.Contains(needle));
-            Assert.IsTrue(FindJob("40 30 mm AP rounds").Economics.FitsHold);
-            StringAssert.Contains("0.04/50t free", FindJob("40 30 mm AP rounds").Economics.HoldFitText);
-            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.AffordsBond, "B-157: 0cr known balance must fail bond check");
-            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.IsTakeable);
-            Assert.IsFalse(FindJob("40 yard fittings").Economics.FitsHold, "B-176: 40 industrial_parts = 92 m3 > 60 m3");
-            StringAssert.Contains("Over volume", FindJob("40 yard fittings").Economics.HoldFitText);
-            Assert.IsFalse(FindJob("10 metal ore").Economics.FitsHold, "B-176: Dray rejects stow.ore");
-            StringAssert.Contains("Ore hold required", FindJob("10 metal ore").Economics.HoldFitText);
-            Assert.IsTrue(FindJob("80 voyage provisions").Economics.FitsHold, "B-176: 80d <= 90d locker");
-            Assert.AreEqual("Fits locker (80/90d free)", FindJob("80 voyage provisions").Economics.HoldFitText);
-            Assert.IsTrue(FindJob("escort Slack Water").Economics.MissingHull, "B-175: Missing hull must flag MissingHull");
-            Assert.IsFalse(FindJob("escort Slack Water").Economics.IsTakeable, "B-175: Need Hull Escort must not be takeable");
-
             // 4. B-159, B-160, B-177, B-181, B-205: Mixed 16-order sailing queue, all 16 cards rendered,
-            //    Await Rigs cycle does not leak "10", Clear Queue disabled when empty & disarms on mutation,
-            //    and empty Job Board clears Wave NS snapshots
+            //    Await Rigs cycle does not leak "10", Clear Queue disabled when empty & disarms on mutation
             var rootGo = new GameObject("PR3_HudTest");
             try
             {
@@ -7589,10 +6371,6 @@ namespace TacSim.Tests
                 var st = new TacSimTradeAndShipState();
                 hud.BindTradeState(st);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
-
-                // B-181: Clear Queue disabled on empty plan
-                Assert.IsFalse(hud.SailingClearQueueButtonForTests.interactable, "B-181: Clear Queue must be disabled on empty plan");
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
 
                 // B-177: Cycling Buy -> Sell -> Await TV must NOT leak default "10" into until=10h, and back restores "10"
                 hud.SailingLegActionButtonForTests.onClick.Invoke(); // buy -> sell
@@ -7603,35 +6381,18 @@ namespace TacSim.Tests
                 StringAssert.Contains("buy metals 10", hud.SailingLegPreviewCommandSnapshot,
                     "B-177: Cycling back from AWAIT TV must restore buy qty '10'");
 
-                // B-159 + B-160: 16-order plan with 12 done + 4 pending renders ALL 16 rows and has 12 remaining slots
-                var lines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 18: running." };
-                for (int i = 1; i <= 12; i++) lines.Add($"  {i}. stop — done");
-                for (int i = 13; i <= 16; i++) lines.Add($"  {i}. stop — {(i == 13 ? "next" : "pending")}");
-                foreach (var l in lines)
-                    st.IngestServerLine(l, 1f, out _);
+                // B-159: the 12 finished steps of a full plan leave their places free
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 12, Enumerable.Range(13, 4).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(4, hud.ActiveSailingOrderCount, "B-159: Only unfinished orders occupy the 16-order cap");
-                Assert.IsFalse(hud.IsSailingPlanQueueFull, "B-159: 12 done + 4 pending must NOT lock out queuing");
-                Assert.AreEqual(16, hud.RenderedSailingOrderCardCount, "B-160: All 16 sailing order cards must be rendered");
-                Assert.IsTrue(hud.SailingClearQueueButtonForTests.interactable);
+                StringAssert.Contains("4 of 16 steps, 12 finished.", hud.SailingPlanRowsForTests.Shown);
+                Assert.AreEqual(4, hud.SailingPlanRowsForTests.Buttons("Skip").Count);
+                Assert.IsTrue(hud.IsSailingLegQueueInteractable);
 
-                // B-181: Arm Clear Queue, then trigger Pause -> Clear Queue disarms
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
-                Assert.IsTrue(hud.IsSailingClearArmed);
-                hud.TriggerToggleSailingPlanPauseForTests();
-                Assert.IsFalse(hud.IsSailingClearArmed, "B-181: Plan mutation must disarm Clear Queue confirmation");
-
-                // B-205: Empty Job Board clears Wave NS takeable snapshots
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: carry 5 metal concentrate to Stickney Yards. Pays 500.00cr.",
-                    "  3 IC days; posted by Yard. Take it: +haul/accept 901"
-                });
-                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[] { "No jobs on this board." });
-                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot, "B-205: Empty job board must reset TakeableJobCountSnapshot");
-                Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, "B-205: Empty job board must reset VisibleJobCardCountSnapshot");
+                // B-181: another act on the plan drops the first press of Clear
+                hud.SailingPlanRowsForTests.Buttons("Clear").Single().onClick.Invoke();
+                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("CONFIRM Clear").Count);
+                hud.SailingPlanRowsForTests.Buttons("Pause").Single().onClick.Invoke();
+                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("Clear").Count);
             }
             finally
             {

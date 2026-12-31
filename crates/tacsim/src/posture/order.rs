@@ -201,6 +201,22 @@ pub fn tv(
     }
 }
 
+/// **Whether `actor`, `aboard` their ship or not, may set her posture now** (this module's head, 4;
+/// [`ship`]). `name` is how the refusal names her.
+///
+/// # Errors
+///
+/// [`POSTURE_OOC`], [`POSTURE_SHIP_ABOARD`].
+pub(crate) fn ship_open(w: &World, actor: ObjId, name: &str, aboard: bool) -> Result<(), CmdError> {
+    if ooc(w, actor) {
+        return Err(CmdError::msg(POSTURE_OOC));
+    }
+    if !aboard {
+        return Err(CmdError::msg(POSTURE_SHIP_ABOARD.replace("{unit}", name)));
+    }
+    Ok(())
+}
+
 /// **`+ship/posture [word]`** (this module's head, 4): the ship's posture read, or set at
 /// once by her commander from aboard her. `name` is how the answer names her and `aboard`
 /// whether the actor is aboard her now.
@@ -227,12 +243,7 @@ pub fn ship(
         return Err(CmdError::msg(POSTURE_SHIP_USAGE));
     };
     let posture = word(typed)?;
-    if ooc(ctx.w, ctx.actor) {
-        return Err(CmdError::msg(POSTURE_OOC));
-    }
-    if !aboard {
-        return Err(CmdError::msg(POSTURE_SHIP_ABOARD.replace("{unit}", name)));
-    }
+    ship_open(ctx.w, ctx.actor, name, aboard)?;
     set_present(ctx, hull, name, posture)
 }
 

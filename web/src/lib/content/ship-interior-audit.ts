@@ -2,6 +2,7 @@
 // Crew Provisions Endurance & Payload Ceiling Analyzer, and Immutable Hatch/Berth
 // Mutators for ShipUnitStudio (Content Studio PR 35).
 import type { JsonValue } from "../proto";
+import { PROVISIONS_KG_PER_CREW_DAY, PROVISIONS_L_PER_CREW_DAY } from "./ship-logistics-rail-audit";
 
 export interface ShipAsymmetricHatch {
   fromRoomId: string;
@@ -146,11 +147,10 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
     });
   }
 
-  // Shipped `market/goods.json` provisions ration: 4 kg and 10 L per crew-day.
   const massEnduranceDays =
-    berths > 0 && provisionsMassKg > 0 ? provisionsMassKg / (berths * 4) : null;
+    berths > 0 && provisionsMassKg > 0 ? provisionsMassKg / (berths * PROVISIONS_KG_PER_CREW_DAY) : null;
   const volEnduranceDays =
-    berths > 0 && provisionsVolumeL > 0 ? provisionsVolumeL / (berths * 10) : null;
+    berths > 0 && provisionsVolumeL > 0 ? provisionsVolumeL / (berths * PROVISIONS_L_PER_CREW_DAY) : null;
   const crewEnduranceDays =
     massEnduranceDays !== null
       ? Number(
@@ -200,7 +200,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
 
   if (!berthsInSync) {
     findings.push({
-      severity: "warning",
+      severity: "error",
       code: "BERTH_SLOT_MISMATCH",
       message: `logistics.berths (${berths}) differs from interior.berths_slot.maximum_items (${berthsSlotMax}).`,
     });
@@ -237,7 +237,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
   }
   if (storeRoomId && !roomById.has(storeRoomId)) {
     findings.push({
-      severity: "warning",
+      severity: "error",
       code: "MISSING_STORE_ROOM",
       message: `Stowage room '${storeRoomId}' does not match any interior room.`,
     });
@@ -376,7 +376,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
     if (!e.bidirectional && e.from !== e.to && !directedPairs.has(`${e.to}->${e.from}`)) {
       asymmetricHatches.push({ fromRoomId: e.from, toRoomId: e.to });
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "ONE_WAY_HATCH",
         message: `One-way bulkhead hatch ${e.from} -> ${e.to} lacks a return exit name.`,
       });
@@ -584,10 +584,10 @@ export function syncShipBerthSlotCapacity(doc: JsonValue): JsonValue {
 }
 
 /**
- * 1-click canonical healer for ship interiors:
- * syncs berths_slot, strips self-loops/non-walkable exits, merges duplicate opposite exit pairs,
- * completes 1-way hatches to canonical 2-name bidirectional pairs, links unreachable walkable
- * rooms to the boarding airlock, and prunes invalid gauge references.
+ * Mend the exits and the berths slot where the loader refuses them and there is one answer (Q-53-21): the
+ * berth count, an exit name that is missing, and two exits that join the same rooms and give no name twice in
+ * different words. A name that is no room of the ship stays as the author wrote it, and no hatch is added
+ * for a room that cannot be reached.
  */
 export function healShipInterior(
   doc: JsonValue,
@@ -609,149 +609,43 @@ export function healShipInterior(
     }
   }
 
-  const walkableSet = new Set<string>();
-  const walkableList: string[] = [];
+  const walkable = new Set<string>();
   for (const rawRoom of asArray(interior.rooms)) {
     const r = asObject(rawRoom);
-    if (!r) continue;
-    const id = asString(r.id);
-    if (id && asString(r.kind, "walkable") === "walkable") {
-      walkableSet.add(id);
-      walkableList.push(id);
-    }
+    if (r && asString(r.kind, "walkable") === "walkable") walkable.add(asString(r.id));
   }
-
-  const airlock = asString(interior.space);
-  const anchor = walkableSet.has(airlock) ? airlock : (walkableList[0] ?? "");
-  if (anchor && (!airlock || !walkableSet.has(airlock))) {
-    interior.space = anchor;
+  const pairs: Array<{ exit: JsonObject; from: string; to: string; names: string[] }> = [];
+  const kept = asArray(interior.exits).filter((raw) => {
+    const exit = asObject(raw);
+    const from = asString(exit?.from);
+    const to = asString(exit?.to);
+    const names = asArray(exit?.names).map((n) => (exitDisplayName(asString(n)) ? asString(n) : ""));
+    if (!exit || !from || !to || from === to || !walkable.has(from) || !walkable.has(to) || names.length > 2) {
+      return true;
+    }
+    while (names.length < 2) names.push("");
+    for (const other of pairs) {
+      const same = other.from === from && other.to === to;
+      if (!same && !(other.from === to && other.to === from)) continue;
+      const mine = same ? names : [names[1]!, names[0]!];
+      if (mine.some((n, i) => n && other.names[i] && n !== other.names[i])) continue;
+      other.names = other.names.map((n, i) => n || mine[i]!);
+      fixedCount++;
+      return false;
+    }
+    pairs.push({ exit, from, to, names });
+    return true;
+  });
+  if (kept.length !== asArray(interior.exits).length) interior.exits = kept;
+  for (const { exit, from, to, names } of pairs) {
+    const whole = [names[0] || to, names[1] || from];
+    if (JSON.stringify(whole) === JSON.stringify(exit.names)) continue;
+    exit.names = whole;
     fixedCount++;
-  }
-
-  // Normalize exits: strip invalid/self-loop, merge duplicate pairs preserving reverse name, ensure 2 valid names
-  const mergedByPair = new Map<string, { from: string; to: string; fwd: string; rev: string }>();
-  const normalizedExits: JsonValue[] = [];
-  const rawExits = asArray(interior.exits);
-  let exitsChanged = false;
-  for (const rawEx of rawExits) {
-    const ex = asObject(rawEx);
-    if (!ex) {
-      fixedCount++;
-      exitsChanged = true;
-      continue;
-    }
-    const from = asString(ex.from);
-    const to = asString(ex.to);
-    if (!from || !to || from === to || !walkableSet.has(from) || !walkableSet.has(to)) {
-      fixedCount++;
-      exitsChanged = true;
-      continue;
-    }
-    const names = asArray(ex.names).filter((n): n is string => typeof n === "string");
-    const fwdRaw = exitDisplayName(names[0]).length > 0 ? names[0]! : "";
-    const revRaw = exitDisplayName(names[1]).length > 0 ? names[1]! : "";
-    const key = canonicalPairKey(from, to);
-    const existing = mergedByPair.get(key);
-    if (existing) {
-      fixedCount++;
-      exitsChanged = true;
-      if (existing.from === to && existing.to === from && !existing.rev && fwdRaw) {
-        existing.rev = fwdRaw;
-      } else if (existing.from === from && existing.to === to && !existing.rev && revRaw) {
-        existing.rev = revRaw;
-      }
-      continue;
-    }
-    const entry = {
-      from,
-      to,
-      fwd: fwdRaw,
-      rev: revRaw,
-    };
-    if (names.length !== 2 || !fwdRaw || !revRaw) {
-      fixedCount++;
-      exitsChanged = true;
-    }
-    mergedByPair.set(key, entry);
-  }
-  for (const item of mergedByPair.values()) {
-    normalizedExits.push({
-      from: item.from,
-      to: item.to,
-      names: [item.fwd || item.to, item.rev || item.from],
-    });
-  }
-
-  // BFS reachability from anchor and link each unreachable walkable component with a single hatch
-  if (anchor) {
-    const adj = new Map<string, Set<string>>();
-    const linkUndirected = (u: string, v: string) => {
-      const a = adj.get(u) ?? new Set<string>();
-      a.add(v);
-      adj.set(u, a);
-      const b = adj.get(v) ?? new Set<string>();
-      b.add(u);
-      adj.set(v, b);
-    };
-    for (const item of mergedByPair.values()) {
-      linkUndirected(item.from, item.to);
-    }
-    const visited = new Set<string>();
-    const exploreFrom = (start: string) => {
-      visited.add(start);
-      const q: string[] = [start];
-      while (q.length > 0) {
-        const cur = q.shift()!;
-        for (const nxt of adj.get(cur) ?? []) {
-          if (!visited.has(nxt)) {
-            visited.add(nxt);
-            q.push(nxt);
-          }
-        }
-      }
-    };
-    exploreFrom(anchor);
-    for (const roomId of walkableList) {
-      if (!visited.has(roomId)) {
-        normalizedExits.push({
-          from: anchor,
-          to: roomId,
-          names: [roomId, anchor],
-        });
-        linkUndirected(anchor, roomId);
-        exploreFrom(roomId);
-        fixedCount++;
-        exitsChanged = true;
-      }
-    }
-  }
-  if (exitsChanged) {
-    interior.exits = normalizedExits;
-  }
-
-  // Prune invalid gauges
-  const gauges = asObject(interior.gauges);
-  const stowage = asObject(logistics?.stowage);
-  if (gauges) {
-    for (const [gaugeKey, rawRooms] of Object.entries(gauges)) {
-      if (!stowage || !(gaugeKey in stowage)) {
-        delete gauges[gaugeKey];
-        fixedCount++;
-        continue;
-      }
-      const list = asArray(rawRooms).filter((r): r is string => typeof r === "string");
-      const validRooms = list.filter((r) => walkableSet.has(r));
-      if (validRooms.length !== list.length) {
-        gauges[gaugeKey] = validRooms;
-        fixedCount++;
-      }
-    }
   }
 
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
-
-export type ShipInteriorResilienceGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface ShipInteriorResilienceReport {
   audit: ShipInteriorAuditReport;
@@ -767,7 +661,6 @@ export interface ShipInteriorResilienceReport {
   aliasCollisionCount: number;
   payloadOverCeiling: boolean;
   resilienceScore: number;
-  resilienceGrade: ShipInteriorResilienceGrade;
   needsHealing: boolean;
 }
 
@@ -776,7 +669,6 @@ export interface ShipInteriorFullHealResult {
   healed: boolean;
   baseFixes: number;
   payloadCeilingRaised: boolean;
-  storeRoomFixed: number;
   aliasesFixed: number;
   baysFixed: number;
   totalFixes: number;
@@ -791,14 +683,6 @@ function cmpOrdinal(a: string, b: string): number {
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
-}
-
-function gradeForResilience(score: number): ShipInteriorResilienceGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 export function analyzeShipInteriorResilience(
@@ -839,7 +723,6 @@ export function analyzeShipInteriorResilience(
       aliasCollisionCount,
       payloadOverCeiling,
       resilienceScore: score,
-      resilienceGrade: gradeForResilience(score),
       needsHealing: payloadOverCeiling,
     };
   }
@@ -973,8 +856,7 @@ export function analyzeShipInteriorResilience(
   const penalty =
     Math.min(72, audit.errorCount * 16) + Math.min(28, audit.warningCount * 7);
   const resilienceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const resilienceGrade = gradeForResilience(resilienceScore);
-  const needsHealing = audit.errorCount > 0 || audit.warningCount > 0;
+  const needsHealing = mendShipInterior(doc).totalFixes > 0;
 
   return {
     audit,
@@ -990,45 +872,29 @@ export function analyzeShipInteriorResilience(
     aliasCollisionCount,
     payloadOverCeiling,
     resilienceScore,
-    resilienceGrade,
     needsHealing,
   };
 }
 
-export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult {
-  const before = analyzeShipInteriorResilience(doc);
-  const noop = (summary: string): ShipInteriorFullHealResult => ({
-    doc,
-    healed: false,
-    baseFixes: 0,
-    payloadCeilingRaised: false,
-    storeRoomFixed: 0,
-    aliasesFixed: 0,
-    baysFixed: 0,
-    totalFixes: 0,
-    scoreBefore: before.resilienceScore,
-    scoreAfter: before.resilienceScore,
-    summary,
-  });
-
-  if (!before.needsHealing) {
-    return noop("Ship interior topology, bays, gauges, and payload ceiling are already optimal.");
-  }
-
-  // Stage 1: run canonical base interior healer (berths_slot, airlock, exits, islands, gauges).
+/** What the full heal changes, without the reports before and after. */
+function mendShipInterior(
+  doc: JsonValue,
+): Pick<
+  ShipInteriorFullHealResult,
+  "doc" | "baseFixes" | "payloadCeilingRaised" | "aliasesFixed" | "baysFixed" | "totalFixes"
+> {
+  // Stage 1: the berths slot and the exits.
   const baseRes = healShipInterior(doc);
   const baseFixes = baseRes.fixedCount;
-  const next = baseFixes > 0 ? cloneJson(baseRes.doc) : cloneJson(doc);
+  const next = cloneJson(baseRes.doc);
   const def = locateUnitDef(next);
-  if (!def) return noop("No unit definition found.");
 
   let payloadCeilingRaised = false;
-  let storeRoomFixed = 0;
   let aliasesFixed = 0;
   let baysFixed = 0;
 
   // Stage 2: raise payload_ceiling_kg when allocated stowage + crew exceeds ceiling.
-  const logistics = asObject(def.logistics);
+  const logistics = asObject(def?.logistics);
   if (logistics) {
     const postBaseAudit = analyzeShipInterior(next);
     if (
@@ -1040,57 +906,16 @@ export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult
     }
   }
 
-  const interior = asObject(def.interior);
+  const interior = asObject(def?.interior);
   if (interior) {
-    const rooms = asArray(interior.rooms);
-    const roomKindById = new Map<string, string>();
-    const bayRoomIds: string[] = [];
-    let firstStoreRoomId = "";
-    for (const rawRoom of rooms) {
-      const r = asObject(rawRoom);
-      if (!r) continue;
-      const id = asString(r.id);
-      if (!id) continue;
-      const kind = asString(r.kind, "walkable");
-      roomKindById.set(id, kind);
-      if (kind === "store" && !firstStoreRoomId) firstStoreRoomId = id;
-      if (kind === "bay") bayRoomIds.push(id);
-    }
+    const bayRooms = new Set(
+      asArray(interior.rooms)
+        .map((r) => asObject(r))
+        .filter((r) => asString(r?.kind) === "bay")
+        .map((r) => asString(r?.id)),
+    );
 
-    // Stage 3: repair MISSING_STORE_ROOM / INVALID_STORE_ROOM.
-    const storeId = asString(interior.store);
-    if (storeId) {
-      const existingKind = roomKindById.get(storeId);
-      if (!existingKind) {
-        if (firstStoreRoomId) {
-          interior.store = firstStoreRoomId;
-        } else {
-          rooms.push({ id: storeId, name: "Cargo Hold", kind: "store" });
-          roomKindById.set(storeId, "store");
-          firstStoreRoomId = storeId;
-          interior.rooms = rooms;
-        }
-        storeRoomFixed++;
-      } else if (existingKind !== "store") {
-        if (firstStoreRoomId) {
-          interior.store = firstStoreRoomId;
-        } else {
-          let newStoreId = "stowage";
-          let suffix = 2;
-          while (roomKindById.has(newStoreId)) {
-            newStoreId = `cargo_hold_${suffix++}`;
-          }
-          rooms.push({ id: newStoreId, name: "Cargo Hold", kind: "store" });
-          roomKindById.set(newStoreId, "store");
-          firstStoreRoomId = newStoreId;
-          interior.rooms = rooms;
-          interior.store = newStoreId;
-        }
-        storeRoomFixed++;
-      }
-    }
-
-    // Stage 4: deduplicate colliding exit aliases leaving the same room.
+    // Stage 3: deduplicate colliding exit aliases leaving the same room.
     const exits = asArray(interior.exits);
     const leavingAliases = new Map<string, Set<string>>();
     for (const rawEx of exits) {
@@ -1135,12 +960,9 @@ export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult
       }
     }
 
-    // Stage 5: repair BAY_INVALID_CONFIG (max 2 bays, valid bay rooms, unique slots 1..4, bounded egress).
+    // Stage 4: the slot (1..4 rigs, its own id) and the egress bounds of each bay that names a bay room.
     const berthsSlot = asObject(interior.berths_slot);
     const berthsSlotId = asString(berthsSlot?.id, "berths");
-    const rawBays = asArray(interior.bays);
-    const nextBays: JsonValue[] = [];
-    const usedBayRooms = new Set<string>();
     const usedSlotIds = new Set<string>([berthsSlotId]);
 
     const allocSlotId = (bayRoomId: string): string => {
@@ -1156,18 +978,10 @@ export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult
       return fallback;
     };
 
-    for (const rawBay of rawBays) {
+    for (const rawBay of asArray(interior.bays)) {
       const bay = asObject(rawBay);
-      if (!bay || nextBays.length >= 2) {
-        baysFixed++;
-        continue;
-      }
-      const bayRoomId = asString(bay.room);
-      if (!bayRoomId || roomKindById.get(bayRoomId) !== "bay" || usedBayRooms.has(bayRoomId)) {
-        baysFixed++;
-        continue;
-      }
-      usedBayRooms.add(bayRoomId);
+      const bayRoomId = asString(bay?.room);
+      if (!bay || !bayRooms.has(bayRoomId)) continue;
 
       const slot = asObject(bay.slot);
       if (!slot) {
@@ -1209,50 +1023,45 @@ export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult
           baysFixed++;
         }
       }
-      nextBays.push(bay);
-    }
-
-    for (const bayRoomId of bayRoomIds) {
-      if (usedBayRooms.has(bayRoomId)) continue;
-      if (nextBays.length < 2) {
-        nextBays.push({
-          room: bayRoomId,
-          slot: { id: allocSlotId(bayRoomId), maximum_items: 1 },
-          egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 },
-        });
-        usedBayRooms.add(bayRoomId);
-        baysFixed++;
-      }
-    }
-
-    if (baysFixed > 0) {
-      interior.bays = nextBays;
     }
   }
 
-  const totalFixes =
-    baseFixes + (payloadCeilingRaised ? 1 : 0) + storeRoomFixed + aliasesFixed + baysFixed;
+  const totalFixes = baseFixes + (payloadCeilingRaised ? 1 : 0) + aliasesFixed + baysFixed;
+  return {
+    doc: totalFixes > 0 ? next : doc,
+    baseFixes,
+    payloadCeilingRaised,
+    aliasesFixed,
+    baysFixed,
+    totalFixes,
+  };
+}
+
+/** Mend a ship's interior and its payload ceiling. A name that is no room of the ship stays as written. */
+export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult {
+  const before = analyzeShipInteriorResilience(doc);
+  const mended = mendShipInterior(doc);
+  const { baseFixes, payloadCeilingRaised, aliasesFixed, baysFixed, totalFixes } = mended;
   if (totalFixes === 0) {
-    return noop("No automated ship interior repairs were applicable.");
+    return {
+      ...mended,
+      healed: false,
+      scoreBefore: before.resilienceScore,
+      scoreAfter: before.resilienceScore,
+      summary: "Nothing in the ship's interior has a mend here.",
+    };
   }
 
-  const after = analyzeShipInteriorResilience(next);
+  const after = analyzeShipInteriorResilience(mended.doc);
   const parts: string[] = [];
-  if (baseFixes > 0) parts.push(`${baseFixes} hatch/gauge/berth fix(es)`);
+  if (baseFixes > 0) parts.push(`${baseFixes} hatch/berth fix(es)`);
   if (payloadCeilingRaised) parts.push("payload ceiling raised");
-  if (storeRoomFixed > 0) parts.push(`${storeRoomFixed} store room(s) fixed`);
   if (aliasesFixed > 0) parts.push(`${aliasesFixed} duplicate alias(es) removed`);
   if (baysFixed > 0) parts.push(`${baysFixed} vehicle bay config(s) repaired`);
 
   return {
-    doc: next,
+    ...mended,
     healed: true,
-    baseFixes,
-    payloadCeilingRaised,
-    storeRoomFixed,
-    aliasesFixed,
-    baysFixed,
-    totalFixes,
     scoreBefore: before.resilienceScore,
     scoreAfter: after.resilienceScore,
     summary: `Healed ship interior (${totalFixes} fix(es): ${parts.join(", ")}) — resilience ${before.resilienceScore}% -> ${after.resilienceScore}%.`,

@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Interactive `[F1]` Controls / Keybinds Reference &amp; Persistent Custom Macro Hotbar (`F5`–`F8`).
+    /// Interactive `[?]` Controls (also `[F1]`, which fires at the helm) / Keybinds Reference &amp; Persistent Custom Macro Hotbar (`F5`–`F8`).
     /// Saves user-defined command macros to `PlayerPrefs` so players can bind favorite `mushd` workflows
     /// to single-key F5–F8 shortcuts across every gameplay stage.
     /// </summary>
@@ -24,6 +24,9 @@ namespace TacSim.UI
         private static readonly string[] ArenaPresetCommands = { "scan", "emcon", "order all engage", "speed 0" };
 
         public event Action<string, string> OnMacroTriggered; // (slotLabel, command)
+        /// <summary>The four cards. A test reads the code that takes the keys and fails for one that its card does not have.</summary>
+        public string WindowKeybindCardSnapshot { get; private set; } = string.Empty;
+        public string WalkKeybindCardSnapshot { get; private set; } = string.Empty;
         public string SpaceKeybindCardSnapshot { get; private set; } = string.Empty;
         public string ArenaKeybindCardSnapshot { get; private set; } = string.Empty;
 
@@ -62,7 +65,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             LoadMacros();
 
             _modalRoot = CreatePanel(
@@ -76,7 +79,7 @@ namespace TacSim.UI
 
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.35f, 0.88f, 1f, 0.95f));
 
-            var hdr = CreateText(_modalRoot.transform, "CONTROLS, KEYBINDS & CUSTOM MACROS [F1]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
+            var hdr = CreateText(_modalRoot.transform, "CONTROLS, KEYBINDS & CUSTOM MACROS [?]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
             SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(18f, -42f), new Vector2(0f, -8f));
 
             var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.46f, 0.16f, 0.18f), () => SetOpen(false));
@@ -84,37 +87,43 @@ namespace TacSim.UI
 
             // Top: 2x2 Keybind Reference Grid
             var grid = CreatePanel(_modalRoot.transform, "KeybindColumns", new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(16f, 6f), new Vector2(-16f, -48f), Color.clear);
+            WindowKeybindCardSnapshot =
+                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
+                "<b>[C]</b> Pilot/Ship Sheet   <b>[I]</b> Inventory   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
+                "<b>[N]</b> 3D Wayfinder Directory & Room Roster   <b>[T]</b> Contacts\n" +
+                "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
+                "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
+                "<b>[+ / / / @ / Enter]</b> Write in the Log   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
+                "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen\n" +
+                "<b>[Esc]</b> Close Window, Then Menu   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
             BuildKeybindCard(
                 grid.transform,
                 "MMORPG INTERFACE & WINDOWS",
                 new Vector2(0f, 0.51f), new Vector2(0.495f, 1f),
-                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
-                "<b>[C]</b> Pilot/Ship Sheet   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
-                "<b>[N]</b> 3D Wayfinder Directory & Room Roster\n" +
-                "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
-                "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
-                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
-                "<b>[F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
+                WindowKeybindCardSnapshot);
 
+            WalkKeybindCardSnapshot =
+                "<b>[W A S D / Arrows]</b> Walk   <b>[Shift]</b> Sprint\n" +
+                "<b>[RMB Drag]</b> Orbit Camera   <b>[Scroll]</b> Zoom\n" +
+                "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)   <b>[F]</b> Talk (Behind a Desk)\n" +
+                "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
+                "<b>[Map Click]</b> Walk There. A movement key or Esc ends WALK.\n" +
+                "<b>[Enter / Up / Down]</b> Write, Earlier Lines   <b>[PgUp / PgDn]</b> Scroll the Log\n" +
+                "An act that spends or ends something asks for a second press.";
             BuildKeybindCard(
                 grid.transform,
                 "STATION & SHIP WALKING",
                 new Vector2(0.505f, 0.51f), new Vector2(1f, 1f),
-                "<b>[W A S D]</b> Walk   <b>[Shift]</b> Sprint\n" +
-                "<b>[RMB Drag]</b> Orbit Camera   <b>[Scroll]</b> Zoom\n" +
-                "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)\n" +
-                "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
-                "<b>[Minimap Click]</b> Plot 3D Holo Wayfinder Trail\n" +
-                "<b>[Enter / Up / Down]</b> Chat & Command History");
+                WalkKeybindCardSnapshot);
 
             string spaceCardBody =
-                "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
-                "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
-                "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
-                "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
-                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach\n" +
+                "<b>[V]</b> Next View   <b>[Z / = / -]</b> Holo Zoom   <b>[, / .]</b> or <b>[A / D]</b> Turn Holo\n" +
+                "<b>[Tab]</b> Next Contact   <b>[R]</b> Scan   <b>[?]</b> These Keys\n" +
+                "<b>[Space/F1]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
+                "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[W / S]</b> Thrust Up / Down (By Hand)  <b>[X]</b> Cut\n" +
+                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach/Intercept\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
-                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [X] Damp  [G] Assist  [Bksp] Abort";
+                "<b>Docking:</b> [WASD] Trans  [Arrows] Nose  [R/F] Closure  [Q/E] Roll  [X] Damp  [Bksp] Abort";
             SpaceKeybindCardSnapshot = spaceCardBody;
             BuildKeybindCard(
                 grid.transform,
@@ -123,12 +132,13 @@ namespace TacSim.UI
                 spaceCardBody);
 
             string arenaCardBody =
-                "<b>[W A S D]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
+                "<b>[W A S D / Arrows]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
                 "<b>[LMB Unit]</b> Lock   <b>[Shift+LMB / Minimap]</b> Drive Cell\n" +
                 "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F/Shift+F]</b> Hold/Auto   <b>[Tab]</b> Cycle\n" +
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
                 "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
-                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit";
+                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit\n" +
+                "[- / =] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(
                 grid.transform,
@@ -166,6 +176,7 @@ namespace TacSim.UI
                 _labelInputs[i].SetTextWithoutNotify(_macroLabels[i]);
 
                 _cmdInputs[i] = CreateInputField(macroBox.transform, "Command (e.g. +ship, +quest, +tac/scan)...", new Vector2(0.32f, 1f), new Vector2(1f, 1f), new Vector2(6f, yBot + 2f), new Vector2(-94f, yTop - 2f));
+                TacSimFonts.WearCode(_cmdInputs[i]);
                 _cmdInputs[i].SetTextWithoutNotify(_macroCommands[i]);
 
                 var runBtn = CreateButton(macroBox.transform, "RUN", new Color(0.16f, 0.36f, 0.54f), () =>
@@ -199,6 +210,8 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (open)
             {
+                // The Squad and the World window raise themselves when they open, and can be open now.
+                _modalRoot.transform.SetAsLastSibling();
                 for (int i = 0; i < MacroSlotCount; i++)
                 {
                     if (_labelInputs[i] != null) _labelInputs[i].SetTextWithoutNotify(_macroLabels[i]);
@@ -302,15 +315,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;
@@ -333,7 +338,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "MacroInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.50f, 0.64f, 0.75f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
             var val = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

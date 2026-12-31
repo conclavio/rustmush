@@ -1,0 +1,294 @@
+{
+  "wizard": "quest",
+  "cases": [
+    {
+      "name": "station_onboarding",
+      "files": [
+        {
+          "id": "tacsim.quests.freeport_dispatch",
+          "repo_path": "quests/freeport_dispatch.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.quests.freeport_dispatch",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "brief": {
+              "prose": "Freeport Dispatch offers a two-step station orientation: reading the price board and confirming cooperative enrollment."
+            },
+            "entries": {
+              "quest.freeport_dispatch_arrival": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.petrossian",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": "open",
+                  "title": "Freeport Dispatch: Port Orientation",
+                  "introduction": "Welcome aboard for Freeport Dispatch. Take a look at the price board, then check back in at the desk.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "check_board",
+                      "title": "Read the price board",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "detail": "price board",
+                      "instructions": "Look at the price board in the room, then report back to record your orientation."
+                    }
+                  ],
+                  "completion": "Orientation confirmed. You now know your way to the desk and back."
+                }
+              },
+              "quest.freeport_dispatch_credentials": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.petrossian",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": {
+                    "completed": {
+                      "quest": "tacsim.quests.freeport_dispatch/quest.freeport_dispatch_arrival"
+                    }
+                  },
+                  "title": "Freeport Dispatch: Cooperative Papers",
+                  "introduction": "Once oriented for Freeport Dispatch, review the cooperative charter terms and confirm your enrollment at the desk if it fits your plans.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "confirm_coop",
+                      "title": "Confirm cooperative enrollment status",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Review the cooperative charter terms at the desk and verify your enrollment to close out the dossier.",
+                      "objective": {
+                        "kind": "coop_enrolment"
+                      }
+                    }
+                  ],
+                  "completion": "Cooperative credentials verified and logged for station dispatch."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "trade_delivery",
+      "files": [
+        {
+          "id": "tacsim.quests.freeport_dispatch_2",
+          "repo_path": "quests/freeport_dispatch_2.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.quests.freeport_dispatch_2",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "brief": {
+              "prose": "Freeport Dispatch pairs an optional fittings freight run with follow-up orbital survey readings."
+            },
+            "entries": {
+              "quest.freeport_dispatch_2_dispatch": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.petrossian",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": "open",
+                  "title": "Freeport Dispatch: Fittings Consignment",
+                  "introduction": "For Freeport Dispatch, pick up a tonne of industrial parts at stickney and settle a live delivery at ceres.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "deliver_parts",
+                      "title": "Deliver industrial parts from stickney to ceres",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Buy at least one tonne of industrial parts at stickney, sail to ceres, sell into a live bid, and report back.",
+                      "objective": {
+                        "kind": "trade",
+                        "origin": "stickney",
+                        "destination": "ceres",
+                        "commodity": "industrial_parts",
+                        "quantity": 1
+                      }
+                    }
+                  ],
+                  "completion": "Consignment delivery verified on the port manifest and logged cleanly."
+                }
+              },
+              "quest.freeport_dispatch_2_survey": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.petrossian",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": {
+                    "completed": {
+                      "quest": "tacsim.quests.freeport_dispatch_2/quest.freeport_dispatch_2_dispatch"
+                    }
+                  },
+                  "title": "Freeport Dispatch: Surface Readings",
+                  "introduction": "With the freight leg settled for Freeport Dispatch, gather both a broad surface scan and a close sounding on an active site.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "site_scan",
+                      "title": "Complete a broad surface scan",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Run a surface scan on an active claims site and log the receipt at the exchange desk.",
+                      "objective": {
+                        "kind": "survey",
+                        "mode": "scan"
+                      }
+                    },
+                    {
+                      "id": "site_sound",
+                      "title": "Complete a close surface sounding",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Follow the scan with a surface sounding on the same or another site, then return to close out the survey.",
+                      "objective": {
+                        "kind": "survey",
+                        "mode": "sound"
+                      }
+                    }
+                  ],
+                  "completion": "Both surface scan and sounding receipts verified without disclosing private chart data."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "branching_choice_arc",
+      "files": [
+        {
+          "id": "tacsim.quests.freeport_dispatch_3",
+          "repo_path": "quests/freeport_dispatch_3.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.quests.freeport_dispatch_3",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "brief": {
+              "prose": "Freeport Dispatch begins with an open briefing and branches into two mutually exclusive contracts: commercial freight or field survey."
+            },
+            "entries": {
+              "quest.freeport_dispatch_3_briefing": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.qureshi",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": "open",
+                  "title": "Freeport Dispatch: Operations Briefing",
+                  "introduction": "Read the price board for Freeport Dispatch before choosing either the freight contract or the survey assignment.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "review_brief",
+                      "title": "Read the price board",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "detail": "price board",
+                      "instructions": "Look at the price board in the room, then return to pick your follow-up assignment."
+                    }
+                  ],
+                  "completion": "Briefing logged. Both the commercial freight path and the survey path are now open."
+                }
+              },
+              "quest.freeport_dispatch_3_trade_branch": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.qureshi",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": {
+                    "completed": {
+                      "quest": "tacsim.quests.freeport_dispatch_3/quest.freeport_dispatch_3_briefing"
+                    }
+                  },
+                  "choice": {
+                    "group": "tacsim.freeport_dispatch_3_branch",
+                    "path": "trade"
+                  },
+                  "title": "Freeport Dispatch: Commercial Freight Path",
+                  "introduction": "Choose the freight track for Freeport Dispatch to haul industrial parts from stickney into ceres. Selecting this branch closes the survey alternative.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "branch_trade",
+                      "title": "Complete stickney-to-ceres freight delivery",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Purchase industrial parts at stickney, sell them at ceres, and return to confirm settlement.",
+                      "objective": {
+                        "kind": "trade",
+                        "origin": "stickney",
+                        "destination": "ceres",
+                        "commodity": "industrial_parts",
+                        "quantity": 1
+                      }
+                    }
+                  ],
+                  "completion": "Commercial freight branch completed and credited to your station record."
+                }
+              },
+              "quest.freeport_dispatch_3_survey_branch": {
+                "kind": "quest",
+                "def": {
+                  "npc": "npc.qureshi",
+                  "npc_pack": "neighborhood.ceres_freeport",
+                  "prerequisite": {
+                    "completed": {
+                      "quest": "tacsim.quests.freeport_dispatch_3/quest.freeport_dispatch_3_briefing"
+                    }
+                  },
+                  "choice": {
+                    "group": "tacsim.freeport_dispatch_3_branch",
+                    "path": "survey"
+                  },
+                  "title": "Freeport Dispatch: Field Survey Path",
+                  "introduction": "Choose the instrument track for Freeport Dispatch to log a fresh scan and sounding on an active site. Selecting this branch closes the freight alternative.",
+                  "destination": "ceres",
+                  "checkpoints": [
+                    {
+                      "id": "branch_scan",
+                      "title": "Log a fresh surface scan",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Complete a surface scan at an active site and check in at the exchange desk.",
+                      "objective": {
+                        "kind": "survey",
+                        "mode": "scan"
+                      }
+                    },
+                    {
+                      "id": "branch_sound",
+                      "title": "Log a matching surface sounding",
+                      "room_pack": "neighborhood.ceres_freeport",
+                      "room_entry": "room.c07_exchange",
+                      "instructions": "Complete a surface sounding and return to finalize the field survey branch.",
+                      "objective": {
+                        "kind": "survey",
+                        "mode": "sound"
+                      }
+                    }
+                  ],
+                  "completion": "Field survey branch completed and verified at the exchange desk."
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,196 +1,100 @@
+// The quick trade leg of the corridor studio (twin of web corridor-voyage-sim.test.ts).
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 
 namespace TacSim.Tests
 {
+    [TestFixture]
     public sealed class TacSimCorridorVoyageTests
     {
-        private const string CorridorJson = @"{
-          ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 1 },
-          ""entries"": {
-            ""ceres_port"": {
-              ""kind"": ""port"",
-              ""def"": {
-                ""venue"": ""Ceres Freeport"",
-                ""location"": ""ceres"",
-                ""vendors"": [{
-                  ""asks"": [
-                    { ""good"": ""metals"", ""price_major"": 200 },
-                    { ""good"": ""ice_ore"", ""price_major"": 40 },
-                    { ""good"": ""strategic_ore"", ""price_major"": 200 }
-                  ]
-                }]
-              }
-            },
-            ""stickney_port"": {
-              ""kind"": ""port"",
-              ""def"": {
-                ""venue"": ""Stickney Yards"",
-                ""location"": ""stickney"",
-                ""vendors"": [{
-                  ""bids"": [
-                    { ""good"": ""metals"", ""price_major"": 260 },
-                    { ""good"": ""ice_ore"", ""price_major"": 95 },
-                    { ""good"": ""strategic_ore"", ""price_major"": 1500 }
-                  ]
-                }]
-              }
-            },
-            ""route.ceres_stickney"": {
-              ""kind"": ""route"",
-              ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 }
-            }
-          }
-        }";
+        private static JsonNode Lane() => JsonNode.Parse(@"{ ""entries"": {
+            ""ceres_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Ceres"", ""vendors"": [
+                { ""org"": ""exchange"",
+                  ""stock"": [{ ""good"": ""metals"", ""qty"": 40, ""grade"": 70, ""issue"": 3 }],
+                  ""asks"": [{ ""good"": ""metals"", ""price_major"": 200, ""boards"": [""hall""] }],
+                  ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 520, ""intake"": 30 }] },
+                { ""org"": ""coop"" }] } },
+            ""stickney_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Stickney"", ""vendors"": [
+                { ""org"": ""kasei"", ""asks"": [{ ""good"": ""structural_alloys"", ""price_major"": 450 }],
+                  ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 12 }] },
+                { ""org"": ""yards"" }] } },
+            ""rock"": { ""kind"": ""port"", ""def"": { ""vendors"": [] } } } }");
+
+        private static JsonNode Leg(string good, out string refusal, string seller = null, string buyer = null,
+            double ask = 180.55, double bid = 243.4, string sellPort = "stickney_port") =>
+            TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
+                Lane(), "ceres_port", sellPort, good, ask, bid, out refusal, buyVendorOrg: seller, sellVendorOrg: buyer);
+
+        private static JsonNode Vendor(JsonNode doc, string port, int i) => doc["entries"][port]["def"]["vendors"][i];
 
         [Test]
-        public void Simulate_ComputesNetVoyageProfitAndFlagsDominantOutlier()
+        public void ANewLegHasWholeCreditsAGradeAndAnIssue()
         {
-            var doc = JsonNode.Parse(CorridorJson);
-            var rep = TacSimCorridorVoyageModel.Simulate(doc, null, "dray");
-
-            Assert.AreEqual(3, rep.Legs.Count);
-            Assert.AreEqual("strategic_ore", rep.Legs[0].GoodId);
-            Assert.AreEqual(126800, rep.Legs[0].NetProfitCr);
-            Assert.AreEqual(1, rep.OutlierCount);
-
-            var fast = TacSimCorridorVoyageModel.Simulate(doc, null, "dray_p");
-            Assert.AreEqual(86, fast.Legs[0].UnitsLoaded);
-            Assert.Less(fast.Legs[0].EffectiveDays, rep.Legs[0].EffectiveDays);
+            var doc = Leg("provisions", out string refusal);
+            Assert.IsNull(refusal);
+            var seller = Vendor(doc, "ceres_port", 0);
+            Assert.AreEqual("{\"good\":\"provisions\",\"price_major\":181}", seller["asks"][1].ToJson());
+            Assert.AreEqual("{\"good\":\"provisions\",\"qty\":100,\"grade\":50,\"issue\":1}", seller["stock"][1].ToJson());
+            Assert.AreEqual("{\"good\":\"provisions\",\"price_major\":243,\"intake\":80}",
+                Vendor(doc, "stickney_port", 0)["bids"][1].ToJson());
         }
 
         [Test]
-        public void Simulate_ParsesShippedLegsInterdictionDirectedFallbackAndStowage()
+        public void TheVendorThatMakesTheEmergencyBidsCannotSellTheGood()
         {
-            const string ShippedStyle = @"{
-              ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 55 },
-              ""entries"": {
-                ""ceres_port"": {
-                  ""kind"": ""port"",
-                  ""def"": {
-                    ""venue"": ""ceres"",
-                    ""location"": ""ceres_freeport"",
-                    ""vendors"": [{
-                      ""stock"": [{ ""good"": ""metal_ore"", ""qty"": 500 }],
-                      ""asks"": [{ ""good"": ""metal_ore"", ""price_major"": 60 }],
-                      ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 520, ""intake"": 40 }]
-                    }]
-                  }
-                },
-                ""stickney_port"": {
-                  ""kind"": ""port"",
-                  ""def"": {
-                    ""venue"": ""stickney"",
-                    ""location"": ""stickney_yards"",
-                    ""vendors"": [{
-                      ""stock"": [{ ""good"": ""structural_alloys"", ""qty"": 7000 }],
-                      ""asks"": [{ ""good"": ""structural_alloys"", ""price_major"": 450 }],
-                      ""bids"": [{ ""good"": ""metal_ore"", ""price_major"": 160, ""intake"": 240 }]
-                    }]
-                  }
-                },
-                ""ceres_stickney"": {
-                  ""kind"": ""route"",
-                  ""def"": {
-                    ""from"": ""ceres_freeport"",
-                    ""to"": ""stickney_yards"",
-                    ""legs"": [
-                      { ""to"": ""kirkwood_depot"", ""base_s"": 86400, ""hazard"": 4, ""interdiction"": 3 },
-                      { ""to"": ""stickney_yards"", ""base_s"": 777600 }
-                    ]
-                  }
-                }
-              }
-            }";
-
-            var goods = new[]
+            var lane = Lane();
+            lane["entries"]["ceres_port"]["def"]["emergency"] = JsonNode.Parse(@"{ ""org"": ""exchange"", ""goods"": [""provisions""] }");
+            lane["entries"]["stickney_port"]["def"]["emergency"] = JsonNode.Parse(@"{ ""org"": ""yards"", ""goods"": [""provisions""] }");
+            string Refusal(string good, string seller, string buyer = null)
             {
-                new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", Stowage = "stow.ore" },
-                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", Stowage = "stow.bulk" },
-            };
-            var doc = JsonNode.Parse(ShippedStyle);
-            var drayRep = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray");
-
-            var ore = drayRep.Legs.Find(l => l.GoodId == "metal_ore");
-            var alloy = drayRep.Legs.Find(l => l.GoodId == "structural_alloys");
-            Assert.IsNotNull(ore);
-            Assert.IsNotNull(alloy);
-            Assert.AreEqual(10.0, ore.EffectiveDays, 0.01);
-            Assert.AreEqual(4.0, ore.CumulativeHazard, 0.01);
-            Assert.AreEqual(3.0, ore.CumulativeInterdiction, 0.01);
-            Assert.IsTrue(ore.StowageIncompatible);
-            Assert.IsFalse(ore.UsedReverseFallback);
-            Assert.AreEqual(1, drayRep.IncompatibleLegCount);
-
-            Assert.IsTrue(alloy.UsedReverseFallback);
-            Assert.IsTrue(alloy.ThinMarket);
-            Assert.IsFalse(alloy.StowageIncompatible);
-
-            var drayPRep = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray_p");
-            Assert.AreEqual(0, drayPRep.IncompatibleLegCount);
+                TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
+                    lane, "ceres_port", "stickney_port", good, 10, 12, out string refusal, buyVendorOrg: seller, sellVendorOrg: buyer);
+                return refusal;
+            }
+            StringAssert.Contains("emergency bids for provisions", Refusal("provisions", "exchange"));
+            StringAssert.Contains("yards makes the emergency bids", Refusal("provisions", "coop", "yards"));
+            Assert.IsNull(Refusal("provisions", "coop"));
+            Assert.IsNull(Refusal("metals", "exchange"));
         }
 
         [Test]
-        public void Simulate_FlagsUnreachableRouteWhenNoEdgeConnectsPorts()
+        public void LinesThatAreThereChangeOnlyTheirPrices()
         {
-            var doc = JsonNode.Parse(@"{
-              ""manifest"": { ""id"": ""tacsim.lane.isolated"", ""version"": 1 },
-              ""entries"": {
-                ""port_a"": { ""kind"": ""port"", ""def"": { ""venue"": ""Alpha"", ""location"": ""loc_a"", ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [] }] } },
-                ""port_b"": { ""kind"": ""port"", ""def"": { ""venue"": ""Beta"", ""location"": ""loc_b"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 300, ""intake"": 200 }] }] } }
-              }
-            }");
-
-            var rep = TacSimCorridorVoyageModel.Simulate(doc, null, "dray");
-            Assert.AreEqual(1, rep.UnreachableLegCount);
-            Assert.IsTrue(rep.Legs[0].UnreachableRoute);
-            Assert.IsTrue(rep.Warnings.Exists(w => w.Contains("No corridor route connects")));
-
-            // Sums bid intake across tied-price vendors & normalizes unknown hullId to "dray"
-            var mbDoc = JsonNode.Parse(@"{
-              ""manifest"": { ""id"": ""tacsim.lane.mb"", ""version"": 1 },
-              ""entries"": {
-                ""port_a"": { ""kind"": ""port"", ""def"": { ""venue"": ""A"", ""location"": ""a"", ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [] }] } },
-                ""port_b"": { ""kind"": ""port"", ""def"": { ""venue"": ""B"", ""location"": ""b"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 250, ""intake"": 60 }] }, { ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 250, ""intake"": 70 }] }] } },
-                ""r"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""b"", ""duration_days"": 2 } }
-              }
-            }");
-            var mbRep = TacSimCorridorVoyageModel.Simulate(mbDoc, null, "unknown_hull");
-            Assert.AreEqual("dray", mbRep.HullId);
-            Assert.AreEqual(130, mbRep.Legs[0].SellBidIntake);
-            Assert.IsFalse(mbRep.Legs[0].ThinMarket);
+            var doc = Leg("metals", out _);
+            var seller = Vendor(doc, "ceres_port", 0);
+            Assert.AreEqual(181, seller["asks"][0].Int("price_major"));
+            Assert.AreEqual("hall", seller["asks"][0]["boards"][0].AsString());
+            Assert.AreEqual(Vendor(Lane(), "ceres_port", 0)["stock"].ToJson(), seller["stock"].ToJson());
+            Assert.AreEqual(12, Vendor(doc, "stickney_port", 0)["bids"][0].Int("intake"));
         }
 
         [Test]
-        public void FleetTradeAssignmentMatrix_AssignsEachHullNicheAndComputesConvoyThroughput()
+        public void AVendorThatTradesTheGoodTheOtherWayIsRefused()
         {
-            var gOre = new StudioGoodEntry { Id = "iron_ore", Label = "Iron Ore", Stowage = "stow.ore" };
-            gOre.Measures["si.mass_kg"] = 1000; gOre.Measures["si.volume_l"] = 1000;
-            var gLux = new StudioGoodEntry { Id = "luxury_chips", Label = "Luxury Chips", Stowage = "stow.bulk" };
-            gLux.Measures["si.mass_kg"] = 1000; gLux.Measures["si.volume_l"] = 1000;
-            var gGrn = new StudioGoodEntry { Id = "grain_bulk", Label = "Grain Bulk", Stowage = "stow.bulk" };
-            gGrn.Measures["si.mass_kg"] = 1000; gGrn.Measures["si.volume_l"] = 1000;
-            var goods = new[] { gOre, gLux, gGrn };
+            Leg("structural_alloys", out string sells);
+            StringAssert.Contains("exchange bids for structural_alloys already", sells);
+            Leg("structural_alloys", out string buys, "coop");
+            StringAssert.Contains("kasei sells structural_alloys already", buys);
+            var doc = Leg("structural_alloys", out string none, "coop", "yards");
+            Assert.IsNull(none);
+            Assert.AreEqual(1, Vendor(doc, "ceres_port", 1)["asks"].Count);
+            Assert.AreEqual(1, Vendor(doc, "stickney_port", 1)["bids"].Count);
+        }
 
-            var doc = JsonNode.Parse(@"{
-              ""manifest"": { ""id"": ""tacsim.lane.convoy_test"", ""version"": 1 },
-              ""entries"": {
-                ""ceres_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Ceres"", ""location"": ""ceres"", ""vendors"": [{ ""asks"": [{ ""good"": ""iron_ore"", ""price_major"": 100 }, { ""good"": ""luxury_chips"", ""price_major"": 400 }, { ""good"": ""grain_bulk"", ""price_major"": 50 }], ""bids"": [] }] } },
-                ""mars_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Mars"", ""location"": ""mars"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""iron_ore"", ""price_major"": 240, ""intake"": 200 }, { ""good"": ""luxury_chips"", ""price_major"": 720, ""intake"": 200 }, { ""good"": ""grain_bulk"", ""price_major"": 95, ""intake"": 200 }] }] } },
-                ""route.cm"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } }
-              }
-            }");
-
-            var mat = TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(doc, goods);
-            Assert.AreEqual(3, mat.ActiveHullCount);
-            Assert.AreEqual("A", mat.Grade);
-            Assert.AreEqual(100, mat.HullDiversityScore);
-            Assert.AreEqual(0, mat.ObsoleteHullIds.Count);
-            Assert.AreEqual("corvette", mat.Assignments[0].RecommendedHullId);
-            Assert.AreEqual("dray_p", mat.Assignments[1].RecommendedHullId);
-            Assert.AreEqual("dray", mat.Assignments[2].RecommendedHullId);
-            Assert.That(mat.MarkdownMatrix, Does.Contain("### Multi-Hull Fleet Convoy Profitability Matrix"));
+        [Test]
+        public void ABadPriceOrPortOrVendorIsRefused()
+        {
+            Leg("provisions", out string price, ask: 0.4);
+            Assert.IsNotNull(price);
+            Leg("provisions", out string nan, bid: double.NaN);
+            Assert.IsNotNull(nan);
+            Leg("provisions", out string same, sellPort: "ceres_port");
+            Assert.IsNotNull(same);
+            Leg("provisions", out string empty, sellPort: "rock");
+            Assert.IsNotNull(empty);
+            Leg("provisions", out string nobody, "nobody");
+            Assert.IsNotNull(nobody);
         }
     }
 }

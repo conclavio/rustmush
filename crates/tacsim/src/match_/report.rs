@@ -78,6 +78,7 @@ use crate::arena::core::{CoreClass, fitted_with_core, read_core};
 use crate::arena::damage::DESTROYED;
 use crate::arena::ledger::{EventKind, LedgerEvent};
 use crate::arena::resolution::{Consequence, UnitProfile};
+use crate::arena::score::Score;
 use crate::arena::state::{ContactId, CustodyUnit, EndReason, PartyId};
 use crate::arena_bridge::NOTICE_CATEGORY;
 use crate::arena_task::MatchId;
@@ -2060,6 +2061,21 @@ fn hit_rate(shots: u32, hits: u32) -> String {
         .checked_div(u64::from(shots))
         .map(|per_cent| format!(" ({per_cent}%)"))
         .unwrap_or_default()
+}
+
+/// **A score in words** (doc 53 unit CL.16), the same in a cockpit and in a replay:
+/// `5/9 shots hit (55%), 2 kills`, or `no shots`.
+pub(crate) fn score_words(score: Score) -> String {
+    if score.is_empty() {
+        return "no shots".to_owned();
+    }
+    format!(
+        "{}/{} shots hit{}, {}",
+        score.hits,
+        score.shots,
+        hit_rate(score.shots, score.hits),
+        counted(score.kills, "kill", "kills"),
+    )
 }
 
 /// **A report's header** (16b cut V.3): the public part, from the remembered

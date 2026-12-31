@@ -116,7 +116,7 @@ are `tacsim.unit.corvette`, which has no unit file and never goes through custod
 **Divergences.** The key that cycles the space view is `v` (`mush-net-ssh/src/tui/screen.rs:1066`, label "view");
 the plan's row names it `v` too, the PR body's text lost the character. Only the TUI is wired: no web key or
 verb change shipped, though the row's module column lists "TUI/web views". **(audit)** `+tac/decoy` is referenced
-in help but is not a switch.
+in help but is not a switch. *(Note, 2026-12-21: it is a switch now, since 2026-12-19.)*
 
 ## SF.R4 — the live propellant pool and the free-flight planner (#313, `b6ee2cb3`)
 

@@ -34,7 +34,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::InspectionHost;
-use crate::minds::market_commands::words::{self, fill};
+use crate::minds::market_commands::words::{self, Refusal, fill, word};
 
 /// The claim action's id (the Roll's policy's).
 pub const CLAIM_ACTION: &str = "mind_quirk_claim";
@@ -80,9 +80,14 @@ fn parse(raw: &str) -> Option<(Vec<ObjId>, String)> {
         hulls.push(ObjId(number));
         rest = after.trim_start();
     }
+    claimed(hulls, rest)
+}
+
+/// The hulls ascending and distinct and the words trimmed, when both are within their bounds.
+fn claimed(mut hulls: Vec<ObjId>, text: &str) -> Option<(Vec<ObjId>, String)> {
     hulls.sort_unstable();
     hulls.dedup();
-    let text = rest.trim();
+    let text = text.trim();
     (!hulls.is_empty() && hulls.len() <= MAX_CLAIM_HULLS && valid_text(text))
         .then(|| (hulls, text.to_owned()))
 }
@@ -91,25 +96,40 @@ fn parse(raw: &str) -> Option<(Vec<ObjId>, String)> {
 /// `mind_quirk_claim`. Prints nothing: the receipt is the provider's.
 pub(crate) fn file(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
     let (hulls, said) = parse(text).ok_or_else(|| CmdError::msg(USAGE))?;
+    run(ctx, &hulls, &said)?;
+    Ok(())
+}
+
+/// Doc 53 unit CL.23: the typed `Claim`: the line's claim, about `hulls` by their numbers.
+pub(in crate::minds) fn typed(ctx: &mut Ctx<'_>, hulls: &[u64], text: &str) -> Result<(), Refusal> {
+    let named: Option<Vec<ObjId>> = hulls
+        .iter()
+        .map(|hull| u32::try_from(*hull).ok().filter(|n| *n != 0).map(ObjId))
+        .collect();
+    let (hulls, said) = named
+        .and_then(|hulls| claimed(hulls, text))
+        .ok_or_else(|| Refusal::usage(USAGE))?;
+    run(ctx, &hulls, &said)
+}
+
+/// A claim after its parse, for the line and the typed `Claim` alike.
+fn run(ctx: &mut Ctx<'_>, hulls: &[ObjId], said: &str) -> Result<(), Refusal> {
     let actor = ctx.actor;
     let (action, key) = {
         let w: &World = &*ctx.w;
-        let host = InspectionHost::of(w).ok_or_else(|| CmdError::msg(words::CLAIMS_OFF))?;
-        let claim = host
-            .claims
-            .as_ref()
-            .ok_or_else(|| CmdError::msg(words::CLAIMS_OFF))?;
+        let host = InspectionHost::of(w).ok_or_else(|| word!(CLAIMS_OFF))?;
+        let claim = host.claims.as_ref().ok_or_else(|| word!(CLAIMS_OFF))?;
         // The observer rule first: a hull the actor's own sensors never earned is the one
         // sentence, whoever asks (only an IC field's own-sensor classification earns one:
         // `earned_contacts`, doc 23 cut S.4b-T).
         if hulls.iter().any(|hull| !earned(w, actor, *hull)) {
-            return Err(CmdError::msg(crate::surface::hull::NO_BOX));
+            return Err(Refusal::of("NO_BOX", crate::surface::hull::NO_BOX));
         }
         if !holds_charter(w, actor) {
-            return Err(CmdError::msg(words::INSPECT_REFUSED));
+            return Err(word!(INSPECT_REFUSED));
         }
         if ctx.authoritative_pending(actor) || ctx.authoritative_queue_full() {
-            return Err(CmdError::msg(words::BUSY));
+            return Err(word!(BUSY));
         }
         let at = w.world_ic_now().at;
         let key = crate::minds::market_commands::next_key(
@@ -117,14 +137,15 @@ pub(crate) fn file(ctx: &mut Ctx<'_>, text: &str) -> Result<(), CmdError> {
             "claim",
             &actor.0.to_string(),
             at,
-        )?;
+        )
+        .map_err(|_| Refusal::not_open())?;
         (claim.action.clone(), key)
     };
     ctx.submit_authoritative(
         action,
         PerceivedRef::SelfActor,
         Vec::new(),
-        json!({"hulls": hull_list(&hulls), "text": said}),
+        json!({"hulls": hull_list(hulls), "text": said}),
         key,
     );
     Ok(())

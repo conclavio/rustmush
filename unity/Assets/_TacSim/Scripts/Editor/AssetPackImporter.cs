@@ -51,10 +51,7 @@ namespace TacSim.Editor
             "Slava Z/3D ModelsCharactersRobots/Mech Constructor Light and Medium Robots.unitypackage",
             "Slava Z/3D ModelsVehiclesAir/Sci-Fi Vehicle Constructor.unitypackage",
 
-            // Wave 192+: Sci-Fi 9-Slice UI Interface Packs & Commodity Icons
-            // (Devion Games Space Gui Pack + Carbon Concept Space Steel GUI + Kalamona Sci-Fi Icons)
-            "Devion Games/Textures MaterialsGUI Skins/Space Gui Pack.unitypackage",
-            "Carbon Concept/Textures MaterialsIcons UI/Space Steel GUI.unitypackage",
+            // Icons of the goods (Kalamona Sci-Fi Icons). The interface itself is drawn by TacSimChrome.
             "Kalamona/Textures MaterialsIcons UI/Sci-Fi Icons.unitypackage"
         };
 
@@ -91,7 +88,9 @@ namespace TacSim.Editor
             string root = ResolveAssetVaultRoot();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
                 throw new DirectoryNotFoundException("Set TACSIM_3D_ASSETS environment variable to your local 3D asset vault before running ImportAllBatch.");
-            RunFullImportPipeline(root);
+            int importedCount = RunFullImportPipeline(root);
+            if (importedCount == 0)
+                throw new InvalidOperationException($"No curated Vertical Slice .unitypackage archives were found under '{root}'.");
             VerticalSliceSceneBuilder.BuildVerticalSliceScene();
             AssetDatabase.SaveAssets();
         }
@@ -134,7 +133,7 @@ namespace TacSim.Editor
             return string.Empty;
         }
 
-        public static void RunFullImportPipeline(string vaultRoot)
+        public static int RunFullImportPipeline(string vaultRoot)
         {
             UrpBootstrap.EnsureUrpAssigned();
             string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -175,6 +174,7 @@ namespace TacSim.Editor
                 $"TrooperM={(catalog.stellarTrooperMale != null)} TrooperF={(catalog.stellarTrooperFemale != null)} " +
                 $"CyberM={(catalog.cyberStreetFighterMale != null)} CyberF={(catalog.cyberStreetFighterFemale != null)} " +
                 $"NPCs={catalog.npcCharacterPrefabs.Count}.");
+            return importedCount;
         }
 
         private static void SanitizeVendorScriptsForUrp()
@@ -508,55 +508,6 @@ namespace TacSim.Editor
 
         public static void ConfigureSciFiUiSprites()
         {
-            var uiSpriteSpecs = new (string path, Vector4 border)[]
-            {
-                // Edge-to-edge 9-slice UI sprites (no outer transparent margins or protruding icons)
-                ("Assets/Space Gui Pack/Space UI Sliced/Slot 1.png", new Vector4(22f, 22f, 22f, 22f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Slot 2.png", new Vector4(18f, 18f, 18f, 18f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Item Frame.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Seperator 1.png", new Vector4(10f, 2f, 10f, 2f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Button 3.png", new Vector4(22f, 22f, 22f, 22f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Frame 1.png", new Vector4(14f, 14f, 14f, 14f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Input 2.png", new Vector4(14f, 14f, 14f, 14f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Bar Green.png", new Vector4(12f, 6f, 12f, 6f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png", new Vector4(18f, 18f, 18f, 18f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/IconHolder_big.png", new Vector4(14f, 14f, 14f, 14f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/iconHolder.png", new Vector4(12f, 12f, 12f, 12f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png", new Vector4(12f, 6f, 12f, 6f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/hp_bar.png", new Vector4(12f, 6f, 12f, 6f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/greyBar.png", new Vector4(12f, 6f, 12f, 6f)),
-            };
-
-            foreach (var spec in uiSpriteSpecs)
-            {
-                var importer = AssetImporter.GetAtPath(spec.path) as TextureImporter;
-                if (importer == null) continue;
-                bool dirty = false;
-                if (importer.textureType != TextureImporterType.Sprite)
-                {
-                    importer.textureType = TextureImporterType.Sprite;
-                    dirty = true;
-                }
-                if (importer.spriteImportMode != SpriteImportMode.Single)
-                {
-                    importer.spriteImportMode = SpriteImportMode.Single;
-                    dirty = true;
-                }
-                if (importer.spriteBorder != spec.border)
-                {
-                    importer.spriteBorder = spec.border;
-                    dirty = true;
-                }
-                if (!importer.isReadable)
-                {
-                    importer.isReadable = true;
-                    dirty = true;
-                }
-                if (dirty)
-                    importer.SaveAndReimport();
-            }
-
             // Configure Kalamona Sci-Fi Icons (64px) as non-sliced UI Sprites for Vendor & Cargo Inventory rows.
             string[] iconPaths =
             {
@@ -733,6 +684,8 @@ namespace TacSim.Editor
                 }
             }
 
+            // A catalog from before may hold these in another order.
+            catalog.cyberEyeMaterials.Clear();
             catalog.EnsureEditorCatalogHydrated();
             EditorUtility.SetDirty(catalog);
             AssetDatabase.SaveAssets();

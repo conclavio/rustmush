@@ -118,6 +118,20 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     escort::tick(ctx);
 }
 
+/// **Who reads a job of their own**, in the verb's bare list: the people on it, and those who act
+/// for whoever took it.
+pub(crate) fn readers(
+    w: &World,
+    people: impl IntoIterator<Item = ObjId>,
+    taker: Option<&mush_org::PrincipalId>,
+) -> BTreeSet<ObjId> {
+    let holders = taker.map(|who| mush_economy::principal_holders(w, who));
+    people
+        .into_iter()
+        .chain(holders.into_iter().flatten())
+        .collect()
+}
+
 /// Tell a character principal one line.
 pub(crate) fn tell(ctx: &mut Ctx<'_>, who: &mush_org::PrincipalId, channel: &str, line: &str) {
     if let mush_org::PrincipalId::Object(object) = who {
@@ -178,6 +192,16 @@ pub(crate) fn standing_venue(w: &World, actor: mush_core::ObjId) -> Option<mush_
         .and_then(|room| mush_market::venue_gate(w)?.venue_of_room(w, room))
 }
 
+/// Who takes a job without `as=<org>`: `actor`, and the account they are paid into.
+pub(crate) fn own_taker(
+    w: &World,
+    actor: ObjId,
+) -> Result<(mush_org::PrincipalId, mush_economy::AccountId), String> {
+    crate::port::credit::own_account(w, actor)
+        .map(|a| (mush_org::PrincipalId::Object(actor), a.id))
+        .ok_or_else(|| "You have no account to be paid into.".to_owned())
+}
+
 /// Who takes a job: the actor, or an org the actor acts for (`as=<org>`, Q-48-58), and the
 /// account it is paid into and escrows from.
 pub(crate) fn taker(
@@ -185,9 +209,7 @@ pub(crate) fn taker(
     as_org: Option<&str>,
 ) -> Result<(mush_org::PrincipalId, mush_economy::AccountId), String> {
     match as_org {
-        None => crate::port::credit::own_account(ctx.w, ctx.actor)
-            .map(|a| (mush_org::PrincipalId::Object(ctx.actor), a.id))
-            .ok_or_else(|| "You have no account to be paid into.".to_owned()),
+        None => own_taker(ctx.w, ctx.actor),
         Some(name) => {
             let name = name.strip_prefix("org:").unwrap_or(name);
             let org = mush_economy::resolve_org_visible(ctx, name)

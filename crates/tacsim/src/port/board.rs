@@ -4,10 +4,11 @@
 //! The rooms 18a puts a board in show, on `look`, what is left: each ask's remaining
 //! stock and price, `SOLD OUT` once the last tonne is drawn, and each standing bid's
 //! price and intake still wanted, or "not buying" when the bidder cannot fund a
-//! unit. Which room shows which line is content: each ask and bid in lane v3 names
-//! the room roles whose board carries it (`boards`), and the applier records each
-//! role's room in the port map, so this hook finds its rooms in the map and never
-//! scans the atlas at look time. `SOLD OUT` reads the port map and the stock
+//! unit. Which room shows which line is content: a good hangs in the rooms of the shop that
+//! deals in it ([`crate::port::shops`]), and one that no shop deals in where the lane
+//! says (`boards`). The applier records the room of each role that `boards` names in the
+//! port map, so this hook finds its rooms in the map and never scans the atlas at look
+//! time. `SOLD OUT` reads the port map and the stock
 //! receipts, which the market cannot see — which is why the board is the game's and
 //! `+market/list` stays the market's own render.
 //!
@@ -31,11 +32,13 @@ use mush_proto::RichText;
 use crate::definitions::GoodsTable;
 use crate::definitions::content::LANE_PACK;
 use crate::economy::CREDIT;
+use crate::port::coop::name_of;
 use crate::port::def::{BidDef, PortDef};
 use crate::port::families::{PortHandles, StockIssueId};
 use crate::port::map::{PortMap, VendorRow};
 use crate::port::readiness::report_ports;
-use crate::port::stock::{ask_reading, receipt_in};
+use crate::port::shops::{shop_of, signatory_of};
+use crate::port::stock::{ask_reading, receipt_at};
 use crate::port_tick::read_pool_in;
 use crate::store::TacsimStore;
 
@@ -93,6 +96,42 @@ pub(crate) fn unit_of(goods: &GoodsTable, good: &CanonicalId) -> String {
     }
 }
 
+/// [`unit_of`] beside the number `qty`: a good counted in cases is `1 case` and `2 cases`.
+pub(crate) fn units_of(goods: &GoodsTable, good: &CanonicalId, qty: u64) -> String {
+    let mut unit = unit_of(goods, good);
+    if unit == "case" && qty != 1 {
+        unit.push('s');
+    }
+    unit
+}
+
+/// `13 t of metal ore` or `2 cases of amber tar`; a find is counted by itself: `1 star window`,
+/// `2 star windows`.
+pub(crate) fn goods_words(goods: &GoodsTable, good: &CanonicalId, qty: u64) -> String {
+    let (n, label) = (group_thousands(qty), label_of(goods, good));
+    if goods.good(good).is_some_and(|row| row.is_find) {
+        return format!("{n} {label}{}", if qty == 1 { "" } else { "s" });
+    }
+    format!("{n} {} of {label}", units_of(goods, good, qty))
+}
+
+/// A price for one: `70.00cr/t`, and `300.00cr each` of a good that is counted by itself.
+pub(crate) fn rate_words(goods: &GoodsTable, good: &CanonicalId, price: &str) -> String {
+    match unit_of(goods, good).as_str() {
+        crate::definitions::goods::PART_UNIT => format!("{price} each"),
+        unit => format!("{price}/{unit}"),
+    }
+}
+
+/// How many: `240 t`, `12 cases`, and `12` of a good that is counted by itself.
+fn count_words(goods: &GoodsTable, good: &CanonicalId, qty: u64) -> String {
+    let n = group_thousands(qty);
+    match units_of(goods, good, qty).as_str() {
+        crate::definitions::goods::PART_UNIT => n,
+        unit => format!("{n} {unit}"),
+    }
+}
+
 /// A good's label, else its id.
 pub(crate) fn label_of(goods: &GoodsTable, good: &CanonicalId) -> String {
     goods
@@ -108,12 +147,6 @@ pub(crate) fn money(w: &World, amount: Amount) -> String {
         }
         _ => format!("{}", amount.minor()),
     }
-}
-
-/// An object's name, or nothing.
-fn name_of(w: &World, obj: u32) -> String {
-    w.get(ObjId(obj))
-        .map_or_else(String::new, |o| o.name.clone())
 }
 
 /// **The name a house trades under** (doc 18 cut IC8's board, factored for cut IC10's
@@ -201,7 +234,7 @@ fn rows_seeded(
     let mut total: u64 = 0;
     for stock in row.stock.iter().filter(|s| &s.good == good) {
         let id = StockIssueId::parse(&stock.id)?;
-        match receipt_in(hook, &handles.families.port_stock, &id).ok()? {
+        match receipt_at(hook, &handles.families.port_stock, &id).ok()? {
             None => seeded = false,
             Some(receipt) => {
                 total = total.saturating_add(receipt.qty);
@@ -218,8 +251,21 @@ fn rows_seeded(
     Some((seeded, total))
 }
 
+/// Whether the row of `good` hangs in a room of `roles`: where its shop has a counter
+/// ([`crate::port::shops`]), so that a room's board is that of its shops. A good that no shop deals in
+/// hangs where its `boards` say.
+fn hangs_in(
+    def: &PortDef,
+    good: &CanonicalId,
+    boards: &[CanonicalId],
+    roles: &[CanonicalId],
+) -> bool {
+    let rooms = shop_of(def, good.as_str()).map_or(boards, |shop| &shop.rooms);
+    rooms.iter().any(|room| roles.contains(room))
+}
+
 /// **The board lines one room shows** (lead ruling L15): every ask, then every bid, of
-/// every vendor in authored order whose `boards` names one of `roles`.
+/// every vendor in authored order that [`hangs_in`] one of `roles`.
 #[allow(clippy::too_many_arguments)]
 fn port_lines(
     hook: &HookReadContext<'_>,
@@ -233,19 +279,22 @@ fn port_lines(
 ) {
     let w = hook.world();
     let house_of = |org: &CanonicalId| house_name(def, org, None);
+    let signs = |org: &CanonicalId, good: &CanonicalId| {
+        signatory_of(w, def, map, org, good.as_str())
+            .map_or_else(String::new, |who| name_of(w, who))
+    };
     for vendor in &def.vendors {
         let Some(row) = map.vendors.get(&vendor.org) else {
             continue;
         };
         let house = house_of(&vendor.org);
-        let signatory = name_of(w, row.signatory);
         for ask in vendor
             .asks
             .iter()
-            .filter(|a| a.boards.iter().any(|b| roles.contains(b)))
+            .filter(|a| hangs_in(def, &a.good, &a.boards, roles))
         {
+            let signatory = signs(&vendor.org, &ask.good);
             let label = label_of(goods, &ask.good);
-            let unit = unit_of(goods, &ask.good);
             let reading = ask_reading(market, row.vault, &ask.good);
             let line = match reading.listing {
                 Some((id, quantity)) => {
@@ -253,16 +302,17 @@ fn port_lines(
                         .listing(id)
                         .map_or_else(String::new, |l| money(w, l.price));
                     format!(
-                        "  {label}: {price}/{unit}, {} {unit} left ({house}; signed {signatory}).",
-                        group_thousands(quantity)
+                        "  {label}: {}, {} left ({house}; signed {signatory}).",
+                        rate_words(goods, &ask.good, &price),
+                        count_words(goods, &ask.good, quantity)
                     )
                 }
                 None => {
                     let pool = read_pool_in(hook, EndpointRef(VaultId(row.vault)), &ask.good).ok();
                     match (rows_seeded(hook, handles, row, &ask.good), pool) {
                         (Some((true, seeded)), Some(pool)) if pool <= reading.undrawn => format!(
-                            "  {label}: SOLD OUT: seeded {} {unit}, 0 left ({house}).",
-                            group_thousands(seeded)
+                            "  {label}: SOLD OUT: seeded {}, 0 left ({house}).",
+                            count_words(goods, &ask.good, seeded)
                         ),
                         _ => format!("  {label}: not yet on the board ({house})."),
                     }
@@ -276,15 +326,14 @@ fn port_lines(
         let Some(row) = map.vendors.get(&vendor.org) else {
             continue;
         };
-        let signatory = name_of(w, row.signatory);
         let mut bid_lines = 0_usize;
         for bid in vendor
             .bids
             .iter()
-            .filter(|b| b.boards.iter().any(|r| roles.contains(r)))
+            .filter(|b| hangs_in(def, &b.good, &b.boards, roles))
         {
+            let signatory = signs(&vendor.org, &bid.good);
             let label = label_of(goods, &bid.good);
-            let unit = unit_of(goods, &bid.good);
             let house = house_name(def, &vendor.org, Some(bid));
             let live = row
                 .bids
@@ -295,9 +344,9 @@ fn port_lines(
             let line = match live {
                 Some(listing) if listing.quantity > 0 && funds_one(w, market, listing.id) => {
                     format!(
-                        "  wanted, {label}: {}/{unit}, {} {unit} more ({house}; signed {signatory}).",
-                        money(w, listing.price),
-                        group_thousands(listing.quantity)
+                        "  wanted, {label}: {}, {} more ({house}; signed {signatory}).",
+                        rate_words(goods, &bid.good, &money(w, listing.price)),
+                        count_words(goods, &bid.good, listing.quantity)
                     )
                 }
                 _ => format!("  wanted, {label}: not buying ({house})."),
@@ -400,5 +449,22 @@ mod tests {
         assert_eq!(group_thousands(999), "999");
         assert_eq!(group_thousands(9_600), "9,600");
         assert_eq!(group_thousands(4_000_000), "4,000,000");
+    }
+
+    /// Ore is counted in tonnes, a mineral in cases, and a find by itself.
+    #[test]
+    fn a_find_is_counted_by_itself() {
+        let goods = crate::definitions::goods::goods_table().expect("the goods table");
+        let id = |good| CanonicalId::new(good).expect("an id");
+        let words = |good, qty| goods_words(&goods, &id(good), qty);
+        assert_eq!(words("metal_ore", 13), "13 t of metal ore, run-of-mine");
+        assert_eq!(words("amber_tar_ore", 1), "1 case of amber tar");
+        assert_eq!(words("star_window", 1), "1 star window");
+        assert_eq!(words("survey_rover", 2), "2 lost survey rovers");
+        let (find, case) = (id("survey_rover"), id("amber_tar_ore"));
+        assert_eq!(rate_words(&goods, &find, "300.00cr"), "300.00cr each");
+        assert_eq!(rate_words(&goods, &case, "21.00cr"), "21.00cr/case");
+        assert_eq!(count_words(&goods, &find, 12), "12");
+        assert_eq!(count_words(&goods, &case, 12), "12 cases");
     }
 }

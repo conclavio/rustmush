@@ -231,6 +231,22 @@ fn an_unchanged_pack_applied_twice_creates_nothing_and_plans_nothing() {
 }
 
 #[test]
+fn a_newer_version_with_the_same_entries_is_work_until_the_latch_has_it() {
+    let mut h = Harness::new();
+    let old = load_pack(&signed("lot", 1, TWO)).expect("loads");
+    let ((first, _), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &old).expect("applies"));
+    let new = load_pack(&signed("lot", 2, TWO)).expect("loads");
+    let p = plan(&new, h.latches.applied(&id("lot"))).expect("plan");
+    assert!(p.keeps_every_entry() && !p.is_noop());
+    assert_eq!((p.latched, p.version), (Some(1), 2));
+    let ((second, report), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &new).expect("applies"));
+    assert_eq!(report.unchanged, 2);
+    assert_eq!((second.version(), second.placed()), (2, first.placed()));
+    let p = plan(&new, h.latches.applied(&id("lot"))).expect("plan");
+    assert!(p.is_noop());
+}
+
+#[test]
 fn boot_deferral_is_opt_in_and_only_for_older_active_dependencies() {
     // A new seed can wait for an explicit dependency upgrade, but the same
     // policy must not turn missing/newer/corrupt content into a successful boot.
@@ -314,6 +330,47 @@ fn boot_deferral_is_opt_in_and_only_for_older_active_dependencies() {
 }
 
 #[test]
+fn a_new_boot_pack_goes_in_over_a_trial_of_a_pack_that_it_requires() {
+    // Staff published base@3 in the studio, and the build ships base@2 and a new pack that pins it.
+    let mut h = Harness::new();
+    let trial = load_pack(&signed("base", 3, "{}")).expect("the trial");
+    let ((latch, _), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &trial).expect("applies"));
+    let mut seed: serde_json::Value = serde_json::from_str(&signed("seed", 1, TWO)).expect("wire");
+    seed["manifest"]["requires"] = serde_json::json!([{"id": "base", "version": 2}]);
+    let mut appliers = Appliers::new();
+    appliers.register("test", Arc::new(Things)).expect("owner");
+    let module = mush_content::ContentModule::new()
+        .with_appliers(appliers)
+        .with_boot_packs(vec![
+            load_pack(&signed("base", 2, "{}")).expect("the shipped base"),
+            parse_pack(&seed.to_string()).expect("the new pack"),
+        ]);
+    let (world, registry) = boot_world();
+    let mut engine = mush_core::Engine::with_modules(world, registry, vec![Box::new(module)])
+        .expect("content registers");
+    let boot = std::collections::HashMap::from([(
+        mush_content::NS.into(),
+        mush_core::ModuleBootData {
+            kv: vec![(
+                "applied:base".into(),
+                serde_json::to_value(&latch).expect("latch"),
+            )],
+            ..Default::default()
+        },
+    )]);
+    engine
+        .modules_loaded(boot, &mut Outbox::new(), &mut mush_core::Effects::new())
+        .expect("the server starts");
+    let latches = &engine
+        .world
+        .module_state::<mush_content::ContentState>()
+        .expect("state")
+        .latches;
+    let version = |pack: &str| latches.applied(&id(pack)).map(|latch| latch.version());
+    assert_eq!((version("base"), version("seed")), (Some(3), Some(1)));
+}
+
+#[test]
 fn an_edited_entry_updates_and_a_dropped_entry_retires() {
     let mut h = Harness::new();
     let v1 = load_pack(&signed("lot", 1, TWO)).expect("v1");
@@ -340,6 +397,42 @@ fn an_edited_entry_updates_and_a_dropped_entry_retires() {
         .0
         .expect_err("a downgrade is refused");
     assert!(matches!(err, ApplyError::Downgrade { .. }), "{err}");
+}
+
+/// **What an apply made stays latched, though the command that asked for it refuses.** The objects are
+/// in the world, and dispatch drops the writes of a refusal: after a restart the next apply would make
+/// them a second time.
+#[test]
+fn the_latch_of_a_stopped_apply_outlives_a_refusal() {
+    let mut appliers = Appliers::new();
+    appliers.register("test", Arc::new(Things)).expect("owner");
+    let module = mush_content::ContentModule::new().with_appliers(appliers);
+    let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(module)]);
+    let pack = load_pack(&signed(
+        "lot", 1,
+        r#"{"thing.a":{"kind":"thing","def":{"name":"A"}},"thing.b":{"kind":"thing","def":{"refuse":true}}}"#,
+    )).expect("loads");
+    let engine = tw.engine_mut();
+    let mut out = Outbox::new();
+    let mut ctx = Ctx {
+        w: &mut engine.world,
+        actor: mush_core::GOD,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(smol_str::SmolStr::new(mush_content::NS)),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    let (_, report) = mush_content::apply_pack(&mut ctx, &pack).expect("latched honestly");
+    assert!(report.anomaly.is_some());
+    // As dispatch does after a refusal.
+    out.truncate_deferred(0);
+    let latch = out
+        .deferred()
+        .iter()
+        .any(|d| matches!(d, mush_core::Deferred::Persist(op) if op.ns == mush_content::NS));
+    assert!(latch);
 }
 
 #[test]
@@ -473,7 +566,15 @@ fn transitively_deferred_boot_packs_require_exact_checked_predecessors() {
         ("wrong-version", 2, false, false, false, true),
         ("wrong-digest", 1, true, false, false, true),
         ("held", 1, false, true, false, true),
-        ("wrong-order", 1, false, false, true, true),
+        // The module puts each pack behind those that it requires.
+        (
+            "written-before-its-requirement",
+            1,
+            false,
+            false,
+            true,
+            true,
+        ),
         ("not-opted-in", 1, false, false, false, false),
     ] {
         let base = load_pack(&signed("base", 1, "{}")).unwrap();
@@ -513,8 +614,9 @@ fn transitively_deferred_boot_packs_require_exact_checked_predecessors() {
         }
         let result =
             engine.modules_loaded(boot, &mut Outbox::new(), &mut mush_core::Effects::new());
-        assert_eq!(result.is_ok(), case == "valid", "{case}: {result:?}");
-        if case == "valid" {
+        let valid = matches!(case, "valid" | "written-before-its-requirement");
+        assert_eq!(result.is_ok(), valid, "{case}: {result:?}");
+        if valid {
             let state = engine
                 .world
                 .module_state::<mush_content::ContentState>()

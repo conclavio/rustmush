@@ -6,9 +6,11 @@
 //! lines are word-wrapped at `caps.width` (ANSI-aware), and the wire sees
 //! **CRLF only** — never a bare `\n` (SSH raw mode).
 
+use std::borrow::Cow;
+
 use mush_proto::{
-    ClientCaps, NarrativeKind, NoticeSeverity, ObjRef, OutputEvent, ProjectedActionReceipt,
-    RequestKind, RichText, RoomView, Span, Style, WhoEntry,
+    ClientCaps, NarrativeKind, NoticeSeverity, ObjRef, OutputEvent, PLAYER_TEXT_TAG,
+    ProjectedActionReceipt, RequestKind, RichText, RoomView, Span, Style, WhoEntry,
 };
 
 use crate::color::sgr;
@@ -518,10 +520,25 @@ impl<'a> LineWriter<'a> {
         }
     }
 
-    /// Append every span of `text`.
+    /// Append every span of `text`. A person's words between two runs of the
+    /// game's own are one run with them: the mark is for the clients, and it
+    /// changes no byte here.
     fn rich(&mut self, text: &RichText) {
-        for span in text.spans() {
-            self.span(span);
+        let mut rest = text.spans();
+        while let [first, tail @ ..] = rest {
+            rest = tail;
+            let mut run = Cow::Borrowed(first);
+            while let [words, after, tail @ ..] = rest
+                && words.tag.as_deref() == Some(PLAYER_TEXT_TAG)
+                && words.style.is_plain()
+                && (&after.tag, after.style) == (&first.tag, first.style)
+            {
+                let run = run.to_mut();
+                run.text.push_str(&words.text);
+                run.text.push_str(&after.text);
+                rest = tail;
+            }
+            self.span(&run);
         }
     }
 

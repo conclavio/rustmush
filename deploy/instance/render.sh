@@ -33,9 +33,10 @@
 # uniquely created sibling staging file (`mktemp`). A redeploy whose
 # instance.env has gone wrong therefore leaves the live config alone.
 #
-# Two instance.env keys are not tokens: MINDS_LAUNCH and REGISTRY_PULSE_MS
+# Three instance.env keys are not tokens. MINDS_LAUNCH and REGISTRY_PULSE_MS
 # decide whether lines of the template's commented `[tacsim.minds]` block are
-# rendered live (doc 44 cut MW.1; the rule is beside the code below).
+# rendered live (doc 44 cut MW.1), and SURFACE_TRIAL_SITE does so for the
+# `trial_site` line of `[tacsim.surface]`; the rule is beside the code below.
 
 set -euo pipefail
 
@@ -108,10 +109,10 @@ awk '
   }
 ' "$ENV_FILE" "$TEMPLATE" >"$STAGED"
 
-# Doc 44 cut MW.1: the two keys this script reads for ITSELF. Neither is a
-# `__TOKEN__`, because what each one decides is whether a line of the
-# template's commented `[tacsim.minds]` block is live at all, and a token can
-# only fill a line that is already there.
+# The three keys this script reads for ITSELF (two of them since doc 44 cut
+# MW.1). None is a `__TOKEN__`, because what each one decides is whether a
+# commented line of the template is live at all, and a token can only fill a
+# line that is already there.
 #
 #   MINDS_LAUNCH       `on` or `off` (empty is off; anything else is refused).
 #                      On, AND with the box's launch document at
@@ -120,8 +121,11 @@ awk '
 #                      or off, the line stays the template's comment.
 #   REGISTRY_PULSE_MS  empty, or a number: the `registry_pulse_ms` line
 #                      rendered live with it (a dev box sets 50, Q-44-41).
+#   SURFACE_TRIAL_SITE empty or absent, or a port entry such as `ahuna_port`:
+#                      the `trial_site` line rendered live with it, under the
+#                      one [tacsim.surface] header (the lode test, docs/ops.md).
 #
-# With MINDS_LAUNCH off and REGISTRY_PULSE_MS empty nothing below touches the
+# With MINDS_LAUNCH off and the other two empty nothing below touches the
 # staged file: it is the plain substitution, byte for byte.
 env_value() {
   local wanted="$1" key value
@@ -142,8 +146,8 @@ env_value() {
 # Make the ONE line matching `$2` (by exact equality or literal prefix, per
 # `$1`) read `$3` literally. Passes strings via ENVIRON (not `awk -v` or `sed`)
 # so backslashes, `&`, `|`, and regex metacharacters are never interpreted.
-# Exactly one line must match: a template whose minds block was reworded is a
-# refusal here, not a silently commented launch.
+# Exactly one line must match: a template whose commented line was reworded is
+# a refusal here, not a switch that is silently off.
 uncomment_line() {
   local mode="$1" needle="$2" replacement="$3"
   MINDS_TMP="$(mktemp "$OUT_DIR/.${OUT_BASE}.minds.XXXXXX")"
@@ -186,6 +190,7 @@ uncomment_line() {
 
 minds_launch="$(env_value MINDS_LAUNCH)"
 registry_pulse="$(env_value REGISTRY_PULSE_MS)"
+trial_site="$(env_value SURFACE_TRIAL_SITE)"
 launch_live=0
 case "$minds_launch" in
 '' | off) ;;
@@ -218,6 +223,12 @@ case "$registry_pulse" in
   exit 1
   ;;
 esac
+case "$trial_site" in
+*[!a-z0-9_]*)
+  echo "$0: SURFACE_TRIAL_SITE must be empty or a port entry (a-z, 0-9 and _) in $ENV_FILE, got '$trial_site'" >&2
+  exit 1
+  ;;
+esac
 if [ "$launch_live" = 1 ] || [ -n "$registry_pulse" ]; then
   uncomment_line exact '# [tacsim.minds]' '[tacsim.minds]'
 fi
@@ -226,6 +237,9 @@ if [ "$launch_live" = 1 ]; then
 fi
 if [ -n "$registry_pulse" ]; then
   uncomment_line prefix '# registry_pulse_ms = ' "registry_pulse_ms = $registry_pulse"
+fi
+if [ -n "$trial_site" ]; then
+  uncomment_line prefix '# trial_site = ' "trial_site = \"$trial_site\""
 fi
 
 # deploy/README.md's completeness check: a token left in a LIVE (non-comment)

@@ -62,8 +62,34 @@ impl VenueGate for Gate {
     fn port_seller(&self, w: &World, venue: &MarketId, seller: &PrincipalId) -> bool {
         crate::port::market::PortVenueGate.port_seller(w, venue, seller)
     }
-    fn signatory(&self, w: &World, venue: &MarketId, seller: &PrincipalId) -> Option<String> {
-        crate::port::market::PortVenueGate.signatory(w, venue, seller)
+    fn signatory(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        seller: &PrincipalId,
+        good: &mush_economy::CatalogRef,
+    ) -> Option<String> {
+        crate::port::market::PortVenueGate.signatory(w, venue, seller, good)
+    }
+    fn shop_takes(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        shop: &str,
+        good: &mush_economy::CatalogRef,
+    ) -> bool {
+        crate::port::market::PortVenueGate.shop_takes(w, venue, shop, good)
+    }
+    fn shops_line(&self, w: &World, venue: &MarketId) -> Option<String> {
+        crate::port::market::PortVenueGate.shops_line(w, venue)
+    }
+    fn remote_board(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
+        crate::port::market::PortVenueGate.remote_board(w, venue, good)
     }
     fn indivisible(&self, commodity: &CanonicalId) -> bool {
         crate::port::market::PortVenueGate.indivisible(commodity)
@@ -141,9 +167,10 @@ mod tests {
 
         let mut tacsim = crate::store::TacsimStore::default();
         let escrow_vault = VaultId(60);
-        tacsim
-            .works
-            .insert(escrow_vault.0, crate::port::works::WorksState::Unreadable);
+        tacsim.works.insert(
+            escrow_vault.0,
+            crate::port::works::WorksState::Unreadable(Default::default()),
+        );
         let locker_vault = VaultId(70);
         tacsim.lockers.insert(
             (player, smol_str::SmolStr::new("ceres")),
@@ -360,9 +387,10 @@ mod tests {
         let ordinary_vault = VaultId(72);
 
         let mut tacsim = crate::store::TacsimStore::default();
-        tacsim
-            .works
-            .insert(escrow_vault.0, crate::port::works::WorksState::Unreadable);
+        tacsim.works.insert(
+            escrow_vault.0,
+            crate::port::works::WorksState::Unreadable(Default::default()),
+        );
         tacsim.lockers.insert(
             (trader, smol_str::SmolStr::new("ceres")),
             crate::port::locker::Locker {

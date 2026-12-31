@@ -1,11 +1,9 @@
 <script lang="ts">
   // Multi-file Content Studio Source-Tree Workspace, Unified Diff Viewer, and
-  // GitHub PR Coordinator panel (Content Studio PR 4).
+  // the set for `content-pr`, with its answers (doc 53, Q-53-23).
   import type {
-    PreflightContentPrRequest,
     PreflightContentPrResponse,
     PreflightFileReport,
-    RepoStatusResponse,
     StagedStatusFilter,
     StagedWorkspaceFile,
     SubmitContentPrResponse,
@@ -18,13 +16,12 @@
     buildPreflightPrFilesAsync,
     buildStagedPrFiles,
     computeUnifiedDiff,
-    fetchContentRepoStatus,
+    describePrResult,
     filterStagedFiles,
     filterUnifiedDiffLines,
     formatStagedFileContent,
     fullRepoPath,
-    runContentPrPreflight,
-    submitContentPr,
+    readContentPrAnswer,
     verifyPrFilePayloads,
   } from "$lib/content/workspace-pr";
   import {
@@ -41,6 +38,7 @@
     composeStructuredPrBody,
     planWorkspacePrWaves,
     prepareWorkspaceForPr,
+    prVerdictLabel,
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
@@ -61,10 +59,10 @@
   } from "$lib/content/release-dossier";
   import {
     auditWorkspaceCrossPackRefs,
+    crossPackFindingKey,
     syncWorkspaceCrossPackRefs,
   } from "$lib/content/staged-catalog-overlay";
   import {
-    applyBatchWithRegressionHeal,
     BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
@@ -76,6 +74,8 @@
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
   import type { CatalogData, PackSummary } from "$lib/content/store";
+  import { copyText } from "./copyText";
+  import HealPreview from "./HealPreview.svelte";
   import PackDependencyDagPanel from "./PackDependencyDagPanel.svelte";
   import type { JsonValue } from "$lib/proto";
 
@@ -89,13 +89,14 @@
     onCheckAll,
     onSelectFile,
     onRevertFile,
+    refusePrune,
     onRevertAll,
     onToggleHistorical,
     onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
-    preflightFn = runContentPrPreflight,
-    submitPrFn = submitContentPr,
+    onAdoptBase,
+    author = "",
     onStatus,
     onError,
   }: {
@@ -108,19 +109,20 @@
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
+    /** Whether one of these packs holds typed text that a prune would lose. It tells the author so. */
+    refusePrune?: (packIds: readonly string[]) => boolean;
     onRevertAll?: () => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
     onApplyBatchEdits?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onExportSnapshot?: () => void;
     onImportSnapshot?: (rawJson?: string) => void;
-    preflightFn?: (
-      token: string,
-      payload: PreflightContentPrRequest,
-    ) => Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }>;
-    submitPrFn?: typeof submitContentPr;
+    /** Compare the staged files with what the base branch holds now. Returns what to tell the author. */
+    onAdoptBase?: (drifted: PreflightFileReport[]) => string;
+    /** The character that is logged in: the commit and the pull request name them. */
+    author?: string;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -140,6 +142,13 @@
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+  /** What the author chose for the broken references that no known rename explains. */
+  let crossPackChoices = $state<Record<string, string>>({});
+  const crossPackSyncCount = $derived(
+    crossPackAudit.autoSyncableCount +
+      crossPackAudit.findings.filter((f) => f.candidates.includes(crossPackChoices[crossPackFindingKey(f)] ?? ""))
+        .length,
+  );
   const executiveCatalogMatrix = $derived(auditWorkspaceCatalogExecutiveMatrix(stagedFiles, catalog));
   const executiveMatrixDelta = $derived(auditWorkspaceExecutiveMatrixDelta(stagedFiles, catalog));
   let executiveDossierCopyNote = $state<string>("");
@@ -174,30 +183,46 @@
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
-    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog);
+    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog, crossPackChoices);
     if (!res.synced) {
       localNotice = res.summary;
       return;
     }
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
+    crossPackChoices = {};
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
 
-  function applyWorkspaceQualityHeal(): void {
-    if (!onApplyBatchEdits || stagedFiles.length === 0) return;
-    const res = healWorkspaceStagedPacks(stagedFiles, catalog);
-    if (!res.healed) {
-      localNotice = res.summary;
-      return;
+  let healPreviewOpen = $state<boolean>(false);
+  const pendingHeal = $derived(healPreviewOpen ? healWorkspaceStagedPacks(stagedFiles, catalog) : null);
+  const pendingHealFiles = $derived(
+    (pendingHeal?.healedFiles ?? []).map((f) => ({
+      id: f.id,
+      before: stagedFiles.find((s) => s.id === f.id)?.currentDoc ?? null,
+      after: f.nextDoc,
+    })),
+  );
+
+  function showWorkspaceHeal(): void {
+    healPreviewOpen = true;
+    if (pendingHeal && !pendingHeal.healed) {
+      localNotice = pendingHeal.summary;
+      healPreviewOpen = false;
     }
-    onApplyBatchEdits(
+  }
+
+  function acceptWorkspaceHeal(): void {
+    const res = pendingHeal;
+    if (!onApplyBatchEdits || !res?.healed) return;
+    if (onApplyBatchEdits(
       res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
+    healPreviewOpen = false;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -211,14 +236,15 @@
       codeBoundIds,
       preflightResult,
     );
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -264,53 +290,28 @@
 
   function applyBatchBundle(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       bundlePreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       bundlePreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
-  }
-
-  function applyBatchBundleWithHeal(): void {
-    if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    const res = applyBatchWithRegressionHeal(stagedFiles, bundlePreview.affectedFiles, catalog);
-    onApplyBatchEdits(
-      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
-      res.summary,
-    );
-    localNotice = res.summary;
-    onStatus?.(res.summary);
   }
 
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       batchPreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       batchPreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
-  }
-
-  function applyBatchPreviewWithHeal(): void {
-    if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    const res = applyBatchWithRegressionHeal(stagedFiles, batchPreview.affectedFiles, catalog);
-    onApplyBatchEdits(
-      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
-      res.summary,
-    );
-    localNotice = res.summary;
-    onStatus?.(res.summary);
   }
 
   async function copyBatchPreview(): Promise<void> {
     if (!batchPreview) return;
     const text = formatBatchPreviewSummary(batchPreview);
-    try {
-      await navigator.clipboard?.writeText(text);
-      localNotice = "Copied batch rebalance preview to clipboard.";
-    } catch {
-      localNotice = "Clipboard unavailable for batch preview.";
-    }
+    localNotice = (await copyText(text))
+      ? "Copied batch rebalance preview to clipboard."
+      : "Clipboard unavailable for batch preview.";
   }
 
   let selectedId = $state<string>("");
@@ -322,7 +323,6 @@
   let prTitle = $state<string>("feat(content): Content Studio update");
   let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
   let baseBranch = $state<string>("main");
-  let prToken = $state<string>("");
 
   const prWavePlan = $derived(
     planWorkspacePrWaves(stagedFiles, {
@@ -336,6 +336,7 @@
       maxFilesPerWave: waveMaxFiles,
       splitByDomain: waveSplitByDomain,
       baseBranch,
+      author,
     }),
   );
 
@@ -356,14 +357,14 @@
     await copyPrWaveArtifact(prWavePlan.markdownPlan, "PR Wave Plan (.md)");
   }
 
-  let repoStatus = $state<RepoStatusResponse | null>(null);
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
-  let busy = $state<boolean>(false);
-  let confirmPrArmed = $state<boolean>(false);
+  // The files that the last answer refused because the base branch has moved on from their baseline.
+  let driftedFiles = $state<PreflightFileReport[]>([]);
   let localNotice = $state<string>("");
   let localError = $state<string>("");
   let snapshotFileInput = $state<HTMLInputElement | null>(null);
+  let answerFileInput = $state<HTMLInputElement | null>(null);
 
   const workspacePreflightKey = $derived(
     `${baseBranch}|${stagedFiles
@@ -380,7 +381,7 @@
     if (key !== lastPreflightKey) {
       lastPreflightKey = key;
       preflightResult = null;
-      confirmPrArmed = false;
+      driftedFiles = [];
     }
   });
 
@@ -495,7 +496,7 @@
 
   function pruneUnchangedFiles(): void {
     const ids = [...readinessReport.unchangedFileIds];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || refusePrune?.(ids)) return;
     for (const id of ids) {
       onRevertFile(id);
     }
@@ -508,14 +509,15 @@
       localNotice = res.summary;
       return;
     }
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0 && onApplyBatchEdits) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -525,6 +527,7 @@
   }
 
   function autoFixReadyIssues(): void {
+    if (refusePrune?.(readinessReport.unchangedFileIds)) return;
     const parts: string[] = [];
     if (releaseImpact.latchedMissingSnapshotIds.length > 0) {
       for (const id of releaseImpact.latchedMissingSnapshotIds) {
@@ -541,10 +544,10 @@
     if (onApplyBatchEdits) {
       const synced = syncStagedRequiresVersions(stagedFiles, catalogPacks);
       if (synced.syncedPins > 0 && synced.updates.length > 0) {
-        onApplyBatchEdits(
+        if (onApplyBatchEdits(
           synced.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
           synced.summary,
-        );
+        ) === false) return;
         parts.push(`synced ${synced.syncedPins} requires pin(s)`);
       }
     }
@@ -569,15 +572,10 @@
     }
     return null;
   });
-  const canOpenPr = $derived(!busy && prBlockReason === null);
   const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
   const prPayloadAudit = $derived.by(() =>
     stagedFiles.length > 0
-      ? verifyPrFilePayloads(buildStagedPrFiles(stagedFiles), {
-          allowlist: repoStatus?.allowlist,
-          maxFileBytes: repoStatus?.max_file_bytes,
-          maxPrFiles: repoStatus?.max_pr_files,
-        })
+      ? verifyPrFilePayloads(buildStagedPrFiles(stagedFiles))
       : null,
   );
   const filteredStagedFiles = $derived.by(() =>
@@ -619,107 +617,70 @@
     return map;
   });
 
-  async function runPreflightCheck(): Promise<void> {
-    if (busy) return;
-    busy = true;
+  /** Show what `content-pr` answered about the set of this workspace. */
+  function showAnswer(text: string): void {
     localError = "";
     localNotice = "";
-    const runKey = workspacePreflightKey;
+    const answer = readContentPrAnswer(text, buildStagedPrFiles(stagedFiles));
+    if (answer.kind === "preflight") {
+      const res = answer.data;
+      preflightResult = res;
+      driftedFiles = res.files.filter((f) => f.status === "upstream_drift");
+      if (res.has_conflicts) {
+        localError = `Upstream drift detected against ${res.base_branch} @ ${res.base_sha}. Reload or reconcile drifted files before opening PR.`;
+      } else if (res.has_errors) {
+        const refused = res.files.find((f) => f.status === "invalid");
+        localError = `Preflight refused ${refused?.path}: ${refused?.detail}`;
+      } else {
+        localNotice = `Preflight clean against ${res.base_branch} @ ${res.base_sha} (${res.studio_branches.length} open studio branch(es)).`;
+      }
+      if (res.base_stale) {
+        if (localError) localError += ` ${res.base_stale}`;
+        else localNotice += ` ${res.base_stale}`;
+      }
+      onStatus?.(localNotice || localError);
+      return;
+    }
+    if (answer.kind === "pr") {
+      driftedFiles = [];
+      prResponse = answer.data;
+      localNotice = answer.data.dry_run
+        ? `Dry-run diff generated (${answer.data.files_changed.length} file(s) changed on ${answer.data.base_branch}).`
+        : describePrResult(answer.data);
+      onStatus?.(localNotice);
+      return;
+    }
+    if (answer.kind === "refused") driftedFiles = answer.files;
+    localError = answer.error;
+    onError?.(answer.error);
+  }
+
+  async function handleAnswerFileSelected(e: Event): Promise<void> {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      showAnswer(await file.text());
+    } catch (err) {
+      localError = err instanceof Error ? `Failed to read the answer: ${err.message}` : "Failed to read the answer.";
+    } finally {
+      input.value = "";
+    }
+  }
+
+  function adoptBase(): void {
+    if (!onAdoptBase) return;
+    localNotice = onAdoptBase(driftedFiles);
+    localError = "";
+    driftedFiles = [];
+    preflightResult = null;
+  }
+
+  async function downloadOfflineBundle(): Promise<void> {
     const files = await buildPreflightPrFilesAsync(stagedFiles);
-    const res = await preflightFn(prToken, {
-      base_branch: baseBranch,
-      files,
-    });
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      onError?.(res.error);
-      return;
-    }
-    if (runKey !== workspacePreflightKey) {
-      return;
-    }
-    preflightResult = res.data;
-    if (res.data.has_conflicts) {
-      localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
-    } else if (res.data.has_errors) {
-      localError = `Preflight rejected one or more files against ${res.data.base_branch}.`;
-    } else {
-      localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
-    }
-    onStatus?.(localNotice || localError);
-  }
-
-  function buildPayloadFiles(): Array<{ path: string; content: string }> {
-    return buildStagedPrFiles(stagedFiles);
-  }
-
-  async function refreshRepoStatus(): Promise<void> {
-    busy = true;
-    localError = "";
-    const res = await fetchContentRepoStatus(prToken);
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      onError?.(res.error);
-      return;
-    }
-    repoStatus = res.data;
-    if (res.data.base_branch) baseBranch = res.data.base_branch;
-    localNotice = res.data.enabled
-      ? `Source tree connected (${res.data.base_branch} @ ${res.data.head_sha ?? "HEAD"}, push=${res.data.push_enabled ? "on" : "local-branch"}).`
-      : "Server source-tree PR coordinator is disabled; use Offline PR Bundle below.";
-  }
-
-  async function runPrSubmission(dryRun: boolean): Promise<void> {
-    if (busy) return;
-    if (stagedFiles.length === 0) {
-      localError = "Stage at least one edited content file first.";
-      return;
-    }
-    if (!dryRun && prBlockReason !== null) {
-      confirmPrArmed = false;
-      localError = prBlockReason;
-      onError?.(prBlockReason);
-      return;
-    }
-    if (!dryRun && !confirmPrArmed) {
-      confirmPrArmed = true;
-      localError = "";
-      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to content-studio/${branchSlug} against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
-      return;
-    }
-    confirmPrArmed = false;
-    busy = true;
-    localError = "";
-    localNotice = "";
-    const res = await submitPrFn(prToken, {
-      branch_slug: branchSlug,
-      title: prTitle,
-      body: prBody,
-      base_branch: baseBranch,
-      dry_run: dryRun,
-      files: buildPayloadFiles(),
-    });
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      onError?.(res.error);
-      return;
-    }
-    prResponse = res.data;
-    localNotice = dryRun
-      ? `Dry-run diff generated (${res.data.files_changed.length} file(s) changed on ${res.data.base_branch}).`
-      : res.data.pr_url
-        ? `Opened PR on ${res.data.branch}: ${res.data.pr_url}`
-        : `Committed ${res.data.files_changed.length} file(s) to branch ${res.data.branch} (${res.data.commit_sha?.slice(0, 8)}).`;
-    onStatus?.(localNotice);
-  }
-
-  function downloadOfflineBundle(): void {
-    const files = buildPayloadFiles();
     if (files.length === 0 || typeof document === "undefined") return;
     const { bundleJson } = buildOfflinePrBundle(files, {
+      author,
       branchSlug,
       title: prTitle,
       body: prBody,
@@ -732,13 +693,13 @@
     a.download = "content-studio-pr-bundle.json";
     a.click();
     URL.revokeObjectURL(url);
-    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)).`;
+    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)). Put it at the root of a checkout, and run the command of Copy PR Command there.`;
   }
 
   async function copyApplyCommands(): Promise<void> {
-    const files = buildPayloadFiles();
-    if (files.length === 0) return;
-    const { applyScript } = buildOfflinePrBundle(files, {
+    if (stagedFiles.length === 0) return;
+    const { applyScript } = buildOfflinePrBundle(buildStagedPrFiles(stagedFiles), {
+      author,
       branchSlug,
       title: prTitle,
       body: prBody,
@@ -748,7 +709,7 @@
       try {
         await navigator.clipboard.writeText(applyScript);
         localError = "";
-        localNotice = "Copied git branch + gh pr create commands to clipboard.";
+        localNotice = "Copied the command that opens the pull request. Run it in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle.";
       } catch (err) {
         localError =
           err instanceof Error
@@ -799,18 +760,23 @@
       >
         {checkingAll ? "Checking All..." : "Check & Sign All"}
       </button>
-      <button type="button" disabled={busy} onclick={() => void refreshRepoStatus()}>
-        Check Repo Connection
-      </button>
-      <button type="button" disabled={busy} onclick={() => void runPreflightCheck()}>
-        Preflight Drift Check
-      </button>
-      <button type="button" disabled={stagedFiles.length === 0} onclick={downloadOfflineBundle}>
+      <button type="button" disabled={stagedFiles.length === 0} onclick={() => void downloadOfflineBundle()}>
         Download PR Bundle
       </button>
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
-        Copy PR Commands
+        Copy PR Command
       </button>
+      <button type="button" disabled={stagedFiles.length === 0} onclick={() => answerFileInput?.click()}>
+        Load Answer
+      </button>
+      <input
+        type="file"
+        class="sr-file-input"
+        accept="application/json,.json"
+        aria-label="Load an answer of content-pr"
+        bind:this={answerFileInput}
+        onchange={(e) => void handleAnswerFileSelected(e)}
+      />
       <button
         type="button"
         disabled={stagedFiles.length === 0}
@@ -859,26 +825,26 @@
           data-testid="workspace-quality-pill"
           onclick={() => (showQualityRollup = !showQualityRollup)}
         >
-          Quality {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.passingFiles}/{qualityRollup.auditedFiles} ready{#if qualityDelta.hasRegressions} · {qualityDelta.regressedCount} regr{:else if qualityDelta.comparedFiles > 0} · {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta}Δ{/if})
+          Advice {qualityRollup.overallScore}% ({qualityRollup.passingFiles}/{qualityRollup.auditedFiles} passing{#if qualityDelta.hasRegressions} · {qualityDelta.regressedCount} regr{:else if qualityDelta.comparedFiles > 0} · {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta}Δ{/if})
         </button>
         {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-heal-all-btn"
-            onclick={applyWorkspaceQualityHeal}
+            onclick={showWorkspaceHeal}
           >
-            Heal All Packs ({qualityRollup.healableFiles})
+            Show Heals ({qualityRollup.healableFiles})
           </button>
         {/if}
-        {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+        {#if releasePrep.needsAutoPrep && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-release-pipeline-btn"
             onclick={applyFullReleasePipeline}
           >
-            Heal &amp; Prepare PR
+            Prepare PR
           </button>
         {/if}
         {#if crossPackAudit.totalLinksChecked > 0}
@@ -887,16 +853,16 @@
             data-testid="workspace-cross-pack-pill"
             onclick={() => (showCrossPackRefs = !showCrossPackRefs)}
           >
-            Refs {crossPackAudit.grade} ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
+            Refs {crossPackAudit.consistencyScore}% ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
           </button>
-          {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+          {#if crossPackSyncCount > 0 && onApplyBatchEdits}
             <button
               type="button"
               class="primary-btn"
               data-testid="workspace-cross-pack-sync-btn"
               onclick={applyCrossPackRefSync}
             >
-              Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+              Sync Cross-Pack Refs ({crossPackSyncCount})
             </button>
           {/if}
         {/if}
@@ -942,18 +908,33 @@
   {#if localError}
     <div class="ws-banner err" role="alert">{localError}</div>
   {/if}
+  {#if driftedFiles.length > 0 && onAdoptBase}
+    <div class="ws-banner">
+      The base branch has another text of {driftedFiles.length} file(s) than the one you started from. This also happens
+      after your own pull request is merged.
+      <button type="button" onclick={adoptBase}>Compare With Base Branch</button>
+    </div>
+  {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if pendingHeal?.healed}
+    <HealPreview
+      files={pendingHealFiles}
+      onAccept={acceptWorkspaceHeal}
+      onCancel={() => (healPreviewOpen = false)}
+    />
   {/if}
 
   {#if executiveCatalogMatrix.evaluatedDomainCount > 0}
     <div class="batch-box" data-testid="workspace-executive-matrix-bar" aria-label="Executive multi-domain catalog matrix">
       <div class="ws-toolbar">
         <strong>
-          Executive Catalog Matrix: Grade {executiveCatalogMatrix.grade} ({executiveCatalogMatrix.executiveScore}%)
+          Executive Catalog Matrix: advice score {executiveCatalogMatrix.executiveScore}%
         </strong>
         <span>
-          {executiveCatalogMatrix.evaluatedDomainCount}/{executiveCatalogMatrix.totalSupportedDomains} domains · {executiveCatalogMatrix.passingDomainCount} ready · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} blocked · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
+          {executiveCatalogMatrix.evaluatedDomainCount}/{executiveCatalogMatrix.totalSupportedDomains} domains · {executiveCatalogMatrix.passingDomainCount} clear · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} need work · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
         </span>
         <div class="ws-actions">
           <button
@@ -989,7 +970,7 @@
             class:warn={dom.status !== "ready"}
             data-testid="executive-domain-chip"
           >
-            {dom.label}: {dom.grade} ({dom.score}% · {dom.errorCount}e/{dom.warningCount}w)
+            {dom.label}: {dom.score}% ( {dom.errorCount}e/{dom.warningCount}w)
           </span>
         {/each}
       </div>
@@ -1025,23 +1006,23 @@
           <div class="ws-toolbar">
             <span>
               <strong>Remediation Plan ({executiveCatalogMatrix.remediationPlan.length}):</strong>
-              {executiveCatalogMatrix.autoHealableActionCount} auto-healable · {executiveCatalogMatrix.manualActionCount} manual
+              {executiveCatalogMatrix.autoHealableActionCount} for Heal All · {executiveCatalogMatrix.manualActionCount} manual
             </span>
             {#if executiveCatalogMatrix.autoHealableActionCount > 0 && onApplyBatchEdits}
               <button
                 type="button"
                 class="mini-auto-btn"
                 data-testid="executive-remediation-heal-btn"
-                onclick={applyWorkspaceQualityHeal}
+                onclick={showWorkspaceHeal}
               >
-                Run Auto-Heal ({executiveCatalogMatrix.autoHealableActionCount})
+                Show Heals ({executiveCatalogMatrix.autoHealableActionCount})
               </button>
             {/if}
           </div>
           {#each executiveCatalogMatrix.remediationPlan.slice(0, 5) as act, idx (`${act.domainId}-${act.targetId}-${act.code}-${idx}`)}
             <div class="batch-preview-row" data-testid="executive-remediation-row">
               <span class="badge" class:warn={act.priority === "critical"}>{act.priority}</span>
-              <span class="badge" class:ok={act.autoHealable}>{act.autoHealable ? "auto-heal" : "manual"}</span>
+              <span class="badge" class:ok={act.autoHealable}>{act.autoHealable ? "Heal All" : "manual"}</span>
               <span>[{act.domainLabel}]</span>
               <span>{act.recommendedStep}</span>
             </div>
@@ -1137,21 +1118,10 @@
         </button>
         <button
           type="button"
-          data-testid="dossier-copy-script-btn"
-          onclick={() =>
-            void copyTextToClipboard(
-              releaseDossier.offlineApplyScript,
-              "Copied Offline Apply Script (.mjs) to clipboard.",
-            )}
-        >
-          Copy Offline Apply Script (.mjs)
-        </button>
-        <button
-          type="button"
           data-testid="dossier-pin-baseline-btn"
           onclick={() => {
             pinnedBaselineDossier = toReleaseDossierSnapshot(releaseDossier);
-            localNotice = `Pinned Release Dossier baseline (Grade ${releaseDossier.releaseGrade} ${releaseDossier.releaseScore}%).`;
+            localNotice = `Pinned Release Dossier baseline (advice score ${releaseDossier.releaseScore}%).`;
           }}
         >
           {pinnedBaselineDossier ? "Update Baseline" : "Pin Baseline"}
@@ -1207,16 +1177,16 @@
     <div class="batch-box" data-testid="workspace-cross-pack-drawer" aria-label="Cross-pack staged reference consistency">
       <div class="ws-toolbar">
         <strong>
-          Cross-Pack Reference Consistency: Grade {crossPackAudit.grade} ({crossPackAudit.consistencyScore}% · {crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
+          Cross-Pack Reference Consistency: {crossPackAudit.consistencyScore}% ({crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
         </strong>
-        {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+        {#if crossPackSyncCount > 0 && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-drawer-cross-pack-sync-btn"
             onclick={applyCrossPackRefSync}
           >
-            Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+            Sync Cross-Pack Refs ({crossPackSyncCount})
           </button>
         {/if}
       </div>
@@ -1236,6 +1206,17 @@
               <span>{f.message}</span>
               {#if f.suggestedTarget}
                 <span>-&gt; {f.suggestedTarget}</span>
+              {:else if f.candidates.length > 0 && onApplyBatchEdits}
+                <select
+                  aria-label={`Choose a target for ${f.sourceEntryId}`}
+                  value={crossPackChoices[crossPackFindingKey(f)] ?? ""}
+                  onchange={(e) => (crossPackChoices[crossPackFindingKey(f)] = e.currentTarget.value)}
+                >
+                  <option value="">Choose a target…</option>
+                  {#each f.candidates as c (c)}
+                    <option value={c}>{c}</option>
+                  {/each}
+                </select>
               {/if}
             </div>
           {/each}
@@ -1248,17 +1229,17 @@
     <div class="batch-box" data-testid="workspace-quality-drawer" aria-label="Cross-workspace multi-pack content quality rollup">
       <div class="ws-toolbar">
         <strong>
-          Content Quality Rollup: Grade {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.readyForRelease ? "Ready for PR" : `${qualityRollup.blockedFiles} Blocked`}) · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn{#if qualityDelta.comparedFiles > 0} · Delta {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta} ({qualityDelta.improvedCount} improved, {qualityDelta.regressedCount} regressed){/if}
+          Content advice score {qualityRollup.overallScore}%. The server's check decides. {qualityRollup.blockedFiles} to look at · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn{#if qualityDelta.comparedFiles > 0} · Delta {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta} ({qualityDelta.improvedCount} improved, {qualityDelta.regressedCount} regressed){/if}
         </strong>
         <div class="ws-actions">
-          {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+          {#if releasePrep.needsAutoPrep && onApplyBatchEdits}
             <button
               type="button"
               class="primary-btn"
               data-testid="workspace-drawer-release-pipeline-btn"
               onclick={applyFullReleasePipeline}
             >
-              Heal &amp; Prepare PR
+              Prepare PR
             </button>
           {/if}
           {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
@@ -1266,9 +1247,9 @@
               type="button"
               class="primary-btn"
               data-testid="workspace-drawer-heal-all-btn"
-              onclick={applyWorkspaceQualityHeal}
+              onclick={showWorkspaceHeal}
             >
-              Heal All Staged Packs ({qualityRollup.healableFiles})
+              Show Heals ({qualityRollup.healableFiles})
             </button>
           {/if}
           <button
@@ -1291,7 +1272,7 @@
               {row.id}
             </button>
             <span>[{row.domain}]</span>
-            <strong>Grade {row.grade} ({row.readinessScore}%)</strong>
+            <strong>{row.supported ? `${row.readinessScore}%` : "Not audited"}</strong>
             {#if deltaRow && deltaRow.supported && deltaRow.hasBaseline}
               <span data-testid={`workspace-delta-${row.id}`}>
                 {deltaRow.baselineScore}% -&gt; {deltaRow.currentScore}% ({deltaRow.scoreDelta >= 0 ? `+${deltaRow.scoreDelta}` : deltaRow.scoreDelta} {deltaRow.trend})
@@ -1299,7 +1280,6 @@
             {:else if deltaRow && deltaRow.supported && !deltaRow.hasBaseline}
               <span data-testid={`workspace-delta-${row.id}`}>New ({deltaRow.currentScore}%)</span>
             {/if}
-            <span>{row.supported ? (row.readyForRelease ? "Ready" : "Blocked") : "Generic"}</span>
             <span>{row.errorCount}e / {row.warningCount}w</span>
             <span>{row.nextAction}</span>
           </div>
@@ -1312,10 +1292,10 @@
     <div class="batch-box" data-testid="workspace-pr-waves-panel">
       <div class="batch-controls">
         <strong>
-          PR Wave Planner: Grade {prWavePlan.grade} ({prWavePlan.planScore}%)
+          PR Wave Planner: advice score {prWavePlan.planScore}%
         </strong>
         <span>
-          {prWavePlan.totalFiles} file(s) -> {prWavePlan.totalWaves} wave(s) ({prWavePlan.independentWaveCount} parallel, {prWavePlan.stackedWaveCount} stacked · {prWavePlan.readyWaveCount}/{prWavePlan.totalWaves} ready)
+          {prWavePlan.totalFiles} file(s) -> {prWavePlan.totalWaves} wave(s) ({prWavePlan.independentWaveCount} parallel, {prWavePlan.stackedWaveCount} stacked · {prWavePlan.readyWaveCount}/{prWavePlan.totalWaves} clear)
         </span>
         <label class="batch-field pct-field">
           <span>Max/Wave</span>
@@ -1369,7 +1349,7 @@
       </div>
       <div class="batch-controls" data-testid="pr-wave-stack-summary">
         <span>
-          Stack Export: Grade {prWaveStackExport.grade} ({prWaveStackExport.exportScore}%) · {prWaveStackExport.executableWaveCount}/{prWaveStackExport.totalWaves} executable · {prWaveStackExport.unsignedTotalCount} unsigned · {prWaveStackExport.readyToExecute ? "Ready to run" : "Review blockers"}
+          Stack Export: advice score {prWaveStackExport.exportScore}% · {prWaveStackExport.executableWaveCount}/{prWaveStackExport.totalWaves} executable · {prWaveStackExport.unsignedTotalCount} unsigned · {prWaveStackExport.readyToExecute ? "Every file is signed" : "Review blockers"}
         </span>
       </div>
       <div class="batch-presets">
@@ -1379,7 +1359,7 @@
             <code>{wave.suggestedBranch}</code>
             <span>base <code>{wave.baseBranch}</code></span>
             <span>{wave.domains.join(", ")} · {wave.fileCount} file(s)</span>
-            <span>{wave.readyToOpen ? "Ready" : "Blocked"}</span>
+            <span>{wave.readyToOpen ? "Clear" : "Blocked"}</span>
             <button
               type="button"
               class="mini-auto-btn"
@@ -1467,16 +1447,6 @@
               <span>
                 <strong>Safety Guard [{batchSafetyGuard.safetyVerdict}]:</strong> {batchSafetyGuard.summary}
               </span>
-              {#if batchSafetyGuard.autoHealAvailable && batchSafetyGuard.safetyVerdict !== "safe"}
-                <button
-                  type="button"
-                  class="primary-btn"
-                  data-testid="batch-apply-heal-btn"
-                  onclick={applyBatchPreviewWithHeal}
-                >
-                  Apply &amp; Auto-Heal Regressions
-                </button>
-              {/if}
             </div>
           {/if}
           {#if batchPreview.affectedFiles.length > 0}
@@ -1520,16 +1490,6 @@
             >
               Apply Bundle to Workspace
             </button>
-            {#if bundleSafetyGuard && bundleSafetyGuard.autoHealAvailable && bundleSafetyGuard.safetyVerdict !== "safe"}
-              <button
-                type="button"
-                class="primary-btn"
-                data-testid="bundle-apply-heal-btn"
-                onclick={applyBatchBundleWithHeal}
-              >
-                Apply Bundle &amp; Auto-Heal
-              </button>
-            {/if}
           </div>
           {#if bundleSafetyGuard}
             <div class="batch-summary" data-testid="bundle-safety-guard-banner">
@@ -1713,7 +1673,7 @@
               class="mini-auto-btn"
               onclick={() =>
                 void copyTextToClipboard(
-                  visibleDiffLines.map((l) => l.text).join("\n"),
+                  `${activeDiff.lines.map((l) => l.text).join("\n")}\n`,
                   `Copied unified diff for ${activeDiff.path}.`,
                 )}
             >
@@ -1739,7 +1699,7 @@
     <div class="readiness-box" aria-label="Pull request readiness and risk gate">
       <div class="readiness-head">
         <strong>
-          Readiness Gate: {readinessReport.verdict === "ready" ? "Ready" : readinessReport.verdict === "blocked" ? "Blocked" : "Needs Review"} ({readinessReport.score}%)
+          Readiness Gate: {prVerdictLabel(readinessReport.verdict)} ({readinessReport.score}%)
         </strong>
         <span class="risk-pill risk-{readinessReport.highestRisk}">
           Risk: {readinessReport.highestRisk} · {(readinessReport.totalBytes / 1024).toFixed(1)} KiB · {readinessReport.payloadFileCount} file{readinessReport.payloadFileCount === 1 ? "" : "s"}{readinessReport.historicalSnapshotCount > 0 ? ` (+${readinessReport.historicalSnapshotCount} v-snap)` : ""}
@@ -1815,7 +1775,7 @@
         <div class="remediation-box" data-testid="pr-release-prep-bar">
           <div class="readiness-head">
             <strong>
-              Release Prep {releasePrep.prepGrade} ({releasePrep.prepScore}%) ·
+              Release Prep {releasePrep.prepScore}% ·
               Bump Needed: {releasePrep.latchedNeedsBumpIds.length} ·
               Snapshots Needed: {releasePrep.latchedNeedsSnapshotIds.length} ·
               Pin Drift: {releasePrep.projectedDriftedPinCount}
@@ -1865,19 +1825,19 @@
   {/if}
 
   {#if newPackSnippets.length > 0}
-    <div class="reg-box" aria-label="New pack source-tree registration snippets">
+    <div class="reg-box" aria-label="What new packs need">
       <div class="readiness-head">
-        <strong>New Pack Registration Snippets ({newPackSnippets.length})</strong>
+        <strong>New Packs ({newPackSnippets.length})</strong>
         <button
           type="button"
           class="mini-auto-btn"
           onclick={() =>
             void copyTextToClipboard(
               newPackSnippets.map((s) => s.snippet).join("\n"),
-              `Copied ${newPackSnippets.length} Rust content registration snippet(s).`,
+              `Copied what ${newPackSnippets.length} new pack(s) need.`,
             )}
         >
-          Copy Snippets
+          Copy
         </button>
       </div>
       <pre class="diff-view">{newPackSnippets.map((s) => s.snippet).join("\n")}</pre>
@@ -1894,15 +1854,6 @@
       <label class="field">
         <span>Base Branch</span>
         <input type="text" bind:value={baseBranch} placeholder="main" />
-      </label>
-      <label class="field">
-        <span>Operator PR Token (Bearer)</span>
-        <input
-          type="password"
-          bind:value={prToken}
-          placeholder="RUSTMUSH_CONTENT_PR_TOKEN"
-          autocomplete="off"
-        />
       </label>
     </div>
     <label class="field">
@@ -1924,38 +1875,8 @@
       <textarea id="ws-pr-desc" rows="3" bind:value={prBody}></textarea>
     </div>
     <div class="ws-actions">
-      <button
-        type="button"
-        disabled={busy || stagedFiles.length === 0}
-        onclick={() => void runPrSubmission(true)}
-      >
-        Preview Server Diff (Dry Run)
-      </button>
-      <button
-        type="button"
-        class="primary-btn"
-        disabled={!canOpenPr}
-        title={prBlockReason ?? "Arm and confirm branch + PR creation"}
-        onclick={() => void runPrSubmission(false)}
-      >
-        {busy
-          ? "Submitting..."
-          : confirmPrArmed
-            ? "Confirm Create Branch & Open PR"
-            : "Create Branch & Open PR"}
-      </button>
-      {#if confirmPrArmed && !busy}
-        <button type="button" onclick={() => (confirmPrArmed = false)}>
-          Cancel
-        </button>
-      {/if}
       {#if prBlockReason && stagedFiles.length > 0}
         <span class="warn-txt">{prBlockReason}</span>
-      {/if}
-      {#if repoStatus}
-        <span class="muted">
-          Repo: {repoStatus.enabled ? `${repoStatus.base_branch} @ ${repoStatus.head_sha ?? "?"}` : "Offline mode"}
-        </span>
       {/if}
     </div>
     {#if preflightResult && preflightResult.studio_branches.length > 0}
@@ -1972,7 +1893,7 @@
     {/if}
 
     {#if prResponse}
-      <div class="pr-result" aria-label="Pull request submission result">
+      <div class="pr-result" aria-label="Pull request result">
         <div>
           <strong>Branch:</strong> <code>{prResponse.branch}</code>
           {#if prResponse.commit_sha}
@@ -1987,18 +1908,23 @@
             Changed ({prResponse.files_changed.length}): {prResponse.files_changed.join(", ")}
           </div>
         {/if}
-        <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {#each prResponse.notes ?? [] as note (note)}
+          <div class="muted">{note}</div>
+        {/each}
+        {#if prResponse.next_command}
+          <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {/if}
         {#if prResponse.diff}
           <div class="readiness-head">
             <strong>
-              Server {prResponse.dry_run ? "Dry-Run " : ""}Diff{prResponse.diff_truncated ? " (truncated)" : ""}
+              {prResponse.dry_run ? "Dry-Run " : ""}Diff{prResponse.diff_truncated ? " (truncated)" : ""}
             </strong>
             <button
               type="button"
               class="mini-auto-btn"
-              onclick={() => void copyTextToClipboard(prResponse!.diff, "Copied server diff to clipboard.")}
+              onclick={() => void copyTextToClipboard(prResponse!.diff, "Copied the diff to clipboard.")}
             >
-              Copy Server Diff
+              Copy Diff
             </button>
           </div>
           <pre class="diff-view">{#each prResponse.diff.split("\n") as line, idx (idx)}<span class="diff-line {classifyServerDiffLine(line)}">{line}

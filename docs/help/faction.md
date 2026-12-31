@@ -38,6 +38,19 @@ non-member. A hidden faction looks like no faction at all.
   +intel              Includes your factions' shared intel pools when your
                       rank clears you to read them — see `help intel`.
 
+### Ships in an operation
+
+While the window of an operation is open, ships that fly for opposite sides are
+hostile to each other wherever they meet in space, and players may fire on each
+other. A ship flies for the side of the organization that holds her title, so a
+Co-op Dray on charter flies for the Freeport. So does any ship carrying a haul, or
+flying an escort, that the job board marks as work for the operation. A ship you
+hold the title to yourself flies for nobody unless she carries such a job. To break
+off, keep more than 25 km from every foe for 60 real seconds: she is let go on her
+passage.
+
+### Rank
+
 Membership, level, and title are set by staff. Levels are an authorization
 scalar: reaching the faction's **officer** level lets you see more (levels,
 resources, officer-known facts); reaching its **intel** level lets you read

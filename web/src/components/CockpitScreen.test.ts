@@ -192,6 +192,22 @@ function texts(op: "fillText" | "strokeText"): unknown[] {
   return calls(op).map((c) => c.args[0]);
 }
 
+/** A one-slot detachment block as the server projects it (`detachment/live.rs`), with the
+ * leader's standing order in the words of `directive_words`, or none. */
+function detachmentWithOrder(objective: string | null): Record<string, unknown> {
+  return {
+    id: "7", revision: "8", term: "9", leader_slot: 1,
+    slots: [
+      { slot: 1, callsign: "RA", pilot: "Aster", controller: "player", order_prefill: "ORDER DT:7:8:9 1 " },
+    ],
+    all_order_prefill: "ORDER DT:7:8:9 ALL ",
+    my_order:
+      objective === null ? null : { sequence: "10", from: "Aster", objective, response: null },
+    wilco_command: objective === null ? null : "WILCO DT:7:8 10",
+    negative_command: objective === null ? null : "NEGATIVE DT:7:8 10",
+  };
+}
+
 function zoomButton(label: "zoom in" | "zoom out"): HTMLElement {
   return screen.getByRole("button", { name: label });
 }
@@ -642,15 +658,43 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("MIND RULE 1 OFF");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await fireEvent.click(toggle);
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 60 AND target = best_hostile");
 
     const select = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: "cannon" } });
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 60 AND target = best_hostile");
 
     const slider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
     await fireEvent.change(slider, { target: { value: "75" } });
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 75");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 75 AND target = best_hostile");
+
+    // B-450: a drag moves the figure at every step and sends the rule once, at its end.
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.input(slider, { target: { value: "80" } });
+    await fireEvent.input(slider, { target: { value: "85" } });
+    expect(document.querySelector(".wf-odds")?.textContent).toBe(">=85%");
+    expect(app.helm).not.toHaveBeenCalled();
+    await fireEvent.change(slider, { target: { value: "85" } });
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE cannon WHEN odds >= 85 AND target = best_hostile"]]);
+  });
+
+  it("B-450: with no rule armed the odds, the presets and the mount list send nothing, and the toggle opens fire", async () => {
+    const { cockpit, app } = await seated();
+    cockpit.applyFrame({ ...json("cockpit_frame.json"), rules: [], weapons_free: false });
+    await tick();
+    vi.mocked(app.helm).mockClear();
+    const [slider] = screen.getAllByLabelText("weapons free odds") as HTMLInputElement[];
+    await fireEvent.input(slider!, { target: { value: "75" } });
+    await fireEvent.change(slider!, { target: { value: "75" } });
+    await fireEvent.change(screen.getByLabelText("weapons free weapon"), { target: { value: "cannon" } });
+    const preset = screen.getByRole("button", { name: "80%" });
+    expect(preset.title).toBe("Set the odds to 80%");
+    await fireEvent.click(preset);
+    expect(app.helm).not.toHaveBeenCalled();
+
+    // The values wait for the one control that arms the rule.
+    await fireEvent.click(screen.getByLabelText("weapons free toggle"));
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 80 AND target = best_hostile"]]);
   });
 
   it("orders SPEED <kph> QUIET when dragging the speed slider", async () => {
@@ -815,6 +859,14 @@ describe("interactive cockpit controls", () => {
     const cycleBtn = screen.getByRole("button", { name: /Cycle Lock/i });
     expect(cycleBtn.textContent).toContain("1/2 · 84%");
 
+    // The sealed mind card is a native dialog, and Tab is its own while it is open.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(app.focusComposer).not.toHaveBeenCalled();
+    native.remove();
+
     await fireEvent.keyDown(window, { key: "Tab" });
     expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
 
@@ -844,7 +896,7 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("MIND RULE 1 OFF");
 
     await fireEvent.click(screen.getByRole("button", { name: "Arm machine_gun" }));
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun WHEN odds >= 60 AND target = best_hostile");
 
     // Combat event flash pills summarize fixture notices
     const events = screen.getByLabelText("combat event flash");
@@ -1137,13 +1189,13 @@ describe("interactive cockpit controls", () => {
     expect(wpnTelemetry?.textContent).toContain("Cycling 2.4s");
     expect(wpnTelemetry?.textContent).toContain("Dry");
 
-    // Wave BO: Unscanned / unclassified contact 1-click SCAN advisory button (X3 at 200m in fixture)
+    // Wave BO: unclassified contact advisory (X3 at 200m in fixture). B-121: it is no button,
+    // because `SCAN` cannot identify a contact
     cockpit.applyFrame(json("cockpit_frame.json"));
     await tick();
     const scanAdvBtn = screen.getByLabelText("unscanned contact advisory");
-    expect(scanAdvBtn.textContent).toContain("Scan Unid: X3 (200m)");
-    await fireEvent.click(scanAdvBtn);
-    expect(app.helm).toHaveBeenLastCalledWith("SCAN X3");
+    expect(scanAdvBtn.textContent).toBe("Unid X3 (200m): close to identify");
+    expect(scanAdvBtn.tagName).toBe("SPAN");
 
     // Wave BP: Crippled target finish-off opportunity pill with 1-click LOCK
     const baseBpFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
@@ -1425,7 +1477,7 @@ describe("interactive cockpit controls", () => {
     expect(compassEl.textContent).toMatch(/\d{3}°\s+[NESW]{1,2}/);
     expect(document.querySelector(".compass-pip.locked")).not.toBeNull();
 
-    // Wave CJ: Aggregate Own Hull Integrity meter bar & Stale Target Plot alert with 1-click Rescan Target
+    // Wave CJ: Aggregate Own Hull Integrity meter bar & Stale Target Plot alert, which offers no scan (B-121)
     const cjBase = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
     cockpit.applyFrame({
       ...cjBase,
@@ -1444,13 +1496,17 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("own hull integrity").textContent).toContain("Hull Integrity 47%");
     expect(screen.getByLabelText("critical cockpit alerts").textContent).toContain("Stale Target Plot");
-    await fireEvent.click(screen.getByRole("button", { name: "Rescan Target" }));
-    expect(app.helm).toHaveBeenLastCalledWith("SCAN BA");
+    expect(screen.getByLabelText("critical cockpit alerts").textContent).toContain("close the range");
+    expect(screen.queryByRole("button", { name: "Rescan Target" })).toBeNull();
   });
 
   it("Wave CK: post-combat wreck debrief 1-click Copy Debrief copies summary and updates label", async () => {
     const { cockpit } = await seated();
-    const writeText = vi.fn().mockResolvedValue(undefined);
+    // jsdom draws no `<dialog>`.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
       configurable: true,
@@ -1466,15 +1522,25 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
 
+    // B-120: a pilot in a wreck is in a match still running, and the server refuses its replay.
+    expect(screen.queryByRole("button", { name: "Watch Replay" })).toBeNull();
+
     const copyBtn = screen.getByLabelText("copy ground combat debrief");
     expect(copyBtn.textContent).toBe("Copy Debrief");
+    // B-319: a refused copy shows the text, and the button does not say that it was copied.
     await fireEvent.click(copyBtn);
-    await tick();
-    expect(writeText).toHaveBeenCalledTimes(1);
+    const byHand = (await screen.findByLabelText("text to copy")) as HTMLTextAreaElement;
+    expect(byHand.value).toBe(writeText.mock.calls[0]?.[0]);
+    expect(copyBtn.textContent).toBe("Copy Debrief");
+
+    await fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledTimes(2);
     expect(writeText.mock.calls[0]?.[0]).toContain("Match 88 Debrief (skirmish)");
+    expect(writeText.mock.calls[0]?.[0]).toContain(" · 2/3 shots hit (66%), 0 kills · ");
     expect(writeText.mock.calls[0]?.[0]).toContain("Time 01:35");
     expect(writeText.mock.calls[0]?.[0]).toContain("Heat 74/100");
-    expect(screen.getByLabelText("copy ground combat debrief").textContent).toBe("Copied Debrief");
+    await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied Debrief"));
+    document.querySelector("dialog[aria-label='Copy by hand']")!.dispatchEvent(new Event("close"));
   });
 
   it("Wave CM: renders live ground throttle gauge bar and gear state across flank, reverse, and immobile", async () => {
@@ -1673,7 +1739,7 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText(`stale plot for ${desig}`).textContent).toBe("Stale 14s");
   });
 
-  it("Wave DJ: Gunner Visor renders live match combat tally (kills and hits/shots)", async () => {
+  it("Wave DJ: Gunner Visor renders the server's score, and counts no notice (CL.16)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
     raw["notices"] = [
@@ -1681,9 +1747,12 @@ describe("interactive cockpit controls", () => {
       { kind: "miss", designator: "BA" },
       { kind: "kill", designator: "BA" },
     ];
+    raw["score"] = { shots: 9, hits: 5, kills: 2, text: "5/9 shots hit (55%), 2 kills" };
     cockpit.applyFrame(raw);
     await tick();
-    expect(screen.getByLabelText("visor combat tally").textContent).toBe("1K · 1/2H");
+    for (const label of ["visor combat tally", "match combat tally"]) {
+      expect(screen.getByLabelText(label).textContent).toBe("5/9 shots hit (55%), 2 kills");
+    }
   });
 
   it("Wave DL: Gunner Visor rangefinder surfaces Vital! damage callout on scanned critical locked target", async () => {
@@ -2153,26 +2222,56 @@ describe("interactive cockpit controls", () => {
     expect(eastBtn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Wave EL: Ground Drive Hold and Drive Off buttons reflect active autopilot hold vs waypoint navigation", async () => {
+  it("a drive to a named spot marks that spot, and Drive Hold claims no state (B-316)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
-    raw["wreck"] = false;
-    raw["motor"] = { goal: "hold", outcome: null };
+    // The server's drive goal is a cell or null: The Woods, spot C of the fixture map.
+    raw["motor"] = { goal: [50, 25], outcome: null };
     cockpit.applyFrame(raw);
     await tick();
-    const holdBtn = screen.getByRole("button", { name: "Drive Hold" });
+    const pressedSpots = () =>
+      [...document.querySelectorAll('button.legend-btn[data-kind="spot"][aria-pressed="true"]')].map(
+        (b) => b.getAttribute("title"),
+      );
     const offBtn = screen.getByRole("button", { name: "Drive Off" });
-    expect(holdBtn.classList.contains("active")).toBe(true);
-    expect(holdBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(pressedSpots()).toEqual(["DRIVE C"]);
+    expect(offBtn.getAttribute("aria-pressed")).toBe("true");
     expect(offBtn.getAttribute("data-driving")).toBe("true");
-    expect(offBtn.classList.contains("active")).toBe(false);
+    expect(screen.getByRole("button", { name: "Drive Hold" }).hasAttribute("aria-pressed")).toBe(
+      false,
+    );
 
-    raw["motor"] = { goal: "B", outcome: null };
+    raw["motor"] = { goal: null, outcome: null };
     cockpit.applyFrame(raw);
     await tick();
-    expect(holdBtn.classList.contains("active")).toBe(false);
-    expect(offBtn.classList.contains("active")).toBe(true);
-    expect(offBtn.getAttribute("data-driving")).toBe("true");
+    expect(pressedSpots()).toEqual([]);
+    expect(offBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("an immobilized hull blocks each heading and flank button and says why (B-315)", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["lock_designator"] = "BA";
+    raw["immobile"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    vi.mocked(app.helm).mockClear();
+    for (const name of [
+      "Face Target",
+      "Flank L",
+      "Flank R",
+      "Break",
+      "Heading North",
+      "Heading East",
+      "Heading South",
+      "Heading West",
+    ]) {
+      const btn = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(btn.disabled, name).toBe(true);
+      expect(btn.title, name).toBe("Drivetrain disabled");
+      btn.click();
+    }
+    expect(app.helm).not.toHaveBeenCalled();
   });
 
   it("Wave EM: Ground Ambush and Assault stance buttons reflect active stealth-hold vs assault posture", async () => {
@@ -2265,11 +2364,12 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Wave EQ: Squad order buttons highlight the active standing order objective", async () => {
+  it("squad order buttons mark the leader's order from the detachment block (B-316)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
-    raw["wreck"] = false;
-    raw["order"] = { squad: "ALPHA", objective: "screen", hold_fire: false, expires_in_ms: 60_000 };
+    // A piloted hull's own `order` is null.
+    raw["order"] = null;
+    raw["detachment"] = detachmentWithOrder("SCREEN 90 degrees");
     cockpit.applyFrame(raw);
     await tick();
 
@@ -2281,17 +2381,27 @@ describe("interactive cockpit controls", () => {
     expect(withdrawBtn.classList.contains("active")).toBe(false);
     expect(freeBtn.classList.contains("active")).toBe(false);
 
-    raw["order"] = { squad: "ALPHA", objective: "withdraw", hold_fire: false, expires_in_ms: 45_000 };
+    raw["detachment"] = detachmentWithOrder("WITHDRAW");
     cockpit.applyFrame(raw);
     await tick();
     expect(screenBtn.classList.contains("active")).toBe(false);
     expect(withdrawBtn.classList.contains("active")).toBe(true);
     expect(withdrawBtn.getAttribute("aria-pressed")).toBe("true");
 
-    raw["order"] = null;
+    raw["detachment"] = detachmentWithOrder("ADVANCE 14,18");
     cockpit.applyFrame(raw);
     await tick();
     expect(withdrawBtn.classList.contains("active")).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /^Squad Advance/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    raw["detachment"] = detachmentWithOrder(null);
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(
+      document.querySelectorAll('.squad-tactics-bar button[aria-pressed="true"][title^="ORDER"]'),
+    ).toHaveLength(0);
   });
 
   it("Wave ER: Ground combat event flash supports All / Hits / Incoming / Alerts category filter tabs", async () => {
@@ -2331,7 +2441,7 @@ describe("interactive cockpit controls", () => {
     expect(flash.textContent).not.toContain("Struck (turret)");
   });
 
-  it("Wave ES: Weapons-free quick odds presets (40%/60%/80%) arm matching FIRE rule and highlight active preset", async () => {
+  it("Wave ES: Weapons-free quick odds presets (40%/60%/80%) re-send the armed FIRE rule and highlight active preset", async () => {
     const { cockpit, app } = await seated();
     const raw = json("cockpit_frame.json");
     cockpit.applyFrame(raw);
@@ -2346,7 +2456,7 @@ describe("interactive cockpit controls", () => {
 
     await fireEvent.click(btn80);
     await tick();
-    expect(helmSpy).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 80");
+    expect(helmSpy).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 80 AND target = best_hostile");
     expect(btn80.classList.contains("active")).toBe(true);
     expect(btn80.getAttribute("aria-pressed")).toBe("true");
     expect(btn60.classList.contains("active")).toBe(false);
@@ -2745,11 +2855,9 @@ describe("interactive cockpit controls", () => {
     const threatBtn = screen.getByLabelText("closest hostile threat advisory") as HTMLButtonElement;
     const rearBtn = screen.getByLabelText("exposed rear armor target opportunity") as HTMLButtonElement;
     const crippledBtn = screen.getByLabelText("crippled target finish opportunity") as HTMLButtonElement;
-    const unscannedBtn = screen.getByLabelText("unscanned contact advisory") as HTMLButtonElement;
     expect(threatBtn.disabled).toBe(false);
     expect(rearBtn.disabled).toBe(false);
     expect(crippledBtn.disabled).toBe(false);
-    expect(unscannedBtn.disabled).toBe(false);
 
     raw["wreck"] = true;
     cockpit.applyFrame(raw);
@@ -2757,7 +2865,6 @@ describe("interactive cockpit controls", () => {
     expect(threatBtn.disabled).toBe(true);
     expect(rearBtn.disabled).toBe(true);
     expect(crippledBtn.disabled).toBe(true);
-    expect(unscannedBtn.disabled).toBe(true);
   });
 
   it("Wave FL: disables Picture header weapons-free controls when own hull is wrecked", async () => {
@@ -3095,22 +3202,18 @@ describe("interactive cockpit controls", () => {
     const raw = json("cockpit_frame.json");
     raw["wreck"] = false;
     raw["immobile"] = false;
-    raw["lock_designator"] = "B1";
-    raw["motor"] = { goal: "A", outcome: null };
+    raw["lock_designator"] = "BA";
+    raw["motor"] = { goal: [25, 3], outcome: null }; // The Ford, spot A
     cockpit.applyFrame(raw);
     await tick();
 
     const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
     const spotA = legendBtns.find((b) => b.title === "DRIVE A");
-    const lockB1 = legendBtns.find((b) => b.title === "LOCK B1");
-    if (spotA) {
-      expect(spotA.classList.contains("active")).toBe(true);
-      expect(spotA.getAttribute("aria-pressed")).toBe("true");
-    }
-    if (lockB1) {
-      expect(lockB1.classList.contains("active")).toBe(true);
-      expect(lockB1.getAttribute("aria-pressed")).toBe("true");
-    }
+    const lockBA = legendBtns.find((b) => b.title === "LOCK BA");
+    expect(spotA?.classList.contains("active")).toBe(true);
+    expect(spotA?.getAttribute("aria-pressed")).toBe("true");
+    expect(lockBA?.classList.contains("active")).toBe(true);
+    expect(lockBA?.getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -3419,14 +3522,10 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Break" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // 3. Contacts table disables friendly lock button (R2) and marks stale live contact B2 scan button as stale-rescan
+    // 3. Contacts table disables friendly lock button (R2)
     const rows = [...document.querySelectorAll(".contact")];
     const r2Row = rows.find((el) => el.querySelector(".desig")?.textContent === "R2")!;
-    const b2Row = rows.find((el) => el.querySelector(".desig")?.textContent === "B2")!;
     expect((r2Row.querySelector("button.desig") as HTMLButtonElement).disabled).toBe(true);
-    const b2Scan = b2Row.querySelector("button.scanbtn") as HTMLButtonElement;
-    expect(b2Scan.classList.contains("stale-rescan")).toBe(true);
-    expect(b2Scan.getAttribute("data-stale")).toBe("true");
   });
 
   it("Wave HI: blocks friendly lock from arena map canvas & legend, hides compass lock pip on wreck, and badges map header [Wreck]", async () => {
@@ -3746,7 +3845,7 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect((screen.getByRole("button", { name: "60%" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.click(screen.getByLabelText("weapons free toggle"));
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70 AND target = best_hostile");
 
     // 2. Power offline disables weapons, Volley, Fire Locked, Heading North, and shows Reactor Cold in action bar
     cockpit.applyFrame({
@@ -3796,7 +3895,7 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -3878,17 +3977,7 @@ describe("interactive cockpit controls", () => {
       wreck: false,
       power: "online",
       objective: { cell: [10, 10], letter: "B", radius_cells: 4 },
-      order: {
-        squad: "ALL",
-        objective: "advance",
-        target: null,
-        to: [10, 10],
-        facing_mdeg: null,
-        of: null,
-        hold_fire: false,
-        max_range_band: null,
-        expires_in_ms: 120000,
-      },
+      detachment: detachmentWithOrder("ADVANCE 10,10"),
     });
     await tick();
 
@@ -3896,7 +3985,7 @@ describe("interactive cockpit controls", () => {
     expect(advObjBtn.disabled).toBe(false);
     expect(advObjBtn.getAttribute("aria-pressed")).toBe("true");
     await fireEvent.click(advObjBtn);
-    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL ADVANCE B");
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER DT:7:8:9 ALL ADVANCE B");
 
     // Without active objective, falls back to first map spot A
     cockpit.applyFrame({
@@ -4177,8 +4266,8 @@ describe("interactive cockpit controls", () => {
     expect(app.focusComposer).toHaveBeenCalledWith("emcon off");
   });
 
-  it("Wave IZ: CockpitScreen blocks offensive fire/maneuvers/lock-buttons on neutral contacts and badges Neutral dossier/action bar", async () => {
-    const { cockpit } = await seated();
+  it("Wave IZ + B-115: a neutral lock is asked about once and then fired on, while maneuvers and Squad Engage stay blocked", async () => {
+    const { cockpit, app } = await seated();
     const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
     cockpit.applyFrame({
       ...raw,
@@ -4219,20 +4308,103 @@ describe("interactive cockpit controls", () => {
     expect(dossier.getAttribute("data-relation")).toBe("neutral");
     expect(dossier.textContent).toContain("Neutral");
 
-    // Neutral contact lock button, Fire Locked, Volley, Flank L, and Squad Engage must all be disabled
-    expect((screen.getByRole("button", { name: "N1" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
+    // The row's lock button works; Flank L and Squad Engage stay a hostile's alone
+    expect((screen.getByRole("button", { name: "N1" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Squad Engage" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Ground combat action bar Fire Main / Fire All must disable with "Neutral" badge
+    // The first press names the relation and sends nothing; the second fires, from any control
+    const volley = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    const fireLocked = screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement;
+    expect(volley.title).toBe("Neutral target locked: press twice to fire");
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.click(volley);
+    expect(app.helm).not.toHaveBeenCalled();
+    expect(cockpit.notices.at(-1)).toBe(
+      "N1 is neutral. Nothing was fired: press again to fire on them.",
+    );
+    await fireEvent.click(volley);
+    await fireEvent.click(fireLocked);
+    await fireEvent.click(document.querySelector("button.weapon-btn")!);
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE ALL"], ["FIRE"], ["FIRE cannon"]]);
+
+    // A lock dropped and taken again is asked about again, here by the picture's own key
+    const held = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    cockpit.applyFrame({ ...held, lock_designator: null });
+    await tick();
+    cockpit.applyFrame(held);
+    await tick();
+    vi.mocked(app.helm).mockClear();
+    app.picture.on = true;
+    await tick();
+    const picture = screen.getByRole("application");
+    await fireEvent.keyDown(picture, { key: "g" });
+    expect(app.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(picture, { key: "g" });
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE ALL"]]);
+
+    // A friendly is still refused, and the key says why
+    cockpit.applyFrame({
+      ...held,
+      contacts: (held["contacts"] as Record<string, unknown>[]).map((c) => ({
+        ...c,
+        friendly: true,
+        relation: "friend",
+      })),
+    });
+    await tick();
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.keyDown(picture, { key: "g" });
+    await fireEvent.keyDown(picture, { key: "!", shiftKey: true });
+    expect(app.helm).not.toHaveBeenCalled();
+    expect(cockpit.notices.slice(-2)).toEqual([
+      "N1 is friendly. Nothing was fired.",
+      "N1 is friendly. Nothing was fired.",
+    ]);
+    cockpit.applyFrame(held);
+    await tick();
+
+    // Ground combat action bar Fire Main fills the line, with the "Neutral" badge
     const bar = screen.getByLabelText("ground combat action bar");
     const fireMainBtn = Array.from(bar.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("Fire Main"),
     ) as HTMLButtonElement;
-    expect(fireMainBtn.disabled).toBe(true);
+    expect(fireMainBtn.disabled).toBe(false);
     expect(fireMainBtn.textContent).toContain("Neutral");
+  });
+
+  it("B-451: the action bar's lock slot names the nearest hostile, and is off with none to lock", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const base = (raw["contacts"] as Record<string, unknown>[])[0]!;
+    const contact = (designator: string, relation: string, range_m: number): Record<string, unknown> => ({
+      ...base,
+      designator,
+      relation,
+      friendly: relation === "friend",
+      reads_dead: false,
+      range_m,
+    });
+    const slot = (): HTMLButtonElement =>
+      [...screen.getByLabelText("ground combat action bar").querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Lock Nearest"),
+      ) as HTMLButtonElement;
+    const fill = vi.spyOn(app, "focusComposer").mockImplementation(() => {});
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: null,
+      contacts: [contact("RA", "friend", 50), contact("BA", "hostile", 400), contact("BC", "hostile", 150)],
+    });
+    await tick();
+    await fireEvent.click(slot());
+    expect(fill).toHaveBeenLastCalledWith("lock BC");
+
+    cockpit.applyFrame({ ...raw, wreck: false, lock_designator: null, contacts: [contact("RA", "friend", 50)] });
+    await tick();
+    expect(slot().disabled).toBe(true);
+    expect(slot().title).toContain("No hostile contact to lock");
+    expect(document.body.textContent).not.toContain("Press [3] Lock");
   });
 
   it("Wave JD: CockpitScreen disables empty contact/event filter tabs, disables already-locked event lock pills, and clears Stop active highlight when cold", async () => {
@@ -4297,7 +4469,7 @@ describe("interactive cockpit controls", () => {
     expect(lockedEvPill.title).toBe("B1 already locked");
   });
 
-  it("Wave JH: Cockpit map click & legend guard neutral/friendly/wreck contacts, header tags [Neutral]/[Ally], and cold reactor clears heading active state", async () => {
+  it("Wave JH + B-115: Cockpit map click, legend & event pills lock a neutral and guard friendly/wreck contacts, header tags [Neutral]/[Ally], and cold reactor clears heading active state", async () => {
     const { cockpit, app } = await seated();
     const raw = json("cockpit_frame.json") as Record<string, unknown>;
     cockpit.applyFrame({
@@ -4384,20 +4556,30 @@ describe("interactive cockpit controls", () => {
     expect(northBtn.classList.contains("active")).toBe(false);
     expect(northBtn.getAttribute("aria-pressed")).toBe("false");
 
-    // 3. Map legend disables neutral (N1) contact button, keeps friendly (R2) non-clickable, and keeps hostile (B1) enabled
+    // 3. Map legend offers the neutral (N1) and the hostile (B1), and keeps friendly (R2) non-clickable
     const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
     const neutLegend = legendBtns.find((b) => b.textContent?.includes("N1"));
     const allyLegend = legendBtns.find((b) => b.textContent?.includes("R2"));
     const foeLegend = legendBtns.find((b) => b.textContent?.includes("B1"));
-    expect(neutLegend?.disabled).toBe(true);
+    expect(neutLegend?.disabled).toBe(false);
     expect(allyLegend).toBeUndefined();
     expect(foeLegend?.disabled).toBe(false);
 
-    // 4. Clicking neutral N1 on the 2D arena map canvas does NOT emit LOCK N1
+    // 4. The legend button, the event pill and a click on the arena map each lock neutral N1
     const canvas = screen.getByLabelText("arena window") as HTMLCanvasElement;
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: null,
+      contacts: cockpit.frame!.contacts,
+      notices: [{ kind: "hit", designator: "N1", weapon: "cannon", section: "hull" }],
+    });
+    await tick();
     vi.mocked(app.helm).mockClear();
+    await fireEvent.click(neutLegend!);
+    await fireEvent.click(screen.getByRole("button", { name: /Lock N1 from/i }));
     await fireEvent.click(canvas, { clientX: 182, clientY: 247 });
-    expect(app.helm).not.toHaveBeenCalledWith("LOCK N1");
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["LOCK N1"], ["LOCK N1"], ["LOCK N1"]]);
 
     // 5. Switching lock to friendly R2 tags map header [Ally]
     cockpit.applyFrame({
@@ -4438,7 +4620,7 @@ describe("interactive cockpit controls", () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json") as Record<string, unknown>;
 
-    // 1. Neutral lock clears Volley .ready-volley and Flank/Break active state while disabled
+    // 1. Neutral lock clears Volley .ready-volley, and Flank/Break active state while disabled
     cockpit.applyFrame({
       ...raw,
       wreck: false,
@@ -4470,7 +4652,6 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     const volleyBtn = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
-    expect(volleyBtn.disabled).toBe(true);
     expect(volleyBtn.classList.contains("ready-volley")).toBe(false);
     const flankL = screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement;
     expect(flankL.disabled).toBe(true);
@@ -4485,7 +4666,6 @@ describe("interactive cockpit controls", () => {
       immobile: false,
       heading_deg: 90,
       lock_designator: "B1",
-      motor: { goal: "HOLD", outcome: null },
       contacts: [
         {
           designator: "B1",
@@ -4516,8 +4696,6 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.getAttribute("aria-pressed")).toBe("false");
     const holdBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
     expect(holdBtn.disabled).toBe(true);
-    expect(holdBtn.classList.contains("active")).toBe(false);
-    expect(holdBtn.getAttribute("aria-pressed")).toBe("false");
     const interceptBtn = screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement;
     expect(interceptBtn.disabled).toBe(true);
     expect(interceptBtn.title).toContain("Reactor offline");
@@ -4703,7 +4881,6 @@ describe("interactive cockpit controls", () => {
 
     const scanLockBtn = screen.getByRole("button", { name: "Scan Lock" }) as HTMLButtonElement;
     expect(scanLockBtn.disabled).toBe(true);
-    expect(scanLockBtn.classList.contains("stale-rescan")).toBe(false);
     expect(scanLockBtn.title).toBe("Vehicle destroyed");
 
     const threatBtn = screen.getByLabelText("closest hostile threat advisory") as HTMLButtonElement;
@@ -5332,7 +5509,7 @@ describe("interactive cockpit controls", () => {
     const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
     const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
 
-    // 1. Cold reactor with ECM on & parked speed_kph=0 + active motor hold: EMCON disabled & unpressed, Assault disabled, Ambush not active, Drive Hold not active
+    // 1. Cold reactor with ECM on & parked speed_kph=0: EMCON disabled & unpressed, Assault disabled, Ambush not active
     cockpit.applyFrame({
       ...raw,
       power: "off",
@@ -5341,7 +5518,6 @@ describe("interactive cockpit controls", () => {
       speed_kph: 0,
       ecm: "on",
       weapons_free: false,
-      motor: { goal: "hold", outcome: null },
       weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 8, rounds_max: 12 }],
     });
     await tick();
@@ -5357,9 +5533,6 @@ describe("interactive cockpit controls", () => {
     expect(assaultBtn.disabled).toBe(true);
     expect(assaultBtn.getAttribute("aria-pressed")).toBe("false");
     expect(assaultBtn.title).toContain("Reactor offline");
-
-    const driveHoldBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
-    expect(driveHoldBtn.getAttribute("aria-pressed")).toBe("false");
 
     const bar = screen.getByLabelText("ground combat action bar");
     const coldBarEmcon = Array.from(bar.querySelectorAll("button")).find((b) =>
@@ -5618,6 +5791,32 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(tabEv.defaultPrevented).toBe(false);
     expect(focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("shows the time left of the match, counts it on without a frame, and warns twice", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cockpit } = mount();
+      const clock = () => screen.queryByLabelText("time left in the match");
+      const after = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        const pill = clock()!;
+        const tone = pill.classList.contains("danger") ? "danger" : pill.classList.contains("warn") ? "warn" : "";
+        return [pill.textContent, tone];
+      };
+      cockpit.applyFrame({ ...json("cockpit_frame.json"), time_left_ms: 136_000 });
+      await tick();
+      expect(await after(0)).toEqual(["TIME LEFT 02:16", ""]);
+      expect(await after(16_000)).toEqual(["TIME LEFT 02:00", "warn"]);
+      expect(await after(90_000)).toEqual(["TIME LEFT 00:30", "danger"]);
+      expect(await after(60_000)).toEqual(["TIME LEFT 00:00", "danger"]);
+
+      cockpit.applyFrame(json("cockpit_frame.json"));
+      await tick();
+      expect(clock(), "a field has no time limit").toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -46,6 +46,8 @@ export interface SpaceMiningState {
   maxDrones?: number | null;
   freeDroneSlots?: number | null;
   frontierBloomHeat?: number | null;
+  /** B-215: mining bloom on the gauges' own scale, 0 to 1000. It is not hull heat. */
+  bloomPermille?: number | null;
   holdCapacityTonnes?: number | null;
   matchedRock: string | null;
   approachingRock: string | null;
@@ -85,8 +87,6 @@ export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
   lock: SpaceHeldLock | null;
-  /** Review B-167: True only when `space.cockpit` carried an authoritative `fire` object (active combat bubble). */
-  hasFireBlock?: boolean;
   emcon: string;
   thrustPermille: number;
   siteId: string | null;
@@ -108,12 +108,40 @@ export interface SpaceFireSnapshot {
   canopyBodies?: SpaceCanopyBody[];
   /** Wave NZ: Live reaction mass / coolant reserve in kilograms from `space.cockpit.propellant_kg`. */
   propellantKg?: number | null;
-  /** Wave NZ: Active subsystem critical damage slugs (`radiator`, `drive`, `pdc`, `sensor`). */
+  /** Wave NZ: Subsystem faults that `+helm/repair` takes now (`radiator`, `drive`, `pdc`, `sensor`). */
   crits?: string[];
+  /** B-220: every fault the ship carries, in a combat bubble or out; null when the server does not say. */
+  damagedSubsystems?: string[] | null;
+  /** Damage control's patches; at 0 ms left a patch holds. */
+  patches?: SpaceSubsystemPatch[];
+  /** B-215: whether coolant, decoys and repairs work now; null when the server does not say. */
+  bubbleActive?: boolean | null;
+  /** B-116: the customs picket on the ship; null when the server does not say. */
+  picket?: SpacePicketState | null;
   /** Wave NZ: Remaining ECM decoy canisters from `space.cockpit.decoys_remaining`. */
   decoysRemaining?: number | null;
   /** Wave NZ: Remaining active ECM decoy burn time in milliseconds (`space.cockpit.active_decoy_ms`). */
   activeDecoyMs?: number;
+}
+
+export interface SpaceSubsystemPatch {
+  subsystem: string;
+  remainingMs: number;
+}
+
+export interface SpacePicketState {
+  /** Whether a picket holds the ship: told to heave to, and neither cleared nor run. */
+  hailed: boolean;
+  /** Her order that customs has not recorded yet. */
+  pending: "submit" | "run" | null;
+}
+
+/** One damaged subsystem as the crew sees it: open, under repair with the seconds left, or patched. */
+export interface SpaceSubsystemDamageItem {
+  slug: string;
+  label: string;
+  state: "open" | "patching" | "patched";
+  remainingSec: number;
 }
 
 export interface SpaceSubsystemCritItem {
@@ -123,16 +151,13 @@ export interface SpaceSubsystemCritItem {
 }
 
 export interface SpaceEngineeringState {
+  /** Every damaged subsystem. */
+  damage: SpaceSubsystemDamageItem[];
+  /** The ones a repair can be ordered for now. */
   crits: SpaceSubsystemCritItem[];
   propellantKg: number | null;
   decoysRemaining: number | null;
   activeDecoySec: number;
-  canRepair: boolean;
-  repairDisabledReason: string | null;
-  canCoolant: boolean;
-  coolantDisabledReason: string | null;
-  canDecoy: boolean;
-  decoyDisabledReason: string | null;
 }
 
 export interface SpaceProgradeAlignment {
@@ -188,52 +213,27 @@ export function isSpaceHullDisabled(
 
 /**
  * Review B-53: Shared 6-DOF docking-session active check across bridge, chart, quarry,
- * port, and picture views.
+ * port, and picture views. Only the docking frame is proof of a session: the camera is the
+ * viewer's own choice (B-346), so its mode has no say here.
  */
 export function isSpaceDockingActive(
-  spaceMode: string | null | undefined,
+  _spaceMode: string | null | undefined,
   spaceDockingData: unknown,
 ): boolean {
-  if (spaceMode === "docking") return true;
   if (spaceDockingData === null || typeof spaceDockingData !== "object") return false;
   const rec = spaceDockingData as { active?: unknown; closed?: unknown; refused?: unknown };
   return rec.active !== false && rec.closed !== true && rec.refused !== true;
 }
 
 /**
- * Review B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
- * so server prose refs match holotank contact IDs.
- */
-export function normalizeSpaceHullToken(raw: string | null | undefined): string {
-  return (raw ?? "")
-    .trim()
-    .replace(/^(#|hull\.|ship\.)/i, "")
-    .toLowerCase();
-}
-
-/**
- * Review B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
- * channel permissions. An unassigned/solo seat (`null`/`""`) permits all channels.
- */
-export function spaceSeatHasChannel(
-  seat: string | null | undefined,
-  channel: "movement" | "sensors" | "fire" | "damage_control" | "flight_ops",
-): boolean {
-  const norm = (seat ?? "").trim().toLowerCase();
-  if (!norm || norm === "command") return true;
-  if (norm === "helm") return channel === "movement";
-  if (norm === "tactical") return channel === "sensors" || channel === "fire";
-  if (norm === "ew") return channel === "sensors";
-  if (norm === "engineering") return channel === "damage_control";
-  if (norm === "flight_ops") return channel === "flight_ops";
-  return true;
-}
-
-/**
  * Evaluates urgent ship-to-ship combat alert banners from live `space.cockpit` vitals and
- * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v).
+ * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v). `may` says whether an
+ * order is on: a hot ship is offered coolant only then.
  */
-export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatAlertItem[] {
+export function evaluateSpaceCombatAlerts(
+  snap: SpaceFireSnapshot,
+  may: (line: string) => boolean = () => false,
+): SpaceCombatAlertItem[] {
   if (isSpaceHullDisabled(snap)) {
     return [
       {
@@ -253,25 +253,28 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       detail: `${snap.hullPct}% integrity`,
     });
   }
-  const activeCrits = snap.crits ?? [];
-  if (activeCrits.length > 0) {
-    const firstSlug = activeCrits[0]!;
-    const critLabels = activeCrits.slice(0, 3).map(formatSubsystemCritLabel);
+  const faults = spaceSubsystemDamage(snap).filter((d) => d.state !== "patched");
+  if (faults.length > 0) {
+    const firstSlug = repairableCrits(snap)[0];
     alerts.push({
       id: "subsystem_crit",
       severity: "danger",
-      label: activeCrits.length === 1 ? "Subsystem Crit" : `${activeCrits.length} Subsystem Crits`,
-      detail: critLabels.join(", "),
-      actionLabel: `Repair ${formatSubsystemCritLabel(firstSlug)}`,
-      actionCommand: formatSubsystemRepairCommand(firstSlug),
+      label: faults.length === 1 ? "Subsystem Crit" : `${faults.length} Subsystem Crits`,
+      detail: faults
+        .slice(0, 3)
+        .map((d) => (d.state === "patching" ? `${d.label} (${d.remainingSec}s)` : d.label))
+        .join(", "),
+      ...(firstSlug
+        ? {
+            actionLabel: `Repair ${formatSubsystemCritLabel(firstSlug)}`,
+            actionCommand: formatSubsystemRepairCommand(firstSlug),
+          }
+        : {}),
     });
   }
   if (snap.heatPermille !== null && snap.heatPermille >= 850) {
     const heatPct = Math.round(snap.heatPermille / 10);
-    const canVentCoolant =
-      snap.thrustPermille <= 0 &&
-      typeof snap.propellantKg === "number" &&
-      snap.propellantKg >= 250;
+    const canVentCoolant = snap.thrustPermille <= 0 && may("+helm/coolant");
     alerts.push({
       id: "heat_critical",
       severity: snap.heatPermille >= 950 ? "danger" : "warn",
@@ -375,7 +378,6 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     mounts: [],
     lockId: null,
     lock: null,
-    hasFireBlock: false,
     emcon: "standard",
     thrustPermille: 0,
     siteId: null,
@@ -397,6 +399,10 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     canopyBodies: [],
     propellantKg: null,
     crits: [],
+    damagedSubsystems: null,
+    patches: [],
+    bubbleActive: null,
+    picket: null,
     decoysRemaining: null,
     activeDecoyMs: 0,
   };
@@ -426,71 +432,40 @@ export function formatSubsystemRepairCommand(slug: string): string {
   return clean ? `+helm/repair ${clean}` : "+helm/repair";
 }
 
-/**
- * Wave NZ: Evaluates underway Space Engineering & Countermeasures controls
- * (`+helm/repair`, `+helm/coolant`, `+tac/decoy`) against live `space.cockpit`
- * telemetry, hull state, docking lock, and bridge station permissions.
- */
-export function evaluateSpaceEngineeringState(
-  snap: SpaceFireSnapshot,
-  opts: { hullWrecked?: boolean; dockingActive?: boolean; seat?: string | null } = {},
-): SpaceEngineeringState {
-  const wrecked = opts.hullWrecked ?? isSpaceHullDisabled(snap);
-  const docking = opts.dockingActive === true;
-  const seat = opts.seat ?? null;
-  const propellantKg = snap.propellantKg ?? null;
-  const decoysRemaining = snap.decoysRemaining ?? null;
-  const activeDecoyMs = Math.max(0, Math.trunc(snap.activeDecoyMs ?? 0));
-  const activeDecoySec = activeDecoyMs > 0 ? Math.ceil(activeDecoyMs / 1000) : 0;
+/** Every damaged subsystem of the ship, and how its repair stands. */
+export function spaceSubsystemDamage(snap: SpaceFireSnapshot): SpaceSubsystemDamageItem[] {
+  return (snap.damagedSubsystems ?? snap.crits ?? []).map((slug) => {
+    const patch = snap.patches?.find((p) => p.subsystem === slug);
+    return {
+      slug,
+      label: formatSubsystemCritLabel(slug),
+      state: !patch ? "open" : patch.remainingMs > 0 ? "patching" : "patched",
+      remainingSec: Math.ceil((patch?.remainingMs ?? 0) / 1000),
+    };
+  });
+}
 
-  const crits: SpaceSubsystemCritItem[] = (snap.crits ?? [])
-    .map((raw) => raw.trim().toLowerCase())
-    .filter(Boolean)
-    .map((slug) => ({
+/** The faults a repair can be ordered for now: not one that a crew is already on. */
+function repairableCrits(snap: SpaceFireSnapshot): string[] {
+  if (snap.bubbleActive === false) return [];
+  return (snap.crits ?? []).filter(
+    (slug) => !snap.patches?.some((p) => p.subsystem === slug && p.remainingMs > 0),
+  );
+}
+
+/** Wave NZ: what the ship has for damage control: her faults, coolant and decoys. */
+export function evaluateSpaceEngineeringState(snap: SpaceFireSnapshot): SpaceEngineeringState {
+  const activeDecoyMs = Math.max(0, Math.trunc(snap.activeDecoyMs ?? 0));
+  return {
+    damage: spaceSubsystemDamage(snap),
+    crits: repairableCrits(snap).map((slug) => ({
       slug,
       label: formatSubsystemCritLabel(slug),
       repairCommand: formatSubsystemRepairCommand(slug),
-    }));
-
-  const hasDcSeat = spaceSeatHasChannel(seat, "damage_control");
-  const hasMoveSeat = spaceSeatHasChannel(seat, "movement");
-  const hasFireOrSensorsSeat =
-    spaceSeatHasChannel(seat, "fire") || spaceSeatHasChannel(seat, "sensors");
-
-  let repairDisabledReason: string | null = null;
-  if (wrecked) repairDisabledReason = "Hull wrecked — underway damage control offline";
-  else if (docking) repairDisabledReason = "Unavailable during 6-DOF docking approach";
-  else if (!hasDcSeat) repairDisabledReason = "Requires Command or Engineering bridge station";
-
-  let coolantDisabledReason: string | null = null;
-  if (wrecked) coolantDisabledReason = "Hull wrecked — coolant valves offline";
-  else if (docking) coolantDisabledReason = "Unavailable during 6-DOF docking approach";
-  else if (!hasDcSeat && !hasMoveSeat)
-    coolantDisabledReason = "Requires Command, Engineering, or Helm bridge station";
-  else if (snap.heatPermille === null || snap.heatPermille <= 0)
-    coolantDisabledReason = "Thermal load already at 0% — blowdown not needed";
-  else if (propellantKg !== null && propellantKg < 250)
-    coolantDisabledReason = `Insufficient propellant reserve (${propellantKg} kg left; needs 250 kg)`;
-
-  let decoyDisabledReason: string | null = null;
-  if (wrecked) decoyDisabledReason = "Hull wrecked — ECM launchers offline";
-  else if (docking) decoyDisabledReason = "Unavailable during 6-DOF docking approach";
-  else if (!hasFireOrSensorsSeat)
-    decoyDisabledReason = "Requires Command, Tactical, or EW bridge station";
-  else if (decoysRemaining === null || decoysRemaining <= 0)
-    decoyDisabledReason = "No ECM decoy canisters remaining";
-
-  return {
-    crits,
-    propellantKg,
-    decoysRemaining,
-    activeDecoySec,
-    canRepair: repairDisabledReason === null && crits.length > 0,
-    repairDisabledReason,
-    canCoolant: coolantDisabledReason === null,
-    coolantDisabledReason,
-    canDecoy: decoyDisabledReason === null,
-    decoyDisabledReason,
+    })),
+    propellantKg: snap.propellantKg ?? null,
+    decoysRemaining: snap.decoysRemaining ?? null,
+    activeDecoySec: Math.ceil(activeDecoyMs / 1000),
   };
 }
 
@@ -522,6 +497,14 @@ function normalizeState(raw: unknown): SpaceMountState {
     return w;
   }
   return "ready";
+}
+
+function decodeSubsystemSlugs(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const slugs = raw
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim().toLowerCase());
+  return [...new Set(slugs)].filter(Boolean);
 }
 
 export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
@@ -617,17 +600,24 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["propellant_kg"] === "number" && Number.isFinite(root["propellant_kg"])
       ? Math.max(0, Math.round(root["propellant_kg"]))
       : null;
-  const crits: string[] = [];
-  if (Array.isArray(root["crits"])) {
-    const seenCrits = new Set<string>();
-    for (const item of root["crits"]) {
-      if (typeof item !== "string") continue;
-      const slug = item.trim().toLowerCase();
-      if (!slug || seenCrits.has(slug)) continue;
-      seenCrits.add(slug);
-      crits.push(slug);
-    }
+  const crits = decodeSubsystemSlugs(root["crits"]) ?? [];
+  const damagedSubsystems = decodeSubsystemSlugs(root["damaged_subsystems"]);
+  const patches: SpaceSubsystemPatch[] = [];
+  for (const item of Array.isArray(root["patches"]) ? root["patches"] : []) {
+    const p = asObj(item);
+    if (typeof p?.["subsystem"] !== "string" || typeof p["remaining_ms"] !== "number") continue;
+    patches.push({ subsystem: p["subsystem"].trim().toLowerCase(), remainingMs: Math.max(0, p["remaining_ms"]) });
   }
+  const bubbleActive = typeof root["bubble_active"] === "boolean" ? root["bubble_active"] : null;
+  const picketObj = asObj(root["picket"]);
+  const pendingOrder = picketObj?.["pending"];
+  const picket: SpacePicketState | null =
+    typeof picketObj?.["hailed"] === "boolean"
+      ? {
+          hailed: picketObj["hailed"],
+          pending: pendingOrder === "submit" || pendingOrder === "run" ? pendingOrder : null,
+        }
+      : null;
   const decoysRemaining =
     typeof root["decoys_remaining"] === "number" && Number.isFinite(root["decoys_remaining"])
       ? Math.max(0, Math.trunc(root["decoys_remaining"]))
@@ -689,6 +679,9 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     }
     if (typeof miningObj["frontier_bloom_heat"] === "number" && Number.isFinite(miningObj["frontier_bloom_heat"]) && miningObj["frontier_bloom_heat"] >= 0) {
       mining.frontierBloomHeat = Math.trunc(miningObj["frontier_bloom_heat"]);
+    }
+    if (typeof miningObj["bloom_permille"] === "number" && Number.isFinite(miningObj["bloom_permille"])) {
+      mining.bloomPermille = Math.max(0, Math.min(1000, Math.round(miningObj["bloom_permille"])));
     }
     if (typeof miningObj["hold_capacity_t"] === "number" && Number.isFinite(miningObj["hold_capacity_t"]) && miningObj["hold_capacity_t"] > 0) {
       mining.holdCapacityTonnes = Math.trunc(miningObj["hold_capacity_t"]);
@@ -826,7 +819,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       mounts: [],
       lockId: null,
       lock: null,
-      hasFireBlock: false,
       emcon,
       thrustPermille,
       siteId,
@@ -848,6 +840,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       canopyBodies,
       propellantKg,
       crits,
+      damagedSubsystems,
+      patches,
+      bubbleActive,
+      picket,
       decoysRemaining,
       activeDecoyMs,
     };
@@ -910,7 +906,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mounts,
     lockId,
     lock,
-    hasFireBlock: true,
     emcon,
     thrustPermille,
     siteId,
@@ -932,6 +927,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     canopyBodies,
     propellantKg,
     crits,
+    damagedSubsystems,
+    patches,
+    bubbleActive,
+    picket,
     decoysRemaining,
     activeDecoyMs,
   };
@@ -986,6 +985,11 @@ export function classifyProgradeAlignment(
   return { kind: "off_axis", angleDeg, label: `Off-Axis ${angleDeg}°` };
 }
 
+/** A ship's own speed: in km/s from 10,000 m/s up, as on any passage. */
+export function formatShipSpeed(mps: number): string {
+  return mps >= 10_000 ? `${(mps / 1000).toFixed(1)} km/s` : `${mps} m/s`;
+}
+
 export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null {
   if (
     snap.yawDeg === null &&
@@ -1001,7 +1005,7 @@ export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null
     parts.push(`Pit ${snap.pitchDeg >= 0 ? `+${snap.pitchDeg}` : snap.pitchDeg}°`);
   }
   if (snap.rollDeg !== null) parts.push(`Rol ${snap.rollDeg}°`);
-  if (snap.speedMps !== null) parts.push(`${snap.speedMps} m/s`);
+  if (snap.speedMps !== null) parts.push(formatShipSpeed(snap.speedMps));
   return parts.join(" · ");
 }
 
@@ -1147,14 +1151,13 @@ export function formatHeldLockSummary(
 
 export interface OrbitalCycleTarget {
   id: string;
-  isRock: boolean;
   label: string;
 }
 
 /**
- * Wave 209: Extract targetable orbital ships and mineable rocks from a `space.holotank`
- * keyframe in deterministic cycle order (rocks first, then external ship contacts,
- * excluding own hull `you: true` and torpedoes).
+ * The ships of a `space.holotank` keyframe that a lock can take, in the order of the frame: no own hull
+ * (`you: true`), no torpedoes and no rocks. A rock takes a burn and not a lock, so its own row orders the
+ * approach (B-314).
  */
 export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget[] {
   const root = asObj(holotankData);
@@ -1163,44 +1166,6 @@ export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget
   }
   const results: OrbitalCycleTarget[] = [];
   const seen = new Set<string>();
-
-  const pushUnique = (rawId: string, isRock: boolean, rawLabel: string): void => {
-    const trimmed = rawId.trim();
-    if (!trimmed) return;
-    const id = isRock ? trimmed.toUpperCase() : trimmed;
-    const key = id.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    results.push({
-      id,
-      isRock,
-      label: rawLabel.trim() || id,
-    });
-  };
-
-  const clusterObj = asObj(root["cluster"]);
-  const rocksArr = Array.isArray(root["rocks"])
-    ? root["rocks"]
-    : clusterObj && Array.isArray(clusterObj["rocks"])
-      ? clusterObj["rocks"]
-      : [];
-  for (const item of rocksArr) {
-    const rk = asObj(item);
-    if (!rk) continue;
-    const rawId =
-      typeof rk["id"] === "string"
-        ? rk["id"]
-        : typeof rk["letter"] === "string"
-          ? rk["letter"]
-          : "";
-    const label =
-      typeof rk["label"] === "string"
-        ? rk["label"]
-        : typeof rk["spectral"] === "string"
-          ? `Rock ${rawId.toUpperCase()} [${rk["spectral"]}]`
-          : `Rock ${rawId.toUpperCase()}`;
-    pushUnique(rawId, true, label);
-  }
 
   const contactsArr = Array.isArray(root["contacts"])
     ? root["contacts"]
@@ -1211,22 +1176,23 @@ export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget
     const c = asObj(item);
     if (!c || c["you"] === true || c["torpedo"] === true) continue;
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
-    if (kind === "torpedo" || kind === "missile") continue;
+    if (kind === "torpedo" || kind === "missile" || kind === "rock" || kind === "asteroid") continue;
     const rawId =
       typeof c["designator"] === "string" && c["designator"].trim().length > 0
         ? c["designator"]
         : typeof c["id"] === "string"
           ? c["id"]
           : "";
-    if (!rawId.trim()) continue;
-    const isRock = kind === "rock" || kind === "asteroid";
+    const id = rawId.trim();
+    if (!id || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
     const label =
       typeof c["name"] === "string" && c["name"].trim().length > 0
         ? c["name"]
         : typeof c["label"] === "string" && c["label"].trim().length > 0
           ? c["label"]
-          : rawId;
-    pushUnique(rawId, isRock, label);
+          : id;
+    results.push({ id, label: label.trim() });
   }
 
   return results;
@@ -1240,10 +1206,8 @@ export function pickNextOrbitalTarget(
   holotankData: unknown,
   currentLockedId: string | null,
   direction: 1 | -1 = 1,
-  excludeRocks = false,
 ): { target: OrbitalCycleTarget; index: number; total: number } | null {
-  const rawTargets = extractOrbitalTargets(holotankData);
-  const targets = excludeRocks ? rawTargets.filter((t) => !t.isRock) : rawTargets;
+  const targets = extractOrbitalTargets(holotankData);
   const total = targets.length;
   if (total === 0) return null;
   const step = direction < 0 ? -1 : 1;
@@ -1264,11 +1228,6 @@ export function pickNextOrbitalTarget(
     index: nextIdx + 1,
     total,
   };
-}
-
-/** Server command for locking a ship or approaching an orbital asteroid rock. */
-export function orbitalTargetCommand(target: OrbitalCycleTarget): string {
-  return target.isRock ? `+helm/approach ${target.id}` : `+tac/lock ${target.id}`;
 }
 
 export interface OrbitalMiningCollarState {
@@ -1296,18 +1255,30 @@ export interface OrbitalMiningCollarState {
   reservesTonnes?: Record<string, number> | null;
 }
 
+/** The server's velocity-match range, meters (`MAX_MINING_MATCH_RANGE_M` in `mining.rs`). */
+const MINING_MATCH_RANGE_M = 2_000;
+
 /**
  * Wave D (P4): Computes live Orbital Asteroid Mining Collar Reticle telemetry
  * (`<= 2,000 m` & `< 5 m/s` envelope) from `space.cockpit` mining state and optional
  * `space.holotank` rock range/speed coordinates.
+ *
+ * The server stops naming the approached rock in the step that ends the approach, so with no rock
+ * named the nearest one in match range stands in for it (B-005).
  */
 export function computeOrbitalMiningCollarState(
   spaceFire: SpaceFireSnapshot,
   holotankData?: unknown,
 ): OrbitalMiningCollarState | null {
   const mining = spaceFire.mining;
+  if (!mining) return null;
   const activeRock =
-    mining?.matchedRock ?? mining?.laserRock ?? mining?.approachingRock ?? null;
+    mining.matchedRock ??
+    mining.laserRock ??
+    mining.approachingRock ??
+    extractOrbitalClusterRocks(spaceFire, holotankData).find(
+      (r) => r.rangeM !== null && r.rangeM <= MINING_MATCH_RANGE_M,
+    )?.rockId;
   if (!activeRock) return null;
 
   const rockId = activeRock.trim().toUpperCase();
@@ -1454,7 +1425,7 @@ export function computeOrbitalMiningCollarState(
   const laserActive = anyLaserActive && activeLaserRock === rockId;
   const activeDrones = mining?.activeDrones ?? 0;
 
-  const inRange = matched || (rangeM !== null && rangeM <= 2000);
+  const inRange = matched || (rangeM !== null && rangeM <= MINING_MATCH_RANGE_M);
   const speedOk = matched || relSpeedMps === null || relSpeedMps < 5;
   const inEnvelope = inRange && speedOk;
   // Review B-141: Show ETA to 2,000 m collar outside envelope, or to 600 m standoff while actively approaching inside 2,000 m.
@@ -2194,40 +2165,40 @@ export function buildRollManeuverCommand(rollDeg: number): string {
   return `+helm/roll ${clamped}`;
 }
 
-/** Builds a timed free-flight reaction-mass burn command (`+helm/burn <ax>,<ay>,<az> <dur_s>`). */
-export function buildCombatBurnCommand(
-  axMps2: number,
-  ayMps2: number,
-  azMps2: number,
-  durationIcSec = 10,
-): string {
-  const ax = Math.max(-100, Math.min(100, Math.round(axMps2)));
-  const ay = Math.max(-100, Math.min(100, Math.round(ayMps2)));
-  const az = Math.max(-100, Math.min(100, Math.round(azMps2)));
-  const dur = Math.max(1, Math.min(86_400, Math.round(durationIcSec)));
-  return `+helm/burn ${ax},${ay},${az} ${dur}`;
+/** One push button of the ship's bridge, named along the ship's own nose, side and top. */
+export type SpaceManeuver = "ahead" | "brake" | "port" | "starboard" | "up" | "down";
+
+/** The ship's own velocity from `space.holotank` in m/s along the axes of the map. */
+function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
+  const contacts = asObj(holotankData)?.["contacts"];
+  const own = (Array.isArray(contacts) ? contacts : []).map(asObj).find((c) => c?.["you"] === true);
+  const mps = (key: string): number => {
+    const v = own?.[key];
+    return typeof v === "number" && Number.isFinite(v) ? v * 1000 : 0;
+  };
+  return [mps("vx_kms"), mps("vy_kms"), mps("vz_kms")];
 }
 
 /**
- * Review B-06: Context-aware maneuver burn builder. Inside a space bubble, the server
- * refuses `+helm/burn` and accepts `+helm/thrust <permille>,<dx>,<dy>,<dz>`
- * (`crates/tacsim/src/space/commands.rs:1829`); in decoupled free flight, `+helm/burn` applies.
+ * B-006: the order for one push button. The Unity client builds the same one
+ * (`TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand`), and both read
+ * `fixtures/space/maneuver_orders.json` in their tests.
+ *
+ * The server turns the word with the ship (Q-53-15), and `brake` against her course. It refuses
+ * `+helm/burn` in a bubble, so there the push is a throttle order, and Brake pushes against the
+ * velocity that the holotank shows.
  */
-export function buildSpaceManeuverBurnCommand(
-  axMps2: number,
-  ayMps2: number,
-  azMps2: number,
-  durationIcSec = 10,
-  inFreeFlight = false,
+export function buildSpaceManeuverCommand(
+  maneuver: SpaceManeuver,
+  inFreeFlight: boolean,
+  holotankData: unknown,
 ): string {
-  if (inFreeFlight) {
-    return buildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
-  }
-  const dx = Math.sign(Math.round(axMps2)) * 1000;
-  const dy = Math.sign(Math.round(ayMps2)) * 1000;
-  const dz = Math.sign(Math.round(azMps2)) * 1000;
-  if (dx === 0 && dy === 0 && dz === 0) return "+helm/thrust 0";
-  return `+helm/thrust 500,${dx},${dy},${dz}`;
+  if (inFreeFlight) return `+helm/burn 5,${maneuver} 10`;
+  if (maneuver !== "brake") return `+helm/thrust 500,${maneuver}`;
+  const velocity = ownShipVelocityMps(holotankData);
+  const speed = Math.hypot(...velocity);
+  if (speed < 1) return "+helm/thrust 0";
+  return `+helm/thrust 500,${velocity.map((v) => Math.round((-v * 1000) / speed)).join(",")}`;
 }
 
 /** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */
@@ -2363,6 +2334,7 @@ export type SpaceCombatEventKind =
   | "torpedo"
   | "pdc"
   | "impact"
+  | "report"
   | "lock"
   | "picket"
   | "warning"
@@ -2377,159 +2349,156 @@ export interface SpaceCombatEvent {
   tag: string;
   summary: string;
   targetId: string | null;
-  picketActive?: boolean;
+  /** On an `impact`: the shot put the target out of the fight. */
+  isKill?: boolean;
 }
 
-function extractBacktickToken(text: string): string | null {
-  const m = /`([^`]+)`/.exec(text);
-  return m?.[1]?.trim() || null;
+/** A ship that a combat row names. */
+export interface SpaceCombatShip {
+  id: string;
+  name: string;
+  /** Whether it is the player's own ship. */
+  you: boolean;
 }
 
-function truncateEventText(text: string, maxLen = 58): string {
-  const clean = text.replace(/`/g, "").trim();
-  return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+/** A row of `space.cockpit.combat`: what the crew was told of one shot (Q-53-16). */
+export interface SpaceCombatRow {
+  seq: number;
+  kind: "launch" | "hit" | "intercept" | "disabled";
+  arm: "torpedo" | "laser" | "railgun" | null;
+  count: number;
+  shooter: SpaceCombatShip | null;
+  target: SpaceCombatShip | null;
+  /** What of the player's own ship stopped the torpedo. */
+  stoppedBy: string | null;
+  text: string;
+}
+
+function readCombatShip(value: unknown): SpaceCombatShip | null {
+  const ship = asObj(value);
+  if (typeof ship?.["id"] !== "string" || typeof ship["name"] !== "string") return null;
+  return { id: ship["id"], name: ship["name"], you: ship["you"] === true };
+}
+
+/** The combat rows of a `space.cockpit` frame, oldest first. */
+export function readCombatRows(frame: unknown): SpaceCombatRow[] {
+  const rows = asObj(frame)?.["combat"];
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((value: unknown) => {
+    const row = asObj(value);
+    const kind = row?.["kind"];
+    if (!row || typeof row["seq"] !== "number" || typeof row["text"] !== "string") return [];
+    if (kind !== "launch" && kind !== "hit" && kind !== "intercept" && kind !== "disabled") return [];
+    const arm = row["arm"];
+    return [
+      {
+        seq: row["seq"],
+        kind,
+        arm: arm === "torpedo" || arm === "laser" || arm === "railgun" ? arm : null,
+        count: typeof row["count"] === "number" ? row["count"] : 1,
+        shooter: readCombatShip(row["shooter"]),
+        target: readCombatShip(row["target"]),
+        stoppedBy: typeof row["stopped_by"] === "string" ? row["stopped_by"] : null,
+        text: row["text"],
+      } satisfies SpaceCombatRow,
+    ];
+  });
 }
 
 /**
- * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
- * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
+ * The log's event of a combat row. `beam` (a laser shot that landed), `railgun`, `torpedo`, `impact` and
+ * `pdc` are what the player's own ship did, `warning` is what was done to it, and `report` is what the
+ * crew saw besides.
  */
-export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
-  const line = rawLine.trim();
-  if (!line) return null;
-  const low = line.toLowerCase();
-  const targetId = extractBacktickToken(line);
-
-  if (low.includes("laser battery fired")) {
-    return {
-      seq,
-      kind: "beam",
-      tone: "fire",
-      tag: "Beam",
-      summary: targetId ? `Laser fired on ${targetId}` : truncateEventText(line),
-      targetId,
-    };
+export function combatRowEvent(row: SpaceCombatRow, seq: number): SpaceCombatEvent {
+  const mine = row.shooter?.you === true;
+  const mark = (kind: SpaceCombatEventKind, tone: SpaceCombatEventTone, tag: string): SpaceCombatEvent => ({
+    seq,
+    kind,
+    tone,
+    tag,
+    summary: row.text,
+    targetId: (row.target?.you ? row.shooter : row.target)?.id ?? null,
+  });
+  switch (row.kind) {
+    case "launch":
+      if (!mine) return mark("report", "warn", row.target?.you ? "Incoming" : "Launch");
+      return row.arm === "railgun" ? mark("railgun", "fire", "Railgun") : mark("torpedo", "fire", "Torpedo");
+    case "intercept":
+      return row.stoppedBy ? mark("pdc", "defense", "Point Def") : mark("report", "info", "Stopped");
+    case "hit":
+      if (row.target?.you) return mark("warning", "warn", "Hit Taken");
+      if (!mine) return mark("report", "info", "Hit");
+      return row.arm === "laser" ? mark("beam", "hit", "Laser Hit") : mark("impact", "hit", "Hit");
+    case "disabled":
+      if (row.target?.you) return mark("warning", "warn", "Disabled");
+      return mine
+        ? { ...mark("impact", "hit", "Disabled"), isKill: true }
+        : mark("report", "info", "Disabled");
   }
-  if (low.includes("railgun salvo fired")) {
-    return {
-      seq,
-      kind: "railgun",
-      tone: "fire",
-      tag: "Railgun",
-      summary: targetId ? `Railgun fired at ${targetId}` : truncateEventText(line),
-      targetId,
-    };
-  }
-  if (low.includes("launched torpedo salvo") || low.includes("torpedo launched")) {
-    return {
-      seq,
-      kind: "torpedo",
-      tone: "fire",
-      tag: "Torpedo",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  if (
-    low.includes("pdc auto-intercept") ||
-    low.includes("intercepted torpedo") ||
-    low.includes("point defense") ||
-    low.includes("point-defense")
-  ) {
-    return {
-      seq,
-      kind: "pdc",
-      tone: "defense",
-      tag: "Point Def",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  if (low.includes("no torpedo left") || low.includes("no round left")) {
-    return {
-      seq,
-      kind: "warning",
-      tone: "warn",
-      tag: "Hold",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  if (low.includes("target lock acquired") || low.includes("target lock cleared")) {
-    return {
-      seq,
-      kind: "lock",
-      tone: "info",
-      tag: "Lock",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  const isSalvageTowLine =
-    low.startsWith("[salvage]") || low.includes("tow line") || low.includes("collar clamp");
-  if (
-    !isSalvageTowLine &&
-    (low.includes("disabled derelict") ||
-      low.includes("hull disabled") ||
-      low.includes("torpedo impact") ||
-      low.includes("slug impact"))
-  ) {
-    return {
-      seq,
-      kind: "impact",
-      tone: "hit",
-      tag: "Impact",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  if (
-    low.includes("customs") ||
-    low.includes("heave to") ||
-    low.includes("picket") ||
-    low.includes("interdict")
-  ) {
-    const resolved =
-      low.includes("cleared") ||
-      low.includes("free to go") ||
-      low.includes("inspection complete") ||
-      low.includes("stood down") ||
-      low.includes("ran the picket") ||
-      low.includes("refuse inspection");
-    return {
-      seq,
-      kind: "picket",
-      tone: resolved ? "info" : "warn",
-      tag: "Picket",
-      summary: truncateEventText(line),
-      targetId,
-      picketActive: !resolved,
-    };
-  }
-  if (low.startsWith("emcon posture set:") || low.startsWith("helm guidance mode set:")) {
-    return {
-      seq,
-      kind: "helm",
-      tone: "info",
-      tag: "Helm",
-      summary: truncateEventText(line),
-      targetId: null,
-    };
-  }
-  return null;
 }
 
-/** Returns the latest active customs/interdiction picket alert unless cleared/resolved. */
-export function getActivePicketAlert(
-  events: readonly SpaceCombatEvent[],
-): SpaceCombatEvent | null {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (ev && ev.kind === "picket") {
-      return ev.picketActive ? ev : null;
+/** The words of the customs banner for a ship that a picket holds. */
+export function formatPicketBanner(picket: SpacePicketState): string {
+  if (picket.pending === "submit") return "Inspection ordered: hold your heave-to for the ruling";
+  if (picket.pending === "run") return "Run ordered: the corvette is logging it";
+  return "Heave to under 10 m/s and submit for inspection";
+}
+
+/**
+ * What the log says when a `space.cockpit` differs from the one `before` it (CL.8e). No line of text is
+ * read for it. Unity and the terminal hold the same rule, and all three read
+ * `fixtures/space/bridge_changes.json` in their tests.
+ */
+export function cockpitChanges(before: unknown, after: unknown): Omit<SpaceCombatEvent, "seq">[] {
+  const [was, is] = [asObj(before), asObj(after)];
+  if (!was || !is || was["callsign"] !== is["callsign"]) return [];
+  const out: Omit<SpaceCombatEvent, "seq">[] = [];
+  const say = (
+    kind: SpaceCombatEventKind,
+    tone: SpaceCombatEventTone,
+    tag: string,
+    summary: string,
+    targetId: string | null = null,
+  ) => out.push({ kind, tone, tag, summary, targetId });
+  /** The value of `key` in both frames, when both say it and it is another. */
+  const changed = (a: unknown, b: unknown, key: string): string | null => {
+    const [from, to] = [asObj(a)?.[key], asObj(b)?.[key]];
+    return typeof from === "string" && typeof to === "string" && from !== to ? to : null;
+  };
+
+  const mode = changed(was, is, "mode");
+  if (mode === "bubble") say("picket", "warn", "Contact", "Contact: the ship is in an encounter.");
+  else if (mode === "adrift") say("picket", "warn", "Contact", "Drive offline. The hull is adrift.");
+  else if (mode && was["mode"] === "bubble") say("picket", "info", "Contact", "The encounter is over.");
+
+  const [oldPicket, picket] = [asObj(was["picket"]), asObj(is["picket"])];
+  if (oldPicket && picket) {
+    if (picket["hailed"] !== true) {
+      if (oldPicket["hailed"] === true) say("picket", "info", "Picket", "The customs picket no longer holds the ship.");
+    } else if (picket["pending"] === "submit" && oldPicket["pending"] !== "submit") {
+      say("picket", "info", "Picket", "Inspection ordered: hold your heave-to for the ruling.");
+    } else if (picket["pending"] === "run" && oldPicket["pending"] !== "run") {
+      say("picket", "warn", "Picket", "Run ordered: the corvette is logging it.");
+    } else if (oldPicket["hailed"] !== true) {
+      say("picket", "warn", "Picket", "Customs hails: heave to under 10 m/s and submit for inspection.");
     }
   }
-  return null;
+
+  const [oldFire, fire] = [asObj(was["fire"]), asObj(is["fire"])];
+  if (oldFire && fire && oldFire["lock_id"] !== fire["lock_id"]) {
+    const id = typeof fire["lock_id"] === "string" ? fire["lock_id"] : null;
+    const label = asObj(fire["lock"])?.["label"];
+    say("lock", "info", "Lock", id ? `Target lock on ${typeof label === "string" ? label : id}.` : "Target lock cleared.", id);
+  }
+
+  const pdc = changed(was, is, "pdc_mode");
+  if (pdc) say("pdc", "defense", "Point Def", `Point defense is ${pdc === "AUTO" ? "automatic" : "manual"}.`);
+  const emcon = changed(was, is, "emcon")?.toLowerCase();
+  if (emcon) say("helm", "info", "Helm", `EMCON is ${emcon === "std" ? "standard" : emcon}.`);
+  const guidance = changed(was["bridge"], is["bridge"], "guidance");
+  if (guidance) say("helm", "info", "Helm", `Guidance is ${guidance}.`);
+  return out;
 }
 
 export interface DockingHudTelemetry {
@@ -2555,7 +2524,6 @@ export interface DockingHudTelemetry {
   greenCount: number;
   allGreen: boolean;
   touchdownEtaS: number | null;
-  remainingSec: number | null;
   coachHint: string;
 }
 
@@ -2645,21 +2613,6 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
   const touchdownEtaS =
     vzMmps > 20 && dzMm > 0 ? Number((dzMm / vzMmps).toFixed(1)) : null;
 
-  const rawMaxFrames =
-    typeof root["max_frames"] === "number" && Number.isFinite(root["max_frames"]) && root["max_frames"] > 0
-      ? Math.min(3600, Math.round(root["max_frames"]))
-      : null;
-  const rawStepped =
-    typeof root["frames_stepped"] === "number" && Number.isFinite(root["frames_stepped"])
-      ? Math.max(0, Math.round(root["frames_stepped"]))
-      : typeof root["frames"] === "number" && Number.isFinite(root["frames"])
-        ? Math.max(0, Math.round(root["frames"]))
-        : null;
-  const remainingSec =
-    rawMaxFrames !== null || rawStepped !== null
-      ? Number((Math.max(0, (rawMaxFrames ?? 3600) - (rawStepped ?? 0)) / 60).toFixed(1))
-      : null;
-
   const coachHint = closureDanger
     ? "Brake Closure (F)"
     : !lateralOk
@@ -2697,7 +2650,6 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     greenCount,
     allGreen,
     touchdownEtaS,
-    remainingSec,
     coachHint,
   };
 }
@@ -3199,99 +3151,106 @@ export function buildProgradeSlewCommand(
   return buildAttitudeSlewCommand(bearing, pitch);
 }
 
-export interface SpaceBridgeHotkeyAction {
-  commands: string[];
-  isTactical: boolean;
+/** The steps of the throttle that `W` and `S` go through, in permille. */
+const THROTTLE_STEPS = [0, 350, 700, 1000];
+
+/**
+ * The order for one step more (`1`) or less (`-1`) thrust, or null at the end of the scale. More goes ahead, and
+ * less keeps the way that she burns. A frame can say 699
+ * for 700, so a step counts from a little beside it.
+ */
+export function throttleStepOrder(atPermille: number | null, dir: 1 | -1): string | null {
+  const from = (atPermille ?? 0) + dir * 25;
+  const step = dir > 0 ? THROTTLE_STEPS.find((it) => it > from) : THROTTLE_STEPS.filter((it) => it < from).at(-1);
+  if (step === undefined) return null;
+  return dir < 0 && step > 0 ? `+helm/thrust ${step},same` : `+helm/thrust ${step}`;
+}
+
+/** What the screen shows that a key of the bridge aims by. */
+export interface SpaceHotkeyAim {
+  salvoCount?: number;
+  /** The slew of `J`: onto the lead of the lock, or onto the lock. */
+  slew?: string | null;
+  /** The rock of `H` and `Y` in a cluster (`bridgeKeyRock`). */
+  rock?: string | null;
+  /** The approach of `Y` when she is matched too near the rock for a drone launch (`evaluateOrbitalDroneBayGuard`). */
+  standoffReset?: string | null;
+  /** Whether `H` and `Y` steer against the lock (Q-53-15). */
+  inEncounter?: boolean;
+  lockIsDerelict?: boolean;
+  /** Whether the pilot has the throttle: she does not fly by herself. */
+  flownByHand?: boolean;
+}
+
+/** The rock that `H` and `Y` act on: the one of an approach or of the collar panel, or the nearest. */
+export function bridgeKeyRock(snap: SpaceFireSnapshot, holotankData: unknown): string | null {
+  const nearest = extractOrbitalClusterRocks(snap, holotankData)
+    .filter((rock) => /^[ABC]$/.test(rock.rockId))
+    .sort((a, b) => (a.rangeM ?? Infinity) - (b.rangeM ?? Infinity))[0];
+  const named = snap.mining?.approachingRock ?? computeOrbitalMiningCollarState(snap, holotankData)?.rockId;
+  return named?.trim().toUpperCase() ?? nearest?.rockId ?? null;
+}
+
+/** Whether she is matched to `rock` already. She pays for a burn to it, and an approach drops the match (B-321). */
+export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
+  return snap.mining?.matchedRock?.trim().toUpperCase() === rock.toUpperCase();
 }
 
 /**
- * Resolves single-key Space Bridge combat shortcuts (1:1 parity with Unity Helm/Fire
- * hotkeys): `Space` Beam, `G` Alpha Strike, `T` Torpedo Salvo, `F` Railgun, `R` Scan,
- * `P` PDC Auto/Manual toggle, and `X` Cut Thrust (`0%`).
+ * The orders of a key of the bridge, by the table that all three clients read
+ * (`fixtures/space/bridge_keys.json`). Empty when the key has nothing to act on. Whether an order may be
+ * given is the answer of its row, which the caller asks before it sends (Q-53-1).
  */
 export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
-  salvoCount = 1,
-  aimOrLeadCmd?: string | null,
-  lockedIsNonThreat = false,
-  dockingActive = false,
-): SpaceBridgeHotkeyAction | null {
-  if (isSpaceHullDisabled(snap)) {
-    return null;
-  }
+  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false, flownByHand = false }: SpaceHotkeyAim = {},
+): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
-  const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
-  const low = key.toLowerCase();
-  if (key === " " || low === "f1") {
-    if (dockingActive || lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
-    return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
+  const only = (line: string | null) => (line ? [line] : []);
+  switch (key.toLowerCase()) {
+    case " ":
+    case "f1":
+      return [lockId ? `+tac/beam ${lockId}` : "+tac/beam"];
+    case "t":
+    case "f2":
+      return [buildTorpedoSalvoCommand(lockId, salvoCount)];
+    case "f":
+    case "f3":
+      return [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"];
+    case "g":
+      return evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount).commands;
+    case "r":
+      return ["+tac/scan"];
+    case "p":
+      // Review B-04: Server leaves PDC auto only on `manual` or `off`, not `point`.
+      return [snap.pdcMode === "AUTO" ? "+tac/pdc manual" : "+tac/pdc auto"];
+    case "k":
+      return [`+helm/emcon ${nextSpaceEmconPosture(snap.emcon)}`];
+    case "w":
+      return flownByHand ? only(throttleStepOrder(snap.thrustPermille, 1)) : [];
+    case "s":
+      return flownByHand ? only(throttleStepOrder(snap.thrustPermille, -1)) : [];
+    case "x":
+      return ["+helm/thrust 0"];
+    case "u":
+      return ["+helm/decouple"];
+    case "b":
+      return only(buildProgradeSlewCommand(snap, true));
+    case "o":
+      return only(buildProgradeSlewCommand(snap, false));
+    case "j":
+      return only(slew);
+    case "h":
+      if (inEncounter) return ["+helm/guidance match"];
+      return rock && !rockIsMatched(snap, rock) ? [`+helm/match ${rock}`] : [];
+    case "y":
+      if (lockId && lockIsDerelict) return [`+helm/approach ${lockId}`];
+      if (rock) return only(rockIsMatched(snap, rock) ? standoffReset : `+helm/approach ${rock}`);
+      return inEncounter ? ["+helm/guidance intercept"] : [];
+    default:
+      return [];
   }
-  if (low === "r") {
-    return { commands: ["+tac/scan"], isTactical: true };
-  }
-  if (low === "t" || low === "f2") {
-    if (dockingActive || lockedIsNonThreat || summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
-    return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
-  }
-  if (low === "f" || low === "f3") {
-    if (dockingActive || lockedIsNonThreat || summarizeSpinalInventory(snap.mounts).isBlocked) return null;
-    return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
-  }
-  if (low === "p") {
-    // Review B-04: Server leaves PDC auto only on `manual` or `off`, not `point`.
-    return {
-      commands: [snap.pdcMode === "AUTO" ? "+tac/pdc manual" : "+tac/pdc auto"],
-      isTactical: true,
-    };
-  }
-  if (low === "k") {
-    return {
-      commands: [`+helm/emcon ${nextSpaceEmconPosture(snap.emcon)}`],
-      isTactical: false,
-    };
-  }
-  if (low === "x") {
-    if (dockingActive) return null;
-    return { commands: ["+helm/thrust 0"], isTactical: false };
-  }
-  if (low === "u") {
-    if (dockingActive) return null;
-    return { commands: ["+helm/decouple"], isTactical: false };
-  }
-  if (low === "b") {
-    if (dockingActive) return null;
-    const retro = buildProgradeSlewCommand(snap, true);
-    if (!retro) return null;
-    return { commands: [retro], isTactical: false };
-  }
-  if (low === "h") {
-    // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster.
-    const rockId = (snap.mining?.approachingRock ?? "").trim().toUpperCase();
-    if (dockingActive || dryDv || !/^[ABC]$/.test(rockId)) return null;
-    return { commands: [`+helm/match ${rockId}`], isTactical: false };
-  }
-  if (low === "y") {
-    if (dockingActive || !lockId || dryDv) return null;
-    return { commands: [`+helm/approach ${lockId}`], isTactical: false };
-  }
-  if (low === "o") {
-    if (dockingActive) return null;
-    const pro = buildProgradeSlewCommand(snap, false);
-    if (!pro) return null;
-    return { commands: [pro], isTactical: false };
-  }
-  if (low === "j") {
-    if (dockingActive || !aimOrLeadCmd) return null;
-    return { commands: [aimOrLeadCmd], isTactical: false };
-  }
-  if (low === "g") {
-    if (dockingActive || !lockId || lockedIsNonThreat) return null;
-    const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount);
-    if (alpha.commands.length === 0) return null;
-    return { commands: alpha.commands, isTactical: true };
-  }
-  return null;
 }
 
 /**
@@ -3339,6 +3298,8 @@ export interface SpaceEngagementSolution {
   label: string;
   actionLabel?: string;
   actionCommand?: string;
+  /** The guidance order that answers it. */
+  order?: SpaceLockGuidance;
 }
 
 /**
@@ -3448,8 +3409,7 @@ export function evaluateSpaceEngagementSolution(
       : {
           kind: "past_reach",
           label: "Past Reach · Close Range",
-          actionLabel: "Close Intercept",
-          actionCommand: "+helm/guidance intercept",
+          order: "intercept",
         };
   }
   if (hasEmpty) {
@@ -3521,14 +3481,18 @@ export type SpaceInterceptAdvisoryKind = "overshoot" | "opening" | "weak_band";
 export interface SpaceInterceptAdvisory {
   kind: SpaceInterceptAdvisoryKind;
   label: string;
-  actionLabel?: string;
-  actionCommand?: string;
+  /** The guidance order that answers it. */
+  order?: SpaceLockGuidance;
 }
+
+/** The two guidance orders that steer against the lock in an encounter (Q-53-15). */
+export type SpaceLockGuidance = "intercept" | "match";
 
 /**
  * Evaluates live range-rate and 5-band strike-aspect tactical advice against the active
  * space target lock: warns on close-range overshoot (`>= 150 m/s` within `15 km`), warns
  * when target is opening (`<= -25 m/s`), or highlights exposed `rear` / `top` weak hull bands.
+ * The first two name the guidance order that answers them (B-007, Q-53-15).
  */
 export function evaluateSpaceInterceptAdvisory(
   snap: SpaceFireSnapshot,
@@ -3549,8 +3513,7 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "overshoot",
       label: `Overshoot Risk (+${Math.round(lockedClosingMps)} m/s)`,
-      actionLabel: "Match Velocity",
-      actionCommand: "+helm/guidance match",
+      order: "match",
     };
   }
   if (
@@ -3561,8 +3524,7 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "opening",
       label: `Target Opening (${Math.round(lockedClosingMps)} m/s)`,
-      actionLabel: "Chase Intercept",
-      actionCommand: "+helm/guidance intercept",
+      order: "intercept",
     };
   }
   if (!lockedIsNonThreat) {
@@ -4118,64 +4080,52 @@ export function computeOrbitalRadarPlot(
   };
 }
 
+/** The count of the player's own fight, from the combat rows and from nothing else. */
 export interface SpaceCombatTally {
+  /** Laser shots and railgun rounds. */
   fired: number;
+  /** Torpedo salvos. */
   salvos: number;
-  impacts: number;
-  pdcIntercepts: number;
+  hits: number;
+  /** Torpedoes that the ship stopped. */
+  stopped: number;
+  /** Ships that a shot of the player's own ship put out of the fight. */
+  disabled: number;
+  /** Hits on the player's own ship. */
+  taken: number;
   summary: string;
 }
 
-export function formatSpaceCombatTallySummary(
-  fired: number,
-  salvos: number,
-  impacts: number,
-  pdcIntercepts: number,
-): string {
-  const parts: string[] = [];
-  if (fired > 0) parts.push(`${fired} Fired`);
-  if (salvos > 0) parts.push(`${salvos} ${salvos === 1 ? "Salvo" : "Salvos"}`);
-  if (impacts > 0) parts.push(`${impacts} ${impacts === 1 ? "Hit" : "Hits"}`);
-  if (pdcIntercepts > 0) parts.push(`${pdcIntercepts} PDC`);
-  return parts.join(" · ");
-}
-
 /**
- * Review B-52: Accumulates full engagement totals beyond the 24-event display ring
- * so the HUD scorecard and copied naval engagement report never drop earlier activity.
+ * Review B-52: adds one row to the totals, which outlast the 24-event ring. A laser shot lands at once,
+ * so its hit row is also the row of its launch.
  */
 export function accumulateSpaceCombatTally(
-  prev: SpaceCombatTally | null | undefined,
-  ev: SpaceCombatEvent | null | undefined,
+  prev: SpaceCombatTally | null,
+  row: SpaceCombatRow,
 ): SpaceCombatTally | null {
-  if (!ev) return prev ?? null;
-  let fired = prev?.fired ?? 0;
-  let salvos = prev?.salvos ?? 0;
-  let impacts = prev?.impacts ?? 0;
-  let pdcIntercepts = prev?.pdcIntercepts ?? 0;
-  if (ev.kind === "beam" || ev.kind === "railgun") fired += 1;
-  else if (ev.kind === "torpedo") salvos += 1;
-  else if (ev.kind === "impact") impacts += 1;
-  else if (ev.kind === "pdc") pdcIntercepts += 1;
-  else return prev ?? null;
-  const summary = formatSpaceCombatTallySummary(fired, salvos, impacts, pdcIntercepts);
-  if (!summary) return null;
-  return { fired, salvos, impacts, pdcIntercepts, summary };
-}
-
-/**
- * Aggregates live naval engagement telemetry (`spaceCombatEvents`) into a compact
- * duel scorecard (`2 Fired · 1 Salvo · 1 Hit · 1 PDC`).
- */
-export function summarizeSpaceCombatEvents(
-  events: readonly SpaceCombatEvent[] | null | undefined,
-): SpaceCombatTally | null {
-  if (!events || events.length === 0) return null;
-  let tally: SpaceCombatTally | null = null;
-  for (const ev of events) {
-    tally = accumulateSpaceCombatTally(tally, ev);
-  }
-  return tally;
+  const sum = { ...(prev ?? { fired: 0, salvos: 0, hits: 0, stopped: 0, disabled: 0, taken: 0 }) };
+  const mine = row.shooter?.you === true;
+  if (row.kind === "intercept" && row.stoppedBy) sum.stopped += row.count;
+  else if (row.kind === "hit" && row.target?.you) sum.taken += row.count;
+  else if (row.kind === "hit" && mine) {
+    sum.hits += row.count;
+    if (row.arm === "laser") sum.fired += row.count;
+  } else if (row.kind === "launch" && mine) {
+    if (row.arm === "torpedo") sum.salvos += 1;
+    else sum.fired += row.count;
+  } else if (row.kind === "disabled" && mine && !row.target?.you) sum.disabled += 1;
+  else return prev;
+  const parts: [number, string][] = [
+    [sum.fired, "Fired"],
+    [sum.salvos, sum.salvos === 1 ? "Salvo" : "Salvos"],
+    [sum.hits, sum.hits === 1 ? "Hit" : "Hits"],
+    [sum.stopped, "Stopped"],
+    [sum.disabled, "Disabled"],
+    [sum.taken, "Taken"],
+  ];
+  const summary = parts.flatMap(([n, word]) => (n > 0 ? [`${n} ${word}`] : [])).join(" · ");
+  return { ...sum, summary };
 }
 
 export interface SpaceCenterReticleState {
@@ -4395,7 +4345,7 @@ export function evaluateSpaceCenterReticle(
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
-    const spd = snap.speedMps !== null ? `${snap.speedMps} m/s` : "0 m/s";
+    const spd = formatShipSpeed(snap.speedMps ?? 0);
     const burnStr =
       typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
         ? ` · ${ownBurnG.toFixed(1)}G`
@@ -4541,7 +4491,6 @@ export interface SpaceTorpedoInventorySummary {
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
-  isBlocked: boolean;
   statusSuffix: string | null;
   badgeLabel: string | null;
 }
@@ -4588,7 +4537,6 @@ export function summarizeTorpedoInventory(
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
-      isBlocked: false,
       statusSuffix: null,
       badgeLabel: null,
     };
@@ -4601,7 +4549,6 @@ export function summarizeTorpedoInventory(
     (roundsOut === null && emptyTubeCount === tubeCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
-  const isBlocked = isDry || (readyTubeCount === 0 && !Number.isFinite(minCycle));
   let statusSuffix: string | null = null;
   if (!isDry && readyTubeCount === 0) {
     if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
@@ -4631,7 +4578,6 @@ export function summarizeTorpedoInventory(
     totalRoundsMax: maxOut,
     isDry,
     isLow,
-    isBlocked,
     statusSuffix,
     badgeLabel,
   };
@@ -4699,7 +4645,6 @@ export interface SpaceSpinalInventorySummary {
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
-  isBlocked: boolean;
   statusSuffix: string | null;
   badgeLabel: string | null;
 }
@@ -4746,7 +4691,6 @@ export function summarizeSpinalInventory(
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
-      isBlocked: false,
       statusSuffix: null,
       badgeLabel: null,
     };
@@ -4759,7 +4703,6 @@ export function summarizeSpinalInventory(
     (roundsOut === null && emptyCount === mountCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
-  const isBlocked = isDry || (readyMountCount === 0 && !Number.isFinite(minCycle));
   let statusSuffix: string | null = null;
   if (!isDry && readyMountCount === 0) {
     if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
@@ -4789,7 +4732,6 @@ export function summarizeSpinalInventory(
     totalRoundsMax: maxOut,
     isDry,
     isLow,
-    isBlocked,
     statusSuffix,
     badgeLabel,
   };
@@ -4874,7 +4816,6 @@ export interface SpaceBeamReadinessSummary {
   readyOffenseCount: number;
   hotOffenseCount: number;
   minCycleMs: number;
-  isBlocked: boolean;
   tone: "ready" | "cycling" | "warn" | "danger";
   badgeLabel: string | null;
 }
@@ -4910,7 +4851,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount: 0,
       hotOffenseCount: 0,
       minCycleMs: 0,
-      isBlocked: false,
       tone: "ready",
       badgeLabel: null,
     };
@@ -4924,7 +4864,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount,
       hotOffenseCount,
       minCycleMs,
-      isBlocked: true,
       tone: "warn",
       badgeLabel: "Def Only",
     };
@@ -4936,7 +4875,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount,
       hotOffenseCount,
       minCycleMs,
-      isBlocked: false,
       tone: "ready",
       badgeLabel: `${readyOffenseCount} Rdy`,
     };
@@ -4948,7 +4886,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount,
       hotOffenseCount,
       minCycleMs,
-      isBlocked: false,
       tone: "cycling",
       badgeLabel: `${(minCycleMs / 1000).toFixed(1)}s`,
     };
@@ -4960,7 +4897,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount,
       hotOffenseCount,
       minCycleMs,
-      isBlocked: true,
       tone: "danger",
       badgeLabel: "Hot",
     };
@@ -4972,7 +4908,6 @@ export function summarizeBeamReadiness(
       readyOffenseCount,
       hotOffenseCount,
       minCycleMs,
-      isBlocked: true,
       tone: "warn",
       badgeLabel: "Far",
     };
@@ -4983,7 +4918,6 @@ export function summarizeBeamReadiness(
     readyOffenseCount,
     hotOffenseCount,
     minCycleMs,
-    isBlocked: true,
     tone: "danger",
     badgeLabel: "Down",
   };
@@ -5187,78 +5121,56 @@ export type OrbitalRockTenureKind = "unknown" | "commons" | "open" | "yours" | "
 export interface OrbitalRockReserve {
   goodId: string;
   tonnes: number;
-  specificVolumeLPerT: number;
 }
 
 export interface OrbitalRockAssay {
   rockId: string;
-  alias: string;
-  spectralCode: string;
   rangeM: number;
-  relSpeedMps: number;
   reserves: OrbitalRockReserve[];
   totalReserveTonnes: number;
   tenureKind: OrbitalRockTenureKind;
   tenureLabel: string;
-  tenureRaw: string;
 }
 
-export interface OrbitalMiningStatusInfo {
-  clusterName: string;
-  clusterId: string;
-  matchedRock: string | null;
-  laserActive: boolean;
-  laserRock: string | null;
-  laserFamily: string | null;
-  laserYieldTonnes: number;
-  activeDrones: number;
-  maxDrones: number;
-  frontierBloomHeat: number;
-  holdUsedTonnes: number;
-  holdCapTonnes: number;
+/** The assay of a cluster's rocks: those that the player has pinged, or that the ship is matched to. */
+export type OrbitalClusterAssay = Record<string, OrbitalRockAssay>;
+
+/**
+ * Reads the assay from the rocks of `space.holotank` (CL.8e). A rock that the player has not pinged comes
+ * without `reserves_t`, and so has no entry.
+ */
+export function readOrbitalClusterAssay(rocks: readonly OrbitalClusterRockSummary[]): OrbitalClusterAssay {
+  const out: OrbitalClusterAssay = {};
+  for (const rock of rocks) {
+    if (!rock.reservesTonnes) continue;
+    const reserves = Object.entries(rock.reservesTonnes).map(([goodId, tonnes]) => ({ goodId, tonnes }));
+    const tenureKind = rock.tenureKind ?? "unknown";
+    out[rock.rockId] = {
+      rockId: rock.rockId,
+      rangeM: rock.rangeM ?? 0,
+      reserves,
+      totalReserveTonnes: reserves.reduce((sum, r) => sum + r.tonnes, 0),
+      tenureKind,
+      tenureLabel: orbitalTenureLabel(tenureKind, rock.tenureHolder),
+    };
+  }
+  return out;
 }
 
-export interface OrbitalClusterAssayState {
-  clusterName: string | null;
-  zone: string | null;
-  rocks: Record<string, OrbitalRockAssay>;
-  status: OrbitalMiningStatusInfo | null;
-}
-
-export function emptyOrbitalClusterAssayState(): OrbitalClusterAssayState {
-  return {
-    clusterName: null,
-    zone: null,
-    rocks: {},
-    status: null,
-  };
-}
-
-const ORBITAL_PING_HEAD_RE = /^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$/i;
-const ORBITAL_PING_ROCK_RE =
-  /^Block\s+([A-Z])\s+\(`([^`]+)`\s+(C-TYPE|S-TYPE|M-TYPE)\):\s*range\s+(\d+)\s*m,\s*rel\s+speed\s+([0-9.]+)\s*m\/s,\s*reserves\s+\[([^\]]*)\],\s*tenure:\s*(.+?)\.?$/i;
-const ORBITAL_RESERVE_ENTRY_RE = /([a-z0-9_]+)\s*=\s*(\d+)\s*t(?:\s*\((\d+)\s*L\/t\))?/gi;
-const ORBITAL_MINE_STATUS_RE =
-  /^Mining\s+status\s+aboard\s+.+?\s+in\s+(.+?)\s*\(`([^`]+)`\):.*?matched=([^,]+),\s*laser=([^,]+(?:\([^)]*\))?),\s*active\s+drones=(\d+)\/(\d+),\s*frontier\s+bloom\s+heat=(\d+),\s*`stow\.ore`\s+hold=(\d+)\/(\d+)\s*t/i;
-const ORBITAL_MINE_STATUS_LASER_RE = /^Block\s+([A-Z])\s*\(([^,]+),\s*(\d+)\s*t/i;
-
-function classifyOrbitalRockTenure(raw: string): { kind: OrbitalRockTenureKind; label: string } {
-  const s = raw.trim();
-  const low = s.toLowerCase();
-  if (low.startsWith("commons")) {
-    return { kind: "commons", label: "Commons" };
+/** Who holds a rock, in words; empty while the frame does not say. */
+export function orbitalTenureLabel(kind: OrbitalRockTenureKind, holder: string | null | undefined): string {
+  switch (kind) {
+    case "commons":
+      return "Commons";
+    case "open":
+      return "Open";
+    case "yours":
+      return "Your Claim";
+    case "held":
+      return holder ? `Held by ${holder}` : "Held";
+    default:
+      return "";
   }
-  if (low.startsWith("your claim")) {
-    return { kind: "yours", label: "Your Claim" };
-  }
-  if (low.startsWith("held by ")) {
-    const holder = s.slice("held by ".length).trim();
-    return { kind: "held", label: holder ? `Held: ${holder}` : "Held" };
-  }
-  if (low.startsWith("open")) {
-    return { kind: "open", label: "Open" };
-  }
-  return { kind: "unknown", label: s };
 }
 
 function shortOreReserveLabel(goodId: string): string {
@@ -5283,22 +5195,19 @@ export function formatOrbitalRockReservesShort(rock: OrbitalRockAssay): string {
     .join(" + ");
 }
 
+/** What the rock's reserves fetch, each good by `saleMinor`: the value of that many tonnes of it. */
 export function evaluateOrbitalRockAssayValueMinor(
   rock: OrbitalRockAssay,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): number {
   let totalMinor = 0;
   for (const r of rock.reserves) {
-    if (r.tonnes <= 0) continue;
-    const bidMinor = lookupBestBidMinor(r.goodId);
-    if (bidMinor !== null && bidMinor > 0) {
-      totalMinor += r.tonnes * bidMinor;
-    }
+    if (r.tonnes > 0) totalMinor += saleMinor(r.goodId, r.tonnes);
   }
   return totalMinor;
 }
 
-// ── Wave ND: Live +mine/ping Cluster Assay Ranker & Depletion Guard ──────────
+// ── Wave ND: Cluster Assay Ranker & Depletion Guard ──────────
 
 export interface OrbitalRankedAssayRock {
   assay: OrbitalRockAssay;
@@ -5354,18 +5263,17 @@ export function isOrbitalRockBloomRisk(
 }
 
 export function rankOrbitalClusterAssays(
-  clusterAssay: OrbitalClusterAssayState | null | undefined,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  clusterAssay: OrbitalClusterAssay,
+  zone: string | null | undefined,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): OrbitalClusterAssayRanking | null {
-  const rocks = clusterAssay?.rocks;
-  if (!rocks) return null;
-  const entries = Object.values(rocks);
+  const entries = Object.values(clusterAssay);
   if (entries.length === 0) return null;
 
   const ranked: OrbitalRankedAssayRock[] = entries.map((assay) => {
-    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupBestBidMinor);
+    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, saleMinor);
     const isDepleted = assay.totalReserveTonnes <= 0;
-    const isBloomRisk = isOrbitalRockBloomRisk(clusterAssay?.zone, assay.tenureKind);
+    const isBloomRisk = isOrbitalRockBloomRisk(zone, assay.tenureKind);
     return {
       assay,
       rockId: assay.rockId.trim().toUpperCase(),
@@ -5393,124 +5301,6 @@ export function rankOrbitalClusterAssays(
   return { ranked, bestPick, depletedIds };
 }
 
-export function foldOrbitalMiningAssayLine(
-  current: OrbitalClusterAssayState,
-  rawLine: string,
-): OrbitalClusterAssayState | null {
-  const sublines = rawLine
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  let next = current;
-  let changed = false;
-
-  for (const line of sublines) {
-    const headM = ORBITAL_PING_HEAD_RE.exec(line);
-    if (headM) {
-      next = {
-        ...next,
-        clusterName: (headM[1] ?? "").trim(),
-        zone: (headM[2] ?? "").trim(),
-        rocks: {},
-      };
-      changed = true;
-      continue;
-    }
-
-    const rockM = ORBITAL_PING_ROCK_RE.exec(line);
-    if (rockM) {
-      const rockId = (rockM[1] ?? "").trim().toUpperCase();
-      const alias = (rockM[2] ?? "").trim();
-      const spectralCode = (rockM[3] ?? "").trim().toUpperCase();
-      const rangeM = Number.parseInt(rockM[4] ?? "0", 10) || 0;
-      const relSpeedMps = Number.parseFloat(rockM[5] ?? "0") || 0;
-      const reservesRaw = rockM[6] ?? "";
-      const tenureRaw = (rockM[7] ?? "").trim().replace(/\.$/, "");
-      const reserves: OrbitalRockReserve[] = [];
-      let totalReserveTonnes = 0;
-      ORBITAL_RESERVE_ENTRY_RE.lastIndex = 0;
-      let rm: RegExpExecArray | null;
-      while ((rm = ORBITAL_RESERVE_ENTRY_RE.exec(reservesRaw)) !== null) {
-        const goodId = (rm[1] ?? "").trim().toLowerCase();
-        const tonnes = Number.parseInt(rm[2] ?? "0", 10) || 0;
-        const specificVolumeLPerT = rm[3] ? Number.parseInt(rm[3], 10) || 0 : 0;
-        if (goodId) {
-          reserves.push({ goodId, tonnes, specificVolumeLPerT });
-          totalReserveTonnes += Math.max(0, tonnes);
-        }
-      }
-      const { kind: tenureKind, label: tenureLabel } = classifyOrbitalRockTenure(tenureRaw);
-      const assay: OrbitalRockAssay = {
-        rockId,
-        alias,
-        spectralCode,
-        rangeM,
-        relSpeedMps,
-        reserves,
-        totalReserveTonnes,
-        tenureKind,
-        tenureLabel,
-        tenureRaw,
-      };
-      next = {
-        ...next,
-        rocks: { ...next.rocks, [rockId]: assay },
-      };
-      changed = true;
-      continue;
-    }
-
-    const statusM = ORBITAL_MINE_STATUS_RE.exec(line);
-    if (statusM) {
-      const matchedRaw = (statusM[3] ?? "").trim();
-      const matchedRock = /^Block\s+([A-Z])/i.test(matchedRaw)
-        ? matchedRaw.slice(6, 7).toUpperCase()
-        : null;
-      const laserRaw = (statusM[4] ?? "").trim();
-      const laserActive = laserRaw.toLowerCase() !== "idle";
-      let laserRock: string | null = null;
-      let laserFamily: string | null = null;
-      let laserYieldTonnes = 0;
-      if (laserActive) {
-        const lm = ORBITAL_MINE_STATUS_LASER_RE.exec(laserRaw);
-        if (lm) {
-          laserRock = (lm[1] ?? "").trim().toUpperCase();
-          laserFamily = (lm[2] ?? "").trim().toLowerCase();
-          laserYieldTonnes = Number.parseInt(lm[3] ?? "0", 10) || 0;
-        }
-      }
-      next = {
-        ...next,
-        status: {
-          clusterName: (statusM[1] ?? "").trim(),
-          clusterId: (statusM[2] ?? "").trim().toLowerCase(),
-          matchedRock,
-          laserActive,
-          laserRock,
-          laserFamily,
-          laserYieldTonnes,
-          activeDrones: Number.parseInt(statusM[5] ?? "0", 10) || 0,
-          maxDrones: Math.max(1, Number.parseInt(statusM[6] ?? "4", 10) || 4),
-          frontierBloomHeat: Number.parseInt(statusM[7] ?? "0", 10) || 0,
-          holdUsedTonnes: Number.parseInt(statusM[8] ?? "0", 10) || 0,
-          holdCapTonnes: Number.parseInt(statusM[9] ?? "0", 10) || 0,
-        },
-      };
-      changed = true;
-      continue;
-    }
-
-    if (/^Mining\s+status\s+aboard\s+.+:\s*not\s+in\s+an\s+orbital\s+cluster/i.test(line)) {
-      next = emptyOrbitalClusterAssayState();
-      changed = true;
-    }
-  }
-
-  return changed ? next : null;
-}
-
 // ── Wave NI: Collector Drone Bay Capacity, 250m Standoff Guard & Station-Hold ──
 
 export const MAX_COLLECTOR_DRONES = 4;
@@ -5524,12 +5314,8 @@ export interface OrbitalDroneBayGuard {
   tooCloseStandoff: boolean;
   stationHeld: boolean;
   prospectorRequired?: boolean;
-  canLaunchOne: boolean;
-  canLaunchBulk: boolean;
   bulkLaunchCount: number;
   bulkLabel: string;
-  blockReason: string | null;
-  stationHoldReason: string | null;
   resetStandoffCommand: string | null;
 }
 
@@ -5548,10 +5334,8 @@ export function resolveCollectorDroneLaunchCount(
 }
 
 /**
- * Wave NI + Wave OC: Mirrors the server's authentic collector drone bay cap (`MAX_EXCURSIONS_PER_OPERATOR = 4`),
- * Dray-P prospector hull gate (`is_prospector`), launch standoff floor (`DRONE_LAUNCH_STANDOFF_M = 250 m`),
- * and active-drone station-hold advisory so bridge controls adapt launches to remaining bay slots
- * and prevent predictable refusals.
+ * Wave NI + Wave OC: how many collector drones the bay still holds, and what the desk's pills say of it. Whether
+ * one may be launched is the answer of the `+mine/drones` row.
  */
 export function evaluateOrbitalDroneBayGuard(
   collar: Pick<OrbitalMiningCollarState, "rockId" | "matched" | "rangeM" | "activeDrones"> | null | undefined,
@@ -5571,30 +5355,20 @@ export function evaluateOrbitalDroneBayGuard(
       collar.rangeM < DRONE_LAUNCH_STANDOFF_M,
   );
   const stationHeld = activeDrones > 0;
-  const canLaunchOne = !prospectorRequired && !bayFull && !tooCloseStandoff;
-  const canLaunchBulk = !prospectorRequired && !bayFull && !tooCloseStandoff;
   const bulkLaunchCount = freeSlots > 0 ? freeSlots : cap;
 
   let bulkLabel: string;
-  let blockReason: string | null = null;
   if (prospectorRequired) {
     bulkLabel = "Dray-P Required";
-    blockReason = "Collector drones require a Dray-P prospector hull (+coop/refit prospector)";
   } else if (tooCloseStandoff) {
     bulkLabel = "Stand Off <250m";
-    blockReason = `Too close to Block ${collar?.rockId ?? ""} (${Math.round(collar?.rangeM ?? 0)} m) — stand off ${DRONE_LAUNCH_STANDOFF_M} m or more (+helm/approach ${collar?.rockId ?? ""})`;
   } else if (bayFull) {
     bulkLabel = `Bay Full (${activeDrones}/${cap})`;
-    blockReason = `Drone bay full (${activeDrones}/${cap} collector drones already in flight)`;
   } else if (activeDrones > 0) {
     bulkLabel = `${freeSlots}x Remaining`;
   } else {
     bulkLabel = `${cap}x Drones`;
   }
-
-  const stationHoldReason = stationHeld
-    ? `Collector drones out (${activeDrones}/${cap}) — hold station until drones return (+mine/status)`
-    : null;
 
   const resetStandoffCommand =
     tooCloseStandoff && collar?.rockId ? `+helm/approach ${collar.rockId}` : null;
@@ -5607,12 +5381,8 @@ export function evaluateOrbitalDroneBayGuard(
     tooCloseStandoff,
     stationHeld,
     prospectorRequired,
-    canLaunchOne,
-    canLaunchBulk,
     bulkLaunchCount,
     bulkLabel,
-    blockReason,
-    stationHoldReason,
     resetStandoffCommand,
   };
 }

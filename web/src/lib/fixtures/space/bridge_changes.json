@@ -1,0 +1,22 @@
+{
+  "about": "What the space log says when one space.cockpit differs from the one before it. The three clients read this table in their tests. A key that a frame leaves out is unknown, and unknown is no change.",
+  "cases": [
+    { "name": "the first frame says nothing", "before": null, "after": { "mode": "bubble", "pdc_mode": "AUTO", "picket": { "hailed": true, "pending": null } }, "lines": [] },
+    { "name": "another ship is another log", "before": { "callsign": "Salt Moth", "emcon": "STD" }, "after": { "callsign": "Pale Heron", "emcon": "GHOST" }, "lines": [] },
+    { "name": "nothing changed", "before": { "mode": "bubble", "emcon": "STD" }, "after": { "mode": "bubble", "emcon": "STD" }, "lines": [] },
+    { "name": "an encounter begins", "before": { "mode": "passage" }, "after": { "mode": "bubble" }, "lines": [["Contact", "Contact: the ship is in an encounter."]] },
+    { "name": "an encounter ends", "before": { "mode": "bubble" }, "after": { "mode": "passage" }, "lines": [["Contact", "The encounter is over."]] },
+    { "name": "the drive fails", "before": { "mode": "passage" }, "after": { "mode": "adrift" }, "lines": [["Contact", "Drive offline. The hull is adrift."]] },
+    { "name": "a picket hails", "before": { "picket": { "hailed": false, "pending": null } }, "after": { "picket": { "hailed": true, "pending": null } }, "lines": [["Picket", "Customs hails: heave to under 10 m/s and submit for inspection."]] },
+    { "name": "submitted", "before": { "picket": { "hailed": true, "pending": null } }, "after": { "picket": { "hailed": true, "pending": "submit" } }, "lines": [["Picket", "Inspection ordered: hold your heave-to for the ruling."]] },
+    { "name": "running", "before": { "picket": { "hailed": true, "pending": null } }, "after": { "picket": { "hailed": true, "pending": "run" } }, "lines": [["Picket", "Run ordered: the corvette is logging it."]] },
+    { "name": "customs lets go", "before": { "picket": { "hailed": true, "pending": "submit" } }, "after": { "picket": { "hailed": false, "pending": null } }, "lines": [["Picket", "The customs picket no longer holds the ship."]] },
+    { "name": "a lock", "before": { "fire": { "lock_id": null, "lock": null } }, "after": { "fire": { "lock_id": "raider.14.2", "lock": { "id": "raider.14.2", "label": "Raider" } } }, "lines": [["Lock", "Target lock on Raider."]] },
+    { "name": "a lock without a name", "before": { "fire": { "lock_id": null } }, "after": { "fire": { "lock_id": "raider.14.2", "lock": null } }, "lines": [["Lock", "Target lock on raider.14.2."]] },
+    { "name": "no lock", "before": { "fire": { "lock_id": "raider.14.2" } }, "after": { "fire": { "lock_id": null } }, "lines": [["Lock", "Target lock cleared."]] },
+    { "name": "point defense", "before": { "pdc_mode": "MAN" }, "after": { "pdc_mode": "AUTO" }, "lines": [["Point Def", "Point defense is automatic."]] },
+    { "name": "point defense by hand", "before": { "pdc_mode": "AUTO" }, "after": { "pdc_mode": "MAN" }, "lines": [["Point Def", "Point defense is manual."]] },
+    { "name": "the helm", "before": { "emcon": "STD", "bridge": { "guidance": "manual" } }, "after": { "emcon": "COMBAT", "bridge": { "guidance": "intercept" } }, "lines": [["Helm", "EMCON is combat."], ["Helm", "Guidance is intercept."]] },
+    { "name": "a person without a station", "before": { "bridge": { "guidance": "manual" } }, "after": { "bridge": null }, "lines": [] }
+  ]
+}

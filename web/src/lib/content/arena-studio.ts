@@ -124,7 +124,14 @@ function cloneJson<T extends JsonValue>(doc: T): T {
   return JSON.parse(JSON.stringify(doc)) as T;
 }
 
-function locateArenaEntry(
+/** The kinds of the entries in a pack. Empty for a document that is no pack. */
+export function packKinds(doc: JsonValue | null): Set<string> {
+  const entries = asObject(asObject(doc ?? undefined)?.entries) ?? {};
+  return new Set(Object.values(entries).map((entry) => asString(asObject(entry)?.kind)));
+}
+
+/** The first arena of a pack: the one that the studio edits. */
+export function locateArenaEntry(
   doc: JsonValue,
 ): { entryId: string; def: JsonObject } | null {
   const root = asObject(doc);
@@ -341,14 +348,16 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
 
   const spotByName = new Map<string, ArenaKeySpot>();
   for (const sp of arena.keySpots) {
-    if (sp.name.trim().length < 2 || utf8ByteLength(sp.name) > MAX_SPOT_NAME_BYTES) {
+    // A twin is reported below; every other reason is read here.
+    const problem = arenaSpotNameProblem(sp.name, []);
+    if (problem) {
       diagnostics.push({
         severity: "error",
         code: "SPOT_NAME_INVALID",
-        message: `Key spot '${sp.name}' must be 2..${MAX_SPOT_NAME_BYTES} UTF-8 bytes.`,
+        message: `Key spot '${sp.name}': ${problem}.`,
       });
     }
-    if (spotByName.has(sp.name)) {
+    if ([...spotByName.keys()].some((n) => n.toLowerCase() === sp.name.toLowerCase())) {
       diagnostics.push({
         severity: "error",
         code: "DUPLICATE_SPOT_NAME",
@@ -879,6 +888,21 @@ export function updateArenaTankSpawn(
   return next;
 }
 
+/**
+ * Why the server refuses a key spot's name beside the earlier ones, or null (`check_spot_name` and
+ * `is_designator_shaped`, crates/tacsim/src/definitions/arena.rs). R and B are the teams' letters.
+ */
+export function arenaSpotNameProblem(name: string, earlier: readonly string[]): string | null {
+  const bytes = utf8ByteLength(name);
+  if (bytes < 2 || bytes > MAX_SPOT_NAME_BYTES) return `a spot's name is 2 to ${MAX_SPOT_NAME_BYTES} bytes`;
+  if (!/^[ -~]*$/.test(name)) return "a spot's name is printable ASCII";
+  if (name.trim() !== name || !name.trim()) return "a spot's name neither starts nor ends with a space";
+  const twin = earlier.find((other) => other.toLowerCase() === name.toLowerCase());
+  if (twin !== undefined) return `a spot's name is its own whatever the case; ${twin} is taken`;
+  if (/^([rb][a-z]+|x[0-9]+)$/i.test(name)) return "a spot's name may not read as a contact's designator";
+  return null;
+}
+
 export function addArenaKeySpot(
   doc: JsonValue,
   name: string,
@@ -886,14 +910,11 @@ export function addArenaKeySpot(
   y: number,
 ): JsonValue {
   const cleanName = name.trim();
-  if (cleanName.length < 2 || utf8ByteLength(cleanName) > MAX_SPOT_NAME_BYTES) {
-    return doc;
-  }
   const probe = locateArenaEntry(doc);
   if (!probe) return doc;
   const rawSpots = asArray(probe.def.key_spots);
   if (rawSpots.length >= MAX_KEY_SPOTS) return doc;
-  if (rawSpots.some((s) => asString(asObject(s)?.name) === cleanName)) return doc;
+  if (arenaSpotNameProblem(cleanName, rawSpots.map((s) => asString(asObject(s)?.name)))) return doc;
 
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;
@@ -904,6 +925,39 @@ export function addArenaKeySpot(
   const spots = asArray(located.def.key_spots);
   spots.push({ name: cleanName, x: cx, y: cy });
   located.def.key_spots = spots;
+  return next;
+}
+
+/** Rename a key spot, and the spot of a mode that is held there with it. */
+export function renameArenaKeySpot(doc: JsonValue, spotName: string, nextName: string): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe || spotName === nextName) return doc;
+  const names = asArray(probe.def.key_spots).map((s) => asString(asObject(s)?.name));
+  if (!names.includes(spotName) || arenaSpotNameProblem(nextName, names.filter((n) => n !== spotName))) return doc;
+
+  const next = cloneJson(doc);
+  const { def } = locateArenaEntry(next)!;
+  for (const spot of asArray(def.key_spots).map((s) => asObject(s))) {
+    if (spot && asString(spot.name) === spotName) spot.name = nextName;
+  }
+  for (const mode of asArray(def.modes).map((m) => asObject(m))) {
+    if (mode && asString(mode.spot) === spotName) mode.spot = nextName;
+  }
+  return next;
+}
+
+/** Why an arena's figures are what they are. */
+export function arenaNoteOf(doc: JsonValue): string {
+  return asString(locateArenaEntry(doc)?.def.note);
+}
+
+/** Set the note. The server writes no empty one. */
+export function setArenaNote(doc: JsonValue, note: string): JsonValue {
+  const next = cloneJson(doc);
+  const def = locateArenaEntry(next)?.def;
+  if (!def) return doc;
+  if (note) def.note = note;
+  else delete def.note;
   return next;
 }
 
@@ -1004,7 +1058,8 @@ export function addArenaHoldMode(
     .map((s) => asString(asObject(s)?.name))
     .filter(Boolean);
   const targetSpot = (spot?.trim() || spots[0] || "").trim();
-  if (!targetSpot) return doc;
+  // The server refuses a mode word declared twice.
+  if (!targetSpot || asArray(probe.def.modes).some((m) => asString(asObject(m)?.mode) === "hold")) return doc;
 
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;
@@ -1024,6 +1079,7 @@ export function addArenaHoldMode(
   return next;
 }
 
+/** Remove a mode. A ground without one is fought to elimination, and its file then has no `modes`. */
 export function removeArenaHoldMode(
   doc: JsonValue,
   modeIndex: number,
@@ -1031,14 +1087,13 @@ export function removeArenaHoldMode(
   const probe = locateArenaEntry(doc);
   if (!probe) return doc;
   const rawModes = asArray(probe.def.modes);
-  if (rawModes.length <= 1 || modeIndex < 0 || modeIndex >= rawModes.length) {
-    return doc;
-  }
+  if (modeIndex < 0 || modeIndex >= rawModes.length) return doc;
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;
   const modes = asArray(located.def.modes);
   modes.splice(modeIndex, 1);
-  located.def.modes = modes;
+  if (modes.length > 0) located.def.modes = modes;
+  else delete located.def.modes;
   return next;
 }
 
@@ -1222,14 +1277,12 @@ export function applyArenaScenarioPreset(
       { name: "North Pass", x: midX, y: northY },
       { name: "South Pass", x: midX, y: southY },
     ];
-    modes = [
-      { mode: "hold_north", spot: "North Pass", radius_cells: 5, hold_ms: 90_000 },
-      { mode: "hold_south", spot: "South Pass", radius_cells: 5, hold_ms: 90_000 },
-    ];
+    // An arena declares each mode once, so one of the two passes is the one to hold.
+    modes = [{ mode: "hold", spot: "North Pass", radius_cells: 5, hold_ms: 90_000 }];
     teamUnits = [
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
-      "tacsim.unit.walker_med",
+      "tacsim.unit.biped_mk2",
       "tacsim.unit.scout_mk1",
     ];
   } else if (presetId === "citadel_siege") {
@@ -1266,7 +1319,7 @@ export function applyArenaScenarioPreset(
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
-      "tacsim.unit.walker_med",
+      "tacsim.unit.biped_mk2",
       "tacsim.unit.scout_mk1",
     ];
   } else if (presetId === "recon_skirmish") {
@@ -1293,7 +1346,7 @@ export function applyArenaScenarioPreset(
       { name: "Beta Dish", x: midX, y: southY },
     ];
     modes = [{ mode: "hold", spot: "Center Relay", radius_cells: 5, hold_ms: 60_000 }];
-    teamUnits = ["tacsim.unit.scout_mk1", "tacsim.unit.light_tank"];
+    teamUnits = ["tacsim.unit.scout_mk1", "tacsim.unit.scout_mk1"];
   } else {
     // crossroads_basin
     const northY = Math.min(rows - 12, midY + flankOffsetY);

@@ -25,7 +25,7 @@ namespace TacSim.Tests
                                     { ""id"": ""right"", ""armor"": 50 },
                                     { ""id"": ""rear"", ""armor"": 40 }
                                 ],
-                                ""consequences"": []
+                                ""consequences"": [{ ""kind"": ""destroy_unit"" }, { ""kind"": ""remove_weapons"", ""section"": ""ghost"" }]
                             }],
                             ""components"": [
                                 { ""id"": ""laser_a"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
@@ -78,7 +78,7 @@ namespace TacSim.Tests
                                     { ""id"": ""rear"", ""armor"": 150 },
                                     { ""id"": ""top"", ""armor"": 100 }
                                 ],
-                                ""consequences"": []
+                                ""consequences"": [{ ""kind"": ""destroy_unit"" }, { ""kind"": ""remove_weapons"", ""section"": ""ghost"" }]
                             }],
                             ""components"": [
                                 { ""id"": ""gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
@@ -94,7 +94,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BrokenShipHealsAllFourPillarsToGradeAIdempotently()
+        public void ABrokenShip_KeepsTheGateShut()
         {
             var doc = MakeBrokenShipDoc();
             var before = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc, "inner_corridor");
@@ -103,62 +103,33 @@ namespace TacSim.Tests
             Assert.IsTrue(before.HasInterior);
             Assert.IsTrue(before.HasLogistics);
             Assert.IsFalse(before.ReadyForRelease);
-
-            var healed = TacSimUnitReleaseGateModel.HealUnitFull(doc, "inner_corridor");
-            Assert.IsTrue(healed.Healed);
-            Assert.Greater(healed.LoadoutFixes, 0);
-            Assert.Greater(healed.SurvivabilityFixes, 0);
-            Assert.Greater(healed.FlightFixes, 0);
-            Assert.Greater(healed.InteriorFixes, 0);
-            Assert.AreEqual(0, healed.ReportAfter.ErrorCount);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
-
-            var second = TacSimUnitReleaseGateModel.HealUnitFull(healed.Doc, "inner_corridor");
-            Assert.IsFalse(second.Healed);
-            Assert.AreEqual(0, second.TotalActions);
         }
 
         [Test]
-        public void GroundTankHealsIdempotentlyAndDesignerViewTriggersFullHeal()
+        public void ABrokenGroundTank_KeepsTheGateShutInTheDesignerView()
         {
             var host = new GameObject("UnitReleaseGateViewTest");
             try
             {
-                JsonNode committedDoc = null;
-                string committedNote = string.Empty;
                 var view = new TacSimUnitDesignerView(
                     host.transform,
                     null,
-                    (nextDoc, note) =>
-                    {
-                        committedDoc = nextDoc;
-                        committedNote = note;
-                    });
+                    (_, __) => { });
 
                 view.Refresh(MakeBrokenGroundTankDoc());
                 Assert.IsNotNull(view.LastReleaseGateReport);
                 Assert.IsFalse(view.LastReleaseGateReport.ReadyForRelease);
 
-                var res = view.TriggerHealUnitReleaseGateFull();
-                Assert.IsTrue(res.Healed);
-                Assert.IsNotNull(committedDoc);
-                Assert.That(committedNote, Does.Contain("Healed unit"));
-
-                view.Refresh(committedDoc);
-                Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
-                Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
-                Assert.AreEqual(100, view.LastReleaseGateReport.ReadinessScore);
+                Assert.That(view.TelemetryText, Does.Contain("Unit advice ("));
                 Assert.IsNotNull(view.LastCatalogUnitFleetMatrix);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.TotalPacks);
-                Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.ReadyPackCount);
+                Assert.AreEqual(0, view.LastCatalogUnitFleetMatrix.ReadyPackCount);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.GroundCount);
-                Assert.That(view.TelemetryText, Does.Contain("Unit Fleet Matrix Grade"));
+                Assert.That(view.TelemetryText, Does.Contain("Unit Fleet Matrix: advice score"));
 
                 var emptyFleet = TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(
                     new System.Collections.Generic.List<TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput>());
                 Assert.AreEqual(0, emptyFleet.FleetScore);
-                Assert.AreEqual("F", emptyFleet.Grade);
                 Assert.AreEqual(1, emptyFleet.Findings.Count);
                 Assert.AreEqual("EMPTY_UNIT_FLEET", emptyFleet.Findings[0].Code);
             }

@@ -108,6 +108,10 @@ test-ledger-floor = []
 # and `feature_matrix_inventory.rs` pins that claim. No config key reaches it.
 test-dormancy-floor = []
 
+[build-dependencies]
+# build.rs reads the lists of shipped packs from `content/shipped.json`.
+serde_json.workspace = true
+
 [dev-dependencies]
 mush-testkit.workspace = true
 # Doc 35 cut SF.R31: the docking auto-solver, for the space stories' stand-in pilot.

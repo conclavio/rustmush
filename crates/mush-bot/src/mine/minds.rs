@@ -491,6 +491,10 @@ pub mod market {
     pub const FINED: &str = "The fine is levied when the Registry next settles.";
     /// `tacsim::minds::words::RENEW_HANDED`.
     pub const RENEW_HANDED: &str = "to the renewal service.";
+    /// `tacsim::minds::words::RATING_HANDED`.
+    pub const RATING_HANDED: &str = "to the Registry for its rating.";
+    /// `tacsim::minds::words::CLAIM_HANDED`.
+    pub const CLAIM_HANDED: &str = "Handing your claim to the Registry.";
 
     /// The named buyer's offers and accepts: `tacsim::minds::words::named`.
     pub mod named {
@@ -607,6 +611,8 @@ pub mod exchange {
     pub const NO_SUCH_VAULT: &str = "No such vault.";
     /// `mush_market::seller::LOT_HELD`.
     pub const LOT_HELD: &str = "That lot is held for something else";
+    /// `mush_market::seller::NOT_SELLERS_LOT`'s head: the lot is another party's.
+    pub const NOT_SELLERS_LOT: &str = "Only its owner sells that lot";
     /// `mush_market::seller::NOT_A_LOT_GOOD`.
     pub const NOT_A_LOT_GOOD: &str = "This market does not list that good";
     /// `mush_market::seller::LOT_TOO_BIG`.
@@ -1043,10 +1049,16 @@ pub mod core_resale {
     pub const RESALE_QUOTE_HULL: &str = ", cuts included.";
     /// `tacsim::hardware::sale::resale::RESALE_HOW`'s head.
     pub const RESALE_HOW: &str = "Your money leaves your account only as it passes to you";
+    /// `tacsim::hardware::sale::resale::RESALE_OTHER_TERMS`'s head.
+    pub const RESALE_OTHER_TERMS: &str = "that offer has other terms now, and the price is ";
     /// `tacsim::hardware::sale::resale::RESALE_SHORT`'s head.
     pub const RESALE_SHORT: &str = "Your credit account cannot cover ";
     /// `tacsim::hardware::sale::resale::RESALE_NO_ACCOUNT`.
     pub const RESALE_NO_ACCOUNT: &str = "You hold no credit account to pay from.";
+    /// `tacsim::hardware::sale::resale::RESALE_NO_PAYEE`.
+    pub const RESALE_NO_PAYEE: &str = "You hold no credit account to be paid into.";
+    /// `tacsim::hardware::sale::resale::RESALE_UNPAYABLE`.
+    pub const RESALE_UNPAYABLE: &str = "Its seller cannot be paid for it now; ask them about it.";
     /// `tacsim::hardware::sale::resale::RESALE_ACCEPTING`'s head.
     pub const RESALE_ACCEPTING: &str = "You accept the offer of core #";
     /// `tacsim::hardware::sale::resale::RESALE_BOUGHT`'s middle.
@@ -1059,6 +1071,8 @@ pub mod core_resale {
     pub const RESALE_NO_OFFERS: &str = "No core offers stand to or from you.";
     /// `tacsim::hardware::sale::resale::RESALE_OFFER_ROW`'s tail.
     pub const RESALE_OFFER_ROW: &str = " days left to accept it.";
+    /// `tacsim::hardware::sale::resale::RESALE_OFFER_TERMS`'s head.
+    pub const RESALE_OFFER_TERMS: &str = "For its terms, type: ";
     /// `tacsim::hardware::sale::resale::RESALE_BUSY`.
     pub const RESALE_BUSY: &str = "You are already doing something; try again in a moment.";
 }
@@ -1081,8 +1095,8 @@ pub mod venue {
     /// `tacsim::port::market::MOVE_NOT_AT_VENUE` (doc 48e): a move from outside any port.
     pub const MOVE_NOT_AT_VENUE: &str =
         "You move goods between your stores only where you stand in a port.";
-    /// `tacsim::port::market::MOVE_CHARTER_CARGO`'s middle (doc 48e): charter cargo stays aboard.
-    pub const MOVE_CHARTER_CARGO: &str = "chartered hold is sold from there";
+    /// `tacsim::port::market::MOVE_CHARTER_CARGO`'s head (doc 48e): charter cargo stays aboard.
+    pub const MOVE_CHARTER_CARGO: &str = "Cargo on a Co-op charter is sold from the ship";
     /// `tacsim::port::market::MOVE_HULL_ON_SALE`'s tail (doc 48e): a listed hull takes nothing.
     pub const MOVE_HULL_ON_SALE: &str = " is for sale, so nothing goes into her hold.";
     /// `tacsim::port::proceeds::CHARTER_ASK_AS_ORG`'s tail (doc 48e): charter cargo is listed by
@@ -1384,6 +1398,7 @@ mod tests {
             NO_SUCH_LOT,
             NO_SUCH_VAULT,
             LOT_HELD,
+            NOT_SELLERS_LOT,
             NOT_A_LOT_GOOD,
             LOT_TOO_BIG,
             SELLER_FULL,
@@ -1577,14 +1592,18 @@ mod tests {
             RESALE_QUOTE,
             RESALE_QUOTE_HULL,
             RESALE_HOW,
+            RESALE_OTHER_TERMS,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
+            RESALE_NO_PAYEE,
+            RESALE_UNPAYABLE,
             RESALE_ACCEPTING,
             RESALE_BOUGHT,
             RESALE_BOUGHT_HULL,
             RESALE_SOLD,
             RESALE_NO_OFFERS,
             RESALE_OFFER_ROW,
+            RESALE_OFFER_TERMS,
             RESALE_BUSY,
         )
     }
@@ -1825,6 +1844,8 @@ mod tests {
                 FORFEITED,
                 FINED,
                 RENEW_HANDED,
+                RATING_HANDED,
+                CLAIM_HANDED,
             )
         };
         rows.extend({

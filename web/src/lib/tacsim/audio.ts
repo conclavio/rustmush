@@ -541,8 +541,8 @@ export class TacsimWebAudio {
     }
   }
 
-  /** Trigger procedural combat feedback audio for a parsed `tacsim.space` naval combat event. */
-  playForSpaceCombatEvent(kind: string, summary?: string): ProceduralSfxKind | null {
+  /** Trigger procedural combat feedback audio for an event of the space log. */
+  playForSpaceCombatEvent(kind: string, summary?: string, isKill = false): ProceduralSfxKind | null {
     const sumLow = (summary ?? "").toLowerCase();
     switch (kind) {
       case "beam":
@@ -555,11 +555,7 @@ export class TacsimWebAudio {
         this.playTorpedoLaunch();
         return "torpedo_launch";
       case "pdc":
-        if (
-          sumLow.includes("auto-intercept enabled") ||
-          sumLow.includes("auto-intercept disabled") ||
-          sumLow.includes("mode set")
-        ) {
+        if (sumLow.startsWith("point defense is")) {
           this.playUiChime();
           return "ui_chime";
         }
@@ -573,22 +569,13 @@ export class TacsimWebAudio {
         this.playTargetLockTone();
         return "target_lock_tone";
       case "impact":
-        if (sumLow.length > 0 && !/\b(disabled|derelict|destroyed|hulk)\b/.test(sumLow)) {
+        if (!isKill) {
           this.playHitConfirmTick();
           return "hit_confirm_tick";
         }
         this.playKillConfirmChord();
         return "kill_confirm_chord";
       case "warning":
-        // Review B-56: Ammo/order refusals must not sound the red-alert klaxon.
-        if (
-          sumLow.includes("no torpedo left") ||
-          sumLow.includes("no round left") ||
-          sumLow.includes("refused")
-        ) {
-          this.playUiChime();
-          return "ui_chime";
-        }
         this.playRedAlertKlaxon();
         return "red_alert_klaxon";
       default:
