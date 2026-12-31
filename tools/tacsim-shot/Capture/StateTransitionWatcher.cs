@@ -159,6 +159,140 @@ public sealed class StateTransitionTracker
     }
 }
 
+public readonly record struct W11TermPaneKey(int Pid, int PaneId, long ConnectionGeneration);
+
+public sealed record W11TermGatePolicy(
+    int TextSettleMs = 300,
+    int MinProbeIntervalMs = 1200,
+    int MaxDirtyDeferMs = 2000,
+    int NullProbeBackoffMs = 5000);
+
+public sealed record W11TermGateDecision(
+    bool ShouldProbe,
+    StateObservation? CachedObservation);
+
+/// <summary>
+/// Gates <c>w11term</c> <c>rustmush-tui-snapshot</c> SSH side-channel calls on local
+/// <c>get-text</c> buffer changes so Auto-Snap spends zero SSH auxiliary channels while idle
+/// and coalesces rapid multi-frame redraws instead of exhausting RustMUSH's per-connection
+/// auxiliary channel budget (256 opens).
+/// </summary>
+public sealed class W11TermSnapshotGate
+{
+    private const int MaxTrackedPanes = 64;
+
+    private sealed class PaneState
+    {
+        public long ConnectionGeneration;
+        public long LastTextGeneration;
+        public string LastText = string.Empty;
+        public bool LastAlternateScreen;
+        public bool HasProbed;
+        public StateObservation? CachedObservation;
+        public bool Dirty;
+        public DateTime FirstDirtyUtc;
+        public DateTime LastTextChangeUtc;
+        public DateTime LastProbeUtc = DateTime.MinValue;
+        public int ConsecutiveNullProbes;
+    }
+
+    private readonly W11TermGatePolicy _policy;
+    private readonly Dictionary<(int Pid, int PaneId), PaneState> _panes = new();
+
+    public int ProbeCount { get; private set; }
+
+    public W11TermSnapshotGate(W11TermGatePolicy? policy = null)
+    {
+        _policy = policy ?? new W11TermGatePolicy();
+    }
+
+    public void Reset()
+    {
+        _panes.Clear();
+        ProbeCount = 0;
+    }
+
+    public W11TermGateDecision Decide(
+        W11TermPaneKey pane,
+        long textGeneration,
+        string text,
+        bool alternateScreen,
+        DateTime utcNow)
+    {
+        var key = (pane.Pid, pane.PaneId);
+        if (!_panes.TryGetValue(key, out var state) || state.ConnectionGeneration != pane.ConnectionGeneration)
+        {
+            if (_panes.Count >= MaxTrackedPanes && !_panes.ContainsKey(key))
+                _panes.Clear();
+
+            state = new PaneState
+            {
+                ConnectionGeneration = pane.ConnectionGeneration,
+                LastTextGeneration = textGeneration,
+                LastText = text ?? string.Empty,
+                LastAlternateScreen = alternateScreen
+            };
+            _panes[key] = state;
+            return new W11TermGateDecision(ShouldProbe: true, CachedObservation: null);
+        }
+
+        string safeText = text ?? string.Empty;
+        bool genChanged = state.LastTextGeneration != textGeneration;
+        bool altChanged = state.LastAlternateScreen != alternateScreen;
+        bool altEntered = !state.LastAlternateScreen && alternateScreen;
+        bool textChanged = altChanged || (genChanged && !string.Equals(state.LastText, safeText, StringComparison.Ordinal));
+
+        state.LastTextGeneration = textGeneration;
+        if (textChanged)
+        {
+            state.LastText = safeText;
+            state.LastAlternateScreen = alternateScreen;
+            if (!state.Dirty)
+            {
+                state.Dirty = true;
+                state.FirstDirtyUtc = utcNow;
+            }
+            state.LastTextChangeUtc = utcNow;
+            if (altEntered)
+                state.ConsecutiveNullProbes = 0;
+        }
+
+        if (!state.HasProbed)
+            return new W11TermGateDecision(ShouldProbe: true, CachedObservation: state.CachedObservation);
+
+        if (!state.Dirty)
+            return new W11TermGateDecision(ShouldProbe: false, CachedObservation: state.CachedObservation);
+
+        double sinceLastProbeMs = (utcNow - state.LastProbeUtc).TotalMilliseconds;
+        int requiredIntervalMs = state.ConsecutiveNullProbes > 0
+            ? _policy.NullProbeBackoffMs
+            : _policy.MinProbeIntervalMs;
+        if (sinceLastProbeMs < requiredIntervalMs)
+            return new W11TermGateDecision(ShouldProbe: false, CachedObservation: state.CachedObservation);
+
+        double textStableMs = (utcNow - state.LastTextChangeUtc).TotalMilliseconds;
+        double dirtyAgeMs = (utcNow - state.FirstDirtyUtc).TotalMilliseconds;
+        if (textStableMs >= _policy.TextSettleMs || dirtyAgeMs >= _policy.MaxDirtyDeferMs)
+            return new W11TermGateDecision(ShouldProbe: true, CachedObservation: state.CachedObservation);
+
+        return new W11TermGateDecision(ShouldProbe: false, CachedObservation: state.CachedObservation);
+    }
+
+    public void RecordProbeResult(W11TermPaneKey pane, StateObservation? observation, DateTime utcNow)
+    {
+        var key = (pane.Pid, pane.PaneId);
+        if (!_panes.TryGetValue(key, out var state) || state.ConnectionGeneration != pane.ConnectionGeneration)
+            return;
+
+        ProbeCount++;
+        state.HasProbed = true;
+        state.LastProbeUtc = utcNow;
+        state.Dirty = false;
+        state.CachedObservation = observation;
+        state.ConsecutiveNullProbes = observation != null ? 0 : state.ConsecutiveNullProbes + 1;
+    }
+}
+
 /// <summary>
 /// Background read-only state poller for Unity TacSim 3D and w11term RustMUSH TUI sessions.
 /// Fires <see cref="TransitionDetected"/> whenever the player transitions to a settled new screen/modal/tab.
@@ -169,6 +303,7 @@ public sealed class StateTransitionWatcher : IDisposable
     private readonly string _processName;
     private readonly string _windowTitleFilter;
     private readonly StateTransitionTracker _tracker;
+    private readonly W11TermSnapshotGate _w11TermGate;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loopTask;
     private volatile bool _disposed;
@@ -180,12 +315,14 @@ public sealed class StateTransitionWatcher : IDisposable
         Func<ManualCaptureSource> getSource,
         string processName,
         string windowTitleFilter,
-        StateTransitionPolicy? policy = null)
+        StateTransitionPolicy? policy = null,
+        W11TermGatePolicy? w11TermGatePolicy = null)
     {
         _getSource = getSource;
         _processName = processName;
         _windowTitleFilter = windowTitleFilter;
         _tracker = new StateTransitionTracker(policy);
+        _w11TermGate = new W11TermSnapshotGate(w11TermGatePolicy);
         var ct = _cts.Token;
         _loopTask = Task.Run(() => PollLoopAsync(ct));
     }
@@ -238,7 +375,7 @@ public sealed class StateTransitionWatcher : IDisposable
         return PollUnityState();
     }
 
-    private static async Task<StateObservation?> PollW11TermStateAsync(CancellationToken ct)
+    private async Task<StateObservation?> PollW11TermStateAsync(CancellationToken ct)
     {
         var instances = W11TermClient.DiscoverInstances();
         if (instances.Count == 0) return null;
@@ -250,43 +387,8 @@ public sealed class StateTransitionWatcher : IDisposable
             ct.ThrowIfCancellationRequested();
             try
             {
-                var sessions = await W11TermClient.ListSessionsAsync(inst, pollCts.Token).ConfigureAwait(false);
-                var target = sessions.FirstOrDefault(s => s.Active) ?? sessions.FirstOrDefault(s => s.Visible) ?? sessions.FirstOrDefault();
-                if (target == null) continue;
-                using var doc = await W11TermClient.TryGetRustmushTuiSnapshotAsync(inst, target.Id, target.ConnectionGeneration, pollCts.Token).ConfigureAwait(false);
-                if (doc == null) continue;
-
-                var root = doc.RootElement;
-                var modals = new List<string>();
-                var tabs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                string? roomId = null, location = null;
-                if (root.TryGetProperty("hud", out var hudEl) && hudEl.ValueKind == System.Text.Json.JsonValueKind.Object)
-                {
-                    if (hudEl.TryGetProperty("roomId", out var rEl) && rEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                        roomId = rEl.GetString();
-                    if (hudEl.TryGetProperty("locationText", out var lEl) && lEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                        location = lEl.GetString();
-                    if (hudEl.TryGetProperty("modals", out var mArr) && mArr.ValueKind == System.Text.Json.JsonValueKind.Array)
-                    {
-                        foreach (var m in mArr.EnumerateArray())
-                        {
-                            if (m.TryGetProperty("isOpen", out var openEl) && openEl.ValueKind == System.Text.Json.JsonValueKind.True)
-                            {
-                                string id = m.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "modal" : "modal";
-                                modals.Add(id);
-                                if (m.TryGetProperty("activeTab", out var tabEl) && tabEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                                {
-                                    string? t = tabEl.GetString();
-                                    if (!string.IsNullOrWhiteSpace(t)) tabs[id] = t;
-                                }
-                            }
-                        }
-                    }
-                }
-                string? activeScreen = root.TryGetProperty("activeScreen", out var scrEl) && scrEl.ValueKind == System.Text.Json.JsonValueKind.String
-                    ? scrEl.GetString()
-                    : null;
-                return new StateObservation(roomId, location, modals, tabs, activeScreen);
+                var obs = await PollW11TermInstanceAsync(inst, _w11TermGate, DateTime.UtcNow, pollCts.Token).ConfigureAwait(false);
+                if (obs != null) return obs;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -298,6 +400,71 @@ public sealed class StateTransitionWatcher : IDisposable
             }
         }
         return null;
+    }
+
+    internal static async Task<StateObservation?> PollW11TermInstanceAsync(
+        W11TermInstance inst,
+        W11TermSnapshotGate gate,
+        DateTime utcNow,
+        CancellationToken ct)
+    {
+        var sessions = await W11TermClient.ListSessionsAsync(inst, ct).ConfigureAwait(false);
+        var target = sessions.FirstOrDefault(s => s.Active) ?? sessions.FirstOrDefault(s => s.Visible) ?? sessions.FirstOrDefault();
+        if (target == null) return null;
+
+        // Read local terminal text first (0 SSH channels) and only open a side-channel
+        // rustmush-tui-snapshot when the pane is new, reconnected, or its screen buffer changed.
+        var textSnap = await W11TermClient.GetTextAsync(inst, target.Id, ct).ConfigureAwait(false);
+        long connGen = target.ConnectionGeneration > 0 ? target.ConnectionGeneration : textSnap.ConnectionGeneration;
+        var paneKey = new W11TermPaneKey(inst.Pid, target.Id, connGen);
+
+        var decision = gate.Decide(paneKey, textSnap.Generation, textSnap.Text, textSnap.AlternateScreen, utcNow);
+        if (!decision.ShouldProbe)
+            return decision.CachedObservation;
+
+        using var doc = await W11TermClient.TryGetRustmushTuiSnapshotAsync(
+            inst,
+            target.Id,
+            connGen > 0 ? connGen : null,
+            ct).ConfigureAwait(false);
+
+        StateObservation? obs = doc != null ? ParseW11TermTuiSnapshot(doc.RootElement) : null;
+        gate.RecordProbeResult(paneKey, obs, utcNow);
+        return obs;
+    }
+
+    internal static StateObservation ParseW11TermTuiSnapshot(System.Text.Json.JsonElement root)
+    {
+        var modals = new List<string>();
+        var tabs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? roomId = null, location = null;
+        if (root.TryGetProperty("hud", out var hudEl) && hudEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            if (hudEl.TryGetProperty("roomId", out var rEl) && rEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                roomId = rEl.GetString();
+            if (hudEl.TryGetProperty("locationText", out var lEl) && lEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                location = lEl.GetString();
+            if (hudEl.TryGetProperty("modals", out var mArr) && mArr.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var m in mArr.EnumerateArray())
+                {
+                    if (m.TryGetProperty("isOpen", out var openEl) && openEl.ValueKind == System.Text.Json.JsonValueKind.True)
+                    {
+                        string id = m.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "modal" : "modal";
+                        modals.Add(id);
+                        if (m.TryGetProperty("activeTab", out var tabEl) && tabEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                        {
+                            string? t = tabEl.GetString();
+                            if (!string.IsNullOrWhiteSpace(t)) tabs[id] = t;
+                        }
+                    }
+                }
+            }
+        }
+        string? activeScreen = root.TryGetProperty("activeScreen", out var scrEl) && scrEl.ValueKind == System.Text.Json.JsonValueKind.String
+            ? scrEl.GetString()
+            : null;
+        return new StateObservation(roomId, location, modals, tabs, activeScreen);
     }
 
     private StateObservation? PollUnityState()

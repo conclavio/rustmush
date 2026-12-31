@@ -210,6 +210,169 @@ public sealed class WebAndW11TermTests
     }
 
     [Test]
+    public void W11TermTuiWaitSpec_ValidatesPointersScalarsAndSerializesTypedWirePayload()
+    {
+        var strSpec = W11TermTuiWaitSpec.FromString("/mode", "true", timeoutSeconds: 10);
+        string strWire = strSpec.ToPipeRequest(paneId: 4, connectionGeneration: 2).ToJsonString();
+        using (var doc = JsonDocument.Parse(strWire))
+        {
+            var r = doc.RootElement;
+            Assert.That(r.GetProperty("verb").GetString(), Is.EqualTo("wait-for-rustmush-tui"));
+            Assert.That(r.GetProperty("pane").GetInt32(), Is.EqualTo(4));
+            Assert.That(r.GetProperty("connection_generation").GetInt64(), Is.EqualTo(2));
+            Assert.That(r.GetProperty("pointer").GetString(), Is.EqualTo("/mode"));
+            Assert.That(r.GetProperty("equals").ValueKind, Is.EqualTo(JsonValueKind.String));
+            Assert.That(r.GetProperty("equals").GetString(), Is.EqualTo("true"));
+            Assert.That(r.GetProperty("timeout_seconds").GetInt32(), Is.EqualTo(10));
+        }
+
+        // Explicit JSON null must serialize as "equals":null and omit non-positive connection_generation
+        var nullSpec = W11TermTuiWaitSpec.FromJsonScalar("/~0a~1b/0", "null");
+        string nullWire = nullSpec.ToPipeRequest(paneId: 5, connectionGeneration: null).ToJsonString();
+        using (var doc = JsonDocument.Parse(nullWire))
+        {
+            var r = doc.RootElement;
+            Assert.That(r.TryGetProperty("connection_generation", out _), Is.False);
+            Assert.That(r.TryGetProperty("equals", out var eqEl), Is.True);
+            Assert.That(eqEl.ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(r.GetProperty("timeout_seconds").GetInt32(), Is.EqualTo(30));
+        }
+
+        var numSpec = W11TermTuiWaitSpec.FromJsonScalar("/panels/connection/panelFeedCount", "2", timeoutSeconds: 15);
+        using (var doc = JsonDocument.Parse(numSpec.ToPipeRequest(4, 0).ToJsonString()))
+        {
+            Assert.That(doc.RootElement.GetProperty("equals").GetInt32(), Is.EqualTo(2));
+            Assert.That(doc.RootElement.TryGetProperty("connection_generation", out _), Is.False);
+        }
+
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("no-leading-slash", "x"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("/bad~", "x"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("/bad~2", "x"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("/" + new string('x', 1024), "x"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromJsonScalar("/a", "[]"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromJsonScalar("/a", "{}"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromJsonScalar("/a", "unquoted"));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("/a", "x", timeoutSeconds: 0));
+        Assert.Throws<ArgumentException>(() => W11TermTuiWaitSpec.FromString("/a", "x", timeoutSeconds: 3601));
+        Assert.Throws<ArgumentOutOfRangeException>(() => strSpec.ToPipeRequest(paneId: 0, connectionGeneration: 1));
+    }
+
+    [Test]
+    public async Task W11TermClient_CapturePaneWithWait_UsesWaitVerbAndSkipsRedundantSnapshotChannel()
+    {
+        string pipeName = $"w11term-wait-test-{Guid.NewGuid():N}";
+        string pipePath = $@"\\.\pipe\{pipeName}";
+        string sessionDir = Path.Combine(Path.GetTempPath(), $"tacsim_w11wait_{Guid.NewGuid():N}");
+
+        var seenVerbs = new List<string>();
+        long textGeneration = 10;
+        bool waitCompleted = false;
+
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var serverTask = Task.Run(async () =>
+        {
+            while (!serverCts.IsCancellationRequested)
+            {
+                await using var srv = new NamedPipeServerStream(
+                    pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                try
+                {
+                    await srv.WaitForConnectionAsync(serverCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                using var sr = new StreamReader(srv, Encoding.UTF8, false, leaveOpen: true);
+                using var sw = new StreamWriter(srv, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+                string? line = await sr.ReadLineAsync(serverCts.Token);
+                if (string.IsNullOrWhiteSpace(line)) continue;
+
+                using var doc = JsonDocument.Parse(line);
+                var req = doc.RootElement;
+                string verb = req.GetProperty("verb").GetString()!;
+                lock (seenVerbs) seenVerbs.Add(verb);
+
+                string reply;
+                switch (verb)
+                {
+                    case "wait-for-rustmush-tui":
+                        Assert.That(req.GetProperty("pane").GetInt32(), Is.EqualTo(7));
+                        Assert.That(req.GetProperty("connection_generation").GetInt64(), Is.EqualTo(42));
+                        Assert.That(req.GetProperty("pointer").GetString(), Is.EqualTo("/hud/roomId"));
+                        Assert.That(req.GetProperty("equals").GetString(), Is.EqualTo("room.c03_arrivals"));
+                        Assert.That(req.GetProperty("timeout_seconds").GetInt32(), Is.EqualTo(12));
+                        waitCompleted = true;
+                        textGeneration = 11; // simulate PTY redraw arriving right after TUI state matches
+                        reply = """{"ok":true,"result":{"pane":7,"connection_generation":42,"samples":3,"snapshot":{"schemaVersion":1,"client":"terminal","mode":"tui","activeScreen":"Station","hud":{"locationText":"Port Watch Arrivals","roomId":"room.c03_arrivals","modals":[{"id":"quests","isOpen":true,"activeTab":"Active"}]},"panels":{"advertisedPanels":["tacsim.quests"],"panelFeeds":{"tacsim.quests":{"active":[]}}}}}}""";
+                        break;
+                    case "get-text":
+                        reply = JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            result = new
+                            {
+                                generation = textGeneration,
+                                connection_generation = 42,
+                                lines = waitCompleted ? new[] { "PORT WATCH ARRIVALS", "[Quests]" } : new[] { "LOADING..." },
+                                text = waitCompleted ? "PORT WATCH ARRIVALS\n[Quests]" : "LOADING...",
+                                alternate_screen = true
+                            }
+                        });
+                        break;
+                    case "inspect":
+                        reply = """{"ok":true,"result":{"pane":7,"connection_generation":42,"cols":160,"rows":50,"pixel_width":1440,"pixel_height":900,"dpi":144,"alternate_screen":true}}""";
+                        break;
+                    case "screenshot":
+                        reply = BuildMockScreenshotReply(req.GetProperty("path").GetString()!);
+                        break;
+                    default:
+                        reply = $$"""{"ok":false,"error":"unexpected verb {{verb}}"}""";
+                        break;
+                }
+                await sw.WriteLineAsync(reply);
+            }
+        });
+
+        try
+        {
+            var store = new SessionStore(sessionDir, "Wait Test");
+            var inst = new W11TermInstance(Environment.ProcessId, pipePath);
+            var pane = new W11TermSession(
+                Pid: Environment.ProcessId, Id: 7, WindowId: 1, TabId: 2,
+                Label: "ssh", Title: "Ceres Freeport", PaneName: "rustmush-tui", TabTitle: "MUSH",
+                Cols: 160, Rows: 50, Visible: true, Active: true, ConnectionGeneration: 42, Status: "available");
+
+            var waitSpec = W11TermTuiWaitSpec.FromString("/hud/roomId", "room.c03_arrivals", timeoutSeconds: 12, renderSettleMs: 120);
+            var shot = await W11TermClient.CapturePaneOnInstanceAsync(
+                store, inst, pane, region: null, enableOcr: false, waitForTui: waitSpec, ct: serverCts.Token);
+
+            Assert.That(File.Exists(shot.FilePath), Is.True);
+            Assert.That(shot.Meta.RoomId, Is.EqualTo("room.c03_arrivals"));
+            Assert.That(shot.Meta.Location, Is.EqualTo("Port Watch Arrivals"));
+            Assert.That(shot.Meta.OpenModals, Does.Contain("quests"));
+            Assert.That(shot.Meta.ActiveTabs["quests"], Is.EqualTo("Active"));
+            Assert.That(shot.Meta.Diagnostics.MemoryStatus, Does.Contain("SSH tui wait (/hud/roomId, 3 sample(s)"));
+
+            lock (seenVerbs)
+            {
+                Assert.That(seenVerbs, Does.Contain("wait-for-rustmush-tui"));
+                Assert.That(seenVerbs, Does.Contain("screenshot"));
+                Assert.That(seenVerbs, Does.Not.Contain("rustmush-tui-snapshot"),
+                    "Capture with wait-for-rustmush-tui must reuse the returned snapshot instead of opening a second SSH channel.");
+            }
+        }
+        finally
+        {
+            serverCts.Cancel();
+            try { await serverTask; } catch { }
+            try { if (Directory.Exists(sessionDir)) Directory.Delete(sessionDir, recursive: true); } catch { }
+        }
+    }
+
+    [Test]
     public async Task WebBridgeServer_ServesCorsPnaStatusBookmarkletAndCaptureCallback()
     {
         WebBridgeCapturePayload? received = null;

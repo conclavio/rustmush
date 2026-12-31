@@ -48,7 +48,8 @@ public sealed record W11TermTextSnapshot(
     long Generation,
     List<string> Lines,
     string Text,
-    bool AlternateScreen);
+    bool AlternateScreen,
+    long ConnectionGeneration = 0);
 
 public sealed record W11TermInspectSnapshot(
     int PaneId,
@@ -67,6 +68,114 @@ public sealed record W11TermScreenshotResult(
     string Path,
     int Width,
     int Height);
+
+/// <summary>
+/// Parameters for <c>w11term</c>'s <c>wait-for-rustmush-tui</c> Named Pipe verb:
+/// waits on the active SSH connection until an RFC 6901 JSON Pointer inside the server's
+/// <c>tui snapshot</c> equals the specified JSON scalar (<c>string</c>, <c>number</c>,
+/// <c>boolean</c>, or <c>null</c>).
+/// </summary>
+public sealed record W11TermTuiWaitSpec(
+    string Pointer,
+    JsonNode? EqualsValue,
+    int TimeoutSeconds = 30,
+    int RenderSettleMs = 120)
+{
+    public const int MaxPointerBytes = 1024;
+    public const int MinTimeoutSeconds = 1;
+    public const int MaxTimeoutSeconds = 3600;
+    public const int MaxRenderSettleMs = 5000;
+
+    public static W11TermTuiWaitSpec FromString(
+        string pointer,
+        string equalsText,
+        int timeoutSeconds = 30,
+        int renderSettleMs = 120)
+    {
+        ArgumentNullException.ThrowIfNull(equalsText);
+        var spec = new W11TermTuiWaitSpec(pointer, JsonValue.Create(equalsText), timeoutSeconds, renderSettleMs);
+        spec.Validate();
+        return spec;
+    }
+
+    public static W11TermTuiWaitSpec FromJsonScalar(
+        string pointer,
+        string equalsJson,
+        int timeoutSeconds = 30,
+        int renderSettleMs = 120)
+    {
+        ArgumentNullException.ThrowIfNull(equalsJson);
+        JsonNode? parsed;
+        try
+        {
+            parsed = JsonNode.Parse(equalsJson);
+        }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException($"Invalid JSON scalar '{equalsJson}': {ex.Message}", nameof(equalsJson), ex);
+        }
+
+        if (parsed is JsonArray or JsonObject)
+            throw new ArgumentException("Expected a JSON scalar (string, number, boolean, or null), not an array or object.", nameof(equalsJson));
+
+        var spec = new W11TermTuiWaitSpec(pointer, parsed, timeoutSeconds, renderSettleMs);
+        spec.Validate();
+        return spec;
+    }
+
+    public void Validate()
+    {
+        if (string.IsNullOrEmpty(Pointer) || !Pointer.StartsWith('/') || Encoding.UTF8.GetByteCount(Pointer) > MaxPointerBytes)
+            throw new ArgumentException($"JSON Pointer must start with '/' and fit in {MaxPointerBytes} UTF-8 bytes.", nameof(Pointer));
+
+        for (int i = 0; i < Pointer.Length; i++)
+        {
+            if (Pointer[i] == '~')
+            {
+                if (i + 1 >= Pointer.Length || (Pointer[i + 1] != '0' && Pointer[i + 1] != '1'))
+                    throw new ArgumentException("JSON Pointer must escape '~' as '~0' and '/' as '~1'.", nameof(Pointer));
+                i++;
+            }
+        }
+
+        if (EqualsValue is JsonArray or JsonObject)
+            throw new ArgumentException("Expected value must be a JSON string, number, boolean, or null.", nameof(EqualsValue));
+
+        if (TimeoutSeconds < MinTimeoutSeconds || TimeoutSeconds > MaxTimeoutSeconds)
+            throw new ArgumentException($"Timeout must be between {MinTimeoutSeconds} and {MaxTimeoutSeconds} seconds.", nameof(TimeoutSeconds));
+
+        if (RenderSettleMs < 0 || RenderSettleMs > MaxRenderSettleMs)
+            throw new ArgumentException($"Render settle delay must be between 0 and {MaxRenderSettleMs} ms.", nameof(RenderSettleMs));
+    }
+
+    internal JsonObject ToPipeRequest(int paneId, long? connectionGeneration)
+    {
+        if (paneId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(paneId), "Provide a positive pane ID.");
+        Validate();
+
+        var req = new JsonObject
+        {
+            ["verb"] = "wait-for-rustmush-tui",
+            ["pane"] = paneId,
+            ["pointer"] = Pointer,
+            ["equals"] = EqualsValue?.DeepClone(),
+            ["timeout_seconds"] = TimeoutSeconds
+        };
+        if (connectionGeneration is > 0)
+            req["connection_generation"] = connectionGeneration.Value;
+        return req;
+    }
+}
+
+public sealed record W11TermTuiWaitResult(
+    int PaneId,
+    long ConnectionGeneration,
+    int Samples,
+    JsonDocument Snapshot) : IDisposable
+{
+    public void Dispose() => Snapshot.Dispose();
+}
 
 /// <summary>
 /// Direct Windows Named Pipe v1 client for <c>conclavio/w11term</c> (<c>\\.\pipe\w11term-&lt;pid&gt;</c>).
@@ -203,7 +312,8 @@ public static partial class W11TermClient
             Generation: GetLong(result, "generation"),
             Lines: lines,
             Text: GetStr(result, "text") ?? string.Join('\n', lines),
-            AlternateScreen: GetBool(result, "alternate_screen"));
+            AlternateScreen: GetBool(result, "alternate_screen"),
+            ConnectionGeneration: GetLong(result, "connection_generation"));
     }
 
     public static async Task<W11TermInspectSnapshot?> TryInspectPaneAsync(W11TermInstance instance, int paneId, CancellationToken ct = default)
@@ -259,7 +369,82 @@ public static partial class W11TermClient
     }
 
     /// <summary>
+    /// Waits on an active RustMUSH SSH pane via <c>w11term</c>'s <c>wait-for-rustmush-tui</c>
+    /// verb until the JSON Pointer inside the server's <c>tui snapshot</c> matches the expected
+    /// scalar value, returning the first matching snapshot, connection generation, and sample count.
+    /// </summary>
+    public static async Task<W11TermTuiWaitResult> WaitForRustmushTuiAsync(
+        W11TermInstance instance,
+        int paneId,
+        W11TermTuiWaitSpec waitSpec,
+        long? connectionGeneration = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(waitSpec);
+
+        var req = waitSpec.ToPipeRequest(paneId, connectionGeneration);
+        int pipeTimeoutMs = Math.Max(ReplyTimeoutMs, (waitSpec.TimeoutSeconds + 15) * 1000);
+        using var reply = await SendCommandAsync(instance.PipePath, req, ct, pipeTimeoutMs);
+        var result = RequireOkResult(reply, "wait-for-rustmush-tui");
+
+        if (!result.TryGetProperty("snapshot", out var snapEl) || snapEl.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("w11term 'wait-for-rustmush-tui' succeeded but returned no snapshot object.");
+
+        return new W11TermTuiWaitResult(
+            PaneId: GetInt(result, "pane", paneId),
+            ConnectionGeneration: GetLong(result, "connection_generation", connectionGeneration ?? 0),
+            Samples: GetInt(result, "samples", 1),
+            Snapshot: JsonDocument.Parse(snapEl.GetRawText()));
+    }
+
+    internal static async Task SettleTerminalRenderAsync(
+        W11TermInstance instance,
+        int paneId,
+        long? baselineTextGeneration,
+        int settleMs,
+        CancellationToken ct)
+    {
+        if (settleMs <= 0) return;
+
+        if (!baselineTextGeneration.HasValue)
+        {
+            await Task.Delay(settleMs, ct);
+            return;
+        }
+
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < settleMs)
+        {
+            try
+            {
+                var snap = await GetTextAsync(instance, paneId, ct);
+                if (snap.Generation != baselineTextGeneration.Value)
+                {
+                    int paintCommitMs = Math.Min(40, settleMs);
+                    if (paintCommitMs > 0)
+                        await Task.Delay(paintCommitMs, ct);
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                break;
+            }
+
+            int remaining = settleMs - (int)sw.ElapsedMilliseconds;
+            if (remaining <= 0) break;
+            await Task.Delay(Math.Min(30, remaining), ct);
+        }
+    }
+
+    /// <summary>
     /// Captures a live <c>w11term</c> pane (immutable Direct2D grid screenshot + live text + parser inspection),
+    /// optionally waiting first for a RustMUSH TUI snapshot field via <c>wait-for-rustmush-tui</c>,
     /// embeds all 5 RFC 2083 PNG <c>iTXt</c> metadata chunks, and saves it into the Studio session.
     /// </summary>
     public static async Task<CompletedShot> CapturePaneAsync(
@@ -268,9 +453,11 @@ public static partial class W11TermClient
         int? preferredPaneId = null,
         CaptureRegion? region = null,
         bool enableOcr = true,
+        W11TermTuiWaitSpec? waitForTui = null,
         CancellationToken ct = default)
     {
-        var totalSw = Stopwatch.StartNew();
+        waitForTui?.Validate();
+
         var instances = DiscoverInstances();
         if (instances.Count == 0)
             throw new InvalidOperationException(
@@ -319,21 +506,71 @@ public static partial class W11TermClient
                 : "Connected to w11term, but no terminal pane is currently open.");
         }
 
+        return await CapturePaneOnInstanceAsync(store, chosenInst, chosenPane, region, enableOcr, waitForTui, ct);
+    }
+
+    internal static async Task<CompletedShot> CapturePaneOnInstanceAsync(
+        SessionStore store,
+        W11TermInstance chosenInst,
+        W11TermSession chosenPane,
+        CaptureRegion? region = null,
+        bool enableOcr = true,
+        W11TermTuiWaitSpec? waitForTui = null,
+        CancellationToken ct = default)
+    {
+        waitForTui?.Validate();
+        var totalSw = Stopwatch.StartNew();
+
         string tempPng = Path.Combine(Path.GetTempPath(), $"w11term_shot_{Guid.NewGuid():N}.png");
+        W11TermTuiWaitResult? waitResult = null;
         try
         {
+            var memSw = Stopwatch.StartNew();
+            if (waitForTui != null)
+            {
+                long? preWaitTextGen = null;
+                if (waitForTui.RenderSettleMs > 0)
+                {
+                    try
+                    {
+                        var preSnap = await GetTextAsync(chosenInst, chosenPane.Id, ct);
+                        preWaitTextGen = preSnap.Generation;
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch { }
+                }
+
+                waitResult = await WaitForRustmushTuiAsync(
+                    chosenInst,
+                    chosenPane.Id,
+                    waitForTui,
+                    chosenPane.ConnectionGeneration > 0 ? chosenPane.ConnectionGeneration : null,
+                    ct);
+
+                // Side-channel state arrives independently of the PTY redraw; give the terminal
+                // frame counter a brief chance to advance so we don't screenshot the prior frame.
+                await SettleTerminalRenderAsync(chosenInst, chosenPane.Id, preWaitTextGen, waitForTui.RenderSettleMs, ct);
+            }
+            memSw.Stop();
+
             var capSw = Stopwatch.StartNew();
             var shotRes = await ScreenshotPaneAsync(chosenInst, chosenPane.Id, tempPng, ct);
             capSw.Stop();
 
-            var memSw = Stopwatch.StartNew();
+            memSw.Start();
             var textTask = GetTextAsync(chosenInst, chosenPane.Id, ct);
             var inspectTask = TryInspectPaneAsync(chosenInst, chosenPane.Id, ct);
-            var tuiSnapTask = TryGetRustmushTuiSnapshotAsync(
-                chosenInst,
-                chosenPane.Id,
-                chosenPane.ConnectionGeneration > 0 ? chosenPane.ConnectionGeneration : null,
-                ct);
+            // Reuse the snapshot returned by wait-for-rustmush-tui instead of spending a second SSH channel.
+            Task<JsonDocument?> tuiSnapTask = waitResult != null
+                ? Task.FromResult<JsonDocument?>(null)
+                : TryGetRustmushTuiSnapshotAsync(
+                    chosenInst,
+                    chosenPane.Id,
+                    chosenPane.ConnectionGeneration > 0 ? chosenPane.ConnectionGeneration : null,
+                    ct);
             try
             {
                 await Task.WhenAll(textTask, inspectTask, tuiSnapTask);
@@ -346,7 +583,8 @@ public static partial class W11TermClient
             }
             var textSnap = textTask.Result;
             var inspectSnap = inspectTask.Result;
-            using var tuiSnapDoc = tuiSnapTask.Result;
+            using var fetchedTuiSnapDoc = tuiSnapTask.Result;
+            var tuiSnapDoc = waitResult?.Snapshot ?? fetchedTuiSnapDoc;
             memSw.Stop();
 
             byte[] pngBytes;
@@ -533,9 +771,11 @@ public static partial class W11TermClient
                 Diagnostics = new CaptureDiagnostics
                 {
                     MemoryAttached = true,
-                    MemoryStatus = hasSidePanels
-                        ? $"w11term pipe v1 + SSH tui snapshot side-channel ({panels.FeedKeys().Count} panel feeds, {panels.PortFeeds.Count} port sections)"
-                        : $"w11term pipe v1 (PID {chosenInst.Pid}, pane #{chosenPane.Id}, gen {shotRes.Generation})",
+                    MemoryStatus = waitResult != null && waitForTui != null
+                        ? $"w11term pipe v1 + SSH tui wait ({waitForTui.Pointer}, {waitResult.Samples} sample(s); {panels.FeedKeys().Count} panel feeds, {panels.PortFeeds.Count} port sections)"
+                        : (hasSidePanels
+                            ? $"w11term pipe v1 + SSH tui snapshot side-channel ({panels.FeedKeys().Count} panel feeds, {panels.PortFeeds.Count} port sections)"
+                            : $"w11term pipe v1 (PID {chosenInst.Pid}, pane #{chosenPane.Id}, gen {shotRes.Generation})"),
                     MemoryReadMs = memSw.ElapsedMilliseconds,
                     CaptureMs = capSw.ElapsedMilliseconds,
                     VisionMs = vis.ElapsedMs,
@@ -591,11 +831,16 @@ public static partial class W11TermClient
         }
         finally
         {
+            waitResult?.Dispose();
             try { if (File.Exists(tempPng)) File.Delete(tempPng); } catch { }
         }
     }
 
-    internal static async Task<JsonDocument> SendCommandAsync(string pipePath, object request, CancellationToken ct)
+    internal static async Task<JsonDocument> SendCommandAsync(
+        string pipePath,
+        object request,
+        CancellationToken ct,
+        int replyTimeoutMs = ReplyTimeoutMs)
     {
         // NamedPipeClientStream takes the bare pipe name after "\\.\pipe\"
         const string prefix = @"\\.\pipe\";
@@ -607,7 +852,7 @@ public static partial class W11TermClient
         await pipe.ConnectAsync(ConnectTimeoutMs, ct);
 
         using var ioCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        ioCts.CancelAfter(ReplyTimeoutMs);
+        ioCts.CancelAfter(replyTimeoutMs);
 
         string jsonLine = JsonSerializer.Serialize(request) + "\n";
         byte[] reqBytes = Encoding.UTF8.GetBytes(jsonLine);
