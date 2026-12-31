@@ -3023,29 +3023,6 @@ namespace TacSim.Core
             if (!TradeState.IsRunOut) TradeState.SettleTrades();
         }
 
-        internal static MarketListingRow FindBestVendorBidListing(List<MarketListingRow> listings, string goodSlug)
-        {
-            if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
-            string want = TacSimTradeAndShipState.CanonicalGoodSlug(goodSlug);
-            if (string.IsNullOrEmpty(want)) return null;
-            MarketListingRow best = null;
-            for (int i = 0; i < listings.Count; i++)
-            {
-                var row = listings[i];
-                if (row == null || !row.IsWantedBid || !row.IsFunded || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                    continue;
-                string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
-                if (string.IsNullOrEmpty(code))
-                    code = TacSimTradeAndShipState.CanonicalGoodSlug(row.ItemName);
-                if (!string.Equals(code, want, StringComparison.Ordinal)) continue;
-                if (best == null ||
-                    row.UnitPriceMinor > best.UnitPriceMinor ||
-                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    best = row;
-            }
-            return best;
-        }
-
         internal static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
         {
             if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
