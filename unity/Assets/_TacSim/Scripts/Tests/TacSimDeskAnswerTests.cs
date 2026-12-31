@@ -89,16 +89,20 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 hud.SolarMap.OnCommandRequested += sent.Add;
 
-                hud.SolarMap.SelectOrbitalCluster("ceres_halo");
-                string belt = hud.SolarMap.ClusterAutopilotButtonLabelSnapshot;
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                Assert.AreEqual("Autopilot to Kirkwood 3:1 Gap", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+                // A port is picked now, and no belt stands in for the one that was.
                 hud.SolarMap.SelectBody("mars", "stickney");
-                string shown = hud.SolarMap.ClusterAutopilotButtonLabelSnapshot;
-                Assert.AreNotEqual(belt, shown, "the label still names the belt that is no longer selected");
-                Assert.IsTrue(hud.SolarMap.TriggerClusterAutopilotForTests());
+                Assert.IsFalse(hud.SolarMap.IsClusterAutopilotVisible);
+                Assert.IsFalse(hud.SolarMap.TriggerSelectedClusterAutopilot());
 
                 // The belt that the label names is the belt that the command flies to.
-                hud.SolarMap.SelectOrbitalCluster(sent[0].Substring("+helm/autopilot ".Length));
-                Assert.AreEqual(shown, hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+                hud.SolarMap.SelectOrbitalCluster("ceres_halo");
+                Assert.AreEqual("Autopilot to Ceres Halo", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+                Time.unscaledTime += 0.6f;
+                hud.SolarMap.TriggerSelectedClusterAutopilot();
+                Assert.IsTrue(hud.SolarMap.TriggerSelectedClusterAutopilot());
+                CollectionAssert.AreEqual(new[] { "+helm/autopilot ceres_halo" }, sent);
             }
             finally
             {

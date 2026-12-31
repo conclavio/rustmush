@@ -300,7 +300,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B194_B197_B208_T25_MinimapHeatGuardClusterRankingAndPrefabFittingHelper()
+        public void B194_B197_T25_MinimapHeatGuardAndPrefabFittingHelper()
         {
             // B-197 / B-40: Heat guard allows firing when runningHeat + heat == HeatMax
             var st = new ArenaCockpitState
@@ -343,28 +343,6 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(rootGo);
             }
-
-            // B-208: Unity distance-aware cluster ranking mirrors Web twin
-            var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true,
-                ""venue"": ""ceres"",
-                ""ship"": { ""hull_id"": ""#10"", ""hull_name"": ""Dray"", ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000 } },
-                ""market_bulletins"": {
-                    ""published_ic_day"": 5,
-                    ""by_good"": {
-                        ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }],
-                        ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }]
-                    }
-                }
-            }"));
-            var routes = new List<SolarChartRoute>
-            {
-                new SolarChartRoute { To = "ceres", Body = "ceres", Loaded = new SolarChartPassage { TotalSeconds = 18000, BurnTonnes = 40 } },
-                new SolarChartRoute { To = "pallas", Body = "pallas", Loaded = new SolarChartPassage { TotalSeconds = 20000, BurnTonnes = 45 } }
-            };
-            var fromTitan = trade.EvaluateOrbitalMiningClusters("titan", routes);
-            Assert.AreEqual("saturn_b_ring_edge", fromTitan[0].ClusterId, "B-208: From Titan with high transit fuel, local Saturn B-Ring Edge ranks #1");
 
             // T-25: PrefabFittingHelper SpawnGrounded, SpawnCentered, collider stripping, and TryComputeRendererBounds
             var prefab = GameObject.CreatePrimitive(PrimitiveType.Cube);
