@@ -121,8 +121,10 @@ namespace TacSim.World
         public string Tag = "[UNKNOWN]";
         /// <summary>`Fuel 42/59 t (17 t short) · Provisions 146/10 d`, or nothing without figures.</summary>
         public string Supplies = string.Empty;
-        /// <summary>`4.0 IC days, ~4h 01m real`, or nothing.</summary>
+        /// <summary>`4.0 IC days, ~4h 01m real`, or nothing. Every client says it so (`passage.json`).</summary>
         public string Time = string.Empty;
+        /// <summary>The same with the player's own time first, for the side panel: `~4h 01m real (4.0 game days)`.</summary>
+        public string OwnTime = string.Empty;
         /// <summary>Why she cannot leave, in the server's words.</summary>
         public string Reason = string.Empty;
         /// <summary>With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.</summary>
@@ -220,7 +222,8 @@ namespace TacSim.World
             {
                 long secs = row.Long("total_ic_secs");
                 it.IcSecs = secs;
-                it.Time = $"{(secs / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} IC days, {TacSimTradeAndShipState.FormatRealTransitDuration(secs)}";
+                string game = (secs / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture), own = TacSimTradeAndShipState.FormatRealTransitDuration(secs);
+                (it.Time, it.OwnTime) = ($"{game} IC days, {own}", own.Length > 0 ? $"{own} ({game} game days)" : $"{game} game days");
                 // The figures of an hour of the clock count from the answer, and not from the question that shows them.
                 if (frame["params"].Str("arrive", string.Empty).IndexOf(':') > 0) it.ArrivesUtc = (long)Math.Floor(now + secs / TacSimIcRate.Now);
             }

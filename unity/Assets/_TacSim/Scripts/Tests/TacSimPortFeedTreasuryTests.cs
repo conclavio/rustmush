@@ -139,7 +139,7 @@ namespace TacSim.Tests
             OpenSheet(CharacterSheetTab.Pilot);
             StringAssert.Contains("in force, ", Sheet.PilotSummarySnapshot);
             Assert.IsFalse(Sheet.PressLicense());
-            StringAssert.Contains($"Press again to send: pays {license.Str("fee_text")} for {license.Str("term_ic_days")} IC days of the prospecting license", Sheet.PilotSummarySnapshot);
+            StringAssert.Contains($"Press again to send: pays {license.Str("fee_text")} for 7 days (168 game days) of the prospecting license", Sheet.PilotSummarySnapshot);
             Assert.IsTrue(Sheet.PressLicense());
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
             license.RemoveKey("fee_text");

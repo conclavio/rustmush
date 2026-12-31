@@ -22,7 +22,7 @@ namespace TacSim.UI
             act.Label = label;
             act.Id = LicenseId;
             act.Price = Money(row, "fee_minor");
-            if (act.Command != null) act.Names = $"pays {act.Price} for {Term(row)} of the prospecting license";
+            if (act.Command != null) act.Names = $"pays {act.Price} for {Term(row["term_ic_days"])} of the prospecting license";
             return act;
         }
 
@@ -42,7 +42,7 @@ namespace TacSim.UI
             act.Price = Money(row, "fee_minor");
             if (act.Command == null) return act;
             act.Total = TacSimKitWords.Credits(row.Long("fee_minor") + row.Long("deposit_minor"));
-            act.Names = $"leases a surface rig into your bay for {act.Price} for {Term(row)}, and holds {Money(row, "deposit_minor")} as a deposit that you get back.{TacSimSquadFeeds.Settles(rigs.Data)}";
+            act.Names = $"leases a surface rig into your bay for {act.Price} for {Term(row["term_ic_days"])}, and holds {Money(row, "deposit_minor")} as a deposit that you get back.{TacSimSquadFeeds.Settles(rigs.Data)}";
             return act;
         }
 
@@ -66,11 +66,20 @@ namespace TacSim.UI
         private static string Money(JsonNode row, string key) => row[key].IsNumber ? TacSimKitWords.Credits(row.Long(key)) : null;
 
         /// <summary>`7 days (168 game days)`: the player's own time first.</summary>
-        private static string Term(JsonNode row)
+        internal static string Term(JsonNode gameDays) => gameDays.IsNumber ? $"{OwnDays(gameDays.AsLong())} ({GameDays(gameDays.AsLong())})" : TacSimFeedWords.Unknown;
+
+        /// <summary>`6 d 23 h left (167 game days)`, of the seconds of the game that are left.</summary>
+        internal static string Left(long gameSeconds) =>
+            $"{TacSimJournalRows.Left((long)(gameSeconds / TacSimIcRate.Now))} ({(gameSeconds >= Day ? GameDays(gameSeconds / Day) : $"{gameSeconds / 3_600L} game hours")})";
+
+        private const long Day = 86_400L;
+
+        internal static string OwnDays(long gameDays)
         {
-            double days = row.Long("term_ic_days") / TacSimIcRate.Now;
-            string own = days.ToString("0.#", CultureInfo.InvariantCulture);
-            return $"{own} {(own == "1" ? "day" : "days")} ({row.Long("term_ic_days")} game days)";
+            string own = (gameDays / TacSimIcRate.Now).ToString("0.#", CultureInfo.InvariantCulture);
+            return $"{own} {(own == "1" ? "day" : "days")}";
         }
+
+        private static string GameDays(long days) => $"{days} {(days == 1L ? "game day" : "game days")}";
     }
 }
