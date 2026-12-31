@@ -45,11 +45,13 @@ namespace TacSim.Tests
         private static JsonNode Text(string words) => JsonNode.FromString(words);
         private static JsonNode Yes(bool on) => JsonNode.FromBool(on);
 
+        /// <summary>The names of all rooms of the two ports. A pack is read anew each time that it is asked for.</summary>
+        private static Dictionary<string, string> _rooms;
+
         internal static string RoomName(string entry)
         {
-            foreach (string pack in new[] { "neighborhood.ceres_freeport", "neighborhood.stickney_yards" })
-                if (TacSimContentLoader.LoadNeighborhoodPackById(pack).Rooms.TryGetValue(entry, out var room)) return room.Name;
-            return entry;
+            _rooms ??= new[] { "neighborhood.ceres_freeport", "neighborhood.stickney_yards" }.SelectMany(pack => TacSimContentLoader.LoadNeighborhoodPackById(pack).Rooms).ToDictionary(room => room.Key, room => room.Value.Name);
+            return _rooms.TryGetValue(entry, out string name) ? name : entry;
         }
 
         /// <summary>What an offer and a quest in hand have in common.</summary>

@@ -52,7 +52,7 @@ namespace TacSim.UI
                     (row.Price, row.PriceUnder) = PriceOf(step);
                     // Only one act of the page is the next one. The rig that has to come back, and a quest that is done, have theirs in the foot.
                     if (row.Act != null && isNext && !rigFirst && !IsReadyToTurnIn(quest)) row.Act.Kind = TacSimKitKind.Quest;
-                    if (_check.Is == TacSimQuestCheck.What.Step && row.Act?.Id == _check.Id) row.Refused = _check.Says;
+                    if (_check.Is == TacSimQuestCheck.What.Step && _check.Ended == TacSimQuestCheck.End.Refused && row.Act?.Id == _check.Id) row.Refused = _check.Says;
                 }
                 if (step == dug) (row.Hint, row.IsInTheWay) = ($"{RigFirstWords(quest)}", true);
                 else if (isNext) (row.Hint, row.IsInTheWay) = HintOf(quest, step);
@@ -127,7 +127,7 @@ namespace TacSim.UI
                 _pageCountsDown |= step.Of.Progress?.Stage == "working";
                 return (WorksWords(step.Of), false);
             }
-            if (IsPadWork(step) && TryGetPadAct(quest, out var pad))
+            if (IsPadWork(step) && TryGetSiteAct(quest, out var pad))
             {
                 _pageCountsDown |= pad.Command.Length == 0;
                 return (pad.Line, false);
@@ -156,7 +156,7 @@ namespace TacSim.UI
         private TacSimAct ActOf(MushActiveQuest quest, TacSimQuestStep step, bool isNext)
         {
             string id = $"quest:{quest.Key}:{step.Id}", kind = step.Of.Objective?.Kind ?? string.Empty;
-            // The server says where the next step goes on. Of a run that is where its goods are bought first.
+            // The server says where the next step goes on. Of a run that is where its goods are sold in the end.
             bool isHere = IsRoomOf(step.Of, _shownRoomEntry) || isNext && _shownRoomEntry.Length > 0 && WayOf(quest) == _shownRoomEntry;
             switch (kind)
             {
@@ -167,19 +167,39 @@ namespace TacSim.UI
                     return _boundTradeState != null && !QuestRefitHoldReadiness.Of(_boundTradeState).CargoEmpty
                         ? Opens(id + ":clear", "Clear the hold", OpenTrade) : Opens(id + ":yard", "Open yard", "ui:open_yard");
                 case "market_purchase" when isHere: return Opens(id + ":shop", "Open shop", OpenTrade);
-                case "market_sale" when isHere: return Opens(id + ":sell", "Sell here", OpenTrade);
-                case "trade" when isHere: return TacSimQuestProgress.IsBuying(step.Of) ? Opens(id + ":shop", "Open shop", OpenTrade) : Opens(id + ":sell", "Sell here", OpenTrade);
+                // By the goods aboard, as the tracker does, also while the purchase before the sale is still open. At another port no room buys them.
+                case "market_sale" when isHere || HasNoneToSell(step.Of):
+                case "trade" when isHere || BuysHere(step.Of) || BuysElsewhere(step.Of):
+                    return TryGetSaleHere(quest, out var sale) && sale == step.Of ? isHere ? Opens(id + ":sell", "Sell here", OpenTrade) : RouteOf()
+                        : BuysHere(step.Of) ? Opens(id + ":shop", "Open shop", OpenTrade) : null;
                 case TacSimQuestProgress.WorksStep when isHere:
                     return step.Of.Progress?.Stage == "working" ? null : Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks);
                 case "survey":
-                case "surface_mine": return isNext && TryGetPadAct(quest, out var pad) ? PadAct(quest, id, pad) : null;
+                case "surface_mine": return isNext && TryGetSiteAct(quest, out var pad) ? PadAct(quest, id, pad) : null;
             }
-            string to = isNext ? WayOf(quest) : string.Empty;
-            if (to.Length == 0) to = step.Place.Entry;
-            return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to, isNext) : null;
+            return RouteOf();
+
+            TacSimAct RouteOf()
+            {
+                string to = isNext ? WayOf(quest) : string.Empty;
+                if (to.Length == 0) to = step.Place.Entry;
+                return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to, isNext) : null;
+            }
         }
 
-        private TacSimAct ShowsRoute(string id, string questKey, string entry, bool isNext) => new TacSimAct { Id = id, Label = "Show route", Local = () => ShowRouteTo(questKey, entry, isNext) };
+        /// <summary>The step sells goods, and the ship has none of them. Its counter is no place to go to before she has. Not while nobody has said what is aboard.</summary>
+        private bool HasNoneToSell(MushQuestCheckpoint step) =>
+            step?.Objective?.Kind == "market_sale" && _boundTradeState != null && _boundTradeState.ShipHullId.Length > 0 && !TacSimQuestProgress.IsSaleSettling(step) &&
+            TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.Aboard(_boundTradeState) <= 0;
+
+        /// <summary>The goods of this run are still to be bought, and the player stands in the port where that counts. Every room of it has the board.</summary>
+        private bool BuysHere(MushQuestCheckpoint step) => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && InferStationPortFromRoomEntry(_shownRoomEntry) is { } port && port == step.Objective.Origin;
+
+        /// <summary>They are still to be bought, and at another port than the one where the ship lies.</summary>
+        private bool BuysElsewhere(MushQuestCheckpoint step) => TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.IsBoughtElsewhere(_boundTradeState);
+
+        private TacSimAct ShowsRoute(string id, string questKey, string entry, bool isNext, TacSimKitKind kind = TacSimKitKind.Normal) =>
+            new TacSimAct { Id = id, Label = ShowRoute, Kind = kind, Local = () => ShowRouteTo(questKey, entry, isNext) };
 
         /// <summary>
         /// The way that the client draws goes by the tracked quest, so a quest in hand is tracked. The page gives way to it.
@@ -192,6 +212,88 @@ namespace TacSim.UI
             if (isInHand && questKey != TrackedQuestKey) TrackQuest(questKey);
             OnWayfinderRoomRequested?.Invoke(entry, isInHand && isNext);
         }
+
+        // ---- The way on -----------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The act of the foot that leads to where the quest goes on, so that a page is never without one: null when the row of the next step
+        /// has an act, when that step is done where the player stands, and when there is only to wait. The page says each of these in words.
+        /// </summary>
+        private TacSimAct WayOn(MushActiveQuest quest)
+        {
+            string id = $"quest:{quest.Key}";
+            var step = NextStepOf(quest);
+            if (step != null && RowsOf(quest).Find(one => one.Id == step.Id)?.Act is { Offered: true }) return null;
+            // On her way there is nowhere to walk to. The plan has where she goes, and when she is there.
+            if (IsAboardShipContext && IsAboardUnderWay) return Opens(id + ":plan", "Open sailing plan", OpenSailing, TacSimKitKind.Way);
+            if (TryGetSiteAct(quest, out var pad)) return PadAct(quest, id, pad);
+
+            string to = ResolveObjectiveRoomEntry(quest);
+            // Goods come before the counter that takes them: out of the works, or out of the ground.
+            if (HasNoneToSell(step))
+            {
+                bool isMade = TacSimReference.RecipesOf("works").Exists(recipe => recipe.Output == step.Objective.Commodity);
+                if (isMade && WayTo(to).OtherPort.Length == 0) return Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks, TacSimKitKind.Way);
+                if (!isMade)
+                    return !_boundTradeState.IsOnPad || !WayTo(RigBay).IsHere && WayTo(RigBay).Rooms == null ? Opens(id + ":plan", "Open sailing plan", OpenSailing, TacSimKitKind.Way)
+                        : WayTo(RigBay).IsHere ? null : ShowsRoute(id + ":bay", quest.Key, RigBay, isNext: false, TacSimKitKind.Way);
+            }
+            if (IsBuyingAboard(step)) return ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way);
+            if (!TryGetPortToBuyAt(quest, out string port) || string.IsNullOrEmpty(port))
+            {
+                port = string.Empty;
+                // What is to be bought or cleared at this port comes before the flight.
+                bool toFetch = TryGetStowageObjectiveRoom(quest, out _);
+                if (toFetch && WayTo(to).IsHere) return Opens(id + ":shop", "Open shop", OpenTrade, TacSimKitKind.Way);
+                // The tracker knows the locks and the gallery on the way there.
+                if (quest.Key == TrackedQuestKey && _card?.Main is { } main && (main.Id == "way" && HasRoute || main.Id.StartsWith("way:", StringComparison.Ordinal) || main.Id.StartsWith("sail:", StringComparison.Ordinal)))
+                    return Leaves(id, main);
+                if (toFetch && LeadsTo(to)) return ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way);
+                // A landing site is no room, and the server names the one where its step is recorded. A fare is paid where the passenger wants to go.
+                if (step?.Objective?.Kind is "survey" or "surface_mine" or "paid_passage" && !IsQuestAtDestinationPort(quest) && TryGetDestinationPortForQuest(quest, out var bound)) port = bound.PortId;
+                else if (WayTo(to).OtherPort.Length > 0) port = InferStationPortFromRoomEntry(to) ?? string.Empty;
+            }
+            if (port.Length > 0 && port != PortIdHere && _boundTradeState != null && !IsAboardSailBlocked && !IsAboardUnderWay)
+                return Leaves(id, SailTo(new QuestDestinationHint(quest.Title, port, FormatPortDisplayName(port))));
+            return LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way) : null;
+        }
+
+        /// <summary>The deck of the ship where the rigs take their orders.</summary>
+        private const string RigBay = "bay";
+
+        /// <summary>The goods of a run are bought at the port where the ship lies, and the player is still aboard.</summary>
+        private bool IsBuyingAboard(MushQuestCheckpoint step) =>
+            TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && IsAboardShipContext && !IsAboardAshoreBlocked && PortIdHere == step.Objective.Origin && !BuysHere(step);
+
+        /// <summary>The same act on the page, which gives way to what it opens.</summary>
+        private TacSimAct Leaves(string id, TacSimAct act) => new TacSimAct
+        {
+            Id = $"{id}:{act.Id}", Label = act.Label, Kind = TacSimKitKind.Way, Command = act.Command, GoesOnce = act.GoesOnce, Local = act.Local == null ? null : () =>
+            {
+                CloseQuestDialog();
+                act.Local();
+            },
+        };
+
+        /// <summary>
+        /// What a quest asks for on a landing pad, also one that only scans and sounds: the rig reads the ground, comes back in, and she flies
+        /// home. The other windows have the act of a quest that mines alone (<see cref="TryGetPadAct(MushActiveQuest, out TacSimPadAct)"/>).
+        /// </summary>
+        private bool TryGetSiteAct(MushActiveQuest quest, out TacSimPadAct act)
+        {
+            if (TryGetPadAct(quest, out act)) return true;
+            if (_boundTradeState == null || !_boundTradeState.IsOnPad || !TryGetSurfaceMiningStatusForQuest(quest, out var survey)) return false;
+            // The ore of the ground is all the same to it, so it needs no map.
+            act = !Rigs.IsKnown ? new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty)
+                : TacSimPadRule.Next(new QuestSurfaceMiningStatus(quest.Title, null, null, survey.HasScanStep, survey.ScanDone, survey.HasSoundStep, survey.SoundDone, false, survey.IsSiteDone, null),
+                    Rigs, null, TacSimPassages.Command(_boundTradeState, "+ship/plan", HomeOf(quest)));
+            return true;
+        }
+
+        /// <summary>The next step is done in the room where the player stands, and it has no window: its instructions say how.</summary>
+        private bool IsDoneHere(MushQuestCheckpoint step) =>
+            step != null && TacSimStepPlace.Of(step).Is == TacSimStepPlace.Kind.Room && IsRoomOf(step, _shownRoomEntry) &&
+            step.Objective?.Kind is not ("market_sale" or "market_purchase" or "trade" or TacSimQuestProgress.WorksStep);
 
         private TacSimAct PadAct(MushActiveQuest quest, string id, TacSimPadAct pad)
         {

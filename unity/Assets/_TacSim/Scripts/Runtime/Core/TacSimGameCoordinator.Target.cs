@@ -282,7 +282,7 @@ namespace TacSim.Core
             string giver = !string.IsNullOrEmpty(it.News.NpcId) ? it.News.NpcId : wi.actorId;
             TacSimAct Quest(string label, Action otherwise) => Near(it, Opens(label, () =>
             {
-                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(giver)) otherwise();
+                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(giver, it.News.QuestKey)) otherwise();
             }));
 
             if (it.RigFirst != null)

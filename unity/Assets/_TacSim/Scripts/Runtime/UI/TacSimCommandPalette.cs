@@ -1030,11 +1030,11 @@ namespace TacSim.UI
                     string stepSfx = FormatQuestStepSuffix(qKey);
                     _allEntries.Add(new PaletteEntry(
                         "QUEST [!]",
-                        $"Accept Quest [!]: {av.Title}{stepSfx}",
+                        $"Read the offer: {av.Title}{stepSfx}",
                         $"Offered by {av.GiverName}",
                         () =>
                         {
-                            if (_quests != null && !_quests.OpenNpcQuestDialog(giverId))
+                            if (_quests != null && !_quests.OpenNpcQuestDialog(giverId, qKey))
                                 _quests.OpenQuestDialogByKey(qKey);
                         },
                         $"quest available accept offer npc {av.Title} {av.GiverName}"));

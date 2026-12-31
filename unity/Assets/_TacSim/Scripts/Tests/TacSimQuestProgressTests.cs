@@ -93,16 +93,16 @@ namespace TacSim.Tests
 
         // ---- What the server counts ----
 
-        [TestCase("market_sale", null, 12, 0, "12/20 sold")]
+        [TestCase("market_sale", null, 12, 0, "12 of 20 t sold")]
         [TestCase("market_sale", null, 0, 20, "Sold, payment settling...")]
-        [TestCase("market_sale", null, 5, 7, "12/20 sold, payment settling...")]
-        [TestCase("market_purchase", null, 12, 0, "12/20 bought")]
+        [TestCase("market_sale", null, 5, 7, "12 of 20 t sold, payment settling...")]
+        [TestCase("market_purchase", null, 12, 0, "12 of 20 t bought")]
         [TestCase("market_purchase", null, 0, 20, "Bought, payment settling...")]
-        [TestCase("trade", "buy", 12, 0, "12/20 bought")]
-        [TestCase("trade", "sell", 12, 0, "12/20 sold")]
+        [TestCase("trade", "buy", 12, 0, "12 of 20 t bought")]
+        [TestCase("trade", "sell", 12, 0, "12 of 20 t sold")]
         [TestCase("trade", "sell", 12, 8, "Sold, payment settling...")]
-        [TestCase("surface_mine", null, 3, 0, "3/20 mined")]
-        [TestCase("works_order", "order", 3, 0, "3/20 collected")]
+        [TestCase("surface_mine", null, 3, 0, "3 of 20 t mined")]
+        [TestCase("works_order", "order", 3, 0, "3 of 20 runs collected")]
         public void AStepSaysWhatTheServerCounts(string kind, string stage, int have, int pending, string words)
         {
             HasQuests(Quest(Reading, "optional", string.Empty, Step("A step", Exchange,
@@ -117,7 +117,7 @@ namespace TacSim.Tests
             HasQuests(Haul(Count(0, 20, 20, "sell"), also: string.Empty));
             StandsIn(Exchange);
             StringAssert.Contains("Sold, payment settling...", Card);
-            StringAssert.DoesNotContain("0/20", Card);
+            StringAssert.DoesNotContain("0 of 20", Card);
             Assert.IsFalse(LeadsOn, Card);
             Assert.AreEqual(string.Empty, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Assert.IsFalse(Journal.IsTrackerWayfinderVisible);
@@ -151,7 +151,7 @@ namespace TacSim.Tests
             StandsIn(Chandlery);
             Assert.IsTrue(Journal.TryGetActiveTradeNeed(out var need));
             Assert.AreEqual((8, false, true), (need.TargetQuantity, need.WantsBuy, need.WantsSell));
-            StringAssert.Contains("12/20 sold", Card);
+            StringAssert.Contains("12 of 20 t sold", Card);
             StringAssert.Contains("Industrial parts 8 of 8 t aboard", Card);
         }
 
@@ -203,7 +203,7 @@ namespace TacSim.Tests
             HasAboard("industrial_parts", aboard, listings: Bid);
             StandsIn(room);
             HasQuests(Haul(Count(0, 20, 0, "buy"), also: $"{IdOf(Exchange)},{IdOf(Chandlery)}"));
-            StringAssert.Contains("0/20 bought", Card);
+            StringAssert.Contains("0 of 20 t bought", Card);
             StringAssert.Contains("Industrial parts 0 of 20 t bought for this quest", Card);
             Assert.IsTrue(Journal.ShownCard.IsShipShort);
             Assert.AreNotEqual("Sell here", Journal.TrackerActionLabelSnapshot);
@@ -319,7 +319,7 @@ namespace TacSim.Tests
             HasAboard("industrial_parts", 32);
             StandsIn(Exchange);
             HasQuests(Haul(Count(12, 20, 0, "buy")));
-            StringAssert.Contains("12/20 bought", Card);
+            StringAssert.Contains("12 of 20 t bought", Card);
             StringAssert.Contains("Industrial parts 12 of 20 t bought for this quest", Card);
             Assert.AreEqual("Sell here", Journal.TrackerActionLabelSnapshot);
             Assert.IsTrue(HasMark);

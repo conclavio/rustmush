@@ -305,7 +305,7 @@ namespace TacSim.Tests
         [Test]
         public void TheMilestoneStandsUnderTheFrameOfTheTarget_AndUnderThePillOfALetter() => With("main-target-crew", (stage, room) =>
         {
-            stage.Hud.FloatingCallouts.ShowMilestoneBanner("QUEST COMPLETED: FIRST PAPERS", Color.green, 60f);
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("DEPARTED FOR STICKNEY YARDS", Color.green, 60f);
             Rect Milestone() => room.Place(stage.Hud.FloatingCallouts.Milestone, Small);
             room.Arrange(Small, false);
             var frame = room.Place(room.Named(TacSimTargetFrame.ObjectName), Small);

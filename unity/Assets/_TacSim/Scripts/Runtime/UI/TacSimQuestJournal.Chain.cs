@@ -40,7 +40,7 @@ namespace TacSim.UI
                     currentCompletedKeys.Add(panel.Completed[i].Key);
             }
 
-            List<(string kind, string title, int step, string nextHint)> milestones = null;
+            List<(string kind, string title, int step, string nextHint, string key)> milestones = null;
             if (_hasHydratedPanel)
             {
                 for (int i = 0; i < panel.Completed.Count; i++)
@@ -52,8 +52,8 @@ namespace TacSim.UI
                             ? nextHint
                             : string.Empty;
                         LastCompletedNextStepHint = nextHintStr;
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("completed", c.Title, GuidedStepNumber(c.Key), nextHintStr));
+                        milestones ??= new List<(string, string, int, string, string)>(4);
+                        milestones.Add(("completed", c.Title, GuidedStepNumber(c.Key), nextHintStr, c.Key));
                     }
                 }
                 for (int i = 0; i < panel.Active.Count; i++)
@@ -69,13 +69,13 @@ namespace TacSim.UI
                     int activeStep = GuidedStepNumber(a.Key);
                     if (!wasActive)
                     {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("accepted", a.Title, activeStep, string.Empty));
+                        milestones ??= new List<(string, string, int, string, string)>(4);
+                        milestones.Add(("accepted", a.Title, activeStep, string.Empty, a.Key));
                     }
                     else if (becameRecover)
                     {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty));
+                        milestones ??= new List<(string, string, int, string, string)>(4);
+                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty, a.Key));
                     }
                     else if (!becameReady && a.Checkpoints != null)
                     {
@@ -89,47 +89,42 @@ namespace TacSim.UI
                             string cpKey = $"{a.Key}:{cpId}";
                             if (!_seenCheckpointKeys.Contains(cpKey))
                             {
-                                milestones ??= new List<(string, string, int, string)>(4);
-                                milestones.Add(("checkpoint", cp.Title, activeStep, string.Empty));
+                                milestones ??= new List<(string, string, int, string, string)>(4);
+                                milestones.Add(("checkpoint", cp.Title, activeStep, string.Empty, a.Key));
                             }
                         }
                     }
                     if (becameReady)
                     {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        milestones.Add(("ready", readyLabel, activeStep, string.Empty));
+                        milestones ??= new List<(string, string, int, string, string)>(4);
+                        milestones.Add(("ready", ReadyWords(a), activeStep, string.Empty, a.Key));
                     }
                 }
                 foreach (var prev in _seenActiveMeta)
                 {
                     if (!currentActiveKeys.Contains(prev.Key) && !currentCompletedKeys.Contains(prev.Key))
                     {
-                        milestones ??= new List<(string, string, int, string)>(4);
+                        milestones ??= new List<(string, string, int, string, string)>(4);
                         int guidedStep = GuidedStepNumber(prev.Key);
                         string abandonedLabel;
                         if (guidedStep > 0 && guidedStep <= GuidedTourRoadmapMeta.Length)
                         {
                             var meta = GuidedTourRoadmapMeta[guidedStep - 1];
-                            abandonedLabel = $"{prev.Value.title} (restartable — {meta.giverLabel} in {meta.giverRoomName})";
+                            abandonedLabel = $"{prev.Value.title}. {AgainWords} {meta.giverLabel}, {meta.giverRoomName}.";
                         }
                         else if (prev.Value.allowRestart && !string.IsNullOrEmpty(prev.Value.giverName))
                         {
-                            abandonedLabel = $"{prev.Value.title} (restartable — {prev.Value.giverName})";
+                            abandonedLabel = $"{prev.Value.title}. {AgainWords} {prev.Value.giverName}.";
                         }
                         else if (prev.Value.allowRestart)
                         {
-                            abandonedLabel = $"{prev.Value.title} (restartable)";
+                            abandonedLabel = $"{prev.Value.title}. You can take it again at any time.";
                         }
                         else
                         {
                             abandonedLabel = prev.Value.title;
                         }
-                        milestones.Add(("abandoned", abandonedLabel, guidedStep, string.Empty));
+                        milestones.Add(("abandoned", abandonedLabel, guidedStep, string.Empty, prev.Key));
                     }
                 }
             }
@@ -201,6 +196,7 @@ namespace TacSim.UI
                 for (int i = 0; i < milestones.Count; i++)
                 {
                     LastMilestoneStep = milestones[i].step;
+                    LastMilestoneQuest = milestones[i].key;
                     if (milestones[i].kind == "completed")
                         LastCompletedNextStepHint = milestones[i].nextHint;
                     OnQuestMilestoneReached?.Invoke(milestones[i].kind, milestones[i].title);
@@ -209,6 +205,25 @@ namespace TacSim.UI
 
             if (goesOut != null) OnCommandRequested?.Invoke(goesOut);
         }
+
+        private const string AgainWords = "You can take it again from";
+
+        /// <summary>`Fit Out for the Surface · Rosalind Qureshi-Mbeki, Exchange Hall`: who takes it in, and where.</summary>
+        private static string ReadyWords(MushActiveQuest quest)
+        {
+            string where = string.Join(", ", new[] { quest.TurnInName, quest.NextRoomName }.Where(name => !string.IsNullOrEmpty(name)));
+            return string.IsNullOrEmpty(quest.TurnInName) ? quest.Title : $"{quest.Title} · {where}";
+        }
+
+        /// <summary>The quest that the last milestone is about.</summary>
+        internal string LastMilestoneQuest { get; private set; } = string.Empty;
+
+        /// <summary>
+        /// The player reads it on the page that stands in the panel: the page is about this quest, or begins with its closing words. Then no
+        /// line in the middle of the screen says the same.
+        /// </summary>
+        internal bool IsSaidOnPage(string questKey) =>
+            IsQuestDialogOpen && !string.IsNullOrEmpty(questKey) && (DialogQuestKey == questKey || _saidClosing && _closing?.Quest.Key == questKey);
 
         // ---- After a press ------------------------------------------------------------------------------------
 

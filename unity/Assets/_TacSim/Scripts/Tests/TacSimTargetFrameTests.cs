@@ -130,6 +130,20 @@ namespace TacSim.Tests
             Assert.IsEmpty(Frame.ReasonShown);
         }
 
+        /// <summary>The page is that of the quest on the card, and not of the one that comes first with this person.</summary>
+        [Test]
+        public void TheQuestOnTheCardIsTheOneThatOpens()
+        {
+            _rig.Shows(Exchange, Rosalind);
+            _rig.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{""schema"":1,""active"":[],""completed"":[],""available"":[
+                {{""key"":""first"",""title"":""The first"",""giver_id"":""{Id(Rosalind)}""}},{{""key"":""second"",""title"":""The second"",""giver_id"":""{Id(Rosalind)}""}}]}}")));
+            _rig.Marks(Mark(Rosalind, "available", "The second", "second", 2));
+            _rig.Picks(_rig.Person(Rosalind), 2f);
+            Assert.AreEqual("Offers a quest: The second · 1 more", Frame.Card.Line);
+            Assert.IsTrue(Frame.Press("Quest"));
+            Assert.AreEqual("second", _rig.Hud.QuestJournal.DialogQuestKey);
+        }
+
         [Test]
         public void ThePilotIsPagedAndWrittenToFromFarAway()
         {

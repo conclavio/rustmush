@@ -11404,12 +11404,12 @@ namespace TacSim.Tests
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(masteredJson));
                 Assert.AreEqual("CORRIDOR CAPTAIN [########] 8/8", hud.QuestJournal.GuidedTourProgressSnapshot);
 
-                // 3. Milestone completion banner formats standard & 8/8 Corridor Captain celebration cleanly
+                // 3. The news of a quest that is done, and of the tour that is over, are plain words
                 Assert.AreEqual(
-                    "QUEST COMPLETED: FIRST PAPERS",
-                    TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner("First Papers", 1, 8, false));
-                string tourBanner = TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner("Sell Mined Ore", 8, 8, true);
-                Assert.AreEqual("CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE (8/8)", tourBanner);
+                    "Quest complete: First Papers",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews("completed", "First Papers"));
+                string tourBanner = TacSim.UI.TacSimFloatingCallouts.TourIsOver;
+                Assert.AreEqual("Guided tour complete, 8 of 8. The jobs board has hauls and escorts.", tourBanner);
                 hud.FloatingCallouts.ShowMilestoneBanner(tourBanner, UnityEngine.Color.green, 3.0f);
                 Assert.IsTrue(hud.FloatingCallouts.IsMilestoneBannerVisible);
                 Assert.AreEqual(tourBanner, hud.FloatingCallouts.ActiveMilestoneBannerText);
@@ -14064,7 +14064,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, events.Count);
                 Assert.AreEqual("abandoned", events[0].kind);
                 StringAssert.Contains("Stock the Locker and Fuel the Tank", events[0].label);
-                StringAssert.Contains("restartable", events[0].label);
+                StringAssert.Contains("You can take it again", events[0].label);
 
                 // 5. ResetSessionState suppresses re-hydration milestones
                 events.Clear();
@@ -14742,7 +14742,7 @@ namespace TacSim.Tests
                 // 2. A room offer opens its page, which has its terms: no entry accepts it unread
                 coord.Hud.CommandPalette.SetOpen(true);
                 coord.Hud.CommandPalette.SetQuery("accept offer npc room side");
-                StringAssert.Contains("Accept Quest [!]: Room Side Offer", coord.Hud.CommandPalette.SelectedEntryTitle);
+                StringAssert.Contains("Read the offer: Room Side Offer", coord.Hud.CommandPalette.SelectedEntryTitle);
                 Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected());
                 CollectionAssert.DoesNotContain(dispatched, "+quest/accept #50=tok3"); Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen); coord.Hud.QuestJournal.CloseQuestDialog();
 
@@ -15623,8 +15623,8 @@ namespace TacSim.Tests
                 var titles = hud.CommandPalette.GetFilteredTitlesSnapshot();
 
                 int step6Idx = titles.FindIndex(t => t.Contains("Scan, Sound, and Mine a Landing Site [Step 4/8]"));
-                int guidedIdx = titles.FindIndex(t => t.Contains("Accept Quest [!]: First Papers at the Registry [Step 1/8]"));
-                int sideIdx = titles.FindIndex(t => t.Contains("Accept Quest [!]: Side Barge Audit"));
+                int guidedIdx = titles.FindIndex(t => t.Contains("Read the offer: First Papers at the Registry [Step 1/8]"));
+                int sideIdx = titles.FindIndex(t => t.Contains("Read the offer: Side Barge Audit"));
                 int bayIdx = titles.FindIndex(t => t == "Enter Vehicle Bay [Step 4/8]");
 
                 Assert.GreaterOrEqual(step6Idx, 0, "Expected Step 4/8 badge on active quest entry");
@@ -16936,7 +16936,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(milestones.Exists(m => m.kind == "accepted"));
                 milestones.Clear();
                 ApplyPanel(null, null);
-                Assert.IsTrue(milestones.Exists(m => m.kind == "abandoned" && m.title.Contains("restartable")));
+                Assert.IsTrue(milestones.Exists(m => m.kind == "abandoned" && m.title.Contains("You can take it again")));
                 Assert.IsFalse(hud.QuestJournal.TryGetNextGuidedOffer(out _), "Opting out at 0/8 must keep HUD clean");
                 ApplyPanel(s1, null);
                 var c1 = JsonNode.NewObject();
@@ -18196,12 +18196,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, events.Count);
                 Assert.AreEqual("ready", events[0].kind);
                 Assert.AreEqual(2, events[0].step);
-                Assert.AreEqual("Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)", events[0].label);
+                Assert.AreEqual("Refit the Dray for Surface Mining · Rosalind Qureshi-Mbeki, Exchange Hall", events[0].label);
                 Assert.AreEqual(
-                    "READY TO TURN IN [?] [STEP 2/8]: REFIT THE DRAY FOR SURFACE MINING -> ROSALIND QURESHI-MBEKI (EXCHANGE HALL)",
-                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout(events[0].kind, events[0].label, events[0].step));
+                    "Ready to turn in, step 2 of 8: Refit the Dray for Surface Mining · Rosalind Qureshi-Mbeki, Exchange Hall",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews(events[0].kind, events[0].label, events[0].step));
 
-                // 3. Completing Step 2 with Step 3 offered here populates LastCompletedNextStepHint + LastMilestoneStep and enriches completion banner
+                // 3. Completing Step 2 with Step 3 offered here populates LastCompletedNextStepHint + LastMilestoneStep and the news
                 events.Clear();
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -18219,11 +18219,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, events.Count);
                 Assert.AreEqual("completed", events[0].kind);
                 Assert.AreEqual(2, events[0].step);
-                Assert.AreEqual("Next (3/8): Speak with Rosalind Qureshi-Mbeki here", journal.LastCompletedNextStepHint);
-                string s5Banner = TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner(
-                    "Refit the Dray for Surface Mining", 2, 8, false, journal.LastCompletedNextStepHint, includeJobsHint: true, guidedStep: events[0].step);
-                StringAssert.Contains("QUEST COMPLETED [STEP 2/8]: REFIT THE DRAY FOR SURFACE MINING", s5Banner);
-                StringAssert.Contains("NEXT (3/8): SPEAK WITH ROSALIND QURESHI-MBEKI HERE", s5Banner);
+                Assert.AreEqual("Next, step 3 of 8: speak with Rosalind Qureshi-Mbeki here", journal.LastCompletedNextStepHint);
+                Assert.AreEqual("Quest complete, step 2 of 8: Refit the Dray for Surface Mining",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews(events[0].kind, events[0].label, events[0].step));
 
                 // 4. Abandoning Step 5 emits restartable giver & room cue with Step 6/8; side quests stay badge-free
                 journal.ResetSessionState();
@@ -18242,19 +18240,14 @@ namespace TacSim.Tests
                 Assert.AreEqual("abandoned", events[0].kind);
                 Assert.AreEqual(6, events[0].step);
                 Assert.AreEqual(
-                    "Stock the Locker and Fuel the Tank (restartable — Ilse Oduya-Brandt in Registry & Co-op Desk)",
+                    "Stock the Locker and Fuel the Tank. You can take it again from Ilse Oduya-Brandt, Registry & Co-op Desk.",
                     events[0].label);
                 Assert.AreEqual(
-                    "QUEST ABANDONED [STEP 6/8]: STOCK THE LOCKER AND FUEL THE TANK (RESTARTABLE — ILSE ODUYA-BRANDT IN REGISTRY & CO-OP DESK)",
-                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout(events[0].kind, events[0].label, events[0].step));
+                    "Quest abandoned, step 6 of 8: Stock the Locker and Fuel the Tank. You can take it again from Ilse Oduya-Brandt, Registry & Co-op Desk.",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews(events[0].kind, events[0].label, events[0].step));
                 Assert.AreEqual(
-                    "QUEST ACCEPTED: SIDE HAUL",
-                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout("accepted", "Side Haul", 0));
-
-                // 5. 8/8 mastery completion banner with includeJobsHint appends +market/jobs without duplicating [STEP 8/8]
-                string masteryBanner = TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner(
-                    "Deliver Your Mined Ore to Market", 8, 8, true, null, includeJobsHint: true, guidedStep: 8);
-                Assert.AreEqual("CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE (8/8) · TRY +market/jobs", masteryBanner);
+                    "Quest accepted: Side Haul",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews("accepted", "Side Haul", 0));
             }
             finally
             {
@@ -20417,8 +20410,8 @@ namespace TacSim.Tests
                     fired.Add((k, t, hud.QuestJournal.LastMilestoneStep));
 
                 Assert.AreEqual(
-                    "RECOVER RIG FIRST [!] [STEP 4/8]: PROSPECT THE SURFACE (+tv/1 recover go)",
-                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout("recover_rig", "Prospect the Surface", 4));
+                    "Recover the rig first, step 4 of 8: Prospect the Surface",
+                    TacSim.UI.TacSimFloatingCallouts.QuestNews("recover_rig", "Prospect the Surface", 4));
 
                 // 1. Hydrate with empty hold & Step 3 active (unmined) -> zero milestones
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -20491,7 +20484,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, fired.Count);
                 Assert.AreEqual("ready", fired[1].kind);
                 Assert.AreEqual(4, fired[1].step);
-                StringAssert.Contains("Rosalind Qureshi-Mbeki (Exchange Hall)", fired[1].title);
+                StringAssert.Contains("Rosalind Qureshi-Mbeki, Exchange Hall", fired[1].title);
             }
             finally
             {
@@ -25091,7 +25084,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Short:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("4 h 08 min (4.1 game days)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
 
                 // 2. Refueled to 55t & 10d -> [READY TO LEAVE] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
@@ -25113,7 +25106,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Your ship:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 55/50 t", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 10/5 d", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("4 h 08 min (4.1 game days)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
             }
             finally

@@ -1506,58 +1506,34 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>A quest has come further: a sound, and a line in the middle of the screen while no page of the panel says it.</summary>
         private void HandleQuestMilestoneReached(string kind, string title)
         {
-            string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
-            int guidedStep = Hud?.QuestJournal?.LastMilestoneStep ?? 0;
+            if (kind is "completed" or "ready") Audio?.PlayMarketChime();
+            else Audio?.PlayUiClick();
+            var journal = Hud?.QuestJournal;
+            if (journal == null || journal.IsSaidOnPage(journal.LastMilestoneQuest)) return;
+            void Say(string line, Color ink, float seconds) => Hud.FloatingCallouts?.ShowCallout(line, ink, seconds);
+            string news = TacSimFloatingCallouts.QuestNews(kind, title, journal.LastMilestoneStep);
             switch (kind)
             {
                 case "completed":
-                {
-                    Audio?.PlayMarketChime();
-                    int tourDone = 0;
-                    int tourTotal = 7;
-                    bool tourAllDone = false;
-                    if (Hud?.QuestJournal != null)
-                        Hud.QuestJournal.TryGetGuidedTourProgress(out tourDone, out tourTotal, out _, out tourAllDone);
-                    string nextStepHint = tourAllDone ? null : Hud?.QuestJournal?.LastCompletedNextStepHint;
-                    string banner = TacSimFloatingCallouts.FormatQuestCompletionBanner(
-                        label, tourDone, tourTotal, tourAllDone, nextStepHint, includeJobsHint: true, guidedStep: guidedStep);
-                    Color bannerCol = tourAllDone
-                        ? new Color(0.35f, 1f, 0.68f, 1f)
-                        : new Color(1f, 0.84f, 0.28f, 1f);
-                    Hud?.FloatingCallouts?.ShowMilestoneBanner(banner, bannerCol, tourAllDone ? 4.2f : 3.4f);
+                    bool isOver = journal.TryGetGuidedTourProgress(out _, out _, out _, out bool all) && all && journal.LastMilestoneStep > 0;
+                    Say(isOver ? TacSimFloatingCallouts.TourIsOver : news, TacSimPalette.Green, 4.2f);
+                    if (!isOver && !string.IsNullOrEmpty(journal.LastCompletedNextStepHint)) Say(journal.LastCompletedNextStepHint, TacSimPalette.Amber, 4.2f);
                     break;
-                }
                 case "recover_rig":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
-                        new Color(1f, 0.47f, 0.40f, 1f), 2.9f);
-                    break;
-                case "ready":
-                    Audio?.PlayMarketChime();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
-                        new Color(1f, 0.84f, 0.28f, 1f), 2.8f);
+                    Say(news, TacSimPalette.Red, 2.9f);
                     break;
                 case "checkpoint":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
-                        new Color(0.38f, 0.96f, 0.66f, 1f), 2.5f);
+                    Say(news, TacSimPalette.Green, 2.5f);
                     break;
+                case "ready":
                 case "accepted":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
-                        new Color(1f, 0.88f, 0.42f, 1f), 2.4f);
+                    Say(news, TacSimPalette.Amber, 2.8f);
                     break;
                 case "abandoned":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
-                        new Color(0.86f, 0.72f, 0.44f, 1f), 2.6f);
+                    Say(news, TacSimPalette.TextSecondary, 4f);
                     break;
             }
         }

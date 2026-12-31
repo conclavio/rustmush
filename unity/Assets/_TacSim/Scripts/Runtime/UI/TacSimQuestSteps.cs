@@ -15,7 +15,7 @@ namespace TacSim.UI
         /// <summary>Where it is done, and whether a press on that shows the way there. <see cref="Note"/> says how far it is.</summary>
         public string Place, Note;
         public bool IsWay;
-        /// <summary>`25/60 sold, payment settling...`, or empty.</summary>
+        /// <summary>`25 of 60 t sold, payment settling...`, or empty.</summary>
         public string Count;
         /// <summary>What it costs, and in small letters what comes on top of that.</summary>
         public string Price, PriceUnder;
