@@ -744,6 +744,8 @@ export function computeVendorQuickBuyPlan(params: {
   slug: string;
   isQuestTarget: boolean;
   questTargetQty: number;
+  /** How much of its cargo is still to be bought, where the server says so. */
+  questLeft?: number;
   /** The voyage that the player is about to make, or null. */
   passage: Passage | null;
   asks: readonly PortListingRow[];
@@ -755,6 +757,7 @@ export function computeVendorQuickBuyPlan(params: {
     ask,
     isQuestTarget,
     questTargetQty,
+    questLeft,
     passage,
     asks,
     goodsById,
@@ -796,7 +799,7 @@ export function computeVendorQuickBuyPlan(params: {
   } else {
     desiredQty =
       isQuestTarget && questTargetQty > 0
-        ? Math.max(1, questTargetQty - haveQty)
+        ? Math.max(1, questLeft ?? questTargetQty - haveQty)
         : slug === "metals"
           ? 60
           : slug === "industrial_parts"

@@ -225,9 +225,9 @@
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, goodAmount, inTheWay, isForQuest, sellsHere, unitName } from "$lib/tacsim/fullHold";
-  import { cargoOfTheQuests, holdStays, isKeptForQuest, portOfTheHold, staysWords } from "$lib/tacsim/holdStays";
+  import { cargoOfTheQuests, holdStays, isKeptForQuest, notCounted, portOfTheHold, staysWords } from "$lib/tacsim/holdStays";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
-  import { lockerNote, waitWords } from "$lib/tacsim/runPurchase";
+  import { hasNoPlace, lockerNote, waitWords } from "$lib/tacsim/runPurchase";
   import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
     buildSimAiClassCommand,
@@ -480,7 +480,7 @@
   /** Spends on the second press, with the total on the first (Q-53-7). It goes out once, and waits for the board. */
   function buy(ask: PortListingRow, qty: number): void {
     const cmd = formatOneClickAtomicBuyCommand(ask, qty);
-    if (cmd === null || buyOut || !twice.press(cmd, buyNames(ask, qty))) return;
+    if (cmd === null || buyOut || noPlace || !twice.press(cmd, buyNames(ask, qty))) return;
     app.tacsim.buyListingAtomic(ask, qty);
     buying.send(cmd, () => {});
   }
@@ -493,7 +493,7 @@
   function buyAll(items: readonly Purchase[]): void {
     if (items.length === 1) return buy(items[0]!.ask, items[0]!.qty);
     const cmds = buyLines(items);
-    if (buyOut || !twice.press(cmds, totalOf(items))) return;
+    if (buyOut || noPlace || !twice.press(cmds, totalOf(items))) return;
     const words = cmds.join("\n");
     buyingRun = words;
     app.tacsim.buyListingsAtomicBatch(items, () => {
@@ -1845,9 +1845,11 @@
     if (!questTradeNeed || questWaits !== null || (questTradeNeed.wantsBuy ? stowageReadiness?.ready : sellsElsewhere(questTradeNeed, currentVenueId))) return 0;
     return questTradeNeed.targetQuantity;
   });
+  /** Why nothing at all can be bought here now, or null. */
+  const noPlace = $derived(hasNoPlace(trade) ? "No locker" : null);
   /** Why this purchase cannot work now, or null. The goods go into the hold that lies here. */
   const whyNoBuy = (row: PortListingRow, qty: number): string | null =>
-    buyBlock({
+    noPlace ?? buyBlock({
       qty,
       unit: row.unit,
       room: holdSellsHere && noHold === null ? computeRemainingFitUnits(row, app.tacsim.goodsById, st) : null,
@@ -2947,9 +2949,15 @@
   {@const words = lines.join("\n")}
   {@const armed = twice.armed(lines, totalOf(items))}
   {@const sent = buyOut && (buying.words === words || buyingRun === words)}
-  <button type="button" class={look} class:armed disabled={buyOut} onclick={() => buyAll(items)}>
+  <button type="button" class={look} class:armed disabled={buyOut || noPlace !== null} title={noPlace} onclick={() => buyAll(items)}>
     {sent ? SENT : armed ? `Confirm ${label}` : label}
   </button>
+{/snippet}
+
+<!-- What a sale of this lot here does not do for the quest that wants it. -->
+{#snippet notForTheQuest(item: CargoLine)}
+  {@const note = notCounted(item.good, item.bidHere, holdWants)}
+  {#if note}<span class="hold-bid-hint">For the quest: {note}</span>{/if}
 {/snippet}
 
 {#snippet sellHereButton(item: CargoLine)}
@@ -4925,6 +4933,7 @@
                           {/if}
                           {#if item.bidHere}
                             <span class="hold-bid-hint">{sellsHere(item.bidHere.priceText, item.unit)}</span>
+                            {@render notForTheQuest(item)}
                           {:else if bestPort && bestPort.bestBidText}
                             <span class="hold-bid-hint">
                               Best port bid: {bestPort.portName} {bestPort.bestBidText}
@@ -9924,7 +9933,7 @@
                         title={arbArmed
                           ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                           : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                        disabled={buyOut}
+                        disabled={buyOut || noPlace !== null}
                         onclick={() => buy(arbAsk, arb.loadableQty)}
                       >
                         {buying.words !== null && buying.words === arb.buyCommand
@@ -10725,6 +10734,7 @@
                 slug: vSlug,
                 isQuestTarget: vIsQuestTarget,
                 questTargetQty: vIsQuestTarget && questTradeNeed ? questTradeNeed.targetQuantity : 0,
+                questLeft: vIsQuestTarget ? questTradeNeed?.leftToBuy : undefined,
                 passage: supplyPassage,
                 asks: trade.asks,
                 goodsById: app.tacsim.goodsById,
@@ -12244,7 +12254,7 @@
                         <div class="locker-row-meta">
                           <strong>{item.label}</strong>
                           <span class="muted">{amount(item.qty, item.unit)} ({(item.massKg / 1000).toFixed(1)} t)</span>
-                          {#if item.bidHere}<span class="hold-bid-hint">{sellsHere(item.bidHere.priceText, item.unit)}</span>{/if}
+                          {#if item.bidHere}<span class="hold-bid-hint">{sellsHere(item.bidHere.priceText, item.unit)}</span>{@render notForTheQuest(item)}{/if}
                         </div>
                         {#if st.staysAboard}
                           {@render sellHereButton(item)}
@@ -12505,6 +12515,7 @@
                     </div>
                     {#if item.bidHere}
                       <div class="inv-card-offer">{sellsHere(item.bidHere.priceText, item.unit)}</div>
+                      {@render notForTheQuest(item)}
                     {:else if bestBid && bestBid.bestBidMinor !== null}
                       {@const unitCostMinor = cargoLineUnitCostMinor(item)}
                       {@const unitDelta = unitCostMinor !== null ? bestBid.bestBidMinor - unitCostMinor : null}

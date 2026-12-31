@@ -2,9 +2,14 @@
 import { describe, expect, it } from "vitest";
 
 import { emptyPortTradeSnapshot } from "./tradePlans";
-import { extractQuestSuggestedAction, extractActiveTradeNeeds, matchesQuestTradeRow, QuestsStore, resolveContextualTradeNeed } from "../stores/quests.svelte";
-import { questPurchase } from "./questPurchase";
-import { boughtElsewhere, lockerNote, type ShipPlace, waitWords } from "./runPurchase";
+import {
+  departureCheck, evaluateQuestStowageReadiness, extractActiveTradeNeeds, extractQuestSuggestedAction, formatQuestHoldReadinessSummary,
+  matchesQuestTradeRow, needsOriginPortProcurement, QuestsStore, resolveContextualTradeNeed,
+} from "../stores/quests.svelte";
+import type { SectionView } from "../stores/portFeeds.svelte";
+import { passageOfView } from "./passage";
+import { purchaseUnrecorded, questPurchase } from "./questPurchase";
+import { boughtElsewhere, hasNoPlace, lockerNote, type ShipPlace, waitWords } from "./runPurchase";
 import { questShop } from "./shops";
 import type { PortListingRow, PortTradeSnapshot } from "./trade";
 
@@ -80,17 +85,78 @@ describe("where the goods of a run are bought", () => {
   });
 });
 
+// 20 t were bought into the locker and 40 t into the hold, and then the 20 t were loaded: all 60 t are aboard.
+describe("a run whose goods are not all bought into the hold", () => {
+  const steps = [{ objective: RUN, progress: { have: 40, need: 60, pending: 0, stage: "buy" } }];
+  const run = need(...steps);
+  const holding = (qty: number) => ({
+    ...emptyPortTradeSnapshot().stowage, cargoMaxKg: 100_000, cargoMaxL: 120_000, propellantKg: 50_000, provisionsCrewDays: 90,
+    cargoLines: [{ good: "metals", label: "metal concentrate", qty, unit: "t", massKg: qty * 1_000 }],
+  });
+  const ask = { listingId: 7, side: "ask", goodId: "metals", itemName: "metal concentrate", quantity: 90, unitPriceMinor: 100, unit: "t" } as PortListingRow;
+  const board: PortTradeSnapshot = { ...emptyPortTradeSnapshot(), ...HERE, asks: [ask] };
+
+  it("still buys what the server misses, whatever lies aboard", () => {
+    for (const aboard of [40, 60, 75]) {
+      const hold = holding(aboard);
+      expect(resolveContextualTradeNeed([run], hold, [ask])).toMatchObject({ wantsBuy: true, leftToBuy: 20 });
+      expect(evaluateQuestStowageReadiness(run, hold)).toMatchObject({ currentQty: 40, targetQty: 60, ready: false });
+      expect(questPurchase(run, hold, board, new Map(), "ceres")?.qty).toBe(20);
+      const [quest] = active(...steps);
+      expect(extractQuestSuggestedAction(quest!, hold, "ceres", board)?.label).toBe("Buy Cargo (+market/list)");
+      expect(formatQuestHoldReadinessSummary(quest!, hold)).toMatchObject({ tag: "[HOLD]", text: "METALS: 40/60 u", ready: false });
+      expect(needsOriginPortProcurement([quest!], "q", hold)).toBe(true);
+      // The words of the step say why some of it does not count.
+      expect(purchaseUnrecorded([run], hold)).toBeNull();
+      const unread = passageOfView({ state: "loading", data: null } as unknown as SectionView);
+      const dest = { questTitle: "", portId: "stickney", portLabel: "Stickney Yards" };
+      expect(departureCheck(dest, run, hold, unread)).toMatchObject({ tag: "[CARGO MISSING]", cargoQty: 40, cargoOk: false });
+    }
+  });
+
+  it("has no more of it than lies in the hold, and none that was all there before", () => {
+    expect(evaluateQuestStowageReadiness(run, holding(15))).toMatchObject({ currentQty: 15, ready: false });
+    const none = need({ objective: RUN, progress: { have: 0, need: 60, pending: 0, stage: "buy" } });
+    expect(evaluateQuestStowageReadiness(none, holding(60))).toMatchObject({ currentQty: 0, ready: false });
+    expect(questPurchase(none, holding(60), board, new Map(), "ceres")?.qty).toBe(60);
+  });
+
+  it("goes on when the server has counted it all, and by the hold for a server that does not count", () => {
+    const sells = need({ objective: RUN, progress: { have: 0, need: 60, pending: 0, stage: "sell" } });
+    for (const it of [sells, need({ objective: RUN })]) {
+      expect(resolveContextualTradeNeed([it], holding(60), [ask])).toMatchObject({ wantsBuy: false, wantsSell: true });
+      expect(questPurchase(it, holding(60), board, new Map(), "ceres")).toBeNull();
+    }
+  });
+
+  it("buys for a purchase of its own what the server misses too", () => {
+    const own = need({ objective: BUY, progress: { have: 20, need: 60, pending: 0, stage: null } });
+    // 20 t of it lie in the locker, or 60 t were aboard before.
+    for (const aboard of [0, 60]) expect(questPurchase(own, holding(aboard), board, new Map(), "ceres")?.qty).toBe(40);
+  });
+});
+
 describe("a purchase by hand into the locker", () => {
   const words = '. The goods go into your locker here and do not count for "Metals Down the Corridor", which wants them bought into the hold of your ship';
   it("says that it does not count for an open run of the good", () => {
     const quests = active({ objective: RUN, progress: BUYS });
-    expect(lockerNote(quests, ["tacsim:metals"], AT_LUNA)).toBe(words);
+    const open = { ...AT_LUNA, locker: { open: true } } as ShipPlace;
+    expect(lockerNote(quests, ["tacsim:metals"], open)).toBe(words);
     expect(lockerNote(quests, ["metals"], LOCKER)).toBe(words);
     expect(lockerNote(quests, ["metals"], HERE)).toBe("");
-    expect(lockerNote(quests, ["carbon_ore"], AT_LUNA)).toBe("");
+    expect(lockerNote(quests, ["carbon_ore"], open)).toBe("");
+    // Nothing goes into a locker that nobody has opened, nor into one that was not read.
+    for (const locker of [null, { open: false }]) expect(lockerNote(quests, ["metals"], { ...AT_LUNA, locker } as ShipPlace)).toBe("");
     // The run has all that it needs, or the purchase is a step of its own.
-    expect(lockerNote(active({ objective: RUN, progress: { ...BUYS, stage: "sell" } }), ["metals"], AT_LUNA)).toBe("");
-    expect(lockerNote(active({ objective: BUY, progress: BUYS }), ["metals"], AT_LUNA)).toBe("");
+    expect(lockerNote(active({ objective: RUN, progress: { ...BUYS, stage: "sell" } }), ["metals"], open)).toBe("");
+    expect(lockerNote(active({ objective: BUY, progress: BUYS }), ["metals"], open)).toBe("");
+  });
+
+  it("is off only where the server says that no locker is open and the ship does not lie here", () => {
+    const closed = { open: false } as ShipPlace["locker"];
+    const at = (place: ShipPlace): boolean => hasNoPlace(place);
+    expect([at({ ...AT_LUNA, locker: closed }), at({ venueId: "ceres", hullDocked: false, locker: closed })]).toEqual([true, true]);
+    expect([at({ ...HERE, locker: closed }), at(LOCKER), at(AT_LUNA), at({ ...AT_LUNA, locker: null })]).toEqual([false, false, false, false]);
   });
 });
 

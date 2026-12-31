@@ -47,7 +47,12 @@ const ask = async (id: number, kind = "confirm", deadline_ms: number | null = nu
 };
 const dialog = () => document.querySelector("dialog")!;
 const card = () => screen.queryByRole("region", { name: "questions from the game" })?.textContent?.replace(/\s+/g, " ").trim() ?? null;
-const press = async (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+/** The player has read what is on the screen. */
+const read = () => vi.advanceTimersByTime(500);
+const press = async (name: string) => {
+  read();
+  return fireEvent.click(screen.getByRole("button", { name }));
+};
 
 it("sends nothing on Esc, on Later and on a click beside, and opens again from its card", async () => {
   await ask(1);
@@ -55,7 +60,10 @@ it("sends nothing on Esc, on Later and on a click beside, and opens again from i
     () => fireEvent(dialog(), new Event("cancel", { cancelable: true })),
     () => press("Later (Esc)"),
     // jsdom lays nothing out, so any point but 0, 0 is beside it.
-    () => fireEvent.click(dialog(), { clientX: 40, clientY: 40 }),
+    () => {
+      read();
+      return fireEvent.click(dialog(), { clientX: 40, clientY: 40 });
+    },
     async () => {
       dialog().close();
       await fireEvent(dialog(), new Event("close"));
@@ -121,6 +129,71 @@ it("keeps the words that the player wrote", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("Your answer").value).toBe("PHOE");
   await press("Send");
   expect(sent).toEqual([[1, { t: "text", d: "PHOE" }]]);
+});
+
+it("keeps an answer that is too long for the server, which would drop it without a word", async () => {
+  await ask(1, "text");
+  // The server counts bytes, and an é has two.
+  const longest = "é".repeat(1_024);
+  const write = (value: string) => fireEvent.input(screen.getByLabelText("Your answer"), { target: { value } });
+  await write(`${longest}a`);
+  await press("Send");
+  expect([sent, requests.pending.length]).toEqual([[], 1]);
+  expect(screen.getByRole("status").textContent).toBe("That is too long for the game. Shorten it.");
+  expect(screen.getByLabelText<HTMLInputElement>("Your answer").value).toBe(`${longest}a`);
+  await write(longest);
+  await press("Send");
+  expect(sent).toEqual([[1, { t: "text", d: longest }]]);
+});
+
+it.each(["Yes", "Do not answer"])("answers one question with a double click on %s, and not the next one too", async (name) => {
+  await ask(1);
+  await ask(2);
+  read();
+  const button = screen.getByRole("button", { name });
+  await fireEvent.click(button);
+  expect(dialog().textContent).toContain("Question 2?");
+  expect(screen.getByRole("button", { name })).toBe(button);
+  await fireEvent.click(button);
+  expect(sent.map(([id]) => id)).toEqual([1]);
+  await press(name);
+  expect(sent.map(([id]) => id)).toEqual([1, 2]);
+});
+
+it("takes no click that was on its way when the question came", async () => {
+  await ask(1);
+  await fireEvent.click(screen.getByRole("button", { name: "No" }));
+  expect(sent).toEqual([]);
+  // The second click of a double click on Answer falls beside the dialog.
+  await press("Later (Esc)");
+  await press("Answer");
+  await fireEvent.click(dialog(), { clientX: 40, clientY: 40 });
+  expect(dialog().open).toBe(true);
+});
+
+it("stands inside a modal dialog that is open, for all outside of it can be neither seen nor pressed", async () => {
+  const modal = document.body.appendChild(document.createElement("dialog"));
+  const within = modal.appendChild(document.createElement("input"));
+  modal.showModal();
+  within.focus();
+  const where = () => screen.getByRole("region", { name: "questions from the game" }).closest("dialog");
+  await ask(1);
+  expect(where()).toBe(modal);
+  await press("Answer");
+  expect(dialog().open).toBe(true);
+  await press("Later (Esc)");
+  expect([where(), document.activeElement]).toEqual([modal, within]);
+  modal.close();
+  await tick();
+  expect(where()).toBeNull();
+  // One that opens later, and one that goes from the page while it is open.
+  modal.showModal();
+  await tick();
+  expect(where()).toBe(modal);
+  modal.remove();
+  await tick();
+  expect(where()).toBeNull();
+  expect(card()).toContain("1 question waits");
 });
 
 it("has the nearest deadline first on the card, with the time that is left, and takes away what is over", async () => {

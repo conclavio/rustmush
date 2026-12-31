@@ -102,6 +102,21 @@ it("does not put the goods for another port forward, but keeps their button", as
   expect(screen.getByRole("button", { name: /^Sell 10 t metal concentrate/ })).toBeTruthy();
 });
 
+it("says at a lot that only a person buys here that the sale does not count, and sells it by its own button", async () => {
+  hold(["metals", "metal concentrate", 1, {}, "person"], ["carbon_ore", "carbon ore, run-of-mine", 2, {}, "person"], ["volatiles", "water ice", 3]);
+  run();
+  await open();
+  const note = "the buyer here is a person, and that does not count";
+  expect(text(screen.getByLabelText("what stays aboard"))).toBe(`"Sell All" leaves metal concentrate: for the quest, but ${note}`);
+  expect(screen.getByRole("button", { name: /^Sell 10 t metal concentrate/ })).toBeTruthy();
+  cleanup();
+  server.app.tacsim.openModal("inventory");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
+  await pass(4);
+  const notes = [...document.querySelectorAll(".hold-bid-hint")].filter((it) => text(it) === `For the quest: ${note}`);
+  expect(notes.map((it) => /metal concentrate|carbon ore/.exec(text(it.parentElement))?.[0])).toEqual(["metal concentrate"]);
+});
+
 const asks = () => {
   const [first] = trade()["listings"] as Json[];
   const row = (id: number, minor: number, party?: string) => ({
@@ -129,6 +144,7 @@ it("waits for the ship of a run, and says before the second press that a purchas
   hold();
   asks();
   Object.assign(ship(), { port: "luna_port", port_name: "Aitken Highport" });
+  Object.assign(trade()["locker"] as Json, { open: true, vault_id: 77 });
   run();
   await open();
   const band = screen.getByLabelText("active quest trade guidance");
@@ -144,4 +160,36 @@ it("waits for the ship of a run, and says before the second press that a purchas
   await open(QuestTrackerPanel);
   expect(text(screen.getByLabelText("What is in the way"))).toBe("50 t of metal concentrate, bought here once your ship is here");
   expect(screen.queryByRole("button", { name: /Buy Cargo/ })).toBeNull();
+});
+
+it("buys nothing where the ship is not and no locker is open, and says why", async () => {
+  hold();
+  asks();
+  Object.assign(ship(), { port: "luna_port", port_name: "Aitken Highport" });
+  trade()["locker"] = { ...(trade()["locker"] as Json), open: false, vault_id: null, items: [] };
+  run();
+  await open();
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".lrow .buybtn")];
+  expect(buttons.map((it) => [it.disabled, it.title])).toEqual(Array(3).fill([true, "No locker"]));
+  expect([...document.querySelectorAll(".lrow .short-pill")].map(text)).toEqual(Array(3).fill("No locker"));
+  expect(text()).not.toContain("go into your locker here");
+});
+
+it("goes on buying while the server misses some of the load, though all of it lies aboard", async () => {
+  hold(["metals", "metal concentrate", null, { qty: 60, movable_qty: 60, total_mass_kg: 60_000 }]);
+  Object.assign(stowage(), { cargo_kg: 60_000 });
+  asks();
+  run({ have: 40, need: 60, pending: 0, stage: "buy" });
+  await open();
+  const band = text(screen.getByLabelText("active quest trade guidance"));
+  expect(band).toContain("BUY/SELL 60 × METALS");
+  expect(band).not.toMatch(/do not sell here|Sail →|before you accepted/);
+  expect(text(screen.getByLabelText("quest cargo readiness"))).toBe("[QUEST] METALS: 40 / 60 u");
+  expect(marked()).toEqual(["202", "203"]);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Set Quest Qty (20)" }).disabled).toBe(false);
+  cleanup();
+  await open(QuestTrackerPanel);
+  const tracker = text();
+  expect(tracker).toContain("[HOLD] METALS: 40/60 u");
+  expect(tracker).not.toMatch(/HOLD READY|READY TO LEAVE/);
 });

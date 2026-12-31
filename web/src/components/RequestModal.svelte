@@ -2,7 +2,8 @@
   // The questions that the game asks (interface plan I10, D-I-21). The one that
   // the player looks at is a centered dialog, on a phone a bottom sheet (the
   // CSS); the others wait on a card over whatever window is open. Only a press
-  // on an answer answers. Esc, Later and a click beside put the question back on
+  // on an answer answers, and none that was on its way before the player could
+  // have read the question. Esc, Later and a click beside put the question back on
   // the card and send nothing. The server owns the effect; this only sends a
   // RespondChoice. A line-only or disconnected client never sees a question, and
   // the server applies its default.
@@ -10,7 +11,8 @@
   import type { GameApp } from "$lib/game.svelte";
   import { plainText, renderRich } from "$lib/render";
   import type { RespondChoice } from "$lib/proto";
-  import { requestTimeLeft } from "$lib/stores/requests.svelte";
+  import { overModals } from "$lib/overModals";
+  import { answerFits, requestTimeLeft } from "$lib/stores/requests.svelte";
 
   import RichLine from "./RichLine.svelte";
 
@@ -25,6 +27,9 @@
   let returnFocus: HTMLElement | null = null;
   /** The player opened the question, so its field may take the keys. One that opened by itself takes none of them. */
   let isAskedFor = false;
+  /** How long a question that has just opened takes no press: a double click on the last answer would answer this one too. */
+  const UNREAD_MS = 500;
+  let openedAt = Number.NEGATIVE_INFINITY;
 
   /** The time of the server, for the words of what is left. */
   let now = $state(untrack(() => app.requests.now()));
@@ -53,6 +58,7 @@
       return;
     }
     error = "";
+    openedAt = performance.now();
     if (d.open) {
       isAskedFor = true;
     } else {
@@ -80,11 +86,14 @@
     app.requests.show(id);
   }
 
+  const isUnread = (): boolean => performance.now() - openedAt < UNREAD_MS;
+
   function answer(choice: RespondChoice): void {
-    if (req) {
-      if (!app.respond(req.id, choice)) {
-        error = "Your answer was not sent. Reconnect, then try again.";
-      }
+    if (!req || isUnread()) return;
+    if (choice.t === "text" && !answerFits(choice.d)) {
+      error = "That is too long for the game. Shorten it.";
+    } else if (!app.respond(req.id, choice)) {
+      error = "Your answer was not sent. Reconnect, then try again.";
     }
   }
 
@@ -106,7 +115,7 @@
 
   /** The dialog gets the clicks on its backdrop too. */
   function onPress(event: MouseEvent): void {
-    if (event.target !== dialog || !dialog) return;
+    if (event.target !== dialog || !dialog || isUnread()) return;
     const { left, right, top, bottom } = dialog.getBoundingClientRect();
     const isInside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
     if (!isInside) app.requests.setAside();
@@ -114,7 +123,7 @@
 </script>
 
 {#if next && !req}
-  <section class="card" aria-label="questions from the game">
+  <section class="card" use:overModals aria-label="questions from the game">
     <p>
       <strong role="status">{waiting.length === 1 ? "1 question waits" : `${waiting.length} questions wait`}</strong>
       {#if next.deadlineMs !== null}<span class="time">{requestTimeLeft(next.deadlineMs, now)}</span>{/if}
@@ -220,7 +229,7 @@
 
   .sheet:focus { outline: none; }
 
-  /* Over every window but the question before a second press, which stands above it. */
+  /* Over every window but the question before a second press, which stands above it. In a native modal dialog it is by `overModals`. */
   .card {
     position: fixed;
     top: 3.4rem;

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type ActiveQuestView, QuestsStore } from "../stores/quests.svelte";
-import { cargoOfTheQuests, holdStays, portOfTheHold, staysWords } from "./holdStays";
+import { cargoOfTheQuests, holdStays, notCounted, portOfTheHold, staysWords } from "./holdStays";
 import type { CargoLine } from "./spatial";
 
 type Json = Record<string, unknown>;
@@ -96,6 +96,14 @@ describe("what stays aboard", () => {
     const why = (party?: "house" | "person") => holdStays([lot("metals", "metal concentrate", { bidHere: bidOf(party) })], wants).map((one) => one.why);
     expect(why("house")).toEqual([]);
     expect(why()).toEqual([]);
-    expect(why("person")).toEqual(["for the quest"]);
+    expect(why("person")).toEqual(["for the quest, but the buyer here is a person, and that does not count"]);
+  });
+
+  it("says of a sale to a person that it does not count, for goods that a quest sells and for no others", () => {
+    const wants = cargoOfTheQuests(quests({ objective: SALE }), "ceres");
+    const note = "the buyer here is a person, and that does not count";
+    expect([notCounted("metals", bidOf("person"), wants), notCounted("metals", bidOf("house"), wants), notCounted("metals", null, wants)]).toEqual([note, null, null]);
+    expect(notCounted("carbon_ore", bidOf("person"), wants)).toBeNull();
+    expect(notCounted("metals", bidOf("person"), cargoOfTheQuests(quests({ objective: HAUL }), "ceres"))).toBe(note);
   });
 });

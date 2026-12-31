@@ -63,6 +63,12 @@ export function isKeptForQuest(good: string, buyer: { party?: TradeParty } | nul
   return want !== undefined && (want.note !== "sells_here" || (buyer != null && !isForQuest(buyer)));
 }
 
+/** What to say of a sale of these goods here that a quest does not count, or null. The player can make it all the same. */
+export function notCounted(good: string, buyer: { party?: TradeParty } | null | undefined, wants: HoldWants): string | null {
+  const isForSale = ["sells_here", "sell_there"].includes(wants.get(canonicalCargoGoodSlug(good))?.note ?? "");
+  return isForSale && buyer != null && !isForQuest(buyer) ? "the buyer here is a person, and that does not count" : null;
+}
+
 export interface HoldStay {
   readonly line: CargoLine;
   readonly why: string;
@@ -70,7 +76,10 @@ export interface HoldStay {
 
 function whyOf(line: CargoLine, wants: HoldWants): string | null {
   const good = canonicalCargoGoodSlug(line.good);
-  if (isKeptForQuest(line.good, line.bidHere, wants)) return "for the quest";
+  if (isKeptForQuest(line.good, line.bidHere, wants)) {
+    const but = notCounted(line.good, line.bidHere, wants);
+    return but ? `for the quest, but ${but}` : "for the quest";
+  }
   const ref = goodRef(good);
   if (ref?.is_find) return "a find is sold by itself";
   if (isPartGood(line.good) || line.category === "part") return "sold one at a time";

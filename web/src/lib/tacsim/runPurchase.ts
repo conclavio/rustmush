@@ -35,6 +35,9 @@ export const goesToLocker = (at: ShipPlace): boolean =>
   Boolean(at.venueId) && !shipDockedHere(at) &&
   Boolean((at.hullDocked && at.hullPort) || at.voyage || (at.berthState && at.berthState !== "docked") || at.locker?.open);
 
+/** Whether goods that are bought here have no place to go to: no hold of the player's lies here, and the server says that no locker is open. */
+export const hasNoPlace = (at: ShipPlace): boolean => Boolean(at.venueId) && !shipDockedHere(at) && at.locker?.open === false;
+
 /**
  * Where the rest of the goods is bought, when that is not here and now: `at Stickney Yards`, or `here once your ship is here`.
  * Null where a purchase counts, and while nobody has said where the player or the ship is.
@@ -60,9 +63,9 @@ export function waitWords(need: QuestTradeNeed | null | undefined, at: ShipPlace
   return `${amount(need.leftToBuy ?? need.targetQuantity, good?.unit ?? "t")} of ${name}, bought ${where}`;
 }
 
-/** What is in the words of a purchase by hand that goes into the locker, when an open run wants the good. Else nothing. */
+/** What is in the words of a purchase by hand that goes into the open locker, when an open run wants the good. Else nothing. */
 export function lockerNote(active: readonly ActiveQuestView[], goods: readonly string[], at: ShipPlace): string {
-  if (!goesToLocker(at)) return "";
+  if (!at.locker?.open || !goesToLocker(at)) return "";
   const codes = new Set(goods.map(canonicalCargoGoodSlug));
   const run = active.find((quest) => quest.checkpoints.some((step) =>
     isOpen(step) && step.objective?.kind === "trade" && (!step.progress || stillBuys(step)) && codes.has(canonicalCargoGoodSlug(step.objective.commodity))));

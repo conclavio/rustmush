@@ -5,6 +5,7 @@ import {
   inferStationPortFromRoomEntry,
   matchesQuestTradeRow,
   type QuestTradeNeed,
+  stillToBuy,
 } from "../stores/quests.svelte";
 import { BOUGHT_BEFORE, NOT_RECORDED, type Purchase } from "./fullHold";
 import { type HoldWants, isKeptForQuest } from "./holdStays";
@@ -36,7 +37,8 @@ export function sellsElsewhere(need: QuestTradeNeed, port: string | null | undef
 /**
  * What the player still has to buy here of what a quest asks for, and what there is for it (plan PT7): the free room, the
  * cheapest offer at this port and the money. Null when nothing is left to buy, where the quest only sells, and where the
- * purchase would not count. What lies in the hold was bought already, for purchases add up.
+ * purchase would not count. Purchases add up, and the server says how much it counts. Without its figure, what lies in the hold
+ * was bought already.
  */
 export function questPurchase(
   need: QuestTradeNeed | null | undefined,
@@ -48,7 +50,8 @@ export function questPurchase(
   if (!need || !buysAt(need, port) || boughtElsewhere(need, trade) !== null) return null;
   const here = resolveCanonicalVenuePortId(port);
   const has = evaluateQuestStowageReadiness(need, stowage);
-  if (!has || has.ready) return null;
+  const qty = has ? stillToBuy(need, has) : 0;
+  if (qty <= 0) return null;
   const onBoard = here !== "" && resolveCanonicalVenuePortId(trade.venueId) === here;
   const offers = trade.asks.filter((ask) => onBoard && ask.quantity > 0 && matchesQuestTradeRow(need, ask, false));
   // The bulletin of the day has the price of an offer on a page that nobody has read.
@@ -58,7 +61,7 @@ export function questPurchase(
     ...quotes.filter((quote) => resolveCanonicalVenuePortId(quote.venue) === here).map((quote) => quote.bestAskMinor ?? 0),
   ].filter((minor) => minor > 0);
   return {
-    qty: has.targetQty - has.currentQty,
+    qty,
     unit: goodsById.get(need.commoditySlug)?.ledgerUnit ?? "t",
     room: computeRemainingFitUnits({ goodId: need.commoditySlug }, goodsById, stowage!),
     priceMinor: prices.length > 0 ? Math.min(...prices) : null,
@@ -69,7 +72,7 @@ export function questPurchase(
 /**
  * What to say while goods that a quest has the player buy are aboard and the server has not said that it recorded the
  * purchase, or null. It counts only what was bought after the quest was accepted, but fuel and stores also when they
- * were aboard before.
+ * were aboard before. Of a run that it counts it says itself why something does not count, in the words of the step.
  */
 export function purchaseUnrecorded(needs: readonly QuestTradeNeed[], stowage: StowageSnapshot | null): string | null {
   const unsaid = needs.find((need) => {

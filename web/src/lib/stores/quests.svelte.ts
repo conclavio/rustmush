@@ -226,6 +226,17 @@ export function extractSurfaceMiningPrepActions(
   return mining.recoverRig ? [{ label: "Recover Rig", command: recoverCmd }] : [];
 }
 
+/**
+ * How much of what lies in the hold the quest counts. Of a run that still buys, the server says how much: goods that were bought
+ * before the quest, or came aboard out of a locker, are in the hold too. Unity's rule is `QuestTradeNeed.Aboard`.
+ */
+const countedAboard = ({ wantsSell, intoHold, leftToBuy, targetQuantity }: QuestTradeNeed, held: number): number =>
+  wantsSell && intoHold && leftToBuy !== undefined ? Math.min(held, Math.max(0, targetQuantity - leftToBuy)) : held;
+
+/** What is still to be bought, as the server counts it, or else what is not aboard. */
+export const stillToBuy = (need: QuestTradeNeed, has: QuestStowageReadiness): number =>
+  need.leftToBuy ?? Math.max(0, has.targetQty - has.currentQty);
+
 export function evaluateQuestStowageReadiness(
   need: QuestTradeNeed | null,
   stowage:
@@ -273,6 +284,7 @@ export function evaluateQuestStowageReadiness(
       currentQty += Math.max(0, line.qty);
     }
   }
+  currentQty = countedAboard(need, currentQty);
   return {
     commoditySlug: need.commoditySlug,
     label,
@@ -691,6 +703,7 @@ export function departureCheck(
         cargoQty += Math.max(0, line.qty);
       }
     }
+    cargoQty = countedAboard(need, cargoQty);
     cargoOk = cargoQty >= cargoTarget;
   }
 
@@ -774,7 +787,7 @@ export function needsOriginPortProcurement(
   if (!need || !need.wantsBuy) return false;
   if (need.commoditySlug === "propellant" || need.commoditySlug === "provisions") return false;
   const readiness = evaluateQuestStowageReadiness(need, stowage);
-  return readiness !== null && !readiness.ready;
+  return readiness !== null && stillToBuy(need, readiness) > 0;
 }
 
 /** Whether what the quest asks for is sold at `port`: that of the step's own room. */
@@ -1044,7 +1057,10 @@ export function resolveStowageObjectiveRoom(
       cargoLines: stowage.cargoLines ?? [],
     };
     const firstUnsatisfied =
-      needs.find((n) => evaluateQuestStowageReadiness(n, normalizedStowage)?.ready !== true) ?? null;
+      needs.find((n) => {
+        const has = evaluateQuestStowageReadiness(n, normalizedStowage);
+        return has === null || stillToBuy(n, has) > 0;
+      }) ?? null;
     if (firstUnsatisfied) {
       if (firstUnsatisfied.roomEntry) return firstUnsatisfied.roomEntry;
       if (firstUnsatisfied.commoditySlug === "provisions") return "room.c08_chandlery";
@@ -1831,7 +1847,8 @@ export function resolveContextualTradeNeed(
 
   const isBuyAlreadySatisfied = (n: QuestTradeNeed): boolean => {
     if (!n.wantsBuy || n.wantsSell || !stowage) return false;
-    return evaluateQuestStowageReadiness(n, stowage)?.ready === true;
+    const has = evaluateQuestStowageReadiness(n, stowage);
+    return has !== null && stillToBuy(n, has) === 0;
   };
 
   const unsatisfied = needs.filter((n) => !isBuyAlreadySatisfied(n));

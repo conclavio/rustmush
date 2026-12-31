@@ -18,6 +18,12 @@ import { plainText } from "../render";
  * `MAX_REQUEST_OPTIONS` (a Rust const, not a ts-rs type). */
 export const MAX_REQUEST_OPTIONS = 32;
 
+/** The most bytes of a written answer that the server takes: `MAX_REQUEST_TEXT_BYTES`, a Rust const too. It drops a longer one, and says nothing. */
+const MOST_TEXT_BYTES = 2_048;
+
+/** Whether the server would take the words of an answer. */
+export const answerFits = (words: string): boolean => new TextEncoder().encode(words).length <= MOST_TEXT_BYTES;
+
 /** The most answers that go out once more on a new connection. */
 const MOST_ANSWERED = 8;
 

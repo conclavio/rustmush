@@ -45,10 +45,11 @@ The DM channel is resolved idempotently for each follow and is no longer written
 Run `npm run dev` in `web`, then open `/tests/ui-review.html`. The fixture mounts the real Game and RequestModal components, uses a fake local transport, and records submitted frames in scrollback. It never connects to the game or Discord.
 
 1. Focus the notifications button: Enter activates it; Tab advances to the theme button.
-2. Click **Ask after 3s**, focus the composer, and type a draft. The request focuses Yes, hides the background from the accessibility tree, and typing cannot change that draft. Tab and Shift+Tab wrap through the request controls. Escape sends Cancel and restores the draft and focus.
-3. **Queue asks** opens a confirm followed by text. Enter on Yes advances to the text field; submitting text restores the original control's focus.
+2. Click **Ask after 3s**, focus the composer, and type a draft. The request waits on a card, `1 question waits`, and takes neither the focus nor a key. **Answer** on the card opens it as a dialog: no button has the focus, the background is hidden from the accessibility tree, and typing cannot change the draft. Tab and Shift+Tab wrap through the request controls. Escape sends nothing: the request goes back to the card, and the draft and the focus are restored. **Do not answer** sends Cancel.
+3. **Queue asks** opens a confirm, and the text waits behind it. Yes, by a click or by Tab and Enter, opens the text request. A dialog that has just opened takes no press for half a second, so a double click on Yes answers one request. Submitting the text restores the original control's focus.
 4. **Offline ask** refuses sends for 15 seconds. Submit text and verify the inline error and retained value. Retry after recovery and verify the original epoch/id/value in scrollback.
-5. At a 375 × 812 viewport, verify the bottom sheet, visible actions, and bounded width. Restore the viewport afterward.
+5. Press F10 for the Mind workshop, focus one of its fields, and let a request come. The card stands inside the workshop, where it can be seen and pressed.
+6. At a 375 × 812 viewport, verify the bottom sheet, visible actions, and bounded width. Restore the viewport afterward.
 
 These browser checks passed during implementation, including the phone viewport and reconnect retry. The temporary browser tab and development server were closed afterward.
 
