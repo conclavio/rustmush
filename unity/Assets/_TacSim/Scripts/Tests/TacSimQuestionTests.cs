@@ -350,7 +350,6 @@ namespace TacSim.Tests
             Assert.IsTrue(panel.ButtonOf("Send").interactable);
             Frame(stage);
 
-            // The engine puts the old words back on Esc, and tells it before the client hears the key.
             TacSimSidePanelTests.Escapes(panel.Field.Input);
             hud.HandleEscape();
             Assert.AreEqual((true, "The quiet hour"), (panel.IsOpen, panel.Field.Input.text));
@@ -360,7 +359,6 @@ namespace TacSim.Tests
             Frame(stage);
             Answer(stage);
             Assert.AreEqual("The quiet hour", panel.Field.Input.text);
-            typeof(InputField).GetProperty("wasCanceled").SetValue(panel.Field.Input, false);
             panel.Field.Input.text = new string('é', 1025);
             StringAssert.Contains(TacSimQuestionPage.TooLong, panel.Words);
             panel.Field.Input.onSubmit.Invoke(panel.Field.Input.text);

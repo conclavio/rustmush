@@ -199,14 +199,6 @@ namespace TacSim.UI
         /// <summary>The field under the foot while it stands, and those that stand in a part of the page.</summary>
         private readonly List<TacSimKitField> _fields = new List<TacSimKitField>();
 
-        /// <summary>The player presses Esc in a field: it lets go, and the words stay.</summary>
-        internal bool LeavesField()
-        {
-            bool left = false;
-            foreach (var field in _fields) left |= field.Leave();
-            return left;
-        }
-
         /// <summary>The player presses Enter while no field has the keys.</summary>
         internal bool TakesEnter()
         {

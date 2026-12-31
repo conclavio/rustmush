@@ -57,20 +57,7 @@ namespace TacSim.UI
         public bool IsStudioOpen => _windowRoot != null && _windowRoot.activeSelf;
         internal RectTransform Window => _windowRoot != null ? (RectTransform)_windowRoot.transform : null;
 
-        public bool HasFocusedInput =>
-            IsStudioOpen && (
-                (_fieldAInput != null && _fieldAInput.isFocused) ||
-                (_fieldBInput != null && _fieldBInput.isFocused) ||
-                (_fieldCInput != null && _fieldCInput.isFocused) ||
-                (_bodyInput != null && _bodyInput.isFocused) ||
-                (_assistBriefInput != null && _assistBriefInput.isFocused) ||
-                (_rawJsonInput != null && _rawJsonInput.isFocused) ||
-                (_packList != null && _packList.Filter.isFocused) ||
-                (_entryList != null && _entryList.Filter.isFocused) ||
-                (_wizardNameInput != null && _wizardNameInput.isFocused) ||
-                (_wizardSlugInput != null && _wizardSlugInput.isFocused) ||
-                ToolHasFocus ||
-                (_stationLayoutView != null && _stationLayoutView.HasFocusedInput));
+        public bool HasFocusedInput => IsStudioOpen && TacSimTextFields.Focused is { } field && field.transform.IsChildOf(Window);
 
         public bool CanOpenViaHotkey =>
             _ws != null &&
@@ -463,9 +450,10 @@ namespace TacSim.UI
             {
                 ToggleStudio();
             }
-            else if (IsStudioOpen && Input.GetKeyDown(KeyCode.Escape) && !HasFocusedInput)
+            else if (IsStudioOpen && hud == null && Input.GetKeyDown(KeyCode.Escape))
             {
-                SetStudioOpen(false);
+                // With a HUD, that one hears the key for all windows (`TacSimHudController.HandleEscape`).
+                if (!TacSimTextFields.TookEsc) SetStudioOpen(false);
             }
             else if (IsStudioOpen && !HasFocusedInput && !otherInputFocused)
             {
@@ -4620,7 +4608,7 @@ namespace TacSim.UI
             go.AddComponent<RectTransform>();
             var img = go.AddComponent<Image>();
             TacSimUiTheme.ApplyPanelChrome(img, new Color(0.03f, 0.05f, 0.09f, 0.96f), TacSimUiTheme.ChromeKind.Input);
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             input.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
 
             var txt = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1f));

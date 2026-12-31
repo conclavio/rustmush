@@ -24,7 +24,7 @@ namespace TacSim.Tests
             "BookCardsPanel", "VaultLotInspectorPanel", "TreasuryGovernancePanel", "AssetsPanel", "VaultsPanel", "JobCardsPanel", "IndustryOrderCardsPanel", "IndustryCatalogPanel", "OperationsPanel",
         };
 
-        private static void With(string id, Action<ScreenStage> check)
+        internal static void With(string id, Action<ScreenStage> check)
         {
             var picture = ScreenPictures.All.First(one => one.Id == id);
             using var stage = new ScreenStage(picture);
@@ -400,7 +400,7 @@ namespace TacSim.Tests
             return keys;
         }
 
-        private static void WithKeys(string id, Action<ScreenStage> check) => With(id, stage =>
+        internal static void WithKeys(string id, Action<ScreenStage> check) => With(id, stage =>
         {
             var before = EventSystem.current;
             var events = new GameObject("Events").AddComponent<EventSystem>();
@@ -414,7 +414,7 @@ namespace TacSim.Tests
         });
 
         /// <summary>The player has written "4" in the field a frame ago, and what stood there is gone.</summary>
-        private static void Writes(ScreenStage stage, InputField field)
+        internal static void Writes(ScreenStage stage, InputField field)
         {
             field.DeactivateInputField();
             field.SetTextWithoutNotify("before");
@@ -425,25 +425,31 @@ namespace TacSim.Tests
         }
 
         /// <summary>A frame with these letters and then Esc in it. The selected field gets the keys before the client does, as in the engine.</summary>
-        private static void Esc(ScreenStage stage, string letters = "")
+        internal static void Esc(ScreenStage stage, string letters = "")
+        {
+            InAFrame(letters, () =>
+            {
+                var events = EventSystem.current;
+                if (events.currentSelectedGameObject != null) events.currentSelectedGameObject.GetComponent<InputField>().OnUpdateSelected(new BaseEventData(events));
+                stage.Hud.HandleEscape();
+            });
+            stage.Hud.NoteWhoHasTheKeys();
+        }
+
+        /// <summary>What happens in a frame with these letters and then Esc.</summary>
+        internal static void InAFrame(string letters, Action happens)
         {
             var coming = Keys<Queue<Event>>(typeof(Event), "Coming");
             var pressed = Keys<HashSet<KeyCode>>(typeof(Input), "Pressed");
             foreach (char letter in letters) coming.Enqueue(new Event { character = letter });
             coming.Enqueue(new Event { keyCode = KeyCode.Escape });
             pressed.Add(KeyCode.Escape);
-            try
-            {
-                var events = EventSystem.current;
-                if (events.currentSelectedGameObject != null) events.currentSelectedGameObject.GetComponent<InputField>().OnUpdateSelected(new BaseEventData(events));
-                stage.Hud.HandleEscape();
-            }
+            try { happens(); }
             finally
             {
                 coming.Clear();
                 pressed.Clear();
             }
-            stage.Hud.NoteWhoHasTheKeys();
         }
 
         /// <summary>Where a part stands in the window. A desk that is drawn again makes its fields anew.</summary>
@@ -515,41 +521,24 @@ namespace TacSim.Tests
             Assert.AreEqual((false, true), (stage.Hud.EconomyPanels.WaitsForSecondPress, stage.Hud.IsTradePanelOpen));
         });
 
-        /// <summary>The field under another window can still have the keys, and a window over it has fields of its own.</summary>
+        /// <summary>The field under another window can still have the keys, and nobody sees it. A window over it has fields of its own.</summary>
         [TestCase(false)]
         [TestCase(true)]
-        public void AWindowOverTheTerminalClosesAtOnce(bool typesThere) => WithKeys("sailing-plan", stage =>
+        public void InAWindowOverTheTerminalEscIsForItsOwnFields(bool typesThere) => WithKeys("sailing-plan", stage =>
         {
             var hud = stage.Hud;
-            if (!typesThere) Writes(stage, Body(stage).GetComponentsInChildren<InputField>().First());
-            hud.CommandPalette.SetOpen(true);
-            var search = hud.WindowStack.TopWindow.GetComponentsInChildren<InputField>().First();
-            if (typesThere) Writes(stage, search);
-            Esc(stage, "2");
-            Assert.AreEqual((false, true), (hud.CommandPalette.IsOpen, hud.IsTradePanelOpen));
+            Writes(stage, Body(stage).GetComponentsInChildren<InputField>().First());
+            hud.KeybindHelp.SetOpen(true);
+            if (typesThere)
+            {
+                EventSystem.current.currentSelectedGameObject.GetComponent<InputField>().DeactivateInputField();
+                var macro = hud.WindowStack.TopWindow.GetComponentsInChildren<InputField>().First();
+                Writes(stage, macro);
+                Esc(stage, "2");
+                Assert.AreEqual((true, "42"), (hud.KeybindHelp.IsOpen, macro.text));
+            }
+            Esc(stage);
+            Assert.AreEqual((false, true), (hud.KeybindHelp.IsOpen, hud.IsTradePanelOpen));
         });
-
-        [Test]
-        public void OutsideOfTheTerminalEscTakesTheWordsBack()
-        {
-            var go = new GameObject("Plain");
-            try
-            {
-                var field = TacSimTextFields.AddTo(go);
-                field.text = "before";
-                field.ActivateInputField();
-                field.text = "after";
-                var pressed = Keys<HashSet<KeyCode>>(typeof(Input), "Pressed");
-                pressed.Add(KeyCode.Escape);
-                Keys<Queue<Event>>(typeof(Event), "Coming").Enqueue(new Event { keyCode = KeyCode.Escape });
-                try { field.OnUpdateSelected(new BaseEventData(null)); }
-                finally { pressed.Clear(); }
-                Assert.AreEqual(("before", false), (field.text, field.isFocused));
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(go);
-            }
-        }
     }
 }

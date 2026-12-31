@@ -1720,7 +1720,7 @@ namespace TacSim.UI
             {
                 TryHandleHotkeyToggle();
             }
-            else if (IsTerminalOpen && Input.GetKeyDown(KeyCode.Escape) && ResolveActiveHud() == null)
+            else if (IsTerminalOpen && Input.GetKeyDown(KeyCode.Escape) && ResolveActiveHud() == null && !TacSimTextFields.TookEsc)
             {
                 // When HUD is present, `TacSimHudController.Update()` runs unified single-layer Escape priority (`U-H30`).
                 SetTerminalOpen(false);

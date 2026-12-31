@@ -54,6 +54,7 @@ namespace TacSim.UI
         /// <summary>The window that was on top when the menu opened.</summary>
         private RectTransform _over;
 
+        internal RectTransform Window => _root;
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
         /// <summary>The player has pressed twice, and the client waits for the server's goodbye.</summary>
         public bool Leaves { get; private set; }
