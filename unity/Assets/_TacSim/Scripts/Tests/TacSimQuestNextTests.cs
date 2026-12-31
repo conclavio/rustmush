@@ -63,6 +63,7 @@ namespace TacSim.Tests
         [TestCase("rm m -", false)]
         [TestCase("rm rm", false, Description = "all of it is recorded, and nothing is to be checked")]
         [TestCase("!m -", true, Description = "whom one has met is recorded there, before anything else")]
+        [TestCase("!- m", false, Description = "nobody was met yet")]
         [TestCase("m !-", true)]
         [TestCase("m m !-", true)]
         public void AStepIsRecordedFirst_ByTheRuleOfTheServer(string steps, bool records)
@@ -205,9 +206,18 @@ namespace TacSim.Tests
             // The hold has to be empty for the refit, and what is in it is sold here.
             Quests(stage, One(QuestFrames.InHand(Tour, QuestFrames.Refit, 0)));
             Assert.AreEqual(("Clear the hold", Exchange), Now());
+            journal.OpenQuestDialogByKey(QuestFrames.KeyOf(Tour, QuestFrames.Refit));
+            Assert.IsNull(journal.QuestPanel.ButtonOf("Show route"), "the page sends nobody to the yard with a full hold");
+            journal.CloseQuestDialog();
             Ship(stage);
             Quests(stage, One(QuestFrames.InHand(Tour, QuestFrames.Refit, 0)));
             Assert.AreEqual(("Show route", Registry), Now());
+            // Between two steps of the tour: the flight to the next person lacks provisions.
+            Ship(stage, tank: 78);
+            Quests(stage, done: QuestFrames.TourUpTo(7));
+            Assert.AreEqual(("Show route", "Co-op Chandlery · 1 room", Chandlery), (journal.ShownCard.Main.Label, journal.ShownCard.RoomWords, stage.Hud.DeckMap.QuestRoom));
+            journal.TriggerTrackerQuickAction();
+            Assert.AreEqual(Chandlery, stage.Game.Wayfinder.TargetId);
         });
 
         // ---- Where it is --------------------------------------------------------------------------------------

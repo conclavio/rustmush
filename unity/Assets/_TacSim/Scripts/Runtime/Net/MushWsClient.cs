@@ -675,10 +675,9 @@ namespace TacSim.Net
             return SendInvoke("unit_design", designRequest);
         }
 
-        /// <summary>The last answers to the questions of the game, and when they were given.</summary>
-        private readonly List<(string Json, double At)> _answered = new List<(string, double)>();
+        /// <summary>The last answers to the questions of the game, as they went out.</summary>
+        private readonly List<string> _answered = new List<string>();
         private const int MostAnswered = 8;
-        private const double AnsweredSeconds = 600.0;
 
         /// <returns>False when it did not go out, so that the player can answer again.</returns>
         public bool SendAnswer(MushServerRequest asked, MushAnswer answer)
@@ -687,7 +686,7 @@ namespace TacSim.Net
             string json = MushProtocol.BuildAnswer(asked.Id, asked.Epoch, answer);
             if (!EnqueueRaw(json)) return false;
             if (_answered.Count == MostAnswered) _answered.RemoveAt(0);
-            _answered.Add((json, MonotonicSeconds()));
+            _answered.Add(json);
             return true;
         }
 
@@ -697,8 +696,7 @@ namespace TacSim.Net
         /// </summary>
         private void AnswerAgain()
         {
-            _answered.RemoveAll(one => MonotonicSeconds() > one.At + AnsweredSeconds);
-            foreach (var (json, _) in _answered) EnqueueRaw(json);
+            foreach (string answer in _answered) EnqueueRaw(answer);
         }
 
         public JsonNode GetPanelFeed(string feedId)

@@ -173,6 +173,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void WhoWasMetIsRecordedInThatRoom_BeforeWhatCanBeDoneHere()
+        {
+            // The player has met somebody in the Registry, has not recorded it, and went on to the Exchange, where the next two steps are done.
+            Journal.ObserveRoom("#7", Exchange);
+            string Here(string title, string kind) => Step(title, Chandlery, kind).Replace(@"""also_rooms"":[]", @"""also_rooms"":[""#7""]");
+            foreach (string kind in new[] { "prospecting_license", "rig_aboard" })
+            {
+                Show(Quest(Side, "Fit out", Next("Record this step", Registry), Step("Meet Nadia", Registry, ready: true), Here("The next one", kind)));
+                Assert.AreEqual(("Show route", Registry), (Card.Main.Label, Journal.NextPlaceOf(Journal.GetTrackedActiveQuest())), kind);
+            }
+        }
+
+        [Test]
         public void TheRoomIsWhereAPressWalksTo_AndTheButtonShowsTheWay()
         {
             Show(Quest(Side, "Someone at the next table", Next("Meet Nadia", Registry), Step("Meet Nadia", Registry)));
