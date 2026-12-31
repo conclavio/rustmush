@@ -459,43 +459,5 @@ namespace TacSim.Space
             }
             return pts;
         }
-
-        public List<Vector2> ComputeRoutePolylineUv(SolarChartRoute route, float zoom, Vector2 panUv, float tiltDeg, float yawDeg)
-        {
-            var pts = new List<Vector2>();
-            if (route == null) return pts;
-            for (int i = 0; i < route.Legs.Count; i++)
-            {
-                var leg = route.Legs[i];
-                var fromBody = FindBody(leg.From);
-                var toBody = FindBody(leg.To);
-                if (i == 0 && fromBody != null)
-                    pts.Add(ProjectBodyToUv(fromBody, zoom, panUv, tiltDeg, yawDeg, out _));
-                if (toBody != null)
-                    pts.Add(ProjectBodyToUv(toBody, zoom, panUv, tiltDeg, yawDeg, out _));
-            }
-            return pts;
-        }
-
-        public SolarChartBody FindNearestPrimaryBody(Vector2 clickUv, float zoom, Vector2 panUv, float tiltDeg, float yawDeg, float maxDistUv = 0.06f)
-        {
-            SolarChartBody best = null;
-            float bestDistSq = maxDistUv * maxDistUv;
-            for (int i = 0; i < Bodies.Count; i++)
-            {
-                var b = Bodies[i];
-                if (!string.IsNullOrEmpty(b.ParentId)) continue;
-                Vector2 uv = ProjectBodyToUv(b, zoom, panUv, tiltDeg, yawDeg, out _);
-                float dx = uv.x - clickUv.x;
-                float dy = uv.y - clickUv.y;
-                float dSq = dx * dx + dy * dy;
-                if (dSq < bestDistSq)
-                {
-                    bestDistSq = dSq;
-                    best = b;
-                }
-            }
-            return best;
-        }
     }
 }

@@ -124,6 +124,21 @@ namespace TacSim.Tests
             Assert.AreEqual("1600 x 900", TacSimDisplayOptions.ComputeDefaultWindowSize(1680, 1050, 1f).Label);
         }
 
+        [Test]
+        public void ANewScaleHoldsAtOnce_SoThatTheTextsAreDrawnAgainAtIt()
+        {
+            var root = new GameObject("Scale", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                TacSimScreenFit.Set(root.AddComponent<UnityEngine.UI.CanvasScaler>(), 1.2f);
+                Assert.AreEqual(1.2f, root.GetComponent<Canvas>().scaleFactor, 0.0001f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         private static void Window(int width, int height) => Screen.SetResolution(width, height, Screen.fullScreenMode);
 
         private void Pulled(int width, int height)

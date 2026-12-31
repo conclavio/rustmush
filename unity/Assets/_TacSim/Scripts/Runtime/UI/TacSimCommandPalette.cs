@@ -1399,7 +1399,7 @@ namespace TacSim.UI
 
             // 1. UI Windows & Quick Controls
             _allEntries.Add(new PaletteEntry("UI", "Open Pilot & Vessel Dossier [C]", "Avatar swap, cargo, space fit & ground rigs", () => OnUiActionRequested?.Invoke("ui:sheet")));
-            _allEntries.Add(new PaletteEntry("UI", "Open Solar System Holo-Orrery [M]", "2D/3D heliocentric navigation chart", () => OnUiActionRequested?.Invoke("ui:solar_map")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Solar Chart [M]", "The sky, the ports and sites by flight time, and the belts", () => OnUiActionRequested?.Invoke("ui:solar_map"), "orrery map system navigation"));
             _allEntries.Add(new PaletteEntry("UI", "Open Planetary Ground Survey Chart [G]", "Live body.ground mineral wash & landing sites", () => OnUiActionRequested?.Invoke("ui:ground_chart")));
             _allEntries.Add(new PaletteEntry("UI", "Open Nav Directory & Room Roster [N]", "3D wayfinder directory, cast & active ops", () => OnUiActionRequested?.Invoke("ui:ops_dir")));
             _allEntries.Add(new PaletteEntry("UI", "Open Social, Online Pilots, IC Mail & Channels [O]", "Live WHO roster, @mail inbox/compose & comsys channels", () => OnUiActionRequested?.Invoke("ui:social")));
@@ -1478,7 +1478,7 @@ namespace TacSim.UI
             foreach (string slug in TacSimReference.PortIds)
             {
                 string label = TacSimReference.PortName(slug);
-                _allEntries.Add(new PaletteEntry("SOLAR PORT", $"Chart & Plan: {label}", $"Inspect {slug} in Solar Orrery [M]", () => OnInspectSolarPortRequested?.Invoke(slug)));
+                _allEntries.Add(new PaletteEntry("SOLAR PORT", $"Chart & Plan: {label}", $"Inspect {slug} in the solar chart [M]", () => OnInspectSolarPortRequested?.Invoke(slug)));
             }
 
             // 4b. Staff Content Studio & Builder Workbench (`[Shift+F8]`)

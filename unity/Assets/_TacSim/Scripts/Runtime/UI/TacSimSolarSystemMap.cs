@@ -113,10 +113,6 @@ namespace TacSim.UI
         partial void PutSky();
         partial void PutPlaces();
         partial void PutBelts();
-        // The panes of before, for each part that has no view yet. They go with their files.
-        partial void PutOldSky();
-        partial void PutOldPlaces();
-        partial void PutOldBelts();
 
         public void BuildModal(Transform canvasRoot, Font sharedFont)
         {
@@ -139,9 +135,6 @@ namespace TacSim.UI
             PutSky();
             PutPlaces();
             PutBelts();
-            if (SkyView == null) PutOldSky();
-            if (PlacesView == null) PutOldPlaces();
-            if (BeltsView == null) PutOldBelts();
             foreach (var view in Views) view.SetShown(false);
             _isStale = true;
         }

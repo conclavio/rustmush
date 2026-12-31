@@ -14,7 +14,7 @@ namespace TacSim.UI
         private const float LineGap = 10f;
 
         private readonly TacSimSolarSystemMap _map;
-        private readonly RectTransform _root, _box;
+        private readonly RectTransform _root;
         private readonly TacSimKitLine _figures;
         private readonly Text _quest;
         private readonly Image _diamond;
@@ -36,8 +36,7 @@ namespace TacSim.UI
             _quest = TacSimBarParts.Word(_root, map.Font, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, TacSimPalette.Amber);
             _quest.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(_quest);
-            _box = TacSimBarParts.Box(_root, "PlaceTable");
-            List = new TacSimKitList(_box, map.Font, map.Desk, map.AskForChart, new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() }, TacSimKitTable.Low);
+            List = new TacSimKitList(TacSimBarParts.Box(_root, "PlaceTable"), map.Font, map.Desk, map.AskForChart, new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() }, TacSimKitTable.Low);
             Card = new TacSimChartPlaceCard(map, _root, map.Font);
             _root.gameObject.AddComponent<TacSimKitListFrame>().On = Follow;
         }
@@ -77,7 +76,7 @@ namespace TacSim.UI
             float top = DrawOver(state, stand, rows, size.x), room = size.y - top;
             List.Table.Columns = TacSimChartRows.Columns(state, stand.IsAway);
             DrawTable(state, rows, top, size.x);
-            var (table, card) = TacSimChartCard.Share(room, Needs);
+            var (table, card) = TacSimChartCard.Share(room, List.Needs);
             if (table != _high)
             {
                 _high = table;
@@ -93,16 +92,6 @@ namespace TacSim.UI
         {
             List.Place(0f, top, width, _high);
             List.Draw(state.View, rows, NoFlight);
-        }
-
-        /// <summary>The head, what is pinned under it, and all rows.</summary>
-        private float Needs
-        {
-            get
-            {
-                var pinned = (RectTransform)_box.Find("ListNotices");
-                return TacSimKitTable.HeadHeight + (pinned != null && pinned.gameObject.activeSelf ? pinned.sizeDelta.y : 0f) + List.ContentHeight;
-            }
         }
 
         private void Open(string venue)

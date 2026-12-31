@@ -131,7 +131,7 @@ namespace TacSim.Tests
             Assert.AreEqual((1, 2), (Ways(true).Count, Ways(false).Count));
             Assert.AreEqual((PlaceOf("ceres"), PlaceOf("mars")), (Ways(true)[0].Points[0], Ways(true)[0].Points[1]));
             Assert.IsTrue(_sky.HasQuest);
-            StringAssert.Contains("The quest’s place", Legend);
+            StringAssert.Contains("The quest's place", Legend);
             // Around "here" the ring of the pick is the wider one.
             _pick.PickPort("ahuna");
             Draw();
@@ -513,7 +513,7 @@ namespace TacSim.Tests
             Ship(Voyage("Ceres Freeport", "Stickney Yards", 500, 14_430));
             Assert.AreEqual(3, _sky.Says.Count());
             StringAssert.DoesNotContain("log scale", Says);
-            Assert.AreEqual("The ship | The port ahead | Has a port | No port | Flown so far | The quest’s place", Legend);
+            Assert.AreEqual("The ship | The port ahead | Has a port | No port | Flown so far | The quest's place", Legend);
             _trade = null;
             Draw();
             StringAssert.Contains("log scale", Says);

@@ -5034,10 +5034,6 @@ namespace TacSim.Tests
             var uvTilted = frame.ProjectBodyToUv(ceres, 1.0f, UnityEngine.Vector2.zero, tiltDeg: 38f, yawDeg: 0f, out var footTilted);
             Assert.Greater(uvTilted.y, footTilted.y, "Inclined Ceres (+9.4 deg lat) must lift above ecliptic plane in 3D tilt mode");
 
-            // Hit-testing selects nearest primary body cleanly
-            var hit = frame.FindNearestPrimaryBody(uvTilted, 1.0f, UnityEngine.Vector2.zero, tiltDeg: 38f, yawDeg: 0f);
-            Assert.AreEqual("ceres", hit?.Id);
-
             // The least fuel is on another day than the fastest one
             var window = frame.FindWindowForPort("stickney");
             Assert.IsFalse(window.IsTheSameEveryDay);
@@ -10989,7 +10985,7 @@ namespace TacSim.Tests
 
                 // 2. Solar System Orrery highlights Mars/Stickney with golden objective ring & 1-click focus
                 Assert.AreEqual("stickney", hud.SolarMap.QuestDestinationPortId);
-                Assert.IsTrue(hud.SolarMap.LastOrreryHasQuestDestinationRing, "Solar Orrery must draw golden quest objective ring around destination body");
+                Assert.IsTrue(hud.SolarMap.LastOrreryHasQuestDestinationRing, "the sky has the diamond of the quest at its body");
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("stickney", hud.SolarMap.SelectedPortId);
                 StringAssert.Contains("the quest's place", hud.SolarMap.DossierSnapshot);
@@ -16054,7 +16050,7 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 Assert.AreEqual("ceres", hud.SolarMap.QuestMiningBodyId);
-                Assert.IsTrue(hud.SolarMap.LastOrreryHasQuestDestinationRing, "Pre-mine Step 3 must ring Ceres on the Holo-Orrery");
+                Assert.IsTrue(hud.SolarMap.LastOrreryHasQuestDestinationRing, "before the ore is mined the quest's diamond is at Ceres");
 
                 // 2. Post-mine Step 3 -> transitions to Ceres return destination with Step 4/8 focus button
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{

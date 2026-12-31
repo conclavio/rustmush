@@ -58,8 +58,15 @@ namespace TacSim.UI
             scaler.scaleFactor = scale;
             // Else Unity turns the colors to linear light in 8 bits, where the dark ones of the palette all fall on two or three steps.
             var canvas = scaler.GetComponent<Canvas>();
-            if (canvas != null) canvas.vertexColorAlwaysGammaSpace = true;
+            if (canvas != null)
+            {
+                canvas.vertexColorAlwaysGammaSpace = true;
+                // The scaler tells it only in its next frame, and what is drawn again below would still be drawn at the scale of before.
+                if (other) canvas.scaleFactor = scale;
+            }
             if (!other) return;
+            // The engine draws a text again for new words or a new box alone. At another scale the letters of before would only be made larger, and blurred.
+            foreach (var text in scaler.GetComponentsInChildren<Text>()) text.SetVerticesDirty();
             // The lines are whole pixels, so each scale has a mesh of its own.
             foreach (var chrome in scaler.GetComponentsInChildren<TacSimChrome>(true)) chrome.Redraw();
         }

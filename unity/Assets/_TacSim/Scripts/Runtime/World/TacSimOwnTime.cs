@@ -15,7 +15,7 @@ namespace TacSim.World
         /// <summary>The minutes from UTC in place of those of this computer, for tests.</summary>
         internal static int? ZoneMinutesForTests;
 
-        public static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        public static long Now => new DateTimeOffset(Time.UtcNow).ToUnixTimeSeconds();
 
         private static DateTime At(long secs) => DateTimeOffset.FromUnixTimeSeconds(secs).UtcDateTime;
         private static string Hour(long secs) => At(secs).ToString("HH:mm", CultureInfo.InvariantCulture);

@@ -125,6 +125,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ANameLeavesTheWayToThePickInSight_WhereItHasAnotherSide()
+        {
+            var one = Mark("one", 280f, 280f, 0);
+            TacSimChartSide Of(Vector2 to, Func<string, TacSimChartSide?> first, params TacSimChartMark[] others) => TacSimChartNames.Place(others.Prepend(one).ToArray(), Size, _ => 40f, first, new[] { (one.At, to) })[0].Side;
+            Assert.AreEqual((TacSimChartSide.Left, TacSimChartSide.Right, TacSimChartSide.Right), (Of(new Vector2(500f, 290f), null), Of(new Vector2(60f, 270f), null), Of(new Vector2(280f, 20f), null)));
+            Assert.AreEqual(TacSimChartSide.Right, Of(new Vector2(500f, 290f), null, Mark("l", 260f, 280f), Mark("a", 280f, 266f), Mark("b", 280f, 294f)), "it lies on the way before it lies on a dot");
+            Assert.AreEqual(TacSimChartSide.Right, Of(new Vector2(500f, 290f), _ => TacSimChartSide.Right), "while the picture is turned it does not jump");
+            var box = new Rect(10f, 10f, 20f, 10f);
+            bool Meets(float x, float y, float toX, float toY) => TacSimChartNames.Meets(new Vector2(x, y), new Vector2(toX, toY), box);
+            Assert.AreEqual((true, true, false, false, false, true), (Meets(0f, 15f, 40f, 15f), Meets(15f, 15f, 16f, 15f), Meets(0f, 15f, 9f, 15f), Meets(0f, 21f, 40f, 21f), Meets(0f, 0f, 8f, 40f), Meets(20f, 0f, 20f, 40f)));
+        }
+
+        [Test]
         public void WhereNoSideIsFree_OnlyTheFirstKindsStay_AndTheyLieOnADotBeforeTheyLieOnAName()
         {
             var around = new[] { Mark("r", 300f, 280f, 6), Mark("l", 260f, 280f, 6), Mark("a", 280f, 266f, 6), Mark("b", 280f, 294f, 6) };

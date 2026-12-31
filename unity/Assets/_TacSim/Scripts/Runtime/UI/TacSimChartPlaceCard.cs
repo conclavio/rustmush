@@ -53,8 +53,6 @@ namespace TacSim.UI
             bool isBody = pick.Kind == TacSimChartPicks.Body;
             TacSimKitWords.Switch(Frame.Root, Sky != null && (place != null || isBody || here != null));
             Frame.Begin(place != null ? $"place:{place.Venue}" : isBody ? $"body:{pick.Body}" : $"here:{here?.Venue}");
-            // The frame lays out a head also while there is no chart and the card is off the screen.
-            Frame.Head(string.Empty, TacSimKitInk.Plain, string.Empty, null, false);
             if (Sky != null)
             {
                 if (place != null) DrawPlace(place, trades.Of(place), acts);

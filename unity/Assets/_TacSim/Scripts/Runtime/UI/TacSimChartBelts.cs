@@ -122,7 +122,7 @@ namespace TacSim.UI
                 _list.Place(0f, TableTop, size.x, table);
                 _list.Draw(view, rows, string.Empty);
                 // Why nothing can be sent stands in it as well, and a row with more words is higher.
-                float more = Needs;
+                float more = _list.Needs;
                 if (Mathf.Abs(more - needs) < 0.5f || i == 1)
                 {
                     _missing.Root.anchoredPosition = new Vector2(0f, -(TableTop + table + UnderTable));
@@ -132,9 +132,6 @@ namespace TacSim.UI
             }
             return 0f;
         }
-
-        /// <summary>How high all of it is after a draw: down to its rows, and the rows.</summary>
-        private float Needs => -((RectTransform)_table.Find("ListView")).offsetMax.y + _list.ContentHeight;
 
         /// <summary>Why there are no distances, or no prices, a line each.</summary>
         private static IEnumerable<string> MissingOf(TacSimChartState state)
@@ -192,10 +189,10 @@ namespace TacSim.UI
             if (passage?.IcSecs != null) DrawPassage(passage);
 
             _card.Label("What the rocks have");
-            foreach (var ore in belt.Ores)
-                _card.Words(ore.BidMinor is { } bid
-                    ? $"{TacSimFeedWords.Capital(ore.Name)}: {TacSimKitWords.Credits(bid)} a tonne at {ore.PortName}, which takes {TacSimTradeWords.Amount(ore.Takes, "t")}."
-                    : $"{TacSimFeedWords.Capital(ore.Name)}: {(trade.HasMarketBulletin ? NoBid : NoPrices)}.");
+            // One list, a line each: as paragraphs they would push the small print under the edge.
+            _card.Words(string.Join("\n", belt.Ores.Select(ore => ore.BidMinor is { } bid
+                ? $"{TacSimFeedWords.Capital(ore.Name)}: {TacSimKitWords.Credits(bid)} a tonne at {ore.PortName}, which takes {TacSimTradeWords.Amount(ore.Takes, "t")}."
+                : $"{TacSimFeedWords.Capital(ore.Name)}: {(trade.HasMarketBulletin ? NoBid : NoPrices)}.")));
             DrawLoad(TacSimBelts.LoadOf(trade, belt));
             DrawLicense(state.Trade, belt);
             _card.Line(TacSimBelts.HeldWords(belt), TacSimKitLine.Tone.Refused);
@@ -284,12 +281,9 @@ namespace TacSim.UI
 
         private static string UndockWords(TacSimBelt belt) => $"Undock for {belt.Label}";
 
-        /// <summary>Why the ship goes nowhere, on the button itself, or null.</summary>
-        private static string StopOf(TacSimChartState state) => state.Space == null ? null : state.Space.IsHullWrecked ? "Hull wrecked" : state.Space.IsDockingActive ? "Docking" : null;
-
         private static TacSimAct Undock(TacSimChartState state, TacSimBelt belt, Stands stands, TacSimPassage passage)
         {
-            string stop = StopOf(state) ?? (stands == Stands.Cleared ? "Cleared to leave" : stands == Stands.UnderWay ? "Under way" : null);
+            string stop = TacSimChartStand.Of(state).Stop ?? (stands == Stands.Cleared ? "Cleared to leave" : stands == Stands.UnderWay ? "Under way" : null);
             if (stop != null) return new TacSimAct { Id = UndockId, Label = stop };
             bool can = passage.CanDepart == true;
             return new TacSimAct
@@ -318,7 +312,7 @@ namespace TacSim.UI
 
         private static TacSimAct Autopilot(TacSimChartState state, TacSimBelt belt)
         {
-            string line = $"+helm/autopilot {belt.Id}", stop = StopOf(state);
+            string line = $"+helm/autopilot {belt.Id}", stop = TacSimChartStand.Of(state).Stop;
             if (stop != null) return new TacSimAct { Id = AutopilotId, Label = stop };
             var act = TacSimAct.From($"Autopilot to {belt.Label}", state.Space != null ? state.Space.OrderGate(line) : PortGateButton.From(JsonNode.Null, "can_give"), line,
                 $"sets out for {belt.Label}, and takes fuel and stores now. Nobody can say beforehand how much");

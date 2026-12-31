@@ -81,7 +81,12 @@ namespace TacSim.Tests
                 stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
                 stage.Server.Frames[PortFeedStore.PassageFeed]["destinations"] = JsonNode.NewArray();
             }, words: "The Republic of Mars builds its ships here"),
-            Chart("chart-voyage", "luna", OnTheFirstLeg, room: "underWay", words: "Fuel for this trip is already spent."),
+            Chart("chart-voyage", "luna", stage =>
+            {
+                OnTheFirstLeg(stage);
+                // Aboard a ship under way the player stands in no port.
+                foreach (string key in new[] { "venue", "port_name", "locker", "berth" }) stage.Server.Frames["port.trade"][key] = JsonNode.Null;
+            }, room: "underWay", words: "Fuel for this trip is already spent."),
             new ScreenPicture
             {
                 Id = "chart-none", At = "chart", Words = "+chart reads the sky from a port",

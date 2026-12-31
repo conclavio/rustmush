@@ -234,7 +234,8 @@ namespace TacSim.UI
             _says.Clear();
             _footSays.Clear();
             _footNow = null;
-            _head = default;
+            // A card that is off the screen has none.
+            _head = (string.Empty, TacSimKitInk.Plain, string.Empty, null, false);
         }
 
         /// <param name="ink">Of the kicker: plain is cyan, and quiet for a body without a port. Of the quest it is amber, and so is the title.</param>

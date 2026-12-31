@@ -25,6 +25,9 @@ namespace TacSim
         /// <summary>What the clock on the wall says.</summary>
         internal static DateTime Now => _pictureFrom == null ? DateTime.Now : _pictureAt;
 
+        /// <summary>The same moment, as the server counts.</summary>
+        internal static DateTime UtcNow => _pictureFrom == null ? DateTime.UtcNow : _pictureAt.ToUniversalTime();
+
         internal static void StartPicture(DateTime at)
         {
             _pictureFrom = Clock.frameCount;

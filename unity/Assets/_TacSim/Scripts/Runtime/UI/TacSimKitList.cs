@@ -481,6 +481,8 @@ namespace TacSim.UI
         internal TacSimKitTable Table { get; }
         /// <summary>How high all is that scrolls.</summary>
         internal float ContentHeight => _y;
+        /// <summary>How high it has to be to show all of it without a scroll: down to its rows, and all of them. It holds after a draw.</summary>
+        internal float Needs => _paneTop + _y;
         /// <summary>How far down it is scrolled.</summary>
         internal float Down => _content.anchoredPosition.y;
         /// <summary>How many times it was drawn.</summary>

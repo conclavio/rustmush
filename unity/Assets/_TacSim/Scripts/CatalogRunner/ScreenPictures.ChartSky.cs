@@ -28,6 +28,9 @@ namespace TacSim.Tests
                 Id = "chart-quest", At = "chart", Words = "Stickney Yards · 2 more", Before = stage =>
                 {
                     stage.Server.Frames["sky.chart"] = LiveSky();
+                    OwnChart(stage);
+                    Tank(stage, 5, 60);
+                    Passage(stage, "stickney", 5, 60, burn: 48, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: Ashore);
                     stage.Server.Frames["tacsim.quests"] = JsonNode.Parse(ToStickney);
                 },
                 Go = Ways(Named("Nav_Map"), OnSky("mars"), Named("ChartSkyList_stickney")),

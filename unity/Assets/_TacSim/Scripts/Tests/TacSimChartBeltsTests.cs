@@ -90,7 +90,7 @@ namespace TacSim.Tests
         }
 
         private static void Wait() => Time.unscaledTime += TacSimKitDesk.HoldSeconds + 0.1f;
-        private T Part<T>(string name) where T : Component => _map.Chart.Right.GetComponentsInChildren<T>(true).First(one => one.name == name);
+        private T Part<T>(string name) where T : Component => _map.Chart.Right.Find("ChartBeltsSide").GetComponentsInChildren<T>(true).First(one => one.name == name);
         private static float Top(RectTransform part) => -part.offsetMax.y;
         private TacSimKitButton Act(string id) => _map.Belts.Card.ButtonOf(id);
         private string Card => _map.Belts.Card.Shown;

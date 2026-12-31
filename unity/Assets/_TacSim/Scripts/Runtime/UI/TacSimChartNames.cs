@@ -112,12 +112,14 @@ namespace TacSim.UI
         private static readonly TacSimChartSide[] Sides = { TacSimChartSide.Right, TacSimChartSide.Left, TacSimChartSide.Above, TacSimChartSide.Below };
 
         /// <summary>
-        /// The places of the names in a square picture of this size. Each tries right, left, above and below. A name that has to stay and finds no
-        /// free side lies on a dot, before it lies on another name.
+        /// The places of the names in a square picture of this size. Each tries right, left, above and below, and takes a side that leaves the ways in
+        /// sight before one that does not. A name that has to stay and finds no free side lies on a dot, before it lies on another name.
         /// </summary>
         /// <param name="measure">How wide the words of a mark are, with what stands behind its name.</param>
         /// <param name="first">The side that a mark tries first, such as the one that it had while the picture is turned, or null.</param>
-        internal static List<TacSimChartName> Place(IReadOnlyList<TacSimChartMark> marks, float size, Func<TacSimChartMark, float> measure, Func<string, TacSimChartSide?> first = null)
+        /// <param name="ways">Lines that matter more than the others, such as the route to what is picked, or null.</param>
+        internal static List<TacSimChartName> Place(IReadOnlyList<TacSimChartMark> marks, float size, Func<TacSimChartMark, float> measure, Func<string, TacSimChartSide?> first = null,
+            IReadOnlyList<(Vector2 From, Vector2 To)> ways = null)
         {
             var names = new List<TacSimChartName>();
             var taken = new List<Rect>();
@@ -126,17 +128,19 @@ namespace TacSim.UI
             {
                 float wide = measure(mark);
                 var last = first?.Invoke(mark.Key);
-                var ways = Sides.OrderBy(side => side == last ? 0 : 1).Select(side => (Side: side, Box: BoxOf(mark, side, wide))).ToList();
+                var sides = Sides.OrderBy(side => side == last ? 0 : 1).Select(side => (Side: side, Box: BoxOf(mark, side, wide))).ToList();
                 bool IsIn(Rect box) => box.xMin >= 0f && box.yMin >= 0f && box.xMax <= size && box.yMax <= size;
                 bool IsOffNames(TacSimChartSide side, Rect box) => IsIn(box) && !taken.Exists(box.Overlaps) && (!mark.HasDiamond || !taken.Exists(DiamondOf(mark, side).Overlaps));
                 bool IsOffDots(Rect box) => !marks.Any(one => one != mark && FromBox(one.At, box) < one.Reach);
                 bool IsFree(TacSimChartSide side, Rect box) => IsOffNames(side, box) && IsOffDots(box) && (!mark.HasDiamond || IsIn(DiamondOf(mark, side)) && IsOffDots(DiamondOf(mark, side)));
-                int found = ways.FindIndex(way => IsFree(way.Side, way.Box));
-                if (found < 0 && mark.Keeps) found = ways.FindIndex(way => IsOffNames(way.Side, way.Box));
-                if (found < 0 && mark.Keeps) found = ways.FindIndex(way => IsIn(way.Box));
+                bool IsOffWays(Rect box) => ways == null || !ways.Any(way => Meets(way.From, way.To, new Rect(box.x - Apart, box.y - Apart, box.width + 2f * Apart, box.height + 2f * Apart)));
+                int found = last != null && IsFree(sides[0].Side, sides[0].Box) ? 0 : sides.FindIndex(one => IsFree(one.Side, one.Box) && IsOffWays(one.Box));
+                if (found < 0) found = sides.FindIndex(one => IsFree(one.Side, one.Box));
+                if (found < 0 && mark.Keeps) found = sides.FindIndex(one => IsOffNames(one.Side, one.Box));
+                if (found < 0 && mark.Keeps) found = sides.FindIndex(one => IsIn(one.Box));
                 if (found < 0 && !mark.Keeps) continue;
                 // In a corner no side has room, and then it is pushed in.
-                var (at, place) = found >= 0 ? ways[found] : ways[0];
+                var (at, place) = found >= 0 ? sides[found] : sides[0];
                 if (found < 0) place = new Rect(Mathf.Clamp(place.x, 0f, Mathf.Max(0f, size - place.width)), Mathf.Clamp(place.y, 0f, size - place.height), place.width, place.height);
                 names.Add(new TacSimChartName { Mark = mark, Side = at, Box = place });
                 // Two names with nothing between them read as one.
@@ -144,6 +148,21 @@ namespace TacSim.UI
                 if (mark.HasDiamond) taken.Add(DiamondOf(mark, at));
             }
             return names;
+        }
+
+        /// <summary>Whether this line goes through the box.</summary>
+        internal static bool Meets(Vector2 from, Vector2 to, Rect box)
+        {
+            float enter = 0f, leave = 1f;
+            bool Along(float at, float end, float least, float most)
+            {
+                float way = end - at;
+                if (Mathf.Abs(way) < 0.0001f) return at >= least && at <= most;
+                float one = (least - at) / way, other = (most - at) / way;
+                (enter, leave) = (Mathf.Max(enter, Mathf.Min(one, other)), Mathf.Min(leave, Mathf.Max(one, other)));
+                return enter <= leave;
+            }
+            return Along(from.x, to.x, box.xMin, box.xMax) && Along(from.y, to.y, box.yMin, box.yMax);
         }
 
         private static float FromBox(Vector2 at, Rect box) => Vector2.Distance(at, new Vector2(Mathf.Clamp(at.x, box.xMin, box.xMax), Mathf.Clamp(at.y, box.yMin, box.yMax)));

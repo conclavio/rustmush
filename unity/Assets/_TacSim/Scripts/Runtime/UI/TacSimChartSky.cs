@@ -328,13 +328,8 @@ namespace TacSim.UI
             _isStale = false;
             var canvas = _root.GetComponentInParent<Canvas>();
             float scale = canvas != null && canvas.rootCanvas.scaleFactor > 0.01f ? canvas.rootCanvas.scaleFactor : 1f;
-            if (scale != _scale)
-            {
-                // The letters stand on whole pixels, so their widths go by the scale. And the engine draws a text anew for new words or a new box
-                // alone: at another scale the old letters would only be made larger.
-                _widths.Clear();
-                foreach (var text in _root.GetComponentsInChildren<Text>()) text.SetVerticesDirty();
-            }
+            // The letters stand on whole pixels, so their widths go by the scale.
+            if (scale != _scale) _widths.Clear();
             _scale = scale;
             LayOutPills();
             TacSimPanelColumn.Stand(_picture, 0f, PictureTop, _size, _size);
@@ -442,7 +437,9 @@ namespace TacSim.UI
             lines.AddRange(dots);
             _lines.Show(lines);
 
-            _names = TacSimChartNames.Place(_marks, _size, WidthOf, SideBefore());
+            // The way to what is picked, or the one that the ship has flown: the names leave it in sight.
+            var ways = lines.Where(line => line.Points.Length == 2 && line.IsWhole && line.Ink.Equals(TacSimPalette.Cyan)).Select(line => (line.Points[0], line.Points[1])).ToList();
+            _names = TacSimChartNames.Place(_marks, _size, WidthOf, SideBefore(), ways);
             foreach (var mark in _marks.Where(one => one.HasDiamond))
             {
                 var place = TacSimChartNames.DiamondOf(mark, _names.Find(name => name.Mark == mark)?.Side);
@@ -653,7 +650,7 @@ namespace TacSim.UI
             if (Any(dot => dot.Ports == 0 && !(dot.IsHere && hasHere))) yield return ("No port", 8f, at => PutBody(signs, at, false));
             bool HasWay(bool isWhole) => _lines.Lines.Any(line => line.Points.Length == 2 && line.IsWhole == isWhole && line.Ink.Equals(isWhole ? TacSimPalette.Cyan : TacSimPalette.QuietRule));
             if (_ship.IsUnderWay && HasWay(true)) yield return ("Flown so far", 22f, at => Way(at, TacSimPalette.Cyan, PickedWidth, 0f));
-            if (Any(dot => dot.IsQuest)) yield return ("The quest’s place", 11f, at => _signs.Put(TacSimBarParts.Of(TacSimBarParts.Shape.Diamond), at, new Vector2(12f, 12f), TacSimPalette.Amber));
+            if (Any(dot => dot.IsQuest)) yield return ("The quest's place", 11f, at => _signs.Put(TacSimBarParts.Of(TacSimBarParts.Shape.Diamond), at, new Vector2(12f, 12f), TacSimPalette.Amber));
             if (_ship.IsUnderWay) yield break;
             if (HasWay(false)) yield return ("A route from here", 22f, at => Way(at, TacSimPalette.QuietRule, 1f, RouteDash));
             else if (HasWay(true)) yield return ("The route there", 22f, at => Way(at, TacSimPalette.Cyan, PickedWidth, 0f));
