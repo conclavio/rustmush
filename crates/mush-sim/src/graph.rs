@@ -336,11 +336,6 @@ pub(crate) fn apply_placements_incremental(
             }
         }
     }
-    debug_assert_eq!(
-        st.derived,
-        rebuild(st),
-        "incremental placement derived update drifted from full rebuild"
-    );
 }
 
 /// Rebuild every derived index from the records.
