@@ -10,7 +10,7 @@ namespace TacSim.Tests
     /// <summary>The pictures of talks, things and small desks.</summary>
     internal static partial class ScreenPictures
     {
-        internal const string Ma = "Yusra \"Ma\" Petrossian", TalkKeeper = "Rosalind Qureshi-Mbeki", TalkCrew = "Sana Okonkwo";
+        internal const string TalkMa = "Yusra \"Ma\" Petrossian", TalkKeeper = "Rosalind Qureshi-Mbeki", TalkCrew = "Sana Okonkwo";
         /// <summary>The keeper of the ice in the recorded answer of the port.</summary>
         private const string KeeperId = "#326", CrewId = "#804", FitOut = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
 
@@ -30,13 +30,13 @@ namespace TacSim.Tests
             },
             new ScreenPicture
             {
-                Id = "person-thinking", At = "detail", Words = $"{Ma} is thinking...",
-                Go = Ways(TalkTo(Ma), stage =>
+                Id = "person-thinking", At = "detail", Words = $"{TalkMa} is thinking...",
+                Go = Ways(TalkTo(TalkMa), stage =>
                 {
                     Asks(stage, "Who's in port?");
-                    Says(stage, "#325", Ma, "Nobody in here works the docks. Everyone in here used to. Sit down.");
+                    Says(stage, "#325", TalkMa, "Nobody in here works the docks. Everyone in here used to. Sit down.");
                     Asks(stage, "Ask about bunks & crew calls");
-                    stage.Push("npc.thinking", JsonNode.Parse($@"{{""npc"":""#325"",""name"":{JsonNode.FromString(Ma).ToJson()},""active"":true}}"));
+                    stage.Push("npc.thinking", JsonNode.Parse($@"{{""npc"":""#325"",""name"":{JsonNode.FromString(TalkMa).ToJson()},""active"":true}}"));
                 }),
             },
             new ScreenPicture

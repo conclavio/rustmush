@@ -296,7 +296,7 @@ namespace TacSim.Tests
             stage.Hud.CloseDetailModal();
             F(stage, Nadia);
             Assert.AreEqual("half a sentence", Panel(stage).Field.Input.text);
-            F(stage, ScreenPictures.Ma);
+            F(stage, ScreenPictures.TalkMa);
             Assert.AreEqual(string.Empty, Panel(stage).Field.Input.text);
             Panel(stage).Field.Input.text = "for Ma";
             stage.Hud.ResetSessionState();
@@ -309,20 +309,20 @@ namespace TacSim.Tests
         [Test]
         public void FAlwaysTalks_AndEOpensTheQuest() => With("main-log", stage =>
         {
-            stage.Game.Player.FocusAmong(new[] { Person(stage, ScreenPictures.Ma) });
-            F(stage, ScreenPictures.Ma);
-            Assert.AreEqual((ScreenPictures.Ma, false), (stage.Hud.OpenTalkName, stage.Hud.QuestJournal.IsQuestDialogOpen));
+            stage.Game.Player.FocusAmong(new[] { Person(stage, ScreenPictures.TalkMa) });
+            F(stage, ScreenPictures.TalkMa);
+            Assert.AreEqual((ScreenPictures.TalkMa, false), (stage.Hud.OpenTalkName, stage.Hud.QuestJournal.IsQuestDialogOpen));
             StringAssert.Contains("Someone at the next table\nOptional · Quest offered", Words(stage));
             Panel(stage).Field.Input.text = "half";
             Says(stage, "#325", "Yusra", "Sit down.");
             stage.Pass(50);
-            F(stage, ScreenPictures.Ma);
+            F(stage, ScreenPictures.TalkMa);
             StringAssert.Contains("Sit down.", Words(stage), "it is open already");
             Assert.IsTrue(Press(stage, "Open quest"));
             Assert.IsTrue(stage.Hud.QuestJournal.IsQuestDialogOpen);
             stage.Hud.QuestJournal.CloseQuestDialog();
             stage.Hud.CloseDetailModal();
-            E(stage, ScreenPictures.Ma);
+            E(stage, ScreenPictures.TalkMa);
             Assert.AreEqual((false, true), (stage.Hud.IsDetailModalOpen, stage.Hud.QuestJournal.IsQuestDialogOpen));
         });
 
@@ -474,7 +474,7 @@ namespace TacSim.Tests
             Assert.IsTrue(trade.NextAfterListingId.HasValue, "the sample has a further page");
             Assert.IsTrue(stage.Server.Asked.Any(ask => ask.Contains("\"after\"")));
             stage.Hud.CloseDetailModal();
-            F(stage, ScreenPictures.Ma);
+            F(stage, ScreenPictures.TalkMa);
             stage.Server.Asked.Clear();
             stage.Pass(ScreenStage.SettleMs);
             Assert.IsFalse(stage.Server.Asked.Any(ask => ask.Contains("\"after\"")), "Ma keeps no shop");
