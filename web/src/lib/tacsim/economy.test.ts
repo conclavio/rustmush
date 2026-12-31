@@ -721,7 +721,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           estBurnTonnes: null,
           estTripCostMinor: null,
           estNetLoadProfitMinor: null,
-          netProfitPerDayMinor: null,
+          netProfitPerHourMinor: null,
         },
         {
           goodSlug: "metals",
@@ -744,7 +744,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           estBurnTonnes: null,
           estTripCostMinor: null,
           estNetLoadProfitMinor: null,
-          netProfitPerDayMinor: null,
+          netProfitPerHourMinor: null,
         },
       ]),
     ).toHaveLength(0);
