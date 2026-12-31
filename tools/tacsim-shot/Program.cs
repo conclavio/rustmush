@@ -62,6 +62,12 @@ internal static class Program
         string? globalSearchQuery = null;
         string? ghostMockupPath = null;
         int ghostOpacityPct = 35;
+        bool pinBaseline = false;
+        bool checkBaseline = false;
+        string? baselineSessionName = null;
+        string? showcaseBefore = null;
+        string? showcaseAfter = null;
+        string? showcaseOut = null;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -291,6 +297,20 @@ internal static class Program
                         return 2;
                     }
                     break;
+                case "--pin-baseline":
+                    pinBaseline = true;
+                    break;
+                case "--check-baseline":
+                    checkBaseline = true;
+                    break;
+                case "--baseline":
+                    if (!TryNextArg(args, ref i, a, out baselineSessionName)) return 2;
+                    break;
+                case "--showcase":
+                    if (!TryNextArg(args, ref i, a, out showcaseBefore)) return 2;
+                    if (!TryNextArg(args, ref i, a, out showcaseAfter)) return 2;
+                    if (!TryNextArg(args, ref i, a, out showcaseOut)) return 2;
+                    break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
@@ -398,7 +418,24 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, exportPackOut);
+            if (!string.IsNullOrWhiteSpace(showcaseBefore) && !string.IsNullOrWhiteSpace(showcaseAfter) && !string.IsNullOrWhiteSpace(showcaseOut))
+            {
+                if (showcaseOut.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    int frames = ShowcaseGenerator.ExportBeforeAfterWipeGif(showcaseBefore, showcaseAfter, showcaseOut, title: sessionName);
+                    Console.WriteLine($"Exported PR Wipe-Reveal GIF ({frames} frames): {Path.GetFullPath(showcaseOut)}");
+                }
+                else
+                {
+                    using var bmp = ShowcaseGenerator.RenderBeforeAfterCompositePng(showcaseBefore, showcaseAfter, sessionName ?? "Before vs After");
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(showcaseOut))!);
+                    bmp.Save(showcaseOut, System.Drawing.Imaging.ImageFormat.Png);
+                    Console.WriteLine($"Exported PR Before/After PNG: {Path.GetFullPath(showcaseOut)}");
+                }
+                return 0;
+            }
+
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, pinBaseline, checkBaseline, baselineSessionName, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -407,7 +444,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, bool pinBaseline, bool checkBaseline, string? baselineSessionName, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -458,6 +495,15 @@ internal static class Program
             ghost.StartTracking();
             Application.Run(ghost);
             return 0;
+        }
+
+        if (pinBaseline)
+            return RunPinBaselineCli(rootDir, sessionName);
+
+        if (checkBaseline)
+        {
+            var baseSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunCheckBaselineCli(rootDir, sessionName, baselineSessionName, baseSettings.RepoRootPath, reportOutPath);
         }
 
         if (globalSearchQuery != null)
@@ -1261,6 +1307,50 @@ internal static class Program
             s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
+    private static int RunPinBaselineCli(string rootDir, string? sessionName)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var pin = RedesignBurndownEngine.PinBaseline(rootDir, store);
+        Console.WriteLine($"Pinned baseline session: {pin.SessionName} ({pin.SessionFolder})");
+        return 0;
+    }
+
+    private static int RunCheckBaselineCli(string rootDir, string? sessionName, string? baselineName, string? repoRootPath, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? baseDir = !string.IsNullOrWhiteSpace(baselineName)
+            ? mgr.FindSession(baselineName)
+            : (RedesignBurndownEngine.LoadPinnedBaseline(rootDir) is { } pin ? mgr.FindSession(pin.SessionFolder) : null);
+        if (baseDir == null)
+        {
+            Console.Error.WriteLine("No baseline session pinned or specified. Run --pin-baseline --session <name> or pass --baseline <name>.");
+            return 1;
+        }
+
+        string? curDir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (curDir == null) { Console.Error.WriteLine($"Current session not found under '{rootDir}'."); return 1; }
+
+        var report = RedesignBurndownEngine.EvaluateAgainstBaseline(
+            new SessionStore(baseDir),
+            new SessionStore(curDir),
+            new BurndownOptions(RepoRootPath: repoRootPath));
+        Console.WriteLine(RedesignBurndownEngine.FormatMarkdownSummary(report));
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote burndown report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return report.GatePassed ? 0 : 1;
+    }
+
     private static int RunGlobalSearchCli(string rootDir, string query, string? repoRootPath, string? reportOutPath)
     {
         var mgr = new SessionManager(rootDir);
@@ -1318,6 +1408,9 @@ USAGE:
   tacsim-shot --ia [--session <name>]        Run Information Architecture (Data vs. Screen) audit [--report out.json] [--brief out.md --screens 1,2]
   tacsim-shot --search "<query>"             Global search across all sessions (feed:, modal:, triage:, rule:, ocr:, client:) [--report out.json]
   tacsim-shot --ghost <mockup.png>           Pin a click-through transparent mockup overlay over TacSim / Edge [--opacity 35] [--target unity|edge]
+  tacsim-shot --pin-baseline --session <n>   Pin a session as the "Before Redesign" baseline for burndown & regression checks
+  tacsim-shot --check-baseline [--session n] Compare current session against pinned baseline (exits 1 on Approved regressions)
+  tacsim-shot --showcase <a> <b> <out>       Generate a PR Before/After composite PNG or animated wipe-reveal GIF (.png / .gif)
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files

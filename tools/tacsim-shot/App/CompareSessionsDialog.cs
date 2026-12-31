@@ -123,7 +123,14 @@ public sealed class CompareSessionsDialog : Form
             using var dlg = new AspectMatrixDialog(_sessionManager, _initialSessionFolder);
             dlg.ShowDialog(this);
         };
-        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity, btnAspectMatrix]);
+        var btnBurndown = DarkTheme.MakeScaledButton(this, "📊  Burndown & Baseline Gate");
+        btnBurndown.Click += (_, _) =>
+        {
+            var curStore = _sessionManager.OpenSession(_initialSessionFolder);
+            using var dlg = new BurndownDialog(_sessionManager, curStore, repoRootPath: null);
+            dlg.ShowDialog(this);
+        };
+        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity, btnAspectMatrix, btnBurndown]);
 
         var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
@@ -168,11 +175,17 @@ public sealed class CompareSessionsDialog : Form
         _btnExportDiff = DarkTheme.MakeScaledButton(this, "Export Diff...");
         _btnExportDiff.Click += (_, _) => ExportCurrentHeatmap();
 
+        var btnPrPng = DarkTheme.MakeScaledButton(this, "🖼 PR Before/After PNG");
+        btnPrPng.Click += (_, _) => ExportPrShowcasePng();
+
+        var btnPrGif = DarkTheme.MakeScaledButton(this, "🎞 PR Wipe GIF...");
+        btnPrGif.Click += (_, _) => ExportPrShowcaseGif();
+
         abControls.Controls.AddRange([
             lblA, _cmbSessionA, lblB, _cmbSessionB,
             _btnModeSwipe, _btnModeSide, _btnModeHeat,
             _chkActualSize, _chkBoxes, _chkIgnoreVolatile,
-            _btnCopyDiff, _btnExportDiff
+            _btnCopyDiff, _btnExportDiff, btnPrPng, btnPrGif
         ]);
 
         // Main split: left pairs rail | right (canvas top + state diff bottom)
@@ -834,6 +847,61 @@ public sealed class CompareSessionsDialog : Form
         {
             bmp.Save(sfd.FileName, ImageFormat.Png);
             _lblPairStats.Text = $"Saved diff heatmap to {Path.GetFileName(sfd.FileName)}";
+        }
+    }
+
+    private void ExportPrShowcasePng()
+    {
+        if (_lstPairs.SelectedItem is not ShotPairMatch pair ||
+            string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
+            !File.Exists(pair.LeftPath) || !File.Exists(pair.RightPath))
+        {
+            _lblPairStats.Text = "Select a matched Before/After pair first.";
+            return;
+        }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Save PR Before/After Composite PNG",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"showcase_{pair.MatchKey}.png"
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        using var composite = TacSimShot.Export.ShowcaseGenerator.RenderBeforeAfterCompositePng(
+            pair.LeftPath, pair.RightPath, pair.DisplayLabel);
+        composite.Save(sfd.FileName, ImageFormat.Png);
+        _lblPairStats.Text = $"Saved PR Before/After showcase PNG -> {Path.GetFileName(sfd.FileName)}";
+    }
+
+    private void ExportPrShowcaseGif()
+    {
+        if (_lstPairs.SelectedItem is not ShotPairMatch pair ||
+            string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
+            !File.Exists(pair.LeftPath) || !File.Exists(pair.RightPath))
+        {
+            _lblPairStats.Text = "Select a matched Before/After pair first.";
+            return;
+        }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Export PR Before/After Wipe-Reveal GIF",
+            Filter = "Animated GIF (*.gif)|*.gif",
+            FileName = $"wipe_{pair.MatchKey}.gif"
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        UseWaitCursor = true;
+        try
+        {
+            int frames = TacSimShot.Export.ShowcaseGenerator.ExportBeforeAfterWipeGif(
+                pair.LeftPath, pair.RightPath, sfd.FileName, pair.DisplayLabel);
+            _lblPairStats.Text = $"Exported PR Wipe-Reveal GIF ({frames} frames) -> {Path.GetFileName(sfd.FileName)}";
+        }
+        finally
+        {
+            UseWaitCursor = false;
         }
     }
 
