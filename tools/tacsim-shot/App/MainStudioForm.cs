@@ -766,13 +766,13 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallFont,
-            Width = S(112),
+            Width = S(132),
             Margin = new Padding(S(2), S(2), S(4), S(1))
         };
-        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid"]);
+        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid", "21:9 Safe Zone"]);
         _cmbOverlayGrid.SelectedIndex = 0;
         _cmbOverlayGrid.SelectedIndexChanged += (_, _) =>
-            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 2);
+            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 3);
 
         _chkShowMarkup = MakeToggleCheck("Markup");
         _chkShowMarkup.Checked = true;

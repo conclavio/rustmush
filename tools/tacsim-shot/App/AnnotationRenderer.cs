@@ -101,6 +101,12 @@ public static class AnnotationRenderer
     {
         if (mode == OverlayGridMode.None || imgRect.Width <= 4 || imgRect.Height <= 4) return;
 
+        if (mode == OverlayGridMode.Ultrawide16x9SafeZone)
+        {
+            TacSimShot.Compare.AspectRatioMatrixEngine.DrawUltrawideSafeZoneOverlay(g, imgRect, imageWidth, imageHeight);
+            return;
+        }
+
         if (mode == OverlayGridMode.SafeAreas)
         {
             // 5% action-safe & 10% title-safe margins + rule-of-thirds + 21:9 center letterbox guides

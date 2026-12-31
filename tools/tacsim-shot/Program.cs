@@ -50,6 +50,8 @@ internal static class Program
         string? compareSessionA = null;
         string? compareSessionB = null;
         string? paritySessions = null;
+        string? aspectMatrixSessions = null;
+        string? triptychOutDir = null;
         string? reportOutPath = null;
         bool runAudit = false;
         bool runStyleDna = false;
@@ -248,6 +250,12 @@ internal static class Program
                 case "--parity":
                     if (!TryNextArg(args, ref i, a, out paritySessions)) return 2;
                     break;
+                case "--aspect-matrix":
+                    if (!TryNextArg(args, ref i, a, out aspectMatrixSessions)) return 2;
+                    break;
+                case "--triptych":
+                    if (!TryNextArg(args, ref i, a, out triptychOutDir)) return 2;
+                    break;
                 case "--report":
                     if (!TryNextArg(args, ref i, a, out reportOutPath)) return 2;
                     break;
@@ -390,7 +398,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -399,7 +407,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -411,6 +419,9 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(paritySessions))
             return RunParityCli(rootDir, paritySessions, reportOutPath);
+
+        if (!string.IsNullOrWhiteSpace(aspectMatrixSessions))
+            return RunAspectMatrixCli(rootDir, aspectMatrixSessions, reportOutPath, triptychOutDir);
 
         if (runAudit)
         {
@@ -1105,6 +1116,44 @@ internal static class Program
         return 0;
     }
 
+    private static int RunAspectMatrixCli(string rootDir, string sessionsCsv, string? reportOutPath, string? triptychOutDir)
+    {
+        var mgr = new SessionManager(rootDir);
+        var sources = new List<(string, string, IReadOnlyList<SessionShotEntry>)>();
+        foreach (string raw in sessionsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? dir = mgr.FindSession(raw);
+            if (dir == null) { Console.Error.WriteLine($"Session not found: '{raw}' under '{rootDir}'."); return 1; }
+            var store = new SessionStore(dir);
+            sources.Add((store.Manifest.SessionName, dir, store.Manifest.Shots));
+        }
+
+        var report = AspectRatioMatrixEngine.BuildMatrix(sources);
+        Console.WriteLine($"Aspect-Ratio Matrix: {report.TotalScreens} screen(s) · {report.CompleteThreeTargetScreens} complete 3-target · {report.ResponsiveIssueCount} warning(s)");
+        foreach (var row in report.Rows)
+        {
+            string bp = $"{(row.Slot1600x900 != null ? "1" : "-")}{(row.Slot2560x1080 != null ? "U" : "-")}{(row.Slot2560x1440 != null ? "Q" : "-")}";
+            Console.WriteLine($"  [{bp}] {row.ScreenKey,-30} warnings={row.Findings.Count(f => f.Severity != AuditSeverity.Info)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote aspect-matrix report: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(triptychOutDir))
+        {
+            Directory.CreateDirectory(triptychOutDir);
+            foreach (var row in report.Rows)
+            {
+                using var bmp = AspectRatioMatrixEngine.RenderTriptychPng(row, drawUltrawideSafeZone: true);
+                bmp.Save(Path.Combine(triptychOutDir, $"triptych_{row.ScreenKey}.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Console.WriteLine($"Wrote {report.Rows.Count} Triptych PNG(s): {Path.GetFullPath(triptychOutDir)}");
+        }
+        return report.ResponsiveIssueCount > 0 ? 1 : 0;
+    }
+
     private static int RunAuditCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath)
     {
         var mgr = new SessionManager(rootDir);
@@ -1263,6 +1312,7 @@ USAGE:
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
   tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
+  tacsim-shot --aspect-matrix <s1[,s2,...]>  Group screens across 1600x900 / 2560x1080 / 2560x1440 [--triptych outDir] [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
   tacsim-shot --style-dna [--session <name>] Run Style DNA visual consistency audit [--report out.json] [--tokens outDir]
   tacsim-shot --ia [--session <name>]        Run Information Architecture (Data vs. Screen) audit [--report out.json] [--brief out.md --screens 1,2]

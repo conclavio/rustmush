@@ -36,7 +36,8 @@ public enum OverlayGridMode
 {
     None,
     SafeAreas,
-    Grid32Px
+    Grid32Px,
+    Ultrawide16x9SafeZone
 }
 
 /// <summary>
