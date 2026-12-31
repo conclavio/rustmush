@@ -10423,7 +10423,7 @@ namespace TacSim.Tests
                 var cmds = new List<string>();
                 string wayfinderRoom = null;
                 hud.QuestJournal.OnCommandRequested += cmds.Add;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 hud.QuestJournal.ApplyMarks("#10", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
                         { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Berth: Enroll in the Belt Co-op"", ""category"": ""guided"", ""count"": 1 }
@@ -11164,7 +11164,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
 
                 string requestedRoom = string.Empty;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => requestedRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => requestedRoom = r;
 
                 var questJson = JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -12499,7 +12499,7 @@ namespace TacSim.Tests
                 var submitted = new List<string>();
                 string wayfinderRoom = string.Empty;
                 hud.QuestJournal.OnCommandRequested += cmd => submitted.Add(cmd);
-                hud.QuestJournal.OnWayfinderRoomRequested += room => wayfinderRoom = room;
+                hud.QuestJournal.OnWayfinderRoomRequested += (room, _) => wayfinderRoom = room;
 
                 // Steps 1–6 completed, no active quest, no room offers -> locates Step 7 Jonas at Stickney Receiving
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -15654,7 +15654,7 @@ namespace TacSim.Tests
                 string prefilled = string.Empty;
                 string wayfinderRoom = string.Empty;
                 journal.OnCommandRequested += cmd => prefilled = cmd;
-                journal.OnWayfinderRoomRequested += room => wayfinderRoom = room;
+                journal.OnWayfinderRoomRequested += (room, _) => wayfinderRoom = room;
 
                 // 1. Between Steps 6 & 7 while docked at Ceres -> a row with the person, the place and Sail to Stickney Yards, which opens the desk and sends nothing
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -17110,7 +17110,7 @@ namespace TacSim.Tests
                 }")));
 
                 string wayfinderRoom = null;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 // 1. Both cargo & provisions stowed -> routes to Exchange Hall (`room.c07_exchange`)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":2000,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":8,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":2}]}}}"));
@@ -17171,7 +17171,7 @@ namespace TacSim.Tests
                 var submitted = new System.Collections.Generic.List<string>();
                 string wayfinderRoom = null;
                 hud.OnCommandSubmitted += submitted.Add;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""stickney"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":10,""stores_limit_days"":120,""items"":[]}}}"));
 
@@ -17259,7 +17259,7 @@ namespace TacSim.Tests
                 var submitted = new System.Collections.Generic.List<string>();
                 string wayfinderRoom = null;
                 hud.OnCommandSubmitted += submitted.Add;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 // 1. Step 1 enrolled -> Ilse here -> Works & Yard shows [QUEST READY] + TURN IN (?) & Co-op Desk markup shows ready
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -17345,7 +17345,7 @@ namespace TacSim.Tests
                 hud.QuestJournal.BindTradeState(tradeState);
 
                 string wayfinderRoom = null;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -17473,7 +17473,7 @@ namespace TacSim.Tests
                 }")));
 
                 string wayfinderRoom = null;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 // 1. 0 provisions & 0 fuel -> routes to Co-op Chandlery
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[]}}}"));
@@ -17584,7 +17584,7 @@ namespace TacSim.Tests
                 string prefilled = null;
                 string wayfinderRoom = null;
                 hud.QuestJournal.OnCommandRequested += c => prefilled = c;
-                hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
+                hud.QuestJournal.OnWayfinderRoomRequested += (r, _) => wayfinderRoom = r;
 
                 // 1. Mid-tour (Steps 1-6 completed, 0 active, at Ceres -> Next Guided Step 8/8 at Stickney)
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{

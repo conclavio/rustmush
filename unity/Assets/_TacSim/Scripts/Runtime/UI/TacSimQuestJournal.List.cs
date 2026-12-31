@@ -294,7 +294,7 @@ namespace TacSim.UI
                 {
                     Id = $"quest:{step.Key}:way", Label = "Show route", Kind = TacSimKitKind.Way, Local = () =>
                     {
-                        OnWayfinderRoomRequested?.Invoke(step.GiverRoomEntry);
+                        OnWayfinderRoomRequested?.Invoke(step.GiverRoomEntry, false);
                         SetOpen(false);
                     },
                 };

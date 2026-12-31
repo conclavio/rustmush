@@ -16,7 +16,7 @@ namespace TacSim.Tests
     internal sealed class TacSimQuestPageTests
     {
         private const string Tour = QuestFrames.Tour, FitOut = QuestFrames.FitOut, Exchange = "room.c07_exchange", Chandlery = "room.c08_chandlery", Registry = "room.c05_registry";
-        private const string Rosalind = "#326", Ma = "#325";
+        private const string Rosalind = "#326", Ma = "#325", Readings = "quest.qureshi_first_readings";
         private readonly List<string> _sent = new List<string>();
         private readonly List<string> _ways = new List<string>();
         private GameObject _root;
@@ -37,7 +37,7 @@ namespace TacSim.Tests
             _sent.Clear();
             _ways.Clear();
             _journal.OnCommandRequested += _sent.Add;
-            _journal.OnWayfinderRoomRequested += _ways.Add;
+            _journal.OnWayfinderRoomRequested += (to, _) => _ways.Add(to);
             _journal.ObserveRoom("#110", Exchange);
             _journal.WayTo = entry => entry == Exchange ? TacSimWay.Here : entry.StartsWith("room.p", StringComparison.Ordinal) ? TacSimWay.At("Stickney Yards") : TacSimWay.Away(entry == Chandlery ? 1 : 2);
         }
@@ -290,13 +290,40 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ARoomThatIsPressedIsMeantItself_AndShowRouteIsTheWayOfTheTrackedQuest()
+        {
+            var asked = new List<(string, bool)>();
+            _journal.OnWayfinderRoomRequested += (room, isNext) => asked.Add((room, isNext));
+            _journal.ObserveRoom("#1", Registry);
+            _journal.WayTo = _ => TacSimWay.Away(2);
+            // The tracked quest and a step of the offer name the Exchange. For the tracked one the way begins with a flight.
+            Show(new[] { QuestFrames.InHand(Tour, QuestFrames.Mining, 0), QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 0) }, One(QuestFrames.Offer(QuestFrames.Port, QuestFrames.Movers)));
+            Assert.AreEqual(Key(QuestFrames.Mining), _journal.TrackedQuestKey);
+            _journal.OpenQuestDialogByKey(Key(QuestFrames.Movers, QuestFrames.Port));
+            Assert.IsTrue(Press("Exchange Hall"));
+            Assert.AreEqual((Exchange, false), asked.Single());
+            _journal.OpenQuestDialogByKey(Key(QuestFrames.Table, QuestFrames.First));
+            Assert.IsTrue(Press("Show route"));
+            Assert.AreEqual(("room.c10_slack_line", true), asked.Last());
+            _journal.TriggerTrackerWayfinder();
+            Assert.AreEqual(("room.c10_slack_line", true), asked.Last());
+            _journal.TriggerWayfinderToRoom(Chandlery);
+            Assert.AreEqual((Chandlery, false), asked.Last());
+            // The room of a step of the tracked quest is meant itself too.
+            Show(One(QuestFrames.InHand(QuestFrames.Port, QuestFrames.Movers, 0)));
+            _journal.OpenQuestDialogByKey(Key(QuestFrames.Movers, QuestFrames.Port));
+            Assert.IsTrue(Press("Exchange Hall"));
+            Assert.AreEqual((Exchange, false), asked.Last());
+        }
+
+        [Test]
         public void AStepThatIsRecordedMovesTheNextButton_AndASecondClickGoesToNothing()
         {
             var room = new List<string>();
             JsonNode Row(int recorded) => QuestFrames.InHand(QuestFrames.Port, QuestFrames.Movers, recorded);
             _journal.ObserveRoom("#1", "room.c03_arrivals");
             _journal.WayTo = _ => TacSimWay.Away(1);
-            _journal.OnWayfinderRoomRequested += room.Add;
+            _journal.OnWayfinderRoomRequested += (to, _) => room.Add(to);
             Show(One(Row(0)));
             _journal.OpenQuestDialogByKey(Key(QuestFrames.Movers, QuestFrames.Port));
             QuestPageRig.Later();
@@ -708,6 +735,74 @@ namespace TacSim.Tests
             stage.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(QuestFrames.Frame(null, new[] { QuestFrames.Offer(Tour, QuestFrames.Mining) }, new[] { QuestFrames.Done(Tour, FitOut) })));
             Assert.AreEqual(opens, page.IsOpen);
             if (over == "a hidden HUD") stage.Hud.DisplayOptions.ToggleCinematicHudMode();
+        });
+
+        /// <summary>Nothing has to be bought for the flight.</summary>
+        private static void Stock(ScreenStage stage, string venue = "ceres") => stage.Game.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""" + venue + @""",""aboard_docked_port"":""ceres"",""listings"":[],
+            ""ship"":{""hull_id"":""#411"",""unit"":""tacsim.unit.dray_p"",""docked"":true,""port"":""ceres"",
+            ""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":86000,""tank_kg"":75000,""tank_limit_kg"":80000,""stores_days"":90,""stores_limit_days"":120,""items"":[]}}}"));
+
+        private static void Quests(ScreenStage stage, JsonNode[] active = null, JsonNode[] available = null, JsonNode[] completed = null)
+        {
+            stage.Push("tacsim.quests", QuestFrames.Frame(active, available, completed));
+            stage.Pass(100);
+            ScreenStage.AMoment();
+        }
+
+        [Test]
+        public void TheRoomOfAStepLeadsThere_AlsoWhileTheTrackedQuestWaitsForAFlight() => With("main-log", (stage, page) =>
+        {
+            var journal = stage.Hud.QuestJournal;
+            var mining = QuestFrames.InHand(Tour, QuestFrames.Mining, 0);
+            Stock(stage);
+            Quests(stage, One(mining), One(QuestFrames.Offer(QuestFrames.Port, QuestFrames.Movers)));
+            Assert.IsTrue(journal.NeedsSurfaceExpeditionBoarding());
+            Assert.IsTrue(journal.OpenNpcQuestDialog(Ma));
+            ScreenStage.AMoment();
+            Assert.IsTrue(page.Press("Co-op Chandlery"));
+            Assert.AreEqual((Chandlery, false), (stage.Game.Wayfinder.TargetId, page.IsOpen));
+            // The tracked quest itself still begins with the way to the ship.
+            Assert.IsTrue(journal.TriggerTrackerWayfinder());
+            Assert.AreEqual("room.c01_berth_gallery", stage.Game.Wayfinder.TargetId);
+        });
+
+        [Test]
+        public void TheJournalAndTheFinishedPageLeadToTheNextPersonOfTheTour_AlsoWhileASurveyIsTracked() => With("main-log", (stage, page) =>
+        {
+            var journal = stage.Hud.QuestJournal;
+            Stock(stage);
+            Quests(stage, One(QuestFrames.InHand(QuestFrames.First, Readings, 0)), completed: One(QuestFrames.Done(Tour, QuestFrames.Papers)));
+            journal.TrackQuest(Key(Readings, QuestFrames.First));
+            Assert.IsTrue(journal.NeedsSurfaceExpeditionBoarding());
+            journal.SetOpen(true);
+            ScreenStage.AMoment();
+            Assert.IsTrue(stage.Hud.Panels.Shown.Press("Show route"));
+            Assert.AreEqual(Registry, stage.Game.Wayfinder.TargetId);
+            Assert.IsTrue(journal.TriggerTrackerWayfinder());
+            Assert.AreEqual("room.c01_berth_gallery", stage.Game.Wayfinder.TargetId);
+            Assert.IsTrue(journal.OpenQuestDialogByKey(Key(QuestFrames.Papers)));
+            ScreenStage.AMoment();
+            Assert.IsTrue(page.Press("Show route"));
+            Assert.AreEqual(Registry, stage.Game.Wayfinder.TargetId);
+        });
+
+        [Test]
+        public void AboardTheRoomOfAStepLeadsToTheAirlock() => With("main-bridge", (stage, page) =>
+        {
+            var journal = stage.Hud.QuestJournal;
+            Stock(stage, venue: string.Empty);
+            Quests(stage, One(QuestFrames.InHand(Tour, QuestFrames.Mining, 0)), One(QuestFrames.Offer(QuestFrames.Port, QuestFrames.Movers)));
+            Assert.IsTrue(journal.OpenNpcQuestDialog(Ma));
+            ScreenStage.AMoment();
+            Assert.IsTrue(page.Press("Co-op Chandlery"));
+            Assert.AreEqual("airlock", stage.Game.Wayfinder.TargetId);
+            // There the trail is at its end, and a press is not without a word.
+            typeof(ShipInteriorController).GetProperty(nameof(ShipInteriorController.ActiveCompartmentId)).SetValue(stage.Game.ShipInterior, "airlock");
+            Assert.IsTrue(journal.OpenNpcQuestDialog(Ma));
+            ScreenStage.AMoment();
+            Assert.IsTrue(page.Press("Co-op Chandlery"));
+            stage.Pass(100);
+            StringAssert.Contains("You are at the airlock. Step ashore, and the way goes on from there.", stage.Words);
         });
 
         [Test]

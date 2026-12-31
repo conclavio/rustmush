@@ -322,7 +322,7 @@ namespace TacSim.Tests
             StringAssert.Contains($"\n{TacSimQuestJournal.TourTitleOf(2)}\nGUIDED TOUR · NEXT STEP 2 OF 8\nSpeak to Ilse Oduya-Brandt · Registry & Co-op Desk, ", panel.Words);
             StringAssert.Contains("In progress 4", panel.Words, "with the plan and the charter of the samples");
             string way = null;
-            journal.OnWayfinderRoomRequested += room => way = room;
+            journal.OnWayfinderRoomRequested += (room, _) => way = room;
             Assert.IsTrue(panel.Press("Show route"));
             Assert.AreEqual(("room.c05_registry", false), (way, journal.IsOpen));
 

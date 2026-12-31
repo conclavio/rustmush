@@ -191,7 +191,7 @@ namespace TacSim.UI
             // Rows have just moved, and another one can lie under the mouse.
             if (QuestPanel.Desk.IsHeld) return;
             var step = (FindActiveByKey(DialogQuestKey)?.Checkpoints ?? FindAvailableByKey(DialogQuestKey)?.Checkpoints)?.Find(one => one.Id == id);
-            if (step != null) ShowRouteTo(DialogQuestKey, TacSimStepPlace.Of(step).Entry);
+            if (step != null) ShowRouteTo(DialogQuestKey, TacSimStepPlace.Of(step).Entry, isNext: false);
         }
 
         // ---- What is pressed ----------------------------------------------------------------------------------
@@ -366,7 +366,7 @@ namespace TacSim.UI
         {
             var quest = FindActiveByKey(DialogQuestKey);
             string to = quest != null ? WayOf(quest) : FindAvailableByKey(DialogQuestKey)?.Checkpoints.FirstOrDefault()?.RoomEntry;
-            if (!string.IsNullOrEmpty(to)) ShowRouteTo(DialogQuestKey, to);
+            if (!string.IsNullOrEmpty(to)) ShowRouteTo(DialogQuestKey, to, isNext: quest != null);
         }
     }
 }

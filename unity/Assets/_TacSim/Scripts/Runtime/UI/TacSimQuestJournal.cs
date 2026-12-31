@@ -425,7 +425,11 @@ namespace TacSim.UI
         public event Action<string> OnCommandRequested;
         /// <summary>The journal wants its feed again.</summary>
         public event Action OnRefreshRequested;
-        public event Action<string> OnWayfinderRoomRequested;
+        /// <summary>
+        /// A way to this room is asked for. With true it is the next place of the tracked quest, which can begin with a flight or a purchase,
+        /// and so with another room. With false the player pressed this room itself, whatever the tracker shows.
+        /// </summary>
+        public event Action<string, bool> OnWayfinderRoomRequested;
         public event Action OnQuestsPanelUpdated;
         /// <summary>
         /// Fires on genuine server state transitions after initial hydration:

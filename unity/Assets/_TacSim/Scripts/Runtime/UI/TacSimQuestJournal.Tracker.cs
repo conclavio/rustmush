@@ -462,7 +462,7 @@ namespace TacSim.UI
         {
             Id = "way", Label = ShowRoute, Kind = TacSimKitKind.Way, Local = () =>
             {
-                if (!TriggerTrackerWayfinder()) OnWayfinderRoomRequested?.Invoke(entry);
+                if (!TriggerTrackerWayfinder()) OnWayfinderRoomRequested?.Invoke(entry, true);
             },
         };
 
@@ -539,7 +539,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(roomEntry) && TryGetNextGuidedOffer(out var nextOffer))
                 roomEntry = nextOffer.GiverRoomEntry;
             if (string.IsNullOrEmpty(roomEntry)) return false;
-            OnWayfinderRoomRequested?.Invoke(roomEntry);
+            OnWayfinderRoomRequested?.Invoke(roomEntry, true);
             return true;
         }
 
@@ -547,7 +547,8 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(roomEntry))
                 return TriggerTrackerWayfinder();
-            OnWayfinderRoomRequested?.Invoke(roomEntry.Trim());
+            roomEntry = roomEntry.Trim();
+            OnWayfinderRoomRequested?.Invoke(roomEntry, roomEntry == ResolveObjectiveRoomEntry(GetTrackedActiveQuest()));
             return true;
         }
 

@@ -192,7 +192,7 @@ namespace TacSim.UI
             }, column =>
             {
                 column.Acts(TacSimActRow.Even, TacSimKitButton.Primary,
-                    goesOn && LeadsTo(next.GiverRoomEntry) ? new TacSimAct { Id = $"done:{done.Key}:route", Label = "Show route", Kind = TacSimKitKind.Way, Local = () => ShowRouteTo(done.Key, next.GiverRoomEntry) } : null,
+                    goesOn && LeadsTo(next.GiverRoomEntry) ? new TacSimAct { Id = $"done:{done.Key}:route", Label = "Show route", Kind = TacSimKitKind.Way, Local = () => ShowRouteTo(done.Key, next.GiverRoomEntry, isNext: false) } : null,
                     JobsBoard($"done:{done.Key}:jobs"));
                 WriteShops(column, inFoot: true);
             });
@@ -312,7 +312,7 @@ namespace TacSim.UI
         private TacSimAct RouteAct(MushActiveQuest quest)
         {
             string to = WayOf(quest);
-            return LeadsTo(to) ? ShowsRoute($"quest:{quest.Key}:route", quest.Key, to) : null;
+            return LeadsTo(to) ? ShowsRoute($"quest:{quest.Key}:route", quest.Key, to, isNext: true) : null;
         }
 
         /// <summary>Gives the quest up, or turns the offer down. Its deed says whether it can be had again.</summary>

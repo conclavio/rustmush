@@ -1051,26 +1051,7 @@ namespace TacSim.Core
                 Hud.QuestJournal.ShopsOfKeeper = CountersOf;
                 Hud.QuestJournal.WayTo = WayToRoom;
                 Hud.QuestJournal.OnOpenShopRequested += OpenCounter;
-                Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
-                {
-                    if (_isAboardShip)
-                    {
-                        // The rooms of a station are not on a route aboard, so the way there begins with the deck that leads to them.
-                        if (ShipInterior != null && TryGetQuestCompartment(out string deck))
-                            PlotShipWayfinderRoute(deck, autoWalk: false, isQuestObjective: true);
-                        return;
-                    }
-                    string resolvedRoom = targetRoom;
-                    if (StationWorld != null)
-                    {
-                        bool needsOrigin = Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
-                        bool needsExp = Hud.QuestJournal.NeedsSurfaceExpeditionBoarding();
-                        if (StationWorld.TryResolveLocalQuestRoom(targetRoom, needsOrigin, needsExp, out string localRoom, out _))
-                            resolvedRoom = localRoom;
-                    }
-                    if (!string.IsNullOrEmpty(resolvedRoom))
-                        PlotStationWayfinderRoute(resolvedRoom, autoWalk: false, isQuestObjective: true);
-                };
+                Hud.QuestJournal.OnWayfinderRoomRequested += ShowWayOfQuest;
                 Hud.QuestJournal.OnQuestsPanelUpdated += () =>
                 {
                     SyncMinimapQuestObjective();

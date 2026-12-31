@@ -125,7 +125,7 @@ namespace TacSim.Tests
             Assert.IsFalse(HasMark);
             Assert.IsFalse(Journal.TryGetActiveTradeNeed(out _));
             string way = null;
-            Journal.OnWayfinderRoomRequested += room => way = room;
+            Journal.OnWayfinderRoomRequested += (room, _) => way = room;
             Journal.TriggerTrackerQuickAction();
             Assert.IsNull(way);
 
@@ -458,7 +458,7 @@ namespace TacSim.Tests
             StringAssert.EndsWith("Ready to hand in\nguide_04_return_haul · Ilse Oduya-Brandt", Card);
 
             string way = null;
-            Journal.OnWayfinderRoomRequested += room => way = room;
+            Journal.OnWayfinderRoomRequested += (room, _) => way = room;
             Time.unscaledTime += 0.6f;
             Note.onClick.Invoke();
             Assert.AreEqual((Return, Registry), (Journal.GetTrackedActiveQuest().Key, way));

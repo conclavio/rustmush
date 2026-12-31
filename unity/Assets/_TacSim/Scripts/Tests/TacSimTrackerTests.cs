@@ -48,7 +48,7 @@ namespace TacSim.Tests
             _trade.StandAshore();
             Journal.PlayerId = () => _player;
             Journal.OnCommandRequested += _sent.Add;
-            Journal.OnWayfinderRoomRequested += _ways.Add;
+            Journal.OnWayfinderRoomRequested += (to, _) => _ways.Add(to);
             Journal.WayTo = entry => entry == Exchange ? TacSimWay.Here : entry.StartsWith("room.c") ? TacSimWay.Away(3) : entry.StartsWith("room.p") ? TacSimWay.At("Stickney Yards") : TacSimWay.Unknown;
             Frame();
         }

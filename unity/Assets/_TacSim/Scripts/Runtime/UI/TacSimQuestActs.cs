@@ -176,19 +176,21 @@ namespace TacSim.UI
             }
             string to = isNext ? WayOf(quest) : string.Empty;
             if (to.Length == 0) to = step.Place.Entry;
-            return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to) : null;
+            return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to, isNext) : null;
         }
 
-        private TacSimAct ShowsRoute(string id, string questKey, string entry) => new TacSimAct { Id = id, Label = "Show route", Local = () => ShowRouteTo(questKey, entry) };
+        private TacSimAct ShowsRoute(string id, string questKey, string entry, bool isNext) => new TacSimAct { Id = id, Label = "Show route", Local = () => ShowRouteTo(questKey, entry, isNext) };
 
         /// <summary>
-        /// The way that the client draws goes by the tracked quest, so that one is tracked. The page gives way to it.
+        /// The way that the client draws goes by the tracked quest, so a quest in hand is tracked. The page gives way to it.
         /// </summary>
-        private void ShowRouteTo(string questKey, string entry)
+        /// <param name="isNext">The room is where this quest goes on, and not one that the player picked on its page.</param>
+        private void ShowRouteTo(string questKey, string entry, bool isNext)
         {
             CloseQuestDialog();
-            if (FindActiveByKey(questKey) != null && questKey != TrackedQuestKey) TrackQuest(questKey);
-            OnWayfinderRoomRequested?.Invoke(entry);
+            bool isInHand = FindActiveByKey(questKey) != null;
+            if (isInHand && questKey != TrackedQuestKey) TrackQuest(questKey);
+            OnWayfinderRoomRequested?.Invoke(entry, isInHand && isNext);
         }
 
         private TacSimAct PadAct(MushActiveQuest quest, string id, TacSimPadAct pad)
