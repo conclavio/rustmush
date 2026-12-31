@@ -193,38 +193,6 @@ namespace TacSim.UI
             return Math.Max(0f, (price - row.Long("buyout_gap_minor")) / (float)price);
         }
 
-        /// <summary>What the Co-op offers to one who signs now, which is `coop_offer`.</summary>
-        /// <param name="ship">The name for the new ship.</param>
-        public static TacSimActCard OfferCard(JsonNode row, string ship)
-        {
-            string stake = Plain(row, "stake_text"), share = Plain(row, "share_words"), buyout = Plain(row, "buyout_text");
-            string hold = row["cargo_limit_kg"].IsNumber
-                ? $"{(row.Long("cargo_limit_kg") / 1000m).ToString("0.###", CultureInfo.InvariantCulture)} t"
-                : Unknown;
-            string next = IsNullField(row, "ship_class") ? string.Empty : $" The next one is a {Plain(row, "ship_class")} with a hold of {hold}.";
-            bool timed = row["dormancy_utc_secs"].IsNumber;
-            string idle = timed ? Span(row.Long("dormancy_utc_secs")) : Unknown;
-            var lines = new[]
-            {
-                IsTrue(row, "pays_stake") ? $"It pays you a stake of {stake}."
-                    : IsFalse(row, "pays_stake") ? $"It pays an account its stake of {stake} once, and yours has had it."
-                    : $"Its stake is {stake}. Whether it pays it to you {(IsNullField(row, "pays_stake") ? "cannot be read" : $"is {Unknown}")}.",
-                $"It takes {share} of the trading margin until you buy the ship out for {buyout}.",
-                $"Free ships: {Plain(row, "free_ship_count")} of {Plain(row, "ship_count")}.{next}",
-                $"A charter ends after {idle} without a departure, and the Co-op takes the ship back.",
-                $"One signs at the {Plain(row, "office_name")} in {Plain(row, "port_name")}."
-            };
-            var gate = PortGateButton.From(row, "can_enroll");
-            string name = (ship ?? string.Empty).Trim();
-            var sign = gate.Interactable && name.Length == 0
-                ? TacSimAct.Off("SIGN ON", "Give the ship a name first.")
-                : Ends("SIGN ON", gate, $"+coop/enroll {name}",
-                    $"signs on with the {name}: the Co-op takes {share} of the trading margin, the buyout is {buyout}, " +
-                    $"and it takes the ship back after {idle} without a departure",
-                    IsText(row, "share_words") && IsText(row, "buyout_text") && timed);
-            return Card("What the Co-op offers", lines, new[] { sign });
-        }
-
         /// <summary>The charter for the planners of the trade window.</summary>
         /// <param name="credit">The account that pays the buyout.</param>
         public static ParsedCoopStatement StatementOf(PortSectionView coop, PortSectionView credit)

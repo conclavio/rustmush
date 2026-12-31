@@ -766,7 +766,7 @@ namespace TacSim.Core
             switch (deskKey)
             {
                 case "desk:coop":
-                    ShowCoopEnrolPrompt();
+                    OpenCoopDesk();
                     break;
 
                 case "desk:exchange":
@@ -992,7 +992,7 @@ namespace TacSim.Core
         private void EndTalkWhenGone(string talksWith, bool says)
         {
             if (HasPerson(_lastRoomView, talksWith)) return;
-            Hud.CloseDetailModal(cancelServerRequest: true);
+            Hud.CloseDetailModal();
             if (says) Hud.AppendLogLine(TacSimLogLine.OnTheWay($"{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here."));
         }
 

@@ -45,20 +45,19 @@ namespace TacSim.Tests
         [Test]
         public void SignOnHasTheQuestColorWhileTheQuestAsksForIt()
         {
+            Section(Finance, "coop_offer")["can_enroll"] = JsonNode.FromBool(true);
+            _server.Frames[Finance]["coop"] = JsonNode.Null;
             OpenClient();
-            Color SignOn()
+            (TacSimKitKind, TacSimPanelAccent, string) Look()
             {
                 _coord.ExecutePlayerCommand("ui:open_coop_enrol");
                 Follow();
-                return _coord.Hud.GetComponentsInChildren<Button>(true)
-                    .Single(b => b.transform.parent.name == "ModalActionButtons" && Label(b) == TacSimCoopOffer.SignOn).targetGraphic.color;
+                var head = _coord.Hud.CoopPanel.Page.Head;
+                return (_coord.Hud.CoopDesk.Card.SignOn.Kind, head.Accent, head.Kicker);
             }
-            Color plain = SignOn();
+            Assert.AreEqual((TacSimKitKind.Normal, TacSimPanelAccent.Cyan, "Co-op desk"), Look());
             HasQuests(QuestOf(Papers, @"{""id"":""enroll_coop"",""title"":""Enroll"",""instructions"":""+coop/enroll <ship name>"",""checked"":false,""live_ready"":false}"));
-            Color quest = SignOn();
-            Assert.AreNotEqual(plain, quest);
-            _coord.Hud.ShowDetailModal("A DESK", "Yes?", new List<(string, System.Action)> { ("[Q] Refit", () => { }) });
-            Assert.AreEqual(_coord.Hud.DetailModalButton("[Q] Refit").targetGraphic.color, quest);
+            Assert.AreEqual((TacSimKitKind.Quest, TacSimPanelAccent.Amber, "A quest"), Look());
         }
 
         [Test]

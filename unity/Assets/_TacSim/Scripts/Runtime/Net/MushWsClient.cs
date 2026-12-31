@@ -674,11 +674,9 @@ namespace TacSim.Net
             return SendInvoke("unit_design", designRequest);
         }
 
-        public void SendChoiceResponse(MushServerRequest req, string choiceKey)
-        {
-            if (req == null) return;
-            EnqueueRaw(MushProtocol.BuildChoiceResponse(req.Id, choiceKey, req.Epoch, req.Kind));
-        }
+        /// <returns>False when it did not go out, so that the player can answer again.</returns>
+        public bool SendAnswer(MushServerRequest asked, MushAnswer answer) =>
+            asked != null && answer.Fits(asked.Kind) && EnqueueRaw(MushProtocol.BuildAnswer(asked.Id, asked.Epoch, answer));
 
         public JsonNode GetPanelFeed(string feedId)
         {

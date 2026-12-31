@@ -1,3 +1,4 @@
+using System;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace TacSim.UI
 
         /// <summary>The desk of the Co-op.</summary>
         internal TacSimSidePanel CoopPanel { get; private set; }
+        internal TacSimCoopDesk CoopDesk { get; private set; }
 
         /// <summary>
         /// A window is open that stops the world: the player does not walk, and the keys of the quick bar do nothing. A side panel alone
@@ -80,15 +82,19 @@ namespace TacSim.UI
         private void BuildPanels(Transform hud)
         {
             Panels = new TacSimSidePanels();
-            QuestionPanel = MakePanel(hud, QuestionPanelName);
-            CoopPanel = MakePanel(hud, CoopPanelName);
+            QuestionPanel = MakePanel(hud, QuestionPanelName, command => _questionPage.Send(command));
+            BuildQuestionPage();
+            CoopPanel = MakePanel(hud, CoopPanelName, command => CoopDesk.Send(command), () => _boundTradeState?.Charter.Offer ?? PortSectionView.Loading);
+            CoopDesk = new TacSimCoopDesk(this, CoopPanel, _uiFont, () => _boundTradeState?.Charter);
         }
 
         /// <summary>A panel whose acts send their command as any button of the HUD does.</summary>
-        internal TacSimSidePanel MakePanel(Transform hud, string name)
+        /// <param name="send">Another way out for them, or null.</param>
+        /// <param name="view">The section that an act of it waits for, or null (<see cref="TacSimKitDesk"/>).</param>
+        internal TacSimSidePanel MakePanel(Transform hud, string name, Action<string> send = null, Func<PortSectionView> view = null)
         {
             TacSimSidePanel panel = null;
-            var desk = new TacSimKitDesk(SendCommand, () => WhyNothingGoes, () => panel != null && panel.IsOpen);
+            var desk = new TacSimKitDesk(send ?? SendCommand, () => WhyNothingGoes, () => panel != null && panel.IsOpen, view);
             panel = new TacSimSidePanel(hud, name, _uiFont, Panels, desk);
             return panel;
         }

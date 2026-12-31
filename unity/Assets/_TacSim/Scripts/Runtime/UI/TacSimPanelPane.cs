@@ -15,6 +15,8 @@ namespace TacSim.UI
         private const float FadeHeight = 22f;
         /// <summary>Between a row that is brought into sight and the edge.</summary>
         private const float Reach = 4f;
+        /// <summary>The same for a part that its owner brings into sight.</summary>
+        private const float Air = 12f;
 
         private readonly RectTransform _view, _content, _hung;
         private readonly ScrollRect _scroll;
@@ -110,5 +112,18 @@ namespace TacSim.UI
         }
 
         internal void ToEnd() => _content.anchoredPosition = new Vector2(0f, End);
+
+        /// <summary>Scrolls no farther than it takes to show this part of the column whole, or its lower end when it is higher than the pane.</summary>
+        /// <param name="part">One that <see cref="TacSimPanelColumn.Put"/> has put here.</param>
+        internal void BringUp(RectTransform part, float height)
+        {
+            float top = -part.offsetMax.y - Air, foot = -part.offsetMax.y + height + Air, to = Down;
+            if (foot > to + _room) to = foot - _room;
+            if (top < to && foot - top <= _room) to = top;
+            _content.anchoredPosition = new Vector2(0f, Mathf.Clamp(to, 0f, End));
+        }
+
+        /// <summary>Scrolls so that this part of the column stands at the top, or as far up as the end of the column allows.</summary>
+        internal void BeginAt(RectTransform part) => _content.anchoredPosition = new Vector2(0f, Mathf.Clamp(-part.offsetMax.y - Air, 0f, End));
     }
 }

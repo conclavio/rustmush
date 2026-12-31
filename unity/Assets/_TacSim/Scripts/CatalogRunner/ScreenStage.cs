@@ -243,9 +243,34 @@ namespace TacSim.Tests
             passage["refused_text"] = JsonNode.FromString(refused);
         }
 
-        /// <summary>The game asks the player something.</summary>
-        public void Ask(string kind, string words) => Tell("request", JsonNode.Parse(
-            $@"{{""epoch"":""recorded"",""id"":1,""kind"":""{kind}"",""prompt"":[{{""text"":""{words}""}}],""options"":[],""deadline_ms"":null}}"));
+        private const double MinutesToAnswer = 15.0;
+        /// <summary>The clock of the recorded server begins at nothing, and no question can come from before that.</summary>
+        internal const double FirstAsk = MinutesToAnswer * 60.0 + 1.0;
+
+        /// <summary>The game asks the player something, and has waited since for a part of the 15 minutes that it gives.</summary>
+        /// <param name="options">The id and the label of each.</param>
+        public void Ask(string kind, string words, ulong id = 1, double minutesLeft = 12.6, params (string Id, string Label)[] options)
+        {
+            // The client finds its server by itself, but not without an engine.
+            Hud.BindWsClient(Server.Client);
+            double now = Math.Max(Server.Client.ServerNow ?? 0.0, FirstAsk);
+            At(now);
+            var list = JsonNode.NewArray();
+            foreach (var (key, label) in options) list.Add(RecordedPortServer.Object(("id", JsonNode.FromString(key)), ("label", Span(label))));
+            Server.Deliver("request", RecordedPortServer.Object(
+                ("epoch", JsonNode.FromString("recorded")), ("id", JsonNode.FromULong(id)), ("kind", JsonNode.FromString(kind)), ("prompt", Span(words)), ("options", list),
+                ("deadline_ms", JsonNode.FromLong((long)((now + minutesLeft * 60.0) * 1000.0)))).ToJson(), (long)((now - (MinutesToAnswer - minutesLeft) * 60.0) * 1000.0));
+        }
+
+        /// <summary>It is this time for the server now, in seconds since 1970. Its clock goes by the frames that it sends, and this one says nothing else.</summary>
+        internal void At(double utc) => Server.Deliver("composing", "{}", (long)(utc * 1000.0));
+
+        private static JsonNode Span(string words)
+        {
+            var spans = JsonNode.NewArray();
+            spans.Add(RecordedPortServer.Object(("text", JsonNode.FromString(words))));
+            return spans;
+        }
 
         private static JsonNode Event(string type, JsonNode data) => RecordedPortServer.Object(("t", JsonNode.FromString(type)), ("d", data));
 

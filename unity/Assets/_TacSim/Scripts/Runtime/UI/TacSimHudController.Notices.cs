@@ -23,6 +23,7 @@ namespace TacSim.UI
         private RectTransform _restoreCap;
         private float _restoreCapWidth;
         private string _restoreSaid;
+        internal const string QuestionWaits = "A question waits";
 
         internal TacSimUpdateChip UpdateChip => _updateChip;
         internal TacSimMailNotice MailNotice => _mailNotice;
@@ -53,25 +54,34 @@ namespace TacSim.UI
             _cinematicRestoreChip.SetActive(false);
         }
 
-        /// <summary>The clean view has no panel bar, so the chip says it when the connection is lost: its shape and its word come first.</summary>
+        /// <summary>
+        /// The clean view has no panel bar, so the chip says it when the connection is lost: its shape and its word come first. It has no log
+        /// either, so the chip also says that a question of the game waits there.
+        /// </summary>
         private void DrawRestoreChip()
         {
             string state = _boundWs == null || _boundWs.State == MushWsConnectionState.Online ? string.Empty : PanelBar.ConnectionWord;
+            bool lost = state.Length > 0;
+            if (Questions != null && Questions.Waiting.Count > 0) state = lost ? $"{state} · {QuestionWaits}" : QuestionWaits;
             if (_restoreSaid == state) return;
             _restoreSaid = state;
-            bool lost = state.Length > 0;
+            bool says = state.Length > 0;
             _restoreMark.gameObject.SetActive(lost);
-            _restoreState.gameObject.SetActive(lost);
+            _restoreState.gameObject.SetActive(says);
             float x = 12f;
             if (lost)
             {
                 _restoreMark.sprite = PanelBar.ConnectionMark;
                 _restoreMark.color = PanelBar.ConnectionColor;
                 TacSimKitWords.Stand(_restoreMark.rectTransform, x, 10.5f, 11f, 11f);
+                x += 18f;
+            }
+            if (says)
+            {
                 _restoreState.text = state;
                 float word = Mathf.Ceil(_restoreState.preferredWidth);
-                TacSimKitWords.Stand(_restoreState.rectTransform, x + 18f, 0f, word, TacSimPanelBar.StripHeight);
-                x += 18f + word + 14f;
+                TacSimKitWords.Stand(_restoreState.rectTransform, x, 0f, word, TacSimPanelBar.StripHeight);
+                x += word + 14f;
             }
             float words = Mathf.Ceil(_restoreWords.preferredWidth);
             TacSimKitWords.Stand(_restoreWords.rectTransform, x, 0f, words, TacSimPanelBar.StripHeight);

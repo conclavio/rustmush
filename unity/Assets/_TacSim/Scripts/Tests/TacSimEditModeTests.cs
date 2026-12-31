@@ -3198,28 +3198,24 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(inputGo);
             }
 
-            // Item 7: Closing/cancelling a confirm prompt MUST encode Cancel (abstention), NOT Confirm(false) (disagreement)
-            var cancelConfirm = JsonNode.Parse(MushProtocol.BuildChoiceResponse(42UL, "__cancel__", "ep-9", "confirm"));
+            // Item 7: No answer to a yes-or-no question MUST encode Cancel (abstention), NOT Confirm(false) (disagreement)
+            var cancelConfirm = JsonNode.Parse(MushProtocol.BuildAnswer(42UL, "ep-9", MushAnswer.None));
             Assert.AreEqual("respond", cancelConfirm.Str("t"));
             Assert.AreEqual(42L, cancelConfirm["d"].Long("id"));
             Assert.AreEqual("ep-9", cancelConfirm["d"].Str("epoch"));
-            Assert.AreEqual("cancel", cancelConfirm["d"]["choice"].Str("t"), "Closing a confirm prompt must emit RespondChoice::Cancel");
+            Assert.AreEqual("cancel", cancelConfirm["d"]["choice"].Str("t"), "no answer is RespondChoice::Cancel");
             Assert.IsFalse(cancelConfirm["d"]["choice"].ContainsKey("d"), "Cancel variant must carry no boolean payload");
 
-            var confirmTrue = JsonNode.Parse(MushProtocol.BuildChoiceResponse(42UL, "true", "ep-9", "confirm"));
+            var confirmTrue = JsonNode.Parse(MushProtocol.BuildAnswer(42UL, "ep-9", MushAnswer.Yes));
             Assert.AreEqual("confirm", confirmTrue["d"]["choice"].Str("t"));
             Assert.IsTrue(confirmTrue["d"]["choice"].Bool("d", false));
 
-            var confirmFalse = JsonNode.Parse(MushProtocol.BuildChoiceResponse(42UL, "false", "ep-9", "confirm"));
+            var confirmFalse = JsonNode.Parse(MushProtocol.BuildAnswer(42UL, "ep-9", MushAnswer.No));
             Assert.AreEqual("confirm", confirmFalse["d"]["choice"].Str("t"));
             Assert.IsFalse(confirmFalse["d"]["choice"].Bool("d", true));
 
             var parsedConfirm = MushProtocol.ParseRequest(JsonNode.Parse(@"{""epoch"":""ep-9"",""id"":42,""kind"":""confirm"",""prompt"":""Proceed?""}"));
-            Assert.AreEqual(2, parsedConfirm.Options.Count);
-            Assert.AreEqual("true", parsedConfirm.Options[0].Key);
-            Assert.AreEqual("Confirm", parsedConfirm.Options[0].Label);
-            Assert.AreEqual("false", parsedConfirm.Options[1].Key);
-            Assert.AreEqual("Decline", parsedConfirm.Options[1].Label);
+            CollectionAssert.IsEmpty(parsedConfirm.Options, "the page has the words for yes and no");
         }
 
         [Test]
@@ -17314,11 +17310,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
                 CollectionAssert.AreEqual(new[] { "+quest/finish #55=tok-step1" }, submitted);
 
-                string coopStep1 = TacSim.Core.TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(hud.QuestJournal.GetTrackedActiveQuest());
-                StringAssert.Contains("[QUEST READY]", coopStep1);
-                StringAssert.Contains("[Step 1/8]", coopStep1);
-                StringAssert.Contains("Ilse Oduya-Brandt", coopStep1);
-
                 // 2. Step 2 refitted -> Return to Rosalind in Exchange Hall -> WAYFINDER triggers room.c07_exchange
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -17350,11 +17341,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("WAYFINDER", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
                 Assert.AreEqual("room.c07_exchange", wayfinderRoom);
-
-                string coopStep5 = TacSim.Core.TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(hud.QuestJournal.GetTrackedActiveQuest());
-                StringAssert.Contains("[QUEST READY]", coopStep5);
-                StringAssert.Contains("[Step 2/8]", coopStep5);
-                StringAssert.Contains("Exchange Hall", coopStep5);
             }
             finally
             {
@@ -20138,38 +20124,6 @@ namespace TacSim.Tests
                 hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
                 Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
                 Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void Step6CoopDesk_GuardsPrematureTurnIn()
-        {
-            var rootGo = new UnityEngine.GameObject("Step6WorldMarkerAndBannerGuardTest");
-            try
-            {
-                // Co-op Desk banner markup guards Step 3 when needsRigRecovery=true
-                var step6Active = new MushActiveQuest
-                {
-                    Key = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                    Title = "Scan, Sound, and Mine a Landing Site",
-                    TurnInName = "Rosalind Qureshi-Mbeki",
-                    CanFinishNow = true,
-                    ReadyToFinish = true,
-                    FinishCmd = "+quest/finish #31=tok6"
-                };
-                string blockedCoop = TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(step6Active, needsRigRecovery: true);
-                StringAssert.Contains("#FF7766", blockedCoop);
-                StringAssert.Contains("[RECOVER RIG FIRST]", blockedCoop);
-                StringAssert.Contains("+tv/1 recover go", blockedCoop);
-                StringAssert.DoesNotContain("[QUEST READY]", blockedCoop);
-
-                string readyCoop = TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(step6Active, needsRigRecovery: false);
-                StringAssert.Contains("#55EE99", readyCoop);
-                StringAssert.Contains("[QUEST READY]", readyCoop);
             }
             finally
             {
@@ -25105,38 +25059,20 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 coord.OnCommandDispatched += emitted.Add;
 
-                // 1. Unenrolled pilot -> Roll Name updates the input cleanly. TacSimPortFeedTreasuryTests signs on.
+                // 1. Nobody signs on before the terms were read. TacSimCoopDeskTests signs on.
                 coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                StringAssert.Contains("What the Co-op offers", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("First Captain charter\nLoading...", coord.Hud.CoopPanel.Words);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(coord.Hud.CoopDesk.Name));
+                Assert.IsNull(coord.Hud.CoopPanel.ButtonOf("Sign on"));
 
-                string initialName = coord.Hud.GetModalInputValue();
-                Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Roll Name"));
-                string rolledName = coord.Hud.GetModalInputValue();
-                Assert.AreNotEqual(initialName, rolledName, "Roll Name must generate a fresh distinct hull name");
-
-                // Nobody signs on before the terms were read.
-                coord.Hud.TriggerDetailModalButtonContaining("SIGN ON");
-                CollectionAssert.IsEmpty(emitted);
-
-                // 2. Enrolled pilot -> Active Charter vitals block + 1-click Open Exchange & Board Ship CTAs
-                emitted.Clear();
+                // 2. A ship alone is no charter: it can be bought out, or belong to a fleet.
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#103"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
-                    }
+                    ""ship"": { ""hull_id"": ""#103"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"" }
                 }"));
                 coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                StringAssert.Contains("Active Charter: Drift Kestrel", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Fuel 55/80t · Stores 10d · Hold 0/100t", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Board Ship (+ship/board)"));
-                CollectionAssert.AreEqual(new[] { "+ship/board" }, emitted);
-
-                coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Exchange (Fuel & Cargo)"));
-                Assert.IsTrue(coord.Hud.IsTradePanelOpen, "Open Exchange CTA must open the Trade Terminal");
+                StringAssert.DoesNotContain("Drift Kestrel", coord.Hud.CoopPanel.Words);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {

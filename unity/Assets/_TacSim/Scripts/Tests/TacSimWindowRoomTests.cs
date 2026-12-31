@@ -48,7 +48,6 @@ namespace TacSim.Tests
         [TestCase("directory-decks")]
         [TestCase("quests-offer")]
         [TestCase("mail-inbox")]
-        [TestCase("main-ask-confirm")]
         public void AWindowIsWholeOnTheScreen_AndCoversNoPartInHalf(string id) => With(id, (stage, room) =>
         {
             foreach (var screen in new[] { Large, Small })

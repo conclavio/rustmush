@@ -17,7 +17,9 @@ namespace TacSim.UI
     {
         /// <summary>How many stand there while the list is not open.</summary>
         internal const int Few = 2;
-        private const float Side = 12f, Top = 9f, Foot = 10f, Gap = 8f, HeadHeight = 17f, LineHeight = 43f;
+        private const float Side = 12f, Top = 9f, Foot = 10f, Gap = 8f, HeadHeight = 17f;
+        /// <summary>The height of the one line of the low log.</summary>
+        internal const float LineHeight = 43f;
         /// <summary>So much more on each side takes the mouse, and is left for a line around a button.</summary>
         private const float Reach = 4f;
         /// <summary>Below this there is no place for one offer, and the line stands there.</summary>

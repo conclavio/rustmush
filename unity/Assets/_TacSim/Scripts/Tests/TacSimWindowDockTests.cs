@@ -56,7 +56,6 @@ namespace TacSim.Tests
         [TestCase("quests-offer")]
         [TestCase("mail-inbox")]
         [TestCase("world-scene")]
-        [TestCase("main-ask-confirm")]
         [TestCase("main-key-help")]
         [TestCase("main-palette")]
         [TestCase("sheet-pilot")]
