@@ -83,6 +83,7 @@ namespace TacSim.UI
             if (!IsTradePanelOpen) return;
             LayOutTerminal();
             Terminal.CanAsk = WhyNothingGoes == null;
+            _tradeHelp.Follow();
             if (ActiveTradeTab == TradeTerminalTab.Exchange) Exchange.Follow();
         }
     }
