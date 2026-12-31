@@ -3,6 +3,7 @@
 //! trade receipts are copied before the market's bounded history can be pruned.
 use super::QuestReads;
 use super::model::{CheckEvidence, Checkpoint, Objective, QuestKey, QuestRecord, Stamp};
+use super::progress::{Progress, Stage};
 use super::works::{self, WorksReceipt};
 use crate::port::board::{label_of, unit_of};
 use crate::port::executor::held_for_hauls;
@@ -17,7 +18,9 @@ use mush_core::{
     ActionError, ActionErrorCode, ActionTxn, CanonicalId, Ctx, ModError, ModuleBootData, ModuleCtx,
     ModuleWrite, ObjId, Registrar, StateFamilyHandle, World,
 };
-use mush_economy::{ContractId, ContractState, EconomicEvent, EconomyStore, TransactionId};
+use mush_economy::{
+    ContractId, ContractState, CustodyRef, EconomicEvent, EconomyStore, TransactionId, VaultId,
+};
 use mush_inventory::record::EndpointRef;
 use mush_market::{MarketStore, PaidKind, PaidLot, Quote};
 use mush_org::PrincipalId;
@@ -1040,6 +1043,27 @@ impl TradeWatch {
         self.sales.clear();
         true
     }
+    /// Whether one hold has all that the trade asks for, of the lots that `count`.
+    fn bought_enough(&self, count: impl Fn(&TradeReceipt) -> bool) -> bool {
+        let Objective::Trade {
+            destination,
+            quantity,
+            ..
+        } = &self.objective
+        else {
+            return false;
+        };
+        let holds: BTreeSet<u64> = self.candidates.iter().map(|lot| lot.hold).collect();
+        holds.into_iter().any(|hold| {
+            let of_hold = |lots: &[TradeReceipt]| -> Vec<TradeReceipt> {
+                let lots = lots.iter().filter(|lot| lot.hold == hold && count(lot));
+                lots.cloned().collect()
+            };
+            let (bought, sold) = (of_hold(&self.candidates), of_hold(&self.sales));
+            let haul = haul(&bought, &sold, destination, *quantity);
+            haul.aboard.saturating_add(haul.delivered) >= *quantity
+        })
+    }
     /// Every receipt that the watch holds.
     fn receipts(&self) -> impl Iterator<Item = &TradeReceipt> {
         self.purchase
@@ -1554,10 +1578,28 @@ fn paid_transaction(w: &World, contract: u64, transaction: u64, at: i64) -> bool
 fn paid(w: &World, receipt: &TradeReceipt) -> bool {
     paid_transaction(w, receipt.contract, receipt.transaction, receipt.settled_at)
 }
+/// **Whether `vault` lies ashore**, as a locker does, and is no ship's hold ([`hold_vault`]). One that
+/// is gone was a hold: a locker never closes.
+pub(super) fn is_ashore(w: &World, vault: u64) -> bool {
+    w.module_state::<EconomyStore>()
+        .and_then(|economy| economy.snapshot().vault(VaultId(vault)))
+        .is_some_and(|vault| !matches!(vault.backing, CustodyRef::SpatialInterior(_)))
+}
+/// Whether a trade counts `receipt`: what it buys goes into the hold of a ship. A book keeps a purchase
+/// that went ashore too, so that its player hears of it once.
+fn counts_for_trade(w: &World, receipt: &TradeReceipt) -> bool {
+    !receipt.purchase || !is_ashore(w, receipt.hold)
+}
+/// The player of a trade that a quest can count. The other side is an organization, as every house of a
+/// port is. A person never counts.
 fn quote_actor(q: &Quote) -> Option<ObjId> {
     let lot = q.lot.as_ref()?;
     match (&q.buyer, &q.seller, lot.kind) {
-        (PrincipalId::Object(actor), PrincipalId::Organization(_), PaidKind::Draw) => Some(*actor),
+        (
+            PrincipalId::Object(actor),
+            PrincipalId::Organization(_),
+            PaidKind::Draw | PaidKind::Hold,
+        ) => Some(*actor),
         (PrincipalId::Organization(_), PrincipalId::Object(actor), PaidKind::Deliver) => {
             Some(*actor)
         }
@@ -1585,7 +1627,7 @@ pub(super) fn agreed_lots(
                 .then_some((quote, lot))
         })
 }
-/// The quotes by which `actor` buys of a house (`Draw`), or sells to one (`Deliver`).
+/// The quotes by which `actor` buys of an organization (`Draw`), or sells to one (`Deliver`).
 fn own_quotes(w: &World, actor: ObjId, kind: PaidKind) -> Vec<&Quote> {
     let own = PrincipalId::Object(actor);
     let Some(market) = w.module_state::<MarketStore>() else {
@@ -1595,8 +1637,10 @@ fn own_quotes(w: &World, actor: ObjId, kind: PaidKind) -> Vec<&Quote> {
         PaidKind::Deliver => market.quotes_of_seller(&own).collect(),
         PaidKind::Draw | PaidKind::Hold => market.quotes_of_buyer(&own).collect(),
     };
+    let sale = |kind| kind == PaidKind::Deliver;
     quotes.retain(|quote| {
-        quote_actor(quote) == Some(actor) && quote.lot.as_ref().is_some_and(|lot| lot.kind == kind)
+        let of_kind = |lot: &PaidLot| sale(lot.kind) == sale(kind);
+        quote_actor(quote) == Some(actor) && quote.lot.as_ref().is_some_and(of_kind)
     });
     quotes
 }
@@ -1614,11 +1658,11 @@ fn from_quote(w: &World, q: &Quote) -> Option<TradeReceipt> {
         return None;
     }
     let (actor, hold, purchase) = match (&q.buyer, &q.seller, lot.kind) {
-        (PrincipalId::Object(actor), PrincipalId::Organization(_), PaidKind::Draw)
-            if q.drawn_at.is_some() =>
-        {
-            (*actor, lot.destination.0.0.0, true)
-        }
+        (
+            PrincipalId::Object(actor),
+            PrincipalId::Organization(_),
+            PaidKind::Draw | PaidKind::Hold,
+        ) if q.drawn_at.is_some() => (*actor, lot.destination.0.0.0, true),
         (PrincipalId::Organization(_), PrincipalId::Object(actor), PaidKind::Deliver)
             if lot.marker.is_some() =>
         {
@@ -1665,7 +1709,7 @@ fn finish_trades(w: &mut World, actor: ObjId) -> bool {
         .flat_map(|book| &book.watches)
         .filter(|watch| !watch.sales.is_empty())
         .flat_map(TradeWatch::receipts)
-        .filter(|receipt| paid(w, receipt))
+        .filter(|receipt| counts_for_trade(w, receipt) && paid(w, receipt))
         .map(|receipt| receipt.contract)
         .collect();
     if paid.is_empty() {
@@ -1683,6 +1727,57 @@ fn finish_trades(w: &mut World, actor: ObjId) -> bool {
     }
     changed
 }
+/// **What the player hears of `receipt`** when it is a purchase that an open trade wants and that went
+/// ashore. `None` once a trade has it, so it is said once, over a restart too, and while a hold has enough.
+fn went_ashore(w: &World, receipt: &TradeReceipt) -> Option<String> {
+    if counts_for_trade(w, receipt) {
+        return None;
+    }
+    let book = w
+        .module_state::<TradeEvidenceStore>()?
+        .books
+        .get(&receipt.actor)?;
+    let trades = || {
+        let watches = book.watches.iter();
+        watches.filter(|watch| matches!(watch.objective, Objective::Trade { .. }))
+    };
+    if trades().any(|watch| watch.receipts().any(|old| old.same_as(receipt))) {
+        return None;
+    }
+    let wants = |watch: &&TradeWatch| {
+        !watch.is_satisfied()
+            && watch.matches_trade_lot(receipt)
+            && !watch.bought_enough(|lot| counts_for_trade(w, lot) && paid(w, lot))
+    };
+    let watch = trades().find(wants)?;
+    let Objective::Trade { destination, .. } = &watch.objective else {
+        return None;
+    };
+    let port = venue_name(w, &receipt.market);
+    Some(format!(
+        "Your {} went to {} at {port}, so they do not count for the delivery to {}. For that, buy into the hold of a ship docked at {port}.",
+        goods_text(w, receipt.quantity, &receipt.commodity),
+        ashore_name(w, receipt.hold),
+        venue_name(w, destination)
+    ))
+}
+/// What a player calls the vault ashore.
+fn ashore_name(w: &World, vault: u64) -> &'static str {
+    if crate::port::locker::is_locker(w, EndpointRef(VaultId(vault))) {
+        "your locker"
+    } else {
+        "a vault ashore"
+    }
+}
+/// Puts `receipt` into the book of its player. `None` when that changes nothing, else what the player
+/// hears of it.
+fn take_receipt(w: &mut World, receipt: &TradeReceipt) -> Option<Option<String>> {
+    let line = went_ashore(w, receipt);
+    w.module_state_mut::<TradeEvidenceStore>()
+        .and_then(|store| store.books.get_mut(&receipt.actor))
+        .is_some_and(|book| apply_receipt_in_place(book, receipt))
+        .then_some(line)
+}
 fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     let Some(actor) = quote_actor(q) else {
         return;
@@ -1698,14 +1793,12 @@ fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     let Some(receipt) = from_quote(ctx.w, q) else {
         return;
     };
-    let kept = ctx
-        .w
-        .module_state_mut::<TradeEvidenceStore>()
-        .and_then(|store| store.books.get_mut(&actor))
-        .is_some_and(|book| apply_receipt_in_place(book, &receipt));
-    if kept {
+    if let Some(line) = take_receipt(ctx.w, &receipt) {
         finish_trades(ctx.w, actor);
         write_book(ctx, actor);
+        if let Some(line) = line {
+            crate::port_tick::notify(ctx, actor, &line);
+        }
         super::panel::request_push(ctx, actor);
     }
 }
@@ -1876,11 +1969,12 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
             for actor in &backfill {
                 store.needs_backfill.remove(actor);
             }
-            for receipt in &matched_receipts {
-                if let Some(book) = store.books.get_mut(&receipt.actor)
-                    && apply_receipt_in_place(book, receipt)
-                {
-                    changed_actors.insert(receipt.actor);
+        }
+        for receipt in &matched_receipts {
+            if let Some(line) = take_receipt(ctx.w, receipt) {
+                changed_actors.insert(receipt.actor);
+                if let Some(line) = line {
+                    crate::port_tick::notify(ctx, receipt.actor, &line);
                 }
             }
         }
@@ -2217,15 +2311,127 @@ pub(super) fn trade_lots(
     let watch = watch_of(w, row, checkpoint).into_iter();
     watch
         .flat_map(TradeWatch::receipts)
-        .filter(|receipt| paid(w, receipt))
+        .filter(|receipt| counts_for_trade(w, receipt) && paid(w, receipt))
         .cloned()
         .collect()
+}
+
+/// **Why what `row`'s player traded for `checkpoint` does not count**, when it would be enough: it was
+/// bought too early ([`bought_too_early`]) or into a locker, or the other side was a person. `None` once
+/// the step is met, and while a deal that counts is on its way.
+pub(crate) fn not_counted(
+    ctx: &impl QuestReads,
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+    sold_too: bool,
+) -> Option<String> {
+    if let Some(early) = bought_too_early(ctx, row, checkpoint, sold_too) {
+        return Some(early);
+    }
+    let w = ctx.world();
+    let progress = Progress::of(ctx, row, checkpoint, false, None, &[])?;
+    let missing = progress.need - progress.have - progress.pending;
+    if missing == 0 {
+        return None;
+    }
+    let (purchase, market, commodity) = match &checkpoint.objective {
+        Objective::Trade {
+            origin,
+            destination,
+            commodity,
+            ..
+        } => {
+            let purchase = progress.stage == Some(Stage::Buy);
+            (
+                purchase,
+                if purchase { origin } else { destination },
+                commodity,
+            )
+        }
+        // What a ship holds of her own stores counts, whoever sold it.
+        Objective::MarketPurchase { commodity, .. }
+            if stores(w).any(|good| good.as_str() == commodity) =>
+        {
+            return None;
+        }
+        Objective::MarketPurchase {
+            market, commodity, ..
+        } => (true, market, commodity),
+        Objective::MarketSale {
+            market, commodity, ..
+        } => (false, market, commodity),
+        _ => return None,
+    };
+    let port = venue_name(w, market);
+    let again = goods_text(w, missing, commodity);
+    if purchase && matches!(checkpoint.objective, Objective::Trade { .. }) {
+        let lots = watch_of(w, row, checkpoint)?.receipts();
+        let ashore: Vec<&TradeReceipt> = lots
+            .filter(|lot| !counts_for_trade(w, lot) && paid(w, lot))
+            .collect();
+        let units = ashore
+            .iter()
+            .fold(0u64, |sum, lot| sum.saturating_add(lot.quantity));
+        if let Some(last) = ashore.last().filter(|_| units >= missing) {
+            return Some(format!(
+                "Your {} do not count: they went to {}. Buy {again} into the hold of a ship docked at {port}.",
+                goods_text(w, units, commodity),
+                ashore_name(w, last.hold)
+            ));
+        }
+    }
+    let units = units_with_persons(w, row, purchase, market, commodity);
+    (units >= missing).then(|| {
+        let units = goods_text(w, units, commodity);
+        if purchase {
+            format!(
+                "Your {units} do not count: a person sold them to you. Buy {again} from a port house or an organization at {port}."
+            )
+        } else {
+            format!(
+                "Your {units} do not count: you sold them to a person. Sell {again} to a port house or an organization at {port}."
+            )
+        }
+    })
+}
+
+/// What `row`'s player bought of persons at `market`, or sold to them there, since they took the quest.
+fn units_with_persons(
+    w: &World,
+    row: &QuestRecord,
+    purchase: bool,
+    market: &str,
+    commodity: &str,
+) -> u64 {
+    let own = PrincipalId::Object(row.actor);
+    let Some(store) = w.module_state::<MarketStore>() else {
+        return 0;
+    };
+    let quotes: Vec<&Quote> = if purchase {
+        store.quotes_of_buyer(&own).collect()
+    } else {
+        store.quotes_of_seller(&own).collect()
+    };
+    let counts = |q: &&Quote| {
+        let other = if purchase { &q.seller } else { &q.buyer };
+        matches!(other, PrincipalId::Object(_))
+            && *other != own
+            && q.market.as_str() == market
+            && q.lot.as_ref().is_some_and(|lot| {
+                lot.commodity.0.as_str() == commodity && lot.accepted_at >= row.accepted.at_utc
+            })
+            && q.contract.zip(q.settled).is_some_and(|(contract, paid)| {
+                paid_transaction(w, contract.0, paid.transaction.0, paid.at)
+            })
+    };
+    let units = quotes.into_iter().filter(counts).map(|q| q.quantity);
+    units.fold(0, u64::saturating_add)
 }
 
 /// **Why goods that `row`'s player bought for `checkpoint` do not count**: they were bought before the
 /// quest was accepted. `None` for what a step counts from before, and once enough is bought since. With
 /// `sold_too` also for goods that were sold since; without it only while they are in a hold.
-pub(crate) fn bought_too_early(
+fn bought_too_early(
     ctx: &impl Reads,
     row: &QuestRecord,
     checkpoint: &Checkpoint,
@@ -2249,7 +2455,11 @@ pub(crate) fn bought_too_early(
     let sum = |lots: &mut dyn Iterator<Item = &TradeReceipt>| -> u64 {
         lots.map(|lot| lot.quantity).fold(0, u64::saturating_add)
     };
-    let since: Vec<&TradeReceipt> = watch_of(w, row, checkpoint)?.receipts().collect();
+    let trade = matches!(checkpoint.objective, Objective::Trade { .. });
+    let since: Vec<&TradeReceipt> = watch_of(w, row, checkpoint)?
+        .receipts()
+        .filter(|lot| !trade || counts_for_trade(w, lot))
+        .collect();
     let bought = sum(&mut since.iter().filter(|lot| lot.purchase).copied());
     if bought >= quantity {
         return None;
@@ -2698,7 +2908,7 @@ pub(crate) fn capture(
         Objective::PaidPassage { .. } => Some(paid_passage_proof(ctx, row, checkpoint)?),
         Objective::SurveyCommission => Some(commission_proof(ctx, row)?),
         Objective::Trade { .. } => Some(trade_proof(w, row, checkpoint).ok_or_else(|| {
-            bought_too_early(ctx, row, checkpoint, true).unwrap_or_else(|| {
+            not_counted(ctx, row, checkpoint, true).unwrap_or_else(|| {
                 "Complete the paid purchase and later delivery sale after accepting this lesson."
                     .into()
             })
@@ -2712,8 +2922,8 @@ pub(crate) fn capture(
             let proof = market_purchase_proof(w, row, checkpoint)
                 .or_else(|| stocked_proof(&aboard, &checkpoint.objective));
             Some(proof.ok_or_else(|| {
-                if let Some(early) = bought_too_early(ctx, row, checkpoint, false) {
-                    return early;
+                if let Some(why) = not_counted(ctx, row, checkpoint, false) {
+                    return why;
                 }
                 let aboard = if stores(w).any(|good| good.as_str() == commodity) {
                     " What your ship already holds in a dock there counts."
@@ -2732,6 +2942,9 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => Some(market_sale_proof(w, row, checkpoint).ok_or_else(|| {
+            if let Some(why) = not_counted(ctx, row, checkpoint, false) {
+                return why;
+            }
             let wanted = goods_text(w, *quantity, commodity);
             let market = venue_name(w, market);
             format!(
@@ -3541,6 +3754,56 @@ mod tests {
         watch.remember_trade_lot(trade(false));
         watch.finish_trade(|_| true);
         assert_eq!(watch, frozen, "the first completed pair is permanent");
+    }
+
+    /// **A quest counts what is bought of an organization and sold to one**, a drawn purchase and a sealed
+    /// lot alike, and nothing that a person sells or buys.
+    #[test]
+    fn a_quest_counts_trades_with_an_organization_only() {
+        let (person, organization) = (
+            serde_json::json!({"Object": 5}),
+            serde_json::json!({"Organization": 1}),
+        );
+        let own = serde_json::json!({"Object": 7});
+        let player = |buyer: &Value, seller: &Value, kind: &str| {
+            let quote: Quote = serde_json::from_value(serde_json::json!({
+                "id": 7, "listing": 1, "buyer": buyer, "seller": seller,
+                "catalog": {"ruleset": "tacsim", "code": "metals"}, "market": "ceres",
+                "price": 10, "quantity": 2, "activated": true,
+                "observed": {"definition_version": 1, "listing": 1, "artefact": null},
+                "expires": {"clock": "RealUtc", "at": 10_000}, "contract": 3,
+                "lot": {"kind": kind, "source": 11, "destination": 12, "commodity": "metals",
+                        "grade": 0, "accepted_at": 100, "draw_by": 3_100,
+                        "marker": (kind == "deliver").then_some("ab")},
+                "revision": 2,
+            }))
+            .expect("a quote loads");
+            quote_actor(&quote)
+        };
+        for kind in ["draw", "hold"] {
+            assert_eq!(player(&own, &organization, kind), Some(ObjId(7)), "{kind}");
+            assert_eq!(player(&own, &person, kind), None, "{kind}");
+        }
+        assert_eq!(player(&organization, &own, "deliver"), Some(ObjId(7)));
+        assert_eq!(player(&person, &own, "deliver"), None);
+    }
+
+    /// A run wants no more once one hold has had it all, also when a part of that is sold already. Goods in
+    /// a locker do not count.
+    #[test]
+    fn a_run_wants_goods_until_one_hold_has_them_all() {
+        let mut watch = trade_watch();
+        if let Objective::Trade { quantity, .. } = &mut watch.objective {
+            *quantity = 60;
+        }
+        let in_hold = |hold: u64, lot: TradeReceipt| TradeReceipt { hold, ..lot };
+        watch.remember_trade_lot(in_hold(3, lot(1, true, "stickney", 40, 20)));
+        watch.remember_trade_lot(in_hold(9, lot(2, true, "stickney", 60, 21)));
+        assert!(watch.bought_enough(|_| true));
+        assert!(!watch.bought_enough(|lot| lot.hold != 9), "9 is a locker");
+        watch.remember_trade_lot(in_hold(3, lot(3, false, "ceres", 40, 30)));
+        watch.remember_trade_lot(in_hold(3, lot(4, true, "stickney", 20, 40)));
+        assert!(watch.bought_enough(|lot| lot.hold != 9));
     }
 
     fn lot(id: u64, purchase: bool, market: &str, quantity: u64, at: i64) -> TradeReceipt {

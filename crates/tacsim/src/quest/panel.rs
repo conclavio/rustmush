@@ -87,8 +87,8 @@ struct QuestSnapshot {
     commissions: Vec<SurveyRecord>,
     /// What the reader's docked ships hold for their own use, when a quest under way asks to buy.
     aboard: Vec<ObjectiveProof>,
-    /// What the step to do says of goods that were bought too early for it, by the quest and the step.
-    early: Vec<(QuestKey, String, String)>,
+    /// What a step says of goods that do not count for it, by the quest and the step.
+    not_counted: Vec<(QuestKey, String, String)>,
     /// How far each step of a quest under way is that counts something, by the quest and the step.
     progress: Vec<(QuestKey, String, Progress)>,
 }
@@ -112,12 +112,12 @@ fn progress_for(
     found
 }
 
-/// The notes on goods aboard that a quest under way does not count ([`evidence::bought_too_early`]).
-fn early_for(ctx: &impl QuestReads, rows: &[QuestRecord]) -> Vec<(QuestKey, String, String)> {
+/// The notes on trades that a quest under way does not count ([`evidence::not_counted`]).
+fn not_counted_for(ctx: &impl QuestReads, rows: &[QuestRecord]) -> Vec<(QuestKey, String, String)> {
     let mut notes = Vec::new();
     for row in rows.iter().filter(|row| row.is_active()) {
         for step in row.definition.checkpoints.iter().skip(row.checks.len()) {
-            if let Some(note) = evidence::bought_too_early(ctx, row, step, false) {
+            if let Some(note) = evidence::not_counted(ctx, row, step, false) {
                 notes.push((row.key.clone(), step.id.clone(), note));
             }
         }
@@ -130,7 +130,7 @@ impl QuestSnapshot {
     fn instructions(&self, row: &QuestRecord, step: &Checkpoint) -> String {
         let of_step =
             |(key, id, _): &&(QuestKey, String, String)| *key == row.key && *id == step.id;
-        match self.early.iter().find(of_step) {
+        match self.not_counted.iter().find(of_step) {
             Some((_, _, note)) => format!("{note} {}", step.instructions),
             None => step.instructions.clone(),
         }
@@ -247,7 +247,7 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
     QuestSnapshot {
         progress: progress_for(ctx, &own_rows, survey_book.as_ref(), &aboard),
         aboard,
-        early: early_for(ctx, &own_rows),
+        not_counted: not_counted_for(ctx, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -304,7 +304,7 @@ fn read_snapshot_from_ctx_with_shared(
     QuestSnapshot {
         progress: progress_for(ctx, &own_rows, survey_book.as_ref(), &aboard),
         aboard,
-        early: early_for(ctx, &own_rows),
+        not_counted: not_counted_for(ctx, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -327,7 +327,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         bookings,
         commissions,
         aboard: Vec::new(),
-        early: Vec::new(),
+        not_counted: Vec::new(),
         progress: Vec::new(),
     }
 }
@@ -1506,7 +1506,7 @@ mod tests {
             bookings: Vec::new(),
             commissions: Vec::new(),
             aboard: Vec::new(),
-            early: Vec::new(),
+            not_counted: Vec::new(),
             progress: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_before, Vec::new());
@@ -1532,7 +1532,7 @@ mod tests {
             bookings: Vec::new(),
             commissions: Vec::new(),
             aboard: Vec::new(),
-            early: Vec::new(),
+            not_counted: Vec::new(),
             progress: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_after, Vec::new());

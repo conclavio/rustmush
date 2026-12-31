@@ -2586,9 +2586,13 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
   all that the buyer asks for, and null on an ask. `net_unit_minor` is what a unit is worth to the seller,
   as in the order book, and null on an ask.
+- **Who posted a row.** `party` of a row in `listings` is `"house"` for a vendor of the port, `"organization"` or
+  `"person"`. It is in `bid_here` of a hold row too. A quest counts trades with a house or an organization only,
+  so a client does not mark a row of a person for one, not as seller and not as buyer. The player can still trade
+  with it by hand. An answer without `party` is from an older server.
 - **What a hold row sells for here.** `bid_here` of a row in `items` of the ship's `stowage` is the bid at the
   port where the player stands that pays them most for that good now, and null when they can sell it into
-  none: `listing` for `+market/sell <listing>=all`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
+  none: `listing` for `+market/sell <listing>=all`, its `party`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
   `listings`, and `qty`, what one sale into the bid can still take: 1 for a part, because parts sell one at a
   time, and `=all` sells one. It does not go by the page of `listings`, so it is there when
   the bid is on a later one. It counts only bids that they may see and sell into from that hold: not their own, not

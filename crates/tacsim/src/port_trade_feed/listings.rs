@@ -3,13 +3,26 @@
 //! fill it, so the rest of the port stands on the page where it stood without them.
 
 use mush_core::{ObjId, World};
-use mush_market::{ListingId, MARKET_PAGE, MARKET_PAGE_MAX, MarketFilter, MarketStore, Supply};
+use mush_market::{
+    Listing, ListingId, MARKET_PAGE, MARKET_PAGE_MAX, MarketFilter, MarketStore, Supply,
+};
+use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use super::format_price;
 use crate::port::def::PortDef;
 use crate::port::shops::shop_of;
 use crate::store::TacsimStore;
+
+/// **Who posted `listing`**: a `house` of the port, an `organization` or a `person`. A quest counts no trade
+/// with a person.
+pub(crate) fn party_of(listing: &Listing) -> &'static str {
+    match listing.seller {
+        PrincipalId::Object(_) => "person",
+        _ if listing.is_personal() => "organization",
+        _ => "house",
+    }
+}
 
 /// One page of what `actor` may trade at `venue`, whose port is `def`, and where the next page starts.
 pub(super) fn build_listings_json(
@@ -87,6 +100,7 @@ pub(super) fn build_listings_json(
                 .map(|shop| shop.id.as_str()),
             "vendor_name": seller_display,
             "is_personal": l.is_personal(),
+            "party": party_of(l),
             "funded": available_qty > 0,
             "unit_price_minor": summary.price.minor(),
             "net_unit_minor": mush_market::fees::bid_net_unit(w, l).map(|net| net.minor()),
@@ -96,4 +110,29 @@ pub(super) fn build_listings_json(
         }));
     }
     (listings_json, next.map(|id| id.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_says_who_posted_it() {
+        let party = |seller: Value, personal: bool| {
+            let mut row = json!({
+                "id": 7, "seller": seller, "vendor": 1, "market": "ceres",
+                "catalog": {"ruleset": "tacsim", "code": "metals"},
+                "source": {"lot": {"endpoint": 3, "commodity": "metals", "grade": 2, "lot": 161}},
+                "price": 700, "quantity": 10, "expires": {"clock": "RealUtc", "at": 10}
+            });
+            if personal {
+                row["vendor"] = mush_market::NO_VENDOR.0.into();
+                row["account"] = 9.into();
+            }
+            party_of(&serde_json::from_value(row).expect("a listing loads"))
+        };
+        assert_eq!(party(json!({"Object": 5}), true), "person");
+        assert_eq!(party(json!({"Organization": 5}), true), "organization");
+        assert_eq!(party(json!({"Organization": 5}), false), "house");
+    }
 }

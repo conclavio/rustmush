@@ -94,13 +94,17 @@ impl Progress {
                 destination,
                 commodity,
                 ..
-            } => trade(
-                &evidence::trade_lots(w, row, checkpoint),
-                &agreed(w, row, PaidKind::Draw, origin, commodity),
-                &agreed(w, row, PaidKind::Deliver, destination, commodity),
-                destination,
-                need,
-            ),
+            } => {
+                let mut buying = agreed(w, row, PaidKind::Draw, origin, commodity);
+                buying.retain(|lot| !evidence::is_ashore(w, lot.0));
+                trade(
+                    &evidence::trade_lots(w, row, checkpoint),
+                    &buying,
+                    &agreed(w, row, PaidKind::Deliver, destination, commodity),
+                    destination,
+                    need,
+                )
+            }
             Objective::SurfaceMine { commodity, .. } => {
                 let mined = evidence::mined_since(w, row, commodity, book);
                 Self::new(mined.map_or(0, |receipt| receipt.quantity), need, 0, None)
