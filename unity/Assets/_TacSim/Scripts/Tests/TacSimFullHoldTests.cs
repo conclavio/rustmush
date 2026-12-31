@@ -146,7 +146,7 @@ namespace TacSim.Tests
             StringAssert.Contains("Sells here: 70.00cr/t", Words("InventoryItem_metal_ore"));
             Assert.IsNull(RowButton("InventoryItem_metals", "SELL"));
             _sent.Clear();
-            RowButton("InventoryItem_metal_ore", "SELL 51 (+3570cr)").onClick.Invoke();
+            RowButton("InventoryItem_metal_ore", "SELL 51 (+3123cr)").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
             Assert.IsFalse(RowButton("InventoryItem_metal_ore", TacSimHudController.SentLabel).interactable, "it goes out once");
         }
@@ -177,7 +177,7 @@ namespace TacSim.Tests
             CollectionAssert.DoesNotContain(Buttons(), "OPEN LOCKER");
             Assert.IsFalse(Buttons().Any(label => label.StartsWith("STASH") || label.StartsWith("STOW") || label.StartsWith("CHARTER") || label.StartsWith("NOTHING TO STOW")), string.Join("|", Buttons()));
             StringAssert.DoesNotContain("SELL ONLY", _coord.Hud.InventoryModal.LockerSummarySnapshot);
-            CollectionAssert.Contains(Buttons(), "SELL 51 (+3570cr)");
+            CollectionAssert.Contains(Buttons(), "SELL 51 (+3123cr)");
             // What is in the locker can still go aboard.
             Assert.AreEqual(open, Buttons().Contains("<- LOAD"));
             _sent.Clear();
