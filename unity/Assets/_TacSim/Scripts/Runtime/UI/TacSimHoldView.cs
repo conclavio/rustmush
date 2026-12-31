@@ -316,7 +316,7 @@ namespace TacSim.UI
             if (isAway && !trade.AtBerth) return ("Sold only in a port.", null);
             if (isAway && !trade.IsOnPad && (trade.IsAboard || trade.AboardDockedPortHint.Length > 0))
             {
-                string why = _hud.WhyNotAshore;
+                string why = _hud.WhyNoWayAshore;
                 return ("You are aboard.", new TacSimAct { Id = "hold:ashore", Label = "Step ashore to trade", GoesOnce = true, Command = why == null ? "+ship/leave" : null, Reason = why });
             }
             if (isAway) return ("There is no market here.", null);

@@ -25,7 +25,7 @@ namespace TacSim.UI
         internal string WhyNoSaleNow => _boundSpaceStage == null ? null : _boundSpaceStage.IsHullWrecked ? "Hull wrecked" : _boundSpaceStage.IsDockingActive ? "Docking" : null;
 
         /// <summary>Why nobody steps ashore from the ship now, as a sentence, or null.</summary>
-        internal string WhyNotAshore => IsAshoreBlocked(out string label) && label.Length > 0 ? $"{label.Substring(0, 1)}{label.Substring(1).ToLowerInvariant()}." : null;
+        internal string WhyNoWayAshore => IsAshoreBlocked(out string label) && label.Length > 0 ? $"{label.Substring(0, 1)}{label.Substring(1).ToLowerInvariant()}." : null;
 
         /// <summary>The player steps out of the ship, and the Exchange stays open.</summary>
         internal void StepAshoreToTrade()

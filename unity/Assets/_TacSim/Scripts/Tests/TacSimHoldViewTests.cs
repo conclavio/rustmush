@@ -531,6 +531,15 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+ship/leave" }, goes);
         });
 
+        [Test]
+        public void NobodyStepsOutOfAWreck() => Aboard(stage =>
+        {
+            stage.Game.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+            Moment(stage);
+            StringAssert.Contains("You are aboard. Hull wrecked. [Step ashore to trade]", Words(stage));
+            Assert.Throws<InvalidOperationException>(() => stage.PressNamed(TacSimHoldView.AshoreName));
+        });
+
         private static void ShipIs(ScreenStage stage, string port, string state, string venue)
         {
             var trade = TradeFrame(stage);
