@@ -132,18 +132,25 @@ fn a_run_counts_no_goods_in_a_locker_and_says_so_once() {
     accept(&mut rig, actor, ilse, METALS);
     pump(&mut rig);
 
-    let heard = buy(&mut rig, actor, ask, 40, Some(hold));
-    assert!(!heard.contains("do not count"), "{heard}");
     // The locker has 1 t already and takes 20.
     let out_of_it = format!("@inv/move {}/metals:1={}", stored.0, hold.0);
     let (_, queued) = command(&mut rig, actor, &out_of_it);
     land_quietly(&mut rig, &queued);
     let queued = take(&mut rig, actor, ask, 20, Some(stored));
     let agreed = steps(&mut rig, actor);
-    assert_eq!(numbers(&agreed[0]), json!([40, 60, 20, null]));
-    assert_eq!(numbers(&agreed[1]), json!([40, 60, 0, "buy"]), "agreed");
+    assert_eq!(numbers(&agreed[0]), json!([0, 60, 20, null]));
+    assert_eq!(numbers(&agreed[1]), json!([0, 60, 0, "buy"]), "agreed");
     let heard = settle(&mut rig, &queued, actor);
     assert_eq!(heard.matches(SAID).count(), 1, "{heard}");
+    let few = steps(&mut rig, actor);
+    assert_eq!(numbers(&few[1]), json!([0, 60, 0, "buy"]), "paid");
+    assert!(
+        !few[1].to_string().contains("your locker"),
+        "far from enough"
+    );
+
+    let heard = buy(&mut rig, actor, ask, 40, Some(hold));
+    assert!(!heard.contains("your locker"), "{heard}");
     let paid = steps(&mut rig, actor);
     assert_eq!(numbers(&paid[0]), json!([60, 60, 0, null]));
     assert_eq!(numbers(&paid[1]), json!([40, 60, 0, "buy"]), "paid");
