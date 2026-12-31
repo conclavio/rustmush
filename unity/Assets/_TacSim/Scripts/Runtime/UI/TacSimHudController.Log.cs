@@ -396,9 +396,6 @@ namespace TacSim.UI
 
         private void HandleInputComposingEdited(string rawValue, bool isNpcSayBox)
         {
-            if (isNpcSayBox && !string.IsNullOrEmpty(_modalCommandPrefix))
-                return;
-
             bool shouldCompose = isNpcSayBox ? !string.IsNullOrWhiteSpace(rawValue) : TacSimInputMode.Composes(InputMode, rawValue, ChannelWords);
 
             if (shouldCompose)

@@ -380,8 +380,6 @@ namespace TacSim.Tests
                 Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
                 Go = Ways(Press("Take helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
             },
-            new ScreenPicture { Id = "person-vendor", At = "detail", Words = "OKAFOR", Go = Ways(stage => stage.Use(InteractableKind.NpcActor, "Okafor")) },
-            new ScreenPicture { Id = "detail-note", At = "detail", Words = "A long hall under a price board", Go = Ways(stage => stage.Use(InteractableKind.RoomDetailPlaque)) },
         };
 
         /// <summary>The view from outside the ship, at the end of her passage from Ceres.</summary>

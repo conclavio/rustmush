@@ -54,6 +54,14 @@ namespace TacSim.UI
         public bool IsOut;
         /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
         public bool IsUnknown;
+        /// <summary>The player gets the price. It is green then, and has a plus before it.</summary>
+        public bool IsIncome;
+        /// <summary>
+        /// The section that says when it is done, for a desk whose acts wait for several. Null for that of the desk.
+        /// </summary>
+        public Func<PortSectionView> Reads;
+        /// <summary>Called right after the act, to ask the server again for what it changes.</summary>
+        public Action After;
 
         public bool IsOn => Command != null || Local != null;
 

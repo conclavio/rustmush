@@ -292,11 +292,12 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += emitted.Add;
 
                 // 1. `U-H30`: `+coop/enroll` SubmitNpcInput clears input immediately so it never double-submits.
-                hud.ShowDetailModal("CO-OP", "Enter name:", commandPrefix: "+coop/enroll", defaultInputValue: "Copper Kestrel 12");
+                hud.ShowDetailModal("DOV AKINTOLA", "Yes?", npcName: "Dov Akintola");
+                hud.Talks.Draft = "hello";
                 hud.SubmitNpcInput();
                 hud.SubmitNpcInput();
-                CollectionAssert.AreEqual(new[] { "+coop/enroll Copper Kestrel 12" }, emitted);
-                Assert.AreEqual(string.Empty, hud.GetModalInputValue());
+                CollectionAssert.AreEqual(new[] { "say Dov Akintola, hello" }, emitted);
+                Assert.AreEqual(string.Empty, hud.Talks.Draft);
 
                 // 3. `U-H30`: Priority-ordered single-layer Escape closes ONLY topmost modal per press.
                 hud.Overlays.ShowArenaLobbyModal(true);

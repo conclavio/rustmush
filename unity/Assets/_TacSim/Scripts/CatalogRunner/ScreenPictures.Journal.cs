@@ -61,20 +61,7 @@ namespace TacSim.Tests
             $@"{{""id"":""{id}"",""title"":""{title}"",""room_entry"":""{entry}"",""room_name"":""{room}"",""checked"":{(isRecorded ? "true" : "false")},""live_ready"":{(isReady ? "true" : "false")},""also_rooms"":[],""objective"":{{""kind"":""{kind}""}}}}";
 
         /// <summary>All eight steps are done, with the closing words that the server sends.</summary>
-        internal static void TheTourIsDone(ScreenStage stage)
-        {
-            var quests = RecordedPortServer.InRepository("crates/tacsim/content/quests/guided_onboarding.json")["entries"].AsObject()
-                .Select(entry => (Key: $"tacsim.quests.guided_onboarding/{entry.Key}", Quest: entry.Value["def"]))
-                .Where(one => TacSim.UI.TacSimQuestJournal.GuidedStepNumber(one.Key) > 0)
-                .OrderByDescending(one => TacSim.UI.TacSimQuestJournal.GuidedStepNumber(one.Key));
-            var completed = JsonNode.NewArray();
-            foreach (var (key, quest) in quests)
-                completed.Add(RecordedPortServer.Object(("key", JsonNode.FromString(key)), ("title", quest["title"]), ("category", JsonNode.FromString("guided")),
-                    ("completion", quest["completion"]), ("reward_summary", quest["reward_summary"]), ("completed_at_utc", JsonNode.FromLong(1_797_900_000 + TacSim.UI.TacSimQuestJournal.GuidedStepNumber(key)))));
-            var frame = JsonNode.Parse(@"{""schema"":1,""room_id"":""#110"",""room_name"":""Exchange Hall"",""available"":[],""active"":[]}");
-            frame["completed"] = completed;
-            stage.Server.Frames["tacsim.quests"] = frame;
-        }
+        internal static void TheTourIsDone(ScreenStage stage) => stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(completed: QuestFrames.TourUpTo(TacSim.UI.TacSimQuestJournal.TourSteps));
     }
 }
 #endif

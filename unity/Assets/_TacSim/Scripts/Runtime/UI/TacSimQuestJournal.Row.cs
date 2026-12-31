@@ -10,7 +10,7 @@ namespace TacSim.UI
     {
         /// <summary>
         /// The most urgent quest that this person gives or takes in, and how many more there are. Null when there is none. Its button opens
-        /// the page of this same quest, which has the acts and their terms.
+        /// the page of this same quest, which has the acts and their terms. While a rig is out that has to come home first, the row has that order too.
         /// </summary>
         internal TacSimPanelQuest RowOf(string npcId, string npcName)
         {
@@ -54,6 +54,8 @@ namespace TacSim.UI
                         if (!OpenNpcQuestDialog(id, key)) OpenQuestDialogByKey(key);
                     },
                 },
+                // Nothing else of the quest goes on before the rig is home.
+                Next = !rigFirst ? null : new TacSimAct { Id = $"quest:{key}:recover", Label = "Recover rig", Kind = TacSimKitKind.Quest, Command = TacSimRecoverRig.Command, GoesOnce = true },
             };
         }
 

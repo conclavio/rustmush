@@ -14,40 +14,24 @@ namespace TacSim.Core
     {
         private void HandleWorldInteractable(WorldInteractable wi)
         {
-            if (wi == null) return;
+            // It would only be opened again, and what was said in it would be gone.
+            if (wi == null || IsOpenAlready(wi)) return;
             switch (wi.kind)
             {
                 case InteractableKind.RoomDetailPlaque:
-                    if (_ws != null && _ws.IsConnected &&
-                        !string.IsNullOrEmpty(wi.commandOrKey) &&
-                        wi.commandOrKey.StartsWith("look ", StringComparison.OrdinalIgnoreCase) &&
-                        MushProtocol.TryValidateSafeKeywordOrName(wi.commandOrKey.Substring(5), out string safePlaqueKw))
-                    {
-                        FlushPendingRoomMovesBeforeAction();
-                        _ws.SendLine($"look {safePlaqueKw}");
-                    }
-                    string safePlaqueTitle = MushProtocol.EscapeUnityRichText((wi.promptTitle ?? string.Empty).ToUpperInvariant());
-                    string safePlaqueBody = string.IsNullOrEmpty(wi.detailBody)
-                        ? "Inspecting..."
-                        : MushProtocol.EscapeUnityRichText(wi.detailBody);
-                    Hud.ShowDetailModal(safePlaqueTitle, safePlaqueBody);
+                    ShowPlaque(wi);
                     break;
 
                 case InteractableKind.NpcActor:
-                {
-                    // It would only be opened again, and what was said in it would be gone.
-                    if (IsOpenAlready(wi)) break;
-                    if (HasQuestAct(wi.actorId))
+                    // With another player one talks in the log. Their frame has a page, a look and a mail.
+                    if (wi.isRemotePlayer) Player?.SelectTarget(wi);
+                    else if (HasQuestAct(wi.actorId))
                     {
                         Audio?.PlayUiClick();
                         Hud.QuestJournal.OpenNpcQuestDialog(wi.actorId);
                     }
-                    else
-                    {
-                        OpenNpcConversationModal(wi);
-                    }
+                    else OpenNpcConversationModal(wi);
                     break;
-                }
 
                 case InteractableKind.StationServiceDesk:
                     OpenServiceDeskModal(wi.commandOrKey);
@@ -91,125 +75,7 @@ namespace TacSim.Core
                     break;
 
                 case InteractableKind.VehicleBayRig:
-                    {
-                        string bayQuestBanner = string.Empty;
-                        var bayActions = new List<(string, Action)>();
-                        var bayRigOrders = new List<(string Label, string Order)>();
-                        QuestSurfaceMiningStatus bayMining = default;
-                        bool hasBayQuest = Hud?.QuestJournal != null &&
-                                           Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out bayMining);
-                        if (hasBayQuest)
-                        {
-                            var trackedBay = Hud.QuestJournal.GetTrackedActiveQuest();
-                            int stepNo = TacSimQuestJournal.GuidedStepNumber(trackedBay?.Key);
-                            int holdOre = TradeState != null ? TradeState.GetHoldCommodityQuantity(bayMining.TargetOreSlug) : -1;
-                            string retPortId = null;
-                            string retPortLabel = null;
-                            if (bayMining.MineDone)
-                            {
-                                if (Hud.QuestJournal.TryGetActiveDestinationPort(out var destPort))
-                                {
-                                    retPortId = destPort.PortId;
-                                    retPortLabel = destPort.PortLabel;
-                                }
-                                else
-                                {
-                                    retPortId = TacSimQuestJournal.InferStationPortFromRoomEntry(trackedBay?.NextRoomEntry) ?? "ceres";
-                                    retPortLabel = TacSimQuestJournal.FormatPortDisplayName(retPortId);
-                                }
-                            }
-                            bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo, Hud.QuestJournal.PrepLine(bayMining)) + "\n\n";
-                            if (Hud.QuestJournal.TryGetPadAct(out var padAct))
-                            {
-                                string padCmd = padAct.AtHelm ? "action:goto_bridge" : padAct.Command;
-                                if (padAct.Command.Length > 0)
-                                {
-                                    string padLabel = $"[Q] {padAct.Label} ({padAct.Command})";
-                                    bayRigOrders.Add((padLabel, padAct.Command));
-                                    bayActions.Add((padLabel, () =>
-                                    {
-                                        Hud.CloseDetailModal();
-                                        ExecutePlayerCommand(padCmd);
-                                    }));
-                                }
-                                bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
-                            }
-                            else if (bayMining.MineDone)
-                            {
-                                bool oreStowed = holdOre > 0 || !bayMining.RecoverRig;
-                                if (oreStowed)
-                                {
-                                    if (trackedBay != null && trackedBay.CanFinishNow && !string.IsNullOrEmpty(trackedBay.FinishCmd))
-                                    {
-                                        string finishCmd = trackedBay.FinishCmd;
-                                        bayActions.Add(("Turn In Now (?)", () =>
-                                        {
-                                            Hud.CloseDetailModal();
-                                            ExecutePlayerCommand(finishCmd);
-                                        }));
-                                    }
-                                    bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
-                                    if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
-                                    {
-                                        string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
-                                    }
-                                    bool bayAshoreBlocked = bayPlanBlocked || (TradeState != null && TradeState.HasActiveVoyage);
-                                    if (!bayAshoreBlocked && trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
-                                    {
-                                        bayActions.Add(("Step Ashore (+ship/leave)", () =>
-                                        {
-                                            Hud.CloseDetailModal();
-                                            ExecutePlayerCommand("+ship/leave");
-                                        }));
-                                    }
-                                    if (bayMining.RecoverRig)
-                                        bayActions.Add(($"Recover Rig ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
-                                }
-                                else
-                                {
-                                    bayActions.Add(($"Recover Rig First ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
-                                    bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
-                                    if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
-                                    {
-                                        string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                if (Hud.QuestJournal.TryGetStowageAwareSuggestedCommand(trackedBay, out string nextLabel, out string nextCmd))
-                                    bayActions.Add(($"[Q] {nextLabel} ({nextCmd})", () => ExecutePlayerCommand(nextCmd)));
-                                bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
-                            }
-                        }
-                        // The rig drives out only onto a pad, and a license and a lease are for a station.
-                        bool bayOnPad = TradeState != null && TradeState.IsOnPad;
-                        if (bayOnPad)
-                        {
-                            if (!TradeState.Rigs.NoneAboard)
-                            {
-                                const string launch = "Launch Down Stern Ramp";
-                                bayRigOrders.Add((launch, ResolveSurfaceCommand("surface:launch", SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1)));
-                                bayActions.Add((launch, () => GivePanelCommand("surface:launch")));
-                            }
-                        }
-                        else if (TradeState == null || !TradeState.IsAwayOrCleared)
-                        {
-                            bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
-                            bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
-                        }
-                        bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
-                        Hud.ShowDetailModal(
-                            "DRAY-P VEHICLE BAY — PROSPECTOR RIG CRADLE",
-                            bayQuestBanner + (bayOnPad
-                                ? $"You are on the pad at <b>{MushProtocol.EscapeUnityRichText(TradeState.ShipPortName)}</b>. Launch your prospecting rig down the stern ramp:"
-                                : "Your prospecting rig drives down the stern ramp at a landing site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`)."),
-                            bayActions);
-                        // The window stays open while the rig begins something else.
-                        foreach (var (label, order) in bayRigOrders) Hud.RigProgress.Watch(Hud.DetailModalButton(label), () => order);
-                    }
+                    ShowVehicleBay();
                     break;
 
                 default:
@@ -227,439 +93,125 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>The key F, and Talk in the frame of the target.</summary>
+        private void PressTalkTo(WorldInteractable who)
+        {
+            if (who != null && !who.isRemotePlayer && !Hud.IsPanelOpenWith(TacSimHudController.TalkPanelName, who.actorId)) OpenNpcConversationModal(who);
+        }
+
         private void OpenNpcConversationModal(WorldInteractable wi)
         {
             Player?.TriggerEmote(CharacterEmoteKind.Wave, 1.8f);
-            if (StationWorld != null)
+            string who = !string.IsNullOrEmpty(wi.actorId) ? wi.actorId : wi.commandOrKey;
+            if (StationWorld != null && !string.IsNullOrEmpty(who)) StationWorld.TriggerActorEmote(who, CharacterEmoteKind.Talk, 2.4f);
+            // The figure can be built anew while they talk, so nothing here holds on to it.
+            string id = wi.actorId, name = TacSimNearby.NameOf(wi);
+            Hud.OpenTalk(id, name, wi.detailBody, () => GroupsOf(id, name));
+        }
+
+        // ---- What a person has for the player -----------------------------------------------------------------
+
+        private static TacSimAct Does(string id, string label, Action act, TacSimKitKind kind = TacSimKitKind.Normal) => new TacSimAct { Id = id, Label = label, Local = act, Kind = kind };
+
+        /// <summary>One that sends a line. When the server's list has it, the button asks for a second press.</summary>
+        private static TacSimAct Sends(string id, string label, string command, TacSimKitKind kind = TacSimKitKind.Normal, Action after = null) => new TacSimAct
+        {
+            Id = id, Label = label, Command = command, Names = TacSimServerAct.Of(command)?.Says, GoesOnce = true, Kind = kind, After = after,
+        };
+
+        private TacSimTalkGroups GroupsOf(string id, string name)
+        {
+            var groups = new TacSimTalkGroups();
+            AddNextStep(groups, id, name);
+            AddKeeper(groups, id, name);
+            if (string.Equals(name, TacSimTalkTopics.Ilse, StringComparison.OrdinalIgnoreCase)) AddEnrollment(groups);
+            bool wantsMining = Hud.QuestJournal != null && (Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) && !mining.MineDone ||
+                Hud.QuestJournal.Wants(TacSimQuestJournal.LicenseStep) || Hud.QuestJournal.Wants(TacSimQuestJournal.RigStep));
+            if (ShouldShowRosalindProspectorPrep(name, wantsMining, ShipInterior?.LoadedUnitId))
             {
-                if (!string.IsNullOrEmpty(wi.actorId))
-                    StationWorld.TriggerActorEmote(wi.actorId, CharacterEmoteKind.Talk, 2.4f);
-                else if (!string.IsNullOrEmpty(wi.commandOrKey))
-                    StationWorld.TriggerActorEmote(wi.commandOrKey, CharacterEmoteKind.Talk, 2.4f);
+                Hud.AddLicenseAndRig(groups, rig: true);
+                groups.Pairs.Add(GroundChart());
             }
-            bool hasValidName = MushProtocol.TryValidateSafeKeywordOrName(wi.commandOrKey, out string name);
-            string displayName = hasValidName ? name : (wi.commandOrKey ?? string.Empty);
-            string safeName = MushProtocol.EscapeUnityRichText(displayName);
-            string roleNote = !string.IsNullOrWhiteSpace(wi.detailBody)
-                ? $"<color=#88CCEE>{MushProtocol.EscapeUnityRichText(wi.detailBody)}</color>\n"
-                : string.Empty;
+            return groups;
+        }
 
-            var topics = new List<(string, Action)>();
-            string questStatusNote = string.Empty;
-            if (!string.IsNullOrEmpty(wi.actorId) && Hud?.QuestJournal != null && Hud.QuestJournal.HasQuestForNpc(wi.actorId))
+        private TacSimAct GroundChart() => Does("ground-chart", "Ground chart", () => ExecutePlayerCommand("ui:ground_chart"));
+
+        /// <summary>What the quest in hand waits for that the row of this person shows. An offer waits for nothing but the player.</summary>
+        private void AddNextStep(TacSimTalkGroups groups, string id, string name)
+        {
+            string shown = Hud.QuestJournal?.RowOf(id, name)?.Id;
+            var quest = string.IsNullOrEmpty(shown) ? null : Hud.QuestJournal.LatestPanel.Active.Find(one => one.Key == shown);
+            if (quest == null) return;
+            var (_, act, does) = NextStepWith(quest);
+            if (act != null) groups.Next = Does("quest:next", does, act.Local, TacSimKitKind.Quest);
+        }
+
+        private const string EnrollStep = "Enroll a ship at the Co-op desk";
+
+        private void AddEnrollment(TacSimTalkGroups groups)
+        {
+            groups.Feeds |= TacSimPanelFeeds.Charter;
+            var charter = TradeState?.Charter.Coop.State ?? PortSectionState.Loading;
+            bool hasNone = charter == PortSectionState.NotHere || charter != PortSectionState.Data && string.IsNullOrEmpty(TradeState?.ShipHullId);
+            if (hasNone && groups.Next?.Label != EnrollStep) groups.Pairs.Add(Does("enroll", "Enroll a ship", () => ExecutePlayerCommand("ui:open_coop_enrol")));
+        }
+
+        /// <summary>
+        /// The counter and the shops of a keeper. The server says who keeps which shop. The names here are for an older one, which says
+        /// nothing of shops.
+        /// </summary>
+        private void AddKeeper(TacSimTalkGroups groups, string id, string name)
+        {
+            var shops = Hud.ShopsOfKeeper(id);
+            var questRow = Hud.QuestRow(shops.Count > 0 ? shops[0].Id : null);
+            bool isElsewhere = shops.Count > 0 && questRow != null && !shops.Exists(shop => shop.Id == questRow.Shop);
+            if (isElsewhere)
             {
-                var qMarker = StationWorld?.GetNpcQuestMarker(wi.actorId);
-                string sym = qMarker != null && !string.IsNullOrEmpty(qMarker.Symbol) ? qMarker.Symbol : "!";
-                string npcIdCapture = wi.actorId;
-                topics.Add(($"[{sym}] Open Quest Dialog", () =>
+                var other = TradeState.ShopNamed(questRow.Shop);
+                groups.Goods = TacSimShops.QuestLine(questRow, other);
+                groups.Next = Does($"shop:{other.Id}", other.OpenLabel, () => OpenShop(other), TacSimKitKind.Quest);
+            }
+            string oldTitle = null, oldName = null;
+            string[] goods = null;
+            bool isOld = shops.Count == 0 && (TradeState == null || TradeState.Shops.Count == 0) && TryResolveVendorShopInfo(name, out oldName, out oldTitle, out goods);
+            if (shops.Count > 0 || isOld)
+            {
+                var rows = TradeState == null ? new List<MarketListingRow>() : isOld ? TradeState.Listings : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
+                var counter = new TacSimCounter
                 {
-                    Hud.CloseDetailModal();
-                    Hud.QuestJournal.OpenNpcQuestDialog(npcIdCapture);
-                }));
-
-                var activeForNpc = Hud.QuestJournal.FindActiveQuestForNpc(wi.actorId, displayName);
-                if (activeForNpc != null)
+                    Trade = TradeState, Rows = rows, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
+                };
+                if (TradeState != null && Hud.QuestJournal != null && !isElsewhere &&
+                    Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var need, out _, shops.Count > 0 ? shops[0].Id : null) && !need.CountsElsewhere(TradeState))
                 {
-                    if (Hud.QuestJournal.IsQuestRigRecoveryRequired(activeForNpc))
-                    {
-                        questStatusNote = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore ({TacSimRecoverRig.Command}) before turning in.</color>\n";
-                        topics.Add(($"[!] Recover Rig ({TacSimRecoverRig.Command})", () =>
-                        {
-                            Hud.CloseDetailModal();
-                            ExecutePlayerCommand(TacSimRecoverRig.Command);
-                        }));
-                    }
-                    else
-                    {
-                        var qsb = new System.Text.StringBuilder(160);
-                        bool addedQuestActionTopic = false;
-                        if (Hud.QuestJournal.TryGetQuestHoldReadinessSummary(activeForNpc, out string holdSum, out bool holdOk))
-                        {
-                            string holdCol = holdOk ? "#55EE99" : "#FFD166";
-                            qsb.Append($"<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSum)}</b></color>\n");
-                            if (!activeForNpc.CanFinishNow &&
-                                !activeForNpc.ReadyToFinish &&
-                                Hud.QuestJournal.TryGetSuggestedCommand(activeForNpc, out _, out string refitCmd) &&
-                                refitCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
-                            {
-                                addedQuestActionTopic = true;
-                                if (!holdOk)
-                                {
-                                    topics.Add(("[!] Clear Hold at Exchange (+market/list)", () =>
-                                    {
-                                        Hud.CloseDetailModal();
-                                        ExecutePlayerCommand("ui:open_exchange");
-                                    }));
-                                }
-                                else
-                                {
-                                    topics.Add(("[Q] Show the Co-op Yard", () =>
-                                    {
-                                        Hud.CloseDetailModal();
-                                        ExecutePlayerCommand("ui:open_yard");
-                                    }));
-                                }
-                            }
-                        }
-                        if (!activeForNpc.CanFinishNow &&
-                            !activeForNpc.ReadyToFinish &&
-                            !Hud.QuestJournal.IsQuestAtDestinationPort(activeForNpc) &&
-                            Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfStocked))
-                        {
-                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
-                            qsb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
-                            if (!pfStocked && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
-                            {
-                                addedQuestActionTopic = true;
-                                topics.Add(($"[!] Open Exchange (Restock {restockNeed.CommoditySlug})", () =>
-                                {
-                                    Hud.CloseDetailModal();
-                                    ExecutePlayerCommand("ui:open_exchange");
-                                }));
-                            }
-                        }
-                        if (!addedQuestActionTopic &&
-                            !activeForNpc.CanFinishNow &&
-                            !activeForNpc.ReadyToFinish &&
-                            Hud.QuestJournal.TryGetNpcQuestQuickAction(activeForNpc, out var modalActionKind, out string modalSailId, out string modalSailLabel))
-                        {
-                            if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.CoopEnroll)
-                            {
-                                topics.Add(("[Q] Open Co-op Desk (+coop)", () =>
-                                {
-                                    Hud.CloseDetailModal();
-                                    ExecutePlayerCommand("ui:open_coop_enrol");
-                                }));
-                            }
-                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy)
-                            {
-                                topics.Add(("[!] Open Exchange (+market/list)", () =>
-                                {
-                                    Hud.CloseDetailModal();
-                                    ExecutePlayerCommand("ui:open_exchange");
-                                }));
-                            }
-                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell)
-                            {
-                                topics.Add(("[Q] Sell at Exchange (+market/list)", () =>
-                                {
-                                    Hud.CloseDetailModal();
-                                    ExecutePlayerCommand("ui:open_exchange");
-                                }));
-                            }
-                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan)
-                            {
-                                string sailPortCap = modalSailId;
-                                topics.Add(($"[Q] Sailing Plan → {modalSailLabel} (+ship/plan {sailPortCap})", () =>
-                                {
-                                    Hud.CloseDetailModal();
-                                    if (TradeState != null) TradeState.SelectedDestinationPort = sailPortCap;
-                                    ExecutePlayerCommand("ui:open_sailing");
-                                }));
-                            }
-                        }
-                        questStatusNote = qsb.ToString();
-                    }
+                    counter.QuestGood = need.CommoditySlug ?? string.Empty;
+                    counter.QuestSells = need.WantsSell && !need.WantsBuy;
+                    if (need.WantsBuy) counter.QuestAmount = Mathf.Max(1, need.StillNeeded(TradeState));
+                }
+                if (TradeState != null)
+                {
+                    string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var bound) ? bound.PortId : null;
+                    var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
+                    counter.FuelNeeded = TradeState.FuelForVoyage(voyage) ?? 0;
+                    counter.StoresNeeded = voyage.StoresNeededDays ?? 0;
+                }
+                counter.AddTo(groups);
+                if (isOld)
+                {
+                    var filter = counter.QuestSells ? TacSimHudController.ExchangeListingFilter.SellBids : TacSimHudController.ExchangeListingFilter.BuyAsks;
+                    int amount = counter.QuestAmount;
+                    groups.Pairs.Add(Does("shop:old", $"Open shop: {oldName}", () => OpenVendorShop(oldTitle, filter, amount)));
+                }
+                foreach (var shop in shops)
+                {
+                    int amount = shop.Id == questRow?.Shop ? counter.QuestAmount : 0;
+                    groups.Pairs.Add(Does($"shop:{shop.Id}", shop.OpenLabel, () => OpenShop(shop, amount)));
                 }
             }
-            if (hasValidName)
-            {
-                // Direct 1-click vendor shop integration: interacting with a merchant NPC offers
-                // immediate 1-click buy buttons for their key/quest goods plus a direct shop shortcut
-                // so players never have to hunt for a separate console or type +market/accept.
-                // The server says who keeps which shop. The names here are for an older one.
-                var shops = Hud.ShopsOfKeeper(wi.actorId);
-                string vendorShopTitle = string.Empty;
-                string[] vendorGoods = Array.Empty<string>();
-                var questRow = Hud.QuestRow(shops.Count > 0 ? shops[0].Id : null);
-                bool isQuestElsewhere = questRow != null && !shops.Exists(shop => shop.Id == questRow.Shop);
-                if (shops.Count > 0 && isQuestElsewhere)
-                {
-                    var other = TradeState.ShopNamed(questRow.Shop);
-                    questStatusNote += $"<color=#FFDD44>{MushProtocol.EscapeUnityRichText(TacSimShops.QuestLine(questRow, other))}</color>\n";
-                    topics.Add(($"[Q] Open shop: {other.Name}", () => OpenShop(other)));
-                }
-                if (shops.Count > 0 || ((TradeState == null || TradeState.Shops.Count == 0) && TryResolveVendorShopInfo(displayName, out vendorShopTitle, out vendorGoods)))
-                {
-                    var vendorRows = TradeState == null ? new List<MarketListingRow>()
-                        : shops.Count == 0 ? TradeState.Listings
-                        : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
-                    if (shops.Count > 0) vendorGoods = vendorRows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray();
-                    bool questWantsSellHere = false;
-                    int suggestedShopQty = 0;
-                    string questGoodSlug = string.Empty;
-                    if (Hud?.QuestJournal != null && TradeState != null && !isQuestElsewhere &&
-                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _, shops.Count > 0 ? shops[0].Id : null) &&
-                        !vqNeed.CountsElsewhere(TradeState))
-                    {
-                        questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
-                        questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;
-                        if (vqNeed.WantsBuy)
-                            suggestedShopQty = Mathf.Max(1, vqNeed.StillNeeded(TradeState));
-                    }
-
-                    // Surface up to 2 direct 1-click SELL buttons when the pilot holds cargo a local Bid buys
-                    // (prioritizing active quest delivery cargo so turning up at Stickney/Ceres is 1-click!).
-                    if (TradeState != null && TradeState.Listings.Count > 0)
-                    {
-                        int addedDirectSells = 0;
-                        var shownSellGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        var sellCandidates = new List<string>(4);
-                        if (!string.IsNullOrEmpty(questGoodSlug) && questWantsSellHere)
-                            sellCandidates.Add(questGoodSlug);
-                        if (TradeState.CargoLots != null)
-                        {
-                            for (int c = 0; c < TradeState.CargoLots.Count; c++)
-                            {
-                                var lot = TradeState.CargoLots[c];
-                                if (lot == null || lot.Quantity <= 0 || string.IsNullOrEmpty(lot.GoodId)) continue;
-                                string lotSlug = lot.GoodId.Trim().ToLowerInvariant();
-                                if (lotSlug.Contains(":")) lotSlug = lotSlug.Substring(lotSlug.LastIndexOf(':') + 1);
-                                if (!string.IsNullOrEmpty(lotSlug) && !sellCandidates.Contains(lotSlug))
-                                    sellCandidates.Add(lotSlug);
-                            }
-                        }
-                        for (int s = 0; s < sellCandidates.Count && addedDirectSells < 2; s++)
-                        {
-                            string slug = sellCandidates[s];
-                            if (shownSellGoods.Contains(slug)) continue;
-                            int heldQty = TradeState.GetHoldCommodityQuantity(slug);
-                            if (heldQty <= 0) continue;
-                            MarketListingRow bidRow = FindBestVendorBidListing(vendorRows, slug);
-                            if (bidRow == null || bidRow.Quantity <= 0) continue;
-                            shownSellGoods.Add(slug);
-
-                            int sellQty = Mathf.Min(heldQty, bidRow.Quantity);
-                            if (sellQty <= 0) continue;
-                            long unitMinor = bidRow.UnitPriceMinor > 0
-                                ? bidRow.UnitPriceMinor
-                                : (long)Math.Round(bidRow.UnitPriceMajor * 100m);
-                            string totalRevTxt = unitMinor > 0
-                                ? $"+{(unitMinor * (long)sellQty / 100.0):0.00}cr"
-                                : bidRow.UnitPriceText;
-                            string itemLbl = (bidRow.ItemName ?? slug).ToUpperInvariant();
-                            bool isQuestSell = !string.IsNullOrEmpty(questGoodSlug) &&
-                                               questWantsSellHere &&
-                                               string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
-                            string tag = isQuestSell ? "[QUEST SELL] " : "[SELL] ";
-                            var capturedBid = bidRow;
-                            int capturedSellQty = sellQty;
-                            topics.Add(($"{tag}{capturedSellQty} {itemLbl} ({totalRevTxt})", () =>
-                            {
-                                Hud.TradeOnSecondPress(TacSimTradeAndShipState.SellCommandFor(capturedBid, capturedSellQty, false),
-                                    $"Press again to sell {capturedSellQty} {itemLbl} for {totalRevTxt}.",
-                                    () => HandleMarketSellRequested(capturedBid, capturedSellQty, sellAll: false));
-                            }));
-                            addedDirectSells++;
-                        }
-                    }
-
-                    // Surface up to 2 direct 1-click BUY buttons right inside the vendor modal when live asks are known.
-                    if (TradeState != null && TradeState.Listings.Count > 0 && !questWantsSellHere)
-                    {
-                        int addedDirectBuys = 0;
-                        var shownGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        // Prioritize active quest commodity if sold by this vendor/room, then the vendor's featured goods.
-                        var candidateGoods = new List<string>(4);
-                        if (!string.IsNullOrEmpty(questGoodSlug))
-                            candidateGoods.Add(questGoodSlug);
-                        for (int g = 0; g < vendorGoods.Length; g++)
-                        {
-                            if (!candidateGoods.Contains(vendorGoods[g]))
-                                candidateGoods.Add(vendorGoods[g]);
-                        }
-                        // Wave 175: Resolve what the next voyage takes once so both quest fuel/stores
-                        // top-ups AND fuel-safe commercial cargo buys protect the pilot's corridor burn!
-                        int routeNeedFuelT = 0;
-                        int routeNeedStoresD = 0;
-                        if (Hud != null)
-                        {
-                            string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) ? qDestForVendor.PortId : null;
-                            var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
-                            routeNeedFuelT = TradeState.FuelForVoyage(voyage) ?? 0;
-                            routeNeedStoresD = voyage.StoresNeededDays ?? 0;
-                        }
-                        long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);
-
-                        for (int g = 0; g < candidateGoods.Count && addedDirectBuys < 2; g++)
-                        {
-                            string slug = candidateGoods[g];
-                            if (shownGoods.Contains(slug)) continue;
-                            MarketListingRow askRow = FindBestVendorAskListing(vendorRows, slug, displayName);
-                            if (askRow == null || askRow.Quantity <= 0) continue;
-                            shownGoods.Add(slug);
-
-                            bool isQuestGood = !string.IsNullOrEmpty(questGoodSlug) &&
-                                               string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
-                            bool isPropellant = string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase);
-                            bool isProvisions = string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase);
-                            int baseTarget = isQuestGood && suggestedShopQty > 0
-                                ? suggestedShopQty
-                                : DefaultQuickBuyQtyForGood(slug);
-                            bool routeBoosted = false;
-                            if (isPropellant && routeNeedFuelT > 0)
-                            {
-                                if (isQuestGood && suggestedShopQty > 0)
-                                {
-                                    // Both are what is still missing aboard.
-                                    int routeMissing = routeNeedFuelT - Mathf.Max(0, TradeState.TankTonnes);
-                                    routeBoosted = routeMissing > suggestedShopQty;
-                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
-                                }
-                                else
-                                {
-                                    baseTarget = Mathf.Max(baseTarget, routeNeedFuelT);
-                                }
-                            }
-                            else if (isProvisions && routeNeedStoresD > 0)
-                            {
-                                if (isQuestGood && suggestedShopQty > 0)
-                                {
-                                    int routeMissing = routeNeedStoresD - Mathf.Max(0, TradeState.StoresCrewDays);
-                                    routeBoosted = routeMissing > suggestedShopQty;
-                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
-                                }
-                                else
-                                {
-                                    baseTarget = Mathf.Max(baseTarget, routeNeedStoresD);
-                                }
-                            }
-
-                            int buyQty = TradeState.ComputeFuelSafeVendorQuickBuyQty(
-                                askRow,
-                                slug,
-                                baseTarget,
-                                isQuestGood && suggestedShopQty > 0,
-                                vendorFuelReserveMinor,
-                                out bool isTopUp,
-                                out bool capacityFull,
-                                out bool fuelReserveApplied);
-                            if (buyQty <= 0 || capacityFull) continue;
-
-                            long unitMinor = askRow.UnitPriceMinor > 0
-                                ? askRow.UnitPriceMinor
-                                : (long)Math.Round(askRow.UnitPriceMajor * 100m);
-                            string totalCostTxt = unitMinor > 0
-                                ? $"{(unitMinor * (long)buyQty / 100.0):0.00}cr"
-                                : askRow.UnitPriceText;
-                            string itemLbl = (askRow.ItemName ?? slug).ToUpperInvariant();
-                            string tag = routeBoosted
-                                ? "[QUEST + ROUTE] "
-                                : (isQuestGood ? "[QUEST BUY] " : (isTopUp ? "[TOP UP] +" : "[BUY] "));
-                            string reserveTag = fuelReserveApplied ? " · fuel reserved" : string.Empty;
-                            var capturedAsk = askRow;
-                            int capturedBuyQty = buyQty;
-                            topics.Add(($"{tag}{capturedBuyQty} {itemLbl}{reserveTag} ({totalCostTxt})", () =>
-                            {
-                                Hud.TradeOnSecondPress(TradeState.FormatOneClickAtomicBuyCommand(capturedAsk.ListingId, capturedBuyQty, unitMinor),
-                                    $"Press again to pay {totalCostTxt} for {capturedBuyQty} {itemLbl}.",
-                                    () => HandleMarketBuyRequested(capturedAsk, capturedBuyQty, maxFit: false));
-                            }));
-                            addedDirectBuys++;
-                        }
-                    }
-
-                    string capturedShopTitle = vendorShopTitle;
-                    var defaultShopFilter = questWantsSellHere
-                        ? TacSimHudController.ExchangeListingFilter.SellBids
-                        : TacSimHudController.ExchangeListingFilter.BuyAsks;
-                    int capturedSuggestedQty = suggestedShopQty;
-                    if (shops.Count == 0)
-                    {
-                        topics.Add(($"[SHOP] Buy & Sell — {capturedShopTitle}", () =>
-                        {
-                            OpenVendorShop(capturedShopTitle, defaultShopFilter, capturedSuggestedQty);
-                        }));
-                    }
-                    foreach (var shop in shops)
-                    {
-                        int suggestedQty = shop.Id == questRow?.Shop ? capturedSuggestedQty : 0;
-                        topics.Add((shop.OpenLabel, () => OpenShop(shop, suggestedQty)));
-                    }
-                }
-                // Before the desks are added: the name of the desk of the Registry has the word too.
-                bool alreadyHasCoopAction = topics.Exists(t =>
-                    !string.IsNullOrEmpty(t.Item1) &&
-                    t.Item1.IndexOf("Co-op", StringComparison.OrdinalIgnoreCase) >= 0);
-                foreach (var counter in CountersOf(wi.actorId))
-                {
-                    // Of an older server the shop has its button above.
-                    if (counter.DeskCommand != null && vendorShopTitle.Length == 0) topics.Add((counter.OpenLabel, () => OpenCounter(counter)));
-                }
-
-                if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    bool hasShipHull = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullId);
-                    if (!hasShipHull && !alreadyHasCoopAction)
-                    {
-                        topics.Insert(0, ("[CHARTER DRAY SHIP] Enroll Co-op Dray", () =>
-                        {
-                            Hud.CloseDetailModal();
-                            ExecutePlayerCommand("ui:open_coop_enrol");
-                        }));
-                    }
-                    topics.Add(("How do I enrol a Dray?", () => ExecutePlayerCommand($"say {name}, how do I enrol for a Co-op Dray?")));
-                    topics.Add(("Explain the lay & buyout", () => ExecutePlayerCommand($"say {name}, how do the lay and buyout work?")));
-                    topics.Add(("Check my statement", () => ExecutePlayerCommand($"say {name}, can you check where my Co-op statement stands?")));
-                }
-                else if (name.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    bool hasPreMineQuest = Hud?.QuestJournal != null &&
-                        Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMining) &&
-                        !qMining.MineDone;
-                    if (Hud?.QuestJournal != null)
-                        hasPreMineQuest |= Hud.QuestJournal.Wants(TacSimQuestJournal.LicenseStep) || Hud.QuestJournal.Wants(TacSimQuestJournal.RigStep);
-                    if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
-                    {
-                        topics.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
-                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
-                        topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
-                    }
-                    topics.Add(("Ask about volatiles & fuel", () => ExecutePlayerCommand($"say {name}, what are Occator's volatiles and reaction mass lines looking like?")));
-                    topics.Add(("Ask about survey work", () => ExecutePlayerCommand($"say {name}, what survey commissions is Occator running?")));
-                }
-                else if (name.IndexOf("Margit", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("Søndergaard", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("Ask about concentrate & alloy", () => ExecutePlayerCommand($"say {name}, how are the concentrate ask and Freeport Works alloy bid looking?")));
-                    topics.Add(("Which claims consign here?", () => ExecutePlayerCommand($"say {name}, which Belt claims consigned the concentrate on the board?")));
-                }
-                else if (name.IndexOf("Dov", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("Ask about provisions cases", () => ExecutePlayerCommand($"say {name}, how many cases of provisions do I need for Stickney?")));
-                    topics.Add(("Ask about bunkering schedule", () => ExecutePlayerCommand($"say {name}, how do I put reaction mass on my loading schedule?")));
-                }
-                else if (name.IndexOf("Zabala", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("What do you pay for a sound part?", () => ExecutePlayerCommand($"say {name}, what do you pay for a sound part?")));
-                    topics.Add(("Which rounds fit my rig?", () => ExecutePlayerCommand($"say {name}, which rounds fit my rig?")));
-                }
-                else if (name.IndexOf("Halvorsen", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("Ask about Clearing & +credit", () => ExecutePlayerCommand($"say {name}, how does Ceres Clearing handle pilot accounts?")));
-                    topics.Add(("What is dry money?", () => ExecutePlayerCommand($"say {name}, what do people mean by dry money versus wet money?")));
-                }
-                else if (name.IndexOf("Mbatha", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("Ask about hull valuation", () => ExecutePlayerCommand($"say {name}, how does Tycho Mutual value a Dray on the board?")));
-                    topics.Add(("Ask about Re-float Program", () => ExecutePlayerCommand($"say {name}, how does the Re-float Program work?")));
-                }
-                else if (name.IndexOf("Petrossian", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    topics.Add(("Ask about bunks & crew calls", () => ExecutePlayerCommand($"say {name}, any bunks open or runs on the job board tonight?")));
-                    topics.Add(("Who's in port?", () => ExecutePlayerCommand($"say {name}, who got back to port last?")));
-                }
-                else
-                {
-                    topics.Add(("Ask about First Captain hulls", () => ExecutePlayerCommand($"say {name}, how do I charter a Co-op Dray?")));
-                    topics.Add(("Ask about Stickney & Kirkwood lane", () => ExecutePlayerCommand($"say {name}, how is the lane to Stickney looking?")));
-                }
-            }
-
-            Hud.ShowDetailModal(
-                safeName.ToUpperInvariant(),
-                $"{roleNote}{questStatusNote}Speak directly with <b>{safeName}</b>. Type a question below or choose a quick topic:",
-                topics,
-                npcName: hasValidName ? name : null);
+            // Of an older server the shop has its button above.
+            foreach (var desk in CountersOf(id).Where(desk => desk.DeskCommand != null && !isOld))
+                groups.Pairs.Add(Does($"desk:{desk.DeskCommand}", desk.OpenLabel, () => OpenCounter(desk)));
         }
 
         private bool IsStep6RigRecoveryRequired()
@@ -677,10 +229,7 @@ namespace TacSim.Core
             bool hasActivePreMineQuest,
             string loadedShipUnitId)
         {
-            if (string.IsNullOrEmpty(npcName)) return false;
-            bool isRosalind = npcName.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              npcName.IndexOf("Rosalind", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!isRosalind) return false;
+            if (!string.Equals(npcName?.Trim(), TacSimTalkTopics.Rosalind, StringComparison.OrdinalIgnoreCase)) return false;
             if (hasActivePreMineQuest) return true;
             return !string.IsNullOrEmpty(loadedShipUnitId) &&
                    loadedShipUnitId.IndexOf("dray_p", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -732,32 +281,153 @@ namespace TacSim.Core
             return $"<color=#FFCC44><b>[CLEAR HOLD FIRST]</b> Cargo: {cargoStatus}  |  Stores: {refit.ProvisionsDays}d OK  |  Tank: {refit.PropellantTonnes}t OK</color>";
         }
 
-        /// <summary>The lock on a landing pad opens for nobody. It says where the work is instead.</summary>
-        private void ShowSealedLock()
+        // ---- Things and small desks ---------------------------------------------------------------------------
+
+        private string RoomLine => _lastRoomView?.Name ?? string.Empty;
+
+        private void ShowPlaque(WorldInteractable wi)
         {
-            bool hasBay = Hud.ShipHasBay();
-            void Go(string where)
+            string looked = null;
+            if (_ws != null && _ws.IsConnected && (wi.commandOrKey ?? string.Empty).StartsWith("look ", StringComparison.OrdinalIgnoreCase) &&
+                MushProtocol.TryValidateSafeKeywordOrName(wi.commandOrKey.Substring(5), out string keyword))
             {
-                Hud.CloseDetailModal();
-                ExecutePlayerCommand(where);
+                looked = $"look {keyword}";
+                FlushPendingRoomMovesBeforeAction();
+                _ws.SendLine(looked);
             }
-            var ways = new List<(string, Action)>();
-            if (hasBay) ways.Add(("Go to Vehicle Bay", () => Go("action:goto_bay")));
-            ways.Add(("Go to Bridge", () => Go("action:goto_bridge")));
-            Hud.ShowDetailModal(TacSimPadRule.LockTitle, MushProtocol.EscapeUnityRichText(TacSimPadRule.LockLine(TradeState.ShipPortName, hasBay)), ways);
+            string words = MushProtocol.EscapeUnityRichText(wi.detailBody ?? string.Empty);
+            Hud.ShowThing(new TacSimThing
+            {
+                Id = ThingOf(wi), Title = string.IsNullOrEmpty(wi.thingName) ? TacSimNearby.Plain(wi.promptTitle) : wi.thingName, Line = RoomLine, Words = () => words, Looked = looked,
+            });
         }
 
-        /// <summary>The license and the lease before a flight to a landing site. Each of the two buttons asks for a second press.</summary>
-        private void ShowFitOut()
+        /// <summary>An act that walks somewhere, or leaves: the panel is about this place, so it closes first.</summary>
+        private TacSimAct Goes(string id, string label, Action act, TacSimKitKind kind = TacSimKitKind.Normal) => Does(id, label, () =>
         {
-            var actions = new List<(string, Action)> { (TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()) };
-            if (TradeState?.IsBayEmpty == true || Hud.QuestJournal?.Wants(TacSimQuestJournal.RigStep) == true)
-                actions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
-            Hud.ShowDetailModal(
-                "PROSPECTING LICENSE & RIG LEASE",
-                "You need both to work a landing site. A license can be bought anywhere. A rig is leased in the Exchange Hall, into the bay of your docked ship.",
-                actions);
+            Hud.CloseDetailModal();
+            act();
+        }, kind);
+
+        /// <summary>An act of a desk that the server answers with lines, which stand under its text.</summary>
+        private TacSimAct Answers(string label, string command) => Sends($"ask:{command}", label, command, after: () => Hud.Talks.Asked(label, command));
+
+        private TacSimAct GoesToSimBay() => Goes("to-sim", "Walk to Engineering Sim Bay", () => ExecutePlayerCommand("ui:goto_engineering"));
+        private TacSimAct GoesToBridge() => Goes("to-bridge", "Walk to Bridge", () => PlotShipWayfinderRoute("bridge", autoWalk: true));
+
+        /// <summary>The lock on a landing pad opens for nobody. It says where the work is instead.</summary>
+        private void ShowSealedLock() => Hud.ShowThing(new TacSimThing
+        {
+            Id = Lock, Title = TacSimPadRule.LockTitle, Line = RoomLine,
+            Words = () => MushProtocol.EscapeUnityRichText(TacSimPadRule.LockLine(TradeState.ShipPortName, Hud.ShipHasBay())),
+            Acts = () =>
+            {
+                var groups = new TacSimTalkGroups();
+                if (Hud.ShipHasBay()) groups.Pairs.Add(Goes("to-bay", "Go to Vehicle Bay", () => ExecutePlayerCommand("action:goto_bay")));
+                groups.Pairs.Add(Goes("to-bridge", "Go to Bridge", () => ExecutePlayerCommand("action:goto_bridge")));
+                return groups;
+            },
+        });
+
+        /// <summary>The license and the lease before a flight to a landing site.</summary>
+        private void ShowFitOut() => Hud.ShowThing(new TacSimThing
+        {
+            Id = TacSimQuestJournal.OpenFitOut, IsDesk = true, Title = "Prospecting license and rig lease", Line = RoomLine,
+            Words = () => "You need both to work a landing site. A license can be bought anywhere. A rig is leased in the Exchange Hall, into the bay of your docked ship.",
+            Acts = () =>
+            {
+                var groups = new TacSimTalkGroups();
+                Hud.AddLicenseAndRig(groups, rig: TradeState?.IsBayEmpty == true || Hud.QuestJournal?.Wants(TacSimQuestJournal.RigStep) == true);
+                return groups;
+            },
+        });
+
+        private void ShowVehicleBay() => Hud.ShowThing(new TacSimThing { Id = Bay, Title = "Vehicle bay", Line = RoomLine, Words = BayWords, Acts = BayActs });
+
+        /// <summary>The port where the ore of the quest is wanted, or null.</summary>
+        private (string Id, string Label) BayReturn(QuestSurfaceMiningStatus mining)
+        {
+            if (!mining.MineDone) return default;
+            if (Hud.QuestJournal.TryGetActiveDestinationPort(out var port)) return (port.PortId, port.PortLabel);
+            string id = TacSimQuestJournal.InferStationPortFromRoomEntry(Hud.QuestJournal.GetTrackedActiveQuest()?.NextRoomEntry) ?? "ceres";
+            return (id, TacSimQuestJournal.FormatPortDisplayName(id));
         }
+
+        private int OreInHold(QuestSurfaceMiningStatus mining) => TradeState != null ? TradeState.GetHoldCommodityQuantity(mining.TargetOreSlug) : -1;
+
+        private string BayWords()
+        {
+            string quest = string.Empty;
+            if (Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining))
+            {
+                var (port, label) = BayReturn(mining);
+                int step = TacSimQuestJournal.GuidedStepNumber(Hud.QuestJournal.GetTrackedActiveQuest()?.Key);
+                quest = FormatVehicleBayQuestBannerMarkup(mining, OreInHold(mining), port, label, step, Hud.QuestJournal.PrepLine(mining)) + "\n\n";
+            }
+            return quest + (TradeState != null && TradeState.IsOnPad
+                ? $"You are on the pad at <b>{MushProtocol.EscapeUnityRichText(TradeState.ShipPortName)}</b>. Launch your prospecting rig down the stern ramp:"
+                : "Your prospecting rig drives down the stern ramp at a landing site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`).");
+        }
+
+        private TacSimTalkGroups BayActs()
+        {
+            var groups = new TacSimTalkGroups();
+            if (Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining)) AddBayQuest(groups, mining);
+            // The rig drives out only onto a pad, and a license and a lease are for a station.
+            if (TradeState != null && TradeState.IsOnPad)
+            {
+                string order = ResolveSurfaceCommand("surface:launch", SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
+                if (!TradeState.Rigs.NoneAboard)
+                    groups.Pairs.Add(Hud.UnlessTheRigIsBusy(Does("bay:launch", "Launch down the stern ramp", () => GivePanelCommand("surface:launch")), order));
+            }
+            else if (TradeState == null || !TradeState.IsAwayOrCleared) Hud.AddLicenseAndRig(groups, rig: true);
+            groups.Pairs.Add(Sends("bay:out", "Return to the hold", "+tv/bay out"));
+            return groups;
+        }
+
+        /// <summary>What the mining quest wants done in the bay: on the pad, on the way home, or before the flight.</summary>
+        private void AddBayQuest(TacSimTalkGroups groups, QuestSurfaceMiningStatus mining)
+        {
+            var journal = Hud.QuestJournal;
+            var tracked = journal.GetTrackedActiveQuest();
+            if (journal.TryGetPadAct(out var pad))
+            {
+                if (pad.Command.Length > 0)
+                    groups.Next = Hud.UnlessTheRigIsBusy(pad.AtHelm ? Goes("bay:pad", pad.Label, () => ExecutePlayerCommand("action:goto_bridge"), TacSimKitKind.Quest)
+                        : QuestOrder("bay:pad", pad.Label, pad.Command, closes: true), pad.Command);
+                groups.Pairs.Add(GroundChart());
+                return;
+            }
+            if (!mining.MineDone)
+            {
+                if (journal.TryGetStowageAwareSuggestedCommand(tracked, out string label, out string command)) groups.Next = QuestOrder("bay:next", label, command, closes: false);
+                groups.Pairs.Add(GroundChart());
+                return;
+            }
+            bool isStowed = OreInHold(mining) > 0 || !mining.RecoverRig;
+            bool isHeld = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
+            if (isStowed && tracked != null && tracked.CanFinishNow && !string.IsNullOrEmpty(tracked.FinishCmd))
+                groups.Next = Goes("bay:turn-in", "Turn in", () => journal.OpenQuestDialogByKey(tracked.Key), TacSimKitKind.Quest);
+            if (mining.RecoverRig)
+            {
+                var recover = Hud.UnlessTheRigIsBusy(Sends("bay:recover", "Recover rig", TacSimRecoverRig.Command, isStowed ? TacSimKitKind.Normal : TacSimKitKind.Quest));
+                if (isStowed) groups.Pairs.Add(recover);
+                else groups.Next = recover;
+            }
+            var (port, portLabel) = BayReturn(mining);
+            if (!isHeld && !string.IsNullOrEmpty(port))
+                // The hour of the arrival can be picked on the sailing desk, so the line is made at the press.
+                groups.Pairs.Add(Hud.WhyNothingGoes == null
+                    ? Does("bay:return", $"Return to {portLabel}", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", port)))
+                    : TacSimAct.Off($"Return to {portLabel}", null));
+            if (isStowed && !isHeld && !(TradeState != null && TradeState.HasActiveVoyage) && tracked != null && (tracked.CanFinishNow || tracked.ReadyToFinish))
+                groups.Pairs.Add(Sends("bay:ashore", "Step ashore", "+ship/leave", after: () => Hud.CloseDetailModal()));
+        }
+
+        /// <summary>The next step of a quest: a line for the server, or something that the client does by itself.</summary>
+        private TacSimAct QuestOrder(string id, string label, string command, bool closes) => IsOfTheClient(command)
+            ? Goes(id, label, () => ExecutePlayerCommand(command), TacSimKitKind.Quest)
+            : Sends(id, label, command, TacSimKitKind.Quest, closes ? () => Hud.CloseDetailModal() : (Action)null);
 
         private void OpenServiceDeskModal(string deskKey)
         {
@@ -782,30 +452,7 @@ namespace TacSim.Core
                     break;
 
                 case "desk:refit":
-                    {
-                        string refitQuestBanner = string.Empty;
-                        if (Hud?.QuestJournal != null &&
-                            Hud.QuestJournal.TryGetActiveCoopAction(out string rqTitle, out string rqLbl, out string rqCmd) &&
-                            rqCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
-                        {
-                            refitQuestBanner = $"<color=#FFDD44><b>[QUEST] {MushProtocol.EscapeUnityRichText(rqLbl.ToUpperInvariant())} — {MushProtocol.EscapeUnityRichText(rqTitle)}</b></color>\n";
-                            if (Hud.QuestJournal.TryGetRefitHoldReadiness(TradeState, out var refitReadiness))
-                            {
-                                refitQuestBanner += FormatRefitHoldCheckMarkup(refitReadiness) + "\n";
-                            }
-                            refitQuestBanner += "\n";
-                        }
-                        Hud.ShowDetailModal(
-                            "STICKNEY YARD REFIT & SERVICE DESK",
-                            $"{refitQuestBanner}Refit a chartered Dray into a <b>Dray-P Prospector</b> (a vehicle bay aft of a smaller hold), inspect Stickney yard works, or review rig status (Occator terrain rigs are leased at Ceres Freeport Exchange):",
-                            new List<(string, Action)>
-                            {
-                                ("Show the Co-op Yard", () => ExecutePlayerCommand("ui:open_yard")),
-                                ("Inspect Works", OpenIndustryDesk),
-                                ("Rig Status (+tv)", () => ExecutePlayerCommand("+tv")),
-                                ("Check Ship Status (+ship)", () => ExecutePlayerCommand("+ship"))
-                            });
-                    }
+                    ShowRefitDesk();
                     break;
 
                 case "desk:sim_lobby":
@@ -836,155 +483,95 @@ namespace TacSim.Core
             }
         }
 
-        private void OpenShipHoldManifestModal()
+        private void ShowRefitDesk() => Hud.ShowThing(new TacSimThing
         {
-            string hullName = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullName)
-                ? TradeState.ShipHullName
-                : "Active Vessel";
-            string safeHull = MushProtocol.EscapeUnityRichText(hullName);
-            var sb = new System.Text.StringBuilder(320);
-            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CARGO HOLD MANIFEST</b></color>\n");
-            if (TradeState != null)
+            Id = "desk:refit", IsDesk = true, Title = "Refit and service desk", Line = RoomLine,
+            Words = () =>
             {
+                string quest = string.Empty;
+                if (Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveCoopAction(out string title, out string label, out string command) &&
+                    command.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
+                {
+                    quest = $"<color=#FFDD44><b>[QUEST] {MushProtocol.EscapeUnityRichText(label.ToUpperInvariant())} — {MushProtocol.EscapeUnityRichText(title)}</b></color>\n";
+                    if (Hud.QuestJournal.TryGetRefitHoldReadiness(TradeState, out var readiness)) quest += FormatRefitHoldCheckMarkup(readiness) + "\n";
+                    quest += "\n";
+                }
+                return quest + "Refit a chartered Dray into a <b>Dray-P Prospector</b> (a vehicle bay aft of a smaller hold), inspect Stickney yard works, or review rig status (Occator terrain rigs are leased at Ceres Freeport Exchange):";
+            },
+            Acts = () =>
+            {
+                var groups = new TacSimTalkGroups();
+                groups.Pairs.AddRange(new[]
+                {
+                    Does("yard", "Show the Co-op yard", () => ExecutePlayerCommand("ui:open_yard")), Does("works", "Inspect works", OpenIndustryDesk),
+                    Answers("Rig status", "+tv"), Answers("Check ship status", "+ship"),
+                });
+                return groups;
+            },
+        });
+
+        private string ShipLine => TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullName) ? TradeState.ShipHullName : "Active vessel";
+
+        private void OpenShipHoldManifestModal() => Hud?.ShowThing(new TacSimThing
+        {
+            Id = "desk:ship_hold", IsDesk = true, Title = "Cargo hold", Line = ShipLine,
+            Words = () =>
+            {
+                if (TradeState == null) return string.Empty;
+                var sb = new System.Text.StringBuilder(320);
                 sb.Append($"Cargo Mass: <b>{TradeState.HoldMassText}</b>  ·  Volume: <b>{TradeState.HoldVolumeText}</b>\n");
                 sb.Append($"Reaction Tank: <b>{TradeState.TankText}</b>  ·  Crew Stores: <b>{TradeState.StoresText}</b>\n");
-                if (TradeState.CargoLots != null && TradeState.CargoLots.Count > 0)
-                {
-                    sb.Append("\n<b>Stowed Cargo Lots:</b>");
-                    for (int i = 0; i < TradeState.CargoLots.Count && i < 8; i++)
-                    {
-                        var lot = TradeState.CargoLots[i];
-                        string lotLabel = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lot.Label) ? lot.GoodId : lot.Label);
-                        sb.Append($"\n  • {lotLabel}: <b>{lot.Quantity}</b>");
-                    }
-                }
-                else
-                {
-                    sb.Append("\n<color=#88AABB>Cargo hold is currently empty.</color>");
-                }
-            }
-            var actions = new List<(string, Action)>
+                if (TradeState.CargoLots == null || TradeState.CargoLots.Count == 0) return sb.Append("\nCargo hold is currently empty.").ToString();
+                sb.Append("\n<b>Stowed Cargo Lots:</b>");
+                foreach (var lot in TradeState.CargoLots)
+                    sb.Append($"\n  • {MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lot.Label) ? lot.GoodId : lot.Label)}: <b>{lot.Quantity}</b>");
+                return sb.ToString();
+            },
+            Acts = () =>
             {
-                ("Audit Hold (+ship/hold)", () => ExecutePlayerCommand("+ship/hold")),
-                ("Ship Status (+ship)", () => ExecutePlayerCommand("+ship")),
-                ("Walk to Engineering Sim Bay", () =>
-                {
-                    Hud?.CloseDetailModal();
-                    ExecutePlayerCommand("ui:goto_engineering");
-                }),
-                ("Walk to Bridge", () =>
-                {
-                    Hud?.CloseDetailModal();
-                    PlotShipWayfinderRoute("bridge", autoWalk: true);
-                })
+                var groups = new TacSimTalkGroups();
+                groups.Pairs.AddRange(new[] { Answers("Audit hold", "+ship/hold"), Answers("Ship status", "+ship"), GoesToSimBay(), GoesToBridge() });
+                return groups;
+            },
+        });
+
+        private void OpenCrewShipLogModal() => Hud?.ShowThing(new TacSimThing
+        {
+            Id = "desk:ship_log", IsDesk = true, Title = "Crew quarters", Line = $"{ShipLine} · Ship log and tournament",
+            Words = () =>
+            {
+                var sb = new System.Text.StringBuilder(380);
+                if (TradeState != null) sb.Append($"<b>{MushProtocol.EscapeUnityRichText(TradeState.VoyageLine)}</b>\n");
+                if (ArenaStage == null || ArenaStage.TournamentDrills == null || ArenaStage.TournamentDrills.Count == 0)
+                    return sb.Append("\nHead down to Engineering during transit to post verified Co-op Async Sim Tournament runs.").ToString();
+                sb.Append("\n<b>Co-op Async Sim Tournament Standing:</b>");
+                foreach (var drill in ArenaStage.TournamentDrills)
+                    sb.Append($"\n  • {MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(drill.Title) ? drill.Id : drill.Title)}: {(drill.MyBestScore > 0 ? $"Rank #{drill.MyBestRank} ({drill.MyBestScore} pts)" : "Not flown")}");
+                return sb.ToString();
+            },
+            Acts = () =>
+            {
+                var groups = new TacSimTalkGroups();
+                groups.Pairs.AddRange(new[] { Answers("Voyage orders", "+ship/orders"), Answers("Async leaderboard", "sim tournament"), GoesToSimBay(), GoesToBridge() });
+                return groups;
+            },
+        });
+
+        /// <summary>For a server that says nothing of shops: what the people of the counters keep, by their whole names.</summary>
+        private static bool TryResolveVendorShopInfo(string npcName, out string shop, out string title, out string[] goods)
+        {
+            (shop, goods) = (npcName ?? string.Empty).Trim() switch
+            {
+                "Dov Akintola" => ("Co-op Chandlery", new[] { "provisions" }),
+                TacSimTalkTopics.Rosalind => ("Occator Bunkering", new[] { "propellant", "volatiles" }),
+                "Margit Søndergaard-Achebe" => ("Freeport Exchange", new[] { "metals", "propellant" }),
+                "Jonas Achterberg-Nkemelu" => ("Kasei Metals", new[] { "propellant", "structural_alloys" }),
+                "Wren Castillo-Haugen" => ("Stickney Yards Service", new[] { "industrial_parts", "carbon_ore" }),
+                "Hanne Okonkwo-Steyn" => ("Yard Commissary", new[] { "provisions" }),
+                _ => ((string)null, Array.Empty<string>()),
             };
-            Hud?.ShowDetailModal("CARGO HOLD MANIFEST CONSOLE", sb.ToString(), actions);
-        }
-
-        private void OpenCrewShipLogModal()
-        {
-            string hullName = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullName)
-                ? TradeState.ShipHullName
-                : "Active Vessel";
-            string safeHull = MushProtocol.EscapeUnityRichText(hullName);
-            var sb = new System.Text.StringBuilder(380);
-            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CREW QUARTERS LOG & TOURNAMENT JOURNAL</b></color>\n");
-            if (TradeState != null)
-                sb.Append($"<b>{MushProtocol.EscapeUnityRichText(TradeState.VoyageLine)}</b>\n");
-            if (ArenaStage != null && ArenaStage.TournamentDrills != null && ArenaStage.TournamentDrills.Count > 0)
-            {
-                sb.Append("\n<color=#FFCC55><b>Co-op Async Sim Tournament Standing:</b></color>");
-                for (int i = 0; i < ArenaStage.TournamentDrills.Count; i++)
-                {
-                    var d = ArenaStage.TournamentDrills[i];
-                    string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.Title) ? d.Id : d.Title);
-                    string pb = d.MyBestScore > 0 ? $"<color=#77FFAA>Rank #{d.MyBestRank} ({d.MyBestScore} pts)</color>" : "<color=#88AABB>Not flown</color>";
-                    sb.Append($"\n  • {title}: {pb}");
-                }
-            }
-            else
-            {
-                sb.Append("\n<color=#88AABB>Head down to Engineering during transit to post verified Co-op Async Sim Tournament runs.</color>");
-            }
-            var actions = new List<(string, Action)>
-            {
-                ("Voyage Orders (+ship/orders)", () => ExecutePlayerCommand("+ship/orders")),
-                ("Async Leaderboard (SIM TOURNAMENT)", () => ExecutePlayerCommand("sim tournament")),
-                ("Walk to Engineering Sim Bay", () =>
-                {
-                    Hud?.CloseDetailModal();
-                    ExecutePlayerCommand("ui:goto_engineering");
-                }),
-                ("Walk to Bridge", () =>
-                {
-                    Hud?.CloseDetailModal();
-                    PlotShipWayfinderRoute("bridge", autoWalk: true);
-                })
-            };
-            Hud?.ShowDetailModal("CREW QUARTERS — SHIP LOG & TOURNAMENT DESK", sb.ToString(), actions);
-        }
-
-        private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
-        {
-            shopTitle = string.Empty;
-            preferredGoods = Array.Empty<string>();
-            if (string.IsNullOrWhiteSpace(npcName)) return false;
-
-            if (npcName.IndexOf("Dov", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Akintola", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "CO-OP CHANDLERY (DOV AKINTOLA)";
-                preferredGoods = new[] { "provisions" };
-                return true;
-            }
-            if (npcName.IndexOf("Rosalind", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "OCCATOR BUNKERING (ROSALIND QURESHI-MBEKI)";
-                preferredGoods = new[] { "propellant", "volatiles" };
-                return true;
-            }
-            if (npcName.IndexOf("Margit", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Søndergaard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Sondergaard", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "FREEPORT EXCHANGE (MARGIT SØNDERGAARD-ACHEBE)";
-                preferredGoods = new[] { "metals", "propellant" };
-                return true;
-            }
-            if (npcName.IndexOf("Jonas", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Achterberg", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "KASEI METALS (JONAS ACHTERBERG-NKEMELU)";
-                preferredGoods = new[] { "propellant", "structural_alloys" };
-                return true;
-            }
-            if (npcName.IndexOf("Wren", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                npcName.IndexOf("Castillo", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "STICKNEY YARDS SERVICE (WREN CASTILLO-HAUGEN)";
-                preferredGoods = new[] { "industrial_parts", "carbon_ore" };
-                return true;
-            }
-            if (npcName.IndexOf("Okonkwo", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                shopTitle = "YARD COMMISSARY (OKONKWO)";
-                preferredGoods = new[] { "provisions" };
-                return true;
-            }
-            return false;
-        }
-
-        private static int DefaultQuickBuyQtyForGood(string slug)
-        {
-            switch ((slug ?? string.Empty).Trim().ToLowerInvariant())
-            {
-                case "provisions": return 30;
-                case "propellant": return 70;
-                case "metals": return 60;
-                case "industrial_parts": return 35;
-                default: return 10;
-            }
+            title = shop == null ? string.Empty : $"{shop} ({npcName.Trim()})".ToUpperInvariant();
+            return shop != null;
         }
 
         /// <summary>Closes the talk window when the person it is with is not in the room.</summary>

@@ -54,6 +54,7 @@ namespace TacSim.Character
 
         public event Action<WorldInteractable> OnFocusedInteractableChanged;
         public event Action<WorldInteractable> OnSelectedTargetChanged;
+        public event Action<WorldInteractable> OnTalkPressed;
 
         private CharacterController _cc;
         private float _verticalVelocity;
@@ -441,9 +442,10 @@ namespace TacSim.Character
             }
         }
 
+        /// <summary>The key F always opens the talk. E opens what the person has for the player first, such as a quest.</summary>
         internal void PressTalk()
         {
-            if (TalkPartner != null) TalkPartner.TriggerInteraction();
+            if (TalkPartner != null) OnTalkPressed?.Invoke(TalkPartner);
         }
 
         /// <summary>The place that the reach to a thing is measured from, for a body that stands here.</summary>

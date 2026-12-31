@@ -14,36 +14,28 @@ namespace TacSim.UI
     /// </summary>
     public sealed partial class TacSimHudController
     {
-        private RectTransform _modalViewportRect;
-        private RectTransform _modalOfferRow;
-        private TacSimKitRows _modalOfferRows;
-        private TacSimKitLine _modalOfferWhy;
-        private List<TacSimOfferButton> _modalOffers = new List<TacSimOfferButton>();
         private PanelOffers _offers;
         private TacSimKitDesk _offerDesk;
         private TacSimOfferPanel _offerPanel;
         private (bool isOpen, float room) _offersDrawnFor;
 
-        /// <summary>Between the window's edge and the offers in it, inside their box, and from there to the words over it.</summary>
-        private const float ModalOfferSide = 20f, ModalOfferPad = 10f, ModalOfferGap = 8f;
-        private const float ModalOfferWidth = 740f;
-
-        public bool IsModalOfferRowVisible => _modalOfferRow != null && _modalOfferRow.gameObject.activeSelf;
-        public int VisibleModalOfferCount => _modalOffers.Count;
+        /// <summary>Offers of the person stand in the open talk.</summary>
+        public bool IsModalOfferRowVisible => VisibleModalOfferCount > 0;
+        public int VisibleModalOfferCount => IsDetailModalOpen ? Talks.Offers.Count : 0;
         public bool IsChatOfferBarVisible => _offerPanel != null && _offerPanel.IsVisible;
         /// <summary>The rows of the offers in the log as they read now, or the one line of the low log.</summary>
         internal IReadOnlyList<string> ChatOfferTextsForTests => _offerPanel.Shown;
         internal IReadOnlyList<TacSimOfferButton> ChatOffersForTests => _offerPanel.Standing;
-        internal IReadOnlyList<string> ModalOfferTextsForTests => _modalOfferRows.Shown;
+        internal IReadOnlyList<string> ModalOfferTextsForTests => Talks.OfferTexts;
 
         /// <summary>Presses the button of a row. A button that is off takes no press.</summary>
-        public bool ClickChatOfferForTests(int index) => ClickOffer(_offerPanel.Rows, _offerPanel.WithButton.ElementAtOrDefault(index));
+        public bool ClickChatOfferForTests(int index) => ClickOffer(_offerPanel.Rows.ButtonOf, _offerPanel.WithButton.ElementAtOrDefault(index));
 
-        public bool TriggerModalOfferButtonForTests(int modalSlotIdx = 0) => ClickOffer(_modalOfferRows, _modalOffers.ElementAtOrDefault(modalSlotIdx));
+        public bool TriggerModalOfferButtonForTests(int modalSlotIdx = 0) => ClickOffer(Talks.ButtonOfOffer, Talks.Offers.ElementAtOrDefault(modalSlotIdx));
 
-        private static bool ClickOffer(TacSimKitRows rows, TacSimOfferButton offer)
+        private static bool ClickOffer(Func<string, TacSimKitButton> buttonOf, TacSimOfferButton offer)
         {
-            var button = offer == null ? null : rows.ButtonOf(offer.Id)?.Button;
+            var button = offer == null ? null : buttonOf(offer.Id)?.Button;
             if (button == null || !button.interactable) return false;
             button.onClick.Invoke();
             return true;
@@ -59,20 +51,6 @@ namespace TacSim.UI
             _offerDesk.OnChanged += DrawOffers;
         }
 
-        private void BuildModalOffers()
-        {
-            _modalOfferRow = TacSimBarParts.Box(_modalPanel.transform, "ModalOfferActionBar");
-            var fill = _modalOfferRow.gameObject.AddComponent<Image>();
-            TacSimUiTheme.ApplySlotChrome(fill, TacSimPalette.PanelSolid);
-            fill.GetComponent<TacSimChrome>().Wear(new TacSimSkin(TacSimPalette.PanelSolid, TacSimPalette.Track));
-            _modalOfferWhy = new TacSimKitLine(_modalOfferRow, _uiFont);
-            _modalOfferWhy.Root.anchoredPosition = new Vector2(ModalOfferPad, -ModalOfferPad);
-            var rows = TacSimBarParts.Box(_modalOfferRow, "Rows");
-            rows.anchorMin = rows.anchorMax = rows.pivot = Vector2.up;
-            _modalOfferRows = new TacSimKitRows(rows, _uiFont, _offerDesk, TacSimKitRowForm.Card);
-            _modalOfferRow.gameObject.SetActive(false);
-        }
-
         partial void ResetOffers()
         {
             _offers?.Clear();
@@ -85,6 +63,7 @@ namespace TacSim.UI
         partial void FollowOffers()
         {
             if (_offerPanel == null) return;
+            Talks?.Follow();
             // Without a row on the screen nobody else looks whether the connection is there.
             _offerDesk.Tick();
             if (_offersDrawnFor.isOpen != IsLogOpen || Mathf.Abs(_offersDrawnFor.room - OfferRoom) > 0.5f || _offerPanel.HasTimeMoved()) DrawOffers();
@@ -110,35 +89,15 @@ namespace TacSim.UI
             if (_offerPanel == null) return;
             _offersDrawnFor = (IsLogOpen, OfferRoom);
             SetOfferHeight(_offerPanel.Draw(IsLogOpen, OfferRoom));
-            RefreshModalOfferRow();
+            if (OpenTalkName != null) Talks.Panel.Redraw();
+            // The button that waited can have gone from both places.
+            if (!_offerPanel.WithButton.Concat(IsDetailModalOpen ? Talks.Offers : Array.Empty<TacSimOfferButton>()).Any(offer => _offerDesk.IsArmed(offer.ForKit()))) _offerDesk.Disarm();
         }
 
-        /// <summary>The offers of the person that the open window talks with, over the line that the player says to them.</summary>
-        private void RefreshModalOfferRow()
-        {
-            if (_modalOfferRow == null) return;
-            _modalOffers = OpenTalkName is string name && !string.IsNullOrWhiteSpace(name)
-                ? _offerPanel.Standing.Where(offer => offer.From != null && NpcNamesMatch(PrimaryObjectName(offer.From), PrimaryObjectName(name)))
-                    .Take(TacSimOfferPanel.Few).ToList()
-                : new List<TacSimOfferButton>();
-            bool show = _modalOffers.Count > 0;
-            _modalOfferRow.gameObject.SetActive(show);
-            float height = 0f;
-            if (show)
-            {
-                const float inner = ModalOfferWidth - 2f * ModalOfferPad;
-                float y = ModalOfferPad, why = _modalOfferWhy.Show(_offerDesk.WhyNot, TacSimKitLine.Tone.Reason, inner);
-                if (why > 0f) y += why + ModalOfferGap;
-                float rows = _modalOfferRows.Draw(_modalOffers.Select(_offerPanel.RowOf).ToList(), inner);
-                TacSimKitWords.Stand((RectTransform)_modalOfferRow.Find("Rows"), ModalOfferPad, y, inner, rows);
-                height = y + rows + ModalOfferPad;
-            }
-            else _modalOfferRows.Draw(Array.Empty<TacSimKitRow>(), 0f);
-            var foot = new Vector2(0f, _modalViewportRect.anchorMin.y);
-            TacSimBarParts.Place(_modalOfferRow, foot, new Vector2(1f, foot.y), new Vector2(ModalOfferSide, 2f), new Vector2(-ModalOfferSide, 2f + height));
-            _modalViewportRect.offsetMin = new Vector2(_modalViewportRect.offsetMin.x, ModalOfferGap + (show ? 2f + height : 0f));
-            // The button that waited can have gone from both places.
-            if (!_offerPanel.WithButton.Concat(_modalOffers).Any(offer => _offerDesk.IsArmed(offer.ForKit()))) _offerDesk.Disarm();
-        }
+        /// <summary>The offers of this person, at most as many as stand in the log.</summary>
+        internal IReadOnlyList<TacSimOfferButton> OffersOf(string name) => _offerPanel == null || string.IsNullOrWhiteSpace(name) ? new List<TacSimOfferButton>()
+            : _offerPanel.Standing.Where(offer => offer.From != null && NpcNamesMatch(PrimaryObjectName(offer.From), PrimaryObjectName(name))).Take(TacSimOfferPanel.Few).ToList();
+
+        internal TacSimKitRow RowOfOffer(TacSimOfferButton offer) => _offerPanel.RowOf(offer);
     }
 }

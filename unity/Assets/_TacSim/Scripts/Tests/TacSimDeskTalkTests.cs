@@ -187,7 +187,7 @@ namespace TacSim.Tests
             StandsBefore("Ice and fuel");
             Assert.AreEqual("E Talk to Rosalind Qureshi-Mbeki", Prompt);
             Player.PressUse();
-            CollectionAssert.Contains(Buttons, "[PROSPECTING] Lease Surface Rig");
+            CollectionAssert.Contains(Buttons, "Lease a surface rig");
             CollectionAssert.Contains(Buttons, "Open shop: Ice and fuel");
             StandsBefore("Metals and ore");
             StringAssert.StartsWith("E Metals and ore |", Prompt);
@@ -290,7 +290,7 @@ namespace TacSim.Tests
             Shows(Ceres, Registry, Ilse);
             StandsBefore("Registry & Co-op Desk");
             Player.PressTalk();
-            CollectionAssert.IsSubsetOf(new[] { "[CHARTER DRAY SHIP] Enroll Co-op Dray", "Open desk: Registry & Co-op Desk" }, Buttons);
+            CollectionAssert.IsSubsetOf(new[] { "Enroll a ship", "Open desk: Registry & Co-op Desk" }, Buttons);
         }
 
         [Test]

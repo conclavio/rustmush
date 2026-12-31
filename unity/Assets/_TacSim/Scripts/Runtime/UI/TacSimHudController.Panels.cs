@@ -81,7 +81,6 @@ namespace TacSim.UI
 
         private void BuildPanels(Transform hud)
         {
-            Panels = new TacSimSidePanels();
             QuestionPanel = MakePanel(hud, QuestionPanelName, command => _questionPage.Send(command));
             BuildQuestionPage();
             CoopPanel = MakePanel(hud, CoopPanelName, command => CoopDesk.Send(command), () => _boundTradeState?.Charter.Offer ?? PortSectionView.Loading);

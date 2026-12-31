@@ -14,7 +14,7 @@ namespace TacSim.Tests
     internal static class QuestFrames
     {
         internal const string Tour = "guided_onboarding", First = "first_steps", Port = "port_connections";
-        internal const string Refit = "quest.guide_05_refit_prospector", FitOut = "quest.guide_08_preflight", Mining = "quest.guide_06_surface_mining", Metals = "quest.guide_03_metals_delivery",
+        internal const string Papers = "quest.guide_01_coop_enroll", Refit = "quest.guide_05_refit_prospector", FitOut = "quest.guide_08_preflight", Mining = "quest.guide_06_surface_mining", Metals = "quest.guide_03_metals_delivery",
             Return = "quest.guide_04_return_haul", Milling = "quest.dov_milling", Table = "quest.ma_connections", Movers = "quest.ma_port_connections";
 
         /// <summary>The packs that have a quest of a person in a port.</summary>

@@ -19,10 +19,28 @@ namespace TacSim.Core
                 Hud?.QuestJournal != null && Hud.QuestJournal.HasQuestForNpc(npcId);
         }
 
-        /// <summary>Whether [E] at this person would open the page that stands in the side panel now: their quest, or the talk with them.</summary>
-        private bool IsOpenAlready(WorldInteractable wi) =>
-            wi != null && wi.kind == InteractableKind.NpcActor && !wi.isRemotePlayer && Hud != null &&
-            Hud.IsPanelOpenWith(HasQuestAct(wi.actorId) ? TacSimHudController.QuestPanelName : TacSimHudController.TalkPanelName, wi.actorId);
+        /// <summary>Whether [E] would open what stands in the side panel now: the quest of this person, the talk with them, or the text of a thing.</summary>
+        private bool IsOpenAlready(WorldInteractable wi)
+        {
+            if (wi == null || Hud == null) return false;
+            if (wi.kind != InteractableKind.NpcActor) return Hud.Talks != null && Hud.Talks.Shows(ThingOf(wi));
+            return !wi.isRemotePlayer && Hud.IsPanelOpenWith(HasQuestAct(wi.actorId) ? TacSimHudController.QuestPanelName : TacSimHudController.TalkPanelName, wi.actorId);
+        }
+
+        private const string Lock = "lock", Bay = "bay";
+
+        /// <summary>What the panel knows a thing by, or null for one that opens no panel of its own.</summary>
+        private static string ThingOf(WorldInteractable wi)
+        {
+            switch (wi.kind)
+            {
+                case InteractableKind.RoomDetailPlaque: return $"look:{wi.thingName}:{wi.promptTitle}:{wi.commandOrKey}";
+                case InteractableKind.StationServiceDesk: return wi.commandOrKey;
+                case InteractableKind.AirlockDisembark: return Lock;
+                case InteractableKind.VehicleBayRig: return Bay;
+                default: return null;
+            }
+        }
 
         /// <summary>
         /// This person has something for the player that their desk has not: a quest, or the license and the rig that the tracked

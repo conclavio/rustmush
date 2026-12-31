@@ -157,29 +157,38 @@ namespace TacSim.Tests
             Follow();
             OpenVehicleBay();
             var hud = _coord.Hud;
-            StringAssert.Contains("License: not read yet", hud.DetailModalBodySnapshot);
+            StringAssert.Contains("Buy a prospecting license\n", hud.DetailModalBodySnapshot);
+            Assert.IsFalse(PressInPanel("Buy a prospecting license"), "nothing was read yet");
             Follow();
             StringAssert.Contains("License: in force, ", hud.DetailModalBodySnapshot);
-            hud.AppendModalResponseLine("The clerk looks up.");
             _sent.Clear();
-            Assert.IsTrue(hud.TriggerDetailModalButtonContaining("EXTEND LICENSE"));
-            StringAssert.Contains($"Press again to send: pays {license.Str("fee_text")} for {license.Str("term_ic_days")} IC days of the prospecting license", hud.DetailModalBodySnapshot);
-            StringAssert.Contains("The clerk looks up.", hud.DetailModalBodySnapshot);
-            Set(license, @"{""fee_text"":""7.00cr""}");
+            const string extend = "Extend the prospecting license, ";
+            Assert.IsTrue(PressInPanel(extend));
+            string term = $"for {license.Long("term_ic_days") / 24} days ({license.Long("term_ic_days")} game days) of the prospecting license";
+            StringAssert.Contains($"Press again to send: pays {TacSimKitWords.Credits(license.Long("fee_minor"))} {term}", hud.DetailModalBodySnapshot);
+            Set(license, @"{""fee_minor"":700,""fee_text"":""7.00cr""}");
             Hint("license", "port.operations");
-            Assert.IsFalse(hud.DetailLicense.Press(), "the figures are not those of the first press");
-            StringAssert.Contains("pays 7.00cr", hud.DetailModalBodySnapshot);
+            StringAssert.DoesNotContain("Press again", hud.DetailModalBodySnapshot, "the figures are not those of the first press");
+            Assert.IsTrue(PressInPanel(extend));
+            StringAssert.Contains($"pays 7 cr {term}", hud.DetailModalBodySnapshot);
             CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(hud.DetailLicense.Press());
-            for (int press = 0; press < 3; press++) Assert.IsFalse(hud.DetailLicense.Press(), "it waits for the feed");
+            Assert.IsTrue(PressInPanel(extend));
+            for (int press = 0; press < 3; press++) Assert.IsFalse(PressInPanel(extend), "it waits for the feed");
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
             Set(license, @"{""can_buy"":false,""buy_blocked_text"":""The Registry has suspended it.""}");
             Hint("license", "port.operations");
-            StringAssert.Contains("EXTEND LICENSE: The Registry has suspended it.", hud.DetailModalBodySnapshot);
-            // Another window has no license, and its words are its own.
+            StringAssert.Contains("The Registry has suspended it.", hud.DetailModalBodySnapshot);
+            // Another thing has no license, and its words are its own.
             hud.ShowDetailModal("PLAQUE", "In memory of the first crew.");
             Hint("license", "port.operations");
-            Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
+            StringAssert.EndsWith("PLAQUE\nIn memory of the first crew.", hud.DetailModalBodySnapshot);
+        }
+
+        /// <summary>Presses an act of the panel at the right, after the moment in which it takes no press.</summary>
+        private bool PressInPanel(string label)
+        {
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds;
+            return _coord.Hud.TriggerDetailModalButtonContaining(label);
         }
 
         [Test]
@@ -210,34 +219,25 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ADetailWindowThatOpensAgainFindsItsOwnButtons_WhileTheOldOnesAreStillThere()
+        public void TheFirstPressForTheLicenseIsForThatPanelAlone()
         {
             OpenClient();
             Follow();
             var hud = _coord.Hud;
-            var old = new List<Object>();
-            hud.DestroysModalButton = old.Add;
-            // The first button is hidden, because nothing was read yet.
+            const string license = "the prospecting license, ";
             OpenVehicleBay();
-            var first = hud.DetailModalButton(TacSimDetailLicense.Buy);
-            Assert.IsFalse(first.gameObject.activeSelf);
-            OpenVehicleBay();
-            Assert.IsNotNull(hud.DetailModalButton(TacSimDetailLicense.Buy));
-            Assert.AreNotSame(first, hud.DetailModalButton(TacSimDetailLicense.Buy));
-            foreach (var button in old) Object.DestroyImmediate(button);
             Follow();
             _sent.Clear();
-            Assert.IsFalse(hud.DetailLicense.Press());
+            Assert.IsTrue(PressInPanel(license));
             StringAssert.Contains("Press again to send: ", hud.DetailModalBodySnapshot);
-            // The press still waits when another window opens, whose words stay its own.
-            old.Clear();
             hud.ShowDetailModal("PLAQUE", "In memory of the first crew.");
-            Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
-            Assert.IsFalse(hud.DetailLicense.IsOpen);
-            foreach (var button in old) Object.DestroyImmediate(button);
+            Assert.IsNull(hud.DetailModalButton(license));
             OpenVehicleBay();
-            Assert.IsFalse(hud.DetailLicense.Press(), "the first press was for the other window");
-            Assert.IsTrue(hud.DetailLicense.Press());
+            Follow();
+            StringAssert.DoesNotContain("Press again to send: ", hud.DetailModalBodySnapshot, "the first press was for the other panel");
+            Assert.IsTrue(PressInPanel(license));
+            CollectionAssert.IsEmpty(_sent);
+            Assert.IsTrue(PressInPanel(license));
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
         }
 

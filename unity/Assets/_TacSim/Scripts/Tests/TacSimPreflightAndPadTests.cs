@@ -547,11 +547,12 @@ namespace TacSim.Tests
             // What stands over the lock says the same as its window.
             var prompt = _coord.GetComponentsInChildren<TacSim.World.WorldInteractable>(true).Concat(_coord.ShipInterior.GetComponentsInChildren<TacSim.World.WorldInteractable>(true))
                 .First(one => one.kind == TacSim.World.InteractableKind.AirlockDisembark);
-            Assert.AreEqual((TacSimPadRule.LockTitle, _coord.Hud.DetailModalBodySnapshot), (prompt.promptTitle, prompt.promptSubtitle));
+            StringAssert.StartsWith($"Look\n{prompt.promptTitle}\n", _coord.Hud.DetailModalBodySnapshot);
+            StringAssert.Contains(prompt.promptSubtitle, _coord.Hud.DetailModalBodySnapshot);
             Assert.IsNotNull(_coord.Hud.DetailModalButton("Go to Vehicle Bay"));
             Assert.IsNotNull(_coord.Hud.DetailModalButton("Go to Bridge"));
             CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Go to Vehicle Bay"));
+            Assert.IsTrue(PressInPanel("Go to Vehicle Bay"));
             Assert.IsFalse(_coord.Hud.IsDetailModalOpen);
             Assert.AreEqual("bay", _coord.Wayfinder.TargetId);
             // A command that somebody types goes to the server, and its answer says the same.
@@ -572,24 +573,27 @@ namespace TacSim.Tests
             bool Has(string label) => _coord.Hud.DetailModalButton(label) != null;
             Aboard("bay", "pad");
             OpenVehicleBay();
-            Assert.IsTrue(Has("[Q] Launch and Scan (+tv/1 scan go)"));
-            Assert.IsTrue(Has("Launch Down Stern Ramp"));
-            Assert.IsFalse(Has("Lease Surface Rig") || Has(TacSimDetailLicense.Buy));
+            Assert.IsTrue(Has("Launch and Scan"));
+            Assert.IsTrue(Has("Launch down the stern ramp"));
+            Assert.IsFalse(Has("Lease a surface rig") || Has("prospecting license"));
             StringAssert.DoesNotContain("+tv/lease", _coord.Hud.DetailModalBodySnapshot);
             StringAssert.DoesNotContain("+license", _coord.Hud.DetailModalBodySnapshot);
 
             Aboard("bay", "pad", rigs: "[]");
             OpenVehicleBay();
-            Assert.IsTrue(Has("[Q] Fly Home for a Rig (+ship/plan ceres)"));
-            Assert.IsFalse(Has("Launch Down Stern Ramp"));
+            Assert.IsTrue(Has("Fly Home for a Rig"));
+            Assert.IsFalse(Has("Launch down the stern ramp"));
             StringAssert.Contains(TacSimPadRule.NoRigLine, _coord.Hud.DetailModalBodySnapshot);
 
             Aboard("bay", "dock");
             OpenVehicleBay();
-            Assert.IsTrue(Has("Lease Surface Rig") && Has(TacSimDetailLicense.Buy));
-            Assert.IsFalse(Has("Launch Down Stern Ramp"));
-            Assert.IsTrue(Has("[Q] Plan Ahuna Flank (+ship/plan ahuna)"));
+            Assert.IsTrue(Has("Lease a surface rig") && Has("prospecting license"));
+            Assert.IsFalse(Has("Launch down the stern ramp"));
+            Assert.IsTrue(Has("Plan Ahuna Flank"));
         }
+
+        /// <summary>The rig that every player begins with.</summary>
+        private JsonNode LeaseOffer => Section("port.operations", "rigs")["lease_offers"].AsArray().First(row => row["design"].IsNull);
 
         [Test]
         public void TheWindowOfTheFitOutAsksForASecondPress()
@@ -597,14 +601,19 @@ namespace TacSim.Tests
             OpenClient();
             _sent.Clear();
             _coord.ExecutePlayerCommand(TacSimQuestJournal.OpenFitOut);
-            Assert.IsNotNull(_coord.Hud.DetailModalButton(TacSimDetailLicense.Buy));
-            Assert.IsNull(_coord.Hud.DetailModalButton("Lease Surface Rig"), "nobody has said that she has none");
+            Assert.IsNotNull(_coord.Hud.DetailModalButton("prospecting license"));
+            Assert.IsNull(_coord.Hud.DetailModalButton("Lease a surface rig"), "nobody has said that she has none");
             _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.FitOut, 1));
             _coord.ExecutePlayerCommand(TacSimQuestJournal.OpenFitOut);
-            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
-            CollectionAssert.AreEqual(new[] { "+tv/lease" }, _sent);
-            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
-            CollectionAssert.AreEqual(new[] { "+tv/lease", "+tv/lease go" }, _sent);
+            Set(LeaseOffer, @"{""can_lease"":true,""lease_blocked_text"":null}");
+            Section("port.operations", "rigs")["rows"] = JsonNode.NewArray();
+            Hint("rigs", "port.operations");
+            Follow();
+            _sent.Clear();
+            Assert.IsTrue(PressInPanel("Lease a surface rig"));
+            CollectionAssert.IsEmpty(_sent, "what it costs stands on the button already");
+            Assert.IsTrue(PressInPanel("Lease a surface rig"));
+            CollectionAssert.AreEqual(new[] { "+tv/lease go" }, _sent);
         }
 
         [Test]
