@@ -101,6 +101,15 @@ namespace TacSim.Tests
             Assert.AreEqual((TacSimFeedWords.Unknown, TacSimPalette.TextMuted), (credits.text, credits.color));
         });
 
+        /// <summary>The metal ore is the heaviest lot, and the works needs it. The metal concentrate is for Stickney.</summary>
+        [Test]
+        public void TheBandAndTheHoldKeepTheSameLotsForTheQuests() => With("trade-hold-crowded", stage =>
+        {
+            CollectionAssert.AreEquivalent(new[] { "metals", "metal_ore" }, stage.Hud.QuestJournal.CargoToKeep());
+            StringAssert.Contains("Sell 15 t of yard fittings here first", stage.Hud.ExchangeQuestBannerText);
+            StringAssert.Contains("for the quest: the works needs it", stage.Hud.HoldView.Words);
+        });
+
         [Test]
         public void WithoutAMarketThereIsNoLotToPick() => With("trade-sale-aboard", stage =>
         {
