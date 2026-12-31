@@ -76,10 +76,6 @@ namespace TacSim.UI
 
         public ScrollRect ListingsScrollRectForTests => _listingsScrollRect;
         public Scrollbar ListingsScrollbarForTests => _listingsScrollbar;
-        public string ActiveExchangeSearchQuery => Exchange.Search;
-        public InputField ExchangeSearchInputForTests => Exchange.SearchField.Input;
-        public int VisibleExchangeListingCardCount { get; private set; }
-        private readonly Dictionary<ulong, int> _listingRowQuantities = new Dictionary<ulong, int>();
         private GameObject _emptyListingsRow;
         private Text _emptyListingsText;
         private GameObject _loadMoreListingsRow;
@@ -95,16 +91,10 @@ namespace TacSim.UI
         private Action _loadMoreAction;
         private string _lastListingsSignature;
 
-        public int HighlightedQuestListingCount { get; private set; }
-        public ulong FirstExchangeListingIdSnapshot { get; private set; }
-        public string FirstExchangeListingTextSnapshot { get; private set; } = string.Empty;
-
         public void SelectExchangeListingFilter(ExchangeListingFilter filter) => Exchange?.Pick(ViewOf(filter));
 
-        public void SetExchangeSearchQuery(string query) => Exchange?.Find(query);
-
         /// <summary>The old board as a view of the new window. It shows of the list what the pill says, and beside it the hold as before.</summary>
-        private sealed class OldExchange : ITacSimTradeView
+        private sealed class OldExchange : ITacSimTradeView, ITacSimTradeCall
         {
             private readonly TacSimHudController _hud;
             private (TacSimTradeView View, string Shop, string Search)? _drawn;
@@ -116,9 +106,28 @@ namespace TacSim.UI
             public void SetShown(bool on)
             {
                 IsShown = on;
-                TacSimKitWords.Switch(_hud._oldBoard, on);
+                TacSimKitWords.Switch(_hud._oldBoard, on || _stands);
                 _drawn = null;
             }
+
+            /// <summary>It is drawn beside For sale and Wanted, which have a view of their own.</summary>
+            private bool _stands;
+
+            /// <summary>
+            /// Until the callout is built, the old banners and the old hold still stand over For sale and Wanted: the tests of the parts that are
+            /// not built yet read them there. Whoever sets <see cref="TacSimExchange.Call"/> ends it.
+            /// </summary>
+            float ITacSimTradeCall.Draw(TacSimTradeView view, float width)
+            {
+                _stands = view == TacSimTradeView.ForSale || view == TacSimTradeView.Wanted;
+                if (!_stands) return 0f;
+                TacSimKitWords.Switch(_hud._oldBoard, true);
+                _hud.RebuildListingCards();
+                return 0f;
+            }
+
+            string ITacSimTradeCall.Words => string.Empty;
+            internal bool IsDrawn => IsShown || _stands;
 
             public void Draw(TacSimTradeView view, Vector2 size)
             {
@@ -151,6 +160,7 @@ namespace TacSim.UI
             _oldExchange = new OldExchange(this);
             _oldExchange.SetShown(false);
             Exchange.Put(_oldExchange, TacSimTradeView.ForSale, TacSimTradeView.Wanted, TacSimTradeView.InHold, TacSimTradeView.Spreads);
+            Exchange.Call = _oldExchange;
         }
 
         /// <summary>The amounts in its rows go, and it is drawn whole the next time.</summary>
@@ -433,7 +443,7 @@ namespace TacSim.UI
 
         private void RebuildListingCards()
         {
-            if (_listingsContentRoot == null || _boundTradeState == null || _oldExchange == null || !_oldExchange.IsShown) return;
+            if (_listingsContentRoot == null || _boundTradeState == null || _oldExchange == null || !_oldExchange.IsDrawn) return;
             string sig = BuildListingsSignature();
             if (sig == _lastListingsSignature)
                 return;
@@ -476,11 +486,6 @@ namespace TacSim.UI
                 _listingsViewportRect.offsetMax = new Vector2(-4f, d.bannerCursorTop - 4f);
             }
             DrawOldHoldPane(d.bannerCursorTop - 4f);
-
-            HighlightedQuestListingCount = 0;
-            FirstExchangeListingIdSnapshot = 0;
-            FirstExchangeListingTextSnapshot = string.Empty;
-            VisibleExchangeListingCardCount = 0;
 
             d.totalListingCount = d.listings.Count;
             d.contentRt = _listingsContentRoot.GetComponent<RectTransform>();

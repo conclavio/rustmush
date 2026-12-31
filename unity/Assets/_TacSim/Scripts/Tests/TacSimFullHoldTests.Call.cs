@@ -105,7 +105,7 @@ namespace TacSim.Tests
             Assert.AreEqual("SET QUEST QTY (25)", Label(QuestQuantity));
             _coord.Hud.SelectCustomTradeQuantity(60);
             QuestQuantity.onClick.Invoke();
-            Assert.AreEqual((25, "BUY 25\n(5000cr)"), (Trade.SelectedTradeQuantity, Label(BuyMetals)));
+            Assert.AreEqual((25, "Buy 25 5,000 cr"), (Trade.SelectedTradeQuantity, BuyMetals.Says));
             // With the load aboard, the rest of the hold is free for another.
             Loads(86, Metals(60));
             Assert.IsTrue(_coord.Hud.IsExchangeProfitLoadVisible);

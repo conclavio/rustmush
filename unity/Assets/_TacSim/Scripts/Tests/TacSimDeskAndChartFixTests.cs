@@ -209,8 +209,8 @@ namespace TacSim.Tests
             hud.BuildHud();
             var trade = new TacSimTradeAndShipState();
             hud.BindTradeState(trade);
-            var bought = new List<(ulong, int)>();
-            hud.OnMarketBuyRequested += (r, qty, _) => bought.Add((r.ListingId, qty));
+            var bought = new List<string>();
+            hud.OnCommandSubmitted += bought.Add;
             void Feed(int bidQty) => trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""balance_minor"": 5000000, ""listings"": [
                 { ""id"": 90, ""side"": ""ask"", ""good"": ""metals"", ""available_qty"": 40, ""unit_price_minor"": 1500, ""is_exact_lot"": true },
                 { ""id"": 80, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 40, ""unit_price_minor"": 3000, ""is_exact_lot"": true },
@@ -223,21 +223,18 @@ namespace TacSim.Tests
             trade.SelectedTradeQuantity = 10;
             hud.OpenTradeAndSailingModal("EXCHANGE", false);
 
-            Transform Row(int id) => _root.GetComponentsInChildren<Transform>(true).First(t => t.name == $"Listing_{id}");
-            Button Part(int id, string text) => Row(id).GetComponentsInChildren<Button>(true)
-                .First(b => b.name == text || (b.GetComponentInChildren<Text>(true)?.text ?? string.Empty).StartsWith(text));
-            StringAssert.Contains("(sold whole)", Row(90).GetComponentsInChildren<Text>(true).Select(t => t.text).First(t => t.Contains("#90")));
-            foreach (string step in new[] { "QtyDecBtn", "QtyIncBtn", "QtyMaxBtn" })
-            {
-                Assert.IsFalse(Part(90, step).interactable, step);
-                Assert.IsTrue(Part(65, step).interactable, step);
-            }
-            Part(90, "BUY 40").onClick.Invoke();
+            StringAssert.Contains(" | sold whole · Stickney 310, takes 10 · #90 | ", SaleRig.Row(hud, 90));
+            Assert.IsFalse(SaleRig.Amount(hud, 90)?.IsShown ?? false, "there is no amount to pick");
+            Assert.IsTrue(SaleRig.Amount(hud, 65).IsShown);
+            Assert.AreEqual("Buy 40 600 cr", SaleRig.Act(hud, 90).Says);
+            SaleRig.Press(hud, 90);
             CollectionAssert.IsEmpty(bought, "the first press shows the total");
-            Part(90, "CONFIRM (600.00cr)").onClick.Invoke();
-            Part(65, "BUY 10").onClick.Invoke();
-            Part(65, "CONFIRM (400.00cr)").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { (90UL, 40), (65UL, 10) }, bought);
+            Assert.AreEqual("Confirm 600 cr", SaleRig.Act(hud, 90).Says);
+            SaleRig.Press(hud, 90);
+            Assert.AreEqual("Buy 10 400 cr", SaleRig.Act(hud, 65).Says);
+            SaleRig.Press(hud, 65);
+            SaleRig.Press(hud, 65);
+            CollectionAssert.AreEqual(new[] { "+market/buy #90=40 go max=60000", "+market/buy #65=10 go max=40000" }, bought);
 
             // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
             Assert.AreEqual(65UL, trade.ComputeDockedTurnaroundPlan().FuelBuy.Ask.ListingId);

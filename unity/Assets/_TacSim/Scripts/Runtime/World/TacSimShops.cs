@@ -130,11 +130,12 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// `Minerals and finds: 22 bids at the Registry & Co-op Desk`, or `20 more bids` with some of them shown. Plain text.
+        /// `22 bids at the Registry & Co-op Desk`, or `20 more bids` with some of them shown: what a shop with a list of its own has that the
+        /// whole port does not list. Plain text.
         /// </summary>
         /// <param name="unread">Whether there are pages that were not read.</param>
-        public static string FoldLine(TacSimShop shop, int count, bool isMore, bool unread) =>
-            $"{shop.Name}: {count}{(unread ? "+" : string.Empty)}{(isMore ? " more" : string.Empty)} {(count == 1 && !unread ? "bid" : "bids")}{(shop.RoomName.Length > 0 ? $" at the {shop.RoomName}" : string.Empty)}";
+        internal static string FoldWords(TacSimShop shop, int count, bool isMore, bool unread) =>
+            $"{count}{(unread ? "+" : string.Empty)}{(isMore ? " more" : string.Empty)} {(count == 1 && !unread ? "bid" : "bids")}{(shop.RoomName.Length > 0 ? $" at the {shop.RoomName}" : string.Empty)}";
 
         /// <summary>
         /// `Your quest's reaction mass is at Ice and fuel, Exchange Hall.` Of a bid: `... is bought at ...`. Plain text.

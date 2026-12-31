@@ -39,6 +39,10 @@ namespace TacSim.World
         public bool QuantityUnknown;
         /// <summary>A hull or a facility (`supply_kind`). It passes by title, so it needs neither a hold nor a locker.</summary>
         public bool IsAsset;
+        /// <summary>How many a bid was posted for (`wanted_qty`): <see cref="Quantity"/> is what it still takes. Null for an ask, and from a server that does not say.</summary>
+        public int? WantedQuantity;
+        /// <summary>It is for this player alone (`is_private`).</summary>
+        public bool IsPrivate;
     }
 
     [Serializable]
@@ -821,30 +825,6 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Formats a daily published resale hint for an Ask row using live `market_bulletins`,
-        /// falling back cleanly to static corridor hints if no daily bulletin has arrived yet.
-        /// </summary>
-        public string FormatBulletinResaleHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
-        {
-            if (TryGetBestBulletinBid(goodSlug, out var bestBid, excludeCurrentPort: true) &&
-                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
-            {
-                long bidMinor = bestBid.BestBidMinor.Value;
-                string bidTxt = !string.IsNullOrEmpty(bestBid.BestBidText)
-                    ? bestBid.BestBidText
-                    : $"{bidMinor / 100.0:0}cr";
-                if (askUnitPriceMinor > 0)
-                {
-                    long deltaMinor = bidMinor - askUnitPriceMinor;
-                    if (deltaMinor > 0)
-                        return $"→ {bestBid.PortName} ({bidTxt} bid, +{deltaMinor / 100.0:0}cr)";
-                }
-                return $"→ {bestBid.PortName} ({bidTxt} bid)";
-            }
-            return FormatCorridorMarginHint(venue, goodSlug, askUnitPriceMinor);
-        }
-
-        /// <summary>
         /// Wave LU: Resolves the weighted average unit cost basis and source ("purchased" / "mined")
         /// for a held cargo or supply commodity so Standing Bids and the Vendor Hold pane can display
         /// live P/L previews before selling.
@@ -962,95 +942,12 @@ namespace TacSim.World
             return Math.Max(0L, left - ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, coopSharePermille: permille).CoopShareMinor);
         }
 
-        /// <summary>
-        /// Wave LU / Review B-78 / B-80: Computes projected total resale profit for buying
-        /// <paramref name="buyQty"/> units of an Ask and reselling at the best remote daily bulletin
-        /// bid, capped by destination `bid_qty` and net of Co-op charter deductions.
-        /// </summary>
-        public bool TryComputeAskResaleProfit(
-            string venue,
-            MarketListingRow row,
-            int buyQty,
-            out long projectedProfitMinor,
-            out string destPortName)
-        {
-            projectedProfitMinor = 0;
-            destPortName = string.Empty;
-            if (row == null || row.IsWantedBid || buyQty <= 0) return false;
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : RoundHalfUp(row.UnitPriceMajor * 100m);
-            if (unitMinor <= 0) return false;
-
-            // Review B-44: Only report projected resale profit backed by live remote Daily Bulletin bids;
-            // show nothing when remote prices are unknown (never invent hard-coded corridor bids).
-            if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true, qty: buyQty) &&
-                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > unitMinor && bestBid.BidQuantity > 0)
-            {
-                int sellQty = Math.Min(buyQty, bestBid.BidQuantity);
-                long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, bestBid.BestBidMinor.Value);
-                var proceeds = ComputeSaleNetProceeds(
-                    bestBid.BestBidMinor.Value,
-                    sellQty,
-                    referenceMinor: refMinor,
-                    coopSharePermille: CharterSharePermille);
-                long netProfit = proceeds.NetProceedsMinor - unitMinor * sellQty;
-                if (netProfit <= 0L) return false;
-                projectedProfitMinor = netProfit;
-                destPortName = bestBid.PortName;
-                return true;
-            }
-            return false;
-        }
-
         public string FormatBulletinAgeSummary()
         {
             if (!HasMarketBulletin)
                 return "Daily Port Bulletin: awaiting feed";
             string age = BulletinAgeIcHours <= 0 ? "fresh" : $"{BulletinAgeIcHours}h IC ago";
             return $"Daily Port Bulletin · IC Day {BulletinPublishedIcDay} ({age})";
-        }
-
-        /// <summary>
-        /// Honest corridor reference margin hint for Exchange Ask listings so new traders
-        /// can immediately spot profitable Ceres &lt;-&gt; Stickney trade cargo.
-        /// </summary>
-        public static string FormatCorridorMarginHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
-        {
-            if (string.IsNullOrWhiteSpace(venue) || string.IsNullOrWhiteSpace(goodSlug))
-                return string.Empty;
-            string v = venue.Trim().ToLowerInvariant();
-            string g = goodSlug.Trim().ToLowerInvariant();
-            int colon = g.LastIndexOf(':');
-            if (colon >= 0) g = g.Substring(colon + 1);
-            g = g.Replace(' ', '_').Replace('-', '_');
-
-            bool isCeres = v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport");
-            bool isStickney = v.Contains("stickney") || v.Contains("phobos");
-
-            if (isCeres)
-            {
-                if (g == "metals" || g == "metal_concentrate" || g == "refined_metals")
-                {
-                    return PostedHint("Stickney", "stickney", "metals", askUnitPriceMinor);
-                }
-                if (g == "carbon_ore")
-                    return "→ Stickney (mill bid)";
-            }
-            else if (isStickney)
-            {
-                if (g == "industrial_parts")
-                {
-                    return PostedHint("Ceres", "ceres", "industrial_parts", askUnitPriceMinor);
-                }
-            }
-            return string.Empty;
-        }
-
-        private static string PostedHint(string name, string port, string good, long askMinor)
-        {
-            long bid = Ref.PostedBid(port, good).PriceMinor;
-            return askMinor > 0L && askMinor < bid
-                ? $"→ {name} (~{bid / 100L}cr bid, +{(bid - askMinor) / 100L}cr/t ref)"
-                : $"→ {name} (~{bid / 100L}cr bid ref)";
         }
 
         /// <summary>`+ship/undock ceres via=kirkwood_depot arrive=+8h`: the voyage as it is on the sailing desk.</summary>
@@ -5888,6 +5785,18 @@ namespace TacSim.World
             AskFurtherPage(next);
         }
 
+        /// <summary>Whether the next page of the board is on its way, or goes out by itself. Without that only the player asks for more.</summary>
+        internal bool IsReadingOn
+        {
+            get
+            {
+                if (_feedStore == null || !NextAfterListingId.HasValue) return false;
+                ulong next = NextAfterListingId.Value;
+                var asked = _pages.Find(page => page.After == next).Feed;
+                return asked != null ? asked.Asks("listings") : RowsOf(OpenShop).Count < BoardReadsUpTo;
+            }
+        }
+
         /// <summary>Asks again for what is on the screen: after the player's own act, after a walk to another place, and for a Refresh button.</summary>
         public void RefreshFeed()
         {
@@ -6258,7 +6167,9 @@ namespace TacSim.World
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
                         QuantityUnknown = !l["available_qty"].IsNumber,
-                        IsAsset = l.Str("supply_kind", string.Empty) == "asset"
+                        IsAsset = l.Str("supply_kind", string.Empty) == "asset",
+                        WantedQuantity = l["wanted_qty"].IsNumber ? l.Int("wanted_qty") : (int?)null,
+                        IsPrivate = l.Bool("is_private", false)
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);

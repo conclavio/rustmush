@@ -579,7 +579,6 @@ namespace TacSim.Core
             };
             Hud.OnRefreshTradeRequested += RequestPortTradeRefresh;
             Hud.OnLoadMoreTradeRequested += after => TradeState?.AskFurtherPage(after);
-            Hud.OnMarketBuyRequested += HandleMarketBuyRequested;
             Hud.OnMarketSellRequested += HandleMarketSellRequested;
             Hud.SendsAnswer = (asked, answer) => _ws != null && _ws.SendAnswer(asked, answer);
             Hud.OnCameraModeRequested += SetCameraMode;
@@ -3031,21 +3030,6 @@ namespace TacSim.Core
         }
 
         private void OpenShop(TacSimShop shop, int suggestedQty = 0) => OpenTerminal(TradeTerminalTab.Exchange, shop.Id, lot: suggestedQty);
-
-        private void HandleMarketBuyRequested(MarketListingRow row, int quantity, bool maxFit)
-        {
-            if (row == null) return;
-            if (Audio != null) Audio.PlayMarketChime();
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
-            string atomicCmd = TradeState.FormatOneClickAtomicBuyCommand(row.ListingId, quantity, unitMinor);
-            if (string.IsNullOrEmpty(atomicCmd))
-            {
-                Hud.AppendLogLine(TacSimLogLine.Note("Market", "The price of this row is not known, so nothing was bought. Refresh the trade board first."));
-                return;
-            }
-            ExecutePlayerCommand(atomicCmd);
-            RequestPortTradeRefresh();
-        }
 
         private void HandleMarketSellRequested(MarketListingRow row, int quantity, bool sellAll)
         {
