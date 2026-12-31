@@ -40,97 +40,37 @@ namespace TacSim.UI
                     currentCompletedKeys.Add(panel.Completed[i].Key);
             }
 
-            List<(string kind, string title, int step, string nextHint)> milestones = null;
+            var milestones = new List<(string Kind, string Title, string Key)>();
             if (_hasHydratedPanel)
             {
-                for (int i = 0; i < panel.Completed.Count; i++)
+                foreach (var done in panel.Completed)
                 {
-                    var c = panel.Completed[i];
-                    if (!string.IsNullOrEmpty(c.Key) && !_seenCompletedKeys.Contains(c.Key))
-                    {
-                        string nextHintStr = TryGetFollowingGuidedStepHint(c.Key, out string nextHint)
-                            ? nextHint
-                            : string.Empty;
-                        LastCompletedNextStepHint = nextHintStr;
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("completed", c.Title, GuidedStepNumber(c.Key), nextHintStr));
-                    }
+                    if (string.IsNullOrEmpty(done.Key) || _seenCompletedKeys.Contains(done.Key)) continue;
+                    LastCompletedNextStepHint = TryGetFollowingGuidedStepHint(done.Key, out string nextHint) ? nextHint : string.Empty;
+                    milestones.Add(("completed", done.Title, done.Key));
                 }
-                for (int i = 0; i < panel.Active.Count; i++)
+                foreach (var quest in panel.Active)
                 {
-                    var a = panel.Active[i];
-                    if (string.IsNullOrEmpty(a.Key)) continue;
-                    bool wasActive = _seenActiveKeys.Contains(a.Key);
-                    bool needsRec = TryGetQuestHoldReadinessSummary(a, out string mHold, out _) &&
-                                    IsRecoverRigFirst(mHold);
-                    bool isReady = (a.ReadyToFinish || a.CanFinishNow) && !needsRec;
-                    bool becameReady = isReady && !_seenReadyKeys.Contains(a.Key);
-                    bool becameRecover = needsRec && !_seenRecoverRigKeys.Contains(a.Key);
-                    int activeStep = GuidedStepNumber(a.Key);
-                    if (!wasActive)
+                    if (string.IsNullOrEmpty(quest.Key)) continue;
+                    bool needsRig = TryGetQuestHoldReadinessSummary(quest, out string hold, out _) && IsRecoverRigFirst(hold);
+                    bool becameReady = (quest.ReadyToFinish || quest.CanFinishNow) && !needsRig && !_seenReadyKeys.Contains(quest.Key);
+                    if (!_seenActiveKeys.Contains(quest.Key)) milestones.Add(("accepted", quest.Title, quest.Key));
+                    else if (needsRig && !_seenRecoverRigKeys.Contains(quest.Key)) milestones.Add(("recover_rig", quest.Title, quest.Key));
+                    else if (!becameReady)
                     {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("accepted", a.Title, activeStep, string.Empty));
+                        // Only what the server has recorded. What is met can be unmet again, such as to be in a room.
+                        foreach (var step in quest.Checkpoints.Where(step => step.Checked && !_seenCheckpointKeys.Contains($"{quest.Key}:{(string.IsNullOrEmpty(step.Id) ? step.Title : step.Id)}")))
+                            milestones.Add(("checkpoint", step.Title, quest.Key));
                     }
-                    else if (becameRecover)
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty));
-                    }
-                    else if (!becameReady && a.Checkpoints != null)
-                    {
-                        for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
-                        {
-                            var cp = a.Checkpoints[cIdx];
-                            // Only announce OBJECTIVE COMPLETE once the checkpoint is actually recorded
-                            // on the server (`Checked`), not for transient room-presence `LiveReady` toggles.
-                            if (!cp.Checked) continue;
-                            string cpId = string.IsNullOrEmpty(cp.Id) ? cp.Title : cp.Id;
-                            string cpKey = $"{a.Key}:{cpId}";
-                            if (!_seenCheckpointKeys.Contains(cpKey))
-                            {
-                                milestones ??= new List<(string, string, int, string)>(4);
-                                milestones.Add(("checkpoint", cp.Title, activeStep, string.Empty));
-                            }
-                        }
-                    }
-                    if (becameReady)
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        milestones.Add(("ready", readyLabel, activeStep, string.Empty));
-                    }
+                    if (becameReady) milestones.Add(("ready", ReadyWords(quest), quest.Key));
                 }
-                foreach (var prev in _seenActiveMeta)
+                foreach (var gone in _seenActiveMeta.Where(gone => !currentActiveKeys.Contains(gone.Key) && !currentCompletedKeys.Contains(gone.Key)))
                 {
-                    if (!currentActiveKeys.Contains(prev.Key) && !currentCompletedKeys.Contains(prev.Key))
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        int guidedStep = GuidedStepNumber(prev.Key);
-                        string abandonedLabel;
-                        if (guidedStep > 0 && guidedStep <= GuidedTourRoadmapMeta.Length)
-                        {
-                            var meta = GuidedTourRoadmapMeta[guidedStep - 1];
-                            abandonedLabel = $"{prev.Value.title} (restartable — {meta.giverLabel} in {meta.giverRoomName})";
-                        }
-                        else if (prev.Value.allowRestart && !string.IsNullOrEmpty(prev.Value.giverName))
-                        {
-                            abandonedLabel = $"{prev.Value.title} (restartable — {prev.Value.giverName})";
-                        }
-                        else if (prev.Value.allowRestart)
-                        {
-                            abandonedLabel = $"{prev.Value.title} (restartable)";
-                        }
-                        else
-                        {
-                            abandonedLabel = prev.Value.title;
-                        }
-                        milestones.Add(("abandoned", abandonedLabel, guidedStep, string.Empty));
-                    }
+                    int step = GuidedStepNumber(gone.Key);
+                    string from = step > 0 ? $"{GuidedTourRoadmapMeta[step - 1].giverLabel}, {GuidedTourRoadmapMeta[step - 1].giverRoomName}" : gone.Value.giverName;
+                    string again = step == 0 && !gone.Value.allowRestart ? string.Empty
+                        : string.IsNullOrEmpty(from) ? ". You can take it again at any time." : $". You can take it again from {from}.";
+                    milestones.Add(("abandoned", gone.Value.title + again, gone.Key));
                 }
             }
 
@@ -196,19 +136,25 @@ namespace TacSim.UI
 
             OnQuestsPanelUpdated?.Invoke();
 
-            if (milestones != null)
+            foreach (var (kind, title, key) in milestones)
             {
-                for (int i = 0; i < milestones.Count; i++)
-                {
-                    LastMilestoneStep = milestones[i].step;
-                    if (milestones[i].kind == "completed")
-                        LastCompletedNextStepHint = milestones[i].nextHint;
-                    OnQuestMilestoneReached?.Invoke(milestones[i].kind, milestones[i].title);
-                }
+                LastMilestoneKey = key;
+                OnQuestMilestoneReached?.Invoke(kind, title);
             }
 
             if (goesOut != null) OnCommandRequested?.Invoke(goesOut);
         }
+
+        /// <summary>`Fit Out for the Surface · Rosalind Qureshi-Mbeki, Exchange Hall`: who takes it in, and where.</summary>
+        private static string ReadyWords(MushActiveQuest quest) => string.IsNullOrEmpty(quest.TurnInName) ? quest.Title
+            : $"{quest.Title} · {quest.TurnInName}{(string.IsNullOrEmpty(quest.NextRoomName) ? string.Empty : $", {quest.NextRoomName}")}";
+
+        /// <summary>
+        /// The open page says by itself what has just become of this quest: it is about that quest, or it has the closing words of it over
+        /// another one.
+        /// </summary>
+        internal bool IsSaidOnPage(string key) => IsQuestDialogOpen && !string.IsNullOrEmpty(key) &&
+            (DialogQuestKey == key || _closing is { } closing && closing.Quest.Key == key && closing.TakerId == DialogNpcId && !string.IsNullOrEmpty(closing.Quest.Completion));
 
         // ---- After a press ------------------------------------------------------------------------------------
 

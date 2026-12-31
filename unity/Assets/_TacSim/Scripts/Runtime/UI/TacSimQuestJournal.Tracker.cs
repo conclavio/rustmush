@@ -171,6 +171,12 @@ namespace TacSim.UI
             SyncStructuredTrackerCard();
         }
 
+        /// <summary>
+        /// The player can read where the tracked quest goes on, on the card or on the page of the quest. Then no line over the floor says it
+        /// again when they come into that room.
+        /// </summary>
+        internal bool SaysWhereItGoesOn => IsTrackerVisible && !IsTrackerCollapsed && _tracker.CanBeSeen || IsQuestDialogOpen && DialogQuestKey.Length > 0 && DialogQuestKey == GetTrackedActiveQuest()?.Key;
+
         /// <summary>How far a room is, in words: "1 room" or "3 rooms".</summary>
         internal static string RoomsAway(int hops) => hops == 1 ? "1 room" : $"{hops} rooms";
 
@@ -274,12 +280,12 @@ namespace TacSim.UI
             return card;
         }
 
-        /// <summary>The first row with the ticks of the tour. A quest beside the finished tour has none.</summary>
+        /// <summary>The first row, with the ticks of the tour. A quest that is not one of its steps has nothing of it, so that it is not taken for one.</summary>
         private void PutTour(TacSimTrackerCard card, string key, string category)
         {
             var steps = new List<GuidedTourRoadmapStep>(TourSteps);
             bool ofTour = IsOfTour(category, key);
-            if (TryGetGuidedTourRoadmap(steps) && (ofTour || steps.Exists(step => step.Status != GuidedTourStepStatus.Completed)))
+            if (ofTour && TryGetGuidedTourRoadmap(steps))
             {
                 // Not by a count: who came later than a step has done it, and the steps that are done need not be the first ones.
                 int now = steps.FindIndex(step => step.Status == GuidedTourStepStatus.Active);
@@ -298,7 +304,7 @@ namespace TacSim.UI
 
         private TacSimTrackerCard CardOf(MushActiveQuest quest)
         {
-            bool rigFirst = QuestNeedsRigRecovery(quest), turnsIn = !rigFirst && (quest.CanFinishNow || quest.ReadyToFinish);
+            bool rigFirst = QuestNeedsRigRecovery(quest), turnsIn = IsReadyToTurnIn(quest);
             var card = new TacSimTrackerCard
             {
                 State = rigFirst ? TacSimTrackerState.RecoverRig : turnsIn ? TacSimTrackerState.TurnIn : TacSimTrackerState.InHand,
@@ -315,6 +321,8 @@ namespace TacSim.UI
                 : inTheWay.Length > 0 ? inTheWay
                 : works.Length > 0 ? works
                 : IsSaleSettling(quest) ? TacSimQuestProgress.Count(OpenSteps(quest).First(TacSimQuestProgress.IsSaleSettling))
+                // The page of the quest records what is left and hands it in with one press.
+                : turnsIn && quest.TurnInHere && !quest.CanFinishNow && !string.IsNullOrEmpty(quest.TurnInName) ? $"Turn in to {quest.TurnInName}"
                 : quest.NextStep ?? string.Empty;
             _countsDown = onPad && pad.Step == TacSimPadStep.Wait || step?.Progress?.Stage == "working";
 
@@ -328,7 +336,7 @@ namespace TacSim.UI
             card.Ship = onPad && pad.Line.Length > 0 ? pad.Line : readiness?.Words ?? string.Empty;
             card.IsShipShort = card.Ship == readiness?.Words && readiness is { IsShort: true };
 
-            string entry = ResolveObjectiveRoomEntry(quest);
+            string entry = NextPlaceOf(quest);
             bool anywhere = step?.Objective?.Kind == LicenseStep && !turnsIn;
             if (rigFirst || onPad && !turnsIn || IsOffTheMap(quest, entry)) entry = string.Empty;
             PutWay(card, entry, RoomNameOf(quest, entry));
@@ -370,8 +378,8 @@ namespace TacSim.UI
             QuestDestinationHint there = default;
             bool sails = CanSail && PortIdHere.Length > 0 && TryGetNextGuidedOfferDestination(PortIdHere, out there);
             card.Main = sails && (!card.IsShipShort || !HasRoute) ? SailTo(there)
-                // On her way there is no plan to make.
-                : RouteAct() ?? (IsAboardUnderWay ? OpensJournal() : RouteTo(next.GiverRoomEntry));
+                // On her way there is no plan to make, and from the room itself no way leads there.
+                : RouteAct() ?? (LeadsTo(next.GiverRoomEntry) ? RouteTo(next.GiverRoomEntry) : OpensJournal());
             return card;
         }
 
@@ -423,7 +431,7 @@ namespace TacSim.UI
             if (walks && (_trackerRouteCommand.EndsWith($" {entry}", StringComparison.Ordinal) || _trackerRouteRoomName == name)) return;
             card.Place = name;
             card.IsElsewhere = way.OtherPort.Length > 0;
-            card.PlaceNote = way.IsHere ? "you are here" : card.IsElsewhere ? $"{way.OtherPort} · another port" : way.Rooms is { } rooms ? RoomsAway(rooms) : string.Empty;
+            card.PlaceNote = way.IsHere ? "you are here" : card.IsElsewhere ? way.IsAnotherPort ? $"{way.OtherPort} · another port" : way.OtherPort : way.Rooms is { } rooms ? RoomsAway(rooms) : string.Empty;
         }
 
         private string PortIdHere => _boundTradeState == null ? string.Empty
@@ -480,7 +488,8 @@ namespace TacSim.UI
         {
             string id = card.Subject;
             var opens = new TacSimAct { Id = $"{id}:open", Label = "Open quest", Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
-            if (onPad && (rigFirst || !(quest.CanFinishNow || quest.CanCheckNow)))
+            bool verifies = VerifiesNow(quest);
+            if (onPad && (rigFirst || !(quest.CanFinishNow || verifies)))
             {
                 if (pad.Command.Length == 0) return opens;
                 if (pad.AtHelm && RouteAct() is { } toTheHelm) return toTheHelm;
@@ -491,8 +500,8 @@ namespace TacSim.UI
             if (rigFirst) return RouteAct() ?? Recovers(TacSimRecoverRig.Command);
             if (quest.CanFinishNow)
                 return new TacSimAct { Id = $"{id}:turnin", Label = "Turn in", Kind = TacSimKitKind.Ready, Local = () => OpenPage(quest.TurnInId, quest.Key) };
-            if (quest.CanCheckNow)
-                return new TacSimAct { Id = $"{id}:verify", Label = "Verify", Kind = TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+            if (verifies)
+                return new TacSimAct { Id = $"{id}:verify", Label = "Verify", Kind = IsReadyToTurnIn(quest) ? TacSimKitKind.Ready : TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
             if (DeskHere(quest, out string desk, out string command)) return Opens($"{id}:desk", desk, command, TacSimKitKind.Way);
 
             // From a berth another port is a flight away, unless something has to be fetched here first.
@@ -501,7 +510,7 @@ namespace TacSim.UI
                 (card.IsElsewhere && !toFetch || !HasRoute && card.Place.Length == 0 && PortIdHere.Length > 0))
                 return SailTo(to);
             if (RouteAct() is { } way) return way;
-            return !string.IsNullOrEmpty(entry) && WayOf(quest).Length > 0 && !WayTo(entry).IsHere ? RouteTo(entry) : opens;
+            return WayOf(quest).Length > 0 && LeadsTo(entry) ? RouteTo(entry) : opens;
 
             TacSimAct Recovers(string order) => OrdersRig($"{id}:recover", "Recover rig", order, TacSimKitKind.Quest);
         }
@@ -514,31 +523,12 @@ namespace TacSim.UI
             else if (act?.Command != null) OnCommandRequested?.Invoke(act.Command);
         }
 
-        public string ResolveObjectiveRoomEntry(MushActiveQuest active)
-        {
-            if (active == null || IsSaleSettling(active)) return string.Empty;
-            if (!active.ReadyToFinish && !active.CanFinishNow &&
-                TryGetStowageObjectiveRoom(active, out string clearRoom))
-            {
-                return clearRoom;
-            }
-            if (!string.IsNullOrEmpty(active.NextRoomEntry))
-                return WayOf(active);
-            for (int i = 0; i < active.Checkpoints.Count; i++)
-            {
-                if (!active.Checkpoints[i].Checked && !string.IsNullOrEmpty(active.Checkpoints[i].RoomEntry))
-                    return active.Checkpoints[i].RoomEntry;
-            }
-            return string.Empty;
-        }
+        public string ResolveObjectiveRoomEntry(MushActiveQuest active) => NextPlaceOf(active);
 
         public bool TriggerTrackerWayfinder()
         {
-            var active = GetTrackedActiveQuest();
-            string roomEntry = ResolveObjectiveRoomEntry(active);
-            if (string.IsNullOrEmpty(roomEntry) && TryGetNextGuidedOffer(out var nextOffer))
-                roomEntry = nextOffer.GiverRoomEntry;
-            if (string.IsNullOrEmpty(roomEntry)) return false;
+            string roomEntry = NextPlaceOfTracked();
+            if (roomEntry.Length == 0) return false;
             OnWayfinderRoomRequested?.Invoke(roomEntry, true);
             return true;
         }
@@ -562,7 +552,7 @@ namespace TacSim.UI
         {
             steps.Clear();
             var quest = GetTrackedActiveQuest();
-            if (quest == null || quest.Checkpoints.Count < 2 || quest.CanFinishNow || quest.ReadyToFinish) return;
+            if (quest == null || quest.Checkpoints.Count < 2 || quest.ReadyToFinish || IsReadyToTurnIn(quest)) return;
             for (int i = 0; i < quest.Checkpoints.Count; i++)
             {
                 var step = quest.Checkpoints[i];

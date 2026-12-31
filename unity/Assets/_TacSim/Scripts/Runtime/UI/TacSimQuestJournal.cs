@@ -583,19 +583,30 @@ namespace TacSim.UI
 
         /// <summary>
         /// The next step is done in a window of the desk where the player stands: what the button that opens it says, and its
-        /// command. A license can be bought anywhere.
+        /// command. A license can be bought anywhere, and what is to be recorded first has no desk.
         /// </summary>
         private bool DeskHere(MushActiveQuest quest, out string label, out string command)
         {
+            (label, command) = (string.Empty, string.Empty);
             var step = NextStepOf(quest);
-            string kind = step?.Objective?.Kind;
+            if (step == null || RecordsNext(quest)) return false;
+            string kind = step.Objective?.Kind;
             (label, command) = kind == TacSimQuestProgress.WorksStep ? ("Open works", TacSimQuestProgress.OpenWorks)
                 : kind == CoopStep ? ("Enroll a ship", OpenCoop)
                 : (kind == LicenseStep ? "Buy license" : "Lease rig", OpenFitOut);
             if (kind == LicenseStep) return true;
             if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
             (label, command) = ("Sell here", OpenTrade);
-            return TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry);
+            if (TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry)) return true;
+            // What is bought or cleared out of the hold first has its room where the quest goes on now.
+            if (_shownRoomEntry.Length == 0 || NextPlaceOf(quest) != _shownRoomEntry) return false;
+            if (kind == "ship_refit")
+            {
+                (label, command) = TryGetRefitHoldClearingRoom(quest, out _) ? ("Clear the hold", OpenTrade) : ("Open yard", "ui:open_yard");
+                return true;
+            }
+            (label, command) = ("Open shop", OpenTrade);
+            return kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
         }
 
         /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
@@ -624,7 +635,7 @@ namespace TacSim.UI
 
         /// <summary>Where the server leads for this quest, or nothing while there is nothing to go for.</summary>
         private string WayOf(MushActiveQuest quest) =>
-            IsSaleSettling(quest) ? string.Empty : RoomOf(NextStepOf(quest), quest.NextRoomEntry);
+            IsSaleSettling(quest) ? string.Empty : RoomOf(RecordsNext(quest) ? null : NextStepOf(quest), quest.NextRoomEntry);
 
         /// <summary>Whether the desk of this room trades what the tracked quest wants now. Another quest has no mark there.</summary>
         public bool TradesIn(TacSimTradeAndShipState trade, string roomEntry) =>
@@ -733,7 +744,9 @@ namespace TacSim.UI
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
 
         public string LastCompletedNextStepHint { get; private set; } = string.Empty;
-        public int LastMilestoneStep { get; private set; }
+        /// <summary>The key of the quest that the last news was about, and its step of the tour, or 0.</summary>
+        internal string LastMilestoneKey { get; private set; } = string.Empty;
+        public int LastMilestoneStep => GuidedStepNumber(LastMilestoneKey);
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_boundTradeState != null)
@@ -766,7 +779,7 @@ namespace TacSim.UI
             if (!_hasHydratedPanel || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return;
 
-            List<(string title, int step)> deferredReady = null;
+            List<(string title, string key)> deferredReady = null;
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 var a = LatestPanel.Active[i];
@@ -783,13 +796,8 @@ namespace TacSim.UI
                     if ((a.ReadyToFinish || a.CanFinishNow) && !_seenReadyKeys.Contains(a.Key))
                     {
                         _seenReadyKeys.Add(a.Key);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        deferredReady ??= new List<(string, int)>(2);
-                        deferredReady.Add((readyLabel, GuidedStepNumber(a.Key)));
+                        deferredReady ??= new List<(string, string)>(2);
+                        deferredReady.Add((ReadyWords(a), a.Key));
                     }
                 }
             }
@@ -797,7 +805,7 @@ namespace TacSim.UI
             {
                 for (int i = 0; i < deferredReady.Count; i++)
                 {
-                    LastMilestoneStep = deferredReady[i].step;
+                    LastMilestoneKey = deferredReady[i].key;
                     OnQuestMilestoneReached?.Invoke("ready", deferredReady[i].title);
                 }
             }
@@ -2660,42 +2668,9 @@ namespace TacSim.UI
 
             currentRoomHasOffer = LatestPanel.Available.Count > 0;
             var active = GetTrackedActiveQuest();
-            if (active != null)
-            {
-                if (IsSaleSettling(active)) return currentRoomHasOffer;
-                isTurnIn = !QuestNeedsRigRecovery(active) && (active.ReadyToFinish || active.CanFinishNow);
-                if (!isTurnIn && TryGetStowageObjectiveRoom(active, out string clearRoom))
-                {
-                    roomEntry = clearRoom;
-                    return true;
-                }
-                roomEntry = WayOf(active);
-                if (string.IsNullOrEmpty(roomEntry))
-                {
-                    for (int i = 0; i < active.Checkpoints.Count; i++)
-                    {
-                        if (!active.Checkpoints[i].Checked && !string.IsNullOrEmpty(active.Checkpoints[i].RoomEntry))
-                        {
-                            roomEntry = active.Checkpoints[i].RoomEntry;
-                            break;
-                        }
-                    }
-                }
-                return !string.IsNullOrEmpty(roomEntry) || currentRoomHasOffer;
-            }
-            if (TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
-            {
-                if (TryGetOriginPortRestockNeed(null, out var nextRestock) && !string.IsNullOrEmpty(nextRestock.RoomEntry))
-                {
-                    roomEntry = nextRestock.RoomEntry;
-                    isTurnIn = false;
-                    return true;
-                }
-                roomEntry = nextOffer.GiverRoomEntry;
-                isTurnIn = false;
-                return true;
-            }
-            return currentRoomHasOffer;
+            isTurnIn = active != null && IsReadyToTurnIn(active);
+            roomEntry = NextPlaceOfTracked();
+            return roomEntry.Length > 0 || currentRoomHasOffer;
         }
 
         public bool HasQuestForNpc(string npcId)
@@ -2750,7 +2725,7 @@ namespace TacSim.UI
             _autoCheckedCheckpointTokens.Clear();
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
-            LastMilestoneStep = 0;
+            LastMilestoneKey = string.Empty;
             ForgetTracker();
             CloseQuestDialog();
             SetOpen(false);
@@ -2925,10 +2900,9 @@ namespace TacSim.UI
                     break;
                 }
             }
-            int nextStepNo = stepNo + 1;
             nextHint = offeredHere
-                ? $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): Speak with {nextMeta.giverLabel} here"
-                : $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): {nextMeta.giverLabel} in {nextMeta.giverRoomName}";
+                ? $"{nextMeta.giverLabel} has the next step here."
+                : $"{nextMeta.giverLabel} has the next step: {nextMeta.giverRoomName}.";
             return true;
         }
 

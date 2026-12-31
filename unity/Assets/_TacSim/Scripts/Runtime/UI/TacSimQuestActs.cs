@@ -174,7 +174,7 @@ namespace TacSim.UI
                 case "survey":
                 case "surface_mine": return isNext && TryGetPadAct(quest, out var pad) ? PadAct(quest, id, pad) : null;
             }
-            string to = isNext ? WayOf(quest) : string.Empty;
+            string to = isNext ? NextPlaceOf(quest) : string.Empty;
             if (to.Length == 0) to = step.Place.Entry;
             return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to, isNext) : null;
         }

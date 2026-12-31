@@ -89,67 +89,38 @@ namespace TacSim.UI
             return $"UNSTOPPABLE ({matchKills} KILLS) — {tgt}!";
         }
 
-        public static string FormatQuestCompletionBanner(
-            string questTitle,
-            int tourDone,
-            int tourTotal,
-            bool tourAllDone,
-            string nextStepHint = null,
-            bool includeJobsHint = false,
-            int guidedStep = 0)
+        /// <summary>What the banner says when a quest is over and no page of it is open.</summary>
+        /// <param name="next">Who has the next step of the tour, as a sentence, or nothing.</param>
+        public static string QuestCompleteWords(string title, bool isTourDone, string next = null)
         {
-            if (tourAllDone && tourTotal > 0)
-            {
-                string core = $"CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE ({tourDone}/{tourTotal})";
-                return includeJobsHint ? $"{core} · TRY +market/jobs" : core;
-            }
-            string title = string.IsNullOrWhiteSpace(questTitle) ? "QUEST" : questTitle.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (!string.IsNullOrWhiteSpace(nextStepHint))
-                return $"QUEST COMPLETED{stepTag}: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
-            return $"QUEST COMPLETED{stepTag}: {title}";
+            string done = isTourDone ? "Guided tour complete. The jobs board has hauls and escorts." : $"Quest complete: {TitleOf(title)}";
+            return isTourDone || string.IsNullOrWhiteSpace(next) ? done : $"{done}. {next.Trim()}";
         }
 
-        public static string FormatQuestMilestoneCallout(string kind, string title, int guidedStep = 0)
+        private static string TitleOf(string title) => string.IsNullOrWhiteSpace(title) ? "a quest" : title.Trim();
+
+        /// <summary>The line over the floor when something of a quest has changed and its page is not open.</summary>
+        public static string QuestNewsWords(string kind, string title)
         {
-            string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            switch (kind)
+            title = TitleOf(title);
+            return kind switch
             {
-                case "recover_rig":
-                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} ({TacSimRecoverRig.Command})";
-                case "ready":
-                    return $"READY TO TURN IN [?]{stepTag}: {label}";
-                case "checkpoint":
-                    return $"OBJECTIVE COMPLETE [✓]{stepTag}: {label}";
-                case "accepted":
-                    return $"QUEST ACCEPTED{stepTag}: {label}";
-                case "abandoned":
-                    return $"QUEST ABANDONED{stepTag}: {label}";
-                default:
-                    return $"{label}{stepTag}";
-            }
+                "recover_rig" => $"Recover rig first: {title}",
+                "ready" => $"Ready to turn in: {title}",
+                "checkpoint" => $"Step recorded: {title}",
+                "accepted" => $"Quest accepted: {title}",
+                "abandoned" => $"Quest abandoned: {title}",
+                _ => title,
+            };
         }
 
-        public static string FormatQuestRoomArrivalCallout(
-            string roomName,
-            bool isTurnIn,
-            int nextGuidedStep = 0,
-            string nextGuidedGiver = null,
-            bool isBoarding = false,
-            int guidedStep = 0,
-            bool isRecoverRig = false)
-        {
-            string roomUpper = string.IsNullOrWhiteSpace(roomName) ? "OBJECTIVE ROOM" : roomName.Trim().ToUpperInvariant();
-            if (nextGuidedStep > 0 && !string.IsNullOrWhiteSpace(nextGuidedGiver))
-                return $"NEXT GUIDED ({TacSimQuestJournal.StepOf(nextGuidedStep)}) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (isRecoverRig)
-                return $"RECOVER RIG HERE{stepTag}: {roomUpper} ({TacSimRecoverRig.Command})";
-            if (isBoarding)
-                return $"BOARD SHIP FOR QUEST{stepTag}: {roomUpper} (+ship/board)";
-            return isTurnIn ? $"QUEST TURN-IN{stepTag}: {roomUpper}" : $"QUEST OBJECTIVE{stepTag}: {roomUpper}";
-        }
+        /// <summary>The line when the player comes into the room where their quest goes on, and neither the tracker nor its page says so.</summary>
+        /// <param name="giver">Who has the next step of the tour here, or nothing.</param>
+        public static string QuestPlaceWords(bool isTurnIn = false, string giver = null, bool isBoarding = false, bool isRecoverRig = false) =>
+            !string.IsNullOrWhiteSpace(giver) ? $"{giver.Trim()} has the next step of the guided tour."
+            : isRecoverRig ? "Recover the rig before you go on with the quest."
+            : isBoarding ? "Board your ship here for the quest."
+            : isTurnIn ? "You can turn in the quest here." : "The quest goes on here.";
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
         {

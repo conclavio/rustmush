@@ -60,21 +60,25 @@ namespace TacSim.UI
         internal readonly bool IsHere;
         /// <summary>How many rooms away it is, or null when no way on foot leads there from here.</summary>
         internal readonly int? Rooms;
-        /// <summary>The name of the port when it is another one than this, else empty.</summary>
+        /// <summary>The name of the port when the player is not at it, else empty.</summary>
         internal readonly string OtherPort;
+        /// <summary>The player is at a port, and that is another one. Under way and outside the world there is none to compare with.</summary>
+        internal readonly bool IsAnotherPort;
 
-        private TacSimWay(bool isHere, int? rooms, string otherPort)
+        private TacSimWay(bool isHere, int? rooms, string otherPort, bool isAnotherPort = false)
         {
             IsHere = isHere;
             Rooms = rooms;
             OtherPort = otherPort ?? string.Empty;
+            IsAnotherPort = isAnotherPort;
         }
 
         internal static readonly TacSimWay Here = new TacSimWay(true, 0, null);
         /// <summary>Nobody knows the way.</summary>
         internal static readonly TacSimWay Unknown = new TacSimWay(false, null, null);
         internal static TacSimWay Away(int rooms) => new TacSimWay(false, rooms, null);
-        internal static TacSimWay At(string port) => new TacSimWay(false, null, port);
+        /// <param name="fromPort">The player is at a port now.</param>
+        internal static TacSimWay At(string port, bool fromPort = true) => new TacSimWay(false, null, port, fromPort);
     }
 
     /// <summary>What every window says of a step of a quest. The words are those of the server, whole.</summary>

@@ -314,7 +314,7 @@ namespace TacSim.UI
 
         private TacSimAct RouteAct(MushActiveQuest quest)
         {
-            string to = WayOf(quest);
+            string to = NextPlaceOf(quest);
             return LeadsTo(to) ? ShowsRoute($"quest:{quest.Key}:route", quest.Key, to, isNext: true) : null;
         }
 

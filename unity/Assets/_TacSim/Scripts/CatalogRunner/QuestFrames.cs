@@ -21,12 +21,15 @@ namespace TacSim.Tests
         internal static readonly string[] Packs = { Tour, First, Port, "ahuna_minerals", "leila_followup", "safe_passage", "survey_work", "../passengers/stickney" };
 
         /// <summary>The people as the samples of the port feeds number them.</summary>
-        private static readonly Dictionary<string, (string Id, string Name)> People = new Dictionary<string, (string Id, string Name)>
+        private static readonly Dictionary<string, (string Id, string Name, string Room)> People = new Dictionary<string, (string Id, string Name, string Room)>
         {
-            ["npc.maren_halvorsen"] = ("#316", "Maren Halvorsen"), ["npc.oduya"] = ("#318", "Ilse Oduya-Brandt"), ["npc.qureshi"] = ("#326", "Rosalind Qureshi-Mbeki"),
-            ["npc.achterberg"] = ("#401", "Jonas Achterberg-Nkemelu"), ["npc.akintola"] = ("#317", "Dov Akintola"), ["npc.petrossian"] = ("#325", "Yusra \"Ma\" Petrossian"),
-            ["npc.leila_mensah_kovacs"] = ("#808", "Leila Mensah-Kovacs"),
+            ["npc.maren_halvorsen"] = ("#316", "Maren Halvorsen", "room.c03_arrivals"), ["npc.oduya"] = ("#318", "Ilse Oduya-Brandt", "room.c05_registry"),
+            ["npc.qureshi"] = ("#326", "Rosalind Qureshi-Mbeki", Hall), ["npc.achterberg"] = ("#401", "Jonas Achterberg-Nkemelu", "room.p07_receiving"),
+            ["npc.akintola"] = ("#317", "Dov Akintola", "room.c08_chandlery"), ["npc.petrossian"] = ("#325", "Yusra \"Ma\" Petrossian", "room.c10_slack_line"),
+            ["npc.leila_mensah_kovacs"] = ("#808", "Leila Mensah-Kovacs", "room.p10_shift_board"),
         };
+        /// <summary>The room of the frames, where the player stands.</summary>
+        private const string Hall = "room.c07_exchange";
 
         private static readonly Dictionary<string, JsonNode> Read = new Dictionary<string, JsonNode>();
 
@@ -43,6 +46,12 @@ namespace TacSim.Tests
         internal static string KeyOf(string pack, string entry) => $"tacsim.quests.{pack}/{entry}";
 
         private static JsonNode Text(string words) => JsonNode.FromString(words);
+        private static (string Id, string Name, string Room) TakerOf(string pack, string entry)
+        {
+            var def = Entries(pack)[entry]["def"];
+            return People[def.Str(def.ContainsKey("turn_in_npc") ? "turn_in_npc" : "npc")];
+        }
+
         private static JsonNode Yes(bool on) => JsonNode.FromBool(on);
 
         internal static string RoomName(string entry)
@@ -57,7 +66,7 @@ namespace TacSim.Tests
         {
             var def = Entries(pack)[entry]["def"];
             var giver = People[def.Str("npc")];
-            var taker = def.ContainsKey("turn_in_npc") ? People[def.Str("turn_in_npc")] : giver;
+            var taker = TakerOf(pack, entry);
             var steps = JsonNode.NewArray();
             foreach (var step in def["checkpoints"].AsArray())
                 steps.Add(RecordedPortServer.Object(
@@ -75,6 +84,7 @@ namespace TacSim.Tests
             return row;
         }
 
+        /// <summary>A quest in hand. Where it goes on, and whether a check counts now, is worked out as the server does it (`quest/panel.rs`).</summary>
         /// <param name="recorded">So many steps are recorded, from the first.</param>
         /// <param name="ready">So many after them are met.</param>
         /// <param name="isTakerHere">The player stands before the person who takes the quest in.</param>
@@ -90,15 +100,20 @@ namespace TacSim.Tests
                 steps[i]["live_ready"] = Yes(i < recorded + ready || alsoMet.Contains(steps[i].Str("id")));
             }
             bool all = recorded == steps.Count;
-            var next = all ? null : steps.Find(step => !step.Bool("checked") && !step.Bool("live_ready")) ?? steps[recorded];
-            row["next_step"] = next?["title"] ?? Text($"Turn in to {row.Str("turn_in_name")}");
-            row["next_instructions"] = next?["instructions"] ?? Text($"Speak with {row.Str("turn_in_name")} and turn in this quest.");
-            row["next_room_entry"] = next?["room_entry"] ?? steps[steps.Count - 1]["room_entry"];
-            row["next_room_name"] = next?["room_name"] ?? steps[steps.Count - 1]["room_name"];
-            row["next_objective_ready"] = Yes(ready > 0);
+            static bool InPerson(JsonNode step) => step["objective"].Str("kind") is "contact" or "observation" or "passenger";
+            var first = all ? null : steps[recorded];
+            var open = steps.Find(step => !step.Bool("checked") && !step.Bool("live_ready"));
+            bool isMet = !all && first.Bool("live_ready"), anywhere = !all && row.Str("category") == "guided" && !InPerson(first);
+            var toDo = all ? null : !isMet ? first : open != null && !InPerson(first) && !InPerson(open) ? open : null;
+            string place = all || anywhere ? "wherever you are" : $"at {first.Str("room_name")}", taker = row.Str("turn_in_name");
+            row["next_step"] = toDo?["title"] ?? Text(all ? $"Turn in to {taker}" : $"Record this step {place} (+quest/check)");
+            row["next_instructions"] = toDo?["instructions"] ?? Text(all ? $"Speak with {taker} and turn in this quest." : $"You have done this step. Record it {place} (+quest/check {row.Str("giver_id")}={key}).");
+            string room = all || toDo == null && anywhere ? isTakerHere ? Hall : TakerOf(pack, entry).Room : (toDo ?? first).Str("room_entry");
+            (row["next_room_entry"], row["next_room_name"]) = (Text(room), Text(RoomName(room)));
+            row["next_objective_ready"] = Yes(isMet);
             row["turn_in_here"] = Yes(isTakerHere);
             row["ready_to_finish"] = Yes(all);
-            row["can_check_now"] = Yes(ready > 0);
+            row["can_check_now"] = Yes(isMet && (anywhere || first.Str("room_entry") == Hall));
             row["can_finish_now"] = Yes(all && isTakerHere);
             row["check_cmd"] = Text($"+quest/check {row.Str(isTakerHere ? "turn_in_id" : "giver_id")}={key}");
             row["finish_cmd"] = Text($"+quest/finish {row.Str("turn_in_id")}={key}");
