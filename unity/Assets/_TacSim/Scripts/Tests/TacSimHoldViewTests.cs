@@ -668,8 +668,9 @@ namespace TacSim.Tests
             stage.Hud.Terminal.LayOut(new Vector2(width, height));
             stage.Hud.DrawTerminal();
             var view = stage.Hud.GetComponentsInChildren<RectTransform>().Single(one => one.name == "HoldView");
-            var size = new Vector2(stage.Hud.Terminal.BodyWidth, stage.Hud.Terminal.BodyHeight - 46f);
-            Assert.AreEqual(size, view.sizeDelta);
+            // The callout of the quest can stand over the view.
+            var size = stage.Hud.Exchange.Into.sizeDelta;
+            Assert.AreEqual((size, stage.Hud.Terminal.BodyWidth), (view.sizeDelta, size.x));
             Rect At(RectTransform one) => new Rect(one.anchoredPosition.x, -one.anchoredPosition.y, one.sizeDelta.x, one.sizeDelta.y);
             Rect Stands(RectTransform one) => one.pivot == Vector2.up ? At(one) : Rect.MinMaxRect(one.offsetMin.x, -one.offsetMax.y, one.offsetMax.x, -one.offsetMin.y);
             var parts = view.Cast<Transform>().Where(one => one.gameObject.activeSelf).Select(one => (one.name, at: Stands((RectTransform)one))).ToList();
