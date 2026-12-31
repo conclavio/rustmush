@@ -407,7 +407,7 @@ namespace TacSim.UI
         /// <summary>The name of a room that a quest names, or nothing.</summary>
         private static string RoomNameOf(MushActiveQuest quest, string entry) => string.IsNullOrEmpty(entry) ? string.Empty
             : entry == quest.NextRoomEntry ? quest.NextRoomName ?? string.Empty
-            : quest.Checkpoints.Find(step => step.RoomEntry == entry)?.RoomName ?? string.Empty;
+            : quest.Checkpoints.Find(step => step.RoomEntry == entry)?.RoomName ?? Array.Find(Exchanges, one => one.Entry == entry).Name ?? string.Empty;
 
         private bool HasRoute => _trackerRouteRoomName.Length > 0 && _trackerRouteHops > 0 && !IsTrackerRouteSuppressed(_trackerRouteCommand);
 
@@ -503,6 +503,8 @@ namespace TacSim.UI
             if (verifies)
                 return new TacSimAct { Id = $"{id}:verify", Label = "Verify", Kind = IsReadyToTurnIn(quest) ? TacSimKitKind.Ready : TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
             if (DeskHere(quest, out string desk, out string command)) return Opens($"{id}:desk", desk, command, TacSimKitKind.Way);
+            // Without the goods no counter is the next place. The page knows where they come from.
+            if (LacksOre(quest) || !card.IsElsewhere && !RecordsNext(quest) && HasNoneToSell(NextStepOf(quest))) return WayOn(quest) ?? opens;
 
             // From a berth another port is a flight away, unless something has to be fetched here first.
             bool toFetch = TryGetStowageObjectiveRoom(quest, out _) || TryGetOriginPortRestockNeed(quest, out _);

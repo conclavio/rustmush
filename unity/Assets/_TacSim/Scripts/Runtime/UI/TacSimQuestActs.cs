@@ -232,18 +232,17 @@ namespace TacSim.UI
             // Goods come before the counter that takes them: out of the works, or out of the ground.
             if (HasNoneToSell(step))
             {
-                bool isMade = TacSimReference.RecipesOf("works").Exists(recipe => recipe.Output == step.Objective.Commodity);
-                if (isMade && WayTo(to).OtherPort.Length == 0) return Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks, TacSimKitKind.Way);
+                bool isMade = IsMadeAtTheWorks(step);
+                if (isMade && WayTo(WayOf(quest)).OtherPort.Length == 0) return Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks, TacSimKitKind.Way);
                 if (!isMade)
                     return !_boundTradeState.IsOnPad || !WayTo(RigBay).IsHere && WayTo(RigBay).Rooms == null ? Opens(id + ":plan", "Open sailing plan", OpenSailing, TacSimKitKind.Way)
                         : WayTo(RigBay).IsHere ? null : ShowsRoute(id + ":bay", quest.Key, RigBay, isNext: false, TacSimKitKind.Way);
             }
-            if (IsBuyingAboard(step)) return ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way);
-            if (!TryGetPortToBuyAt(quest, out string port) || string.IsNullOrEmpty(port))
+            // What is to be bought or cleared at this port comes before the flight, also when that is a flight to where the goods are bought.
+            bool toFetch = TryGetStowageObjectiveRoom(quest, out _);
+            if (!TryGetPortToBuyAt(quest, out string port) || string.IsNullOrEmpty(port) || toFetch)
             {
                 port = string.Empty;
-                // What is to be bought or cleared at this port comes before the flight.
-                bool toFetch = TryGetStowageObjectiveRoom(quest, out _);
                 if (toFetch && WayTo(to).IsHere) return Opens(id + ":shop", "Open shop", OpenTrade, TacSimKitKind.Way);
                 // The tracker knows the locks and the gallery on the way there.
                 if (quest.Key == TrackedQuestKey && _card?.Main is { } main && (main.Id == "way" && HasRoute || main.Id.StartsWith("way:", StringComparison.Ordinal) || main.Id.StartsWith("sail:", StringComparison.Ordinal)))
@@ -260,10 +259,6 @@ namespace TacSim.UI
 
         /// <summary>The deck of the ship where the rigs take their orders.</summary>
         private const string RigBay = "bay";
-
-        /// <summary>The goods of a run are bought at the port where the ship lies, and the player is still aboard.</summary>
-        private bool IsBuyingAboard(MushQuestCheckpoint step) =>
-            TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && IsAboardShipContext && !IsAboardAshoreBlocked && PortIdHere == step.Objective.Origin && !BuysHere(step);
 
         /// <summary>The same act on the page, which gives way to what it opens.</summary>
         private TacSimAct Leaves(string id, TacSimAct act) => new TacSimAct

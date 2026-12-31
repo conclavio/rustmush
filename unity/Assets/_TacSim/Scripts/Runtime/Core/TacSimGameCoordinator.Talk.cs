@@ -245,6 +245,8 @@ namespace TacSim.Core
             string soundMark = mining.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string mineMark = mining.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string stepTag = TacSimQuestJournal.StepSuffix(guidedStep);
+            // A quest that only scans and sounds asks for no ore.
+            if (!mining.HasMineStep) holdOreQty = -1;
             bool needsRigRecovery = mining.RecoverRig && holdOreQty == 0;
             bool oreHoldReady = mining.MineDone && holdOreQty > 0;
             string headerTag;
@@ -264,7 +266,7 @@ namespace TacSim.Core
                 ? $"\n<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(returnPortLabel) ? returnPortId : returnPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(returnPortId)})</color>"
                 : string.Empty;
             return $"{headerTag}\n" +
-                   $"{scanMark} Scan Site   {soundMark} Sound Pocket   {mineMark} Mine {MushProtocol.EscapeUnityRichText(mining.TargetOreSlug)}" +
+                   $"{scanMark} Scan Site   {soundMark} Sound Pocket{(mining.HasMineStep ? $"   {mineMark} Mine {MushProtocol.EscapeUnityRichText(mining.TargetOreSlug)}" : string.Empty)}" +
                    $"{holdLine}{returnLine}\n" +
                    $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(prepLine ?? mining.FormatPrepHintLine())}</color>";
         }

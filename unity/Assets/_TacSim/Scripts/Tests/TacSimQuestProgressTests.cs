@@ -209,7 +209,7 @@ namespace TacSim.Tests
             Assert.AreNotEqual("Sell here", Journal.TrackerActionLabelSnapshot);
             Assert.IsFalse(HasMark);
             Assert.IsFalse(Bar.Contains("[Q] Trade board"), string.Join("|", Bar));
-            Assert.AreEqual(Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()), "the server's room, as before");
+            Assert.AreEqual("room.p08_exchange", Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()), "where they are bought");
 
             // The board does not ask for the sale either.
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);

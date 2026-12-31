@@ -392,7 +392,8 @@ namespace TacSim.Tests
             stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { row }, null, QuestFrames.TourUpTo(7));
             journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
             Frame.Invoke(stage.Game, null);
-            CollectionAssert.Contains(Foot(Open(stage, journal, row.Str("key"))), "Show route");
+            Open(stage, journal, row.Str("key"));
+            CollectionAssert.AreEqual(new[] { "Show route" }, WaysOf(journal, row.Str("key")).Select(LabelOf));
             Assert.IsTrue(journal.QuestPanel.Press("Show route"));
             Assert.AreEqual("airlock", stage.Game.Wayfinder.TargetId);
         });
@@ -559,6 +560,263 @@ namespace TacSim.Tests
             Ship(stage, "ceres", "docked", "industrial_parts", 10);
             journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(QuestFrames.Frame(new[] { row })));
             Assert.AreEqual(("Sell here", "Sell here"), (Act(), journal.TrackerActionLabelSnapshot));
+        });
+
+        // ---- The goods, on every window -----------------------------------------------------------------------
+
+        /// <summary>The player has this quest on the HUD, in this room or aboard, and all windows have drawn it.</summary>
+        private static void Has(ScreenStage stage, JsonNode row)
+        {
+            var journal = stage.Hud.QuestJournal;
+            stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { row }, null, QuestFrames.TourUpTo(2));
+            journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
+            Tracks(stage, journal, row.Str("key"));
+            for (int i = 0; i < 6; i++) ScreenStage.AMoment();
+            Frame.Invoke(stage.Game, null);
+        }
+
+        /// <summary>The player stands in this room of a port, or aboard at its berth.</summary>
+        private static void StandAt(ScreenStage stage, string port, string room, string good = null, int amount = 0, int stores = 90)
+        {
+            if (room.Length > 0) stage.StandIn(port == "ceres" ? Ceres : Stickney, room);
+            else Aboard(stage, "docked", port);
+            Ship(stage, port, "docked", good, amount, aboard: room.Length == 0, stores: stores);
+        }
+
+        private static JsonNode Run(string entry, string room, int bought)
+        {
+            var row = Said(QuestFrames.Tour, entry, entry == Haul ? 1 : 0, false, room, "buy");
+            var step = row["checkpoints"].AsArray().Last();
+            step["progress"] = Counts(bought, step["objective"].Int("quantity"), 0, "buy");
+            return row;
+        }
+
+        /// <summary>The server names the room where a run is sold in the end. Before that its goods are bought in the port where it begins.</summary>
+        [Test]
+        public void TheGoodsOfARunAreBoughtBeforeTheFlight([Values(0, 10)] int bought) => Client((stage, journal) =>
+        {
+            const string Board = "room.p08_exchange";
+            foreach (string room in new[] { "room.p01_berth_gallery", "room.p03_customs", "room.p07_receiving", "room.p11_service", Board, string.Empty })
+            {
+                StandAt(stage, "stickney", room, bought > 0 ? "industrial_parts" : null, bought);
+                var row = Run(QuestFrames.Return, room, bought);
+                Assert.AreEqual(Chandlery, row.Str("next_room_entry"));
+                Has(stage, row);
+                Assert.AreEqual((room == Board ? "Open shop" : "Show route", Board), (journal.TrackerActionLabelSnapshot, journal.NextPlaceOf(journal.GetTrackedActiveQuest())), room);
+                string goal = room.Length == 0 ? "airlock" : Board;
+                Assert.AreEqual(goal, stage.Hud.DeckMap.QuestRoom, room);
+                StringAssert.Contains($"{bought} of 20 t bought", journal.TrackerDetailSnapshot);
+                Assert.AreEqual("Materials Exchange", journal.ShownCard.Place.Length > 0 ? journal.ShownCard.Place : journal.ShownCard.Room, room);
+                if (room != Board)
+                {
+                    journal.TriggerTrackerQuickAction();
+                    Assert.AreEqual(goal, stage.Game.Wayfinder.TargetId, room);
+                    stage.Game.Wayfinder.ClearRoute();
+                }
+                var page = Open(stage, journal, row.Str("key"));
+                // The board of the port is the same in each of its rooms, so the page opens it there already.
+                CollectionAssert.AreEqual(new[] { room.Length == 0 ? "Show route" : "Open shop" }, WaysOf(journal, row.Str("key")).Select(LabelOf), room);
+                if (room.Length == 0)
+                {
+                    Assert.IsTrue(page.Press("Show route"));
+                    Assert.AreEqual(goal, stage.Game.Wayfinder.TargetId);
+                    stage.Game.Wayfinder.ClearRoute();
+                }
+                journal.CloseQuestDialog();
+            }
+            // All of it is bought, and now the flight comes.
+            StandAt(stage, "stickney", Board, "industrial_parts", 20);
+            Has(stage, Said(QuestFrames.Tour, QuestFrames.Return, 0, false, Board, "sell"));
+            Assert.AreEqual("Sail to Ceres Freeport", journal.TrackerActionLabelSnapshot);
+        });
+
+        /// <summary>Goods that are bought here do not count, so no window sends the player to a shop of this port.</summary>
+        [TestCase(QuestFrames.Return, "ceres", Chandlery, 0, "Stickney Yards")]
+        [TestCase(QuestFrames.Return, "ceres", Chandlery, 10, "Stickney Yards")]
+        [TestCase(QuestFrames.Return, "ceres", Exchange, 10, "Stickney Yards")]
+        [TestCase(QuestFrames.Return, "ceres", "", 0, "Stickney Yards")]
+        [TestCase(QuestFrames.Metals, "stickney", Receiving, 0, "Ceres Freeport")]
+        [TestCase(QuestFrames.Metals, "stickney", "room.p08_exchange", 0, "Ceres Freeport")]
+        public void AtAnotherPortTheGoodsOfARunAreNotBought(string entry, string port, string room, int bought, string to) => Client((stage, journal) =>
+        {
+            StandAt(stage, port, room);
+            var row = Run(entry, room, bought);
+            Has(stage, row);
+            Assert.AreEqual($"Sail to {to}", journal.TrackerActionLabelSnapshot);
+            StringAssert.Contains($"{to} · another port", journal.ShownCard.PlaceWords);
+            Assert.AreEqual(room.Length == 0 ? "bridge" : port == "ceres" ? "room.c01_berth_gallery" : "room.p01_berth_gallery", stage.Hud.DeckMap.QuestRoom);
+            Open(stage, journal, row.Str("key"));
+            CollectionAssert.AreEqual(new[] { $"Sail to {to}" }, WaysOf(journal, row.Str("key")).Select(LabelOf));
+        });
+
+        /// <summary>The stores for the flight to the port where the goods are bought come first, on the page as on the tracker.</summary>
+        [Test]
+        public void WhatTheFlightToThePurchaseLacksComesFirst() => Client((stage, journal) =>
+        {
+            foreach (string room in new[] { Exchange, Chandlery })
+            {
+                StandAt(stage, "ceres", room, stores: 0);
+                var row = Run(QuestFrames.Return, room, 0);
+                Has(stage, row);
+                string act = room == Chandlery ? "Open shop" : "Show route";
+                Assert.AreEqual((act, Chandlery), (journal.TrackerActionLabelSnapshot, stage.Hud.DeckMap.QuestRoom));
+                Open(stage, journal, row.Str("key"));
+                CollectionAssert.AreEqual(new[] { act }, WaysOf(journal, row.Str("key")).Select(LabelOf));
+                journal.CloseQuestDialog();
+            }
+        });
+
+        /// <summary>The counter that takes the ore is no next place before the ship has some.</summary>
+        [TestCase("ahuna_minerals", Jar)]
+        [TestCase("ahuna_minerals", "quest.ma_bone_phosphate")]
+        [TestCase(QuestFrames.Tour, Sell)]
+        public void WithoutTheOreNoWindowLeadsToTheCounter(string pack, string entry) => Client((stage, journal) =>
+        {
+            foreach (var (port, room) in new[] { ("ceres", "room.c03_arrivals"), ("ceres", Chandlery), ("ceres", Exchange), ("ceres", Slack), ("stickney", Receiving), ("ceres", "") })
+            {
+                StandAt(stage, port, room);
+                var row = Said(pack, entry, 0, false, room, null);
+                Has(stage, row);
+                Assert.AreEqual(("Open sailing plan", string.Empty), (journal.TrackerActionLabelSnapshot, journal.NextPlaceOf(journal.GetTrackedActiveQuest())), room);
+                Assert.AreEqual((string.Empty, room.Length == 0 ? "bridge" : string.Empty), (journal.ShownCard.Place, stage.Hud.DeckMap.QuestRoom), room);
+                Assert.IsFalse(journal.TriggerTrackerWayfinder(), room);
+                if (room.Length > 0) Assert.AreEqual(string.Empty, journal.TrackerRouteCommand);
+                Open(stage, journal, row.Str("key"));
+                CollectionAssert.AreEqual(new[] { "Open sailing plan" }, WaysOf(journal, row.Str("key")).Select(LabelOf), room);
+                journal.CloseQuestDialog();
+                Assert.AreEqual((TacSimJournalPlace.Kind.Away, string.Empty), JournalPlace(journal));
+            }
+            Has(stage, Said(pack, entry, 0, false, "room.c03_arrivals", null));
+            journal.TriggerTrackerQuickAction();
+            StringAssert.StartsWith("trade Sailing", stage.Open);
+
+            // With some of it aboard the counter is the next place.
+            StandAt(stage, "ceres", "room.c03_arrivals", journal.GetTrackedActiveQuest().Checkpoints[0].Objective.Commodity, 1);
+            var stocked = Said(pack, entry, 0, false, "room.c03_arrivals", null);
+            Has(stage, stocked);
+            Assert.AreEqual(("Show route", stocked.Str("next_room_entry")), (journal.TrackerActionLabelSnapshot, stage.Hud.DeckMap.QuestRoom));
+            // On a pad the rigs get it, and they take their orders in the bay.
+            Stand(stage, Stands.OnThePad, new Case());
+            Has(stage, Said(pack, entry, 0, false, string.Empty, null));
+            Assert.AreEqual(("Show route", "bay"), (journal.TrackerActionLabelSnapshot, stage.Hud.DeckMap.QuestRoom));
+            journal.TriggerTrackerQuickAction();
+            Assert.AreEqual("bay", stage.Game.Wayfinder.TargetId);
+        });
+
+        /// <summary>Alloys come out of the works, so tracker and page lead there.</summary>
+        [Test]
+        public void WithoutTheGoodsOfTheWorksTheWorksComeFirst() => Client((stage, journal) =>
+        {
+            void Is(string port, string room, string act, string map)
+            {
+                // Another quest was on the HUD before.
+                StandAt(stage, port, room);
+                Has(stage, Run(QuestFrames.Return, room, 0));
+                var row = Said(QuestFrames.Tour, QuestFrames.Milling, 2, false, room, null);
+                Has(stage, row);
+                Assert.AreEqual((act, map), (journal.TrackerActionLabelSnapshot, stage.Hud.DeckMap.QuestRoom), room);
+                Open(stage, journal, row.Str("key"));
+                CollectionAssert.AreEqual(new[] { act }, WaysOf(journal, row.Str("key")).Select(LabelOf), room);
+                journal.CloseQuestDialog();
+            }
+            Is("ceres", "room.c03_arrivals", "Open works", Chandlery);
+            Is("ceres", Chandlery, "Open works", Chandlery);
+            Is("ceres", string.Empty, "Open works", "airlock");
+            Is("stickney", Receiving, "Sail to Ceres Freeport", "room.p01_berth_gallery");
+        });
+
+        private static (TacSimJournalPlace.Kind, string) JournalPlace(TacSimQuestJournal journal)
+        {
+            var place = (TacSimJournalPlace)typeof(TacSimQuestJournal).GetMethod("PlaceOf", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(MushActiveQuest) }, null).Invoke(journal, new object[] { journal.GetTrackedActiveQuest() });
+            return (place.Is, place.Words);
+        }
+
+        /// <summary>For goods the tracker has the act of the page, or it leads to the room where the page has it.</summary>
+        [Test]
+        public void ForGoodsTrackerAndPageAgree([Values(Stands.InTheRoom, Stands.ElsewhereInThePort, Stands.AtAnotherPort, Stands.Aboard)] Stands stands) => Client((stage, journal) =>
+        {
+            var faults = new List<string>();
+            int cases = 0;
+            foreach (var it in Cases(stands))
+            {
+                var next = it.Row["checkpoints"].AsArray().Find(step => !step.Bool("checked"));
+                // While the works is busy the page only says how long.
+                if (next == null || next.Bool("live_ready") || next["objective"].Str("kind") is not ("trade" or "market_sale" or "works_order") || it.At.EndsWith(" working", StringComparison.Ordinal)) continue;
+                cases++;
+                Stand(stage, stands, it);
+                Has(stage, it.Row);
+                Open(stage, journal, it.Key);
+                var ways = WaysOf(journal, it.Key).Select(LabelOf).ToList();
+                journal.CloseQuestDialog();
+                string main = journal.TrackerActionLabelSnapshot;
+                bool isTheWayToTheBoard = main == "Show route" && ways.SequenceEqual(new[] { "Open shop" }) && next["progress"].Str("stage") == "buy" && next["objective"].Str("origin") == it.Port;
+                if (!ways.Contains(main) && !isTheWayToTheBoard) faults.Add($"{it.At} in {it.Room}: tracker \"{main}\", page \"{string.Join("\", \"", ways)}\"");
+            }
+            Assert.Greater(cases, 12);
+            CollectionAssert.IsEmpty(faults, string.Join("\n", faults));
+        });
+
+        /// <summary>The names stand in the client, since no feed names the Exchange of the port where a run begins.</summary>
+        [TestCase("ceres", "neighborhood.ceres_freeport")]
+        [TestCase("stickney", "neighborhood.stickney_yards")]
+        [TestCase("luna", "neighborhood.aitken_highport")]
+        [TestCase("deimos", "neighborhood.voltaire_anchorage")]
+        [TestCase("titan", "neighborhood.ligeia_terminal")]
+        public void TheExchangeOfAPortIsThatOfItsPack(string port, string pack)
+        {
+            var (_, entry, name) = TacSimQuestJournal.ExchangeOf(port);
+            var rooms = TacSimContentLoader.LoadNeighborhoodPackById(pack).Rooms;
+            Assert.AreEqual((port, true), (TacSimQuestJournal.InferStationPortFromRoomEntry(entry), rooms.ContainsKey(entry)));
+            Assert.AreEqual(rooms[entry].Name, name);
+        }
+
+        /// <summary>What the flight lacks of the cargo is counted as the steps count it, and the line with a tag keeps its form.</summary>
+        [Test]
+        public void ThePageHasOneFormOfACount() => Client((stage, journal) =>
+        {
+            StandAt(stage, "ceres", "room.c03_arrivals");
+            var row = Said(QuestFrames.Tour, Haul, 0, false, "room.c03_arrivals", "buy");
+            Has(stage, row);
+            string words = Open(stage, journal, row.Str("key")).Words;
+            StringAssert.Contains("0 of 60 t aboard", words);
+            StringAssert.Contains("metals 0 of 60 t → Stickney Yards", words);
+            StringAssert.DoesNotContain("✗", words);
+            StringAssert.DoesNotContain("0/60", words);
+            Assert.IsTrue(journal.TryGetQuestPreflightReadinessSummary(journal.GetTrackedActiveQuest(), out string line, out _));
+            StringAssert.StartsWith("[CARGO MISSING] ✗ metals 0/60", line);
+        });
+
+        // ---- The bay ------------------------------------------------------------------------------------------
+
+        /// <summary>A quest that only scans and sounds asks for no ore, in the bay as on its page.</summary>
+        [Test]
+        public void InTheBayASurveyAsksForNoOre() => Client((stage, journal) =>
+        {
+            string Bay(Stands stands, string pack, string entry, int recorded, bool met = false)
+            {
+                Reads(stage, stands, pack, entry, recorded, met);
+                journal.CloseQuestDialog();
+                typeof(TacSimGameCoordinator).GetMethod("ShowVehicleBay", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Game, null);
+                string words = stage.Hud.DetailModalBodySnapshot;
+                stage.Hud.CloseDetailModal();
+                return words;
+            }
+            foreach (var (pack, entry) in new[] { (QuestFrames.First, Readings), ("leila_followup", "quest.leila_survey") })
+                foreach (var stands in new[] { Stands.OnThePad, Stands.Aboard })
+                {
+                    string words = Bay(stands, pack, entry, 0);
+                    StringAssert.Contains("Scan Site", words);
+                    StringAssert.Contains("Sound Pocket", words);
+                    foreach (string no in new[] { "Mine", "ore", "Hold:" }) StringAssert.DoesNotContain(no, words, $"{entry}, {stands}");
+                    // On the pad it says the same act as its button.
+                    Assert.AreEqual(stands == Stands.OnThePad, words.Contains("Next: Launch"), words);
+                }
+            string done = Bay(Stands.OnThePad, QuestFrames.First, Readings, 1, met: true);
+            StringAssert.DoesNotContain("Hold:", done);
+            StringAssert.DoesNotContain("Prep:", done);
+            string mines = Bay(Stands.OnThePad, QuestFrames.Tour, QuestFrames.Mining, 0);
+            StringAssert.Contains("Mine carbon_ore", mines);
+            StringAssert.Contains("Hold: 0t carbon ore", mines);
         });
 
         /// <summary>4.1 days of the game are about four hours of the player.</summary>

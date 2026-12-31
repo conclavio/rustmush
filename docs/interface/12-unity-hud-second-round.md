@@ -225,7 +225,8 @@ What it said stands on the page of the quest, in the tracker, or in a line that 
 2. **The panel always has its full height**, also with few words. Its head and foot stand. Of a talk at least 144 is left for
    what is said, as the board has it and not 200 as in §3, and the acts scroll.
 3. **The middle is narrower beside a panel.** The quick bar may take three rows at 1600 there.
-4. **A panel does not close a terminal.** The terminal steps back, and Esc brings it back.
+4. **A panel does not close a terminal.** The terminal steps back, and Esc brings it back. The exception is a talk, a thing or a
+   small desk: these and the trade terminal close each other, and Esc brings neither back.
 5. **F always talks, and E opens the quest** when the person has one.
 6. **One act is amber on a page**, the next step of the quest. Each page has a way on, or says what is waited for.
 7. **The tracker accepts nothing and hands nothing in.** It opens the page, where the terms, the closing words and the refusals

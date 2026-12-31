@@ -260,13 +260,13 @@ namespace TacSim.UI
                 var place = TacSimStepPlace.Of(next);
                 if (place.Is == TacSimStepPlace.Kind.Anywhere) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, "anywhere");
                 // The work at a landing site. No feed names the site.
-                if (place.Is == TacSimStepPlace.Kind.None && !string.IsNullOrEmpty(next.RoomEntry)) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Away, null, null);
+                if (place.Is == TacSimStepPlace.Kind.None && !string.IsNullOrEmpty(next.RoomEntry) || LacksOre(quest)) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Away, null, null);
             }
-            string entry = WayOf(quest);
+            string entry = NextPlaceOf(quest);
             if (entry.Length == 0 && !IsSaleSettling(quest) && !string.IsNullOrEmpty(next?.RoomEntry)) return PlaceOf(next.RoomEntry, next.RoomName);
             // Nothing says that the player has to go anywhere.
             if (entry.Length == 0) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, null);
-            return PlaceOf(entry, entry == quest.NextRoomEntry ? quest.NextRoomName : LatestPanel.RoomName);
+            return PlaceOf(entry, RoomNameOf(quest, entry) is { Length: > 0 } name ? name : LatestPanel.RoomName);
         }
 
         private TacSimJournalPlace PlaceOf(string entry, string name)

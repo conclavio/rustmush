@@ -258,7 +258,7 @@ namespace TacSim.UI
         {
             if (!ScanDone)
                 return "Prep: +license  |  +tv/lease  |  +chart/ground";
-            if (!MineDone)
+            if (!MineDone && !IsSiteDone)
                 return $"Prep: +chart/ground  |  Recover: {TacSimRecoverRig.Command}";
             if (!RecoverRig)
                 return NextStepText;
@@ -548,7 +548,7 @@ namespace TacSim.UI
         }
 
         /// <summary>What comes next, for a window with a line for it.</summary>
-        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) ? act.Words : mining.FormatPrepHintLine();
+        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) || !mining.HasMineStep && TryGetSiteAct(GetTrackedActiveQuest(), out act) ? act.Words : mining.FormatPrepHintLine();
 
         private static string HomeOf(MushActiveQuest quest) =>
             InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) ?? "ceres";
@@ -1382,7 +1382,7 @@ namespace TacSim.UI
             }
             var passage = _boundTradeState.Passages.To(destPortId);
             bool cargoOk = true;
-            string cargoSeg = string.Empty;
+            string cargoSeg = string.Empty, cargoWords = string.Empty;
             if (TryGetFirstTradeNeedForQuest(q, out var need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
@@ -1395,6 +1395,7 @@ namespace TacSim.UI
                     cargoOk = false;
                     string cargoLabel = need.CommoditySlug.Replace('_', ' ');
                     cargoSeg = $"✗ {cargoLabel} {have}/{target}";
+                    cargoWords = $"{cargoLabel} {have} of {TacSimFeedWords.Amount(target, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null)}";
                 }
             }
 
@@ -1402,8 +1403,8 @@ namespace TacSim.UI
             QuestTradeNeed restockNeed = default;
             if (!stocked) TryGetOriginPortRestockNeed(q, out restockNeed);
             summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
-            // The page and the tracker have the player's own time first.
-            string line = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed, passage.OwnTime);
+            // The page and the tracker have the player's own time first, and a count as their steps have it.
+            string line = DepartureLine(passage, cargoWords, destLabel, destPortId, restockNeed, passage.OwnTime);
             // The tag at the start is the one that the line was made with.
             string tag = new[] { CargoMissing, passage.Tag }.FirstOrDefault(one => line.StartsWith(one, StringComparison.Ordinal)) ?? string.Empty;
             said = new TacSimQuestReadiness(line.Substring(tag.Length).TrimStart(), stocked);
@@ -1627,6 +1628,12 @@ namespace TacSim.UI
             if (TryGetSiteAct(active, out var padAct))
             {
                 targetCompartment = padAct.AtHelm ? "bridge" : "bay";
+                return true;
+            }
+            // The goods that it sells come out of the ground here.
+            if (settledPad && LacksOre(active) && (WayTo(RigBay).IsHere || WayTo(RigBay).Rooms != null))
+            {
+                targetCompartment = RigBay;
                 return true;
             }
             QuestSurfaceMiningStatus mining = default;

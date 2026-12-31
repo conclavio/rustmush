@@ -32,9 +32,10 @@ protocol of its own.
 4. **Play.** The panels read the server's feeds. The buttons send the same commands a player types.
 
 **When the line drops**, the client reconnects with `resume=<last sequence>` and the server sends what
-was missed. It waits 0.5, 1, 2, 5 and then 15 seconds between tries. Close code 4401 ends the session,
-and 4429 makes it wait a minute. The last eight answers to questions of the game go out once more after that, since nobody
-knows whether they arrived. The server drops an answer to a question that is closed.
+was missed. When the session is resumed, the client sends its last eight answers to questions of the game once more, since
+nobody knows whether they arrived. The server drops an answer to a question that is closed. After a new sign-in none is sent.
+The client waits 0.5, 1, 2, 5 and then 15 seconds between tries. Close code 4401 ends the session, and 4429 makes it wait a
+minute.
 
 **The server address** comes from `--server <url>` on the command line, or from the login screen.
 
@@ -212,7 +213,8 @@ and the foot stand, and what is between them scrolls.
 - **The first Esc leaves the field** of the panel and keeps the words. The second closes the panel.
 - **A page about the room closes when the player leaves the room**: a talk, a thing, a desk, an offer. A question, a quest in
   hand and the Journal stay.
-- **Another window over a panel hides it**, and Esc brings the panel back.
+- **Another window over a panel hides it**, and Esc brings the panel back. The trade terminal is the exception: it and the
+  panel of a talk, a thing or a small desk close each other, and Esc brings neither back.
 - **For half a second** after a page comes, or after its rows have moved, its acts take no press.
 
 **A talk** (`TacSimTalk`, `TacSimTalkView`) keeps the last 30 lines of the player and the person. What others say stands in the
@@ -252,8 +254,8 @@ instructions and has the one act that brings it on. The words of the server stan
 
 **The Journal** has three tabs: `In progress`, `Available here` and `Completed`. The first lists the quests by where their next
 step is, and then the filed sailing plan and the Co-op charter. A row opens its quest, or the desk that has its acts. The
-Journal itself takes, records and abandons nothing. Before the first departure under a charter it says until when the ship has
-to leave. After that the client cannot know the end, and says the rule.
+Journal itself takes, records and abandons nothing. While the ship has never made a departure it says until when she has to
+leave. After that, and for a ship that had another captain before, the client cannot know the end, and says the rule.
 
 **The tracker** at the right (`TacSimTrackerPanel`, `TacSimTrackerCard`) names the next step, its room and how far that is.
 - A press on the name of the room walks there. The button shows the way, or opens the desk where the step is done.
@@ -266,6 +268,11 @@ to leave. After that the client cannot know the end, and says the rule.
 
 **One function says where a quest goes on**, `TacSimQuestJournal.NextPlaceOf`. The page, the tracker, the map of the deck, the
 trail and the quick bar go by it. A change to this rule belongs there and nowhere else.
+- **Goods that are still to be bought for a run** come first: it is the Exchange of the port where the run begins, and from
+  another port the flight there. The server names the room where they are sold in the end. The board is the same in every room
+  of a port, so the page has `Open shop` in each of them, and the tracker has it in the Exchange and leads there from the others.
+- **Ore that is not aboard has no room.** The tracker and the page have `Open sailing plan`, or on a pad the way to the vehicle
+  bay, and the map marks no counter.
 
 **News of a quest** drifts up as a line, such as `Quest accepted, step 3 of 8: Fit Out for the Surface`. The line does not come
 while the page of the quest says it. That the quest goes on in this room is said only while neither the page nor the whole

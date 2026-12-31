@@ -1,5 +1,7 @@
+using System;
 using System.Linq;
 using TacSim.Net;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -30,16 +32,36 @@ namespace TacSim.UI
 
         /// <summary>
         /// The room where a quest in hand goes on, by its entry, or empty when no room has it. Goods that have to be bought, sold or cleared
-        /// here first come before the room that the server names. What is left to record and to hand in to the person who is here is done here.
+        /// here first come before the room that the server names. Of a run whose goods are still to be bought that is the Exchange of the port
+        /// where it begins, also when the player is in another one. What is left to record and to hand in to the person who is here is done here.
         /// </summary>
         internal string NextPlaceOf(MushActiveQuest quest)
         {
             if (quest == null || IsSaleSettling(quest)) return string.Empty;
             if (_shownRoomEntry.Length > 0 && !QuestNeedsRigRecovery(quest) && (quest.CanFinishNow || quest.TurnInHere && IsReadyToTurnIn(quest))) return _shownRoomEntry;
-            if (!quest.ReadyToFinish && !quest.CanFinishNow && TryGetStowageObjectiveRoom(quest, out string first)) return first;
+            if (!quest.ReadyToFinish && !quest.CanFinishNow)
+            {
+                if (LacksOre(quest)) return string.Empty;
+                if (TryGetStowageObjectiveRoom(quest, out string first)) return first;
+                if (!RecordsNext(quest) && NextStepOf(quest) is { } step && TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && ExchangeOf(step.Objective.Origin).Entry is { } exchange) return exchange;
+            }
             string way = WayOf(quest);
             return way.Length > 0 ? way : quest.Checkpoints.FirstOrDefault(step => !step.Checked && !string.IsNullOrEmpty(step.RoomEntry))?.RoomEntry ?? string.Empty;
         }
+
+        /// <summary>The next step sells ore of a landing site, and the ship has none: no room is the next place.</summary>
+        private bool LacksOre(MushActiveQuest quest) => quest != null && !RecordsNext(quest) && NextStepOf(quest) is { } step && HasNoneToSell(step) && !IsMadeAtTheWorks(step);
+
+        private static bool IsMadeAtTheWorks(MushQuestCheckpoint step) => TacSimReference.RecipesOf("works").Exists(recipe => recipe.Output == step.Objective.Commodity);
+
+        /// <summary>The Exchange of each port. No feed names it for a run: the server names the room where the goods are sold in the end.</summary>
+        private static readonly (string Port, string Entry, string Name)[] Exchanges =
+        {
+            ("ceres", "room.c07_exchange", "Exchange Hall"), ("stickney", "room.p08_exchange", "Materials Exchange"), ("luna", "room.l07_exchange", "Cabeus Exchange"),
+            ("deimos", "room.d08_exchange", "Bond Exchange"), ("titan", "room.t07_exchange", "Company Sales Floor"),
+        };
+
+        internal static (string Port, string Entry, string Name) ExchangeOf(string port) => Array.Find(Exchanges, one => one.Port == port);
 
         /// <summary>The same for what the tracker is about: the tracked quest, or the next step of the tour. What its flight lacks is bought first.</summary>
         private string NextPlaceOfTracked()
