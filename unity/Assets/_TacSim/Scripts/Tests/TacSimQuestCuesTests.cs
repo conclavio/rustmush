@@ -90,6 +90,10 @@ namespace TacSim.Tests
             HasQuests(Fuel(95));
             StringAssert.Contains("for the quest: 55 t to buy · ", FuelRow);
             StringAssert.Contains("Buy 40 ", FuelRow);
+            // All of it is aboard, so nothing in the row is about the quest any more.
+            HasQuests(Fuel(40));
+            StringAssert.DoesNotContain("for the quest", FuelRow);
+            Assert.AreEqual(0, _coord.Hud.HighlightedQuestListingCount);
         }
 
         [Test]

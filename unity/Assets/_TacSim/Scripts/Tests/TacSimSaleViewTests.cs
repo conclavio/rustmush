@@ -76,22 +76,23 @@ namespace TacSim.Tests
         [TestCase("17", "Buy 17 3,400 cr")]
         [TestCase(" 1,000 ", "Buy 100 20,000 cr", Description = "the hold takes 100 t")]
         [TestCase("9999", "Buy 100 20,000 cr")]
-        [TestCase("0", "Buy 1 200 cr")]
-        [TestCase("x", "Buy 1 200 cr")]
-        [TestCase("-5", "Buy 1 200 cr")]
-        [TestCase("2.5", "Buy 1 200 cr")]
-        [TestCase("", "Buy 1 200 cr")]
-        [TestCase("99999999999999", "Buy 1 200 cr")]
+        [TestCase("0", "Buy 5 1,000 cr")]
+        [TestCase("x", "Buy 5 1,000 cr")]
+        [TestCase("-5", "Buy 5 1,000 cr")]
+        [TestCase("2.5", "Buy 5 1,000 cr")]
+        [TestCase("", "Buy 5 1,000 cr")]
+        [TestCase("99999999999999", "Buy 5 1,000 cr")]
         public void AnAmountCanBeTyped_AndWhatIsNoneChangesNothing(string typed, string reads) => With(stage =>
         {
+            stage.PressNamed("ExchangeLot_5");
             Types(stage, 63, typed);
             var field = stage.Hud.Sale.Field;
             Assert.AreEqual((1f, true), (field.Root.GetComponent<CanvasGroup>().alpha, field.Root.IsChildOf(SaleRig.Amount(stage.Hud, 63).Root)));
-            Assert.AreEqual("Buy 1 200 cr", SaleRig.Reads(stage.Hud, 63).Says, "nothing changes while they type");
+            Assert.AreEqual("Buy 5 1,000 cr", SaleRig.Reads(stage.Hud, 63).Says, "nothing changes while they type");
             Leaves(stage);
             Assert.AreEqual((reads, true), SaleRig.Reads(stage.Hud, 63));
             Assert.AreEqual((0f, string.Empty), (field.Root.GetComponent<CanvasGroup>().alpha, field.Input.text));
-            Assert.AreEqual("Buy 1 100 cr", SaleRig.Reads(stage.Hud, 64).Says, "of this row alone");
+            Assert.AreEqual("Buy 5 500 cr", SaleRig.Reads(stage.Hud, 64).Says, "of this row alone");
             CollectionAssert.IsEmpty(Trades);
         });
 
@@ -185,6 +186,43 @@ namespace TacSim.Tests
             stage.Hud.ResetSessionState();
             Assert.AreEqual((0f, string.Empty), (stage.Hud.Sale.Field.Root.GetComponent<CanvasGroup>().alpha, stage.Hud.Sale.Words));
             Assert.AreEqual(1, stage.Hud.GetListingEffectiveQuantityForTests(63));
+        });
+
+        [Test]
+        public void AnAmountThatWasTypedNeverGrowsByItself_AndShrinksWithTheStock() => With(stage =>
+        {
+            Types(stage, 63, "9999");
+            Leaves(stage);
+            Assert.AreEqual("Buy 12 2,400 cr", SaleRig.Reads(stage.Hud, 63).Says);
+            Trade(stage)["ship"]["stowage"]["cargo_kg"] = JsonNode.FromLong(10_000);
+            Changes(stage, "ship");
+            Assert.AreEqual("Buy 12 2,400 cr", SaleRig.Reads(stage.Hud, 63).Says);
+            Listing(stage, 63)["available_qty"] = JsonNode.FromLong(7);
+            Changes(stage, "listings");
+            Assert.AreEqual("Buy 7 1,400 cr", SaleRig.Reads(stage.Hud, 63).Says);
+        }, stage => Trade(stage)["ship"]["stowage"]["cargo_kg"] = JsonNode.FromLong(88_000));
+
+        [Test]
+        public void AtAnotherPortNothingThatWasSetHereHolds() => With(stage =>
+        {
+            Types(stage, 63, "17");
+            Leaves(stage);
+            Trade(stage)["venue"] = JsonNode.FromString("stickney");
+            Changes(stage, "listings", "ship");
+            Assert.AreEqual(("stickney", 1), (stage.Hud.Trade.ActiveVenue, stage.Hud.GetListingEffectiveQuantityForTests(63)));
+        });
+
+        [Test]
+        public void AnotherViewBeginsAtItsTop() => With(stage =>
+        {
+            var list = stage.Hud.Sale.List;
+            var content = (RectTransform)list.Table.PartOf("Listing_63").Root.parent.parent.parent;
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 40f);
+            var small = new Vector2(1066f, 300f);
+            stage.Hud.Sale.Draw(TacSimTradeView.ForSale, small);
+            Assert.AreEqual(40f, list.Down, 0.01f, "the same rows stay where they are read");
+            stage.Hud.Sale.Draw(TacSimTradeView.Wanted, small);
+            Assert.AreEqual(0f, list.Down);
         });
 
         // ---- The two presses ----------------------------------------------------------------------------------
@@ -356,6 +394,7 @@ namespace TacSim.Tests
             foreach (string key in new[] { "venue", "port_name", "locker" }) Trade(stage)[key] = JsonNode.Null;
             Trade(stage)["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");
             Trade(stage)["listings"] = JsonNode.NewArray();
+            SaleRig.AMoment();
             Changes(stage, "listings", "ship");
             Assert.AreEqual((TacSimTradeView.ForSale, "You are aboard. | Step ashore to trade"), (stage.Hud.Exchange.View, stage.Hud.Sale.Words));
             var ashore = stage.Hud.Sale.ActOf("You are aboard.").Button;
