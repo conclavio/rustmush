@@ -1704,7 +1704,8 @@ namespace TacSim.UI
             TacSimTextFields.Focused?.DeactivateInputField();
             EventSystem.current?.SetSelectedGameObject(null);
             TacSimSecondPress.DropWaiting();
-            return true;
+            // The palette takes the keys by itself when it opens. With nothing written, one Esc is enough to be rid of it.
+            return CommandPalette == null || !CommandPalette.IsEmptyIn(window);
         }
 
         /// <summary>Esc leaves a field first, that of the log or of the window in front, then it closes a window, then it is for the world, and at last it opens the menu.</summary>

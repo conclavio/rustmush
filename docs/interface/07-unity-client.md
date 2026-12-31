@@ -79,7 +79,7 @@ target, and only then opens the menu (`TacSimEscMenu`). The menu pauses nothing.
 send `QUIT`, and wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the
 server then keeps the character in the world for some minutes, as after a lost connection.
 - **In every window the first Esc leaves the field**, the typed words stay in it, and a first press waits no longer. The next Esc
-  closes the window. That holds for the palette, the options and the studio too. On the sign-in Esc only leaves the field.
+  closes the window. That holds for the palette, the options and the studio too, but an empty palette closes at once. On the sign-in Esc only leaves the field.
 - **One place has this rule**: the engine would put the old text back on Esc, and `TacSimPlainField` does not. A new field needs
   nothing for it when it is made with `TacSimTextFields.AddTo`, and a test finds one that is made otherwise. `onEndEdit` hears the
   typed words on Esc, so it must not send anything.
@@ -522,7 +522,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,970 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,980 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the

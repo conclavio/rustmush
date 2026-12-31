@@ -73,6 +73,20 @@ namespace TacSim.Tests
             Assert.IsFalse(window.gameObject.activeSelf, TacSimTextFields.Focused?.name);
         });
 
+        /// <summary>The palette has the keys as soon as it opens, so the player wrote nothing to keep.</summary>
+        [Test]
+        public void AnEmptyPaletteClosesWithTheFirstEsc() => WithKeys("main-palette", stage =>
+        {
+            var field = FieldsOf(InFront(stage)).Single();
+            field.SetTextWithoutNotify(string.Empty);
+            field.ActivateInputField();
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(field.gameObject);
+            stage.Hud.NoteWhoHasTheKeys();
+            Assert.IsTrue(stage.Hud.IsTextInputFocused);
+            TacSimTerminalTabsTests.Esc(stage);
+            Assert.AreEqual((false, false), (stage.Hud.CommandPalette.IsOpen, stage.Hud.IsTextInputFocused));
+        });
+
         [Test]
         public void OnTheSignInEscLeavesTheField_AndTheWordsStay() => WithKeys("login-register", stage =>
         {
