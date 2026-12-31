@@ -24467,7 +24467,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("DEPART -> STICKNEY", coord.Hud.HelmDepartPrimaryLabelSnapshot);
                 Assert.Greater(coord.Hud.HelmDepartPrimaryColorSnapshot.g, coord.Hud.HelmDepartPrimaryColorSnapshot.r,
                     "A Depart button with no known shortage must not warn");
-                StringAssert.Contains("~4h 08m real (4.1 game days)", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.HelmPrimarySummarySnapshot);
 
                 // 3. Arriving at Stickney carrying 30t Metals + 10t Water Ice -> Arrival handoff shows Sell payout summary
                 coord.TradeState.StandAboard("#96", docked: false, settledPad: false, port: string.Empty);
@@ -25091,7 +25091,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Short:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
 
                 // 2. Refueled to 55t & 10d -> [READY TO LEAVE] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
@@ -25113,7 +25113,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Your ship:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 55/50 t", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 10/5 d", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
             }
             finally
@@ -25284,7 +25284,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[FUEL AND PROVISIONS SHORT]", lowSummary);
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", lowSummary);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", lowSummary);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", lowSummary);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", lowSummary);
                 StringAssert.Contains("Cargo ~10400cr", lowSummary);
 
                 // 2. Fueled to 55t & 10d -> [READY TO LEAVE] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
@@ -25308,7 +25308,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[READY TO LEAVE]", okSummary);
                 StringAssert.Contains("Fuel 55/50 t", okSummary);
                 StringAssert.Contains("Provisions 10/5 d", okSummary);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", okSummary);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", okSummary);
                 StringAssert.Contains("Cargo ~10400cr", okSummary);
             }
             finally
@@ -25375,7 +25375,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Corridor Readiness:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("[FUEL AND PROVISIONS SHORT] Fuel 10/50 t (40 t short)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short) → Stickney Yards", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
 
                 // 2. Fueled & stocked -> [READY TO LEAVE] -> Stickney Yards
@@ -25475,7 +25475,7 @@ namespace TacSim.Tests
                 coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
                 StringAssert.Contains("→ Stickney Yards", coord.Hud.OpsDirectory.OpsSummarySnapshot);
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
-                StringAssert.Contains("~4h 08m real (4.1 game days)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.OpsDirectory.OpsSummarySnapshot);
 
                 // 2. Arrived at Stickney carrying 30t Metals + 10t Water Ice -> Local Cargo Payday surfaced
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{

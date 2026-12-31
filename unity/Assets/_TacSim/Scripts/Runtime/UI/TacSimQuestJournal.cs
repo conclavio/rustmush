@@ -344,7 +344,7 @@ namespace TacSim.UI
             string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
             string cargo = $"{(CargoOk ? string.Empty : "✗ ")}{CargoLabel} {CargoQty}/{CargoTarget}";
             string load = !CargoRequired ? supplies : CargoOk ? $"{supplies} · {cargo}" : MissingWords(cargo, Passage);
-            string time = Passage.OwnTime.Length > 0 ? $" · {Passage.OwnTime}" : string.Empty;
+            string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
             return $"{Tag} {load}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
         }
 
@@ -2464,7 +2464,7 @@ namespace TacSim.UI
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             string rig = trade.RigWarning(destPortId);
             var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {QuestSailingPreflightReadiness.MissingWords(cargo, passage)} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
-            if (passage.OwnTime.Length > 0) parts.Add(passage.OwnTime);
+            if (passage.Time.Length > 0) parts.Add(passage.Time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
             if (desk.Length > 0) parts.Add(desk);
             return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty) + (rig.Length > 0 ? $" {rig}" : string.Empty);
