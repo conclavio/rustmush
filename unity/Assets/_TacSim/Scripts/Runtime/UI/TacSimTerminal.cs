@@ -73,6 +73,7 @@ namespace TacSim.UI
         {
             var root = TacSimBarParts.Box(hud, Name);
             Root = root.gameObject;
+            Root.AddComponent<TacSimEscKeepsWords>();
             TacSimBarParts.Place(root, Vector2.zero, Vector2.one, new Vector2(TacSimFrameLayout.RightAreaLeft, TacSimFrameLayout.BottomMargin),
                 new Vector2(-TacSimFrameLayout.SideMargin, -TacSimFrameLayout.RightAreaTop));
             var fill = Root.AddComponent<Image>();
@@ -123,6 +124,9 @@ namespace TacSim.UI
         internal bool IsOpen => Root != null && Root.activeSelf;
         /// <summary>It is open, and has not stepped back under another window (<see cref="TacSimWindowRoom"/>). A first press does not live on there.</summary>
         internal bool IsSeen => IsOpen && Root.activeInHierarchy && !(Root.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f);
+
+        /// <summary>Whether a field in it has the keys, on whichever tab.</summary>
+        internal bool HasKeys => TacSimTextFields.Focused is { } field && field.transform.IsChildOf(Root.transform);
 
         /// <summary>What <see cref="LayOut"/> has said, and that of the smallest screen until then.</summary>
         internal float Width { get; private set; }

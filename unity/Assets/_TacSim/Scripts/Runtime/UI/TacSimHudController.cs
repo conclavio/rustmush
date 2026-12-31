@@ -1666,7 +1666,7 @@ namespace TacSim.UI
         /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
         /// ends a line, in a window or in the log itself, would also put the cursor into the log.
         /// </summary>
-        private bool _logHadKeys, _windowFieldHadKeys;
+        private bool _logHadKeys, _windowFieldHadKeys, _terminalHadKeys;
 
         private bool LogHasKeys => _chatInput != null && _chatInput.isFocused || _commsSearchInput != null && _commsSearchInput.isFocused;
 
@@ -1674,6 +1674,7 @@ namespace TacSim.UI
         {
             _logHadKeys = LogHasKeys;
             _windowFieldHadKeys = !_logHadKeys && IsTextInputFocused;
+            _terminalHadKeys = Terminal != null && Terminal.HasKeys;
         }
 
         /// <summary>Esc leaves the log first, then it closes a window, then it is for the world, and at last it opens the menu.</summary>
@@ -1686,9 +1687,9 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            // A field of a side panel or of the Exchange holds words that the player still needs, so the first Esc is for the field. In a palette, where
-            // the player types all the time, it closes the window.
-            else if (_windowFieldHadKeys && (Panels.LeavesField() || Terminal != null && Terminal.IsSeen && Exchange.LeavesField())) _windowFieldHadKeys = false;
+            // A field of a side panel or of the trade terminal holds words that the player still needs, so the first Esc is for the field. In a palette,
+            // where the player types all the time, it closes the window.
+            else if (_windowFieldHadKeys && (Panels.LeavesField() || LeavesTerminalField())) _windowFieldHadKeys = false;
             else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);

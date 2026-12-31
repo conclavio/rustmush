@@ -5,6 +5,7 @@ using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.UI
@@ -47,6 +48,21 @@ namespace TacSim.UI
             _tradeHelp?.Close();
             EconomyPanels?.BatchQueue.Stop("The window closed.");
             BatchQueue.Stop("The window closed.");
+        }
+
+        /// <summary>
+        /// The first Esc in a field of any tab: it gives the keys back, keeps its words, and a first press waits no longer. A run goes on.
+        /// </summary>
+        /// <returns>False when no field had the keys, or another window lies over it.</returns>
+        private bool LeavesTerminalField()
+        {
+            if (!_terminalHadKeys || WindowStack.TopName != TacSimTerminal.Name) return false;
+            _terminalHadKeys = false;
+            // The engine can have taken the keys away already. It keeps the field as the selected one, and Enter would open it again.
+            TacSimTextFields.Focused?.DeactivateInputField();
+            EventSystem.current?.SetSelectedGameObject(null);
+            TacSimSecondPress.DropWaiting();
+            return true;
         }
 
         /// <summary>Esc: what lies in the window goes first, and then the window. A field with the keys has let go of them before (<see cref="HandleEscape"/>).</summary>
