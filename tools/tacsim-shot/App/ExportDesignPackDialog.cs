@@ -20,6 +20,7 @@ public sealed class ExportDesignPackDialog : Form
     private readonly CheckBox _chkAnnotated;
     private readonly CheckBox _chkSchemas;
     private readonly CheckBox _chkAudit;
+    private readonly CheckBox _chkStyleDna;
     private readonly CheckBox _chkZip;
     private readonly ComboBox _cmbTriageFilter;
     private readonly Label _lblStatus;
@@ -89,7 +90,8 @@ public sealed class ExportDesignPackDialog : Form
         _chkAnnotated = MakeCheck("Bake non-destructive redline markup onto copies (annotated/)", true);
         _chkSchemas = MakeCheck("Include deduplicated client panel schema summary (panel-schemas.json + Markdown)", true);
         _chkAudit = MakeCheck("Run & include automated QA Audit report (audit-report.json)", true);
-        optsPanel.Controls.AddRange([_chkZip, _chkRaw, _chkAnnotated, _chkSchemas, _chkAudit]);
+        _chkStyleDna = MakeCheck("Run Style DNA & include swatch card + design tokens (JSON, CSS, Unity C#)", true);
+        optsPanel.Controls.AddRange([_chkZip, _chkRaw, _chkAnnotated, _chkSchemas, _chkAudit, _chkStyleDna]);
 
         var filterRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, S(4), 0, S(10)) };
         var lblF = new Label { Text = "Triage Filter:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, S(6), S(8), 0) };
@@ -189,7 +191,8 @@ public sealed class ExportDesignPackDialog : Form
                 IncludeQaAudit: _chkAudit.Checked,
                 ExportAsZip: _chkZip.Checked,
                 FilterTriageStatus: triageFilter,
-                RepoRootPath: _repoRootPath));
+                RepoRootPath: _repoRootPath,
+                IncludeStyleDna: _chkStyleDna.Checked));
 
             _lblStatus.ForeColor = DarkTheme.Success;
             _lblStatus.Text = $"Exported {res.ExportedShots} shot(s), {res.AnnotatedCopiesWritten} annotated PNG(s), {res.UniqueFeedSchemas} unique panel schemas -> {Path.GetFileName(res.OutputPath)}";

@@ -83,6 +83,7 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenGallery;
     private readonly Button _btnCompare;
     private readonly Button _btnAudit;
+    private readonly Button _btnStyleDna;
     private readonly Button _btnStoryboard;
     private readonly Button _btnExportPack;
     private readonly Label _lblGameStatus;
@@ -320,13 +321,16 @@ public sealed class MainStudioForm : Form
         _btnAudit = MakeCompactHeaderBtn("✓ Audit");
         _btnAudit.Click += (_, _) => OpenAuditDialog();
 
+        _btnStyleDna = MakeCompactHeaderBtn("🎨 Style");
+        _btnStyleDna.Click += (_, _) => OpenStyleDnaDialog();
+
         _btnStoryboard = MakeCompactHeaderBtn("▤ Board");
         _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
 
         _btnExportPack = MakeCompactHeaderBtn("📦 Pack");
         _btnExportPack.Click += (_, _) => OpenExportPackDialog();
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStoryboard, _btnExportPack]);
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStyleDna, _btnStoryboard, _btnExportPack]);
 
         _lblGameStatus = new Label
         {
@@ -2755,6 +2759,23 @@ public sealed class MainStudioForm : Form
     {
         using var dlg = new ExportDesignPackDialog(_store, _settings.RepoRootPath);
         dlg.ShowDialog(this);
+    }
+
+    private void OpenStyleDnaDialog()
+    {
+        using var dlg = new StyleDnaDialog(_store);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (jumpedSeq.HasValue)
+        {
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            Activate();
+        }
     }
 
     private void OpenAuditDialog()

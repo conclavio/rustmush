@@ -52,6 +52,8 @@ internal static class Program
         string? paritySessions = null;
         string? reportOutPath = null;
         bool runAudit = false;
+        bool runStyleDna = false;
+        string? tokensOutDir = null;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -246,6 +248,12 @@ internal static class Program
                 case "--audit":
                     runAudit = true;
                     break;
+                case "--style-dna":
+                    runStyleDna = true;
+                    break;
+                case "--tokens":
+                    if (!TryNextArg(args, ref i, a, out tokensOutDir)) return 2;
+                    break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
@@ -353,7 +361,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -362,7 +370,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -379,6 +387,11 @@ internal static class Program
         {
             var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
             return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (runStyleDna)
+        {
+            return RunStyleDnaCli(rootDir, sessionName, reportOutPath, tokensOutDir);
         }
 
         if (!string.IsNullOrWhiteSpace(exportPackOut))
@@ -1061,6 +1074,38 @@ internal static class Program
         return report.ErrorCount > 0 ? 1 : 0;
     }
 
+    private static int RunStyleDnaCli(string rootDir, string? sessionName, string? reportOutPath, string? tokensOutDir)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var man = store.Manifest;
+        var report = StyleDnaAnalyzer.AnalyzeSession(man.SessionName, dir, man.Shots);
+
+        Console.WriteLine($"Style DNA: {report.SessionName} — Consistency {report.OverallScore}/100");
+        Console.WriteLine($"  Palette    : {report.PaletteScore}/100 ({report.TotalDistinctSwatches} distinct swatches, {report.DriftingFamilyCount} drifting family/families)");
+        Console.WriteLine($"  Typography : {report.TypographyScore}/100 ({report.Typography.ClusteredStepCount} clustered steps from {report.Typography.TotalOcrLines} OCR lines)");
+        Console.WriteLine($"  Chrome     : {report.ChromeScore}/100 (median gameplay {report.Chrome.MedianGameplayCoverage:P1}, {report.Chrome.GameplayOverBudgetCount}/{report.Chrome.GameplayScreenCount} over 45% budget)");
+        foreach (var f in report.Findings)
+            Console.WriteLine($"  [{f.Severity,-7}] {f.Category,-22} {f.Title} — {f.Detail}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote Style DNA report: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(tokensOutDir))
+        {
+            StyleDnaAnalyzer.WriteTokenBundle(report, tokensOutDir);
+            Console.WriteLine($"Wrote Style DNA tokens + swatch card: {Path.GetFullPath(tokensOutDir)}");
+        }
+        return 0;
+    }
+
     private static int RunExportPackCli(string rootDir, string? sessionName, string? repoRootPath, string exportPackOut)
     {
         var mgr = new SessionManager(rootDir);
@@ -1097,6 +1142,7 @@ USAGE:
   tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
+  tacsim-shot --style-dna [--session <name>] Run Style DNA visual consistency audit [--report out.json] [--tokens outDir]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
