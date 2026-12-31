@@ -2267,6 +2267,7 @@ fn bid_here_json(
         "sell_blocked_text": refused.as_ref().map(ToString::to_string),
         "sell_waits": refused.as_ref().is_some_and(mush_market::sale_waits),
         "listing": bid.id.0,
+        "party": crate::port_trade_feed::party_of(bid),
         "unit_price_minor": summary.price.minor(),
         "price_text": crate::port_trade_feed::format_price(w, instrument, summary.price),
         "qty": units,
