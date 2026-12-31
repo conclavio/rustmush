@@ -492,7 +492,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,850 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,870 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the
