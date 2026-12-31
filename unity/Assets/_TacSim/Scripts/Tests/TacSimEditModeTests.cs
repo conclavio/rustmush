@@ -23331,7 +23331,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(PressInTalk(coord.Hud, "Enroll a ship"),
                     "Unenrolled player talking to Ilse must see and be able to click direct [CHARTER DRAY SHIP] button");
                 Assert.IsTrue(coord.Hud.IsModalOpen, "Clicking [CHARTER DRAY SHIP] must open the Co-op Enrollment prompt");
-                StringAssert.Contains("CO-OP", coord.Hud.Panels.Shown.Words.ToUpperInvariant());
+                StringAssert.Contains("CO-OP", coord.Hud.DetailModalBodySnapshot.ToUpperInvariant());
             }
             finally
             {
