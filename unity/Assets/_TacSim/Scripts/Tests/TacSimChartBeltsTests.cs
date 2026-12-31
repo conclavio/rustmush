@@ -121,6 +121,7 @@ namespace TacSim.Tests
             RectTransform table = Part<RectTransform>(TacSimChartBelts.TableName), card = belts.Card.Root;
             // Every letter is 8 wide here, so a price takes two lines, which it does not in the game.
             float high = table.sizeDelta.y;
+            Assert.AreEqual(TacSimKitTable.HeadHeight + belts.List.ContentHeight, belts.List.Needs);
             Assert.AreEqual((46f, TacSimChartCard.Share(611f, 28f + belts.List.ContentHeight).Table), (Top(table), high));
             Assert.AreEqual((46f + high + 10f, 657f), (Top(card), Top(card) + card.sizeDelta.y));
             // A pick moves no row and no card.

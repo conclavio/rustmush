@@ -132,6 +132,13 @@ namespace TacSim.Tests
             {
                 TacSimScreenFit.Set(root.AddComponent<UnityEngine.UI.CanvasScaler>(), 1.2f);
                 Assert.AreEqual(1.2f, root.GetComponent<Canvas>().scaleFactor, 0.0001f);
+                // And once more, two frames later: what stands at the right has its new place late.
+                var again = root.GetComponent<TacSimTextsAtScale>();
+                Assert.IsTrue(again.enabled);
+                again.Follow();
+                Assert.IsTrue(again.enabled);
+                again.Follow();
+                Assert.IsFalse(again.enabled, "after that it costs nothing");
             }
             finally
             {

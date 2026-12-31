@@ -104,6 +104,17 @@ namespace TacSim.Tests
             Assert.IsFalse(_sky.HasQuest);
         }
 
+        [Test]
+        public void TheNameOfThePickLeavesItsRouteInSight()
+        {
+            Show(TacSimChartNamesTests.Live());
+            _pick.PickPort("stickney");
+            Draw();
+            var way = Ways(true).Single();
+            Assert.AreEqual(TacSimChartSide.Left, NameOf("mars").Side, "as on the board: the route goes down to the right");
+            foreach (var name in _sky.Names.Where(name => name.Mark.Rank <= 1)) Assert.IsFalse(TacSimChartNames.Meets(way.Points[0], way.Points[1], name.Box), name.Mark.Name);
+        }
+
         [TestCase(560f)]
         [TestCase(740f)]
         public void AnOrbitIsRound_AndTheSunIsInItsMiddle(float size)

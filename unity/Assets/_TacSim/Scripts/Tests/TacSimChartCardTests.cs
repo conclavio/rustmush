@@ -41,12 +41,12 @@ namespace TacSim.Tests
         // ---- The table and the card -------------------------------------------------------------------------
 
         [TestCase(657f, 72f, 72f, 575f)]
-        [TestCase(657f, 290f, 290f, 357f)]
-        [TestCase(657f, 700f, 290f, 357f)]
+        [TestCase(657f, 290f, 276f, 371f)]
+        [TestCase(657f, 700f, 276f, 371f)]
         [TestCase(837f, 72f, 72f, 755f)]
         [TestCase(837f, 290f, 290f, 537f)]
-        [TestCase(837f, 700f, 470f, 357f)]
-        [TestCase(630f, 700f, 263f, 357f)]
+        [TestCase(837f, 700f, 456f, 371f)]
+        [TestCase(630f, 700f, 249f, 371f)]
         [TestCase(300f, 700f, 0f, 290f)]
         public void TheTableGetsWhatItNeeds_AndAtMostWhatTheCardLeaves(float room, float needs, float table, float card) =>
             Assert.AreEqual((table, card), TacSimChartCard.Share(room, needs));

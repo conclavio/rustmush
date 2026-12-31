@@ -65,10 +65,43 @@ namespace TacSim.UI
                 if (other) canvas.scaleFactor = scale;
             }
             if (!other) return;
-            // The engine draws a text again for new words or a new box alone. At another scale the letters of before would only be made larger, and blurred.
-            foreach (var text in scaler.GetComponentsInChildren<Text>()) text.SetVerticesDirty();
+            var texts = scaler.GetComponent<TacSimTextsAtScale>();
+            if (texts == null) texts = scaler.gameObject.AddComponent<TacSimTextsAtScale>();
+            texts.DrawAgain();
             // The lines are whole pixels, so each scale has a mesh of its own.
             foreach (var chrome in scaler.GetComponentsInChildren<TacSimChrome>(true)) chrome.Redraw();
+        }
+    }
+
+    /// <summary>
+    /// Draws all texts of a canvas again at another scale of the screen. The engine does that for new words or a new box alone, and the letters of
+    /// before would only be made larger, and blurred.
+    /// </summary>
+    internal sealed class TacSimTextsAtScale : MonoBehaviour
+    {
+        /// <summary>What stands at the right or in the middle has its new place only after the next frame, and the letters stand on whole pixels of that.</summary>
+        private const int Frames = 2;
+        private int _left;
+
+        /// <summary>Now, and once more when all has its new place.</summary>
+        internal void DrawAgain()
+        {
+            _left = Frames;
+            enabled = true;
+            Draw();
+        }
+
+        private void LateUpdate() => Follow();
+
+        internal void Follow()
+        {
+            if (_left > 0 && --_left == 0) Draw();
+            if (_left == 0) enabled = false;
+        }
+
+        private void Draw()
+        {
+            foreach (var text in GetComponentsInChildren<Text>()) text.SetVerticesDirty();
         }
     }
 }

@@ -49,7 +49,7 @@ in `Scripts/Runtime/UI`.
 | Ctrl+K | command palette | `TacSimCommandPalette` |
 | C | pilot, ship and unit sheet | `TacSimCharacterSheet` |
 | I | cargo and inventory | `TacSimInventoryModal` |
-| M | solar chart and sailing plan | `TacSimSolarSystemMap` |
+| M | [solar chart](#the-solar-chart): the sky, ports, landing sites and belts | `TacSimSolarSystemMap` |
 | G | ground survey chart | `TacSimGroundChartModal` |
 | N | directory of rooms, people and operations | `TacSimOpsDirectory` |
 | J | the Journal: quests, the sailing plan and the Co-op charter | `TacSimQuestJournal` |
@@ -414,6 +414,62 @@ nothing to say. On Spreads the band is silent while it is about the board.
 chart, a link in a view, or a warning about supplies. It is over at the arrival, and when the quest goes to another port. With a trip,
 For sale has one button for the fuel and the stores that the flight still needs. It buys both, or the one that the money covers.
 A purchase that leaves too little for them says so and is not held back.
+
+## The solar chart
+
+`TacSimSolarSystemMap` opens on M, from the bar, the palette, the holotank of the bridge and the trade terminal. It holds the window
+(`TacSimChart`), the chart of `sky.chart`, what is picked (`TacSimChartPick`) and three parts, each with its own class: the sky at the left,
+and at the right the side `Ports and sites` or the side `Belts`. It is the one way out: each part hands it the lines to send. A chart that is
+over an hour old is asked for again while it is open, and so is one that was read at another weight of the ship.
+
+**Nothing is picked by the client.** The chart opens with the card of the place where the player is. Only on a landing pad its home port is
+picked, since a pad clears for no other. A pick is not yet a trip. `Open the departure` makes it one. A pick ends when the ship leaves and when
+it arrives.
+
+**The sky** (`TacSimChartSky`) is as it is now, seen from above, with the Sun in the middle. Distances are on a log scale beyond 0.3 AU, and a
+line under the picture says so.
+- **A white dot is a body with a port**, a small gray one a body without. The cyan ring with a dot is where the player is. When the player
+  stands in another port than the ship it reads `The ship lies here`. The quest's place has a diamond.
+- **Bodies closer than 12 units share one dot.** Its name has a chevron, and a press opens a list with a row for each. The same goes for a body
+  with several ports, such as Mars. A press on any other name or dot picks: "here", its one port or site, or the body.
+- **Under a name stands what is there**: `You are here`, the picked place (`Stickney Yards · 2 more`), the name of its one port, or `3 ports`,
+  `1 site`. A name keeps off the route to what is picked where it has another side.
+- **`Routes` is on at the start**, `Lag rings` and `3D tilt` are off. A drag turns the sky, and tilts it only while `3D tilt` is on. The wheel
+  zooms about the mouse, from 0.7 to 3. The pills keep what is picked in its place, or "here". `Reset` leaves `Routes` and `Lag rings`.
+- **The rings** show how far a signal gets in 8, 15, 30 and 60 s of the player's time (3, 6, 12 and 24 min of the game).
+- **Under way the chart is still of the port that the ship left.** The ship has an arrow on a straight way from its last port to the next, whole
+  as far as it has flown. The share is of the time and not of the way. The routes of the chart are not drawn then. In free flight there is no
+  mark, since no feed says where the ship is.
+
+**Ports and sites** (`TacSimChartPlaces`) has a table and a card under it. The table has every port, also those that no flight goes to from
+here, and every landing site. Ports stand by flight time at the first load shown, then those that cannot be planned at that load, then those
+without a route by name. Sites stand in a group for each body, by name. The head of the column names the order, and nothing is marked as the
+best.
+- **With the player's ship at the port of the chart there are two loads**, `Load now` and `Full hold`. Without it, and under way, there is the
+  full hold alone.
+- **`Trade there` goes by the hold.** Empty: how many goods gain there, with a link to Spreads, and no good is named. With cargo: what the
+  player gets for what the port takes, after the Co-op's share. The gain over cost stands there only when all of it was bought at a known price.
+- **The card** has fuel, provisions and hold, the cargo, the launch window, the trade, the quest, what the place is, and for a site the ground.
+  A part that nobody has said is not there. What a place is comes from [the server](08-panel-feeds.md#what-a-place-is) alone. At a site the fuel
+  has a bar with the way out, what is held back for the way home, and the tank.
+- **The reasons in the foot are the lines of the server**, each whole. Only the picked place is asked of `port.passage`, and only when the ship
+  can clear for it, for the server answers few of these questions.
+- **`Queue depart` files the departure on its second press.** Its deed says whether the ship leaves at once or what it waits for.
+- **One act at most brings what lacks**: `Top up` with its price, `Step ashore to restock` aboard at a berth, or `Open the Exchange` when it is
+  not for sale here. None when nothing lacks, on a pad, or when tank and locker take no more.
+- **On a pad** there is one row, the home port. A rig that is out comes home first (`Recover rig 1`).
+
+**Belts** (`TacSimChartBelts`) lists the belts whose rocks are mined from space, by the distance of the body near them and then by name.
+`All`, `Core` and `Frontier` filter the table and pick nothing. A picked belt keeps its card while the filter hides its row.
+- **`Highest price`** is the highest bid of the bulletin for one tonne, with the ore and the port. Before a bulletin was read it says
+  `no prices yet`, and without a bid `no bid now`.
+- **The card asks `port.passage` for the picked belt alone**, by its whole id: a shorter word can be a port for the server.
+- **`Your free hold would bring`** is what the player gets: the free mass and volume, at most what the buyer takes, less the share of the Co-op,
+  in whole credits. An unknown hold is `unknown`, and a hull that takes no ore brings `nothing`.
+- **`Undock for <belt>`** sends `+ship/undock <id>` at a berth on the second press. In free flight `Autopilot to <belt>` stands there with
+  `+helm/autopilot <id>`. When the ship cannot leave, the button is off and the lines of the server stand over it.
+- **`Show the port near it`** picks the port on the body near the belt, where a flight goes to one, and sends nothing.
+- **`Buy license` or `Extend license`** has its price, once the license was read.
 
 ## Content Studio
 

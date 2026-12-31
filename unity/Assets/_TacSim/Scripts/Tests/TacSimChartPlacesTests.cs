@@ -137,7 +137,7 @@ namespace TacSim.Tests
             float down = Map.Places.List.Down;
             var (top, high) = Map.Places.List.Table.PlaceOf("rheasilvia").Value;
             Assert.Greater(down, 0f);
-            Assert.LessOrEqual(top + high, down + 262f);
+            Assert.LessOrEqual(top + high, down + 248f);
             // A press on a row leaves the rows where they are, also one that is half in sight.
             string half = Map.Places.List.Table.Standing.First(row => row.Top < down && row.Top + row.Height > down).Key;
             ChartRig.Wait();

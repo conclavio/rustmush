@@ -13,8 +13,11 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimChartCard
     {
-        /// <summary>The least height of the card, what is between it and the table over it, and the least that its middle keeps.</summary>
-        internal const float Least = 357f, Gap = 10f, LeastMiddle = 72f;
+        /// <summary>
+        /// The least height of the card, what is between it and the table over it, and the least that its middle keeps. With two reasons of two
+        /// lines in the foot the whole launch window is still in sight then.
+        /// </summary>
+        internal const float Least = 371f, Gap = 10f, LeastMiddle = 72f;
 
         private const float Pad = 15f, KickerTop = 17f, TitleTop = 32f, LineTop = 61f, HeadHeight = 87f, WithoutLine = 19f, Diamond = TacSimKitTable.DiamondSize, DiamondGap = 7f;
         private const float MiddlePad = 10f, Between = 8f, Inset = 11f, Row = 18f, Word = 17f, SmallLine = 16f, WindowRow = 20f, NameGap = 9f, LabelWide = 62f;

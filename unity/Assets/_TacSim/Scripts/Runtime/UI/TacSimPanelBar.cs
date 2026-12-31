@@ -52,6 +52,7 @@ namespace TacSim.UI
         private readonly Text _state;
         private bool _hidden;
         private bool _laidOut;
+        private float _laidOutAt;
 
         /// <summary>The menu that drops from the last word of the bar.</summary>
         public TacSimEscMenu Menu { get; }
@@ -313,8 +314,9 @@ namespace TacSim.UI
 
         private void LayOut()
         {
-            if (_laidOut) return;
-            _laidOut = true;
+            // The words are as wide as their letters, and those stand on whole pixels.
+            if (_laidOut && _laidOutAt == _canvas.scaleFactor) return;
+            (_laidOut, _laidOutAt) = (true, _canvas.scaleFactor);
             float x = 14f;
             Stand(_mark.rectTransform, ref x, 11f, 11f, 7f);
             Stand(_state.rectTransform, ref x, _state.preferredWidth, 0f, 0f);
@@ -336,6 +338,8 @@ namespace TacSim.UI
             const float side = TacSimFrameLayout.SideMargin;
             TacSimBarParts.Place(_bar, Vector2.one, Vector2.one, new Vector2(-side - width, -top - TacSimFrameLayout.BarHeight), new Vector2(-side, -top));
             if (_place != null) _place.offsetMax = new Vector2(-side - width - TacSimFrameLayout.Gap, -top);
+            // The bar hangs at its right end, so at some scales another width moves the words by a part of a pixel, and they have to find theirs again.
+            foreach (var text in _bar.GetComponentsInChildren<Text>()) text.SetVerticesDirty();
         }
 
         /// <summary>Puts a part at x, in the middle of the height or over all of it, and moves x behind it.</summary>
