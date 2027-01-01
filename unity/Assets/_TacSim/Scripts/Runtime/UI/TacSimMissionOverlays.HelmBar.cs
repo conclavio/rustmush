@@ -13,12 +13,15 @@ namespace TacSim.UI
         private readonly List<string> _spaceHelmSlotLabels = new List<string>(8);
         private readonly List<OverlaySlotChrome> _spaceHelmSlotChrome = new List<OverlaySlotChrome>(8);
 
-        public bool IsSpaceHelmActionBarActive => _seatedAtHelm && _orbitalOpsBar != null && _orbitalOpsBar.activeSelf;
+        /// <summary>A row of it can be seen. On a passage and at a berth it stands empty, and the numbers belong to the strip under it.</summary>
+        public bool IsSpaceHelmActionBarActive => _seatedAtHelm && _orbitalOpsBar != null && _orbitalOpsBar.activeSelf &&
+            _spaceHelmSlotChrome.Exists(slot => slot.Button != null && slot.Button.gameObject.activeInHierarchy);
 
         public bool TriggerSpaceHelmActionSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= _spaceHelmSlotActions.Count) return false;
             var button = slotIndex < _spaceHelmSlotChrome.Count ? _spaceHelmSlotChrome[slotIndex].Button : null;
+            if (button != null && !button.gameObject.activeInHierarchy) return false;
             if (button != null && !button.interactable)
             {
                 var order = button.GetComponent<TacSimOrderButton>();

@@ -212,11 +212,44 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>
+        /// Before every part that asks which helm stands. The header on foot and the chart count the time that is left as well, so an encounter stops the
+        /// clock for everybody aboard. Ashore no frame of the cockpit comes.
+        /// </summary>
+        private void FollowHelm()
+        {
+            TradeState?.HoldVoyageClock(SpaceStage != null && SpaceStage.FlightMode == "bubble");
+            Hud.FollowHelmState();
+        }
+
+        /// <summary>What the holotank shows, by the three words of `Ops`. <c>ui:cycle_holo</c> steps through the same.</summary>
+        private bool TurnsBridgeHoloTable(string command)
+        {
+            BridgeHoloMode mode;
+            switch (command)
+            {
+                case "ui:holo_auto": mode = BridgeHoloMode.Auto; break;
+                case "ui:holo_solar": mode = BridgeHoloMode.SolarSystem; break;
+                case "ui:holo_local": mode = BridgeHoloMode.LocalBubble; break;
+                default: return false;
+            }
+            if (ShipInterior != null)
+            {
+                ShipInterior.SetHoloDisplayMode(mode);
+                TellBridgeHoloTable(mode);
+            }
+            RefreshBridgeHoloControlsStrip();
+            return true;
+        }
+
         private void CycleBridgeHoloTableMode()
         {
-            if (ShipInterior == null) return;
+            if (ShipInterior != null) TellBridgeHoloTable(ShipInterior.CycleHoloDisplayMode());
+        }
+
+        private void TellBridgeHoloTable(BridgeHoloMode mode)
+        {
             if (Audio != null) Audio.PlayUiClick();
-            var mode = ShipInterior.CycleHoloDisplayMode();
             string shortLbl = mode == BridgeHoloMode.SolarSystem
                 ? "HOLO: SOLAR"
                 : (mode == BridgeHoloMode.LocalBubble ? "HOLO: LOCAL" : "HOLO: AUTO");
@@ -229,6 +262,7 @@ namespace TacSim.Core
             Player.IsSeatedAtHelm = true;
             Hud?.SetFocusedInteractable(null);
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
+            TakeStage();
             if (ShipInterior.HelmSeatStandSpot != null)
                 Player.TeleportTo(ShipInterior.HelmSeatStandSpot.position, 0f);
 
@@ -256,6 +290,14 @@ namespace TacSim.Core
                 _ws.SendLine(takeCommand);
         }
 
+        /// <summary>The HUD knows of the seat at once, and not only with the next frame: its parts are drawn in this one.</summary>
+        private void TakeStage()
+        {
+            if (Hud == null) return;
+            Hud.Stage = ActiveStage;
+            Hud.FollowHelmState();
+        }
+
         private void StandFromHelm()
         {
             SpaceStage.StopDockingSession();
@@ -278,6 +320,7 @@ namespace TacSim.Core
             }
             if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
+            TakeStage();
             CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
             _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ThirdPersonWalk, isAboardShip: true);
             Hud.RefreshContextualQuickActions($"interior:{activeComp}", isSeatedAtHelm: false);

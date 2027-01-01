@@ -585,8 +585,11 @@ namespace TacSim.UI
         /// <summary>What comes next, for a window with a line for it.</summary>
         public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) || !mining.HasMineStep && TryGetSiteAct(GetTrackedActiveQuest(), out act) ? act.Words : mining.FormatPrepHintLine();
 
-        private static string HomeOf(MushActiveQuest quest) =>
-            InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) ?? "ceres";
+        private static string HomeOf(MushActiveQuest quest) => HomeToldBy(quest) ?? "ceres";
+
+        /// <summary>The port of the last room that the steps name, or null when they name none.</summary>
+        private static string HomeToldBy(MushActiveQuest quest) =>
+            InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) is { Length: > 0 } port ? port : null;
 
         /// <summary>
         /// The landing site of a mining quest: the first one that its steps name, done or not. A quest that was accepted before

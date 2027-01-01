@@ -236,6 +236,23 @@ namespace TacSim.Tests
             Assert.IsNull(scan.GetComponent<TacSimOrderButton>().Reason);
         }
 
+        /// <summary>A ship of which nobody has said how its hull is has no whole hull, and no standard emissions.</summary>
+        [Test]
+        public void WhatTheLastFrameSaid_IsKnownForEachByItself()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            (bool, bool, bool) Has() => (space.HasHullPct, space.HasHeat, space.HasEmcon);
+            Assert.AreEqual((false, false, false), Has());
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{""mode"":""docked"",""hull_pct"":91,""heat_permille"":0,""emcon"":""standard""}"));
+            Assert.AreEqual((true, true, true), Has());
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{""mode"":""docked"",""hull_pct"":null,""decoys_remaining"":4}"));
+            Assert.AreEqual((false, false, false), Has());
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{""mode"":""docked"",""hull_pct"":0,""emcon"":""""}"));
+            Assert.AreEqual((true, false, false), Has());
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{""active"":false}"));
+            Assert.AreEqual((false, false, false), Has());
+        }
+
         [Test]
         public void CL8e_TheHelmBarAndTheSheetFollowTheRows()
         {

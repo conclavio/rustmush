@@ -1585,6 +1585,7 @@ namespace TacSim.Core
             if (Hud == null) return;
             TacSimActiveStage stage = overrideStage ?? ActiveStage;
             Hud.Stage = stage;
+            FollowHelm();
 
             // Update corner tactical minimap (self-throttled inside SyncMinimap)
             if (Hud.Minimap != null)
@@ -1745,7 +1746,7 @@ namespace TacSim.Core
                 }
                 case TacSimActiveStage.PlanetarySurface:
                 {
-                    int batt = SurfaceStage != null ? SurfaceStage.BatteryPct : 100;
+                    int? batt = SurfaceStage != null ? SurfaceStage.ChargePct : null;
                     int hop = SurfaceStage != null ? SurfaceStage.HopperLoadedTonnes : 0;
                     int hopCap = SurfaceStage != null ? Mathf.Max(1, SurfaceStage.HopperCapacityTonnes) : 6;
                     Hud.UnitFrames.UpdatePlayerFrame(
@@ -1753,9 +1754,9 @@ namespace TacSim.Core
                         new Color(0.48f, 0.34f, 0.14f, 0.96f),
                         $"ROVER RIG {SurfaceStage?.AddressedRigSlot ?? 1}",
                         SurfaceStage?.ActiveSiteTitle ?? "Planetary Surface",
-                        batt / 100f,
-                        $"BATTERY {batt}%",
-                        batt > 30 ? new Color(0.24f, 0.78f, 0.44f, 0.95f) : new Color(0.92f, 0.32f, 0.22f, 0.95f),
+                        (batt ?? 0) / 100f,
+                        $"BATTERY {batt?.ToString() ?? "?"}%",
+                        batt == null ? new Color(0.5f, 0.56f, 0.62f, 0.95f) : batt > 30 ? new Color(0.24f, 0.78f, 0.44f, 0.95f) : new Color(0.92f, 0.32f, 0.22f, 0.95f),
                         hop / (float)hopCap,
                         $"HOPPER {hop}/{hopCap} t",
                         new Color(0.24f, 0.74f, 0.92f, 0.95f),
@@ -3061,6 +3062,7 @@ namespace TacSim.Core
                 RefreshBridgeHoloControlsStrip();
                 return;
             }
+            if (TurnsBridgeHoloTable(cmd)) return;
             if (cmd == "ui:holo_zoom_in")
             {
                 Audio?.PlayUiClick();

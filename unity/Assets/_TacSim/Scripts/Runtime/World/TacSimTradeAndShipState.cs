@@ -4361,8 +4361,40 @@ namespace TacSim.World
                 return -1;
             if (VoyageCapturedAtUnscaledTime < 0f)
                 return VoyageEtaRealSeconds;
-            long elapsed = (long)Mathf.Max(0f, currentUnscaledTimeS - VoyageCapturedAtUnscaledTime);
+            long elapsed = (long)Mathf.Max(0f, VoyageClockAt(currentUnscaledTimeS) - VoyageCapturedAtUnscaledTime);
             return Math.Max(0L, VoyageEtaRealSeconds - elapsed);
+        }
+
+        /// <summary>The real seconds until the ship arrives, below 0 once that time has passed, or null while nobody has said it.</summary>
+        internal long? SecondsUntilArrival(float now)
+        {
+            if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0) return null;
+            return VoyageCapturedAtUnscaledTime < 0f ? VoyageEtaRealSeconds : VoyageEtaRealSeconds - (long)Mathf.Max(0f, VoyageClockAt(now) - VoyageCapturedAtUnscaledTime);
+        }
+
+        /// <summary>When the clock of the voyage was stopped, or null while it goes.</summary>
+        private float? _voyageClockHeldAt;
+        private float VoyageClockAt(float now) => _voyageClockHeldAt is { } held && held < now ? held : now;
+        /// <summary>How many seconds the clock of the voyage stands still by now.</summary>
+        internal float VoyageClockHeldFor(float now) => now - VoyageClockAt(now);
+
+        /// <summary>
+        /// An encounter stops the passage, and the hour of arrival moves on with it. So the time that is left stands still meanwhile, in every window,
+        /// and goes on from there after it. An answer that comes meanwhile counts from itself. It may run in every frame.
+        /// </summary>
+        internal void HoldVoyageClock(bool isHeld)
+        {
+            if (isHeld == _voyageClockHeldAt.HasValue) return;
+            float now = Time.unscaledTime;
+            if (isHeld)
+            {
+                _voyageClockHeldAt = now;
+                return;
+            }
+            if (VoyageCapturedAtUnscaledTime >= 0f) VoyageCapturedAtUnscaledTime += Mathf.Max(0f, now - Mathf.Max(_voyageClockHeldAt.Value, VoyageCapturedAtUnscaledTime));
+            _voyageClockHeldAt = null;
+            _feedStore?.Refresh("port.trade", "ship");
+            _feedStore?.Refresh(TacSim.UI.TacSimSailingPlan.Feed, "hulls");
         }
 
         public static string FormatRealCountdown(long seconds)
@@ -4637,6 +4669,7 @@ namespace TacSim.World
             _aboardHullId = string.Empty;
             _emptyBayOf = string.Empty;
             ClearVoyageState();
+            _voyageClockHeldAt = null;
             _hasHydratedPortTradeBaseline = false;
             _hasShipBaseline = false;
             _lastTradeDeltas.Clear();
@@ -4665,7 +4698,7 @@ namespace TacSim.World
             Passages.Follow(store);
             // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
             if (!_askedAtArrival && IsOnPassage && VoyageEtaRealSeconds > 0 &&
-                Time.unscaledTime > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
+                VoyageClockAt(Time.unscaledTime) > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
             {
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");

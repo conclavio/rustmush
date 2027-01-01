@@ -228,6 +228,10 @@ namespace TacSim.Space
         public float ProgradePitchDeg { get; private set; }
         public float ThrottlePermille { get; private set; }
         public bool HasHullVitals { get; private set; }
+        /// <summary>Whether the last frame said it. Each of these keeps its last value also after a frame without it, and <see cref="HasHullVitals"/> stands for all of them together.</summary>
+        internal bool HasEmcon { get; private set; }
+        internal bool HasHeat { get; private set; }
+        internal bool HasHullPct { get; private set; }
         public int HullIntegrityPct { get; private set; } = 100;
         public int HeatPermille { get; private set; }
         public bool HasDeltaV { get; private set; }
@@ -3990,6 +3994,8 @@ namespace TacSim.Space
         public void ApplyBridgeState(JsonNode cockpit)
         {
             _orderFrame = cockpit;
+            HasEmcon = cockpit != null && !string.IsNullOrWhiteSpace(cockpit.Str("emcon", string.Empty));
+            (HasHeat, HasHullPct) = (cockpit != null && cockpit["heat_permille"].IsNumber, cockpit != null && cockpit["hull_pct"].IsNumber);
             var bridge = cockpit?["bridge"];
             bool seated = bridge != null && bridge.IsObject;
             FlightMode = cockpit?.Str("mode", string.Empty) ?? string.Empty;

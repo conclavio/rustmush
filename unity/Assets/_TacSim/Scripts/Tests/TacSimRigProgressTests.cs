@@ -22,6 +22,42 @@ namespace TacSim.Tests
         internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null") => JsonNode.Parse(
             $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"", ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
 
+        /// <summary>A charge that nobody told is unknown: not 100, and not that of the rig before.</summary>
+        [Test]
+        public void AChargeThatNobodyTold_IsUnknown()
+        {
+            var root = new GameObject("Charge");
+            try
+            {
+                var game = root.AddComponent<TacSimGameCoordinator>();
+                game.EnsureSubsystems();
+                var surface = game.SurfaceStage;
+                surface.EnterSurfaceMode();
+                Assert.IsFalse(surface.IsChargeKnown);
+                void Map(string one, string two) => surface.ApplySiteMapFrame(JsonNode.Parse($@"{{""width"":2,""height"":2,""rows"":["".."",""..""],""site"":{{""site"":""Occator Ridge"",""family"":""strategic"",""addressed"":1,
+                    ""grid"":{{""x0"":0,""y0"":0,""span"":2,""cell_cm"":1000}},""hold"":{{""room_t"":80}},""readings"":[],""rigs"":[{{""slot"":1,""cell"":[1,1],""hopper_kg"":0,""hopper_capacity_kg"":6000{one}}},{{""slot"":2,""cell"":null,""hopper_kg"":0,""hopper_capacity_kg"":6000{two}}}]}}}}"));
+                Map(@",""charge_pct"":71", @",""charge_pct"":20");
+                Assert.AreEqual(((int?)71, (int?)71, (int?)20), (surface.ChargePct, surface.OwnedRigs[0].ChargePct, surface.OwnedRigs[1].ChargePct));
+                Assert.IsTrue(surface.OwnedRigs[1].IsLowBattery);
+                // The status of a rig has no such key, so the word of the map stands.
+                surface.ApplyTvStatusFrame(Status(1, "out", "null"));
+                Assert.AreEqual(71, surface.ChargePct);
+
+                Map(string.Empty, string.Empty);
+                Assert.IsFalse(surface.IsChargeKnown, "a map without the key");
+                Map(@",""charge_pct"":71", string.Empty);
+                Map(@",""charge_pct"":null", string.Empty);
+                Assert.AreEqual((false, false, false), (surface.IsChargeKnown, surface.OwnedRigs[0].IsChargeKnown, surface.OwnedRigs[1].IsChargeKnown));
+                Assert.IsFalse(surface.OwnedRigs[1].IsLowBattery || surface.OwnedRigs[1].NeedsAttention);
+                game.Hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("BATTERY: ?%", string.Join("\n", game.Hud.GetComponentsInChildren<Text>(true).Select(text => text.text)));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
         // ---- The words and the time -------------------------------------------------------------------------
 
         [TestCase("launch", "Going down the ramp")]

@@ -1,0 +1,53 @@
+using System;
+using System.Globalization;
+
+namespace TacSim.World
+{
+    /// <summary>The words of the quiet helm for times, speeds and the words of `space.cockpit`. Plain text. What nobody has said is `unknown` or nothing, and never 0.</summary>
+    internal static class TacSimHelmWords
+    {
+        internal const string Unknown = "unknown", DueNow = "due now", UnknownTime = "arrival time unknown", NoStation = "No station";
+
+        /// <summary>`2 d 9 h`, `7 h 41 min`, `33:20` and `8:12` for less than an hour, `due now`, or `unknown`.</summary>
+        internal static string TimeLeft(long? seconds) => !(seconds is { } left) ? Unknown : left <= 0L ? DueNow
+            : left < 3_600L ? $"{left / 60L}:{left % 60L:00}" : left < 86_400L ? $"{left / 3_600L} h {left % 3_600L / 60L:00} min" : $"{left / 86_400L} d {left % 86_400L / 3_600L} h";
+
+        /// <summary>`about 01:06 (08:06 UTC) tomorrow (7.7 game days)`, or `was due about 01:06 (08:06 UTC) today`.</summary>
+        /// <param name="seconds">The real seconds until then, below 0 when it has passed, or null.</param>
+        internal static string UnderTime(long? seconds, long nowUtc)
+        {
+            if (!(seconds is { } left)) return UnknownTime;
+            long there = nowUtc + left;
+            if (left > 0L) return $"about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, nowUtc)} ({(left * TacSimIcRate.Now / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} game days)";
+            int days = (TacSimOwnTime.DateOf(nowUtc) - TacSimOwnTime.DateOf(there)).Days;
+            return $"was due about {TacSimOwnTime.Clock(there)} {(days <= 0 ? "today" : days == 1 ? "yesterday" : $"{days} days ago")}";
+        }
+
+        /// <summary>The same as a part of a line, such as the one in the header: `arrives in 4 h 00 min`.</summary>
+        internal static string Arrives(long? seconds) => !(seconds is { } left) ? UnknownTime : left <= 0L ? DueNow : $"arrives in {TimeLeft(left)}";
+
+        /// <summary>`559.9 km/s`, or `3,047 m/s` under 10 km/s. Nothing for a ship that does not move.</summary>
+        internal static string Speed(float mps)
+        {
+            double whole = Math.Round(mps, MidpointRounding.AwayFromZero);
+            return whole <= 0.0 ? string.Empty : whole < 10_000.0 ? $"{whole.ToString("#,0", CultureInfo.InvariantCulture)} m/s" : $"{(mps / 1000.0).ToString("#,0.0", CultureInfo.InvariantCulture)} km/s";
+        }
+
+        /// <summary>A station of the bridge, by the word of `+helm/station`.</summary>
+        internal static string SeatName(string slug) => Word(slug) switch
+        {
+            "" or "none" or "off" => NoStation, "ew" => "Electronic warfare", "flight_ops" => "Flight ops", var other => Capital(Spaced(other)),
+        };
+
+        /// <summary>A part of the ship that has a fault, as it stands within a line.</summary>
+        internal static string SystemName(string slug) => Word(slug) switch { "pdc" => "point defense", "sensor" => "sensors", var other => Spaced(other) };
+
+        /// <summary>How much the ship gives away of itself, by the word of `+helm/emcon`. Nothing when nobody has said.</summary>
+        internal static string Emissions(string slug) => Word(slug) switch { "std" => "Standard", var other => Capital(Spaced(other)) };
+
+        private static string Word(string slug) => (slug ?? string.Empty).Trim().ToLowerInvariant();
+        /// <summary>A word that this client does not know stands as it came, but for its underscores.</summary>
+        private static string Spaced(string word) => word.Replace('_', ' ');
+        private static string Capital(string word) => word.Length == 0 ? word : word.Substring(0, 1).ToUpperInvariant() + word.Substring(1);
+    }
+}

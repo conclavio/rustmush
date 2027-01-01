@@ -285,6 +285,27 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>
+        /// What the quest on this pad asks for now, for the panel of the helm: the tracked one, or else the first that has something to do here. It also
+        /// covers a quest that only scans and sounds.
+        /// </summary>
+        /// <param name="home">The port to fly home to, or null when no step names one. Then there is no <see cref="TacSimPadStep.FlyHome"/>.</param>
+        internal bool TryGetPadStep(out TacSimPadAct act, out string home)
+        {
+            (act, home) = (default, null);
+            if (LatestPanel == null) return false;
+            var tracked = GetTrackedActiveQuest();
+            foreach (var quest in new[] { tracked }.Concat(LatestPanel.Active.Where(quest => quest != tracked)))
+            {
+                if (quest == null || !TryGetSiteAct(quest, out var does)) continue;
+                string port = HomeToldBy(quest);
+                if (does.Step == TacSimPadStep.FlyHome && port == null) continue;
+                (act, home) = (does, port);
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>The next step is done in the room where the player stands, and it has no window: its instructions say how.</summary>
         private bool IsDoneHere(MushQuestCheckpoint step) =>
             step != null && TacSimStepPlace.Of(step).Is == TacSimStepPlace.Kind.Room && IsRoomOf(step, _shownRoomEntry) &&

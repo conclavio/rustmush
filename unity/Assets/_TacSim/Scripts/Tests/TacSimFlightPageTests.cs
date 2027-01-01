@@ -31,7 +31,8 @@ namespace TacSim.Tests
 
         [TestCase(-1L, "arrival time unknown")]
         [TestCase(0L, "due now")]
-        [TestCase(1L, "00:01")]
+        [TestCase(1L, "0:01")]
+        [TestCase(492L, "8:12")]
         [TestCase(2_000L, "33:20")]
         [TestCase(3_600L, "1 h 00 min")]
         [TestCase(14_400L, "4 h 00 min")]

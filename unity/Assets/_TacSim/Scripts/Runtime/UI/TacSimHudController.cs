@@ -204,8 +204,9 @@ namespace TacSim.UI
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
+            FollowHelmState();
             // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.
-            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
+            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls) || HelmState.IsQuiet, feeds);
             if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing)
             {
                 _drawLegsAt = Time.unscaledTime + 1f;
@@ -487,6 +488,7 @@ namespace TacSim.UI
             ResetOffers();
             ResetPlace();
             ResetQuickBar();
+            ResetHelm();
             ResetNotices();
             ResetLog();
             if (_passwordInput != null) _passwordInput.text = string.Empty;
@@ -1559,6 +1561,9 @@ namespace TacSim.UI
             if (slotIndex < 0) return false;
             if (Overlays != null && Overlays.IsArenaLiveCombatActive && TacSim.Arena.OocArenaController.IsThrottleKey(KeyCode.Alpha1 + slotIndex))
                 return false;
+            // What a number means has just changed: the strip with its windows gave way to a row with guns, or came back.
+            FollowHelmState();
+            if (Time.unscaledTime < HelmKeysRestUntil) return false;
             string stance = ActiveActionBarContext;
             bool fired = false;
             if (Overlays != null && Overlays.IsSurfaceActionBarActive)

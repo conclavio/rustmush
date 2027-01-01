@@ -512,6 +512,10 @@ namespace TacSim.Net
         /// <summary>The tag on a command that the game offers inside a line (`mush_proto::OFFER_TAG`).</summary>
         private const string OfferTag = "offer";
 
+        /// <summary>The commands that the game offers inside this line, in their order, such as the one that is asked for once more. Each is whole.</summary>
+        internal static List<string> OfferedCommands(JsonNode richText) =>
+            richText?.AsArray()?.Where(span => span.IsObject && span.Str("tag", string.Empty) == OfferTag).Select(span => span.Str("text", string.Empty).Trim()).Where(command => command.Length > 0).ToList() ?? new List<string>();
+
         /// <summary>Whether another person wrote a part of this line. Their words are shown, and nothing is read from them.</summary>
         public static bool HasPlayerText(JsonNode richText) => HasTag(richText, PlayerTextTag);
 

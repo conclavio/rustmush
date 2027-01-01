@@ -16,7 +16,7 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimFlightPage
     {
-        internal const string OrdersName = "FlightOrders", CardName = "FlightCard", UnknownTime = "arrival time unknown", DueNow = "due now", ForThePort = "New orders for the port ahead can be added there:", OpenThePlan = "Open the plan";
+        internal const string OrdersName = "FlightOrders", CardName = "FlightCard", UnknownTime = TacSimHelmWords.UnknownTime, ForThePort = "New orders for the port ahead can be added there:", OpenThePlan = "Open the plan";
         internal const float LeastCard = 252f;
         private const float Pad = 23f, Right = 431f, LeftWide = 380f, UnderCard = 22f, LegRow = 24f, LegLine = 18f, MarkSize = 12f;
         private static readonly TacSimKitColumn[] Columns =
@@ -65,15 +65,20 @@ namespace TacSim.UI
         }
 
         /// <summary>The passage of the ship, leg by leg, or null while nobody has said.</summary>
-        internal static TacSimPassageNow NowOf(TacSimHudController hud) =>
-            RowOf(hud) is { } row ? TacSimPassageNow.Of(row, hud.HullsView.Frame, TacSimTravelFeeds.SecondsSince(hud.HullsView.Frame, Time.unscaledTime)) : null;
+        internal static TacSimPassageNow NowOf(TacSimHudController hud) => RowOf(hud) is { } row ? TacSimPassageNow.Of(row, hud.HullsView.Frame, PassedSince(hud)) : null;
 
-        /// <summary>`4 h 00 min`, `1 d 4 h`, and `33:20` for less than an hour.</summary>
-        internal static string TimeLeft(long seconds) => seconds < 0L ? UnknownTime : seconds == 0L ? DueNow
-            : seconds < 3_600L ? $"{seconds / 60L:00}:{seconds % 60L:00}" : seconds < 86_400L ? $"{seconds / 3_600L} h {seconds % 3_600L / 60L:00} min" : $"{seconds / 86_400L} d {seconds % 86_400L / 3_600L} h";
+        /// <summary>The passage that the ship is cleared for and has not begun, or null.</summary>
+        internal static TacSimPassagePending PendingOf(TacSimHudController hud) => RowOf(hud) is { } row ? TacSimPassagePending.Of(row, hud.HullsView.Frame, PassedSince(hud)) : null;
+
+        /// <summary>The real seconds since the answer with the legs came, without those of an encounter: it stops the passage.</summary>
+        private static double PassedSince(TacSimHudController hud) =>
+            Math.Max(0.0, TacSimTravelFeeds.SecondsSince(hud.HullsView.Frame, Time.unscaledTime) - (hud.Trade?.VoyageClockHeldFor(Time.unscaledTime) ?? 0f));
+
+        /// <summary>`4 h 00 min`, `1 d 4 h`, and `33:20` or `8:12` for less than an hour, as at the helm.</summary>
+        internal static string TimeLeft(long seconds) => seconds < 0L ? UnknownTime : TacSimHelmWords.TimeLeft(seconds);
 
         /// <summary>Where each leg ends, by the times of the legs themselves. Null when the server did not say all of them.</summary>
-        private static List<float> SharesOf(JsonNode legs)
+        internal static List<float> SharesOf(JsonNode legs)
         {
             var secs = (legs.AsArray() ?? new List<JsonNode>()).Select(leg => leg["ic_secs"].IsNumber ? leg.Long("ic_secs") : 0L).ToList();
             if (secs.Count == 0 || secs.Exists(one => one <= 0L)) return null;

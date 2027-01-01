@@ -474,10 +474,15 @@ namespace TacSim.UI
             },
         };
 
+        private const string Sails = "sail:";
+
+        /// <summary>The port that the next step of the tracked quest is a flight to from this berth, by the card of the tracker, or null. It says so also while the card is put away.</summary>
+        internal string NextFlight => CanSail && _card?.Main?.Id is { } id && id.LastIndexOf(Sails, StringComparison.Ordinal) is >= 0 and var at ? id.Substring(at + Sails.Length) : null;
+
         /// <summary>Picks the port and opens the desk where the departure is made. It never departs.</summary>
         private TacSimAct SailTo(QuestDestinationHint to) => new TacSimAct
         {
-            Id = $"sail:{to.PortId}", Label = $"Sail to {to.PortLabel}", Kind = TacSimKitKind.Way, Local = () =>
+            Id = Sails + to.PortId, Label = $"Sail to {to.PortLabel}", Kind = TacSimKitKind.Way, Local = () =>
             {
                 _boundTradeState?.PickTrip(to.PortId);
                 OnCommandRequested?.Invoke(OpenSailing);

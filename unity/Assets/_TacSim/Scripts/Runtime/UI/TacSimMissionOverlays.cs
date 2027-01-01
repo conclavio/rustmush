@@ -5675,12 +5675,12 @@ namespace TacSim.UI
             RefreshSurfacePostureLabel();
 
             bool isHopperFull = _surface.HopperCapacityTonnes > 0 && _surface.HopperLoadedTonnes >= _surface.HopperCapacityTonnes;
-            bool isLowBattery = _surface.BatteryPct <= 25;
+            bool isLowBattery = _surface.ChargePct <= 25;
             string gaugeAlertTag = isLowBattery && isHopperFull
                 ? "   [HOPPER FULL · LOW BATTERY]"
                 : (isHopperFull ? "   [HOPPER FULL]" : (isLowBattery ? "   [LOW BATTERY]" : string.Empty));
             _surfaceHeaderText.text = $"{_surface.ActiveSiteTitle.ToUpperInvariant()} — RIG {_surface.AddressedRigSlot} [{_surface.ActiveOreFamily.ToUpperInvariant()}]";
-            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.BatteryPct}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
+            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.ChargeWords}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
             _surfaceGaugesText.color = isLowBattery
                 ? new Color(1.0f, 0.48f, 0.42f)
                 : (isHopperFull ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.55f, 0.95f, 0.78f));
@@ -5707,7 +5707,7 @@ namespace TacSim.UI
             bool isRigAway = _surface.AddressedRigIsAway;
             bool isRigInBay = _surface.AddressedRigIsInBay;
             bool isRigElsewhere = !_surface.RigOnGround && _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0;
-            bool isBatteryDead = _surface.BatteryPct <= 0;
+            bool isBatteryDead = _surface.ChargePct <= 0;
             SurfaceBayStatusSnapshot = isRigAway
                 ? $"AWAY — RIG {_surface.AddressedRigSlot} ON ANOTHER SITE"
                 : isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}"
@@ -5762,7 +5762,7 @@ namespace TacSim.UI
                     _surfAutoPlanBtnLbl.text = isBatteryDead
                         ? "0% BAT — PLAN"
                         : (isLowBattery
-                            ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
+                            ? $"LOW BAT ({_surface.ChargeWords}%) — PLAN"
                             : _surface.HasEchoes ? "PLAN (PLAIN ORE)" : $"AUTO-FILL ({targetsCsv})");
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = !autoPlanInteractable
@@ -5857,7 +5857,7 @@ namespace TacSim.UI
                     _surfFleetTriageSlot = lowBatPick.Slot;
                     _surfFleetTriageCmd = $"+tv/{lowBatPick.Slot} recover go";
                     if (_surfFleetTriageBtnLbl != null)
-                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{lowBatPick.Slot} ({lowBatPick.ChargePct}%)";
+                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{lowBatPick.Slot} ({lowBatPick.ChargeWords}%)";
                     if (_surfFleetTriageBtnImg != null)
                         _surfFleetTriageBtnImg.color = new Color(0.70f, 0.18f, 0.16f);
                 }
@@ -5958,7 +5958,7 @@ namespace TacSim.UI
             float hopperFrac = _surface.HopperCapacityTonnes > 0
                 ? Mathf.Clamp01(_surface.HopperLoadedTonnes / (float)_surface.HopperCapacityTonnes)
                 : 0f;
-            SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.BatteryPct}%", 1f - Mathf.Clamp01(_surface.BatteryPct / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
+            SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.ChargeWords}%", 1f - Mathf.Clamp01((_surface.ChargePct ?? 100) / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
             SetOverlaySlotStatus("Surface Rig", 4, _surface.HopperLoadedTonnes > 0 ? $"{_surface.HopperLoadedTonnes}t" : "Empty", hopperFrac, new Color(0.55f, 0.90f, 1f, 0.95f));
 
             SurfaceRigButtonLabelsSnapshot = string.Empty;
@@ -5997,7 +5997,7 @@ namespace TacSim.UI
                                 ? " FULL/LOW"
                                 : (r.IsHopperFull ? " FULL" : (r.IsLowBattery ? " LOW" : string.Empty));
                             string bayTag = r.IsAway ? " AWAY" : r.IsInBay ? " BAY" : string.Empty;
-                            string btnTxt = $"RIG {r.Slot} ({r.ChargePct}%{hopSuffix}{alertTag}{bayTag})";
+                            string btnTxt = $"RIG {r.Slot} ({r.ChargeWords}%{hopSuffix}{alertTag}{bayTag})";
                             if (_surfaceRigBtnLabels[i] != null)
                                 _surfaceRigBtnLabels[i].text = btnTxt;
                             if (rigBtnSb.Length > 0) rigBtnSb.Append(" | ");
@@ -6009,7 +6009,7 @@ namespace TacSim.UI
                                 InactiveRigAlertCountForTests++;
                                 string reason = r.IsHopperFull && r.IsLowBattery
                                     ? "HOPPER FULL · LOW BATTERY"
-                                    : (r.IsHopperFull ? "HOPPER FULL" : $"LOW BATTERY ({r.ChargePct}%)");
+                                    : (r.IsHopperFull ? "HOPPER FULL" : $"LOW BATTERY ({r.ChargeWords}%)");
                                 inactiveRigAlerts.Add($"<color=#FFAA44><b>[RIG {r.Slot} ALERT: {reason}]</b></color> Switch to Rig {r.Slot} to unload or recover.");
                             }
                         }
@@ -6048,7 +6048,7 @@ namespace TacSim.UI
             if (isHopperFull)
                 sb.AppendLine($"<color=#FFCC55><b>[HOPPER FULL — UNLOAD/RECOVER]</b></color> Hopper at {_surface.HopperLoadedTonnes}/{_surface.HopperCapacityTonnes}t — unload at pad or recover rig.");
             if (isLowBattery)
-                sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.BatteryPct}% — recover rig to recharge.");
+                sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.ChargeWords}% — recover rig to recharge.");
             for (int a = 0; a < inactiveRigAlerts.Count; a++)
                 sb.AppendLine(inactiveRigAlerts[a]);
             if (!string.IsNullOrEmpty(SurfaceFleetTriageSnapshot))

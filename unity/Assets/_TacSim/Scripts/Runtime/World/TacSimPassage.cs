@@ -474,6 +474,11 @@ namespace TacSim.World
         /// <summary>The ports that she can clear for, or null while nobody has said.</summary>
         public List<TacSimDestination> Ports => View(null).Ports;
 
+        /// <summary>Why the ship can clear for no port now, in the words of the server, such as for a passenger. Null when there is one.</summary>
+        internal string WhyNoPlaces => View(null) is { } all && !(all.Ports?.Count > 0) && all.Passage.Reason.Length > 0 ? all.Passage.Reason : null;
+        /// <summary>What became of the question for them. An answer can also say that there is none.</summary>
+        internal PortSectionState PlacesState => View(null).Passage.State;
+
         /// <summary>The market where she lies, or null while nobody has said, and at sea.</summary>
         public string From => View(null).From;
         /// <summary>What that place is, or null.</summary>

@@ -45,6 +45,32 @@ namespace TacSim.Tests
             }
             Assert.Greater(legs, 12);
         }
+
+        /// <summary>A clearance that is out has its own plan, and the hours count from when the berth lets go.</summary>
+        [Test]
+        public void AShipThatIsCleared_HasItsPlan()
+        {
+            var view = HullsFeed.Sampled("port_fleet");
+            var hull = view.Data["rows"].AsArray().Find(row => row.Bool("is_commanded"));
+            var pending = TacSimPassagePending.Of(hull, view.Frame);
+            var plan = hull["voyage"]["pending"]["plan"];
+            Assert.AreEqual(("Ceres Freeport", (long?)plan.Long("total_ic_secs"), (long?)0L, (int?)1, (int?)1000, (long?)plan.Long("depart_ic")),
+                (pending.ToName, pending.TotalIcSecs, pending.CoastIcSecs, pending.Legs, pending.ThrottlePermille, pending.DepartIc));
+            double whole = plan.Long("total_ic_secs") / 24.0;
+            Assert.AreEqual(whole, pending.SecondsLeft.Value, 0.01, "it leaves now");
+
+            hull["voyage"]["pending"]["plan"]["depart_ic"] = JsonNode.FromLong(view.Frame.Long("now_ic") + 2_400L);
+            Assert.AreEqual(whole + 100.0, TacSimPassagePending.Of(hull, view.Frame).SecondsLeft.Value, 0.01);
+            Assert.AreEqual(whole + 40.0, TacSimPassagePending.Of(hull, view.Frame, passed: 60.0).SecondsLeft.Value, 0.01);
+            Assert.AreEqual(whole, TacSimPassagePending.Of(hull, view.Frame, passed: 600.0).SecondsLeft.Value, 0.01, "nobody knows that it has left before the next answer");
+
+            // What the server leaves out is unknown, and no 0.
+            hull["voyage"]["pending"]["plan"] = JsonNode.Null;
+            var bare = TacSimPassagePending.Of(hull, view.Frame);
+            Assert.AreEqual(((long?)null, (long?)null, (int?)null, (double?)null), (bare.TotalIcSecs, bare.CoastIcSecs, bare.Legs, bare.SecondsLeft));
+            hull["voyage"]["pending"] = JsonNode.Null;
+            Assert.IsNull(TacSimPassagePending.Of(hull, view.Frame));
+        }
     }
 
     public sealed partial class TacSimPortFeedTests
