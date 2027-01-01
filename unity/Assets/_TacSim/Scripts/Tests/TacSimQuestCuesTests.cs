@@ -270,8 +270,8 @@ namespace TacSim.Tests
             var hud = _coord.Hud;
             StringAssert.Contains("[QUEST ARRIVED] At CERES FREEPORT", hud.Overlays.OrbitalQuestBannerSnapshot);
             Assert.AreEqual((true, "LEAVE SHIP"), (hud.Overlays.IsOrbitalQuestStripVisible, hud.Overlays.OrbitalQuestButtonLabel));
-            StringAssert.Contains("[QUEST ARRIVED] DOCKED AT CERES FREEPORT", hud.SailingQuestBannerText);
-            Assert.AreEqual((true, "STEP ASHORE"), (hud.IsSailingQuestBannerVisible, hud.SailingQuestActionLabelSnapshot));
+            StringAssert.Contains("ready to turn in", hud.SailingQuestBannerText);
+            CollectionAssert.Contains(new[] { "Show the way", "Step ashore" }, hud.SailingQuestActionLabelSnapshot);
             Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
             StringAssert.DoesNotContain("Fuel", Journal.TrackerDetailSnapshot);
         }

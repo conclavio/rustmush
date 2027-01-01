@@ -215,22 +215,16 @@ namespace TacSim.Tests
         [Test]
         public void TheQuestionBeforeASecondPressIsSeenInTheLog_OnAnyTab() => With("sailing-route", (stage, room) =>
         {
-            stage.Hud.PlanTripTo("isidis");
+            stage.Hud.PlanTripTo("luna");
             stage.Hud.SelectChatLogTab(ChatLogTab.Combat);
-            stage.Game.ExecutePlayerCommand("+ship/undock isidis");
+            stage.Game.ExecutePlayerCommand("+ship/undock luna");
             room.Arrange(Smallest, false);
             Assert.IsTrue(Seen(room.Named("CommsDrawer")));
             Assert.AreEqual(ChatLogTab.All, stage.Hud.ActiveChatTab);
             Assert.IsTrue(stage.Hud.CommsLog.AtEnd);
             StringAssert.Contains("Press again to send", stage.Hud.CommsLog.Shown);
-            string Button()
-            {
-                typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
-                return stage.Hud.SailingUndockLabelSnapshot;
-            }
-            Assert.AreEqual("Press Again to Leave", Button());
-            TacSimSecondPress.DropWaiting();
-            Assert.AreEqual("Clear & Undock", Button());
+            // The button of the page asks by itself, so a line from elsewhere does not change it, and one press of it is a first one.
+            Assert.AreEqual("Clear and undock", stage.Hud.SailingUndockLabelSnapshot);
         });
 
         // ---- The keys ---------------------------------------------------------------------------------------------

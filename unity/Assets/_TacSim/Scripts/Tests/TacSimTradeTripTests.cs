@@ -92,11 +92,12 @@ namespace TacSim.Tests
 
         private static readonly (string Way, Action<ScreenStage> Press)[] Picks =
         {
-            ("the port button of the sailing desk", stage =>
+            ("the list of places on the departure", stage =>
             {
                 stage.Hud.OpenSailing(TacSimSailingPage.Departure);
                 stage.Pass(ScreenStage.SettleMs);
-                stage.Press(stage.Hud.Trade.Passages.Ports.First(port => port.Venue != "ceres").Name);
+                stage.Hud.Departure.OpenPlaces();
+                stage.PressNamed($"{TacSimDepartureView.PlacesName}_isidis");
             }),
             ("a port in the trade views", stage => stage.Hud.PlanTripTo("isidis")),
             ("the chart", stage => Raise(stage.Hud.SolarMap, "OnOpenSailingPlanRequested")),

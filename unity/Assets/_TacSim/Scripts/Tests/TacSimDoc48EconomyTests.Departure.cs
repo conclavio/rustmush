@@ -30,15 +30,12 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += emitted.Add;
 
-                // 1. The ports on the strip are those that the server clears her for, by their venue words (`48d H-40`).
-                var portButtons = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/SailingTabBody/SailingPage/SailingOldDeparture/CorridorPortBar/CorridorPortButtons");
-                Assert.IsNotNull(portButtons);
+                // 1. The places in the list are those that the server clears the ship for, by their venue words (`48d H-40`).
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.AreEqual(-1, hud.SailingPortIndex("aitken"));
 
-                var lunaBtn = FindButton(portButtons, "Aitken Highport");
-                Assert.IsNotNull(lunaBtn);
-                lunaBtn.onClick.Invoke();
+                hud.Departure.OpenPlaces();
+                FindButton(rootGo.transform, "Aitken Highport").onClick.Invoke();
                 Assert.AreEqual("luna", tradeState.SelectedDestinationPort);
 
                 // Dynamic 6-DOF Dock button emits `+helm/dock luna` instead of hardcoded `+helm/dock ceres` (`48d H-40`).
@@ -92,7 +89,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveMB_SailingPlanBurnAdjustedTripMarginRoundTripReserveAndEmptyHoldTip()
+        public void WaveMB_TheDepartureSaysWhatTheCargoBringsThere_AndNamesNoGoodForAnEmptyHold()
         {
             PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new GameObject("WaveMBSailingMarginTestRoot");
@@ -104,9 +101,7 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
 
-                // Seed 10t Metals purchased @ 200cr -> Stickney bid 300cr (+1000cr net)
-                // Fuel ask @ 10cr/t (50t = 500cr), Stores ask @ 20cr/d (5d = 100cr) -> Burn 600cr -> Net Trip +400cr!
-                // Tank has 60t vs 50t one-way (100t round-trip) -> Round trip short (+40t at destination)
+                // 10 t of metals that cost 200 cr each, and Stickney pays 300 cr.
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""balance_text"": ""1000.00cr"",
                     ""listings"": [
@@ -153,19 +148,15 @@ namespace TacSim.Tests
                 trade.SelectedDestinationPort = "stickney";
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
 
-                // 1. The voyage alone: Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
-                StringAssert.Contains("+1000cr over cost, before fuel", hud.SailingOutputSnapshot);
-                StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
-                StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Your cargo there about 3,000 cr +1,000 cr over cost, before fuel", hud.SailingOutputSnapshot);
 
-                // 2. An empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
+                // An empty hold: the page picks no good for the player.
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 100000, TankLimitKg = 120000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[READY TO LEAVE] Fuel 100/50 t", hud.SailingOutputSnapshot);
-                StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
-                StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 100 of 50 t", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
+                StringAssert.DoesNotContain("etal", hud.SailingOutputSnapshot);
             }
             finally
             {
