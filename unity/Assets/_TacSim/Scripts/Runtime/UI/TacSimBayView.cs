@@ -3,37 +3,33 @@ using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
-using TacSim.World;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace TacSim.UI
 {
     /// <summary>
-    /// The ship bay: the hulls that the player can have worked on, how the open one is, its work with boxes to tick, its parts and magazines, and the foot
-    /// with the two orders. What the rows say is in <see cref="TacSimBayTable"/>. Nothing is ticked for the player.
+    /// The ship bay (boards 9b-1 to 9b-3): over two columns the hulls that the player can have worked on and how the open one is, at the left what it is
+    /// made of (<see cref="TacSimBayHull"/>), and at the right its work (<see cref="TacSimBayWork"/>). What all of it says is in
+    /// <see cref="TacSimBayTable"/>. Nothing is ticked for the player.
     /// </summary>
     internal sealed class TacSimBayView : ITacSimDeskPage
     {
-        internal const string PageName = "BayPage", PillName = "BayHull", ButtonName = "BayFoot_", NoHull = "No ship and no rig of yours is here.", NotTold = "The bay tells you nothing of that hull.";
-        private const float UnderPills = 10f, TextLine = 18f, SmallLine = 16f, LineGap = 4f, OverMeters = 10f, MeterGap = 16f, MeterRowGap = 8f, UnderMeters = 12f, OverFoot = 12f, MoreHigh = 20f, LeastList = 120f, OrderLeast = 230f;
-        private const int MostColumns = 6;
+        internal const string PageName = "BayPage", PillName = "BayHull", PlaceName = "BayPlace_", MenuName = "BayStow", StowInId = "bay:stow", NoHull = "No ship and no rig of yours is here.", NotTold = "The bay tells you nothing of that hull.", MayBeOld = "This may be out of date.";
+        private const float WorkAt = 356f, PlaceHigh = TacSimKitButton.InCard, UnderPills = 10f, PillGap = 6f, PlaceGap = 8f, BesidePills = 16f, TitleLine = 26f, BesideTitle = 12f, LeastTells = 200f, SmallLine = 16f, LineGap = 6f, UnderHead = 16f;
 
         private readonly TacSimHudController _hud;
         private readonly TacSimWorksTab _works;
         private readonly Font _font;
         private readonly RectTransform _root;
+        private readonly TacSimPagePen _pen;
         private readonly List<TacSimKitPills> _pills = new List<TacSimKitPills>();
-        private readonly Text _condition, _stands, _noSections, _measureName, _measureFigure;
-        private readonly List<TacSimKitLine> _lines = new List<TacSimKitLine>();
-        private readonly List<TacSimKitMeter> _meters = new List<TacSimKitMeter>();
-        private readonly TacSimKitList _list;
-        private readonly Image _rule;
-        private readonly TacSimKitFoot _foot;
+        private readonly Dictionary<string, TacSimKitButton> _place = new Dictionary<string, TacSimKitButton>();
+        private readonly TacSimKitMenu _menu;
+        private readonly TacSimBayHull _left;
+        private readonly TacSimBayWork _work;
         /// <summary>The list, whose first hull alone has everything, and the whole row of another one.</summary>
         private readonly PortFeedPane _hulls = new PortFeedPane(TacSimBayDesk.Feed, TacSimBayDesk.Section), _other = new PortFeedPane(TacSimBayDesk.Feed, TacSimBayDesk.Section);
         private readonly List<string> _ticks = new List<string>();
-        private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private JsonNode _asks, _readFrom, _hold;
         /// <summary>The number of the hull that the player picked, or null for the first of the list.</summary>
         private string _hull;
@@ -41,43 +37,26 @@ namespace TacSim.UI
         private string _openThen;
         private bool _isShown, _counts;
         private float _readAt, _looksAt;
-        private int _linesUsed;
+        private Vector2 _size, _menuAt;
 
         internal TacSimBayView(TacSimHudController hud, TacSimWorksTab works, Font font)
         {
             (_hud, _works, _font) = (hud, works, font);
             _root = TacSimKitChoices.Root(works.Host.Into, PageName);
-            Text Says(int size, TacSimFace face, Color ink)
-            {
-                var text = TacSimBarParts.Word(_root, font, string.Empty, size, TacSimFonts.IsBold(face) ? FontStyle.Bold : FontStyle.Normal, TextAnchor.UpperLeft, ink);
-                TacSimFonts.Wear(text, face);
-                TacSimKitWords.OpenLines(text);
-                text.horizontalOverflow = HorizontalWrapMode.Wrap;
-                return text;
-            }
-            _condition = Says(13, TacSimFace.Strong, TacSimPalette.Text);
-            _stands = Says(12, TacSimFace.Body, TacSimPalette.TextMuted);
-            _noSections = Says(12, TacSimFace.Body, TacSimPalette.TextMuted);
-            // They are never seen: they tell how wide the words of a bar are.
-            _measureName = Says(13, TacSimFace.Body, TacSimPalette.Text);
-            _measureFigure = Says(13, TacSimFace.Number, TacSimPalette.Text);
-            TacSimKitWords.Switch(_measureName, false);
-            TacSimKitWords.Switch(_measureFigure, false);
-            _list = new TacSimKitList(TacSimBarParts.Box(_root, "BayList"), font, works.Acts, Ask, TacSimBayTable.WorkColumns, TacSimKitTable.Low);
-            _list.Table.MoreColumns = new IReadOnlyList<TacSimKitColumn>[] { TacSimBayTable.PartColumns };
-            _rule = TacSimPanelColumn.Hairline(_root);
-            _foot = new TacSimKitFoot(_root, ButtonName, font, works.Acts);
+            _pen = new TacSimPagePen(_root, font);
+            _left = new TacSimBayHull(_root, font, works.Acts, Ask);
+            _work = new TacSimBayWork(_root, font, works.Acts, Ask);
+            _menu = new TacSimKitMenu(works.Host.Lists, MenuName, font, Stow);
             TacSimKitWords.Switch(_root, false);
         }
 
         // ---- For the tests ----------------------------------------------------------------------------------------------
 
         internal TacSimBaySheet Sheet { get; private set; }
-        internal TacSimKitList List => _list;
-        internal TacSimKitFoot Foot => _foot;
+        internal TacSimBayHull Left => _left;
+        internal TacSimBayWork Work => _work;
+        internal TacSimKitMenu Menu => _menu;
         internal IReadOnlyList<string> Ticks => _ticks;
-        /// <summary>The bars as they read, each on a line.</summary>
-        internal string Meters => string.Join("\n", _meters.Where(meter => meter.Root.gameObject.activeSelf).Select(meter => meter.Says));
 
         // ---- Which hull -------------------------------------------------------------------------------------------------
 
@@ -95,10 +74,16 @@ namespace TacSim.UI
             _ticks.Clear();
             // A first press on the work of one hull does not wait beside that of another.
             _works.Acts.Disarm();
-            _list.ToTop();
+            ToTop();
             _works.Acts.RowsMoved();
             FollowFeeds();
             _works.Draw();
+        }
+
+        private void ToTop()
+        {
+            _left.ToTop();
+            _work.ToTop();
         }
 
         private void Tick(string selector)
@@ -117,6 +102,8 @@ namespace TacSim.UI
         public void SetShown(bool on)
         {
             _isShown = on;
+            // The window can have gone first, and then the list no longer counts as open.
+            if (!on) _menu.Leave();
             TacSimKitWords.Switch(_root, on);
             FollowFeeds();
         }
@@ -133,6 +120,7 @@ namespace TacSim.UI
         public void Follow()
         {
             FollowFeeds();
+            if (_menu.Root.gameObject.activeSelf) _menu.Follow();
             // What the bay can do hangs on the hold, and no hint tells the bay of that.
             var hold = _hud.Trade?.ShipView?.Data;
             if (!ReferenceEquals(hold, _hold))
@@ -146,14 +134,15 @@ namespace TacSim.UI
             _works.Draw();
         }
 
-        public bool Leaves() => false;
+        public bool Leaves() => _menu.IsOpen && _menu.Leave();
         public void Ask() => _hulls.Refresh();
 
         public void Reset()
         {
+            Leaves();
             (_hull, _openThen, _asks, _readFrom, _hold, Sheet) = (null, null, null, null, null, null);
             _ticks.Clear();
-            _list.ToTop();
+            ToTop();
         }
 
         // ---- Drawing ----------------------------------------------------------------------------------------------------
@@ -162,10 +151,13 @@ namespace TacSim.UI
         {
             act.Reads = () => View;
             act.After = Ask;
+            // The notice over the list says that this may be out of date, and offers to ask again. Until then nobody spends on figures of before.
+            if (View.Trouble != null && act.IsOn) act.Command = null;
         }
 
         public void Draw(Vector2 size)
         {
+            _size = size;
             TacSimKitChoices.Place(_root, 0f, 0f, size.x, size.y);
             var hulls = Hulls;
             // It is no longer here, such as a rig that was launched.
@@ -184,30 +176,51 @@ namespace TacSim.UI
             Sheet = row == null ? null : TacSimBayTable.Of(row, new TacSimBayAsks
             {
                 Ticks = _ticks, Tick = Tick, IsOut = _works.Acts.IsOut, Refused = _works.State.Refusals.Of, Passed = Math.Max(0d, Time.unscaledTime - _readAt) * TacSimIcRate.Now, Wire = Wire,
+                Ship = (_hud.Trade?.ShipHullId, _hud.Trade?.ShipHullName), Aboard = _hud.AboardOf, OpenGood = _hud.FindOnExchange,
             });
-            _counts = row != null && row["last_order"].Str("status") == "open";
+            _counts = Sheet?.UnderWay != null;
 
+            _pen.Begin();
             float y = DrawHulls(hulls, size.x);
-            y = DrawHead(hulls, y, size.x);
-            DrawFoot(row);
-            float foot = _foot.High(size.x), below = foot > 0f ? foot + OverFoot : 0f, high = Mathf.Max(LeastList, size.y - y - below);
-            _list.Place(0f, y, size.x, high);
-            // The list has the states around the rows. What the server cut is told beside the hulls, since this is one of them.
+            // While the whole row of another hull is on its way, that of the list fills the head and nothing else.
+            y = DrawHead(Sheet ?? (hulls.Find(one => one.Str("hull_id") == open) is { } thin ? TacSimBayTable.Of(thin, new TacSimBayAsks()) : null), y, size.x);
+            _pen.End();
+            // The server cut the list of the hulls, and that is told beside them: what stands under it is one of them.
             var shown = row == null ? view : new PortSectionView(view.State, row, view.Frame, view.Old, view.Trouble, view.FailedAsk);
-            bool isList = view.Data?["rows"].AsArray() != null;
-            _list.Draw(shown, row != null ? Sheet.Rows : isList ? new List<TacSimKitTableRow>() : null, Other != null ? NotTold : NoHull);
-            _armed.Look(_list, high);
-            TacSimKitWords.Switch(_rule, foot > 0f);
-            TacSimPanelColumn.Stand(_rule.rectTransform, 0f, y + high, size.x, 1f);
-            _foot.Lay(0f, y + high + OverFoot);
+            bool hasWork = Sheet != null && Sheet.Work.Count > 0;
+            _left.Draw(shown, Sheet, y, size.y - y, saysNotices: !hasWork);
+            if (Sheet == null)
+            {
+                _work.DrawAlone(shown, view.Data?["rows"].AsArray() != null, Other != null ? NotTold : NoHull, y, size);
+                return;
+            }
+            var facility = row["facility"];
+            string shop = facility.Str("workshop_name");
+            var walk = Sheet.WantsTheWay ? _hud.WalkTo(facility.Str("room_entry", null), $"the {(string.IsNullOrEmpty(shop) ? "workshop" : shop)}") : null;
+            _work.Draw(shown, Sheet, walk, WorkAt, y, size);
         }
 
-        /// <summary>A pill for each hull, in the order of the server. Those that have no room go under the others.</summary>
+        /// <summary>A pill for each hull, in the order of the server, and at the right end the way into a bay and out of it. Pills that have no room go under the others.</summary>
         private float DrawHulls(List<JsonNode> hulls, float width)
         {
+            var place = PlaceActs();
+            float right = width;
+            foreach (var act in Enumerable.Reverse(place))
+            {
+                if (!_place.TryGetValue(act.Id, out var button)) _place.Add(act.Id, button = new TacSimKitButton(_root, PlaceName + act.Id, _font, _works.Acts, PlaceHigh, ownLine: false, listens: false) { Fills = true });
+                float wide = button.WidthFor(act);
+                button.Show(act, wide);
+                button.Root.anchoredPosition = new Vector2(right - wide, 0f);
+                right -= wide + PlaceGap;
+                if (act.Id == StowInId) _menuAt = new Vector2(width, PlaceHigh + 4f);
+            }
+            foreach (var (id, button) in _place.Select(one => (one.Key, one.Value)))
+                if (!place.Exists(act => act.Id == id)) button.Show(null);
+            StandMenu(place.Exists(act => act.Id == StowInId));
+
             string on = _hull ?? hulls.FirstOrDefault()?.Str("hull_id");
             var choices = hulls.ConvertAll(hull => new TacSimKitChoice(hull.Str("hull_id"), TacSimBayDesk.Said(hull, "hull_name"), TacSimBayTable.IsRig(hull) ? "rig" : "ship"));
-            float y = 0f;
+            float y = place.Count > 0 ? (PlaceHigh - TacSimKitPills.Height) / 2f : 0f, room = place.Count > 0 ? right - BesidePills + PlaceGap : width;
             int used = 0;
             for (int from = 0; from < choices.Count;)
             {
@@ -218,92 +231,91 @@ namespace TacSim.UI
                 for (; count > 0; count--)
                 {
                     pills.Show(choices.GetRange(from, count), on);
-                    if (pills.LayOut(0f, y) <= width || count == 1) break;
+                    if (pills.LayOut(0f, y) <= room || count == 1) break;
                 }
                 from += count;
-                y += TacSimKitPills.Height + 6f;
+                y += TacSimKitPills.Height + PillGap;
             }
             for (int i = used; i < _pills.Count; i++) TacSimKitWords.Switch(_pills[i].Root, false);
-            return used > 0 ? y - 6f + UnderPills : 0f;
-        }
-
-        private float DrawHead(List<JsonNode> hulls, float y, float width)
-        {
-            _linesUsed = 0;
-            float Write(Text text, string words, float line)
-            {
-                bool any = !string.IsNullOrEmpty(words);
-                TacSimKitWords.Switch(text, any);
-                if (!any) return 0f;
-                float high = line * TacSimKitWords.Lines(text, words, width);
-                TacSimPanelColumn.Stand(text.rectTransform, 0f, y, width, high);
-                return high + LineGap;
-            }
+            if (used == 0) return 0f;
+            y = Mathf.Max(y - PillGap, place.Count > 0 ? PlaceHigh : 0f);
+            // Each under the buttons that it is about, whole.
             void Say(string words, TacSimKitLine.Tone tone)
             {
                 if (string.IsNullOrEmpty(words)) return;
-                if (_linesUsed == _lines.Count) _lines.Add(new TacSimKitLine(_root, _font));
-                var line = _lines[_linesUsed++];
-                float high = line.Show(words, tone, width);
-                line.Root.anchoredPosition = new Vector2(0f, -y);
-                y += high + LineGap + 2f;
+                float wide = Mathf.Min(width, _pen.WidthOf(words) + 14f);
+                y += LineGap + _pen.Line(words, tone, width - wide, y + LineGap, wide);
             }
-            string cut = ListView.Data is { } list ? TacSimFeedWords.CutLine(list) : null;
-            Say(cut, TacSimKitLine.Tone.Quiet);
-            y += Write(_condition, Sheet?.Condition, TextLine);
-            y += Write(_stands, Sheet?.Stands, SmallLine);
-            foreach (var (words, isBad) in Sheet?.Warnings ?? new List<(string, bool)>()) Say(words, isBad ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
-            Say(Sheet?.Held, TacSimKitLine.Tone.Reason);
-            for (int i = _linesUsed; i < _lines.Count; i++) _lines[i].Show(null, TacSimKitLine.Tone.Quiet, 0f);
-            y += Write(_noSections, Sheet?.NoSections, SmallLine);
-            y = DrawMeters(y, width);
-            return Sheet != null ? y + UnderMeters : y;
+            foreach (string why in Sheet?.PlaceWhy ?? new List<string>()) Say(why, TacSimKitLine.Tone.Reason);
+            Say(Sheet?.PlaceRefused, TacSimKitLine.Tone.Refused);
+            return y + UnderPills;
         }
 
-        /// <summary>The sections beside each other, as many in a row as leaves each its whole name.</summary>
-        private float DrawMeters(float y, float width)
+        // ---- Into a bay, and out of it ----------------------------------------------------------------------------------
+
+        private bool IsInMenu(TacSimAct act) => act.Id.StartsWith(TacSimBayTable.StowId, StringComparison.Ordinal);
+
+        /// <summary>A button for each, and with more than two carriers one that opens the list of them.</summary>
+        private List<TacSimAct> PlaceActs()
         {
-            var sections = Sheet?.Sections ?? new List<TacSimBaySection>();
-            for (int i = sections.Count; i < _meters.Count; i++) TacSimKitWords.Switch(_meters[i].Root, false);
-            if (sections.Count == 0) return y;
-            float WidthOf(Text text, string words)
-            {
-                text.text = words ?? string.Empty;
-                return Mathf.Ceil(text.preferredWidth);
-            }
-            float need = sections.Max(one => WidthOf(_measureName, one.Name) + WidthOf(_measureFigure, one.Figure ?? TacSimKitMeter.Unknown) + (one.Word == null ? 0f : WidthOf(_measureName, one.Word) + 6f)) + 12f;
-            int columns = Mathf.Clamp(Mathf.FloorToInt((width + MeterGap) / (need + MeterGap)), 1, Mathf.Min(MostColumns, Mathf.Max(1, sections.Count)));
-            float wide = Mathf.Floor((width - (columns - 1) * MeterGap) / columns);
-            y += OverMeters;
-            for (int from = 0; from < sections.Count; from += columns)
-            {
-                float high = TacSimKitMeter.Height + (Sheet.CanTickArmor ? MoreHigh : 0f);
-                for (int i = from; i < Mathf.Min(from + columns, sections.Count); i++)
-                {
-                    if (i == _meters.Count) _meters.Add(new TacSimKitMeter(_root, _font));
-                    var (meter, one) = (_meters[i], sections[i]);
-                    TacSimKitWords.Switch(meter.Root, true);
-                    high = Mathf.Max(high, meter.Show(one.Name, one.Figure, one.Share, one.More, one.MoreWords, wide, one.Word));
-                    meter.Root.anchoredPosition = new Vector2((i - from) * (wide + MeterGap), -y);
-                }
-                y += high + MeterRowGap;
-            }
-            return y - MeterRowGap;
+            var all = Sheet?.Place ?? new List<TacSimAct>();
+            var carriers = all.FindAll(IsInMenu);
+            if (carriers.Count <= TacSimBayTable.MostStowButtons) return all;
+            return all.Where(act => !IsInMenu(act)).Append(new TacSimAct { Id = StowInId, Label = "Stow in ...", Local = OpenMenu, IsOut = carriers.Exists(_works.Acts.IsOut) }).ToList();
         }
 
-        private void DrawFoot(JsonNode row)
+        private void OpenMenu()
         {
-            _foot.Begin();
-            if (Sheet == null) return;
-            _foot.Button(Sheet.Order, least: OrderLeast);
-            _foot.Button(Sheet.All);
-            var facility = row["facility"];
-            string shop = facility.Str("workshop_name");
-            var walk = _hud.WalkTo(facility.Str("room_entry", null), $"the {(string.IsNullOrEmpty(shop) ? "workshop" : shop)}");
-            _foot.Button(walk);
-            _foot.Why(Sheet.Refused, TacSimKitLine.Tone.Refused);
-            // One of the two, so that the foot is as high with a tick as without.
-            if (Sheet.Order?.Reason != TacSimBayTable.TickFirst) _foot.Why(Sheet.OneAtATime, TacSimKitLine.Tone.Quiet);
+            if (Leaves()) return;
+            WriteMenu();
+            _menu.Open();
+        }
+
+        private void WriteMenu()
+        {
+            _menu.Write((Sheet?.Place ?? new List<TacSimAct>()).Where(IsInMenu).Select(act => new TacSimKitChoice(act.Id, act.Label.Substring("Stow in ".Length), whyOff: act.IsOn ? _works.Acts.WhyNot : act.Reason ?? _works.Acts.WhyNot ?? MayBeOld)).ToList(), null, "Stow the rig in");
+            var size = _menu.LayOut(0f);
+            var at = TacSimKitSheet.Within(new Vector2(_menuAt.x - size.x, _menuAt.y), size, new Rect(Vector2.zero, _size));
+            _menu.Stand(at.x, at.y, size);
+        }
+
+        private void StandMenu(bool has)
+        {
+            if (!_menu.IsOpen) return;
+            if (has) WriteMenu();
+            else Leaves();
+        }
+
+        private void Stow(string id)
+        {
+            if (Sheet?.Place.Find(act => act.Id == id) is { } act) _works.Acts.Press(act);
+        }
+
+        // ---- The head ---------------------------------------------------------------------------------------------------
+
+        private float DrawHead(TacSimBaySheet sheet, float y, float width)
+        {
+            void Say(string words, TacSimKitLine.Tone tone)
+            {
+                if (!string.IsNullOrEmpty(words)) y += _pen.Line(words, tone, 0f, y, width) + LineGap;
+            }
+            Say(ListView.Data is { } list ? TacSimFeedWords.CutLine(list) : null, TacSimKitLine.Tone.Quiet);
+            if (sheet == null) return y;
+            float its = _pen.WidthOf(sheet.Title, 20, TacSimFace.Title) + BesideTitle;
+            bool beside = width - its >= LeastTells;
+            _pen.Text(sheet.Title, 0f, y, width, 20, TacSimFace.Title, line: TitleLine);
+            // Its letters stand on one line with those of the name.
+            if (beside) y += Mathf.Max(TitleLine, 6f + _pen.Text(sheet.Tells, its, y + 6f, width - its, ink: TacSimPalette.TextSecondary)) + 2f;
+            else y += TitleLine + _pen.Text(sheet.Tells, 0f, y + TitleLine, width, ink: TacSimPalette.TextSecondary) + 2f;
+            y += _pen.Text(sheet.Stands, 0f, y, width, 12, ink: TacSimPalette.TextMuted, line: SmallLine);
+            // That of a hull whose whole row is still out knows too little to warn.
+            if (Sheet != null && sheet.Warnings.Count > 0)
+            {
+                y += LineGap;
+                foreach (var (words, isBad) in sheet.Warnings) Say(words, isBad ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
+                y -= LineGap;
+            }
+            return y + UnderHead;
         }
     }
 }

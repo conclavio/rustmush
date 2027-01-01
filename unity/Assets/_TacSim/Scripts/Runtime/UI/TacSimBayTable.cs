@@ -13,7 +13,9 @@ namespace TacSim.UI
     {
         internal readonly string Name, Figure, MoreWords, Word;
         internal readonly float? Share, More;
-        internal TacSimBaySection(string name, string figure, float? share, float? more, string moreWords, string word) => (Name, Figure, Share, More, MoreWords, Word) = (name, figure, share, more, moreWords, word);
+        /// <summary>A tick can bring words under the bar. Their place is there from the start: what moves in one column holds the presses in the other for a moment too.</summary>
+        internal readonly bool CanTick;
+        internal TacSimBaySection(string name, string figure, float? share, float? more, string moreWords, string word, bool canTick) => (Name, Figure, Share, More, MoreWords, Word, CanTick) = (name, figure, share, more, moreWords, word, canTick);
     }
 
     /// <summary>What the page asks its owner while it makes the rows.</summary>
@@ -30,27 +32,68 @@ namespace TacSim.UI
         public double Passed;
         /// <summary>What every act that goes to the server gets, such as what it waits for.</summary>
         public Action<TacSimAct> Wire = _ => { };
+        /// <summary>The ship that the client knows, by the number of its hull and its name, or nulls.</summary>
+        public (string Id, string Name) Ship;
+        /// <summary>How much of a good lies in the hold of this ship, and how much of that is free, or null when nobody has told.</summary>
+        public Func<string, string, (long All, long Free)?> Aboard = (_, _) => null;
+        /// <summary>Opens the Exchange with the name of a good in its search: its code, and what the server calls it.</summary>
+        public Action<string, string> OpenGood = (_, _) => { };
     }
 
-    /// <summary>What the ship bay says of one hull, ready for a page.</summary>
+    /// <summary>An order that the bay works on.</summary>
+    internal sealed class TacSimBayOrder
+    {
+        /// <summary>`Order 1 · armor the bow and fit the drive with a part`, where and for how much, and how long it still takes.</summary>
+        public string Title, Line, Time;
+        /// <summary>How much of its time is over, from 0 to 1, or null when that cannot be told.</summary>
+        public float? Share;
+        /// <summary>The one reason of the server that all else waits, or null.</summary>
+        public string Why;
+        public TacSimAct Cancel;
+        /// <summary>What the server has against <see cref="Cancel"/>.</summary>
+        public string Refused;
+    }
+
+    /// <summary>What the ship bay says of one hull, ready for a page, by the place where it stands.</summary>
     internal sealed class TacSimBaySheet
     {
-        /// <summary>`OWP-ES-01, rig: unarmed, needs repair`, and the quiet line on where the work is done and by what right.</summary>
-        public string Condition, Stands;
-        /// <summary>The one reason of the server that no work can be ordered now. No row repeats it.</summary>
-        public string Held;
+        // ---- Over both columns ----
+        /// <summary>`OWP-ES-01`, `rig · unarmed, needs repair`, and the quiet line on where the work is done and by what right.</summary>
+        public string Title, Tells, Stands;
         public List<(string Words, bool IsBad)> Warnings = new List<(string, bool)>();
+        /// <summary>Out of a bay and back into one, and what there is to say about that which no other part says.</summary>
+        public List<TacSimAct> Place = new List<TacSimAct>();
+        public List<string> PlaceWhy = new List<string>();
+        public string PlaceRefused;
+
+        // ---- The left column ----
         public List<TacSimBaySection> Sections = new List<TacSimBaySection>();
         /// <summary>In place of the bars, while nobody has said how the sections are.</summary>
         public string NoSections;
-        /// <summary>A tick can bring words under the bars: their place is there from the start, so that no row moves under the mouse.</summary>
-        public bool CanTickArmor;
-        public List<TacSimKitTableRow> Rows = new List<TacSimKitTableRow>();
+        /// <summary>The parts, the magazines and the loose material.</summary>
+        public List<TacSimKitTableRow> Parts = new List<TacSimKitTableRow>();
+        public TacSimAct Scrap;
+        /// <summary>`Give the rig up`, what that does, and what the server has against it.</summary>
+        public string GiveUp, ScrapDoes, ScrapRefused;
+
+        // ---- The right column ----
+        /// <summary>The order under way, or null.</summary>
+        public TacSimBayOrder UnderWay;
+        /// <summary>What stands over the work, or null where there is none to speak of.</summary>
+        public string WorkLabel;
+        /// <summary>The one reason of the server that no work can be ordered now. No row repeats it.</summary>
+        public string Held;
+        /// <summary>Nothing needs doing.</summary>
+        public bool IsWhole;
+        /// <summary>The jobs, what all of them cost and take, and at the end the last order that is closed.</summary>
+        public List<TacSimKitTableRow> Work = new List<TacSimKitTableRow>();
         /// <summary>The two orders of the foot, or null where there is no work, and what stands beside them.</summary>
         public TacSimAct Order, All;
         public string OneAtATime;
         /// <summary>What the server has against an act of the foot.</summary>
         public string Refused;
+        /// <summary>Something can be done in the workshop, so a way to it is of use.</summary>
+        public bool WantsTheWay;
     }
 
     /// <summary>
@@ -62,17 +105,29 @@ namespace TacSim.UI
     {
         internal const string OrderId = "bay:order", AllId = "bay:all", CancelId = "bay:cancel", BerthId = "bay:berth", ReturnId = "bay:return", ScrapId = "bay:scrap";
         internal const string FitId = "bay:fit:", StripId = "bay:strip:", StowId = "bay:stow:", JobKey = "bay:job:", PartKey = "bay:part:";
-        internal const string TickFirst = "Tick the work to order.", NothingToDo = "Nothing needs doing.", TakesFirst = "The next armor work takes from it first.";
+        internal const string TickFirst = "Tick the work to order.", NothingToDo = "Nothing needs doing.", NotToldWhat = "What is done is not told to you.", TakesFirst = "The next armor work takes from it first.";
         internal const string PaysNothing = "The workshop pays by the whole tonne. It takes this material and pays nothing.";
         internal const string AtRisk = "At your risk: the claim on this ship is open, and a failed claim repays nothing.", NoRight = "You hold no right to have this hull worked on.";
         private const string Unknown = TacSimFeedWords.Unknown;
 
-        /// <summary>The work has a tick and two figures. All else has a name, words and its acts.</summary>
-        internal static readonly TacSimKitColumn[] WorkColumns =
+        /// <summary>More carriers than this stand in a list that one button opens, each with the reason against it.</summary>
+        internal const int MostStowButtons = 2;
+        internal const string Work = "Work, in the order of the workshop", OtherWork = "Other work, in the order of the workshop";
+        /// <summary>The sets of <see cref="WorkColumns"/> and of those behind it.</summary>
+        internal const int FitSet = 1, OtherSet = 2, TakesSet = 3;
+
+        /// <summary>A job has a tick, its words, a price and a time. The last column is that of the acts, and no job has one.</summary>
+        internal static readonly TacSimKitColumn[] WorkColumns = { new TacSimKitColumn { Least = 26f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 96f, IsRight = true }, new TacSimKitColumn { Least = 178f, IsRight = true }, new TacSimKitColumn() };
+        internal static readonly IReadOnlyList<TacSimKitColumn>[] MoreWorkColumns =
         {
-            new TacSimKitColumn { Least = 26f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 110f, IsRight = true }, new TacSimKitColumn { Least = 150f, IsRight = true }, new TacSimKitColumn(),
+            // A loose part of the hold under its job.
+            new[] { new TacSimKitColumn { Least = 26f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn() },
+            // A job beside an open order, which nobody can tick.
+            new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 96f, IsRight = true }, new TacSimKitColumn { Least = 178f, IsRight = true }, new TacSimKitColumn() },
+            // A good that the work takes, and how much of it is there.
+            new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 190f, IsRight = true }, new TacSimKitColumn() },
         };
-        internal static readonly TacSimKitColumn[] PartColumns = { new TacSimKitColumn { Least = 200f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn() };
+        internal static readonly TacSimKitColumn[] PartColumns = { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() };
 
         private sealed class Maker
         {
@@ -81,6 +136,10 @@ namespace TacSim.UI
             public TacSimBaySheet Sheet;
             public string Hull;
             public bool IsRig, IsAway, IsOpen, HasPlace;
+            /// <summary>The player can be told of work here: there is a place for it, and a right to it.</summary>
+            public bool HasWork;
+            /// <summary>What a reason of the page has said already, letter for letter.</summary>
+            public readonly HashSet<string> Said = new HashSet<string>();
             public string Kind => IsRig ? "rig" : "ship";
         }
 
@@ -94,22 +153,20 @@ namespace TacSim.UI
                 // Without a place nothing can be done, and the sentence on that is enough.
                 HasPlace = !IsNullIn(row, "facility"),
             };
-            sheet.Condition = ConditionOf(row);
-            sheet.Held = Is(row, "can_order", false) ? Words(row, "order_blocked_text") : null;
-            sheet.Stands = TacSimWorksWords.Joined(StandsIn(it), RightOf(row));
-            if (sheet.Stands.Length == 0) sheet.Stands = null;
+            it.HasWork = it.HasPlace && !IsNullIn(row, "right");
+            Head(it);
             Warn(it);
-            Jobs(it, out var work);
+            if (sheet.Held != null) it.Said.Add(sheet.Held);
+            Jobs(it);
             Order(it);
-            if (it.IsOpen) UnderWay(it);
-            sheet.Rows.AddRange(work);
+            LastOrder(it);
             Sections(it);
             Parts(it);
             Magazines(it);
-            if (!it.IsOpen) UnderWay(it);
             Loose(it);
-            Berth(it);
             Scrap(it);
+            Berth(it);
+            sheet.WantsTheWay = it.HasWork && !it.IsOpen && sheet.UnderWay == null && (ListOf(row["quote"]["jobs"])?.Count > 0 || sheet.Scrap != null || sheet.Place.Count > 0 || sheet.Parts.Exists(one => one.Acts != null));
             return sheet;
         }
 
@@ -126,13 +183,24 @@ namespace TacSim.UI
 
         // ---- Over the table ---------------------------------------------------------------------------------------------
 
-        private static string ConditionOf(JsonNode row)
+        /// <summary>The name, what the hull is and how, where it stands, and the one reason against all work.</summary>
+        private static void Head(Maker it)
         {
-            string name = string.Join(", ", new[] { Said(row, "hull_name", null), Said(row, "class", null), Said(row, "mark", null) }.Where(words => words != null && words != Unknown).Distinct());
+            var (row, sheet) = (it.Row, it.Sheet);
+            string Told(string key) => Said(row, key, null) is { } words && words != Unknown ? words : null;
+            sheet.Title = Told("hull_name") ?? "This hull";
             string repair = Is(row, "needs_repair", true) ? "needs repair" : Is(row, "needs_repair", false) ? "needs no repair" : null;
             string condition = Words(row, "condition");
             string says = condition == null && repair == null ? "condition unknown" : string.Join(", ", condition ?? "condition unknown", repair ?? "nobody has told whether it needs repair");
-            return $"{(name.Length == 0 ? "This hull" : name)}: {says}";
+            sheet.Tells = string.Join(" · ", new[] { Told("class"), Told("mark"), says }.Where(words => words != null && words != sheet.Title).Distinct());
+            string held = Is(row, "can_order", false) ? Words(row, "order_blocked_text") : null, place = StandsIn(it);
+            sheet.Stands = TacSimWorksWords.Joined(place, RightOf(row));
+            if (sheet.Stands.Length == 0) sheet.Stands = null;
+            if (place != null && !it.HasPlace) it.Said.Add(place);
+            // For a hull that needs nothing it is no news that nobody orders work from here. What holds the hull as a whole is said all the same.
+            bool isHeldWhole = Is(row, "under_sale", true) || Is(row, "settling", true) || Is(row, "record_unreadable", true) || row["held_for"].IsObject || row["scrapped_ic"].IsNumber;
+            bool isIdle = it.HasPlace && !it.IsOpen && ListOf(row["quote"]["jobs"])?.Count == 0;
+            if (held != place && (!isIdle || isHeldWhole)) sheet.Held = held;
         }
 
         private static string StandsIn(Maker it)
@@ -141,8 +209,7 @@ namespace TacSim.UI
             if (!row.ContainsKey("facility")) return "Where the work would be done is unknown.";
             if (facility.IsNull)
             {
-                string why = Words(row, "facility_blocked_text") ?? "Where the work would be done is not told to you.";
-                return why == it.Sheet.Held ? null : why;
+                return Words(row, "facility_blocked_text") ?? "Where the work would be done is not told to you.";
             }
             if (it.IsAway) return "In a carrier bay away from port: the crew does the work, no fee, twice the time.";
             string port = Words(row, "port_name"), at = port == null ? null : $" at {port}", shop = Words(facility, "workshop_name") ?? Words(row["berthed"], "workshop_name");
@@ -176,7 +243,6 @@ namespace TacSim.UI
         {
             var sheet = it.Sheet;
             var jobs = (ListOf(it.Row["quote"]["jobs"]) ?? new List<JsonNode>()).FindAll(job => KindOf(job) == "armor");
-            sheet.CanTickArmor = !it.IsOpen && jobs.Exists(job => Is(job, "can_order", true));
             var rows = ListOf(it.Row["sections"]);
             if (rows == null || rows.Count == 0) sheet.NoSections = "How its sections are is unknown.";
             foreach (var section in rows ?? new List<JsonNode>())
@@ -185,6 +251,7 @@ namespace TacSim.UI
                 long? points = Number(section, "points"), most = Number(section, "points_max");
                 float? share = points != null && most > 0 ? points.Value / (float)most.Value : (float?)null, more = null;
                 string moreWords = null;
+                bool canTick = it.HasWork && !it.IsOpen && jobs.Exists(job => job["job"].Str("section") == id && Number(job, "points") > 0 && CanTick(job, it.IsAway));
                 long back = jobs.Where(job => job["job"].Str("section") == id && it.Asks.Ticks.Contains(Said(job, "selector"))).Sum(job => Number(job, "points") ?? 0);
                 if (share != null && back > 0)
                 {
@@ -193,7 +260,7 @@ namespace TacSim.UI
                 }
                 // A section reads `intact` while its armor is gone, so the points speak and only another word is worth a place.
                 string word = Said(section, "condition");
-                sheet.Sections.Add(new TacSimBaySection(TacSimPartLabels.Name(id), points == null || most == null ? null : $"{TacSimTradeWords.Count(points.Value)} of {TacSimTradeWords.Count(most.Value)}", share, more, moreWords, word == "intact" ? null : word));
+                sheet.Sections.Add(new TacSimBaySection(TacSimPartLabels.Name(id), points == null || most == null ? null : $"{TacSimTradeWords.Count(points.Value)} of {TacSimTradeWords.Count(most.Value)}", share, more, moreWords, word == "intact" ? null : word, canTick));
             }
         }
 
@@ -266,42 +333,46 @@ namespace TacSim.UI
             return jobs.FindAll(job => !busy.Contains(TargetOf(job)));
         }
 
-        private static void Jobs(Maker it, out List<TacSimKitTableRow> rows)
+        private static void Jobs(Maker it)
         {
-            rows = new List<TacSimKitTableRow>();
-            var (row, asks) = (it.Row, it.Asks);
+            var (row, asks, sheet) = (it.Row, it.Asks, it.Sheet);
             var jobs = JobsOf(it);
             // What has left the list, and what the bay no longer takes, leaves the order too.
             asks.Ticks.RemoveAll(tick => jobs == null || !jobs.Exists(job => Said(job, "selector") == tick && CanTick(job, it.IsAway)));
-            void Say(List<TacSimKitTableRow> into, string key, string words) => into.Add(new TacSimKitTableRow { Key = key, Says = words });
-            if (!it.HasPlace || it.IsOpen && (jobs == null || jobs.Count == 0)) return;
-            var lines = new List<Line>();
-            var after = new List<TacSimKitTableRow>();
+            void Say(string key, string words) => sheet.Work.Add(new TacSimKitTableRow { Key = key, Says = words });
+            if (!it.HasWork || it.IsOpen && (jobs == null || jobs.Count == 0)) return;
+            sheet.WorkLabel = it.IsOpen ? OtherWork : Work;
             if (jobs == null)
             {
-                // The one reason stands over the table, and one who has no right is told so there.
-                if (it.Sheet.Held != null || IsNullIn(row, "right")) return;
-                Say(after, "bay:no-quote", IsNullIn(row, "quote") ? "What the work costs is not told to you." : "What the work costs is unknown.");
+                // The one reason stands over the table.
+                if (sheet.Held == null) Say("bay:no-quote", IsNullIn(row, "quote") ? "What the work costs is not told to you." : "What the work costs is unknown.");
+                return;
             }
-            else if (jobs.Count == 0) Say(after, "bay:nothing", NothingToDo);
+            if (jobs.Count == 0)
+            {
+                sheet.WorkLabel = "Work";
+                // Nobody mends a shell, and of a record that cannot be read nobody knows what it lacks.
+                sheet.IsWhole = !row["scrapped_ic"].IsNumber && !Is(row, "record_unreadable", true);
+                return;
+            }
+            var lines = new List<Line>();
             bool isOut = asks.IsOut(OrderId);
-            foreach (var job in jobs ?? new List<JsonNode>())
+            foreach (var job in jobs)
             {
                 string selector = Said(job, "selector");
                 bool can = CanTick(job, it.IsAway), on = asks.Ticks.Contains(selector);
-                lines.Add(new Line(new TacSimKitTableRow
-                {
-                    Key = JobKey + selector, Tick = on ? isOut ? TacSimTick.Sent : TacSimTick.On : can ? TacSimTick.Off : TacSimTick.Cannot, IsPicked = on, LineFrom = 1,
-                    Open = can && !isOut ? () => asks.Tick(selector) : (Action)null,
-                    Cells = new[] { null, new TacSimKitCell { Words = TacSimFeedWords.Capital(DoesOf(job)) }, PriceOf(job, it.IsAway), TimeCell(job) },
-                }, can ? null : ReasonOf(job, it.IsAway)));
+                var words = new TacSimKitCell { Words = TacSimFeedWords.Capital(DoesOf(job)) };
+                lines.Add(new Line(it.IsOpen
+                    ? new TacSimKitTableRow { Key = JobKey + selector, Set = OtherSet, Cells = new[] { words, PriceOf(job, it.IsAway), TimeCell(job) } }
+                    : new TacSimKitTableRow
+                    {
+                        Key = JobKey + selector, Tick = on ? isOut ? TacSimTick.Sent : TacSimTick.On : can ? TacSimTick.Off : TacSimTick.Cannot, IsPicked = on, LineFrom = 1,
+                        Open = can && !isOut ? () => asks.Tick(selector) : (Action)null, Cells = new[] { null, words, PriceOf(job, it.IsAway), TimeCell(job) },
+                    }, can ? null : ReasonOf(job, it.IsAway)));
                 lines.AddRange(Fits(it, job));
             }
-            if (jobs != null && jobs.Count > 0 && !it.IsOpen) Totals(it, after);
-            if (lines.Count + after.Count == 0) return;
-            rows.Add(new TacSimKitTableRow { Key = "bay:work", Group = it.IsOpen ? "Other work" : "Work, in the order of the workshop" });
-            rows.AddRange(Together(lines, it.Sheet.Held, "bay:work", count => $"It holds up the {count} jobs under it."));
-            rows.AddRange(after);
+            sheet.Work.AddRange(Together(it, lines, "bay:work", count => $"It holds up the {count} jobs under it."));
+            if (!it.IsOpen) Totals(it);
         }
 
         private static bool CanTick(JsonNode job, bool away) => Is(job, "can_order", true) && !HasNoPrice(job, away);
@@ -329,16 +400,16 @@ namespace TacSim.UI
                 // Its own time: away from port the job has a workshop's.
                 yield return LineOf(it, act, new TacSimKitTableRow
                 {
-                    Key = act.Id, LineFrom = 1, Cells = new[] { null, new TacSimKitCell { Words = $"{TacSimPartLabels.Name(job["job"].Str("component"))} from the hold, {condition}" }, null, TimeCell(fit) },
+                    Key = act.Id, Set = FitSet, LineFrom = 1, Cells = new[] { null, new TacSimKitCell { Words = $"{TacSimPartLabels.Name(job["job"].Str("component"))} from the hold, {condition}", Second = time } },
                 });
             }
             string cut = TacSimFeedWords.CutLine(job["fits"]);
             if (cut != null) yield return new Line(new TacSimKitTableRow { Key = $"bay:more-fits:{key}", Says = cut });
         }
 
-        private static void Totals(Maker it, List<TacSimKitTableRow> into)
+        private static void Totals(Maker it)
         {
-            var quote = it.Row["quote"];
+            var (quote, into) = (it.Row["quote"], it.Sheet.Work);
             var all = quote["total"];
             if (!quote.ContainsKey("total")) into.Add(new TacSimKitTableRow { Key = "bay:total", Says = "What all the work costs is unknown." });
             if (!all.IsObject) return;
@@ -347,15 +418,64 @@ namespace TacSim.UI
             {
                 Key = "bay:total", Cells = new[] { null, new TacSimKitCell { Words = "All the work", IsStrong = true }, new TacSimKitCell { Words = fee, IsFigure = fee != Unknown && fee != NoFee, IsStrong = true }, TimeCell(all) },
             });
+            Takes(it);
+        }
+
+        /// <summary>
+        /// What all the work takes, a row for each good. What comes out of a hold has a way to the Exchange, and what of it is there when the client knows
+        /// that hold. The server decides what is missing: it counts all that lies there, also what is sold.
+        /// </summary>
+        private static void Takes(Maker it)
+        {
+            var (quote, asks, into) = (it.Row["quote"], it.Asks, it.Sheet.Work);
             var draws = ListOf(quote["draws"]);
-            if (draws == null) into.Add(new TacSimKitTableRow { Key = "bay:draws", Says = "What all the work takes from the hold is unknown." });
-            else
+            if (draws == null)
             {
-                string From(JsonNode draw) => draw.Str("source") == "hold" ? "from the hold" : draw.Str("source") == "stores" ? "from the workshop's stores" : $"from {Said(draw, "source")}";
-                var says = draws.ConvertAll(draw => $"It takes {(Number(draw, "units") is { } units ? TacSimTradeWords.Count(units) : Unknown)} of {Said(draw, "good_label")} {From(draw)}.");
-                if (quote["bale_after"].IsObject) says.Add($"It leaves {Kilos(quote["bale_after"])} of loose material.");
-                if (says.Count > 0) into.Add(new TacSimKitTableRow { Key = "bay:draws", Says = string.Join(" ", says) });
+                into.Add(new TacSimKitTableRow { Key = "bay:draws", Says = "What all the work takes from the hold is unknown." });
+                return;
             }
+            string hold = it.IsRig ? Words(it.Row["berthed"], "carrier_id") : it.Hull;
+            Action Opens(string good, string label) => it.IsAway || string.IsNullOrEmpty(good) ? (Action)null : () => asks.OpenGood(good, label);
+            var rows = new List<TacSimKitTableRow>();
+            foreach (var draw in draws)
+            {
+                string good = draw.Str("good"), label = Said(draw, "good_label");
+                long? units = Number(draw, "units");
+                bool isHold = draw.Str("source") == "hold";
+                rows.Add(new TacSimKitTableRow
+                {
+                    Key = $"bay:takes:{draw.Str("source")}:{good}", Set = TakesSet, Cells = new[]
+                    {
+                        new TacSimKitCell { Parts = new[] { ($"{(units is { } count ? TacSimTradeWords.Count(count) : Unknown)} of ", (Action)null), (label, isHold ? Opens(good, label) : null) } },
+                        isHold ? AboardOf(units, hold == null ? null : asks.Aboard(hold, good)) : new TacSimKitCell { Words = draw.Str("source") == "stores" ? "from the workshop's stores" : $"from {Said(draw, "source")}", Ink = TacSimKitInk.Quiet },
+                    },
+                });
+            }
+            // When hold and stores together lack the rounds of a ship, the server leaves them out of the list.
+            var magazines = ListOf(it.Row["magazines"]) ?? new List<JsonNode>();
+            foreach (var job in ListOf(quote["jobs"]).Where(job => KindOf(job) == "magazine").GroupBy(job => job["job"].Str("good")).Where(same => same.Key != null && !draws.Exists(draw => draw.Str("good") == same.Key)).Select(same => same.First()))
+            {
+                string good = job["job"].Str("good"), label = magazines.Find(one => one.Str("mount") == job["job"].Str("mount"))?.Str("good_label");
+                if (string.IsNullOrEmpty(label)) label = TacSimTradeWords.NameOf(null, good, null, isAsset: false);
+                rows.Add(new TacSimKitTableRow { Key = $"bay:lacks:{good}", Set = TakesSet, Cells = new[] { new TacSimKitCell { Parts = new[] { ("Not in this list: ", (Action)null), (label, Opens(good, label)) }, Span = 2 }, null } });
+            }
+            if (rows.Count > 0)
+            {
+                string ship = !it.IsRig ? Said(it.Row, "hull_name", null) : hold == null ? null : hold == asks.Ship.Id ? asks.Ship.Name : Words(ListOf(it.Row["stow_targets"])?.Find(one => one.Str("hull_id") == hold) ?? JsonNode.Null, "hull_name");
+                bool isOfHold = draws.Exists(draw => draw.Str("source") == "hold");
+                into.Add(new TacSimKitTableRow { Key = "bay:takes", Group = !isOfHold ? "All the work takes" : ship == null || ship == Unknown ? "All the work takes from the hold" : $"All the work takes from the hold of the {ship}" });
+                into.AddRange(rows);
+            }
+            if (quote["bale_after"].IsObject) into.Add(new TacSimKitTableRow { Key = "bay:draws", Says = $"It leaves {Kilos(quote["bale_after"])} of loose material." });
+        }
+
+        /// <summary>`24 aboard`, and `missing` only when less lies there than the work takes, since the server never counts more than that.</summary>
+        private static TacSimKitCell AboardOf(long? units, (long All, long Free)? there)
+        {
+            if (!(there is { } it)) return null;
+            string aboard = $"{TacSimTradeWords.Count(it.All)} aboard";
+            if (it.All < units) return new TacSimKitCell { Words = $"{aboard}, missing", Ink = TacSimKitInk.Loss };
+            return new TacSimKitCell { Words = it.Free < units ? $"{aboard}, not all of it free" : aboard, Ink = TacSimKitInk.Quiet };
         }
 
         /// <summary>The two orders of the foot: what is ticked, and all of it.</summary>
@@ -363,7 +483,7 @@ namespace TacSim.UI
         {
             var (sheet, asks) = (it.Sheet, it.Asks);
             var jobs = ListOf(it.Row["quote"]["jobs"]);
-            if (!it.HasPlace || it.IsOpen || jobs == null || jobs.Count == 0) return;
+            if (!it.HasWork || it.IsOpen || jobs == null || jobs.Count == 0) return;
             string held = $"The {it.Kind} is held until it is done.";
             sheet.OneAtATime = $"One order at a time. {held}";
             bool isOut = asks.IsOut(OrderId) || asks.IsOut(AllId);
@@ -393,43 +513,51 @@ namespace TacSim.UI
             sheet.Refused = asks.Refused(OrderId) ?? asks.Refused(AllId);
         }
 
-        private static void UnderWay(Maker it)
+        /// <summary>
+        /// The order under way, with the one act that is on then, or what the last one was. Who booked it is told of it also without a right or a place, and
+        /// may cancel it.
+        /// </summary>
+        private static void LastOrder(Maker it)
         {
-            var order = it.Row["last_order"];
-            var rows = it.Sheet.Rows;
-            if (!it.Row.ContainsKey("last_order")) rows.Add(new TacSimKitTableRow { Key = "bay:last", Says = "What was ordered last is unknown." });
+            var (order, sheet) = (it.Row["last_order"], it.Sheet);
+            if (!it.Row.ContainsKey("last_order")) sheet.Work.Add(new TacSimKitTableRow { Key = "bay:last", Says = "What was ordered last is unknown." });
             if (!order.IsObject) return;
             string seq = Said(order, "seq"), status = Said(order, "status");
             long? fee = Number(order, "fee_minor");
-            string price = fee == 0 ? NoFee : fee is { } minor ? Credits(minor) : "fee unknown";
-            var does = TacSimFeedWords.PlainRows(order["jobs"]).ConvertAll(DoesOf);
-            string place = Words(order, "facility_class") is { } where ? $"In a {where}" : null, state;
-            if (status == "open")
+            var jobs = TacSimFeedWords.PlainRows(order["jobs"]);
+            string title = $"Order {seq}", place = Words(order, "facility_class") is { } where ? $"In a {where}" : null;
+            string price = fee == 0 ? NoFee : fee is { } minor ? $"for {Credits(minor)}" : "fee unknown";
+            if (jobs.Count > 0) title += $" · {Listed(jobs.ConvertAll(DoesOf))}";
+            string line = TacSimWorksWords.Joined(jobs.Count > 0 ? null : NotToldWhat, $"{(place == null ? TacSimFeedWords.Capital(price) : $"{place}, {price}")}");
+            if (!it.IsOpen && !Is(it.Row, "can_cancel", true))
             {
-                if (Number(order, "paused_remaining_ic_secs") is { } waits) state = $"waits under a field with {Left(waits)}";
-                else if (Number(order, "remaining_ic_secs") is { } left) state = left - it.Asks.Passed > 0d ? $"about {Left(left - it.Asks.Passed)}" : "finishing";
-                else state = "how long it takes still is unknown";
+                string end = status == "canceled" ? $"canceled: {Said(order, "note", "no reason was recorded")}" : status;
+                sheet.Work.Add(new TacSimKitTableRow { Key = "bay:last-order", Group = "The last order" });
+                sheet.Work.Add(new TacSimKitTableRow { Key = "bay:last", Says = $"{title}. {line}, {end.TrimEnd('.')}." });
+                return;
             }
-            else state = status == "canceled" ? $"canceled: {Said(order, "note", "no reason was recorded")}" : status;
-            var line = new TacSimKitTableRow
+            // Others than the one who booked it may cancel it, and the fee is not theirs.
+            string back = fee == 0 ? string.Empty : $" {(fee is { } paid ? $"Its {Credits(paid)} go" : "Its fee, which is unknown, goes")} back to whoever paid {(fee == null ? "it" : "them")}.";
+            var cancel = Act(it, CancelId, "Cancel", $"cancels order {seq}.{back}", $"+bay/cancel {it.Hull}", PortGateButton.From(it.Row, "can_cancel"));
+            (cancel.Kind, cancel.Asks) = (TacSimKitKind.Destructive, "Confirm cancel");
+            double? left = Number(order, "remaining_ic_secs") is { } rest ? Math.Max(0d, rest - it.Asks.Passed) : (double?)null;
+            long? waits = Number(order, "paused_remaining_ic_secs");
+            sheet.UnderWay = new TacSimBayOrder
             {
-                Key = "bay:last", Set = 1, FromTop = true, Cells = new[]
-                {
-                    new TacSimKitCell { Words = $"Order {seq}", IsStrong = true, Second = price },
-                    new TacSimKitCell { Words = does.Count > 0 ? TacSimFeedWords.Capital(Listed(does)) : "What is done is not told to you.", Second = TacSimFeedWords.Capital(place == null ? state : $"{place}, {state}") },
-                },
+                Title = title, Line = $"{line}{(line.EndsWith(".", StringComparison.Ordinal) ? string.Empty : ".")}", Why = sheet.Held, Cancel = cancel.Offered ? cancel : null, Refused = it.Asks.Refused(CancelId),
+                Time = TacSimFeedWords.Capital(waits is { } under ? $"waits under a field with {Left(under)}" : left == null ? "how long it takes still is unknown" : left > 0d ? $"about {Left(left.Value)}" : "finishing"),
+                Share = it.IsOpen ? ShareOf(jobs, waits ?? left) : null,
             };
-            rows.Add(new TacSimKitTableRow { Key = "bay:last-order", Group = it.IsOpen ? "Work under way" : "The last order" });
-            TacSimAct cancel = null;
-            // Without an open order there is nothing to cancel, and the reason would only say so.
-            if (it.IsOpen || !order.ContainsKey("status"))
-            {
-                // Others than the one who booked it may cancel it, and the fee is not theirs.
-                string back = fee == 0 ? string.Empty : $" {(fee is { } paid ? $"Its {Credits(paid)} go" : "Its fee, which is unknown, goes")} back to whoever paid {(fee == null ? "it" : "them")}.";
-                cancel = Act(it, CancelId, "Cancel", $"cancels order {seq}.{back}", $"+bay/cancel {it.Hull}", PortGateButton.From(it.Row, "can_cancel"));
-                (cancel.Kind, cancel.Asks) = (TacSimKitKind.Destructive, "Confirm cancel");
-            }
-            rows.AddRange(Together(new List<Line> { LineOf(it, cancel, line) }, null, null, null));
+        }
+
+        /// <summary>
+        /// How much of the time of its jobs is over. The time when it began and the one when it is due move while a field holds it up, so they tell nothing.
+        /// </summary>
+        private static float? ShareOf(List<JsonNode> jobs, double? left)
+        {
+            if (left == null || jobs.Count == 0 || jobs.Exists(job => Number(job, "duration_ic_secs") == null)) return null;
+            long all = jobs.Sum(job => Number(job, "duration_ic_secs").Value);
+            return all <= 0 || left > all ? (float?)null : (float)(1d - left.Value / all);
         }
 
         private static string Left(double secs) => $"{TacSimChartWords.Span(secs)} left ({TacSimChartWords.Game(secs)})";
@@ -443,15 +571,14 @@ namespace TacSim.UI
             Group(it, "bay:parts", "Parts");
             if (rows == null)
             {
-                it.Sheet.Rows.Add(new TacSimKitTableRow { Key = "bay:no-parts", Says = "Its parts are unknown." });
+                it.Sheet.Parts.Add(new TacSimKitTableRow { Key = "bay:no-parts", Says = "Its parts are unknown." });
                 return;
             }
             var lines = rows.ConvertAll(part =>
             {
                 string id = Said(part, "component"), condition = Words(part, "condition") ?? Unknown;
                 bool loads = !IsNullIn(part, "rounds_max");
-                string rounds = loads ? $", {Of(part, "rounds", "rounds_max")} rounds" : null;
-                string fresh = part["part"].IsObject ? $". A new one costs {Cost(part["part"], "price", false)}" : null;
+                string rounds = loads ? $" · {Of(part, "rounds", "rounds_max")} rounds" : null;
                 TacSimAct strip = null;
                 if (it.HasPlace)
                 {
@@ -459,14 +586,17 @@ namespace TacSim.UI
                 }
                 return LineOf(it, strip, new TacSimKitTableRow
                 {
-                    Key = PartKey + id, Set = 1, Cells = new[]
+                    Key = PartKey + id, Cells = new[]
                     {
-                        new TacSimKitCell { Words = TacSimPartLabels.Name(id), IsStrong = true },
-                        new TacSimKitCell { Words = $"{TacSimFeedWords.Capital(condition)}{rounds}", Second = $"On {The(Said(part, "section"))}{fresh}." },
+                        new TacSimKitCell
+                        {
+                            Words = TacSimPartLabels.Name(id), IsStrong = true, Second = $"{condition}{rounds} · on {The(Said(part, "section"))}",
+                            Third = part["part"].IsObject ? $"a new one {Cost(part["part"], "price", false)}" : null, ThirdInk = TacSimKitInk.Quiet,
+                        },
                     },
                 });
             });
-            it.Sheet.Rows.AddRange(Together(lines, it.Sheet.Held, "bay:parts", count => $"It holds for the {count} parts under it."));
+            it.Sheet.Parts.AddRange(Together(it, lines, "bay:parts", count => $"It holds for the {count} parts under it."));
         }
 
         private static string Of(JsonNode row, string has, string most)
@@ -484,19 +614,22 @@ namespace TacSim.UI
             Group(it, "bay:magazines", "Magazines");
             if (rows == null)
             {
-                it.Sheet.Rows.Add(new TacSimKitTableRow { Key = "bay:no-magazines", Says = "Its magazines are unknown." });
+                it.Sheet.Parts.Add(new TacSimKitTableRow { Key = "bay:no-magazines", Says = "Its magazines are unknown." });
                 return;
             }
-            it.Sheet.Rows.AddRange(rows.ConvertAll(magazine =>
+            it.Sheet.Parts.AddRange(rows.ConvertAll(magazine =>
             {
                 string mount = Said(magazine, "mount");
                 return new TacSimKitTableRow
                 {
-                    Key = $"bay:magazine:{mount}", Set = 1, Cells = new[]
+                    Key = $"bay:magazine:{mount}", Cells = new[]
                     {
-                        new TacSimKitCell { Words = TacSimPartLabels.Name(mount), IsStrong = true },
-                        // Null when no good of the market loads it.
-                        new TacSimKitCell { Words = $"{Of(magazine, "rounds", "rounds_max")} {(mount == "decoys" ? "canisters" : "rounds")}", Second = mount == "decoys" || IsNullIn(magazine, "good_label") ? null : $"Loaded with {Said(magazine, "good_label")}." },
+                        new TacSimKitCell
+                        {
+                            Words = TacSimPartLabels.Name(mount), IsStrong = true, Second = $"{Of(magazine, "rounds", "rounds_max")} {(mount == "decoys" ? "canisters" : "rounds")}",
+                            // Null when no good of the market loads it.
+                            Third = mount == "decoys" || IsNullIn(magazine, "good_label") ? null : $"loaded with {Said(magazine, "good_label")}", ThirdInk = TacSimKitInk.Quiet,
+                        },
                     },
                 };
             }));
@@ -517,9 +650,9 @@ namespace TacSim.UI
                 // Nothing to sell: the sentence of the server, without a button, unless it is the one over the table.
                 string why = isTold ? Words(offer, "return_blocked_text") : null;
                 // Nor the one that holds for the whole workshop, which says nothing of any material.
-                if (why == null || why == it.Sheet.Held || why == Words(it.Row["scrap"], "scrap_blocked_text")) return;
+                if (why == null || it.Said.Contains(why) || why == Words(it.Row["scrap"], "scrap_blocked_text")) return;
                 Group(it, "bay:loose", "Loose material");
-                it.Sheet.Rows.Add(new TacSimKitTableRow { Key = ReturnId, Says = why });
+                it.Sheet.Parts.Add(new TacSimKitTableRow { Key = ReturnId, Says = why });
                 return;
             }
             TacSimAct sell = null;
@@ -527,39 +660,40 @@ namespace TacSim.UI
             {
                 string credit = Cost(offer, "credit", false);
                 string deed = Number(offer, "credit_minor") == 0 ? $"sells the loose material. {PaysNothing}" : $"sells {Kilos(bale)} for {credit}.";
-                sell = Act(it, ReturnId, "Sell the loose material", deed, $"+bay/return {it.Hull}", Priced(PortGateButton.From(offer, "can_return"), credit));
+                sell = Act(it, ReturnId, "Sell", deed, $"+bay/return {it.Hull}", Priced(PortGateButton.From(offer, "can_return"), credit));
                 // Null while the workshop does not take it, and no figure of before stands there then.
                 if (sell.IsOn) (sell.Price, sell.IsIncome) = (credit, Number(offer, "credit_minor") > 0);
             }
+            // Said over the parts already, such as that it is done in the workshop.
+            if (sell?.Reason != null && it.Said.Contains(sell.Reason)) sell.Reason = null;
             Group(it, "bay:loose", "Loose material");
-            it.Sheet.Rows.AddRange(Together(new List<Line> { LineOf(it, sell, new TacSimKitTableRow { Key = ReturnId, Set = 1, Cells = new[] { new TacSimKitCell { Words = Kilos(bale), Second = TakesFirst, Span = 2 }, null } }) }, it.Sheet.Held, null, null));
+            it.Sheet.Parts.AddRange(Together(it, new List<Line> { LineOf(it, sell, new TacSimKitTableRow { Key = ReturnId, Cells = new[] { new TacSimKitCell { Words = Kilos(bale), Second = TakesFirst } } }) }, null, null));
         }
 
         /// <summary>Out of a bay and back into one. The server would refuse both for a ship, so they stand for a rig alone.</summary>
         private static void Berth(Maker it)
         {
             if (!it.IsRig || !it.HasPlace) return;
-            var lines = new List<Line>();
-            void Offer(TacSimAct act, string words)
+            var sheet = it.Sheet;
+            void Offer(TacSimAct act)
             {
-                if (act.Offered) lines.Add(LineOf(it, act, new TacSimKitTableRow { Key = act.Id, Set = 1, Cells = new[] { new TacSimKitCell { Words = words, Span = 2 }, null } }));
+                if (!act.Offered) return;
+                sheet.Place.Add(act);
+                sheet.PlaceRefused ??= it.Asks.Refused(act.Id);
             }
-            // The line over the table says already that it is berthed.
-            if (!it.Row["berthed"].IsObject) Offer(Act(it, BerthId, "Berth", null, $"+bay/berth {it.Hull}", PortGateButton.From(it.Row, "can_berth")), "A workshop takes the rig out of the bay of its carrier.");
-            if (!it.Row.ContainsKey("stow_targets")) lines.Add(new Line(new TacSimKitTableRow { Key = "bay:no-stow", Says = "Which carriers can take it is unknown." }));
+            // The line under the name says already that it is berthed.
+            if (!it.Row["berthed"].IsObject) Offer(Act(it, BerthId, "Berth", null, $"+bay/berth {it.Hull}", PortGateButton.From(it.Row, "can_berth")));
             foreach (var target in ListOf(it.Row["stow_targets"]) ?? new List<JsonNode>())
-            {
-                string ship = Said(target, "hull_id"), name = Said(target, "hull_name");
-                Offer(Act(it, StowId + ship, $"Stow in {name}", null, $"+bay/stow {it.Hull}={ship}", PortGateButton.From(target, "can_stow")), $"Into the bay of the {name}.");
-            }
-            if (lines.Count == 0) return;
-            Group(it, "bay:place", "Berth");
-            it.Sheet.Rows.AddRange(Together(lines, it.Sheet.Held, null, null));
+                Offer(Act(it, StowId + Said(target, "hull_id"), $"Stow in {Said(target, "hull_name")}", null, $"+bay/stow {it.Hull}={Said(target, "hull_id")}", PortGateButton.From(target, "can_stow")));
+            bool isListed = ListOf(it.Row["stow_targets"])?.Count > MostStowButtons;
+            foreach (string why in sheet.Place.Where(act => !act.IsOn && !(isListed && act.Id.StartsWith(StowId, StringComparison.Ordinal))).Select(act => act.Reason).Where(why => why != null).Distinct())
+                if (!it.Said.Contains(why)) sheet.PlaceWhy.Add(why);
+            if (!it.Row.ContainsKey("stow_targets")) sheet.PlaceWhy.Add("Which carriers can take it is unknown.");
         }
 
         private static void Scrap(Maker it)
         {
-            var offer = it.Row["scrap"];
+            var (offer, sheet) = (it.Row["scrap"], it.Sheet);
             // One who is not told of it, or a field that is missing: no button that ends a hull stands there on a guess.
             if (!offer.IsObject || !it.HasPlace) return;
             string credit = Cost(offer, "credit", false);
@@ -567,13 +701,15 @@ namespace TacSim.UI
             (act.Kind, act.Asks) = (TacSimKitKind.Destructive, "Confirm scrap");
             if (act.IsOn) act.Price = credit;
             if (!act.Offered) return;
-            Group(it, "bay:scrap-head", "Scrap");
-            it.Sheet.Rows.AddRange(Together(new List<Line> { LineOf(it, act, new TacSimKitTableRow { Key = ScrapId, Set = 1, Cells = new[] { new TacSimKitCell { Words = $"The workshop breaks the {it.Kind} up and pays for it. Nothing brings it back.", Span = 2 }, null } }) }, it.Sheet.Held, null, null));
+            // The parts are not in sight all the time, so what they say of the workshop is said here again. What stands over the work is not.
+            if (act.Reason != null && act.Reason == sheet.Held) act.Reason = null;
+            else if (act.Reason != null) it.Said.Add(act.Reason);
+            (sheet.Scrap, sheet.GiveUp, sheet.ScrapDoes, sheet.ScrapRefused) = (act, $"Give the {it.Kind} up", $"The workshop breaks the {it.Kind} up and pays for it. Nothing brings it back.", it.Asks.Refused(ScrapId));
         }
 
         // ---- Rows and their reasons -------------------------------------------------------------------------------------
 
-        private static void Group(Maker it, string key, string name) => it.Sheet.Rows.Add(new TacSimKitTableRow { Key = key, Group = name });
+        private static void Group(Maker it, string key, string name) => it.Sheet.Parts.Add(new TacSimKitTableRow { Key = key, Group = name });
 
         /// <param name="names">What the second press does, or null for an act of one press.</param>
         private static TacSimAct Act(Maker it, string id, string label, string names, string command, PortGateButton gate)
@@ -594,17 +730,19 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The rows with their reasons: one that stands over the table already is not said again, and one that several rows after each other share, letter
+        /// The rows with their reasons: one that the page has said already is not said again, and one that several rows after each other share, letter
         /// for letter, stands once over them, with how many they are.
         /// </summary>
-        private static IEnumerable<TacSimKitTableRow> Together(List<Line> lines, string said, string key, Func<int, string> holds)
+        private static IEnumerable<TacSimKitTableRow> Together(Maker it, List<Line> lines, string key, Func<int, string> holds)
         {
+            string held = it.Sheet.Held;
             for (int i = 0; i < lines.Count;)
             {
                 string why = lines[i].Why;
                 int to = i + 1;
                 while (why != null && to < lines.Count && lines[to].Why == why) to++;
-                bool once = why != null && why != said && holds != null && to - i > 1;
+                if (why != null) it.Said.Add(why);
+                bool once = why != null && why != held && holds != null && to - i > 1;
                 if (once)
                 {
                     // The words of the server, and how many rows they are about on a line of its own.
@@ -613,7 +751,7 @@ namespace TacSim.UI
                 for (; i < to; i++)
                 {
                     var row = lines[i].Row;
-                    bool isSaid = once || why == said;
+                    bool isSaid = once || why == held;
                     if (row.Acts == null) row.Under ??= isSaid ? null : why;
                     else if (isSaid && why != null) row.Acts[0].Reason = null;
                     yield return row;
