@@ -56,6 +56,8 @@ namespace TacSim.World
             /// <summary>The ore that the step of the quest needs, as `carbon`, or empty.</summary>
             internal string QuestFamily;
             internal long NowUtc;
+            /// <summary>The second of the game at which the connection was lost, while it is. Times stand still then.</summary>
+            internal double? StillAt;
         }
 
         internal const string AskingForMap = "Asking for the map.";
@@ -111,7 +113,7 @@ namespace TacSim.World
         private void Draw(Input of)
         {
             var (site, rig, row) = (of.Site, Rig, Rig.Row);
-            double? now = of.Board?.Clock.Now;
+            double? now = of.StillAt ?? of.Board?.Clock.Now;
             string left = rig.Doing?.TimeLeft(now) ?? string.Empty;
             string onGround = "On the ground";
             if (rig.IsAway || !rig.IsKnown)
@@ -215,7 +217,8 @@ namespace TacSim.World
         private void Ends(TacSimSiteView.Rig row) => EndedPlan = row?.Plan?.HasEnded == true ? row.Plan.Text : null;
 
         /// <summary>When the rig comes home by itself. A question that is open holds it for longer, and the next scan or sounding ends that.</summary>
-        internal static IEnumerable<Line> HomeLines(TacSimGroundWords.RigNow rig, double? nowIc, long nowUtc)
+        /// <param name="isShort">Without how long that is, for a place that has one line for both.</param>
+        internal static IEnumerable<Line> HomeLines(TacSimGroundWords.RigNow rig, double? nowIc, long nowUtc, bool isShort = false)
         {
             if (TacSimIcRate.IsStopped) yield break;
             string hour = TacSimGroundWords.Hour(rig.HomeIc, nowIc, nowUtc);
@@ -229,7 +232,7 @@ namespace TacSim.World
             double left = rig.HomeIc.Value - nowIc.Value;
             if (left <= 0.0) yield return new Line("With no order the rig comes home by itself now.");
             else if (rig.Ask == null) yield return new Line($"With no order the rig comes home by itself in {TacSimGroundWords.Span(left)}, at {hour}.");
-            else yield return new Line($"It waits for your answer until {hour}, for {TacSimGroundWords.Span(left)}.");
+            else yield return new Line(isShort ? $"It waits until {hour}." : $"It waits for your answer until {hour}, for {TacSimGroundWords.Span(left)}.");
             if (rig.Ask != null && left > TacSimGroundWords.IdleIcSecs) yield return new Line($"{TacSimGroundWords.ShortensTheWait}{day}.");
         }
     }

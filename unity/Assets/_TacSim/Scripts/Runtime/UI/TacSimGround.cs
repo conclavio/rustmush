@@ -68,6 +68,8 @@ namespace TacSim.UI
         private readonly ScrollRect _scroll;
         private bool _isStale;
         private (int, int, int, string) _drawnFrom;
+        /// <summary>The act whose refusal the last draw had: it goes with the next press, of whatever it is.</summary>
+        private string _refusedDrawn;
         /// <summary>The rows of `port.operations` that the last draw had. Posture and place come from them.</summary>
         private JsonNode _rigsDrawn;
         private (Vector2 Screen, float Log, float Side) _placed;
@@ -89,7 +91,12 @@ namespace TacSim.UI
             _content = TacSimKitChoices.Root(_column, "GroundColumnContent");
             _scroll = TacSimKitScroll.Make(_column, _content);
             Acts = new TacSimKitDesk(Send, () => _hud.WhyNothingGoes, () => IsShown);
-            Refusals = new TacSimActRefusals(Acts.IsOut, Touch);
+            Refusals = new TacSimActRefusals(Acts.IsOut, () =>
+            {
+                // The answer is here, so the act is not on its way any more.
+                Acts.WasRead(_went.Id);
+                Touch();
+            });
             Acts.OnChanged += Touch;
         }
 
@@ -126,7 +133,7 @@ namespace TacSim.UI
         // ---- What they all ask ------------------------------------------------------------------------------
 
         private SurfaceMiningController Surface => _hud.SurfaceStage;
-        private TacSimRigBoard Board => _hud.Trade?.Rigs;
+        internal TacSimRigBoard Board => _hud.Trade?.Rigs;
         private TacSimGroundKnown Known => Surface?.Ground;
 
         /// <summary>The newest map around a rig, or null.</summary>
@@ -145,7 +152,14 @@ namespace TacSim.UI
         /// <summary>Why the newest answer has no map, whole, or null.</summary>
         internal string Refused => Known?.Refused;
         internal string WholeRefused => Known?.WholeRefused;
-        internal double? Now => Board?.Clock.Now;
+        /// <summary>The second of the game. Without a connection nothing that a rig does is told, so the time stands where it was lost, and so does all that goes by it.</summary>
+        internal double? Now => _still is { } still ? still.Ic : Board?.Clock.Now;
+        /// <summary>Nothing can be sent, and what the screen shows is old.</summary>
+        internal bool IsStill => Acts.WhyNot != null;
+        private (double? Ic, long Utc)? _still;
+        /// <summary>What was on its way when the connection was lost still comes in, and has the time too.</summary>
+        private int _stillOf;
+        internal long NowUtc => _still?.Utc ?? TacSimOwnTime.Now;
         internal string ShipName => _hud.Trade?.ShipHullName ?? string.Empty;
         /// <summary>The ore of the open tab, and that of the quest or nothing.</summary>
         internal string Tab => Surface?.ActiveOreFamily ?? string.Empty;
@@ -269,10 +283,12 @@ namespace TacSim.UI
             if (shows != IsShown) Turn(shows);
             if (!shows) return;
             Acts.TickInFrame();
+            if (!IsStill) _still = null;
+            else if (_still == null || _stillOf != (Board?.Changes ?? 0)) (_still, _stillOf) = ((Board?.Clock.Now, TacSimOwnTime.Now), Board?.Changes ?? 0);
             var from = (Known?.Changes ?? 0, Board?.Changes ?? 0, Slot, Tab);
             // Times run by the second while a rig works, and hours by the minute.
-            bool isTime = Time.unscaledTime - _drawnAt >= 1f && Board != null && Board.Rigs.Any(rig => rig.AtWork) || _minute != TacSimOwnTime.Now / 60L;
-            if (_isStale || isTime || !from.Equals(_drawnFrom) || !ReferenceEquals(_rigsDrawn, _hud.Overlays?.RigRows) || !Size().Equals(_placed)) Draw();
+            bool isTime = Time.unscaledTime - _drawnAt >= 1f && (IsStill || Board != null && Board.Rigs.Any(rig => rig.AtWork)) || _minute != TacSimOwnTime.Now / 60L;
+            if (_isStale || isTime || _refusedDrawn != RefusedId || !from.Equals(_drawnFrom) || !ReferenceEquals(_rigsDrawn, _hud.Overlays?.RigRows) || !Size().Equals(_placed)) Draw();
             foreach (var part in _parts.Where(one => _shown[one.Key])) part.Value.Follow();
         }
 
@@ -304,10 +320,10 @@ namespace TacSim.UI
             _isStale = false;
             if (!IsShown) return;
             (_placed, _drawnFrom, _drawnAt, _minute) = (Size(), (Known?.Changes ?? 0, Board?.Changes ?? 0, Slot, Tab), Time.unscaledTime, TacSimOwnTime.Now / 60L);
-            _rigsDrawn = _hud.Overlays?.RigRows;
+            (_rigsDrawn, _refusedDrawn) = (_hud.Overlays?.RigRows, RefusedId);
             State = TacSimGroundState.Of(new TacSimGroundState.Input
             {
-                Site = Site, Refused = Refused, Slot = Slot, Board = Board, Place = PlaceOf(Slot), Ship = ShipName, QuestFamily = NeedsOre, NowUtc = TacSimOwnTime.Now,
+                Site = Site, Refused = Refused, Slot = Slot, Board = Board, Place = PlaceOf(Slot), Ship = ShipName, QuestFamily = NeedsOre, NowUtc = NowUtc, StillAt = _still?.Ic,
             });
             DrawLeft();
             DrawColumn();
@@ -416,7 +432,7 @@ namespace TacSim.UI
             if (IsShown) Turn(false);
             foreach (var part in _parts.Values) part.Reset();
             _left.Clear();
-            (_ore, _plans, PointedAt) = (null, false, null);
+            (_ore, _plans, PointedAt, _still, _went) = (null, false, null, null, default);
             Acts.Forget();
             Refusals.Forget();
             State = TacSimGroundState.Of(default);

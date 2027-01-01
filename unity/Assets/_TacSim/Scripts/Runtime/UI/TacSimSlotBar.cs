@@ -25,12 +25,14 @@ namespace TacSim.UI
     internal sealed class TacSimSlotBar
     {
         internal const float Width = 720f, Height = 56f, Gap = 6f, SideColumn = 380f;
-        internal const string Name = "SlotBar", SlotName = "Slot_", BesideName = "SlotBeside_";
+        internal const string Name = "SlotBar", SlotName = "Slot_", BesideName = "SlotBeside_", PlateName = "SlotPlate";
         private const float Inset = 9f, SecondTop = 31f, BesideHeight = 20f, BesideGap = 8f;
 
         private sealed class View
         {
             internal TacSimKitButton Button, Beside;
+            /// <summary>Under the button, which has no ground of its own at rest: the world behind it can be as bright as ice.</summary>
+            internal RectTransform Plate;
             internal TacSimSlot Slot;
         }
 
@@ -59,9 +61,13 @@ namespace TacSim.UI
             for (int i = 0; i < Mathf.Max(slots.Count, _views.Count); i++)
             {
                 if (i == _views.Count)
-                    _views.Add(new View { Button = new TacSimKitButton(Root, $"{SlotName}{i + 1}", _font, _desk, Height, ownLine: false, listens: false, isSlot: true) });
+                {
+                    var plate = TacSimLogPanel.Framed(Root, PlateName, 4f, TacSimPalette.PanelFill, TacSimBarParts.Clear);
+                    _views.Add(new View { Plate = plate, Button = new TacSimKitButton(Root, $"{SlotName}{i + 1}", _font, _desk, Height, ownLine: false, listens: false, isSlot: true) });
+                }
                 var view = _views[i];
                 view.Slot = i < slots.Count ? slots[i] : null;
+                TacSimKitWords.Switch(view.Plate, view.Slot != null);
                 if (view.Slot == null)
                 {
                     view.Button.Show(null);
@@ -72,6 +78,7 @@ namespace TacSim.UI
                 view.Slot.Act.Cap ??= (i + 1).ToString();
                 view.Button.Second = view.Slot.Second;
                 view.Button.Show(view.Slot.Act, to - from);
+                TacSimKitWords.Stand(view.Plate, from + i * Gap, 0f, to - from, Height);
                 TacSimKitWords.Stand(view.Button.Root, from + i * Gap, 0f, to - from, Height);
                 ShowBeside(view, from + i * Gap, to - from, i);
             }
