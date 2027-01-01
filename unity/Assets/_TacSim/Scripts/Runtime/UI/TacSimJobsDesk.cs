@@ -200,7 +200,7 @@ namespace TacSim.UI
         private static string EndOf(JsonNode row) => PortAtEnd(row).Str("venue", string.Empty);
 
         /// <summary>
-        /// The board of a port. The server ranks it for the player. <paramref name="route"/> is the port that they plan for,
+        /// The board of a port. The server sorts it: what the player can take, then by the time left. <paramref name="route"/> is the port that they plan for,
         /// which the server does not know: its jobs come first. <paramref name="nowIc"/> is that of the answer.
         /// </summary>
         public static List<TacSimBayGroup> BoardDesk(JsonNode board, long? nowIc, string route = "")
@@ -212,7 +212,7 @@ namespace TacSim.UI
             var rows = ListOf(board);
             var notes = rows == null || rows.Count == 0 || Is(board, "record_unreadable", true)
                 ? NotesOf(board, "No job is posted here.", tellsOfCut: false) : new List<TacSimBayLine>();
-            if (Is(board, "more_posted", true)) notes.Add(Line($"These are the best {rows?.Count ?? 0}, and more are posted."));
+            if (Is(board, "more_posted", true)) notes.Add(Line($"The first {rows?.Count ?? 0} are shown, and more are posted."));
             bool OnRoute(JsonNode row) => !string.IsNullOrEmpty(route) && EndOf(row) == route;
             var groups = new List<TacSimBayGroup>();
             if (notes.Count > 0) groups.Add(Head(notes));

@@ -39,6 +39,7 @@ use crate::port::chart::{
     format_window_lines_with, plan_at, sky_lines, vantage_reading,
 };
 use crate::port::coop::port_name;
+use crate::port::market::ports;
 use crate::port::passage::PlanError;
 use crate::port::places::text_of;
 use crate::port::voyage::{Leaving, destinations};
@@ -553,6 +554,20 @@ fn chart_frame_inner(
             windows.push(window);
         }
     }
+    // The other market ports, which no route from here leads to: what each is, and no figure.
+    let other_ports: Vec<Value> = ports(w)
+        .into_iter()
+        .filter(|(_, def, _)| def.site.is_none() && def.venue != v.def.venue)
+        .filter(|(_, def, _)| dests.iter().all(|dest| dest.venue != def.venue))
+        .map(|(entry, def, _)| {
+            json!({
+                "port": entry.as_str(),
+                "venue": def.venue.as_str(),
+                "port_name": port_name(def),
+                "about": text_of(&def.location),
+            })
+        })
+        .collect();
     // The flat render.
     let raster = rasterize(&bodies, &legs, au_max, GRID_WIDTH, GRID_HEIGHT);
     let you = raster
@@ -667,6 +682,7 @@ fn chart_frame_inner(
             "scale": { "kind": "log", "au_max": au_max, "r0_au": R0_AU },
             "bodies": body_rows,
             "routes": routes,
+            "other_ports": other_ports,
             "window": windows,
             "lines": { "sky": sky, "window": window_text },
         },

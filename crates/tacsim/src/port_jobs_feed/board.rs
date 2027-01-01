@@ -1,7 +1,5 @@
 //! The `board` section of `port.jobs`: the open jobs of one port, as `+market/jobs` prints them.
 
-use std::cmp::Reverse;
-
 use mush_core::{HookReadContext, ObjId, World};
 use mush_economy::ContractId;
 use mush_market::{MAX_SERVICES_SHOWN, MarketId, Service, ServiceKind, ServiceSide, ServiceTerm};
@@ -28,24 +26,60 @@ struct Job {
     taken: Option<Result<(), String>>,
     /// What it is about.
     about: Value,
+    /// The place, ship, good or person that it names, for the order of jobs with the same time. Empty
+    /// for an escort of nobody yet.
+    name: String,
 }
 
-/// `services` with what their hosts know of them. The jobs that the reader can take come first, then
-/// those that pay the most for a tonne, then those that pay the most.
+/// `services` with what their hosts know of them, in the order of [`BoardKey`].
 fn ranked(hook: &HookReadContext<'_>, actor: ObjId, services: Vec<Service>) -> Vec<(Service, Job)> {
-    let mut jobs: Vec<(Service, Job)> = services
+    let now_ic = hook.world().world_ic_now().at;
+    let jobs = services
         .into_iter()
         .filter_map(|service| {
             let job = job_of(hook, actor, &service)?;
             Some((service, job))
         })
         .collect();
-    jobs.sort_by_key(|(service, job)| {
-        let refused = matches!(job.taken, Some(Err(_)));
-        let per_tonne = job.about["pay_per_tonne_minor"].as_i64().unwrap_or(0);
-        (refused, Reverse(per_tonne), Reverse(service.pay))
-    });
+    in_order(jobs, now_ic)
+}
+
+fn in_order(mut jobs: Vec<(Service, Job)>, now_ic: i64) -> Vec<(Service, Job)> {
+    jobs.sort_by_cached_key(|(service, job)| BoardKey::of(service, job, now_ic));
     jobs
+}
+
+/// **The order of a board**, by its fields from the top: never by what a job pays.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct BoardKey {
+    /// What the reader can take is first. A person, whom nobody judges, is there too.
+    refused: bool,
+    /// A job without a time comes after those that have one.
+    has_no_time: bool,
+    /// How long it is until the job must be done, IC seconds, when it is taken now.
+    left_ic_secs: i64,
+    kind: &'static str,
+    name: String,
+    /// The number of its contract, and the word of a job that has none.
+    id: (Option<u64>, String),
+}
+
+impl BoardKey {
+    fn of(service: &Service, job: &Job, now_ic: i64) -> Self {
+        let left = match service.term {
+            ServiceTerm::FromAcceptance { ic_secs } => Some(ic_secs),
+            ServiceTerm::By { ic_at } => Some(ic_at.saturating_sub(now_ic)),
+            ServiceTerm::OnPerformance | ServiceTerm::Daily => None,
+        };
+        Self {
+            refused: matches!(job.taken, Some(Err(_))),
+            has_no_time: left.is_none(),
+            left_ic_secs: left.unwrap_or(0),
+            kind: service.kind.word(),
+            name: job.name.to_lowercase(),
+            id: (service.contract.map(|ContractId(id)| id), job.word.clone()),
+        }
+    }
 }
 
 /// Open jobs of any ports, for another feed: each a row of the board, with the port that has it on its
@@ -63,7 +97,7 @@ pub(crate) fn open_jobs_json(
     })
 }
 
-/// The board of `venue`: empty away from every market. It is ranked whole and then cut.
+/// The board of `venue`: empty away from every market. It is sorted whole and then cut.
 pub(super) fn build_board_json(
     hook: &HookReadContext<'_>,
     actor: ObjId,
@@ -138,6 +172,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                 word: job.job(),
                 taken: Some(haul::may_take(hook, actor, &job)),
                 about: haul_json(w, &job),
+                name: haul::label(w, &job.good),
             }
         }
         ServiceKind::Escort => {
@@ -155,6 +190,11 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                 word: job.job(),
                 taken: Some(taken),
                 about: merged(escort_json(w, &job), json!({ "with": with })),
+                name: if job.protected == escort::UNBOUND {
+                    String::new()
+                } else {
+                    name_of(w, job.protected)
+                },
             }
         }
         ServiceKind::Retrieval => {
@@ -163,6 +203,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                 word: order.job(),
                 taken: Some(retrieval::may_take(w, actor, order)),
                 about: retrieval_json(w, order),
+                name: name_of(w, order.hull),
             }
         }
         ServiceKind::Survey => {
@@ -171,6 +212,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                 word: offer.id.to_owned(),
                 taken: Some(survey::plan(hook, actor, offer).map(|_| ())),
                 about: survey_json(w, offer),
+                name: offer.site_name.to_owned(),
             }
         }
         ServiceKind::Passage => {
@@ -183,6 +225,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                     "traveler": person_json(w, traveler),
                     "to": port_of_venue_word(w, Some(&def.destination)),
                 }),
+                name: name_of(w, traveler),
             }
         }
         ServiceKind::Crew => {
@@ -196,7 +239,139 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
                     "rank": wages::rank(listing.officer),
                     "duties": duties_json(&listing.duties),
                 }),
+                name: name_of(w, who),
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mush_economy::Amount;
+
+    const DAY: i64 = 86_400;
+    const NOW: i64 = 1_000 * DAY;
+
+    fn key(
+        kind: ServiceKind,
+        taken: Option<bool>,
+        term: ServiceTerm,
+        name: &str,
+        id: u64,
+    ) -> BoardKey {
+        paid(kind, taken, term, name, id, 1)
+    }
+
+    fn paid(
+        kind: ServiceKind,
+        taken: Option<bool>,
+        term: ServiceTerm,
+        name: &str,
+        id: u64,
+        pay: i64,
+    ) -> BoardKey {
+        let (service, job) = posted(kind, taken, term, name, id, pay);
+        BoardKey::of(&service, &job, NOW)
+    }
+
+    fn posted(
+        kind: ServiceKind,
+        taken: Option<bool>,
+        term: ServiceTerm,
+        name: &str,
+        id: u64,
+        pay: i64,
+    ) -> (Service, Job) {
+        let service = Service {
+            kind,
+            side: ServiceSide::Wanted,
+            venue: MarketId::new("ceres").expect("a market"),
+            poster: PrincipalId::Object(ObjId(5)),
+            poster_name: "Shipper".into(),
+            subject: "a job".into(),
+            pay: Amount::from_minor(pay),
+            instrument: None,
+            negotiable: false,
+            bond: None,
+            term,
+            contract: Some(ContractId(id)),
+            take: "+take".into(),
+        };
+        let job = Job {
+            word: id.to_string(),
+            taken: taken.map(|yes| yes.then_some(()).ok_or_else(|| "No.".to_owned())),
+            about: Value::Null,
+            name: name.to_owned(),
+        };
+        (service, job)
+    }
+
+    /// The cut of a full board takes the jobs with the most time, and not those that pay little.
+    #[test]
+    fn a_low_paid_job_with_little_time_stays_on_a_full_board() {
+        let days = |days: i64| ServiceTerm::FromAcceptance {
+            ic_secs: days * DAY,
+        };
+        let haul = |id, term, pay| posted(ServiceKind::Haul, Some(true), term, "Ice", id, pay);
+        let mut jobs: Vec<_> = (1..=40).map(|id| haul(id, days(28), 1_000_000)).collect();
+        jobs.push(haul(99, days(2), 1));
+        let shown: Vec<String> = in_order(jobs, NOW)
+            .into_iter()
+            .take(MAX_SERVICES_SHOWN)
+            .map(|(_, job)| job.word)
+            .collect();
+        assert_eq!(shown[0], "99");
+        assert_eq!(shown.len(), MAX_SERVICES_SHOWN);
+        assert_eq!(shown[31], "31", "the same time and name go by number");
+    }
+
+    /// Each of these stands above the next: what can be taken, a person among it, then what is
+    /// refused, and in each part the shortest time, then no time at all, then the names.
+    #[test]
+    fn a_board_goes_by_what_can_be_taken_then_time_then_name() {
+        use ServiceKind::{Crew, Escort, Haul, Passage, Retrieval, Survey};
+        let days = |days: i64| ServiceTerm::FromAcceptance {
+            ic_secs: days * DAY,
+        };
+        let by = |days: i64| ServiceTerm::By {
+            ic_at: NOW + days * DAY,
+        };
+        let (yes, no) = (Some(true), Some(false));
+        let order = [
+            key(Survey, yes, by(-1), "Ahuna Flank", 90),
+            key(Haul, yes, by(2), "Water", 80),
+            key(Retrieval, yes, days(3), "Wren", 70),
+            key(Escort, yes, days(28), "", 65),
+            key(Escort, yes, days(28), "Wren", 60),
+            key(Haul, yes, days(28), "Alloy", 50),
+            key(Haul, yes, days(28), "metals", 9),
+            key(Haul, yes, days(28), "Metals", 10),
+            key(Haul, yes, days(28), "Water", 1),
+            key(Crew, None, ServiceTerm::Daily, "Hand", 40),
+            key(Passage, yes, ServiceTerm::OnPerformance, "Ada", 30),
+            key(Survey, no, by(1), "Ahuna Flank", 3),
+            key(Haul, no, days(28), "Alloy", 2),
+            key(Passage, no, ServiceTerm::OnPerformance, "Ada", 1),
+        ];
+        for pair in order.windows(2) {
+            assert!(pair[0] < pair[1], "{pair:?}");
+        }
+    }
+
+    /// What a job pays has no say in the order.
+    #[test]
+    fn a_board_does_not_go_by_pay() {
+        let of = |pay| {
+            paid(
+                ServiceKind::Haul,
+                Some(true),
+                ServiceTerm::Daily,
+                "Ice",
+                1,
+                pay,
+            )
+        };
+        assert_eq!(of(1), of(1_000_000));
+    }
 }

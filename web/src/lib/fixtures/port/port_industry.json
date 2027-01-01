@@ -265,6 +265,8 @@
         "phase_text": "booked, short 1 of carbon ore, run-of-mine",
         "pinned_fee_minor": 26500,
         "pinned_fee_text": "265.00cr",
+        "port": "stickney_port",
+        "port_name": "Stickney Yards",
         "progress_units": 0,
         "quantity": 1,
         "recipe": "fittings",
@@ -279,6 +281,7 @@
         "storage_charged_ic_days": 0,
         "storage_grace_remaining_ic_secs": null,
         "total_units": 6,
+        "venue": "stickney",
         "version": 6,
         "work_units": 6
       }

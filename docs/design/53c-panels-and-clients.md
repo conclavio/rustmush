@@ -612,9 +612,10 @@ typed rows, 32 at most.
   they all end in made those checks after its first write, so they left it as `may_join_job` in `mush-economy`.
 - A fare has its gate too, from the check behind `+passage/offer`. A person who offers to work has none, because no
   command takes them.
-- The board is ranked as the clients rank it, but for the route that a player is planning, which the server does not
-  know. A client puts the jobs for that port on top by itself.
-- `services_at` answers with the whole board, and its readers cut it to 32. The feed ranks it first, and a kind that
+- The board was ranked as the clients ranked it, but for the route that a player is planning, which the server does not
+  know. A client puts the jobs for that port on top by itself. Since 2026-12-31 it goes by what the reader can take, then
+  by the time left, then by name, and never by pay (an owner's ruling).
+- `services_at` answers with the whole board, and its readers cut it to 32. The feed sorts it first, and a kind that
   is asked for is found behind any number of other jobs, by `+market/jobs` too.
 - A haul or an escort that a member posted for an organization is in that member's `work` alone, as in `+haul` and
   `+escort`. The other officers may withdraw it by its number, and none of their own lists shows it to them.
@@ -1337,7 +1338,7 @@ stands at one end of a finished pair, and the other place is not in their frame.
 - `for_operation` is the number of the operation, and null on every other job. The tag in the text of the board asks the
   same function.
 - A row of `work` is a row of the board with the port of that board on it. The jobs come from the records of the Freeport's
-  arm, without the board of any port, and are ranked as the board is.
+  arm, without the board of any port, and are in the order of the board.
 - The page says of each escort where to take it, but `+escort/accept` takes one from anywhere. So `can_take` can be true
   there from another port. A haul says no, and where its goods wait.
 - `bid` has the buyer and the good too, which the page names. `work` is empty and `bid` null once the window closes, as on the

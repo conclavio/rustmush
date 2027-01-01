@@ -216,10 +216,11 @@ mod tests {
         }
     }
 
-    /// The board is cut after it is ranked, and after a kind is asked for: what is posted last can be the
-    /// best, and an escort is found behind any number of hauls. The count is of all that there are.
+    /// The board is cut after it is sorted, and after a kind is asked for: what is posted last and pays
+    /// the least can be the first, and a haul is found behind any number of others. The count is of all
+    /// that there are.
     #[test]
-    fn a_long_board_is_cut_from_the_end_of_its_ranks() {
+    fn a_long_board_is_cut_from_the_end_of_its_order() {
         let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         let store = tw.world_mut().module_state_mut::<TacsimStore>();
@@ -227,7 +228,7 @@ mod tests {
         for contract in 1..=33_u32 {
             let haul = haul::HaulJob {
                 contract: contract.into(),
-                fee_minor: i64::from(contract) * 10_000,
+                fee_minor: i64::from(34 - contract) * 10_000,
                 ..haul::tests::job()
             };
             let id = haul.contract;
@@ -248,8 +249,10 @@ mod tests {
         };
         let (jobs, of_all) = board(json!({}));
         assert_eq!((jobs.len(), of_all), (32, json!([34, true, true])));
-        assert_eq!(jobs[0], "33", "the best pay, posted last");
-        assert!(!jobs.contains(&json!("34")), "the least pay: {jobs:?}");
+        // One kind of goods with one term: they go by their number, and the best paid is no higher.
+        let hauls: Vec<Value> = (1..=31).map(|id| json!(id.to_string())).collect();
+        assert_eq!(jobs[0], "34", "by its kind, though it was posted last");
+        assert_eq!(jobs[1..], hauls);
         let (jobs, of_all) = board(json!({ "kind": "haul" }));
         assert_eq!((jobs.len(), of_all), (32, json!([33, true, true])));
         let (jobs, of_all) = board(json!({ "kind": "escort" }));

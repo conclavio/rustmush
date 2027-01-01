@@ -385,7 +385,7 @@ fn end_of(row: &Value) -> &str {
     ends.next().unwrap_or_default()
 }
 
-/// **The board of a port.** The server ranks it for the player. `route` is the port that they plan for,
+/// **The board of a port.** The server sorts it: what the player can take, then by the time left. `route` is the port that they plan for,
 /// which the server does not know: its jobs come first. `now_ic` is that of the answer. The terminal has no
 /// planner, so its own `route` is empty.
 fn board_desk(board: &Value, now_ic: Option<i64>, route: &str) -> Vec<Group> {
@@ -403,7 +403,7 @@ fn board_desk(board: &Value, now_ic: Option<i64>, route: &str) -> Vec<Group> {
     let mut notes = state_of(board, "No job is posted here.");
     if board["more_posted"] == true {
         notes.push(line(format!(
-            "These are the best {}, and more are posted.",
+            "The first {} are shown, and more are posted.",
             rows.len()
         )));
     }
