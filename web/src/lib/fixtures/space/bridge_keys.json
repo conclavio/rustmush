@@ -82,6 +82,25 @@
         ]
       }
     },
+    "crossing": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "yaw_deg": 0, "pitch_deg": 0, "speed_mps": 200, "prograde_bearing_deg": 45, "prograde_pitch_deg": 10,
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true },
+        "fire": {
+          "lock_id": "raider",
+          "lock": { "id": "raider", "label": "Raider", "range_m": 15524, "facet": "front" },
+          "mounts": [{ "id": "rail_1", "family": "spinal", "state": "ready", "ready_in_ms": 0, "rounds": 4, "rounds_max": 8, "flight_ms": 4000 }]
+        }
+      },
+      "holotank": {
+        "range_km": 100,
+        "contacts": [
+          { "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0, "vx_kms": 0, "vy_kms": 0, "vz_kms": 0 },
+          { "id": "raider", "kind": "ship", "label": "Raider", "relation": "hostile", "locked": true, "x_km": 12, "y_km": 9, "z_km": 4, "vx_kms": -0.5, "vy_kms": 1, "vz_kms": 0.5 }
+        ]
+      }
+    },
     "manual": {
       "cockpit": { "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "COMBAT", "pdc_mode": "MAN", "fire": { "lock_id": null, "lock": null, "mounts": [] } },
       "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
@@ -178,7 +197,7 @@
     { "keys": ["U"], "does": "leave the corridor for free flight", "cases": [{ "frame": "fight", "gives": ["+helm/decouple"] }] },
     { "keys": ["O"], "does": "point the ship along her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 45,10"] }, { "frame": "salvage", "gives": [] }] },
     { "keys": ["B"], "does": "point the ship against her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 225,-10"] }, { "frame": "salvage", "gives": [] }] },
-    { "keys": ["J"], "does": "point the ship at your lock, or ahead of a hostile one that moves", "cases": [{ "frame": "fight", "gives": ["+helm/heading 6,0"] }, { "frame": "salvage", "gives": ["+helm/heading 90,0"] }, { "frame": "manual", "gives": [] }] },
+    { "keys": ["J"], "does": "point the ship at your lock", "cases": [{ "frame": "fight", "gives": ["+helm/heading 0,0"] }, { "frame": "crossing", "gives": ["+helm/heading 37,15"] }, { "frame": "salvage", "gives": ["+helm/heading 90,0"] }, { "frame": "manual", "gives": [] }] },
     { "keys": ["H"], "does": "match speed with the rock, or with your lock in an encounter", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "cluster", "gives": ["+helm/match A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": [], "says": "Already matched to rock A." }] },
     { "keys": ["Y"], "does": "approach the rock or a locked derelict, or intercept your lock", "cases": [{ "frame": "fight", "gives": ["+helm/guidance intercept"] }, { "frame": "salvage", "gives": ["+helm/approach hulk"] }, { "frame": "cluster", "gives": ["+helm/approach A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": ["+helm/approach A"] }] },
     { "keys": ["Tab"], "does": "lock the next contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock trader"] }, { "frame": "cluster", "gives": [] }] },

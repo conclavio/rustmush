@@ -176,7 +176,7 @@ X                cut the thrust
 U                leave the corridor for free flight
 O                point the ship along her course
 B                point the ship against her course
-J                point the ship at your lock, or ahead of a hostile one that moves
+J                point the ship at your lock
 H                match speed with the rock, or with your lock in an encounter
 Y                approach the rock or a locked derelict, or intercept your lock
 Tab              lock the next contact

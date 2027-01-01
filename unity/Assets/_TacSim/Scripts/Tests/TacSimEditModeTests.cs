@@ -28978,21 +28978,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickFaceClosestThreatForTests());
                 CollectionAssert.AreEqual(new[] { "HEADING 180 QUIET" }, emittedArenaVerbs);
 
-                // Wave CV: Arena Minimap live hostile tally & Unity Space 1-Click LEAD NOSE ballistic slew
+                // Wave CV: Arena Minimap live hostile tally & key J at the lock
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
                 StringAssert.Contains("1 FOE", hud.Minimap.HeaderText);
 
                 arena.ExitArena();
                 hud.Overlays.SetHelmSeatedVisible(true);
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("LEAD 006° +0° (5.0s)", hud.Overlays.SpaceLeadNoseButtonLabelSnapshot);
-                string cvLeadCmd = null;
-                System.Action<string> cvSpaceHandler = c => cvLeadCmd = c;
+                string cvAimCmd = null;
+                System.Action<string> cvSpaceHandler = c => cvAimCmd = c;
                 hud.Overlays.OnCommandRequested += cvSpaceHandler;
                 try
                 {
-                    Assert.IsTrue(hud.Overlays.ClickSpaceLeadNoseForTests());
-                    Assert.AreEqual("+helm/heading 6,0", cvLeadCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.J));
+                    Assert.AreEqual("+helm/heading 0,0", cvAimCmd, "J points at where the moving lock is now");
                 }
                 finally
                 {
@@ -29190,7 +29189,7 @@ namespace TacSim.Tests
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.B));
                     Assert.AreEqual("+helm/heading 225,-10", dhCmd);
                     Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H), "H must not dispatch +helm/match for ship locks");
-                    // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
+                    // Wave DI: J (Aim slew), O (Align Prograde), Y (Approach Lock) hotkeys
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
                     Assert.AreEqual("+helm/heading 45,10", dhCmd);
                     Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y), "Y must not dispatch +helm/approach for a ship lock");
@@ -29213,7 +29212,7 @@ namespace TacSim.Tests
 
                 // Wave DJ: Unity [F1] Keybind Help documents U/O/B/J/H/Y space hotkeys & Gunner Optics shows live combat tally
                 StringAssert.Contains("[U]</b> Decouple", hud.KeybindHelp.SpaceKeybindCardSnapshot);
-                StringAssert.Contains("[J]</b> Aim/Lead", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[J]</b> Aim  ", hud.KeybindHelp.SpaceKeybindCardSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
@@ -30135,7 +30134,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("SCAN 18s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
                 arena.ResetSessionState();
 
-                // Wave EP: Space Aim/Lead bore-alignment highlight & Ground Target Dossier Face Target aligned highlight
+                // Wave EP: Space Aim bore-alignment highlight & Ground Target Dossier Face Target aligned highlight
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 12,
                     ""contacts"": [
@@ -30153,7 +30152,6 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceAimNoseAligned, "Nose pointed at target bearing (0°,0°) must flag Aim aligned");
-                Assert.IsFalse(hud.Overlays.IsSpaceLeadNoseAligned, "Moving target lead vector is offset from raw bearing");
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 6, ""pitch_deg"": 0,
                     ""fire"": {
@@ -30163,7 +30161,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(hud.Overlays.IsSpaceLeadNoseAligned, "Nose slewed to ballistic lead vector (6°,0°) must flag Lead aligned");
+                Assert.IsFalse(hud.Overlays.IsSpaceAimNoseAligned, "A nose 6° off the contact is not aligned with it");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -34285,7 +34283,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(8000, space.BestBallisticFlightMs,
                     "Loaded cycling ballistic mount must supply BestBallisticFlightMs over dry mount");
 
-                // 2. Moving locked derelict suppresses TryGetLockedBallisticLeadDeg, 3D lead pip, and Orbital Radar lead pip
+                // 2. Moving locked derelict suppresses 3D lead pip, and Orbital Radar lead pip
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""hulk_hh"",
                     ""contacts"": [
@@ -34294,8 +34292,6 @@ namespace TacSim.Tests
                         { ""id"": ""raider_hh"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                Assert.IsFalse(space.TryGetLockedBallisticLeadDeg(out _, out _, out _),
-                    "Locked derelict must not compute a ballistic lead intercept");
                 Assert.IsFalse(space.IsBallisticLeadPipVisible,
                     "3D ballistic lead pip must stay hidden on locked derelict");
                 minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
@@ -36098,9 +36094,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIC_SpaceNonThreatBallisticLeadSlewAlphaBadgesAndHotbarParity()
+        public void WaveIC_SpaceNonThreatSlewAlphaBadgesAndHotbarParity()
         {
-            var rootGo = new UnityEngine.GameObject("WaveIC_SpaceNonThreatLeadAndBadgesTest");
+            var rootGo = new UnityEngine.GameObject("WaveIC_SpaceNonThreatSlewAndBadgesTest");
             try
             {
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
@@ -36111,7 +36107,7 @@ namespace TacSim.Tests
                 coord.Player.IsSeatedAtHelm = true;
                 overlays.SetHelmSeatedVisible(true);
 
-                // 1. Moving hostile off-bore: LEAD NOSE, SLEW LOCK, and ALPHA STRIKE active
+                // 1. Moving hostile off-bore: SLEW LOCK and ALPHA STRIKE active
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_ic"",
                     ""contacts"": [
@@ -36132,11 +36128,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(overlays.IsSpaceLeadNoseInteractableForTests, "Moving hostile must enable LEAD NOSE");
                 Assert.IsTrue(overlays.IsSpaceSlewLockButtonVisible, "Off-bore hostile must show SLEW LOCK");
                 StringAssert.Contains("ALPHA", overlays.SpaceAlphaStrikeLabelSnapshot);
 
-                // 2. Moving friendly ship: LEAD NOSE disabled, SLEW LOCK hidden, Alpha says ALLY LOCKED
+                // 2. Moving friendly ship: SLEW LOCK hidden, Alpha says ALLY LOCKED
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""ally_ic"",
                     ""contacts"": [
@@ -36157,8 +36152,6 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Locked friendly must disable ballistic LEAD NOSE");
-                Assert.AreEqual("LEAD NOSE", overlays.SpaceLeadNoseButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Locked friendly must hide SLEW LOCK");
                 Assert.AreEqual("ALLY LOCKED", overlays.SpaceAlphaStrikeLabelSnapshot);
 
@@ -36394,7 +36387,7 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var arena = coord.ArenaStage;
 
-                // 1. Space Helm seated: suppresses G (Alpha Strike), O (Align Prograde), J (Aim/Lead) modal toggles
+                // 1. Space Helm seated: suppresses G (Alpha Strike), O (Align Prograde), J (Aim Nose) modal toggles
                 //    while preserving M (Solar Map) and N (Ops)
                 overlays.SetHelmSeatedVisible(true);
                 Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.G));
@@ -39396,7 +39389,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Wrecked hull must disable Torpedo");
                 Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable, "Wrecked hull must disable Laser mode toggles");
                 Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Wrecked hull must disable Cut Thrust");
-                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Wrecked hull must disable Lead Nose");
+                Assert.IsFalse(overlays.SpaceAimNoseButtonForTests.interactable, "Wrecked hull must disable Aim Nose");
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Wrecked hull must hide Slew Lock CTA");
                 Assert.IsFalse(overlays.IsSpaceApproachInteractable, "Wrecked hull must disable Approach");
                 Assert.IsFalse(overlays.IsSpaceMatchInteractable, "Wrecked hull must disable Match");
@@ -39416,7 +39409,7 @@ namespace TacSim.Tests
                 coord.TriggerSpaceCombatHotkeyForTests("scan");
                 Assert.AreEqual(0, sent.Count, "Wrecked ship hull must suppress all space combat hotkeys");
 
-                // 2. Restored hull during active 6-DOF docking disables Lead Nose / Slew Lock / vector alignment while keeping ABORT DOCK live
+                // 2. Restored hull during active 6-DOF docking disables Slew Lock / vector alignment while keeping ABORT DOCK live
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
                     ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
@@ -44912,7 +44905,6 @@ namespace TacSim.Tests
 
                 // Live button references (T-4: invoke onClick directly, not only *ForTests wrappers)
                 Assert.IsNotNull(overlays.SpaceAimNoseButtonForTests);
-                Assert.IsNotNull(overlays.SpaceLeadNoseButtonForTests);
                 Assert.IsNotNull(overlays.SpaceAlphaStrikeButtonForTests);
                 Assert.IsNotNull(overlays.SpaceNextHostileButtonForTests);
 
@@ -44940,7 +44932,6 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
                 Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing when hull is disabled");
@@ -44965,14 +44956,13 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: Hidden fire card must not expose interactable ABORT DOCK");
                 Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
                 space.StopDockingSession();
 
-                // 3. Blocked state: friendly & neutral locks must block live ALPHA and LEAD NOSE onClick
+                // 3. Blocked state: friendly & neutral locks must block live ALPHA onClick
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""ally_1"",
                     ""contacts"": [
@@ -44994,10 +44984,9 @@ namespace TacSim.Tests
                 }"));
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
 
-                // 4. Valid hostile lock -> all 4 live buttons fire exact guarded commands
+                // 4. Valid hostile lock -> all 3 live buttons fire exact guarded commands
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_1"",
                     ""contacts"": [
@@ -45022,11 +45011,6 @@ namespace TacSim.Tests
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
                 Assert.AreEqual(1, sent.Count, "Live AIM NOSE onClick must emit slew");
-                StringAssert.StartsWith("+helm/heading ", sent[0]);
-
-                sent.Clear();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
-                Assert.AreEqual(1, sent.Count, "Live LEAD NOSE onClick must emit lead slew");
                 StringAssert.StartsWith("+helm/heading ", sent[0]);
 
                 sent.Clear();
@@ -45095,10 +45079,12 @@ namespace TacSim.Tests
                         ""mounts"": [{ ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 4000 }]
                     }
                 }"));
-                Assert.IsTrue(space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float flightSec));
-                Assert.AreEqual(4f, flightSec, 0.05f);
-                Assert.Greater(leadPit, 25, "B-33: Pure +1.5 km/s vertical target velocity over 4s must elevate lead pitch (~+31 deg, not 0 deg)");
-                Assert.Less(leadPit, 36);
+                var climber = space.RadarBlips[0];
+                Assert.IsTrue(TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
+                    climber.OffsetXKm, climber.OffsetYKm, climber.OffsetZKm,
+                    climber.RelVelXKmS, climber.RelVelYKmS, climber.RelVelZKmS,
+                    space.BestBallisticFlightMs, out _, out _, out double leadZKm));
+                Assert.AreEqual(6.0, leadZKm, 0.01, "B-33: +1.5 km/s of climb over 4 s puts the mark 6 km higher");
 
                 // 3. B-34: TriggerGroundStancePreset when arena.State is null (before first frame) must return false without NRE
                 var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
