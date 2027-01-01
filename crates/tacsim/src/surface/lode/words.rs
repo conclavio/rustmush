@@ -195,14 +195,31 @@ pub(crate) struct Ask {
     odd_below: bool,
     heat: String,
     crush_pct: u16,
-    text: String,
+    /// What the drill says of the next core, or that another pilot has been here.
+    question: String,
+    /// What the first question of all says too.
+    advice: Option<String>,
+    /// Why the hopper takes no more.
+    full: Option<String>,
+    /// The tonnes drawn here.
+    depth_t: u32,
     yes: Option<String>,
     /// The hole is as this pilot left it, so there is something to answer.
     open: bool,
 }
 
 impl Ask {
-    /// The `ask` of a frame.
+    /// The question with what belongs to it, as one text.
+    fn text(&self) -> String {
+        let mut text = self.question.clone();
+        for more in [&self.advice, &self.full].into_iter().flatten() {
+            text.push(' ');
+            text.push_str(more);
+        }
+        text
+    }
+
+    /// The `ask` of a frame: `text`, and its parts for a client that sets each in a place of its own.
     pub(crate) fn value(&self) -> Value {
         json!({
             "addr": self.addr,
@@ -210,7 +227,11 @@ impl Ask {
             "odd_below": self.odd_below,
             "heat": self.heat,
             "crush_pct": self.crush_pct,
-            "text": self.text,
+            "text": self.text(),
+            "question": self.question,
+            "advice": self.advice,
+            "full": self.full,
+            "depth_t": self.depth_t,
             "yes": self.yes,
         })
     }
@@ -218,8 +239,8 @@ impl Ask {
     /// The question as a line, with the order that answers it.
     fn line(&self) -> String {
         match &self.yes {
-            Some(yes) => format!("{} Go deeper? {yes}", self.text),
-            None => self.text.clone(),
+            Some(yes) => format!("{} Go deeper? {yes}", self.text()),
+            None => self.text(),
         }
     }
 
@@ -312,8 +333,9 @@ pub(crate) fn ask(
     let (heat, crush_pct) = lode.heat(drawn);
     let slot = last.slot;
     let open = drawn == due && !taken;
-    let (sign, odd_below, text, yes) = if open {
-        let mut question = lode.question(sign, core.odd_below, drawn);
+    let (mut advice, mut full) = (None, None);
+    let (sign, odd_below, question, yes) = if open {
+        let question = lode.question(sign, core.odd_below, drawn);
         // The first question of all also says that a pilot may leave.
         let before = notes_of(w, actor)
             .flat_map(|notes| &notes.heard)
@@ -326,9 +348,7 @@ pub(crate) fn ask(
                 site.core_at(pocket, heard.family, heard.from_t)
                     .is_some_and(|(_, core, _)| core.sign.is_some())
             });
-        if !before {
-            question = format!("{question} {}", lode.first_text());
-        }
+        advice = (!before).then(|| lode.first_text().to_owned());
         let ore = CanonicalId::new(ore_good(family)).ok()?;
         if has_room(w, reads, tv, &ore, lode.room_t()) {
             let yes = format!(
@@ -337,10 +357,12 @@ pub(crate) fn ask(
             );
             (sign, core.odd_below, question, Some(yes))
         } else {
-            let full = HOPPER_FULL
-                .replace("{n}", &slot.to_string())
-                .replace("{room}", &lode.room_t().to_string());
-            (sign, core.odd_below, format!("{question} {full}"), None)
+            full = Some(
+                HOPPER_FULL
+                    .replace("{n}", &slot.to_string())
+                    .replace("{room}", &lode.room_t().to_string()),
+            );
+            (sign, core.odd_below, question, None)
         }
     } else {
         (Sign::None, false, DRILLED_SINCE.to_owned(), None)
@@ -351,7 +373,10 @@ pub(crate) fn ask(
         odd_below,
         heat: heat.to_owned(),
         crush_pct,
-        text,
+        question,
+        advice,
+        full,
+        depth_t: drawn,
         yes,
         open,
     })
@@ -507,8 +532,36 @@ pub(crate) fn find(w: &World, actor: ObjId, tv: ObjId, record: &RigRecord) -> Op
     }))
 }
 
+/// **`core`: what the rig's last core told**, for the pilot of that act and until the rig's next one:
+/// the hole, the line with what came up, and what made an odd echo.
+pub(crate) fn core(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    tv: ObjId,
+    record: &RigRecord,
+) -> Option<Value> {
+    let last = record
+        .last
+        .as_ref()
+        .filter(|last| last.operator == actor && !last.moved.is_empty())?;
+    if record.act.is_some() || record.run.is_some() || !is_trial(w, &last.site) {
+        return None;
+    }
+    let told = lines_of(w, reads, record, last, notes_on(w, tv, actor))?;
+    Some(json!({
+        "addr": told.addr,
+        "line": told.lines.first(),
+        "echo": told.echo,
+    }))
+}
+
 /// A finished core in words.
 pub(crate) struct Told {
+    /// The hole.
+    addr: String,
+    /// What made an odd echo, which stands in `lines` too.
+    echo: Option<String>,
     /// What came up, the story of a find, and what made an odd echo.
     pub(crate) lines: Vec<String>,
     /// The question.
@@ -680,8 +733,11 @@ fn lines_of(
     if let Some((_, story)) = find {
         lines.extend(story.iter().cloned());
     }
-    lines.extend(lode.odd_text(&core).map(str::to_owned));
+    let echo = lode.odd_text(&core).map(str::to_owned);
+    lines.extend(echo.clone());
     Some(Told {
+        addr,
+        echo,
         lines,
         ask: ask.map(|ask| ask.line()),
         log,

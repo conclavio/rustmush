@@ -2054,6 +2054,13 @@ fn sm9_tv_status_is_pushed_on_each_projection_change() {
         assert_ne!(*audience, Audience::Actor(b));
         let mut told = data["rig"].clone();
         let doing = told.as_object_mut().and_then(|rig| rig.remove("doing"));
+        // A rig that does nothing comes home by itself in time, and one that works does not.
+        let home = told.as_object_mut().and_then(|rig| rig.remove("home_ic"));
+        assert_eq!(
+            doing.as_ref().is_some_and(Value::is_null),
+            home.is_some_and(|home| home.is_i64()),
+            "{step}"
+        );
         assert_eq!(
             &told, stored,
             "the keyframe is the stored projection at {step}"

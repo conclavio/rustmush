@@ -2491,6 +2491,7 @@
       "Presence: N 200-500 m.",
       "Hold: 86 t of room unreserved."
     ],
+    "read_blocks": [],
     "readings": [],
     "rigs": [
       {
@@ -2498,12 +2499,14 @@
         "cell": null,
         "charge_pct": 100,
         "doing": null,
+        "home_ic": null,
         "hopper": "empty",
         "hopper_capacity_kg": 12000,
         "hopper_kg": 0,
         "leg": null,
         "line": "Rig 1: in the bay, charge 100 %, hopper empty.",
         "mark": "OWP-TV-02",
+        "ores": null,
         "plan": null,
         "queued": null,
         "run": null,

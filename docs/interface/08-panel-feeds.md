@@ -2396,6 +2396,13 @@ progress bar:
   is until the cycle ends.
 - **Null means that the rig does nothing now**, or that it works for somebody else. Between a recover and the
   unload that follows it there is a moment of null.
+- **`home_ic`**, beside `doing`, is when the rig comes home by itself with no other order. It is 1 IC day after its
+  last act, and 28 after a core that left a question, and it moves with each act. Null while it does something,
+  has an unload queued or works a plan, when it is parked, and in the bay.
+- **At the trial site** `ask` has the question in `text`, and the same in three parts: `question`, `advice` (what
+  only the first question says too, else null) and `full` (why there is no order in `yes`, else null). `depth_t`
+  is what has been drilled out of that hole. `core` is what the last core told, until the next act: `addr`,
+  `line`, and `echo`, what made an odd echo, or null.
 - **A scan or a sounding from a drilling rig comes before the run.** `run` is still there, and `doing` is the
   `mine` again when the reading is done.
 
@@ -2534,8 +2541,10 @@ used to read out of them:
 
 | Frame | Where | Keys |
 | --- | --- | --- |
-| `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read. `doing`, as in "What a rig does now" |
-| | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
+| `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read. `doing`, `home_ic` and, at the trial site, `core`, as in "What a rig does now" |
+| | | `ores`: the ores of the pocket under the rig, by the player's own sounding, as words that the `family` parameter takes. Null when they have not sounded that pocket or the rig is not on the ground, and an empty list when they have and it is barren |
+| | `site.read_blocks` | The letters of the blocks that a plan of this player may name: one with a pocket that they sounded, or with a field that they scanned |
+| | `site.readings` | The player's own readings of the family, the 12 nearest first. One that is worked out says `worked_out: true` and is no one of the 12: those that are nearer than the last of these stand between them, 12 more at most. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
 | `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (true at the load of the player's own ship, false with a full hold, as in [`sky.chart`](#skychart)), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |

@@ -160,6 +160,16 @@ fn a_pocket_is_taken_core_by_core() {
     }
     let (row, site) = rig_frame(&mut rig, pilot);
     assert_eq!(site["echoes"], json!(true));
+    // The ores are those that the readings already list, each in its tab.
+    assert_eq!(
+        (&row["core"], &row["ores"]),
+        (&Value::Null, &json!(["metals"]))
+    );
+    let rested = |rig: &mut Rig| {
+        let last = record_of(&mut rig.tw, tv).and_then(|record| record.last);
+        last.expect("an outcome").at_ic
+    };
+    assert_eq!(row["home_ic"], json!(rested(&mut rig) + 86_400));
     assert_eq!(
         (
             &row["contents"],
@@ -260,21 +270,39 @@ fn a_pocket_is_taken_core_by_core() {
             .map(|item| item["worth_cr"].as_u64().expect("a worth"))
             .collect();
         assert!(worth.is_sorted_by(|a, b| a >= b), "{row}");
+        assert_eq!(row["core"]["addr"], json!(at.addr));
+        let line = row["core"]["line"].as_str().expect("the line of the core");
+        assert!(
+            line.starts_with(&format!("Rig 1 cored {}: ", at.addr)),
+            "{line}"
+        );
+        assert!(heard.contains(line), "{line} in {heard}");
+        assert_eq!(row["core"]["echo"], json!(truth.lode.odd_text(core)));
+        // A rig that asks waits 28 days, and one that has nothing to ask a day.
+        let days = if core.sign.is_some() { 28 } else { 1 };
+        assert_eq!(row["home_ic"], json!(rested(&mut rig) + days * 86_400));
         assert_eq!(row["hopper_worth_cr"], json!(worth.iter().sum::<u64>()));
         match core.sign {
             None => {
                 assert_eq!(row["ask"], Value::Null, "nothing is left to ask about");
+                let reading = site["readings"]
+                    .as_array()
+                    .and_then(|rows| rows.iter().find(|row| row["target"] == at.addr.as_str()));
+                assert_eq!(reading.expect("it stays listed")["worked_out"], json!(true));
                 assert!(heard.contains("is worked out for metal ore."), "{heard}");
             }
             Some(sign) => {
                 let (heat, pct) = truth.lode.heat(held);
                 let ask = &row["ask"];
                 order = format!("+tv/1 mine metals at={}:{held} go", at.addr);
-                let mut text = truth.lode.question(sign, core.odd_below, held);
-                if n == 0 {
-                    // The first question of all says that a pilot may leave.
-                    text = format!("{text} {}", truth.lode.first_text());
-                }
+                let question = truth.lode.question(sign, core.odd_below, held);
+                // The first question of all says that a pilot may leave.
+                let advice = (n == 0).then(|| truth.lode.first_text());
+                let text = [Some(question.as_str()), advice]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 assert_eq!(
                     ask,
                     &json!({
@@ -284,6 +312,10 @@ fn a_pocket_is_taken_core_by_core() {
                         "heat": heat,
                         "crush_pct": pct,
                         "text": text,
+                        "question": question,
+                        "advice": advice,
+                        "full": null,
+                        "depth_t": held,
                         "yes": order,
                     })
                 );
@@ -1275,10 +1307,178 @@ fn the_sample_of_the_echoes_is_the_servers() {
             _ => None,
         })
         .expect("the rig's status at the login");
-    assert_eq!(
-        (&status["rig"]["ask"], &status["rig"]["find"]),
-        (&row["ask"], &row["find"])
-    );
+    for key in ["ask", "find", "core", "home_ic"] {
+        assert!(!row[key].is_null(), "{key} in {row}");
+        assert_eq!(status["rig"][key], row[key], "{key}");
+    }
     let text = serde_json::to_string_pretty(&frame).expect("encodes") + "\n";
     bless("site_map_echoes.json", &text);
+    // What a client has while the player looks at the rig: the ground around it, and its status.
+    let drive = map_frame(
+        &mut rig,
+        pilot,
+        json!({ "view": "drive", "rig": 1, "family": "metals" }),
+    );
+    assert_eq!(drive["site"]["rigs"][0]["ask"], row["ask"]);
+    let sample = json!({ "ask": drive, "ask_status": status });
+    let text = serde_json::to_string_pretty(&sample).expect("encodes") + "\n";
+    bless("ground_trial.json", &text);
+}
+
+/// **A hopper with too little room for a core says so in a part of its own**, and the question stands.
+#[test]
+fn a_full_hopper_keeps_the_question_and_says_why_there_is_no_order() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = pick(&all, "FULL", |p| metal(p) && truth.cores(p).len() > 2);
+    launched(&mut rig, pilot, 1, tv);
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &at);
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+    let _ = cycle(&mut rig, tv, pilot);
+    let vault = hopper(&rig.tw, tv);
+    seed_pool(&mut rig, vault, "ice_ore", 8, LotId(9_001));
+    let (row, _) = rig_frame(&mut rig, pilot);
+    let ask = &row["ask"];
+    let part = |key: &str| ask[key].as_str().expect(key).to_owned();
+    assert_eq!(ask["yes"], Value::Null, "{ask}");
+    assert!(part("full").starts_with("The hopper has less than 3 t of room"));
+    assert_eq!(
+        part("text"),
+        [part("question"), part("advice"), part("full")].join(" ")
+    );
+}
+
+/// **What a client knows of an ordinary site**: which ores the pocket under the rig has for its reader,
+/// when the rig comes home, which pocket is worked out, and which blocks a plan may name. That last list
+/// is held to the plan's own compiler, letter by letter.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn the_map_says_what_the_reader_of_a_site_may_do_there() {
+    let mut rig = stocked();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    let tv = tvs[0];
+    let all = picks(&mut rig.tw, AHUNA);
+    let fair = fair7(&all);
+    let barren = pick(&all, "BARREN", |p| {
+        p.footing != Footing::Rock && p.families() == 0
+    });
+    let drive = |rig: &mut Rig| {
+        let args = json!({ "view": "drive", "rig": 1, "family": "metals" });
+        map_frame(rig, pilot, args)
+    };
+    let row_of = |frame: &Value, n: usize| frame["site"]["rigs"][n].clone();
+    // Nothing read: no list, and no block for a plan.
+    launched(&mut rig, pilot, 1, tv);
+    to_cell(&mut rig, tv, barren.stand);
+    let frame = drive(&mut rig);
+    assert_eq!(
+        row_of(&frame, 0)["ores"],
+        Value::Null,
+        "never the ground's truth"
+    );
+    assert_eq!(frame["site"]["read_blocks"], json!([]));
+    // The rig in the bay waits for nobody.
+    assert_eq!(
+        (&row_of(&frame, 1)["home_ic"], &row_of(&frame, 1)["ores"]),
+        (&Value::Null, &Value::Null)
+    );
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &barren);
+    assert_eq!(
+        row_of(&drive(&mut rig), 0)["ores"],
+        json!([]),
+        "read, and barren"
+    );
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &fair);
+    // A scan alone opens a block too.
+    let far = pick(&all, "ANOTHER BLOCK", |p| {
+        p.footing != Footing::Rock && p.letter() != fair.letter() && p.letter() != barren.letter()
+    });
+    to_cell(&mut rig, tv, far.stand);
+    let _ = act_go(&mut rig, pilot, "+tv/1 scan go");
+    let _ = finish(&mut rig, tv, pilot);
+    to_cell(&mut rig, tv, fair.stand);
+    let rest = drive(&mut rig);
+    let last = record_of(&mut rig.tw, tv).and_then(|record| record.last);
+    let home = last.expect("an outcome").at_ic + 86_400;
+    assert_eq!(
+        (&row_of(&rest, 0)["ores"], &row_of(&rest, 0)["home_ic"]),
+        (&json!(["metals"]), &json!(home))
+    );
+    let blocks: Vec<String> =
+        serde_json::from_value(rest["site"]["read_blocks"].clone()).expect("letters");
+    assert!(blocks.is_sorted() && blocks.len() > 1, "{blocks:?}");
+    for letter in 'A'..='P' {
+        let (out, queued) = command(&mut rig, pilot, &format!("+tv/1 plan {letter}"));
+        assert!(queued.is_empty());
+        let unread = out.contains(&format!("{letter}: You have no reading there."));
+        assert_ne!(
+            unread,
+            blocks.contains(&letter.to_string()),
+            "{letter}: {out}"
+        );
+    }
+    let whole = map_frame(
+        &mut rig,
+        pilot,
+        json!({ "view": "site", "family": "metals" }),
+    );
+    assert_eq!(whole["site"]["read_blocks"], rest["site"]["read_blocks"]);
+
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine metals go");
+    let run = drive(&mut rig);
+    let status = |rig: &mut Rig| {
+        crate::plans::disconnect(&mut rig.tw, pilot);
+        let events = rig.tw.connect(pilot);
+        let found = events.into_iter().find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == "tv.status" => Some(data),
+            _ => None,
+        });
+        found.expect("the rig's status at the login")
+    };
+    let run_status = status(&mut rig);
+    for key in [&row_of(&run, 0)["home_ic"], &run_status["rig"]["home_ic"]] {
+        assert_eq!(key, &Value::Null, "it works");
+    }
+    warm(&mut rig, AHUNA);
+    while run_of(&mut rig.tw, tv).is_some() {
+        let _ = cycle(&mut rig, tv, pilot);
+    }
+    let ended = drive(&mut rig);
+    let readings = ended["site"]["readings"].as_array().expect("readings");
+    for reading in readings {
+        let out = reading["target"] == fair.addr.as_str();
+        let said = reading.get("worked_out");
+        assert_eq!(said, out.then_some(&json!(true)), "{reading}");
+    }
+    // A live plan holds the rig, so nobody says that it comes home.
+    let next = readings
+        .iter()
+        .filter(|row| row.get("worked_out").is_none())
+        .filter_map(|row| row["target"].as_str())
+        .filter(|target| target.ends_with(|last: char| last.is_ascii_digit()))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(",");
+    let other = blocks
+        .iter()
+        .find(|letter| !next.contains(letter.as_str()))
+        .expect("a block with none of those pockets");
+    let line = format!("+tv/1 plan {next},{other} family=metals go");
+    let (out, queued) = command(&mut rig, pilot, &line);
+    land_all(&mut rig, &queued);
+    let plan = drive(&mut rig);
+    assert_eq!(
+        row_of(&plan, 0)["plan"]["state"],
+        json!("live"),
+        "{line}: {out}"
+    );
+    assert_eq!(row_of(&plan, 0)["home_ic"], Value::Null);
+    let sample = json!({
+        "rest": rest, "whole": whole, "run": run, "run_status": run_status, "ended": ended, "plan": plan,
+    });
+    let text = serde_json::to_string_pretty(&sample).expect("encodes") + "\n";
+    bless("ground_site.json", &text);
 }

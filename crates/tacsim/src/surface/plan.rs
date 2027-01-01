@@ -720,6 +720,20 @@ pub(crate) fn block_fields(scheme: address::Scheme, letter: char) -> Vec<(i64, i
     scheme.fields_of_block(letter).unwrap_or_default()
 }
 
+/// **Whether `row`, a player's own, lets them name the block in a plan**: a pocket of it sounded, or a
+/// field of it read.
+pub(crate) fn knows_block(
+    scheme: address::Scheme,
+    row: Option<&crate::surface::ChartRecord>,
+    letter: char,
+    field_read: impl Fn((i64, i64)) -> bool,
+) -> bool {
+    row.filter(|row| row.rule == crate::surface::READING_RULE_VERSION)
+        .and_then(|row| row.blocks.get(letter.to_string().as_str()))
+        .is_some_and(|block| block.sounded() > 0)
+        || block_fields(scheme, letter).into_iter().any(field_read)
+}
+
 /// A field's middle cell (`drive::target_cell` of `Target::Field`).
 fn field_middle((fx, fy): (i64, i64)) -> (i64, i64) {
     let side = address::CELLS_PER_FIELD;
@@ -844,13 +858,6 @@ pub(crate) fn compile(input: &CompileInput<'_>) -> Result<Compiled, PlanRefusal>
         return Err(PlanRefusal::Lease { bar });
     }
     // 3. The knowledge: the author's own row.
-    let sounded_in = |letter: char| {
-        input
-            .row
-            .filter(|row| row.rule == crate::surface::READING_RULE_VERSION)
-            .and_then(|row| row.blocks.get(letter.to_string().as_str()))
-            .is_some_and(|block| block.sounded() > 0)
-    };
     for (canonical, addr) in &addrs {
         let known = match addr {
             Addr::Pocket(pocket) => {
@@ -859,12 +866,9 @@ pub(crate) fn compile(input: &CompileInput<'_>) -> Result<Compiled, PlanRefusal>
                         .field_of_pocket(*pocket)
                         .is_some_and(|field| (input.field_readings)(field).is_some())
             }
-            Addr::Block(letter) => {
-                sounded_in(*letter)
-                    || block_fields(scheme, *letter)
-                        .into_iter()
-                        .any(|field| (input.field_readings)(field).is_some())
-            }
+            Addr::Block(letter) => knows_block(scheme, input.row, *letter, |field| {
+                (input.field_readings)(field).is_some()
+            }),
         };
         if !known {
             return Err(PlanRefusal::NoReading {

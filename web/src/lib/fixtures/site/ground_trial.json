@@ -1,0 +1,1513 @@
+{
+  "ask": {
+    "cell_cm": 1000,
+    "cell_columns": 2,
+    "extent": [
+      256,
+      256
+    ],
+    "floors": [],
+    "height": 28,
+    "legend": [
+      [
+        "@",
+        "you"
+      ],
+      [
+        "H",
+        "hull"
+      ],
+      [
+        "o",
+        "rig"
+      ],
+      [
+        ",",
+        "regolith"
+      ],
+      [
+        "^",
+        "rock"
+      ],
+      [
+        "=",
+        "ice"
+      ],
+      [
+        "O",
+        "crater"
+      ],
+      [
+        "+",
+        "other family"
+      ],
+      [
+        ".",
+        "barren"
+      ],
+      [
+        "v",
+        "pit, worked"
+      ],
+      [
+        "V",
+        "pit, worked out"
+      ],
+      [
+        "#",
+        "claim"
+      ],
+      [
+        "!",
+        "strong echo"
+      ],
+      [
+        ";",
+        "faint echo"
+      ]
+    ],
+    "origin": [
+      52000,
+      0
+    ],
+    "origin_cell": [
+      52,
+      0
+    ],
+    "revision": 0,
+    "rows": [
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "=",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "=",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "+",
+          1
+        ],
+        [
+          "=",
+          2
+        ],
+        [
+          ",",
+          1
+        ],
+        [
+          "@",
+          1
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          "^",
+          1
+        ],
+        [
+          "=",
+          2
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          1
+        ],
+        [
+          "+",
+          1
+        ],
+        [
+          ",",
+          1
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "=",
+          3
+        ]
+      ],
+      [
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "+",
+          1
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          1
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          ";",
+          1
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "=",
+          1
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          "=",
+          1
+        ]
+      ],
+      [
+        [
+          "=",
+          3
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          "=",
+          3
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          "=",
+          3
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          ";",
+          1
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          1
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "+",
+          1
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          1
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          "^",
+          1
+        ]
+      ],
+      [
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          5
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          10
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          8
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          5
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          8
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          5
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          4
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          "+",
+          1
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          "!",
+          1
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          ".",
+          1
+        ],
+        [
+          ",",
+          1
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          7
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          7
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          7
+        ],
+        [
+          ",",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "^",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "=",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "=",
+          3
+        ]
+      ],
+      [
+        [
+          ",",
+          3
+        ],
+        [
+          "^",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          3
+        ],
+        [
+          ",",
+          12
+        ],
+        [
+          "=",
+          3
+        ]
+      ],
+      [
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          10
+        ]
+      ],
+      [
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          2
+        ],
+        [
+          "^",
+          5
+        ],
+        [
+          "=",
+          3
+        ],
+        [
+          ",",
+          10
+        ]
+      ],
+      [
+        [
+          "^",
+          3
+        ],
+        [
+          "=",
+          2
+        ],
+        [
+          ",",
+          8
+        ],
+        [
+          "^",
+          12
+        ],
+        [
+          ",",
+          3
+        ]
+      ]
+    ],
+    "schema": {
+      "id": "site.map",
+      "shape": "grid",
+      "version": 1
+    },
+    "site": {
+      "addressed": 1,
+      "clock": null,
+      "echoes": true,
+      "families": [
+        "metals",
+        "volatiles",
+        "carbon",
+        "strategic"
+      ],
+      "family": "metals",
+      "family_word": "metals",
+      "footer": "x 52..79  y 0..27  of 256x256  rig 1 at (66, 2)  (10 m a cell, north up)",
+      "grid": {
+        "cell_cm": 1000,
+        "span": 1,
+        "x0": 52,
+        "y0": 0
+      },
+      "hold": {
+        "line": "Hold: 81 t of room unreserved.",
+        "room_t": 81
+      },
+      "legend_line": "@ you  H hull  o rig  , regolith  ^ rock  = ice  O crater  + other family  . barren  v/V pit  # claim",
+      "lines": [
+        "Readings, metals: M21 odd echo, no match 560 m NW; N241 strong metallic echo, drilled to 5 t here; N226 faint metallic",
+        "  echo, deep 40 m NE; M224 faint metallic echo, shallow 80 m NW; N195 strong metallic echo, shallow 120 m NE; M36",
+        "  faint metallic echo, deep 520 m NW; M37 faint heavy echo, deep 520 m NW; M6 faint metallic echo 600 m NW",
+        "Rig 1: (66, 2), charge 90 %, hopper 5 of 12 t.",
+        "Hold: 81 t of room unreserved.",
+        "Also on this map: ! strong echo  ; faint echo."
+      ],
+      "log": [
+        {
+          "at_ic": 4834,
+          "text": "Rig 1 is down the stern ramp on Ahuna Flank."
+        },
+        {
+          "at_ic": 6040,
+          "text": "Rig 1 sounded 16 pockets around M21 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 7246,
+          "text": "Rig 1 sounded 16 pockets around N226 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 8452,
+          "text": "Rig 1 sounded 12 pockets around N241 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 9178,
+          "text": "Rig 1 cored N241: 3 cases penny copper, 5 star iron, 2 rust cake, 2 t metal ore, about 213 cr. Something hard rings on the bit."
+        },
+        {
+          "at_ic": 9904,
+          "text": "Rig 1 cored N241: SEALED CRATE, 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 642 cr. About the same below."
+        }
+      ],
+      "marks": {
+        "hull": null,
+        "letters": [],
+        "slots": []
+      },
+      "no_readings": null,
+      "other_rigs": null,
+      "others": [],
+      "print": [
+        "Rig 1 on Ahuna Flank: metals shown",
+        "@ you  H hull  o rig  , regolith  ^ rock  = ice  O crater  + other family  . barren  v/V pit  # claim",
+        "^^^^^^====,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^^^^^^^^^^^,,,,,,",
+        "======,,,,======,,,,^^^^^^^^^^======,,,,,,,,,,,,,,,,,,,,",
+        "======,,,,======,,,,^^^^^^^^^^======,,,,,,,,,,,,,,,,,,,,",
+        ",,,,,,^^^^======,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,======",
+        ",,,,,,^^^^======,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,======",
+        ",,,,,,^^^^======,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,======",
+        ",,,,,,^^^^^^^^^^,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,^^^^^^",
+        ",,,,,,^^^^^^^^^^,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,^^^^^^",
+        ",,,,,,,,,,,,,,,,^^^^,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^,,,,,,^^^^,,,,,,^^^^,,,,,,^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^,,,,,,^^^^,,,,,,^^^^,,,,,,^^^^,,,,,,",
+        ",,,,,,^^^^,,,,,,^^^^========..======++^^^^^^!!,,,,,,..,,",
+        ",,,,,,^^^^,,,,,,^^^^================^^^^^^^^^^,,,,,,,,,,",
+        ",,,,,,^^^^,,,,,,^^^^================^^^^^^^^^^,,,,,,,,,,",
+        "^^^^^^,,,,======,,,,,,,,,,^^^^,,,,,,,,,,,,,,,,,,,,^^^^^^",
+        "^^^^^^,,,,======,,,,;;,,,,^^..,,,,,,++,,,,,,..,,,,^^..^^",
+        "======^^^^^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,^^^^^^,,,,^^^^^^",
+        "======^^^^^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,^^^^^^,,,,^^^^^^",
+        "======^^^^^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,^^^^^^,,,,^^^^^^",
+        "^^^^^^,,,,^^^^^^,,,,++^^^^,,..,,,,,,;;,,,,,,..,,,,==..==",
+        "^^^^^^,,,,^^^^^^,,,,^^^^^^,,,,,,,,,,,,,,,,,,,,,,,,======",
+        ",,,,,,,,,,,,,,,,^^^^======,,,,^^^^^^^^^^======^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^======,,,,^^^^^^^^^^======^^^^,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^++====,,@@^^^^^^..^^====..^^^^,,++,,",
+        ",,,,,,,,,,,,,,,,^^^^^^^^^^,,,,^^^^^^^^^^,,,,,,====,,,,,,",
+        ",,,,,,,,,,,,,,,,^^^^^^^^^^,,,,^^^^^^^^^^,,,,,,====,,,,,,",
+        "x 52..79  y 0..27  of 256x256  rig 1 at (66, 2)  (10 m a cell, north up)",
+        "Readings, metals: M21 odd echo, no match 560 m NW; N241 strong metallic echo, drilled to 5 t here; N226 faint metallic",
+        "  echo, deep 40 m NE; M224 faint metallic echo, shallow 80 m NW; N195 strong metallic echo, shallow 120 m NE; M36",
+        "  faint metallic echo, deep 520 m NW; M37 faint heavy echo, deep 520 m NW; M6 faint metallic echo 600 m NW",
+        "Rig 1: (66, 2), charge 90 %, hopper 5 of 12 t.",
+        "Hold: 81 t of room unreserved.",
+        "Also on this map: ! strong echo  ; faint echo."
+      ],
+      "read_blocks": [
+        "I",
+        "M",
+        "N"
+      ],
+      "readings": [
+        {
+          "cell": [
+            18,
+            58
+          ],
+          "dir": "NW",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": null,
+            "drilled_t": 0,
+            "group": null,
+            "strength": "odd"
+          },
+          "line": "M21 metals: odd echo, no match 560 m NW",
+          "m": 560,
+          "target": "M21",
+          "text": "M21 metals: odd echo, no match"
+        },
+        {
+          "cell": [
+            66,
+            2
+          ],
+          "dir": "",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "middle",
+            "drilled_t": 5,
+            "group": "metallic",
+            "strength": "strong"
+          },
+          "line": "N241 metals: strong metallic echo, drilled to 5 t here",
+          "m": 0,
+          "target": "N241",
+          "text": "N241 metals: strong metallic echo, drilled to 5 t"
+        },
+        {
+          "cell": [
+            70,
+            6
+          ],
+          "dir": "NE",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "deep",
+            "drilled_t": 0,
+            "group": "metallic",
+            "strength": "faint"
+          },
+          "line": "N226 metals: faint metallic echo, deep 40 m NE",
+          "m": 40,
+          "target": "N226",
+          "text": "N226 metals: faint metallic echo, deep"
+        },
+        {
+          "cell": [
+            62,
+            10
+          ],
+          "dir": "NW",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "shallow",
+            "drilled_t": 0,
+            "group": "metallic",
+            "strength": "faint"
+          },
+          "line": "M224 metals: faint metallic echo, shallow 80 m NW",
+          "m": 80,
+          "target": "M224",
+          "text": "M224 metals: faint metallic echo, shallow"
+        },
+        {
+          "cell": [
+            74,
+            14
+          ],
+          "dir": "NE",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "shallow",
+            "drilled_t": 0,
+            "group": "metallic",
+            "strength": "strong"
+          },
+          "line": "N195 metals: strong metallic echo, shallow 120 m NE",
+          "m": 120,
+          "target": "N195",
+          "text": "N195 metals: strong metallic echo, shallow"
+        },
+        {
+          "cell": [
+            14,
+            54
+          ],
+          "dir": "NW",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "deep",
+            "drilled_t": 0,
+            "group": "metallic",
+            "strength": "faint"
+          },
+          "line": "M36 metals: faint metallic echo, deep 520 m NW",
+          "m": 520,
+          "target": "M36",
+          "text": "M36 metals: faint metallic echo, deep"
+        },
+        {
+          "cell": [
+            18,
+            54
+          ],
+          "dir": "NW",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "deep",
+            "drilled_t": 0,
+            "group": "heavy",
+            "strength": "faint"
+          },
+          "line": "M37 metals: faint heavy echo, deep 520 m NW",
+          "m": 520,
+          "target": "M37",
+          "text": "M37 metals: faint heavy echo, deep"
+        },
+        {
+          "cell": [
+            22,
+            62
+          ],
+          "dir": "NW",
+          "family": "metals",
+          "grade": null,
+          "grade_low": null,
+          "hint": {
+            "depth": "middle",
+            "drilled_t": 0,
+            "group": "metallic",
+            "strength": "faint"
+          },
+          "line": "M6 metals: faint metallic echo 600 m NW",
+          "m": 600,
+          "target": "M6",
+          "text": "M6 metals: faint metallic echo"
+        }
+      ],
+      "rigs": [
+        {
+          "act": null,
+          "ask": {
+            "addr": "N241",
+            "advice": null,
+            "crush_pct": 82,
+            "depth_t": 5,
+            "full": null,
+            "heat": "hot",
+            "odd_below": false,
+            "question": "About the same below, if the core holds: 82 in 100 come up crushed.",
+            "sign": "same",
+            "text": "About the same below, if the core holds: 82 in 100 come up crushed.",
+            "yes": "+tv/1 mine metals at=N241:5 go"
+          },
+          "cell": [
+            66,
+            2
+          ],
+          "charge_pct": 90,
+          "contents": [
+            {
+              "good": "sealed_crate",
+              "is_find": true,
+              "label": "sealed crate",
+              "prize": false,
+              "qty": 1,
+              "unit": "each",
+              "worth_cr": 500
+            },
+            {
+              "good": "metal_ore",
+              "is_find": false,
+              "label": "metal ore",
+              "prize": false,
+              "qty": 3,
+              "unit": "t",
+              "worth_cr": 210
+            },
+            {
+              "good": "penny_copper_ore",
+              "is_find": false,
+              "label": "penny copper",
+              "prize": false,
+              "qty": 6,
+              "unit": "case",
+              "worth_cr": 102
+            },
+            {
+              "good": "star_iron_ore",
+              "is_find": false,
+              "label": "star iron",
+              "prize": false,
+              "qty": 10,
+              "unit": "case",
+              "worth_cr": 40
+            },
+            {
+              "good": "rust_cake_ore",
+              "is_find": false,
+              "label": "rust cake",
+              "prize": false,
+              "qty": 3,
+              "unit": "case",
+              "worth_cr": 3
+            }
+          ],
+          "core": {
+            "addr": "N241",
+            "echo": null,
+            "line": "Rig 1 cored N241: SEALED CRATE, 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 642 cr."
+          },
+          "doing": null,
+          "find": {
+            "good": "sealed_crate",
+            "id": "565-6",
+            "lines": [
+              "The seal is wax, with a thumb pressed in it where a stamp should be.",
+              "The address says only: YOU WILL KNOW."
+            ],
+            "title": "SEALED CRATE"
+          },
+          "home_ic": 2429104,
+          "hopper": "5 of 12 t",
+          "hopper_capacity_kg": 12000,
+          "hopper_kg": 5000,
+          "hopper_worth_cr": 855,
+          "leg": null,
+          "line": "Rig 1: (66, 2), charge 90 %, hopper 5 of 12 t.",
+          "mark": "OWP-TV-01",
+          "ores": [
+            "metals"
+          ],
+          "plan": null,
+          "queued": null,
+          "run": null,
+          "slot": 1
+        }
+      ],
+      "site": "Ahuna Flank",
+      "under": [
+        [
+          14,
+          2,
+          "!"
+        ]
+      ],
+      "view": "drive"
+    },
+    "surface": "ground",
+    "tick": 0,
+    "title": "Rig 1 on Ahuna Flank: metals shown",
+    "units": [
+      {
+        "cell": [
+          14,
+          2
+        ],
+        "glyph": "@",
+        "id": "rig-1",
+        "name": "Rig 1",
+        "you": true
+      }
+    ],
+    "width": 28,
+    "window": 0,
+    "you": [
+      14,
+      2
+    ]
+  },
+  "ask_status": {
+    "rig": {
+      "applied": 4,
+      "ask": {
+        "addr": "N241",
+        "advice": null,
+        "crush_pct": 82,
+        "depth_t": 5,
+        "full": null,
+        "heat": "hot",
+        "odd_below": false,
+        "question": "About the same below, if the core holds: 82 in 100 come up crushed.",
+        "sign": "same",
+        "text": "About the same below, if the core holds: 82 in 100 come up crushed.",
+        "yes": "+tv/1 mine metals at=N241:5 go"
+      },
+      "core": {
+        "addr": "N241",
+        "echo": null,
+        "line": "Rig 1 cored N241: SEALED CRATE, 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 642 cr."
+      },
+      "doing": null,
+      "excursion": {
+        "launch_ic": 4534,
+        "tv": 565
+      },
+      "find": {
+        "good": "sealed_crate",
+        "id": "565-6",
+        "lines": [
+          "The seal is wax, with a thumb pressed in it where a stamp should be.",
+          "The address says only: YOU WILL KNOW."
+        ],
+        "title": "SEALED CRATE"
+      },
+      "home_ic": 2429104,
+      "hull": 412,
+      "log": [
+        {
+          "at_ic": 4834,
+          "text": "Rig 1 is down the stern ramp on Ahuna Flank."
+        },
+        {
+          "at_ic": 6040,
+          "text": "Rig 1 sounded 16 pockets around M21 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 7246,
+          "text": "Rig 1 sounded 16 pockets around N226 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 8452,
+          "text": "Rig 1 sounded 12 pockets around N241 quietly; every pocket not named reads barren:"
+        },
+        {
+          "at_ic": 9178,
+          "text": "Rig 1 cored N241: 3 cases penny copper, 5 star iron, 2 rust cake, 2 t metal ore, about 213 cr. Something hard rings on the bit."
+        },
+        {
+          "at_ic": 9904,
+          "text": "Rig 1 cored N241: SEALED CRATE, 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 642 cr. About the same below."
+        }
+      ],
+      "operator": 891,
+      "pose": {
+        "heading_mdeg": 180000,
+        "x_cm": 66500,
+        "y_cm": 2500
+      },
+      "schema": 1,
+      "site": "ahuna_port",
+      "slot": 1,
+      "state": "out",
+      "told": 6,
+      "told_cycle": 1,
+      "tv": 565
+    },
+    "schema": {
+      "id": "tv.status",
+      "retain": "latest",
+      "shape": "status",
+      "version": 1
+    }
+  }
+}

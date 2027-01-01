@@ -877,6 +877,10 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
         // For the server's own words: no client needs them.
         row.remove("core_notes");
         row.insert("doing".to_owned(), doing_now(record.as_ref(), operator));
+        let home = record
+            .as_ref()
+            .and_then(|record| home_ic(ctx.w, rec.tv, record));
+        row.insert("home_ic".to_owned(), json!(home));
         if rec
             .site
             .as_ref()
@@ -905,15 +909,38 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
     );
 }
 
-/// **`ask` and `find`** of a rig at the trial site, for its operator: each a value or `null`.
+/// **When a rig that waits comes home by itself**, by the game's clock ([`RigRecord::idle_due`]), and
+/// `None` while it acts, runs, has an unload queued, works a plan or is in the bay. One that is parked
+/// cannot come in by itself. It is the filter of `idle_at` in `surface::tick`.
+fn home_ic(w: &World, tv: ObjId, record: &RigRecord) -> Option<i64> {
+    let lessee = crate::port::yard::rig_lease(w, tv)?.pilot;
+    let parked = matches!(
+        w.module_state::<crate::store::TacsimStore>()?.tv_rec(tv),
+        Some(crate::surface::excursion::TvRecState::Present(rec))
+            if rec.state == crate::surface::excursion::TvState::Parked
+    );
+    let rests = record.act.is_none() && record.run.is_none() && record.queued.is_none();
+    if !rests || parked || record.excursion.is_none() || record.live_plan_for(lessee).is_some() {
+        return None;
+    }
+    record.idle_due()
+}
+
+/// **`ask`, `find` and `core`** of a rig at the trial site, for its operator: each a value or `null`.
 fn lode_values(
     w: &World,
     reads: &dyn SurfaceReads,
     actor: ObjId,
     tv: ObjId,
     record: Option<&RigRecord>,
-) -> [(&'static str, Value); 2] {
+) -> [(&'static str, Value); 3] {
     [
+        (
+            "core",
+            record
+                .and_then(|record| words::core(w, reads, actor, tv, record))
+                .into(),
+        ),
         (
             "ask",
             record
@@ -2396,6 +2423,7 @@ pub(crate) fn site_map_frame(
     // The viewer's readings of the whole site, nearest first, also in the drive view: its window
     // holds one field, and a scan reads nine that the rig can be sent to.
     let mut readings: Vec<(bool, u64, String, Value)> = Vec::new();
+    let mut pocket_of: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     for s in sounded {
         let class = by_family(s.classes, family);
         if class == Word::Barren {
@@ -2437,6 +2465,7 @@ pub(crate) fn site_map_frame(
                 }),
             );
         }
+        pocket_of.insert(text.clone(), s.pocket);
         readings.push((!odd, m, text, value));
     }
     for s in scanned {
@@ -2462,7 +2491,35 @@ pub(crate) fn site_map_frame(
         ));
     }
     readings.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
-    readings.truncate(MAX_READING_ROWS);
+    let readings = reading_rows(readings, |text| {
+        pocket_of
+            .get(text)
+            .is_some_and(|pocket| pit_exhausted(reads, &entry, &ground, *pocket, family))
+    });
+    // The viewer's own row: what a party in a field reads is on their map, and no plan of theirs takes it.
+    let own = reads.chart(actor, &entry).ok().flatten();
+    let read_blocks: Vec<String> = crate::port::def::BLOCK_LETTERS
+        .iter()
+        .filter(|letter| {
+            crate::surface::plan::knows_block(scheme, own.as_ref(), **letter, |field| {
+                crate::surface::plan::read_field(&site, own.as_ref(), field).is_some()
+            })
+        })
+        .map(char::to_string)
+        .collect();
+    let ores_at = |cell: (i64, i64)| -> Option<Vec<&'static str>> {
+        let pocket = scheme
+            .pocket_of_cell(cell)
+            .filter(|pocket| chart::row_reads_pocket(own.as_ref(), *pocket))?;
+        let classes = sounded.iter().find(|s| s.pocket == pocket)?.classes;
+        Some(
+            OreFamily::ALL
+                .into_iter()
+                .filter(|family| by_family(classes, *family) != Word::Barren)
+                .map(family_param)
+                .collect(),
+        )
+    };
     let read = |endpoint: EndpointRef, good: &CanonicalId| reads.pool(endpoint, good);
     let mut rig_rows: Vec<Value> = Vec::new();
     let mut rig_lines: Vec<String> = Vec::new();
@@ -2472,7 +2529,7 @@ pub(crate) fn site_map_frame(
             Place::Ground(cell) => Some(cell),
             Place::Bay | Place::Away => None,
         };
-        let row = rig_row(
+        let mut row = rig_row(
             w,
             reads,
             actor,
@@ -2481,6 +2538,9 @@ pub(crate) fn site_map_frame(
             (&entry, &berth.ramp_label),
             now,
         );
+        if let Some(value) = row.value.as_object_mut() {
+            value.insert("ores".to_owned(), json!(cell.and_then(&ores_at)));
+        }
         moving |= row.moving;
         rig_rows.push(row.value);
         rig_lines.push(row.line);
@@ -2555,6 +2615,7 @@ pub(crate) fn site_map_frame(
     } else {
         let rows: Vec<String> = readings
             .iter()
+            .take(MAX_READING_ROWS)
             .map(|(_, m, text, value)| {
                 let dir = value.get("dir").and_then(Value::as_str).unwrap_or("");
                 // The head of the list names the family, which an echo's row does too.
@@ -2719,6 +2780,7 @@ pub(crate) fn site_map_frame(
             // each whole and unwrapped — `lines` holds the same words wrapped for line mode.
             "no_readings": no_readings,
             "other_rigs": other_rigs,
+            "read_blocks": read_blocks,
         },
     });
     let print = site_map_lines(&frame);
@@ -2884,6 +2946,7 @@ fn rig_row(
         "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
         "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
         "doing": doing_now(record, actor),
+        "home_ic": record.and_then(|record| home_ic(w, lease.tv, record)),
         "leg": leg,
         "line": line,
         "run": run,
@@ -3163,6 +3226,34 @@ fn plan_value(plan: &crate::surface::plan::FillPlan) -> Value {
     })
 }
 
+/// A row of the readings while the frame is made: no odd echo, its distance, its text, its value.
+type ReadingRow = (bool, u64, String, Value);
+
+/// **The readings that a frame has, in their order**: the first [`MAX_READING_ROWS`] that still have
+/// ore, and between them those that are worked out, which say so and take no place of the others, so
+/// many at most again. The first [`MAX_READING_ROWS`] of all are always among them: the printed lines
+/// name those.
+fn reading_rows(rows: Vec<ReadingRow>, worked_out: impl Fn(&str) -> bool) -> Vec<ReadingRow> {
+    let (mut kept, mut live) = (Vec::new(), 0);
+    for mut row in rows {
+        if live == MAX_READING_ROWS {
+            break;
+        }
+        if worked_out(&row.2) {
+            if kept.len() - live == MAX_READING_ROWS {
+                continue;
+            }
+            if let Some(value) = row.3.as_object_mut() {
+                value.insert("worked_out".to_owned(), Value::Bool(true));
+            }
+        } else {
+            live += 1;
+        }
+        kept.push(row);
+    }
+    kept
+}
+
 /// **Whether the public pit shows a pocket worked out in one family** (doc 20 cut SM.11; the
 /// brief's 3.4 step 5): the family's cursor row for the pocket drawn to its tonnes — [`pit_at`]'s
 /// own exhausted rule ([`row_exhausted`]), one family. Public, the same for every asker.
@@ -3397,6 +3488,37 @@ mod tests {
     /// The shipped scheme's `best_of_in`.
     fn best_of(sounded: &[Sounded], scanned: &[Scanned]) -> BestReading {
         best_of_in(Scheme::SHIPPED, sounded, scanned)
+    }
+
+    /// **Worked-out pockets take no place of a live one**, and the printed lines keep their twelve.
+    #[test]
+    fn worked_out_readings_stand_beside_twelve_live_ones() {
+        let rows = |out: &[u64], all: u64| {
+            let rows = (0..all)
+                .map(|m| {
+                    (
+                        true,
+                        m,
+                        format!("J{m}"),
+                        json!({ "target": format!("J{m}") }),
+                    )
+                })
+                .collect();
+            let of: BTreeSet<String> = out.iter().map(|m| format!("J{m}")).collect();
+            let kept = reading_rows(rows, |text| of.contains(text));
+            let marked: Vec<u64> = kept
+                .iter()
+                .filter(|row| row.3["worked_out"] == json!(true))
+                .map(|row| row.1)
+                .collect();
+            (kept.iter().map(|row| row.1).collect::<Vec<_>>(), marked)
+        };
+        assert_eq!(rows(&[], 30), ((0..12).collect(), vec![]));
+        // One after the last live row is no longer listed.
+        assert_eq!(rows(&[3, 5, 14], 30), ((0..14).collect(), vec![3, 5]));
+        let (kept, marked) = rows(&(0..20).collect::<Vec<_>>(), 40);
+        assert_eq!(kept, (0..12).chain(20..32).collect::<Vec<_>>());
+        assert_eq!(marked, (0..12).collect::<Vec<_>>());
     }
 
     /// **Field 255 is not "no field"** (doc 32 cut S.0): the readings tie-break's order keeps
