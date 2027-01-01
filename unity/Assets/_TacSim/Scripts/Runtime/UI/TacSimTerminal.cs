@@ -172,7 +172,8 @@ namespace TacSim.UI
         }
 
         /// <summary>Draws the head and the tabs. It writes only what is new.</summary>
-        internal void Show(TacSimTerminalHead head, TradeTerminalTab tab, bool isHelpOpen)
+        /// <param name="canRefresh">The open tab can be asked for again from the head.</param>
+        internal void Show(TacSimTerminalHead head, TradeTerminalTab tab, bool isHelpOpen, bool canRefresh)
         {
             bool moved = Write(_kicker, head.Kicker.ToUpperInvariant()) | Write(CreditsText, head.Credits) | Write(_shipName, head.ShipName.ToUpperInvariant());
             CreditsText.color = head.KnowsCredits ? TacSimPalette.Green : TacSimPalette.TextMuted;
@@ -185,7 +186,7 @@ namespace TacSim.UI
             if (moved) LayOutHead();
             foreach (var one in _tabs) one.Value.IsOpen = one.Key == tab;
             _help.IsOpen = isHelpOpen;
-            TacSimKitWords.Switch(_refresh.Button.Root, tab == TradeTerminalTab.Exchange);
+            TacSimKitWords.Switch(_refresh.Button.Root, canRefresh);
         }
 
         /// <summary>Whether something can be asked of the server now: <c>Help</c> and <c>Refresh</c> are off without a connection.</summary>

@@ -518,7 +518,7 @@ namespace TacSim.Core
                 var groups = new TacSimTalkGroups();
                 groups.Pairs.AddRange(new[]
                 {
-                    Does("yard", "Show the Co-op yard", () => ExecutePlayerCommand("ui:open_yard")), Does("works", "Inspect works", OpenIndustryDesk),
+                    Does("yard", "Show the Co-op yard", () => ExecutePlayerCommand("ui:open_yard")), Does("works", "Inspect works", () => OpenIndustryDesk(null)),
                     Answers("Rig status", "+tv"), Answers("Check ship status", "+ship"),
                 });
                 return groups;

@@ -120,7 +120,7 @@ namespace TacSim.Tests
             }
             Meter(0, 0, "Hull", "200 of 1,350", 0.15f, 1f, "with the ticked work 1,350");
             Meter(1, 0, "Engine", "120 of 120", 1f);
-            Meter(0, 1, "Turret", "0 of 1,080", 0f, word: "destroyed");
+            Meter(0, 1, "Turret", "0 of 80", 0f, word: "destroyed");
             Meter(1, 1, "Left track", null, null);
         }
 

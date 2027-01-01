@@ -45,6 +45,7 @@ namespace TacSim.UI
             Exchange.LeavesList();
             EconomyPanels?.DisarmConfirm();
             Sailing?.Leaves();
+            Works?.Leaves();
             _twice.Disarm();
             _tradeHelp?.Close();
             EconomyPanels?.BatchQueue.Stop("The window closed.");
@@ -55,7 +56,7 @@ namespace TacSim.UI
         /// <summary>Esc: what lies in the window goes first, and then the window. A field with the keys has let go of them before (<see cref="HandleEscape"/>).</summary>
         internal void LeaveTradeTerminal()
         {
-            if (ActiveTradeTab == TradeTerminalTab.Sailing && !_tradeHelp.IsOpen ? Sailing.Leaves() : Exchange.LeavesList()) return;
+            if (_tradeHelp.IsOpen ? Exchange.LeavesList() : ActiveTradeTab == TradeTerminalTab.Sailing ? Sailing.Leaves() : ActiveTradeTab == TradeTerminalTab.Industry ? Works.Leaves() : Exchange.LeavesList()) return;
             if (_tradeHelp.IsOpen) _tradeHelp.Close();
             else CloseTradeTerminal();
         }
@@ -83,6 +84,7 @@ namespace TacSim.UI
                 Exchange.LeavesField();
                 Exchange.LeavesList();
                 Sailing?.Leaves();
+                Works?.Leaves();
                 EconomyPanels?.DisarmConfirm();
                 TacSimSecondPress.DropWaiting();
             }
@@ -90,19 +92,23 @@ namespace TacSim.UI
             DrawTerminalHead();
         }
 
+        /// <summary>The desk with the sidebar has all its pages. Until then the older tab of the works stands.</summary>
+        private bool WorksStands => Works != null && Works.Stands;
+
         /// <summary>One body is on the screen: that of the open tab, or none while the help page is there.</summary>
         private void ShowTradeBody()
         {
             bool isHelp = _tradeHelp != null && _tradeHelp.IsOpen;
-            void Show(GameObject body, TradeTerminalTab tab)
+            void Show(GameObject body, TradeTerminalTab tab, bool stands = true)
             {
-                bool on = tab == ActiveTradeTab && !isHelp;
+                bool on = tab == ActiveTradeTab && stands && !isHelp;
                 if (body != null && body.activeSelf != on) body.SetActive(on);
             }
             Show(_exchangeTabBody, TradeTerminalTab.Exchange);
             Show(EconomyPanels?.HistoryTabBody, TradeTerminalTab.History);
             Show(EconomyPanels?.JobsTabBody, TradeTerminalTab.Jobs);
-            Show(EconomyPanels?.IndustryTabBody, TradeTerminalTab.Industry);
+            Show(EconomyPanels?.IndustryTabBody, TradeTerminalTab.Industry, !WorksStands);
+            Show(Works?.Body.gameObject, TradeTerminalTab.Industry, WorksStands);
             Show(_sailingTabBody, TradeTerminalTab.Sailing);
         }
 
@@ -258,7 +264,11 @@ namespace TacSim.UI
         public void SwitchTradeTerminalTab(TradeTerminalTab tab, bool autoQuery = true)
         {
             // A list that lies open in the tab that goes away closes with it.
-            if (tab != ActiveTradeTab) Sailing?.Leaves();
+            if (tab != ActiveTradeTab)
+            {
+                Sailing?.Leaves();
+                Works?.Leaves();
+            }
             ActiveTradeTab = tab;
             _tradeHelp?.Close();
             // A first press in one tab does not wait behind another one, whichever desk it is on.
@@ -273,7 +283,7 @@ namespace TacSim.UI
                     EconomyPanels?.SelectQuestHistoryCommodityIfAvailable();
             }
 
-            if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
+            if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry && !WorksStands)
             {
                 EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab], opens: true);
                 if (tab == TradeTerminalTab.History)
@@ -307,7 +317,7 @@ namespace TacSim.UI
             // The strips of a tab are drawn while it is the open one. Another tab draws its own when it opens (`SwitchTradeTerminalTab`).
             if (ActiveTradeTab == TradeTerminalTab.History) EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             if (ActiveTradeTab == TradeTerminalTab.Jobs) EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
-            if (ActiveTradeTab == TradeTerminalTab.Industry) EconomyPanels?.RefreshIndustryCards();
+            if (ActiveTradeTab == TradeTerminalTab.Industry && !WorksStands) EconomyPanels?.RefreshIndustryCards();
             if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
@@ -358,12 +368,14 @@ namespace TacSim.UI
             if (_boundTradeState == null) return;
             if (ActiveTradeTab == TradeTerminalTab.Exchange) Exchange.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Sailing) DrawSailing();
+            else if (ActiveTradeTab == TradeTerminalTab.Industry) Works.Draw();
         }
 
         private void DrawTerminalHead()
         {
             if (Terminal == null) return;
-            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, NeedOfTheShip, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen);
+            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, NeedOfTheShip, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen,
+                canRefresh: ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry && WorksStands);
         }
 
         /// <summary>How much of the good of the quest is aboard (<see cref="TradeStowageQuestSummarySnapshot"/>).</summary>
@@ -389,6 +401,7 @@ namespace TacSim.UI
 
             BuildExchange();
             BuildSailingTab();
+            BuildWorksTab();
 
             EconomyPanels = new TacSimEconomyPanels(
                 _uiFont,

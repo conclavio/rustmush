@@ -152,7 +152,8 @@ namespace TacSim.Tests
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
                     var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
-                    Assert.AreEqual(5, bodies.Count);
+                    // The works has two until the desk with the sidebar has all its pages.
+                    Assert.AreEqual(6, bodies.Count);
                     var open = bodies.Single(body => body.gameObject.activeSelf);
                     Assert.AreEqual($"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));
@@ -317,7 +318,7 @@ namespace TacSim.Tests
             {
                 var terminal = new TacSimTerminal(root.transform, TacSimFonts.Base, _ => { }, () => { }, () => { }, () => { });
                 var head = new TacSimTerminalHead { Title = new string('W', 200), Kicker = "Port", Credits = "15,800 cr", ShipName = "Salt Moth", ShipLine = "hold 85/86 t · tank 5/80 t", QuestPart = (15, 11) };
-                terminal.Show(head, TradeTerminalTab.Exchange, false);
+                terminal.Show(head, TradeTerminalTab.Exchange, false, canRefresh: true);
                 StringAssert.EndsWith("…", terminal.TitleText.text);
                 Text Line(int part) => root.GetComponentsInChildren<Text>(true).First(text => text.name == $"TerminalShipLine_{part}");
                 Assert.AreEqual(("hold 85/86 t ·", "tank 5/80 t", ""), (Line(0).text, Line(1).text, Line(2).text));

@@ -117,18 +117,10 @@ namespace TacSim.UI
             return ApplyQuestDestinationPort();
         }
 
-        public void JumpFromExchangeToRefitYard()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            EconomyPanels?.ShowYard();
-        }
+        public void JumpFromExchangeToRefitYard() => OpenWorks(TacSimWorksSection.CoopYard);
 
         /// <summary>The desk that the button of the tracker opens.</summary>
-        internal void ShowTheWorks()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Industry);
-            EconomyPanels?.ShowWorks();
-        }
+        internal void ShowTheWorks() => OpenWorks();
 
         // ---- For the tests ------------------------------------------------------------------------------------
 

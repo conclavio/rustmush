@@ -822,7 +822,7 @@ namespace TacSim.Core
                     }
                     else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
                     {
-                        OpenIndustryDesk();
+                        OpenIndustryDesk(null);
                     }
                     else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1139,6 +1139,7 @@ namespace TacSim.Core
                 // Here, and not where a button sends: a step through a door and the look at a plaque go out as well, and without a connection nothing does.
                 Hud?.Panels.Sent(line);
                 Hud?.Exchange?.Refusals.Sent(line);
+                Hud?.Works?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -2794,14 +2795,17 @@ namespace TacSim.Core
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
             Hud?.EconomyPanels?.RefreshIndustryDesks();
+            Hud?.Works?.AskAgain();
             Hud?.EconomyPanels?.RefreshJobs();
         }
 
         /// <summary>The works, the yard and the ship's bay.</summary>
-        private void OpenIndustryDesk()
+        /// <param name="section">Null: that of the recipe which the quest waits for, and else the one that was open last.</param>
+        private void OpenIndustryDesk(TacSimWorksSection? section)
         {
-            OpenTerminal(TradeTerminalTab.Industry);
-            Hud.EconomyPanels?.ShowWorks();
+            Hud.CloseDetailModal();
+            Hud.OpenWorks(section);
+            AskForWhatTheTerminalShows();
         }
 
         /// <summary>Buys fuel and stores, each when the one before it is done (B-154).</summary>
@@ -3044,8 +3048,7 @@ namespace TacSim.Core
             if (cmd == "ui:open_industry" || cmd == "ui:open_yard")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenIndustryDesk();
-                if (cmd == "ui:open_yard") Hud.EconomyPanels?.ShowYard();
+                OpenIndustryDesk(cmd == "ui:open_yard" ? TacSimWorksSection.CoopYard : (TacSimWorksSection?)null);
                 return;
             }
             if (cmd == "ui:open_sailing" || cmd == "ui:open_runs" || cmd == "ui:open_plan" || cmd == "ui:open_tonight")
@@ -4349,6 +4352,8 @@ namespace TacSim.Core
             Hud.AppendLogLine(line);
             if (helps) return;
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
+            // The works says long after a press that it gave a move up.
+            if (!playerText) Hud.Works?.Hear(line);
             if (!playerText && !unasked)
             {
                 Hud.Panels.Hear(line);
