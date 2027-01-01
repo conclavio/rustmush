@@ -72,7 +72,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("No order buys", rig.Words);
             // A departure under "To file" ends there, and what the filed plan fills is for that one.
             rig.Files("running", HullsFeed.Step(1, "fill", Fill("propellant"), "ceres"));
-            rig.Hud.PlanDraft.Add("Out", new[] { "+ship/order depart stickney" });
+            rig.Hud.PlanDraft.Add("Out", new[] { "+ship/order buy provisions fill", "+ship/order depart stickney" });
             rig.Hud.DrawTerminal();
             Assert.AreEqual("depart ceres", rig.Lines[0]);
             StringAssert.Contains("No order buys fuel and provisions for the flight back to Ceres Freeport.", rig.Words);
