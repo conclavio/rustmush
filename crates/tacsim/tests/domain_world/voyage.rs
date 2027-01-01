@@ -12751,7 +12751,8 @@ fn tonnes_after(line: &str, word: &str) -> u64 {
 /// code doc 35d reviewed.
 ///
 /// A. **Customs.** A Dray-P with unlicensed `strategic_ore` leaves Ceres by `+ship/undock
-///    ceres_halo`, then types `+helm/autopilot stickney` from the cluster. The recoupled route
+///    ceres_halo`, then types `+helm/autopilot deimos` from the cluster, where no free lane goes from
+///    Ceres (to Stickney one does: doc 55 repair R2). The recoupled route
 ///    carries the lane's interdicted Kirkwood leg, the picket opens on her, and `+helm/submit`
 ///    finds the ore.
 /// B. **The prepaid burn.** A Pallas run prepays its whole burn. Nine tenths of the way out the
@@ -12773,9 +12774,9 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     // --- A. Customs: the cluster departure owes the lane's interdicted leg -----------------
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Runner", 75, 5);
     arrive_at_cluster(&mut rig, hull);
-    let auto = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
+    let auto = run(&mut rig.tw, pilot, "+helm/autopilot deimos");
     assert!(
-        auto.contains("Autopilot engaged for Stickney Yards"),
+        auto.contains("Autopilot engaged for Voltaire Anchorage"),
         "{auto}"
     );
     let auto_burn = drain_space_and_industry(&mut rig.tw);
@@ -12784,7 +12785,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     assert_eq!(
         recoupled.route().legs().len(),
         2,
-        "a hull that left Ceres for a cluster owes the Kirkwood leg on her way to Stickney"
+        "a hull that left Ceres for a cluster owes the Kirkwood leg on her way to Deimos"
     );
     assert!(recoupled.route().legs()[0].is_interdicted());
     let leg1_due = recoupled.leg_due_at(0).expect("the first leg's end");
@@ -14728,8 +14729,8 @@ const HOLDING_DOCTRINE: &str = "// Holding Doctrine: a house backup mind edited 
 /// minutes a mind has the helm until a crew member comes back or she docks. Each part fails on
 /// the code before the cut.
 ///
-/// A. **She stops for customs.** A Dray-P with unlicensed `strategic_ore` files for Stickney,
-///    decouples, and her pilot's link drops. The mind engages the return to the port she filed,
+/// A. **She stops for customs.** A Dray-P with unlicensed `strategic_ore` files for Stickney by way of
+///    Kirkwood, decouples, and her pilot's link drops. The mind engages the return to the port she filed,
 ///    and the Kirkwood picket opens on her. She brakes; the code before left her drive cut.
 /// B. **A crew member takes the helm back at once.** While she brakes her pilot reconnects: on
 ///    that step, before any tick, the record is gone and the mind's burn is cut. The burn the
@@ -14749,15 +14750,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     use tacsim::space::{BackupAct, PicketInspectionOutcome, PicketInspectionStatus};
 
     // --- A. She stops for customs ----------------------------------------------------------
-    let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Sleeper", 75, 5);
-    arrive_at_cluster(&mut rig, hull);
-    let auto = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
-    assert!(
-        auto.contains("Autopilot engaged for Stickney Yards"),
-        "{auto}"
-    );
-    let filed_burn = drain_space_and_industry(&mut rig.tw);
-    land_quietly(&mut rig, &filed_burn);
+    let (mut rig, pilot, hull) = prospector_bound_for("stickney via=kirkwood", "Sleeper", 75, 5);
     let six_hours_on = ic_now(&rig.tw) + 21_600;
     let _ = to_ic(&mut rig, six_hours_on);
     let decoupled = run(&mut rig.tw, pilot, "+helm/decouple");
@@ -18794,8 +18787,9 @@ fn p2_tsw5_org_hull_unpaid_duty_quarantines_and_restricts_and_shows_in_record() 
 
 /// **P2-TSW-6**: departing a Ceres surface extraction site (`commons_port` at `freeport_commons`,
 /// audit-exempt with only a non-interdicted route back to `ceres`), executing `+helm/decouple`,
-/// and engaging `+helm/autopilot stickney|isidis|deimos` must STILL owe the interdicted Kirkwood
-/// picket leg (while returning to `ceres` or routing via `luna` remains clean).
+/// and engaging `+helm/autopilot isidis|deimos` must STILL owe the interdicted Kirkwood
+/// picket leg (while returning to `ceres` or routing via `luna` remains clean). To `stickney` the free
+/// direct lane goes from Ceres, so she owes none (doc 55 repair R2).
 #[test]
 #[allow(clippy::too_many_lines)]
 fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
@@ -18874,7 +18868,7 @@ fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
         journey(&rig.tw, hull).expect("recoupled journey")
     };
 
-    for (idx, dest) in ["stickney", "isidis", "deimos"].into_iter().enumerate() {
+    for (idx, dest) in ["isidis", "deimos"].into_iter().enumerate() {
         let recoupled = fly_site_decouple(&format!("SiteHop{idx}"), 10 + idx as i64, dest);
         assert!(
             recoupled.route().legs().len() == 2 && recoupled.route().legs()[0].is_interdicted(),
@@ -18883,7 +18877,7 @@ fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
         );
     }
 
-    for (idx, clean_dest) in ["ceres", "luna"].into_iter().enumerate() {
+    for (idx, clean_dest) in ["ceres", "luna", "stickney"].into_iter().enumerate() {
         let recoupled = fly_site_decouple(&format!("SiteClean{idx}"), 20 + idx as i64, clean_dest);
         assert!(
             !recoupled

@@ -4372,8 +4372,10 @@ pub(crate) struct PortAutopilot {
     pub total_s: i64,
 }
 
-/// The first interdicted leg the lane lays between the port `hull` last left and `dest_venue`,
-/// when the hull has cleared no interdiction since that departure (`SF.R25`, doc 35d §2 #1).
+/// The first interdicted leg that `hull` owes on her way to `dest_venue`, when she has cleared no
+/// interdiction since she left a port (`SF.R25`, doc 35d §2 #1): that of the lane she left on, or, when no
+/// free lane goes from that port to `dest_venue`, that of a guarded one that does. So a trip on the direct
+/// lane owes none when it goes back onto its route (doc 55 repair R2).
 ///
 /// A hull that left by `+ship/undock <cluster|body>` flies under a corridor route that only
 /// stands in for its passage, so the leg a recouple owes is read from where the hull came from
@@ -4385,8 +4387,11 @@ fn owed_interdicted_leg(
     dest_host: ObjId,
 ) -> Option<mush_sim::LegDef> {
     let store = w.module_state::<crate::store::TacsimStore>()?;
-    let from = match store.voyage_state(hull) {
-        crate::port::voyage::VoyageState::Present(voyage) => voyage.departed.as_ref()?.from.clone(),
+    let (from, left_on) = match store.voyage_state(hull) {
+        crate::port::voyage::VoyageState::Present(voyage) => {
+            let departed = voyage.departed.as_ref()?;
+            (departed.from.clone(), departed.lane.clone())
+        }
         crate::port::voyage::VoyageState::Absent | crate::port::voyage::VoyageState::Unreadable => {
             return None;
         }
@@ -4416,19 +4421,29 @@ fn owed_interdicted_leg(
                     .find(|leg| leg.is_interdicted() && leg.to() != dest_host)
             })
     };
+    if let Some(leg) = left_on.and_then(|lane| first_interdicted(&[lane])) {
+        return Some(leg);
+    }
+    let is_free = |ids: &[mush_core::CanonicalId]| {
+        ids.iter()
+            .filter_map(|id| store.route_in_world(w, id))
+            .any(|route| !route.legs().iter().any(|leg| leg.is_interdicted()))
+    };
+    let by_lane = |ids: &[mush_core::CanonicalId]| {
+        if is_free(ids) {
+            return None;
+        }
+        first_interdicted(ids)
+    };
     if let Some(ids) = def.routes.get(dest_venue) {
-        return first_interdicted(ids);
+        return by_lane(ids);
     }
     let clean = |from_v: &mush_core::CanonicalId, to_v: &mush_core::CanonicalId| {
         ports
             .iter()
             .find(|(port, _)| port.venue == *from_v)
             .and_then(|(port, _)| port.routes.get(to_v))
-            .is_some_and(|ids| {
-                ids.iter()
-                    .filter_map(|id| store.route_in_world(w, id))
-                    .any(|route| !route.legs().iter().any(|leg| leg.is_interdicted()))
-            })
+            .is_some_and(|ids| is_free(ids))
     };
     // Doc 50 cut KC.2 (Q-50-55): a destination the port of departure lays no route to (Ceres to
     // Deimos, the free-flight shortcut) owes the picket's leg whenever a clean lane route joins
@@ -4439,7 +4454,7 @@ fn owed_interdicted_leg(
             return None;
         }
         match origin.routes.get(dest_venue) {
-            Some(ids) => first_interdicted(ids),
+            Some(ids) => by_lane(ids),
             None => origin
                 .routes
                 .iter()
@@ -4461,11 +4476,7 @@ fn owed_interdicted_leg(
         queue.push_back(*def);
         while let Some(site_def) = queue.pop_front() {
             for (neighbor_venue, ids) in &site_def.routes {
-                let is_clean = ids
-                    .iter()
-                    .filter_map(|id| store.route_in_world(w, id))
-                    .any(|route| !route.legs().iter().any(|leg| leg.is_interdicted()));
-                if !is_clean || !visited.insert(neighbor_venue.clone()) {
+                if !is_free(ids) || !visited.insert(neighbor_venue.clone()) {
                     continue;
                 }
                 let Some((neighbor_def, _)) =

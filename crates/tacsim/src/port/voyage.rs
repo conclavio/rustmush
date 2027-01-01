@@ -187,6 +187,10 @@ pub struct Departed {
     /// `None` when it began at the port of departure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_km: Option<[i64; 3]>,
+    /// **The lane that she left the port on** (doc 55 repair R2). [`Self::plan`] changes when she goes back
+    /// onto her route, and this does not. `None` for a departure to a place in open space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<CanonicalId>,
 }
 
 /// **What a hull bound for a site will arrive with** (doc 20 cut SM.2; Q-20-7): the
@@ -5407,6 +5411,7 @@ fn departed_of(
     pending: &PendingVoyage,
     depart_ic: i64,
     from: Option<CanonicalId>,
+    to_port: bool,
 ) -> Option<Departed> {
     let Some(from) = from else {
         tracing::warn!(
@@ -5427,6 +5432,8 @@ fn departed_of(
         crew_days: Some(pending.plan.crew_days),
         plan: Some(pending.plan.clone()),
         from_km: None,
+        // The route of a passage to open space only stands in for its plan.
+        lane: to_port.then(|| pending.plan.route.clone()),
     })
 }
 
@@ -5610,7 +5617,8 @@ pub(crate) fn launch_step(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: u3
             .and_then(|book| book.get(hull))
             .and_then(|journey| entry_of_host(ctx.w, journey.route().endpoints().0))
             .map(|(map, _)| map.entry.clone());
-        let departed = departed_of(&pending, plan.depart_ic, from);
+        let to_port = port_of_venue(ctx.w, &pending.to_venue).is_some();
+        let departed = departed_of(&pending, plan.depart_ic, from, to_port);
         clear_pending_with(ctx, hull, pending.seq, pending.arrival.clone(), departed);
         return Step::Worked;
     }
@@ -5683,9 +5691,10 @@ pub(crate) fn launch_step(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: u3
     }
     // In the same outbox as the journey: a restart sees both or neither — and, since doc 23
     // cut S.2, the departure the epoch arm reads its principal from (V5).
-    let departed = departed_of(&pending, plan.depart_ic, from);
+    let to_port = port_of_venue(ctx.w, &pending.to_venue).is_some();
+    let departed = departed_of(&pending, plan.depart_ic, from, to_port);
     clear_pending_with(ctx, hull, pending.seq, pending.arrival.clone(), departed);
-    if port_of_venue(ctx.w, &pending.to_venue).is_none() {
+    if !to_port {
         crate::space::commands::promote_departed_hull_to_space_free_flight(
             ctx,
             hull,
@@ -6320,6 +6329,7 @@ mod tests {
                 crew_days: None,
                 plan: None,
                 from_km: None,
+                lane: Some(CanonicalId::new("ceres_stickney_direct").unwrap()),
             }),
         };
         flown.check().unwrap();

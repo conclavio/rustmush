@@ -134,6 +134,8 @@ fn s2_ceres_to_stickney_opens_and_closes() {
             crew_days: Some(t.plan.crew_days),
             plan: Some(t.plan.clone()),
             from_km: None,
+            // Doc 55 repair R2: the lane that she left on.
+            lane: Some(t.plan.route.clone()),
         }),
         "the launch records the departure (V5)"
     );
