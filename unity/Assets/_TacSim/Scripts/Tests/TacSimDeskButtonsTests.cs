@@ -130,7 +130,7 @@ namespace TacSim.Tests
         [Test]
         public void ACardThatSpendsOrEnds_AsksAgain()
         {
-            string source = File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"));
+            string source = File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.Bench.cs"));
             foreach (string label in AskAgain)
             {
                 Assert.IsTrue(Regex.IsMatch(source, $@"\bCreateConfirmButton\([\w.]+, {Regex.Escape(label)},"), $"no card has {label}");
