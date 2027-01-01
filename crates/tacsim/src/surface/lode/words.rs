@@ -357,6 +357,26 @@ pub(crate) fn ask(
     })
 }
 
+/// **Whether the pilot of this rig is asked whether to go deeper**, so that the rig waits for them as long
+/// as a player may be away. It is the question of [`ask`] while there is something to answer, whatever
+/// the rig did last: a scan or a sounding at the hole does not answer it. At a trial site whose ground
+/// does not read now it is yes, because a rig that drives home on a doubt cannot be called back.
+pub(crate) fn is_asked(w: &World, reads: &dyn SurfaceReads, record: &RigRecord) -> bool {
+    // The cheap test first: everywhere else nothing is asked.
+    let Some(last) = record.last.as_ref().filter(|last| is_trial(w, &last.site)) else {
+        return false;
+    };
+    let lease = crate::port::yard::rig_lease(w, record.tv).filter(|lease| lease.live());
+    let Some(pilot) = lease
+        .map(|lease| lease.pilot)
+        .filter(|pilot| *pilot == last.operator)
+    else {
+        return false;
+    };
+    chart::site_context(w, &last.site).is_err()
+        || ask(w, reads, pilot, record.tv, record).is_some_and(|ask| ask.open)
+}
+
 /// **The questions that wait for a pilot who comes back**, one line for each of their rigs.
 pub(crate) fn waiting(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Vec<String> {
     let Some(store) = w

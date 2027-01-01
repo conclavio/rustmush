@@ -65,7 +65,8 @@ pub const PLAN_BOUND_IC_SECS: i64 = 288 * 3_600;
 /// no live plan for this long is recovered by the tick as its operator. A code constant, never
 /// the captain's queue's bound.
 pub const IDLE_PARK_IC_SECS: i64 = 24 * 3_600;
-/// The idle return of a rig that waits for the answer to a question of the lode test.
+/// The idle return of a rig whose pilot is asked, at the lode test, whether to go deeper
+/// (`crate::surface::tick::home_at`), or whose last act was a core with ore left below it.
 pub const CORE_WAIT_IC_SECS: i64 = 28 * 86_400;
 
 /// **The most addresses a plan names** (lead ruling 2): a Dray-P hold is 86 t (§11's Dray-P row)

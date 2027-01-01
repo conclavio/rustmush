@@ -5746,3 +5746,28 @@ online all the time. Two of doc 20's timers were under it:
   `payment_tests::every_survey_offer_runs_at_least_28_ic_days`.
 
 The workspace guard is `mush-contract-tests`' `engine_contracts::player_wait_floors`.
+
+## The drill's question and the idle return (2027-01-01)
+
+**Ruled by the owner:** "yes, keep the full 28 days while the question is open". At the trial site the
+drill asks its pilot after a core whether to go deeper. The rig waited 28 IC days for that answer only
+while the core was its last act: one scan or sounding at the hole made the wait one IC day, although
+the question still stood. Now the idle return and the question go by one rule:
+
+- **The wait is 28 IC days** (`plan::CORE_WAIT_IC_SECS`) when a question is open for the rig's pilot, or
+  when the last act was a core that left ore (as before, also when nothing is asked any more). It is an
+  IC day (`plan::IDLE_PARK_IC_SECS`) otherwise. Both count from `RigRecord::idle_since`, so every act
+  at the hole starts the wait anew.
+- **`surface::tick::home_at`** is the one function that gives the instant. It asks
+  `lode::words::is_asked`, which is the question that the map, `+tv/<n>` and the login show, while there
+  is something to answer. Nothing new is stored.
+- **The tick** filters by the shorter wait, which the record gives, and works the question out at the
+  visit. An open question is cached for an IC hour (`ASKED_WAIT_IC_SECS`), by the rig's act ordinal:
+  one visit an IC hour for each such rig. The pilot's own act ends the cached wait at once. What
+  another pilot does to the hole is seen at most an IC hour later, so a rig may start for home that
+  much late, and never early. A closed question is never cached.
+- **The start's guard** (`by: idle`) goes by the same rule: the offer reads the question
+  (`FixedRig::asked`) between the two waits alone, and the prepare holds the record to it.
+
+Pinned in `mining_lode.rs` (a scan, a sounding, back from the bay, off the hole, another pilot's core and drill,
+a restart, the switch off, the last core, the refused start) and by the workspace's player-wait floors.

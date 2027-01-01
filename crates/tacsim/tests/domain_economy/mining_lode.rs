@@ -582,6 +582,313 @@ fn a_question_and_a_find_wait_for_the_pilot() {
     );
 }
 
+const DAY: i64 = 86_400;
+
+/// Whether `tv` has started for home by itself at `at`, with a fire more for the ground to warm.
+fn home_by(rig: &mut Rig, tv: ObjId, at: i64) -> bool {
+    let mut tried = false;
+    let id = tv.0.to_string();
+    for at in [at, at + 60] {
+        let (_, queued) = advance_to(rig, at);
+        tried |= queued.iter().any(|submit| {
+            submit.parameters["by"] == "idle" && submit.parameters["tv"] == id.as_str()
+        });
+        land_quietly(rig, &queued);
+    }
+    let record = record_of(&mut rig.tw, tv).expect("the record");
+    match record.act {
+        Some(act) => {
+            assert_eq!(act.kind, ActKind::Recover);
+            assert_eq!(act.by, Some(tacsim::surface::plan::ActBy::Idle));
+            true
+        }
+        None => {
+            assert!(record.excursion.is_some(), "home before anybody looked");
+            assert!(!tried, "the tick asks for no return that is refused");
+            false
+        }
+    }
+}
+
+/// The instant of `tv`'s last act, from which it waits.
+fn rests_since(rig: &mut Rig, tv: ObjId) -> i64 {
+    record_of(&mut rig.tw, tv)
+        .and_then(|record| record.idle_since())
+        .expect("an act")
+}
+
+/// Rig 1 of `pilot` at `at` after one core, with ore left and a full battery.
+fn cored(rig: &mut Rig, pilot: ObjId, tv: ObjId, at: &Pick) {
+    launched(rig, pilot, 1, tv);
+    // A real drive, so that the rig's place outlives a restart.
+    let _ = act_go(
+        rig,
+        pilot,
+        &format!("+tv/1 drive {},{} go", at.stand.0, at.stand.1),
+    );
+    let _ = finish(rig, tv, pilot);
+    let _ = act_go(rig, pilot, "+tv/1 sound quiet go");
+    let _ = finish(rig, tv, pilot);
+    let _ = act_go(rig, pilot, "+tv/1 mine go");
+    let _ = cycle(rig, tv, pilot);
+    let _ = put_charge(rig, tv, 80_000);
+}
+
+/// One act of rig 1, finished.
+fn acted(rig: &mut Rig, pilot: ObjId, tv: ObjId, act: &str) {
+    let _ = act_go(rig, pilot, &format!("+tv/1 {act} go"));
+    let _ = finish(rig, tv, pilot);
+}
+
+/// A metal pocket of more than three cores that asks after its first one.
+fn asking(all: &[Pick], truth: &Truth) -> Pick {
+    pick(all, "ASKS", |p| {
+        let cores = truth.cores(p);
+        metal(p) && cores.len() > 3 && cores[0].sign.is_some()
+    })
+}
+
+/// **A scan or a sounding at the hole does not answer the question**, and the rig waits as long as
+/// before: 28 IC days from that act. A login tells the question for as long as it waits.
+#[test]
+fn a_scan_or_a_sounding_leaves_the_rig_waiting_for_the_answer() {
+    for act in ["scan", "sound"] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        let line = asked(&row);
+        acted(&mut rig, pilot, tv, act);
+        let since = rests_since(&mut rig, tv);
+        let waits = format!("Rig 1 waits for your answer at {}. {line}", at.addr);
+        for after in [DAY, DAY + 1_800, 2 * DAY, 27 * DAY, 28 * DAY - 600] {
+            assert!(
+                !home_by(&mut rig, tv, since + after),
+                "{act}: home {after} s after it, with the question open"
+            );
+            assert_eq!(back(&mut rig, pilot).matches(&waits).count(), 1);
+            let (row, _) = rig_frame(&mut rig, pilot);
+            assert_eq!(asked(&row), line, "{act}: the question stands");
+        }
+        assert!(home_by(&mut rig, tv, since + 28 * DAY), "{act}");
+        assert!(!back(&mut rig, pilot).contains("waits for your answer"));
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **The start holds to the tick's rule**: an idle return that reaches it a day after a scan, with the
+/// question open, is refused, and the one of a rig that nobody asks lands. The tick works the question out
+/// once in an IC hour.
+#[test]
+fn an_idle_return_is_refused_while_the_question_is_open() {
+    for asks in [true, false] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let all = picks(&mut rig.tw, AHUNA);
+        let at = asking(&all, &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if !asks {
+            let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+            to_cell(&mut rig, tv, far.stand);
+        }
+        let (_, queued) = command(&mut rig, pilot, "+tv/1 scan go");
+        land_all(&mut rig, &queued);
+        let _ = finish(&mut rig, tv, pilot);
+        let since = rests_since(&mut rig, tv);
+        let (_, tick) = advance_to(&mut rig, since + DAY + 30);
+        let record = record_of(&mut rig.tw, tv).expect("the record");
+        let ordinal = record.ordinal + 1;
+        let mut start = queued[0].clone();
+        start.parameters = json!({
+            "tv": tv.0.to_string(), "act": "recover", "ordinal": ordinal, "by": "idle",
+        });
+        start.key = tacsim::surface::act::idle_key(tv, ordinal).expect("a key");
+        let cached = tacsim::surface::tick::question_wait_for_tests(rig.tw.world(), tv);
+        if asks {
+            assert!(!tick.iter().any(|submit| submit.key == start.key));
+            let now = ic_now(&rig.tw);
+            assert!(
+                cached.is_some_and(|(of, until)| of == ordinal - 1 && until == now + 3_600),
+                "{cached:?} at {now}"
+            );
+            let refused = land(&mut rig, &start).expect_err("the pilot is asked");
+            assert!(refused.contains("not idle"), "{refused}");
+        } else {
+            assert_eq!(cached, None);
+            land(&mut rig, &start).expect("nobody is asked");
+        }
+        let act = record_of(&mut rig.tw, tv).and_then(|record| record.act);
+        assert_eq!(act.is_some(), !asks);
+    }
+}
+
+/// **The wait goes with the hole.** A rig that comes back to it from the ship is asked again and waits
+/// for 28 IC days; once it drives off, nothing is asked and it waits for one.
+#[test]
+fn a_rig_waits_at_the_hole_and_not_beside_it() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = asking(&all, &truth);
+    let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+    cored(&mut rig, pilot, tv, &at);
+    recovered(&mut rig, pilot, tv);
+    launched(&mut rig, pilot, 1, tv);
+    acted(
+        &mut rig,
+        pilot,
+        tv,
+        &format!("drive {},{}", at.stand.0, at.stand.1),
+    );
+    let since = rests_since(&mut rig, tv);
+    for days in [1, 20] {
+        assert!(!home_by(&mut rig, tv, since + days * DAY), "{days} days");
+    }
+    let _ = put_charge(&mut rig, tv, 80_000);
+    acted(
+        &mut rig,
+        pilot,
+        tv,
+        &format!("drive {},{}", far.stand.0, far.stand.1),
+    );
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(row["ask"], Value::Null);
+    let since = rests_since(&mut rig, tv);
+    assert!(!home_by(&mut rig, tv, since + DAY - 600));
+    assert!(home_by(&mut rig, tv, since + DAY));
+    no_refused_writes(&rig.tw);
+}
+
+/// **Another pilot's core ends the question, and with it the long wait**, at most an IC hour later
+/// when the rig waited already. A rig whose own last act was the core waits 28 IC days all the same,
+/// as it always did.
+#[test]
+fn another_pilots_core_ends_the_wait_of_a_rig_that_only_looked() {
+    for looked in [true, false] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if looked {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let since = rests_since(&mut rig, tv);
+        launched(&mut rig, rival, 1, rival_tvs[0]);
+        let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+        assert!(!home_by(&mut rig, tv, since + DAY), "asked");
+        let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+        let _ = cycle(&mut rig, rival_tvs[0], rival);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"]["yes"], Value::Null, "nothing to answer");
+        assert!(!back(&mut rig, pilot).contains("waits for your answer"));
+        assert_eq!(
+            home_by(&mut rig, tv, since + DAY + 3_660),
+            looked,
+            "an IC hour after the tick asked last; looked: {looked}"
+        );
+        if !looked {
+            assert!(!home_by(&mut rig, tv, since + 28 * DAY - 600));
+            assert!(home_by(&mut rig, tv, since + 28 * DAY));
+        }
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **While another pilot drills the hole there is nothing to answer**, so a rig whose day is over
+/// by then goes home.
+#[test]
+fn a_rig_does_not_wait_beside_another_pilots_drill() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+    let truth = Truth::of(&rig.tw);
+    let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+    cored(&mut rig, pilot, tv, &at);
+    acted(&mut rig, pilot, tv, "scan");
+    let since = rests_since(&mut rig, tv);
+    launched(&mut rig, rival, 1, rival_tvs[0]);
+    let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+    assert!(!home_by(&mut rig, tv, since + DAY - 300));
+    let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(
+        (&row["ask"]["text"], &row["ask"]["yes"]),
+        (&json!("Someone else has drilled here since."), &Value::Null)
+    );
+    assert!(home_by(&mut rig, tv, since + DAY));
+    assert!(run_of(&mut rig.tw, rival_tvs[0]).is_some(), "it drills yet");
+}
+
+/// **A restart forgets no question, and the switch ends it.** With the trial off nothing is asked: a
+/// rig that scanned last waits for a day. One whose last act was the core keeps its 28 IC days.
+#[test]
+fn a_restart_keeps_the_wait_and_the_switch_ends_it() {
+    for (lode, scanned, days) in [(true, true, 28), (false, true, 1), (false, false, 28)] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if scanned {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let since = rests_since(&mut rig, tv);
+        let _ = to_ic(&mut rig, since + DAY - 600);
+        rig.roster.lode = lode;
+        // Nobody warms the ground: the first fires after the restart find it cold.
+        let mut rig = reboot(rig, &[pilot]);
+        if days > 1 {
+            assert!(!home_by(&mut rig, tv, since + DAY), "{lode} {scanned}");
+            assert!(!home_by(&mut rig, tv, since + days * DAY - 600));
+        }
+        warm(&mut rig, AHUNA);
+        assert!(
+            home_by(&mut rig, tv, since + days * DAY),
+            "{lode} {scanned}"
+        );
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **The last core of a hole asks nothing**: the rig comes home after a day, and after a scan too.
+#[test]
+fn a_rig_at_a_hole_that_is_done_waits_for_a_day() {
+    for scanned in [false, true] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = pick(&picks(&mut rig.tw, AHUNA), "DONE", |p| {
+            metal(p) && truth.cores(p).len() == 2
+        });
+        cored(&mut rig, pilot, tv, &at);
+        let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+        let _ = cycle(&mut rig, tv, pilot);
+        let _ = put_charge(&mut rig, tv, 80_000);
+        if scanned {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"], Value::Null);
+        let since = rests_since(&mut rig, tv);
+        assert!(!home_by(&mut rig, tv, since + DAY - 600));
+        assert!(home_by(&mut rig, tv, since + DAY), "{scanned}");
+        no_refused_writes(&rig.tw);
+    }
+}
+
 /// **A sign holds until somebody drills there again.** Its pilot hears it with the odds at a login,
 /// in `+tv/1`, and when the rig comes back from the ship with an empty hopper: in the frame, so on
 /// every client's button, and in the preview. Another pilot at the same hole reads the odds alone, and

@@ -471,10 +471,11 @@ The deeper you go, the hotter the drill: from 2 t it crushes 53 cores in 100, fr
 5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
 is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
 can be crushed, and the drill gives no clear sign of it. To go deeper, type the
-order that the question ends with; to leave, do anything else. The rig waits 28 IC
-days for your answer. `+tv/1` tells the last core and the question again, and so does a
-login. You can also unload first: back at the hole you are asked again, until somebody
-else drills there. A quest that wants one ore has it cored first when you name none.
+order that the question ends with; to leave, drive off. The rig waits 28 IC days for
+your answer. A scan or a sounding there does not answer the question, and the rig still
+waits. `+tv/1` tells the last core and the question again, and so does a login. You can
+also unload first: back at the hole you are asked again, until somebody else drills
+there. A quest that wants one ore has it cored first when you name none.
 
 A plan digs plain ore, as everywhere, and crushes what it passes.
 

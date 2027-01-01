@@ -144,6 +144,15 @@ fn survey_terms_are_at_least_28_ic_days() {
     );
 }
 
+/// 7a. How long a rig stands at its hole while the drill's question is open.
+#[test]
+fn the_drills_question_waits_at_least_28_ic_days() {
+    at_least(
+        "tacsim::surface::plan::CORE_WAIT_IC_SECS",
+        tacsim::surface::plan::CORE_WAIT_IC_SECS,
+    );
+}
+
 /// 8. Doc 41's waits (the RS window, cut RS.10): a salvage claim's contest window and the
 ///    shortest a deployment may set, a debt's grace (RS.5's charge and RS.7's fine, which holds a
 ///    carrier only past it), and a landholder's answer to a consent ask (silence or refusal).

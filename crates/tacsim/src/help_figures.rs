@@ -992,7 +992,8 @@ fn the_trial_at_ahuna_tells_its_own_odds() {
             in_100("/heat/3/crush_pm")
         ),
         format!(
-            "The rig waits {} IC days for your answer",
+            "The rig waits {} IC days for your answer. A scan or a sounding there does not answer \
+             the question, and the rig still waits",
             days(crate::surface::plan::CORE_WAIT_IC_SECS)
         ),
     ];

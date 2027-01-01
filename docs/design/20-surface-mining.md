@@ -1707,7 +1707,9 @@ cycle or a core never; a connected operator hears every line, and SM.3b's offlin
 gone (D13). The ring is still `tacsim:notice`'s, 32 lines. The idle return is a code constant,
 `IDLE_PARK_IC_SECS` (24 IC h): the tick recovers a rig left that long on the ground with nothing in
 flight and no live plan, as its operator with `by: idle`, and tells `IDLE_HOME`; a way home its
-charge cannot pay parks it where it stands (above). `await tv` per rig, D8's departure and D13 are
+charge cannot pay parks it where it stands (above). At the trial site (`help mining`) the rig waits
+`CORE_WAIT_IC_SECS` (28 IC days) for as long as its pilot is asked whether to go deeper, whatever it did
+last (the cut notes, "The drill's question and the idle return"). `await tv` per rig, D8's departure and D13 are
 owner-critical defaults the lead accepted, standing until the owner rules (§15).
 
 **As built (SM.11r):** "one landed hold" holds **in every measure**. The compile's hold rule, the
