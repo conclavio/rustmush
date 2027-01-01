@@ -323,7 +323,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Press again: shows the list of characters.", Deed(stage, "Menu_ChangeCharacter"));
                 StringAssert.DoesNotContain("Confirm quit", stage.Words, "only one press waits at a time");
             });
-            With("main-under-way", stage => Assert.AreEqual("Press again: closes the game. A ship under way flies on by herself.", Deed(stage, "Menu_Quit")));
+            With("main-under-way", stage => Assert.AreEqual("Press again: closes the game. A ship under way flies on by itself.", Deed(stage, "Menu_Quit")));
             With("cockpit-seat", stage => Assert.AreEqual("Press again: closes the game. Your unit goes to its mind; BOARD takes it back.", Deed(stage, "Menu_Quit")));
         }
 

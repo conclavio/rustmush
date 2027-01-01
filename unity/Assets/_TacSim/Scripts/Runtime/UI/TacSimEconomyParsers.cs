@@ -626,6 +626,15 @@ namespace TacSim.UI
         internal static string DepartureToBuyPort(TacSimPlanAhead ahead, string currentPort, string buyPort) =>
             string.Equals(TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort), ahead.EndsAfter(currentPort), StringComparison.OrdinalIgnoreCase) ? null : buyPort;
 
+        /// <summary>The limit of a purchase of a run, in whole credits: 5% over the price of the bulletin, rounded up. 0 without a price.</summary>
+        internal static int BuyLimitOf(long askUnitPriceMinor) => askUnitPriceMinor > 0 ? Math.Max(1, (int)Math.Ceiling((askUnitPriceMinor / 100.0) * 1.05)) : 0;
+        /// <summary>The limit of its sale: 10% under the price there, rounded down. 0 without a price.</summary>
+        internal static int SaleLimitOf(long remoteUnitBidMinor) => remoteUnitBidMinor > 0 ? Math.Max(1, (int)Math.Floor((remoteUnitBidMinor / 100.0) * 0.90)) : 0;
+
+        /// <param name="arrive">When the run is to be there, as a span after it leaves (`+8h`), or null for the soonest. A moment goes on the order itself (<see cref="TacSimDraftOrder.ArrivesUtc"/>).</param>
+        /// <param name="maxLimit">The limit of the purchase in whole credits, 0 for none. Null: <see cref="BuyLimitOf"/>.</param>
+        /// <param name="minLimit">The same for the sale. Null: <see cref="SaleLimitOf"/>.</param>
+        /// <param name="onShort">What becomes of the purchase when only a part can be had: `hold` or `partial`.</param>
         public static List<string> BuildArbitrageLoopCommands(
             string goodSlug,
             int quantity,
@@ -633,7 +642,11 @@ namespace TacSim.UI
             string destPortId,
             long remoteUnitBidMinor,
             bool includeConsumableFill = false,
-            string preDepartPortId = null)
+            string preDepartPortId = null,
+            string arrive = null,
+            int? maxLimit = null,
+            int? minLimit = null,
+            string onShort = "hold")
         {
             var cmds = new List<string>(6);
             string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
@@ -642,8 +655,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(good) || quantity <= 0 || string.IsNullOrEmpty(dest) || !IsStandingOrderEligibleGood(good))
                 return cmds;
 
-            int maxMajor = askUnitPriceMinor > 0 ? Math.Max(1, (int)Math.Ceiling((askUnitPriceMinor / 100.0) * 1.05)) : 0;
-            int minMajor = remoteUnitBidMinor > 0 ? Math.Max(1, (int)Math.Floor((remoteUnitBidMinor / 100.0) * 0.90)) : 0;
+            int maxMajor = maxLimit ?? BuyLimitOf(askUnitPriceMinor), minMajor = minLimit ?? SaleLimitOf(remoteUnitBidMinor);
 
             string preDepart = (preDepartPortId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(preDepart))
@@ -653,14 +665,14 @@ namespace TacSim.UI
             }
             // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
             // instead of skipping straight to `depart` and deadheading empty (`executor.rs:2368-2388`).
-            string buyCmd = FormatSailingOrderLegCommand("buy", good, quantity, "count", maxMajor, "hold");
+            string buyCmd = FormatSailingOrderLegCommand("buy", good, quantity, "count", maxMajor, onShort);
             if (!string.IsNullOrEmpty(buyCmd)) cmds.Add(buyCmd);
             if (includeConsumableFill)
             {
                 cmds.Add("+ship/order buy propellant fill short=partial");
                 cmds.Add("+ship/order buy provisions fill short=partial");
             }
-            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest);
+            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest, arrive: arrive);
             if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
             // The load of this run and no more: another lot of the good can be aboard for a quest.
             string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "count", minMajor, "partial");

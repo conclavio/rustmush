@@ -78,6 +78,9 @@ characters have a Quit button of their own, with one press. A talk, a question, 
 target, and only then opens the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press,
 send `QUIT`, and wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the
 server then keeps the character in the world for some minutes, as after a lost connection.
+- **Orders that are not filed are lost with the way out** (`TacSimNotFiled`), so the menu says how many there are as soon as it opens, over "Change character":
+  `3 orders are not filed, 2 of them for the Passenger Moth`, with `Show` for those of the ship that the player commands. The first press of each
+  way out names them again. With fewer of them the press still counts, and with more it asks anew. The X of the window asks nothing (ruled by the owner).
 - **In every window the first Esc leaves the field**, the typed words stay in it, and a first press waits no longer. The next Esc
   closes the window. That holds for the palette, the options and the studio too, but an empty palette closes at once. On the sign-in Esc only leaves the field.
 - **One place has this rule**: the engine would put the old text back on Esc, and `TacSimPlainField` does not. A new field needs
@@ -419,7 +422,7 @@ A purchase that leaves too little for them says so and is not held back.
 
 ## The sailing plan
 
-The tab `Sailing plan` (`TacSimSailingDesk`) has three pages with a pill each. The band of the quest stands over all of them, with the words that
+The tab `Sailing plan` (`TacSimSailingDesk`) has three pages with a pill each, and a fourth, `Tonight`, that the runs lead to. The band of the quest stands over all of them, with the words that
 it has over the Exchange (`TacSimCallBand` draws both). The window opens on `Runs from here`, and keeps its page while it stays open. A way in
 from elsewhere names its page: the port in a link leads to `Departure`, the row of the plan in the Journal to `Filed plan`.
 
@@ -447,6 +450,28 @@ Nothing is marked or opened for the player, and a run that loses money after its
 - **The opened run** stands at the right, with its load, its flight and what is left. Its price limits are 5% over the price here and 10% under the
   price there, and the card says so.
 - **A run is off when the plan ends where no passage leads back to this port**, for the server would refuse the whole set.
+- **`Plan the night`** in its foot opens the page `Tonight` with this run and with the hour that is typed. It stands on every run that can be planned,
+  whatever time is picked.
+
+**Tonight** (`TacSimNightView`) is what the ship does while the player is logged off. The player types when they are back and picks a run. The page writes the
+whole set of orders, says what happens at which hour, and puts them under "To file" with one press. It checks and files nothing. The pill
+`Runs from here` is lit while it is open and leads back. The palette finds the page by "night", "log off", "away" and "sleep".
+- **The orders are** the purchase, a fill of fuel and one of provisions, the departure and the sale of the load (`BuildArbitrageLoopCommands`). When the plan ends
+  at another port they begin with the way back. Both fills are always there, without a price limit: one that needs nothing buys nothing, and a limit under the price of
+  that hour would keep the ship at the berth all night.
+- **The load and the limits follow the run** and the bulletin until the player types in that field. Then the field is the player's, until another run is picked.
+- **The hour is a moment** from when it was typed, also when it comes from the page Runs, and over midnight. `When I am back` puts that moment on the
+  departure. It is there only for the next departure from this berth.
+- **Two flights are known:** with what is aboard now, and with a full hold. Nothing that is bought makes the first shorter, so an arrival before it is off. Between the two
+  it is on, and a line says that the ship then goes as fast as it can and may take all its fuel. Both hold only when nothing stands before these orders.
+- **Every hour of docking is "about".** When the ship docks ten minutes or more before or after the player is back, a line compares the two. To come back before
+  the ship docks is no fault, and no flight is marked or off for its length.
+- **No hour stands there** when other orders run first, when the plan waits for `Resume`, or when the player is ashore: the ship leaves only with its
+  captain aboard. The purchases are made and paid all the same when nothing before them waits for the player (`BuysComeFirst`).
+- **A load that cannot be had** (`Gets`) for the limit, the hold, the stock or the money has a red line. With `Hold the plan` the sentence under the orders then says that the ship
+  stays at the berth, and with `Take the part` how much of it comes along. The money for the flight is taken off only for the soonest arrival. For another one nobody knows it here.
+- **The rows read as they will on `Filed plan`.** They come from a draft of the page's own, so the orders under "To file" are not touched.
+- **After the press the run is gone from the page**, so that the same night is not added twice. The hour stays.
 
 **Departure** (`TacSimDepartureView`) has the place, the arrivals with what each takes, the route, the fuel and the provisions at the left, and the
 card of the place at the right. Its foot says whether the ship can leave and has the two ways to go: `Clear and undock`, which asks first, and
@@ -634,7 +659,9 @@ with a deploy of the servers.
 offer an update: `Update · 84 MB · built Dec 29`, left of the ship's figures. The second press loads it
 down, checks it, leaves the game with a goodbye and restarts. A failure keeps its reason, and Try again
 asks the server first. Where the client cannot replace itself, the download opens in the browser. On the
-sign-in one press is enough.
+sign-in one press is enough. **Orders that are not filed** are lost with the restart, so the press names them, and Try again too. When more of them are
+there once the download ends, the game does not restart by itself: the chip reads `Ready · Restart`, and it stays a press of the player, also once those
+orders are filed. Who leaves the game before that press finds the button on the sign-in, and a game that was closed offers the update anew.
 
 ## Tests
 

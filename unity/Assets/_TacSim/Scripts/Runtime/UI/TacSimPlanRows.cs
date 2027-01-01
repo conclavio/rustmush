@@ -85,6 +85,9 @@ namespace TacSim.UI
 
         // ---- To file ------------------------------------------------------------------------------------------------
 
+        /// <summary>Under a new order, `at Ceres Freeport · waits for the order before`.</summary>
+        internal static string WhereAndWhen(TacSimPlanAhead ahead, int at) => $"{(ahead.PortNameAt(at) is { } port ? $"at {port}" : "at a port that nobody can name yet")} · {ahead.WaitsWords(at)}";
+
         private TacSimKitTableRow New(TacSimPlanDraft draft, TacSimPlanAhead ahead, int at, long now)
         {
             var order = draft.Orders[at];
@@ -95,11 +98,10 @@ namespace TacSim.UI
             // A set that is refused as a whole was not looked at order by order.
             bool isLookedAt = isChecked && (draft.Answer?.Good == true || draft.Answer?.Parts.Exists(part => part.IsRefused) == true);
             string says = isChecked && told?.Summary.Length > 0 ? told.Summary : TacSimOrderWords.SentenceOf(order, _hud.Trade, now);
-            string port = ahead.PortNameAt(at);
             var pill = draft.HasBadLimit ? ((string, TacSimKitTone)?)null
                 : !isLookedAt || told == null ? ("not checked", TacSimKitTone.Open) : isRefused ? ("refused", TacSimKitTone.Bad) : ("checked", TacSimKitTone.Good);
             string key = TacSimPlanActs.KeyOfNew(at);
-            var row = Order(key, ahead.NumberOf(at)?.ToString(), says, $"{(port == null ? "at a port that nobody can name yet" : $"at {port}")} · {ahead.WaitsWords(at)}", told?.Forecast, pill, TacSimPlanActs.OfNew(draft, at, _moved));
+            var row = Order(key, ahead.NumberOf(at)?.ToString(), says, WhereAndWhen(ahead, at), told?.Forecast, pill, TacSimPlanActs.OfNew(draft, at, _moved));
             row.IsNew = true;
             row.Set = 1;
             if (order.LimitWord.Length > 0)

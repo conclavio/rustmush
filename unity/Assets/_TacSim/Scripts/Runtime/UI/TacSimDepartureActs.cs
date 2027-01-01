@@ -127,8 +127,8 @@ namespace TacSim.UI
         internal static bool IsSite(TacSimHudController hud, string venue) => hud.Trade.Passages.Ports?.Find(port => port.Venue == venue)?.IsSite == true || Ref.IsSite(venue);
         internal static string BodyOf(TacSimHudController hud, string venue) => hud.SolarMap?.CurrentFrame?.FindPlace(venue)?.Body ?? Ref.BodyOfPort(venue);
 
-        /// <summary>Nobody walks while a window is open, so it closes first.</summary>
-        private static (string, Action)? WayToTheShip(TacSimHudController hud)
+        /// <summary>The way aboard for a player who stands at the port where the ship lies, or null. Nobody walks while a window is open, so it closes first.</summary>
+        internal static (string Words, Action Open)? WayToTheShip(TacSimHudController hud)
         {
             var at = hud.CoopDesk == null ? default : hud.CoopDesk.Place();
             if (at.HullHere == null || at.HullHere != hud.Trade.ShipHullId) return null;

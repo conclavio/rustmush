@@ -62,6 +62,8 @@ namespace TacSim.UI
 
         /// <summary>The ship that it is for, also when it has none, or null while nobody has said.</summary>
         public string HullId;
+        /// <summary>Its own name, or null.</summary>
+        internal string HullName;
         /// <summary>It goes up by one with each change that a player makes. Null without a plan, and while nobody has said.</summary>
         public long? Rev;
         /// <summary>The number that the next new order gets, or null without a plan.</summary>
@@ -122,6 +124,7 @@ namespace TacSim.UI
             plan.HullId = ship.Str("hull_id");
             plan.MayTradeHold = ship["may_trade_hold"].Kind == JsonKind.Bool ? ship.Bool("may_trade_hold") : (bool?)null;
             string name = Said(ship, "hull_name");
+            plan.HullName = ship.Str("hull_name");
             plan._file = PortGateButton.From(ship, "can_order");
             var filed = ship["orders_plan"];
             if (!ship.ContainsKey("orders_plan"))

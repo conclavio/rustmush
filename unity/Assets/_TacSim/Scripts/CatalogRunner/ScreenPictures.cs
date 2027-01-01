@@ -398,7 +398,7 @@ namespace TacSim.Tests
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
             .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
-            .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).ToArray();
+            .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures()).ToArray();
     }
 }
 #endif

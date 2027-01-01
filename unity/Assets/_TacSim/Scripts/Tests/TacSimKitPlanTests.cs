@@ -68,6 +68,19 @@ namespace TacSim.Tests
 
         // ---- Segments ---------------------------------------------------------------------------------------
 
+        [Test]
+        public void SegmentsAsWideAsTheirWords_LeaveTheReasonToTheirOwnerWhenItWantsThat()
+        {
+            var alone = new TacSimKitSegments(_root.transform, "Alone", null, _picked.Add, wordsAlone: true);
+            alone.Show(new[] { new TacSimKitChoice("a", "4 h", whyOff: "too soon"), new TacSimKitChoice("b", "When I am back") }, "b");
+            alone.LayOut(0f, 0f);
+            CollectionAssert.AreEqual(new[] { "4 h", "When I am back" }, alone.Root.GetComponentsInChildren<Text>().Select(text => text.text), "as wide as its words, which the reason would stretch");
+            Assert.IsFalse(Named("Alone_a").GetComponent<Button>().interactable);
+            var told = new TacSimKitSegments(_root.transform, "Told", null, _picked.Add);
+            told.Show(new[] { new TacSimKitChoice("a", "4 h", whyOff: "too soon") }, null);
+            Assert.AreEqual("4 h · too soon", Named("Told_a").GetComponentInChildren<Text>().text);
+        }
+
         [TestCase(330f, 4, 36f, 3f, 79.5f)]
         [TestCase(330f, 5, 36f, 3f, 63.2f)]
         [TestCase(330f, 4, 24f, 2f, 80f)]

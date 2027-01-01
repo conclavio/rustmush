@@ -299,6 +299,7 @@ namespace TacSim.UI
         /// <summary>The draft of a ship that the player does not command now.</summary>
         private sealed class Aside
         {
+            public string Name;
             public string Label;
             public List<TacSimDraftOrder> Orders;
             public Sending Lost;
@@ -309,7 +310,7 @@ namespace TacSim.UI
         private readonly Action _changed;
         private readonly Func<string> _stops;
         private readonly Dictionary<string, Aside> _aside = new Dictionary<string, Aside>();
-        private string _ship;
+        private string _ship, _shipName;
         /// <summary>What the last check asked about.</summary>
         private List<string> _sent = new List<string>();
         private float _givesUpAt;
@@ -338,6 +339,8 @@ namespace TacSim.UI
         }
 
         public bool IsOpen => Orders.Count > 0;
+        /// <summary>All orders that are not filed, those that were put aside with another ship too. What is on its way counts until the server has answered.</summary>
+        internal TacSimNotFiled NotFiled => new TacSimNotFiled(Orders.Count, _aside.Values.Where(ship => ship.Orders.Count > 0).Select(ship => (ship.Name, ship.Orders.Count)).ToList());
         public bool IsBusy => State == Stage.Checking || State == Stage.Filing;
         /// <summary>Why nothing can be checked and filed now, or null.</summary>
         internal string Stops => _stops?.Invoke();
@@ -599,28 +602,34 @@ namespace TacSim.UI
         }
 
         /// <summary>The ship that the player commands. The orders of another one are put aside, and those of this one come back, without an answer.</summary>
-        internal void OfShip(string hullId)
+        /// <param name="name">Its own name, for the words about its orders while another ship is commanded.</param>
+        internal void OfShip(string hullId, string name = null)
         {
-            if (string.IsNullOrEmpty(hullId) || hullId == _ship) return;
+            if (string.IsNullOrEmpty(hullId)) return;
+            if (hullId == _ship)
+            {
+                _shipName = name ?? _shipName;
+                return;
+            }
             if (_ship != null)
             {
-                if (IsOpen || _lost != null) _aside[_ship] = new Aside { Label = Label, Orders = Orders, Lost = _lost };
+                if (IsOpen || _lost != null) _aside[_ship] = new Aside { Name = _shipName, Label = Label, Orders = Orders, Lost = _lost };
                 _aside.TryGetValue(hullId, out var mine);
                 _aside.Remove(hullId);
                 (Label, Orders, _lost) = (mine?.Label ?? string.Empty, mine?.Orders ?? new List<TacSimDraftOrder>(), mine?.Lost);
                 (_seenRev, _filedRev) = (null, null);
-                _ship = hullId;
+                (_ship, _shipName) = (hullId, name);
                 Touch();
                 return;
             }
-            _ship = hullId;
+            (_ship, _shipName) = (hullId, name);
         }
 
         /// <summary>Another character can come: no order is theirs, and nothing that was filed counts for them.</summary>
         public void Forget()
         {
             _aside.Clear();
-            (_lost, _ship, _seenRev, _filedRev) = (null, null, null, null);
+            (_lost, _ship, _shipName, _seenRev, _filedRev) = (null, null, null, null, null);
             State = Stage.Draft;
             Close();
         }

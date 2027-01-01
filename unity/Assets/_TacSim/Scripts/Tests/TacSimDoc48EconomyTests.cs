@@ -840,6 +840,15 @@ namespace TacSim.Tests
                     "+ship/order buy volatiles 20 max=95 short=hold", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
                     "+ship/order depart luna", "+ship/order sell volatiles 20 min=162 short=partial"
                 }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true));
+                // The same with what a player can change, and without limits.
+                CollectionAssert.AreEqual(new[]
+                {
+                    "+ship/order depart ceres", "+ship/order buy volatiles 20 max=90 short=partial", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna arrive=+8h", "+ship/order sell volatiles 20 min=170 short=partial"
+                }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true, preDepartPortId: "ceres", arrive: "+8h", maxLimit: 90, minLimit: 170, onShort: "partial"));
+                CollectionAssert.AreEqual(new[] { "+ship/order buy volatiles 20 short=hold", "+ship/order depart luna", "+ship/order sell volatiles 20 short=partial" },
+                    TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, maxLimit: 0, minLimit: 0));
+                Assert.AreEqual((95, 162, 0, 0), (TacSimEconomyParsers.BuyLimitOf(9000), TacSimEconomyParsers.SaleLimitOf(18000), TacSimEconomyParsers.BuyLimitOf(0), TacSimEconomyParsers.SaleLimitOf(0)));
             }
             finally
             {

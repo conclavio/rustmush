@@ -121,7 +121,7 @@ namespace TacSim.Tests
             With("main-under-way", (stage, chip) =>
             {
                 stage.PressNamed("UpdateFace");
-                StringAssert.Contains($"{Deed} A ship under way flies on by herself.", chip.Words);
+                StringAssert.Contains($"{Deed} A ship under way flies on by itself.", chip.Words);
             });
             With("main-log", (stage, chip) =>
             {

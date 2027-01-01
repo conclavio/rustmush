@@ -31,6 +31,8 @@ namespace TacSim.UI
         internal RectTransform Root { get; }
         internal Button Button { get; }
         internal string Words => _text.text;
+        /// <summary>Other words, such as those of the way that the player has now. <see cref="Stand"/> fits it to them.</summary>
+        internal string Says { set => _text.text = value; }
         internal float Width => Mathf.Ceil(_text.preferredWidth);
 
         /// <summary>Puts it so far from the upper left corner of what it is in.</summary>

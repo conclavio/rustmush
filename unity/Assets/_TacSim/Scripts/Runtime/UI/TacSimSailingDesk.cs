@@ -7,7 +7,12 @@ using UnityEngine;
 namespace TacSim.UI
 {
     /// <summary>The pages of the tab Sailing plan, in the order of their pills.</summary>
-    internal enum TacSimSailingPage { Runs, Departure, Plan }
+    internal enum TacSimSailingPage
+    {
+        Runs, Departure, Plan,
+        /// <summary>What the ship does while the player is logged off. It belongs to the runs and has no pill: theirs is lit, and a press on it goes back to them.</summary>
+        Tonight
+    }
 
     /// <summary>A page of the tab Sailing plan. It stands in <see cref="TacSimSailingDesk.Into"/>.</summary>
     internal interface ITacSimSailingView
@@ -134,7 +139,7 @@ namespace TacSim.UI
             {
                 new TacSimKitChoice(nameof(TacSimSailingPage.Runs), "Runs from here"), new TacSimKitChoice(nameof(TacSimSailingPage.Departure), "Departure"),
                 new TacSimKitChoice(nameof(TacSimSailingPage.Plan), "Filed plan", PlanAside),
-            }, Page.ToString());
+            }, (Page == TacSimSailingPage.Tonight ? TacSimSailingPage.Runs : Page).ToString());
             _pills.LayOut(0f, PillTop);
             var again = Again;
             _again.Show(again, again == null ? 0f : _again.WidthFor(again));
@@ -164,7 +169,7 @@ namespace TacSim.UI
         {
             get
             {
-                string id = Page == TacSimSailingPage.Departure ? "sail:again" : Page == TacSimSailingPage.Runs ? "run:refresh" : "plan:refresh", label = Page == TacSimSailingPage.Departure ? "Check again" : "Refresh";
+                string id = Page == TacSimSailingPage.Departure ? "sail:again" : Page == TacSimSailingPage.Plan ? "plan:refresh" : "run:refresh", label = Page == TacSimSailingPage.Departure ? "Check again" : "Refresh";
                 // A passage is planned at a berth.
                 if (Page == TacSimSailingPage.Departure && _hud.Trade.HasPassage) return null;
                 if (_hud.WhyNothingGoes != null)
