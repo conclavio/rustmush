@@ -32,7 +32,7 @@ namespace TacSim.UI
     {
         internal const float Width = TacSimSlotBar.Width, Least = 48f, WithSentence = 66f, SentenceLine = 18f, Between = 4f, OverSlots = 8f;
         internal const string Name = "GoesOnLine", RowName = "GoesOnRow", BarName = "GoesOnDone";
-        private const float Side = 14f, TextLine = 20f, TextTop = 9f, SentenceTop = 31f, BarHeight = 3f, BarFoot = 7f, AfterSign = 8f, BeforeTime = 16f;
+        private const float Side = 14f, TextLine = 20f, TextTop = 9f, SentenceTop = 31f, BarHeight = 3f, BarFoot = 7f, AfterSign = 8f, BeforeTime = 16f, OldBar = 0.6f;
 
         private sealed class View
         {
@@ -43,6 +43,7 @@ namespace TacSim.UI
             internal TacSimKitButton Button;
             internal TacSimGoesOnRow Row;
             internal float BarTop;
+            internal CanvasGroup Fade;
         }
 
         private readonly Font _font;
@@ -71,6 +72,7 @@ namespace TacSim.UI
                 Button = new TacSimKitButton(root, $"GoesOnAct_{_views.Count}", _font, _desk, TacSimKitButton.InRow, ownLine: false, listens: false),
             };
             TacSimFonts.Wear(view.Time, TacSimFace.Number);
+            view.Fade = view.Bar.gameObject.AddComponent<CanvasGroup>();
             view.Sentence.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(view.Sentence);
             return view;
@@ -121,8 +123,9 @@ namespace TacSim.UI
                 right -= Side;
             }
             view.Chrome.Wear(new TacSimSkin(row.IsRed ? TacSimPalette.HostileFill : TacSimPalette.PanelFill, row.IsRed ? TacSimPalette.Red : TacSimPalette.Hairline));
+            // The box stays as it is: the world behind it can be bright.
             view.Words.color = view.Time.color = row.IsOld ? TacSimPalette.TextMuted : TacSimPalette.Text;
-            view.Bar.color = row.IsOld ? TacSimPalette.TextDisabled : TacSimPalette.TextSecondary;
+            view.Fade.alpha = row.IsOld ? OldBar : 1f;
             view.Time.text = row.Time ?? string.Empty;
             float time = view.Time.text.Length == 0 ? 0f : Mathf.Ceil(view.Time.preferredWidth), left = Side;
             TacSimKitWords.Switch(view.Sign, row.IsRed);

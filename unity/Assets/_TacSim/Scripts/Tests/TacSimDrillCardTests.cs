@@ -156,9 +156,15 @@ namespace TacSim.Tests
             StringAssert.Contains(wrong, DrillCard.Words);
             Maps2(Asks(rig => rig["ask"]["yes"] = Text("+tv/1 mine carbon at=N241:5 go")));
             StringAssert.DoesNotContain("The hole gives", DrillCard.Words, "it is the right one");
-            // No order, and two ores in the pocket: nobody can say.
-            Maps2(Asks(rig => (rig["ask"]["yes"], rig["ores"]) = (JsonNode.Null, JsonNode.Parse(@"[""metals"", ""strategic""]"))));
-            StringAssert.DoesNotContain("The hole gives", DrillCard.Words);
+            // Without an order it is the only ore of the pocket. With two nobody can say, and after somebody else has drilled there is no next core.
+            string Without(string full, string ores)
+            {
+                Maps2(Asks(rig => (rig["ask"]["yes"], rig["ask"]["full"], rig["ores"]) = (JsonNode.Null, Text(full), JsonNode.Parse(ores))));
+                return DrillCard.Words;
+            }
+            StringAssert.Contains(wrong, Without("The hopper is full.", @"[""metals""]"));
+            StringAssert.DoesNotContain("The hole gives", Without("The hopper is full.", @"[""metals"", ""strategic""]"));
+            StringAssert.DoesNotContain("The hole gives", Without(null, @"[""metals""]"));
         }
 
         [Test]

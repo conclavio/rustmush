@@ -131,7 +131,8 @@ namespace TacSim.UI
             {
                 if (RigNow(Slot).Ask is not { } ask) return null;
                 if (ask.Yes.Length > 0) return Site?.Families.FirstOrDefault(family => ask.Yes.StartsWith(Tv($"mine {family} at="), StringComparison.Ordinal));
-                return Rig?.Ores?.Count == 1 ? Rig.Ores[0] : null;
+                // With a full hopper there is a next core. After somebody else has drilled there, there is none.
+                return ask.Full != null && Rig?.Ores?.Count == 1 ? Rig.Ores[0] : null;
             }
         }
 

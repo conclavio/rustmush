@@ -41,7 +41,7 @@ namespace TacSim.Tests
             }, "The hopper has less than 3 t of room"),
             Foot("trial-since", rig =>
             {
-                Cored(rig, null);
+                Cored(rig, "Rig 1 cored N241: 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 142 cr.");
                 rig["ask"]["yes"] = JsonNode.Null;
                 rig["ask"]["question"] = rig["ask"]["text"] = JsonNode.FromString("Someone else has drilled here since.");
             }, "Someone else has drilled here since."),
@@ -94,6 +94,7 @@ namespace TacSim.Tests
         /// <summary>What the engine does in each frame.</summary>
         private static void Follow(ScreenStage stage)
         {
+            ScreenStage.AMoment();
             stage.Game.SyncMmorpgHudFramesForTests();
             stage.Hud.LayOutChat();
             stage.Hud.FollowGround();
