@@ -104,11 +104,7 @@ namespace TacSim.UI
 
         private void SelectDestinationPort(string portCode)
         {
-            if (_boundTradeState != null)
-            {
-                _boundTradeState.SelectedDestinationPort = portCode;
-                _boundTradeState.PreferredVia = null;
-            }
+            if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = portCode;
             DrawSailing();
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }

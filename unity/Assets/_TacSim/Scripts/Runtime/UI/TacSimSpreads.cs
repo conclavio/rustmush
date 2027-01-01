@@ -345,11 +345,11 @@ namespace TacSim.UI
             return minutes == 60L ? "once a real hour" : minutes > 60L ? $"every {Counted(hours, "real hour")}" : minutes > 1L ? $"every {minutes} real minutes" : "every real minute or less";
         }
 
-        /// <summary>How long a flight takes in real time: "3 h 16 min", "44 min" and "1 d 4 h".</summary>
+        /// <summary>How long a flight takes in real time: "3 h 06 min", "44 min" and "1 d 4 h".</summary>
         internal static string FlightWords(double icSeconds)
         {
             long minutes = Math.Max(1L, (long)Math.Round(icSeconds / TacSimIcRate.Now / 60.0, MidpointRounding.AwayFromZero));
-            return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
+            return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L:00} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
         }
 
         /// <summary>Why a run from here has no flight, in place of its figures. Null for one that has them, and for one that starts elsewhere.</summary>

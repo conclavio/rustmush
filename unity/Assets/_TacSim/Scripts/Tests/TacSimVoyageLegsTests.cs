@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -8,25 +10,40 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The legs of a passage (doc 53 unit CL.53): their words, which `voyage_legs_words.json` holds to those of the web and the
+    /// The legs of a passage (doc 53 unit CL.53): their times, which `voyage_legs_words.json` holds to those of the web and the
     /// terminal, and how they show on the Sailing tab. The twins are `voyageLegs.test.ts` and `VoyageLegs.test.ts`.
     /// </summary>
     [TestFixture]
     public sealed class TacSimVoyageLegsTests
     {
+        /// <summary>The other clients count in hours, minutes and seconds, and this one in the words of its own pages. They have to mean the same time.</summary>
+        private static string InOwnWords(string says)
+        {
+            var left = Regex.Match(says, @"^arrives in (?:(\d+):)?(\d+):(\d+)$");
+            if (!left.Success) return says == "whether she has passed it is unknown" ? "arrival time unknown" : says;
+            int hours = left.Groups[1].Success ? int.Parse(left.Groups[1].Value) : 0, minutes = int.Parse(left.Groups[2].Value);
+            return hours > 0 ? $"arrives in {hours} h {minutes:00} min" : $"arrives in {minutes} min";
+        }
+
         [Test]
-        public void TheLegs_SayTheSameAsTheOtherClients()
+        public void TheLegs_HaveTheTimesOfTheOtherClients()
         {
             var cases = RecordedPortServer.Sample("../voyage_legs_words.json")["cases"].AsArray();
             Assert.Greater(cases.Count, 12);
+            int legs = 0;
             foreach (var of in cases)
             {
                 var view = HullsFeed.Sampled(of.Str("sample"), of.ContainsKey("set") ? of["set"] : null, of.ContainsKey("drop") ? of["drop"] : null);
-                var words = TacSimVoyageLegs.Of(view.Data, view.Frame, of.Long("passed"))
-                    .SelectMany(group => group.Lines.Select(line => line.Warn ? $"! {line.Text}" : line.Text).Prepend($"== {group.Title}"));
-                CollectionAssert.AreEqual(of["words"].AsArray().ConvertAll(text => text.AsString()), words, of.Str("name"));
+                var wanted = of["words"].AsArray().ConvertAll(text => text.AsString()).Where(line => line.StartsWith("Leg ")).Select(line => line.Split(new[] { ": " }, 2, System.StringSplitOptions.None))
+                    .Select(leg => (leg[0].Replace(" to unknown", " to an unknown place"), InOwnWords(leg[1]))).ToList();
+                var ships = (TacSimBayDesk.ListOf(view.Data) ?? new List<JsonNode>()).Select(hull => TacSimPassageNow.Of(hull, view.Frame, of.Long("passed"))).ToList();
+                CollectionAssert.AreEqual(wanted, ships.SelectMany(on => on.Legs.Select((_, leg) => (on.LegName(leg), on.LegSays(leg)))), of.Str("name"));
+                string stopped = of["words"].AsArray().ConvertAll(text => text.AsString()).Find(line => line.StartsWith("! "));
+                Assert.AreEqual(stopped?.Replace("! Her passage stopped: ", string.Empty), ships.Select(on => on.StoppedText).FirstOrDefault(why => why != null), of.Str("name"));
                 Assert.AreEqual(of["again"].IsNull ? (double?)null : of.Long("again"), TacSimVoyageLegs.NextIn(view.Data, view.Frame), of.Str("name"));
+                legs += wanted.Count;
             }
+            Assert.Greater(legs, 12);
         }
     }
 

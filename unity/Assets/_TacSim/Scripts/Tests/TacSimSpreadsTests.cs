@@ -306,7 +306,7 @@ namespace TacSim.Tests
             try
             {
                 StringAssert.Contains("A new one comes each game day, every 2 real hours.", Line(published));
-                Assert.AreEqual("2 h 0 min", TacSimSpreads.FlightWords(86_400.0));
+                Assert.AreEqual("2 h 00 min", TacSimSpreads.FlightWords(86_400.0));
             }
             finally
             {
@@ -316,6 +316,7 @@ namespace TacSim.Tests
 
         [TestCase(462_258.0, "5 h 21 min")]
         [TestCase(3_600.0 * 24 * 44 / 60, "44 min")]
+        [TestCase(529_920.0, "6 h 08 min")]
         [TestCase(1.0, "1 min")]
         [TestCase(3_600.0 * 24 * 28, "1 d 4 h")]
         public void AFlightIsToldInRealTime(double secs, string words) => Assert.AreEqual(words, TacSimSpreads.FlightWords(secs));

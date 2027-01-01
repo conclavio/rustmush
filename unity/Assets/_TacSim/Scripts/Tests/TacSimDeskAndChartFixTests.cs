@@ -118,6 +118,26 @@ namespace TacSim.Tests
             hud.GroundChart.DispatchPlanPassage();
             hud.GroundChart.DispatchQueueDepart();
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney arrive=+8h", "+ship/plan stickney arrive=+8h", "+ship/order depart stickney arrive=+8h under stickney" }, sent);
+
+            // An hour of the clock goes with the next departure alone, and behind another one neither chart adds it.
+            var answers = TacSimPassages.AnswersForTests;
+            TacSimPassages.AnswersForTests = (of, query) =>
+            {
+                // The sample server knows spans alone.
+                var spans = query.Clone();
+                if (query.Str("arrive") == "18:30") spans["arrive"] = JsonNode.FromString("+8h");
+                return answers(of, spans);
+            };
+            trade.Passages.Arrive = "18:30";
+            ChartRig.Depart(hud.SolarMap);
+            hud.GroundChart.DispatchQueueDepart();
+            Assert.AreEqual(5, sent.Count);
+            hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "out", HullsFeed.Depart("luna"), "ceres"))));
+            hud.SolarMap.Places.Follow();
+            Assert.AreEqual(TacSimHudController.HourOfALaterOne, hud.SolarMap.Places.Acts.Depart.Reason);
+            ChartRig.Depart(hud.SolarMap);
+            hud.GroundChart.DispatchQueueDepart();
+            Assert.AreEqual(5, sent.Count);
         }
 
         /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>

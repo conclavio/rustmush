@@ -21,7 +21,8 @@ namespace TacSim.UI
         internal const int MostDays = 7;
 
         internal string To, Leaves = string.Empty, LeaveHour = string.Empty, Arrives = string.Empty, ArriveHour = string.Empty, Late = string.Empty, Via = string.Empty, Fuel = string.Empty;
-        internal int Day;
+        /// <summary>The day that it leaves on, by the player's own calendar, or null before one was picked: then it is today. It is no count of days, since that would be another day after midnight.</summary>
+        internal DateTime? Date;
         internal bool IsMoreOpen;
 
         /// <summary>It leaves at an hour that the player types, once or every day.</summary>
@@ -31,15 +32,22 @@ namespace TacSim.UI
         /// <param name="isNext">It would be the next departure from this berth. Else nobody knows when it leaves without an hour.</param>
         internal bool CanArriveAtHour(bool isNext) => Leaves != Daily && (Leaves.Length > 0 || isNext);
 
+        /// <summary>How many days after today that is. It is under 0 for a day that is over.</summary>
+        internal int DayAt(long nowUtc) => Date is { } date ? (date - TacSimOwnTime.DateOf(nowUtc)).Days : 0;
+        internal void PickDay(int day, long nowUtc) => Date = TacSimOwnTime.DateOf(nowUtc).AddDays(day);
+
         /// <summary>Takes away what does not go with the rest any more.</summary>
-        internal void Settle(bool isNext)
+        internal void Settle(bool isNext, long nowUtc)
         {
+            // The box reads `today` from the first draw on, and that is the day then.
+            if (Leaves != AtHour) Date = null;
+            else Date ??= TacSimOwnTime.DateOf(nowUtc);
             if (HasArriveHour && !CanArriveAtHour(isNext)) (Arrives, ArriveHour) = (string.Empty, string.Empty);
             if (!HasLeaveHour) Late = string.Empty;
         }
 
         /// <summary>The moment that it is to leave at, or null without a typed hour that can be read. A daily one has none.</summary>
-        internal long? LeavesUtc(long nowUtc) => Leaves == AtHour ? TacSimOwnTime.MomentOf(LeaveHour, Day, nowUtc) : null;
+        internal long? LeavesUtc(long nowUtc) => Leaves == AtHour ? TacSimOwnTime.MomentOf(LeaveHour, DayAt(nowUtc), nowUtc) : null;
 
         /// <summary>The next such hour after it has left.</summary>
         internal long? ArrivesUtc(long nowUtc)
@@ -81,10 +89,10 @@ namespace TacSim.UI
             return order;
         }
 
-        /// <summary>`today`, `tomorrow`, and then `Wed 30 Dec`, by the player's own calendar.</summary>
+        /// <summary>`today`, `tomorrow`, and `Wed 30 Dec` for every other day, by the player's own calendar.</summary>
         internal static string DayName(int day, long nowUtc)
         {
-            if (day <= 1) return day == 0 ? "today" : "tomorrow";
+            if (day == 0 || day == 1) return day == 0 ? "today" : "tomorrow";
             return TacSimOwnTime.MomentOf("12:00", day, nowUtc) is long noon ? TacSimOwnTime.DayAndHour(noon).Split(',')[0] : $"in {day} days";
         }
     }
@@ -108,7 +116,7 @@ namespace TacSim.UI
         {
             int at = _hud.PlanDraft.Orders.Count;
             bool isNext = _hud.PlanAhead.IsNext(at);
-            _depart.Settle(isNext);
+            _depart.Settle(isNext, now);
             var places = _hud.PlanAhead.PlacesFor(at);
             string name = places.FirstOrDefault(place => place.Venue == _depart.To).Name;
             // The place can be gone: the ship lies at another port now. While nobody says where it can go, what was picked stays.
@@ -128,7 +136,9 @@ namespace TacSim.UI
             if (hour)
             {
                 var days = Enumerable.Range(0, TacSimDepartFields.MostDays + 1).Select(day => new TacSimKitChoice($"day{day}", TacSimDepartFields.DayName(day, now))).ToArray();
-                Box(leaves, "day", new TacSimKitBoxLook { Words = days[_depart.Day].Words }, Wide - DayWidth - HourWidth - Gap, DayWidth, () => OpenMenu("day", days, $"day{_depart.Day}", id => _depart.Day = int.Parse(id.Substring(3), CultureInfo.InvariantCulture)));
+                int picked = _depart.DayAt(now);
+                Box(leaves, "day", new TacSimKitBoxLook { Words = TacSimDepartFields.DayName(picked, now) }, Wide - DayWidth - HourWidth - Gap, DayWidth,
+                    () => OpenMenu("day", days, $"day{picked}", id => _depart.PickDay(int.Parse(id.Substring(3), CultureInfo.InvariantCulture), now)));
             }
             if (hour || daily) Hour(leaves, "leaveHour", _depart.LeaveHour, words => _depart.LeaveHour = words);
 

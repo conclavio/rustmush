@@ -195,23 +195,4 @@ namespace TacSim.UI
         /// <summary>The band and the open page as they read.</summary>
         internal string Words => string.Join("\n", new[] { _band?.Words, ViewOf(Page)?.Words }.Where(words => !string.IsNullOrEmpty(words)));
     }
-
-    /// <summary>A page that has nothing yet but its name.</summary>
-    internal sealed class TacSimSailingBlank : ITacSimSailingView
-    {
-        private readonly UnityEngine.UI.Text _text;
-
-        internal TacSimSailingBlank(RectTransform into, Font font, string words)
-        {
-            _text = TacSimBarParts.Word(into, font, words, 13, FontStyle.Normal, TextAnchor.UpperLeft, TacSimPalette.TextMuted);
-            SetShown(false);
-        }
-
-        public void Draw(Vector2 size) => TacSimPanelColumn.Stand(_text.rectTransform, 0f, 0f, size.x, 18f);
-        public void SetShown(bool on) => TacSimKitWords.Switch(_text, on);
-        public void Reset() { }
-        public bool Leaves() => false;
-        public void Follow() { }
-        public string Words => _text.text;
-    }
 }

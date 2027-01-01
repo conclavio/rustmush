@@ -50,7 +50,7 @@ namespace TacSim.Tests
             Departure("sailing-arrivals-short", "stickney", stage => Voyage(stage, "+8h", 5, 4,
                 $"To be at Stickney Yards by {HourAt(stage, 691_200)} takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned."),
                 "4 of 8 crew-days · 4 short", Arrives("+8h")),
-            Departure("sailing-hour", "stickney", stage => Voyage(stage, "+8h", 30, 60), TacSimArrivalsTable.TypeIt, AnHour(null)),
+            Departure("sailing-hour", "stickney", stage => Voyage(stage, null, 80, 60), TacSimArrivalsTable.TypeIt, AnHour(null)),
             // The hour is typed when the arrivals are there, in a step of its own.
             new ScreenPicture
             {

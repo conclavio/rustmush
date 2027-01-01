@@ -81,9 +81,14 @@ namespace TacSim.Tests
                 TypeIn(stage, "limit", "270");
             }),
             Planned("sailing-form-rigs", "It writes: await every rig", stage => Hulls(stage, Commanded()), stage => InForm(stage, TacSimOrderForm.Rigs)),
-            Planned("sailing-form-depart", "Most fuel to burn".ToUpperInvariant(), ShortOfFuel, stage =>
+            Planned("sailing-form-depart", "Most fuel to burn".ToUpperInvariant(), stage =>
             {
-                InForm(stage, TacSimOrderForm.Depart, form => (form.Departure.To, form.Departure.Leaves, form.Departure.Day, form.Departure.Arrives, form.Departure.IsMoreOpen) = ("stickney", TacSimDepartFields.AtHour, 1, TacSimDepartFields.AtHour, true));
+                ShortOfFuel(stage);
+                // From 07:10 to 15:10, as it is typed here.
+                Passage(stage, "stickney", 5, 60, burn: 9, days: 8, needsFuel: 9, needsDays: 8, secs: 8L * 3_600L * GameRate, blocked: Ashore);
+            }, stage =>
+            {
+                InForm(stage, TacSimOrderForm.Depart, form => (form.Departure.To, form.Departure.Leaves, form.Departure.Date, form.Departure.Arrives, form.Departure.IsMoreOpen) = ("stickney", TacSimDepartFields.AtHour, TacSimOwnTime.DateOf(TacSimOwnTime.Now).AddDays(1), TacSimDepartFields.AtHour, true));
                 TypeIn(stage, "leaveHour", "07:10");
                 TypeIn(stage, "arriveHour", "15:10");
             }),

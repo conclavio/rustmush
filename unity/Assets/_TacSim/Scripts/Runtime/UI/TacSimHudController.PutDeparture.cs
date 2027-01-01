@@ -11,8 +11,8 @@ namespace TacSim.UI
         internal TacSimDepartureView Departure { get; private set; }
         internal TacSimSailingCall SailingCall { get; private set; }
 
-        partial void PutDeparture() => Sailing.Put(TacSimSailingPage.Departure, Departure = new TacSimDepartureView(this, Sailing.Into, _uiFont));
-        partial void PutSailingBand() => Sailing.Put(SailingCall = new TacSimSailingCall(this, Sailing.BandBox, _uiFont));
+        private void PutDeparture() => Sailing.Put(TacSimSailingPage.Departure, Departure = new TacSimDepartureView(this, Sailing.Into, _uiFont));
+        private void PutSailingBand() => Sailing.Put(SailingCall = new TacSimSailingCall(this, Sailing.BandBox, _uiFont));
 
         // ---- For the tests ------------------------------------------------------------------------------------------
 

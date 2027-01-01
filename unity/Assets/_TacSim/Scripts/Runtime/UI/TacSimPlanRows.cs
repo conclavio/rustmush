@@ -92,10 +92,12 @@ namespace TacSim.UI
             bool isChecked = draft.State == TacSimPlanDraft.Stage.Checked || draft.State == TacSimPlanDraft.Stage.Filing;
             bool isRefused = told?.IsRefused == true;
             // A refused order has no sentence of the server, so that of the client stays.
+            // A set that is refused as a whole was not looked at order by order.
+            bool isLookedAt = isChecked && (draft.Answer?.Good == true || draft.Answer?.Parts.Exists(part => part.IsRefused) == true);
             string says = isChecked && told?.Summary.Length > 0 ? told.Summary : TacSimOrderWords.SentenceOf(order, _hud.Trade, now);
             string port = ahead.PortNameAt(at);
             var pill = draft.HasBadLimit ? ((string, TacSimKitTone)?)null
-                : !isChecked || told == null ? ("not checked", TacSimKitTone.Open) : isRefused ? ("refused", TacSimKitTone.Bad) : ("checked", TacSimKitTone.Good);
+                : !isLookedAt || told == null ? ("not checked", TacSimKitTone.Open) : isRefused ? ("refused", TacSimKitTone.Bad) : ("checked", TacSimKitTone.Good);
             string key = TacSimPlanActs.KeyOfNew(at);
             var row = Order(key, ahead.NumberOf(at)?.ToString(), says, $"{(port == null ? "at a port that nobody can name yet" : $"at {port}")} · {ahead.WaitsWords(at)}", told?.Forecast, pill, TacSimPlanActs.OfNew(draft, at, _moved));
             row.IsNew = true;

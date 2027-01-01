@@ -54,8 +54,9 @@ namespace TacSim.Tests
             Assert.AreEqual((Vector2.up, Vector2.up, Vector2.up, Vector2.zero), (card.anchorMin, card.anchorMax, card.pivot, card.anchoredPosition));
 
             // The orders for the port ahead: each waits for the one before it, and none has an act.
-            StringAssert.Contains("\n1 | buy structural alloy stock, 2 t, not over 500.00cr/t | at Stickney Yards · waits for the docking | next\n", says);
+            StringAssert.Contains("\n1 | buy structural alloy stock, 2 t, not over 500.00cr/t | at Stickney Yards · waits until the ship docks | next\n", says);
             StringAssert.Contains(" · waits for order 2, and for its hour of departure | pending", says);
+            StringAssert.Contains(TacSimFlightPage.ForThePort, says);
             StringAssert.Contains("Next due: order 1 on the docking.", says);
             CollectionAssert.IsEmpty(Named(stage, TacSimFlightPage.OrdersName).GetComponentsInChildren<TacSimKitTouch>().Where(touch => touch.On?.Id != null));
             foreach (string word in new[] { " she ", " her ", "spent", "called back", "pressed" }) StringAssert.DoesNotContain(word, says);
@@ -96,6 +97,8 @@ namespace TacSim.Tests
             StringAssert.StartsWith("The passage stopped: carrier hull disabled into an open-epoch derelict\nThe ship goes no further until it is towed in or staff place it.\nThe flight\nLeg 1 to Kirkwood passed\nLeg 2 to Stickney Yards not reached\n",
                 stage.Hud.Departure.Words);
             StringAssert.DoesNotContain("This trip takes", stage.Hud.Departure.Words);
+            StringAssert.DoesNotContain(TacSimFlightPage.ForThePort, stage.Hud.Departure.Words, "it has no port ahead");
+            StringAssert.Contains(TacSimFlightPage.OpenThePlan, stage.Hud.Departure.Words);
             var bar = stage.Hud.Departure.Flight.Bar.Root;
             Assert.IsFalse(bar.GetComponentsInChildren<Image>(true).First(image => image.name == TacSimKitFlightBar.MarkName).gameObject.activeSelf);
             Assert.AreEqual(2, bar.GetComponentsInChildren<Image>().Count(image => image.name.StartsWith(TacSimKitFlightBar.AheadName)));
@@ -116,6 +119,37 @@ namespace TacSim.Tests
             StringAssert.EndsWith($"\nClear and undock\n{(isHeld ? "The Salt Moth's clearance for Stickney Yards is held: the passage cannot begin yet. Staff have been told." : "Cleared for Stickney Yards, held")}", card.Shown);
             Assert.IsFalse(stage.Hud.IsSailingUndockInteractable);
             Assert.IsFalse(Named(stage, TacSimFlightPage.CardName).gameObject.activeSelf, "nobody knows its hours yet");
+        });
+
+        /// <summary>The page Departure and the page Filed plan name the same state in the same words, also where an order goes on only after a press.</summary>
+        [Test]
+        public void AnOrderWaitsForTheSameOnBothPages() => With("sailing-legs", stage =>
+        {
+            void Is(JsonNode plan, string reason, params string[] waits)
+            {
+                stage.Server.Frames["port.fleet"]["hulls"]["rows"][0]["orders_plan"] = plan;
+                stage.Server.Change("port.fleet/hulls");
+                foreach (var page in new[] { TacSimSailingPage.Departure, TacSimSailingPage.Plan })
+                {
+                    stage.Hud.Sailing.Show(page);
+                    stage.Pass(ScreenStage.SettleMs);
+                    string says = stage.Hud.Sailing.Words;
+                    foreach (string wait in waits) StringAssert.Contains($" · {wait}", says, page.ToString());
+                    if (reason != null) StringAssert.Contains(reason, says, page.ToString());
+                }
+            }
+            JsonNode Waiting(string on)
+            {
+                var plan = HullsFeed.Plan("running", 0, HullsFeed.Step(1, "stop", HullsFeed.Stop, "stickney"), HullsFeed.Step(2, "sell metal concentrate, all", HullsFeed.Sell("metals"), "stickney"));
+                (plan["next_due"]["state"], plan["next_due"]["waits_for"]) = (JsonNode.FromString("waiting"), JsonNode.FromString(on));
+                return plan;
+            }
+            Is(Waiting("docking"), null, "waits until the ship docks", "waits for Resume after the stop");
+            Is(Waiting("parking"), null, "waits until the rigs are parked");
+            var tries = Waiting("docking");
+            tries["hold"]["retry"] = JsonNode.FromBool(true);
+            Is(tries, "The hold is full.", "tries again by itself");
+            Is(HullsFeed.Plan("held", 0, HullsFeed.Step(1, "buy reaction mass, fill", HullsFeed.Buy("propellant", 5), "stickney", "held")), "The hold is full.", "held");
         });
     }
 }

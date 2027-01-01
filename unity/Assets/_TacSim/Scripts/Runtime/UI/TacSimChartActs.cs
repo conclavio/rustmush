@@ -89,8 +89,9 @@ namespace TacSim.UI
                 : quest.NeedsRig ? "Recover rig first" : place == null ? "Pick a place first" : place.Route == null || clears == false || !MushProtocol.TryValidateSafeCommandToken(place.Venue, out _, maxLen: 48) ? "No route from here" : null);
             if (why != null) return new TacSimAct { Id = DepartId, Label = why };
             // One press: the departure goes under "To file" as it is picked on the sailing desk, and nothing is sent.
-            return state.Hud?.WhyNotAdd(1) is { } refused ? new TacSimAct { Id = DepartId, Label = TacSimRunWords.Add, Reason = refused }
-                : new TacSimAct { Id = DepartId, Label = TacSimRunWords.Add, Local = () => map.AddToPlan(state.Trade.Passages.Command("+ship/order depart", place.Venue), place.Venue) };
+            string order = state.Trade.Passages.Command("+ship/order depart", place.Venue);
+            return state.Hud?.WhyNotAddDeparture(order, place.Venue) is { } refused ? new TacSimAct { Id = DepartId, Label = TacSimRunWords.Add, Reason = refused }
+                : new TacSimAct { Id = DepartId, Label = TacSimRunWords.Add, Local = () => map.AddToPlan(order, place.Venue) };
         }
     }
 }

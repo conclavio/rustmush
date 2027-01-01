@@ -105,7 +105,7 @@ namespace TacSim.Tests
                 hud.PickInForm(form => (form.Departure.To, form.Departure.Leaves, form.Departure.Arrives) = ("stickney", TacSimDepartFields.Daily, "+8h"));
                 hud.TypeInto("leaveHour", "13:00");
                 Assert.AreEqual("+ship/order depart stickney at=daily 20:00 arrive=+8h", hud.InForm().Line);
-                hud.PickInForm(form => (form.Departure.Leaves, form.Departure.Arrives, form.Departure.Day) = (TacSimDepartFields.AtHour, TacSimDepartFields.AtHour, 1));
+                hud.PickInForm(form => (form.Departure.Leaves, form.Departure.Arrives, form.Departure.Date) = (TacSimDepartFields.AtHour, TacSimDepartFields.AtHour, TacSim.World.TacSimOwnTime.DateOf(1_800_000_000L).AddDays(1)));
                 Assert.AreEqual(TacSimDepartFields.NoHour, hud.InForm().Why, "no hour of arrival is typed yet");
                 hud.TypeInto("arriveHour", "00:10");
                 var order = hud.PlanPage.Form.Made().Order;

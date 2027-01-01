@@ -41,7 +41,7 @@ namespace TacSim.UI
             var it = new TacSimDepartureActs();
             var trade = hud.Trade;
             string stop = hud.ShipStop, command = trade.Passages.Command("+ship/undock", venue);
-            bool canLeave = stop == null && passage.CanDepart == true, isTooSoon = passage.IsMet == false;
+            bool isNoHour = hud.IsNoHourTyped(venue), canLeave = stop == null && passage.CanDepart == true && !isNoHour, isTooSoon = passage.IsMet == false;
             if (canLeave) it.Verdict = Ready;
             it.Main = new TacSimAct
             {
@@ -50,12 +50,12 @@ namespace TacSim.UI
             };
             it._thenUndock = canLeave ? TacSimTripActs.Joined(Flight(name, passage), TacSimTripActs.Duty(passage), trade.RigWarning(venue), FarOff(passage)) : string.Empty;
 
-            string notAdded = hud.WhyNotAdd(1);
+            string order = trade.Passages.Command("+ship/order depart", venue), notAdded = hud.WhyNotAddDeparture(order, venue);
             var add = new TacSimAct
             {
-                // The word of a wreck stands on the button over it already.
-                Id = AddId, Label = TacSimRunWords.Add, Reason = notAdded == stop ? null : notAdded,
-                Local = notAdded != null ? (Action)null : () => hud.AddDeparture(trade.Passages.Command("+ship/order depart", venue), venue),
+                // The word of a wreck stands on the button over it already, and what to do about the hour under that.
+                Id = AddId, Label = TacSimRunWords.Add, Reason = notAdded == stop || isNoHour ? null : notAdded,
+                Local = notAdded != null ? (Action)null : () => hud.AddDeparture(order, venue),
             };
             it.Add = add;
             if (stop != null)
@@ -65,7 +65,7 @@ namespace TacSim.UI
             }
 
             // What the hour lacks stands at its field, whole and once.
-            if (isTooSoon) it.Why.Add((TypeAnother, TacSimKitLine.Tone.Reason));
+            if (isTooSoon || isNoHour) it.Why.Add((TypeAnother, TacSimKitLine.Tone.Reason));
             else it.Why.AddRange(TacSimTripActs.WhyNot(trade, passage).Where(line => line.Plain != passage.Advice));
             if (passage.IsOld) it.Why.Add((InAMoment, TacSimKitLine.Tone.Reason));
 

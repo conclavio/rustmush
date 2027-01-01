@@ -87,6 +87,16 @@ namespace TacSim.UI
         internal string DepartsFor = string.Empty;
         /// <summary>Why it is held, or nothing.</summary>
         internal string HeldBecause = string.Empty;
+        /// <summary>Why the plan does not go on, or null. A hold that ends by itself is told in the same place, and only the other one is red.</summary>
+        internal (string Why, TacSimKitLine.Tone Tone)? StandsStill
+        {
+            get
+            {
+                bool retries = Hold != null && Hold.Retries && State != "held";
+                string why = HeldBecause.Length > 0 ? HeldBecause : retries ? Hold.Reason : null;
+                return string.IsNullOrEmpty(why) ? ((string, TacSimKitLine.Tone)?)null : (why, retries ? TacSimKitLine.Tone.Reason : TacSimKitLine.Tone.Refused);
+            }
+        }
         /// <summary>Whether there is a plan is not known, or its record cannot be read. <see cref="Title"/> says it.</summary>
         internal bool IsUnread;
         /// <summary>In how many seconds after the answer the forecasts can be asked for again, or null.</summary>

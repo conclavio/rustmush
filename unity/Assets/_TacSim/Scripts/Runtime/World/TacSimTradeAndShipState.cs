@@ -360,7 +360,11 @@ namespace TacSim.World
             get => _selectedDestinationPort;
             set
             {
-                if (!string.Equals(_selectedDestinationPort, value, StringComparison.OrdinalIgnoreCase)) Passages.ForgetPick();
+                bool isSame = string.Equals(_selectedDestinationPort ?? string.Empty, value ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                    // The desk is on the only place without a pick, and what is picked there is for that place.
+                    || string.IsNullOrEmpty(_selectedDestinationPort) && string.Equals(Passages.Next(), value, StringComparison.OrdinalIgnoreCase);
+                // The arrival, the throttle and the way belong to the voyage that they were picked for.
+                if (!isSame) (Passages.Arrive, Passages.Throttle, PreferredVia) = (null, 1000, null);
                 _selectedDestinationPort = value;
             }
         }
@@ -389,7 +393,6 @@ namespace TacSim.World
         internal void PickForQuest(string port)
         {
             if (PickedTrip != null || string.IsNullOrEmpty(port)) return;
-            PreferredVia = null;
             _pickedByQuest = SelectedDestinationPort = port;
         }
 

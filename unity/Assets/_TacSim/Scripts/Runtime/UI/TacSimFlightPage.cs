@@ -102,7 +102,7 @@ namespace TacSim.UI
                 TacSimKitChoices.Place(_card, 0f, 0f, size.x, high);
                 y = high + UnderCard;
             }
-            DrawPlan(y, size);
+            DrawPlan(y, size, isAhead: passage?.IsStopped != true);
         }
 
         private float DrawCard(float width, TacSimPassageNow passage)
@@ -172,19 +172,22 @@ namespace TacSim.UI
 
         // ---- The orders ---------------------------------------------------------------------------------------------
 
-        private void DrawPlan(float y, Vector2 size)
+        /// <param name="isAhead">The ship goes on to a port. One that stopped has none ahead.</param>
+        private void DrawPlan(float y, Vector2 size, bool isAhead)
         {
             var plan = _hud.SailingPlan;
             var pen = _under;
             pen.Begin();
             float top = y, beside = size.x - pen.WidthOf(OpenThePlan, face: TacSimFace.Strong) - 12f;
             // Beside the card of a place it has no room for the sentence, and the link says enough.
-            string forIt = size.x > 800f ? ForThePort : null;
+            string forIt = isAhead && size.x > 800f ? ForThePort : null;
             float title = beside - (forIt == null ? 0f : pen.WidthOf(forIt) + 24f);
             y += pen.Text(plan.Title.Length > 0 ? plan.Title : TacSimSailingPlan.NotRead, 0f, y, title, 14, TacSimFace.Strong, line: 20f);
             pen.Text(forIt, 0f, top + 1f, 0f, ink: TacSimPalette.TextMuted, rightEnd: beside);
             pen.Link(OpenThePlan, size.x, top + 1f, () => _hud.Sailing.Show(TacSimSailingPage.Plan));
             if (plan.NextDue.Length > 0) y += 4f + pen.Text(plan.NextDue, 0f, y + 4f, size.x, ink: TacSimPalette.TextMuted);
+            // The order says only that it is held, or that it tries again. Why stands over all of them, as on the page with the plan.
+            if (plan.StandsStill is { } still) y += 8f + pen.Line(still.Why, still.Tone, 0f, y + 8f, size.x);
             pen.End();
             y += 10f;
             bool any = plan.Steps.Count > 0;
@@ -200,20 +203,10 @@ namespace TacSim.UI
             Cells = new[]
             {
                 new TacSimKitCell { Words = step.Id?.ToString() ?? "?", IsFigure = true, Ink = TacSimKitInk.Quiet },
-                new TacSimKitCell { Words = step.Summary, IsStrong = true, Second = $"{step.Where} · {WaitsOf(plan, step, at)}" },
+                new TacSimKitCell { Words = step.Summary, IsStrong = true, Second = $"{step.Where} · {step.Waits}" },
                 new TacSimKitCell { Tag = (step.State, step.IsHeld ? TacSimKitTone.Bad : step.IsAtCounter || step.State == "next" ? TacSimKitTone.Live : TacSimKitTone.Plain) },
             },
         };
-
-        private string WaitsOf(TacSimSailingPlan plan, TacSimSailingStep step, int at)
-        {
-            if (step.IsAtCounter) return "is being carried out";
-            if (step.IsHeld) return plan.Hold?.Reason.Length > 0 ? $"held: {plan.Hold.Reason}" : "held";
-            string hour = step.What.Str("kind") == "depart" && step.What.Str("when") is { } when && when != "now" ? ", and for its hour of departure" : string.Empty;
-            string before = at > 0 ? plan.Steps[at - 1].Id is { } id ? $"waits for order {id}" : "waits for the order before"
-                : plan.State == "paused" ? "waits while the plan is paused" : plan.State == "held" ? "waits while the plan is held" : _hud.Trade.HasPassage ? "waits for the docking" : "is the next";
-            return before + hour;
-        }
     }
 
     /// <summary>

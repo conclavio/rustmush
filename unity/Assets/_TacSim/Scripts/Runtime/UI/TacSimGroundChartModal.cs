@@ -1238,16 +1238,16 @@ namespace TacSim.UI
         }
 
         /// <summary>Why a departure cannot come under "To file" now, or null. The chart is a part of the HUD object, and without one nobody can say.</summary>
-        private string WhyNoAdd => GetComponent<TacSimHudController>() is { } hud && hud != null ? hud.WhyNotAdd(1) : null;
+        private string WhyNoAdd(string venue) => GetComponent<TacSimHudController>() is { } hud && hud != null ? hud.WhyNotAddDeparture(OrderFor(venue), venue) : null;
+        private string OrderFor(string venue) => TacSimPassages.Command(_tradeState, "+ship/order depart", venue);
 
         /// <summary>A press on `Add to the plan`: the departure goes under "To file", and nothing is sent.</summary>
         public void DispatchQueueDepart()
         {
-            if (IsShipDepartureBlocked(out _) || WhyNoAdd != null) return;
+            if (IsShipDepartureBlocked(out _)) return;
             var active = Selected;
             if (active != null && active.Here) return;
-            if (TryResolveSelectedVenue(out string venue))
-                AddToPlan(TacSimPassages.Command(_tradeState, "+ship/order depart", venue), venue);
+            if (TryResolveSelectedVenue(out string venue) && WhyNoAdd(venue) == null) AddToPlan(OrderFor(venue), venue);
         }
 
         public void DispatchUndockToSite()
@@ -1748,7 +1748,7 @@ namespace TacSim.UI
             bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
             bool canUndockThisSite = !active.Here && !departBlocked;
             if (_undockSiteBtn != null) _undockSiteBtn.interactable = canUndockThisSite;
-            string noAdd = canUndockThisSite ? WhyNoAdd : null;
+            string noAdd = canUndockThisSite ? WhyNoAdd(active.Venue) : null;
             if (_departSiteBtn != null) _departSiteBtn.interactable = canUndockThisSite && noAdd == null;
             if (noAdd != null) sb.AppendLine($"{TacSimRunWords.Add}: {MushProtocol.EscapeUnityRichText(noAdd)}");
             if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : (active.Here ? "At Site" : TacSimRunWords.Add);

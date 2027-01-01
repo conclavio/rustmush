@@ -34,9 +34,11 @@ namespace TacSim.UI
         private readonly TacSimKitVerdict _verdict;
         private readonly Image _rule;
         private List<TacSimWayBackRow> _wayBackRows = new List<TacSimWayBackRow>();
-        private Vector2 _size;
+        private Vector2 _size, _wayBackFor;
         private int? _showNew;
         private bool _isShown, _isDrawing;
+        /// <summary>What the second press of an order does, while the list has no room for that and the foot says it.</summary>
+        private string _below;
         private float _lookAt, _listTop;
         private string _drawnFor;
 
@@ -108,7 +110,7 @@ namespace TacSim.UI
                         words.Add(input.text);
                         return;
                     }
-                    if (part.GetComponent<Text>() is { } text && text != null && !string.IsNullOrEmpty(text.text)) words.Add(text.text);
+                    if (part.GetComponent<Text>() is { } text && text != null && !string.IsNullOrEmpty(text.text)) words.Add(text.text.Replace('\u00a0', ' '));
                     for (int i = 0; i < part.childCount; i++) Read(part.GetChild(i));
                 }
                 for (int i = 0; i < _root.childCount; i++) Read(_root.GetChild(i));
@@ -175,18 +177,41 @@ namespace TacSim.UI
             {
                 _size = size;
                 TacSimKitChoices.Place(_root, 0f, 0f, size.x, size.y);
-                float left = size.x - TacSimPlanForm.Wide - Gap, top = DrawCard(left), foot = DrawFoot(left, size.y);
+                float left = size.x - TacSimPlanForm.Wide - Gap, top = DrawCard(left);
                 _wayBackRows = TacSimWayBack.Of(_hud);
                 if (_wayBackRows.Count == 0) _wayBack.Leave();
                 _listTop = top;
-                _list.Place(0f, top, left, Mathf.Max(0f, foot - top));
-                DrawList();
+                DrawOrders(top, left, size.y);
                 _form.Draw(left + Gap, size);
+                if (_wayBack.IsOpen && _wayBackFor != size) _wayBack.StandAt(WayBackAt, new Rect(0f, 0f, size.x, size.y));
+                _wayBackFor = size;
                 _drawnFor = Standing;
             }
             finally
             {
                 _isDrawing = false;
+            }
+        }
+
+        /// <summary>
+        /// The list down to the foot, and the foot. What the second press does can lie under the lower edge of the list, while the button over it
+        /// reads Confirm already. A scroll would move that button away from the mouse, and a foot that grows could cover it. So the foot says that
+        /// sentence then, in the place of what it says else.
+        /// </summary>
+        private void DrawOrders(float top, float width, float height)
+        {
+            float usual = DrawFoot(width, height, null);
+            string says = _below;
+            for (int i = 0; i < 3; i++)
+            {
+                _below = says;
+                // It gets no larger either: one that is scrolled to its end would move.
+                float foot = says == null ? usual : Mathf.Min(usual, DrawFoot(width, height, says));
+                _list.Place(0f, top, width, Mathf.Max(0f, foot - top));
+                DrawList();
+                says = _list.Deed is { } deed && deed.Needs > usual - top ? deed.Says : null;
+                if (says == _below) return;
+                if (says == null) DrawFoot(width, height, null);
             }
         }
 
@@ -233,10 +258,7 @@ namespace TacSim.UI
             if (!isBeside) y += Say(_earns, earns, Pad, words, WordLine);
             y = Mathf.Max(y, TitleTop + (acts.Count > 0 ? TacSimKitButton.InCard : 0f));
 
-            // A hold that ends by itself is told in the same place, and only the other one is red.
-            bool retries = plan.Hold != null && plan.Hold.Retries && plan.State != "held";
-            string why = plan.HeldBecause.Length > 0 ? plan.HeldBecause : retries ? plan.Hold.Reason : string.Empty;
-            y = Under(_why, why, retries ? TacSimKitLine.Tone.Reason : TacSimKitLine.Tone.Refused, y, inner);
+            y = Under(_why, plan.StandsStill?.Why, plan.StandsStill?.Tone ?? TacSimKitLine.Tone.Quiet, y, inner);
             var armed = new[] { _runs, _clear }.FirstOrDefault(button => button.State == TacSimKitState.Armed);
             // Why one of them is off, when it is not for the reason that the foot says for all.
             string off = armed != null ? armed.Line : acts.Select(act => act.Reason).FirstOrDefault(reason => !string.IsNullOrEmpty(reason));
@@ -255,13 +277,19 @@ namespace TacSim.UI
         }
 
         /// <summary>It stands at the lower edge, and what grows in it takes from the list.</summary>
+        /// <param name="deed">What the second press of an order in the list does, in the place of its own words. Null for those.</param>
         /// <returns>Where it begins.</returns>
-        private float DrawFoot(float width, float height)
+        private float DrawFoot(float width, float height, string deed)
         {
             var foot = TacSimPlanFoot.Of(_hud.PlanDraft, _hud.SailingPlan, _hud.PlanAhead, _desk.RowsMoved);
             // Without a connection the list says so over its rows, as every list does.
             string offline = _hud.WhyNothingGoes;
             var lines = foot.Lines.Where(line => line.Words != offline).ToList();
+            if (deed != null)
+            {
+                lines = new List<(string Words, TacSimKitLine.Tone Tone)> { (deed, TacSimKitLine.Tone.Deed) };
+                if (foot.Check == null) foot.Room = string.Empty;
+            }
             bool acts = foot.Check != null;
             float room = acts ? TacSimKitButton.Normal : foot.Room.Length > 0 ? 20f : 0f, y = height - room, x = 0f;
             foreach (var (button, act) in new[] { (_check, foot.Check), (_file, foot.File), (_drop, foot.Drop) })
@@ -279,7 +307,7 @@ namespace TacSim.UI
             {
                 float high = _says[i].Show(i < lines.Count ? lines[i].Words : null, i < lines.Count ? lines[i].Tone : TacSimKitLine.Tone.Quiet, width);
                 if (high <= 0f) continue;
-                y -= FootGap + high;
+                y -= (deed != null && y >= height ? 0f : FootGap) + high;
                 _says[i].Root.anchoredPosition = new Vector2(0f, -y);
             }
             float verdict = _verdict.Show(foot.Verdict, width);
@@ -319,19 +347,20 @@ namespace TacSim.UI
                 if (TacSimPlanActs.KeyOfNew(i) == key) _hud.PlanDraft.SetLimit(i, words);
         }
 
+        private const float WayBackWide = 356f;
+        private Vector2 WayBackAt => new Vector2(_size.x - TacSimPlanForm.Wide - Gap - TacSimKitTable.Side - WayBackWide,
+            _listTop + _list.Needs - _list.ContentHeight + (_list.Table.TopOf(TacSimPlanRows.ToFile) ?? 0f) + TacSimKitTable.GroupHeight - _list.Down);
+
         /// <summary>Opens the list under its button, with both right ends over each other.</summary>
         private void OpenWayBack()
         {
-            if (!(_list.Table.TopOf(TacSimPlanRows.ToFile) is float top)) return;
-            const float Wide = 356f;
-            float y = _listTop + _list.Needs - _list.ContentHeight + top + TacSimKitTable.GroupHeight - _list.Down;
-            float right = _size.x - TacSimPlanForm.Wide - Gap - TacSimKitTable.Side;
-            _wayBack.Open(new Vector2(right - Wide, y), Wide, new Rect(0f, 0f, _size.x, _size.y), new[]
+            if (_list.Table.TopOf(TacSimPlanRows.ToFile) == null) return;
+            _wayBack.Open(WayBackAt, WayBackWide, new Rect(0f, 0f, _size.x, _size.y), new[]
             {
                 new TacSimKitPickGroup
                 {
                     Head = TacSimWayBack.HeadOf(_hud),
-                    Rows = _wayBackRows.ConvertAll(row => new TacSimKitPick { Id = row.Good, Words = row.Name, Second = row.Prices, Word = row.Gain, Ink = TacSimKitInk.Gain }),
+                    Rows = _wayBackRows.ConvertAll(row => new TacSimKitPick { Id = row.Good, Words = row.Name, Second = row.Prices, Figure = row.Gain, Ink = TacSimKitInk.Gain }),
                 },
             }, null);
         }

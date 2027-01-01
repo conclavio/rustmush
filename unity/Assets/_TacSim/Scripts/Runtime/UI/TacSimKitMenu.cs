@@ -247,6 +247,15 @@ namespace TacSim.UI
             Open();
         }
 
+        /// <summary>The open list goes with its box when the window gets another size.</summary>
+        internal void StandAt(Vector2 at, Rect within)
+        {
+            if (!IsOpen) return;
+            var size = Root.sizeDelta;
+            var to = TacSimKitSheet.Within(at, size, within);
+            Stand(to.x, to.y, size);
+        }
+
         internal void Stand(float x, float y, Vector2 size) => TacSimKitChoices.Place(Root, x, y, size.x, size.y);
 
         /// <summary>Opens it where it stands, with the rows that it has.</summary>

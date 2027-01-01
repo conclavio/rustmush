@@ -114,15 +114,26 @@ namespace TacSim.UI
         internal void Open(Vector2 at, float width, Rect within, IReadOnlyList<TacSimKitPickGroup> groups, string on)
         {
             (_width, _typed) = (width, string.Empty);
-            _most = Mathf.Max(Tall, Mathf.Min(MostRows, within.height - Above - 2f * Edge));
             (_groups, _on) = (groups, on);
-            var size = Draw(0f);
-            var to = TacSimKitSheet.Within(at, size, within);
-            TacSimKitChoices.Place(Root, to.x, to.y, size.x, size.y);
+            Stand(at, within, 0f);
             _sheet.Open();
             // Measured anew: a list that is not on the screen has a scale of 1.
             Draw(0f);
             if (on != null && _shown.Contains(on) && _rows.TryGetValue(on, out var row)) ScrollTo(row.Top - (_view.sizeDelta.y - row.High) / 2f);
+        }
+
+        private void Stand(Vector2 at, Rect within, float down)
+        {
+            _most = Mathf.Max(Tall, Mathf.Min(MostRows, within.height - Above - 2f * Edge));
+            var size = Draw(down);
+            var to = TacSimKitSheet.Within(at, size, within);
+            TacSimKitChoices.Place(Root, to.x, to.y, size.x, size.y);
+        }
+
+        /// <summary>The open list goes with its box when the window gets another size. Both are measured as in <see cref="Open"/>. It stays where the player reads it.</summary>
+        internal void StandAt(Vector2 at, Rect within)
+        {
+            if (IsOpen) Stand(at, within, _content.anchoredPosition.y);
         }
 
         /// <summary>The same list with other figures, while it is open. It stays where the player reads it.</summary>

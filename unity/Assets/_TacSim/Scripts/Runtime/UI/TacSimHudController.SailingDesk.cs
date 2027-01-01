@@ -11,24 +11,17 @@ namespace TacSim.UI
     {
         internal TacSimSailingDesk Sailing { get; private set; }
 
-        // Each page and the band put themselves in, from a file of their own.
-        partial void PutRuns();
-        partial void PutDeparture();
-        partial void PutPlan();
-        partial void PutSailingBand();
-
         private void BuildSailingTab()
         {
             _sailingTabBody = new GameObject("SailingTabBody", typeof(RectTransform));
             var body = (RectTransform)_sailingTabBody.transform;
             Terminal.Seat(body);
             Sailing = new TacSimSailingDesk(this, body, _uiFont);
+            // Each page and the band put themselves in, from a file of their own.
             PutRuns();
             PutDeparture();
             PutPlan();
             PutSailingBand();
-            foreach (var (page, words) in new[] { (TacSimSailingPage.Runs, "Runs from here"), (TacSimSailingPage.Departure, "Departure"), (TacSimSailingPage.Plan, "Filed plan") })
-                if (Sailing.ViewOf(page) == null) Sailing.Put(page, new TacSimSailingBlank(Sailing.Into, _uiFont, words));
         }
 
         /// <summary>Draws the tab when it can be seen.</summary>
@@ -131,7 +124,27 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>A departure from a window beside the terminal, such as a chart.</summary>
-        internal bool AddDeparture(string order, string venue) => AddToPlan($"Depart for {TacSimTradeAndShipState.FormatArrivalPortDisplayName(venue)}", new[] { order }, venue);
+        internal const string NoHourTyped = "The hour of arrival that is typed under Departure cannot be read.", HourOfALaterOne = "An hour of arrival goes only with the next departure from here.";
+
+        /// <summary>An hour of arrival is picked for this voyage, and what the player typed for it is none. Then the soonest arrival is not what they want.</summary>
+        internal bool IsNoHourTyped(string venue) => _boundTradeState != null && Departure?.Arrivals.HourSays?.Tone == TacSimKitLine.Tone.Refused && SailTo == venue;
+
+        /// <summary>
+        /// Why this departure cannot come under "To file" now, for every window that offers one. An hour of arrival goes only with the next departure
+        /// from this berth: for a later one the server would take the next such hour after the filing, and the ship could burn all its fuel for it.
+        /// </summary>
+        internal string WhyNotAddDeparture(string order, string venue) => WhyNotAdd(1)
+            ?? (IsNoHourTyped(venue) ? NoHourTyped : TacSimDraftOrder.Of(order) is { ArrivesUtc: { }, HasHour: false } && !PlanAhead.IsNext(PlanDraft.Orders.Count) ? HourOfALaterOne : null);
+
+        /// <summary>A departure from the sailing desk, and from a window beside the terminal such as a chart.</summary>
+        internal bool AddDeparture(string order, string venue)
+        {
+            if (WhyNotAddDeparture(order, venue) is { } why)
+            {
+                ShowTradeNote($"Not added. {why.TrimEnd('.')}.");
+                return false;
+            }
+            return AddToPlan($"Depart for {TacSimTradeAndShipState.FormatArrivalPortDisplayName(venue)}", new[] { order }, venue);
+        }
     }
 }

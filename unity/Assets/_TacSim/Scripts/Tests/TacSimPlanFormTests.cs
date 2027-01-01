@@ -54,6 +54,8 @@ namespace TacSim.Tests
             stage.Hud.PickInForm(form => set(form.Departure));
         }
 
+        private static DateTime OwnDay(int day) => TacSimOwnTime.DateOf(TacSimOwnTime.Now).AddDays(day);
+
         // ---- A purchase and a sale -----------------------------------------------------------------------------------
 
         [Test]
@@ -217,7 +219,7 @@ namespace TacSim.Tests
         [TestCase("", 1, null, "An hour reads like 07:10.")]
         public void AnHourIsOfTheDayThatIsPicked(string hour, int day, string at, string why) => With(stage =>
         {
-            Depart(stage, it => (it.To, it.Leaves, it.Day) = ("stickney", TacSimDepartFields.AtHour, day));
+            Depart(stage, it => (it.To, it.Leaves, it.Date) = ("stickney", TacSimDepartFields.AtHour, OwnDay(day)));
             stage.Hud.TypeInto("leaveHour", hour);
             Assert.AreEqual((at == null ? null : $"+ship/order depart stickney {at}", why), stage.Hud.InForm());
         });
@@ -229,7 +231,7 @@ namespace TacSim.Tests
             var rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2027, 1, 1), new DateTime(2027, 12, 31), TimeSpan.FromHours(1),
                 TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 1, 17), TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 1));
             (TacSimOwnTime.ZoneMinutesForTests, TacSimOwnTime.ZoneForTests) = (null, TimeZoneInfo.CreateCustomTimeZone("sample", TimeSpan.Zero, "sample", "sample", "sample", new[] { rule }));
-            Depart(stage, it => (it.To, it.Leaves, it.Day, it.LeaveHour, it.Arrives) = ("stickney", TacSimDepartFields.AtHour, 1, "12:00", TacSimDepartFields.AtHour));
+            Depart(stage, it => (it.To, it.Leaves, it.Date, it.LeaveHour, it.Arrives) = ("stickney", TacSimDepartFields.AtHour, OwnDay(1), "12:00", TacSimDepartFields.AtHour));
             stage.Hud.TypeInto("arriveHour", "04:00");
             var order = stage.Hud.PlanPage.Form.Made().Order;
             Assert.AreEqual((Now + 28L * 3_600L, Now + 43L * 3_600L), (order.LeavesUtc, order.ArrivesUtc), "04:00 comes an hour sooner on that day");
@@ -269,7 +271,7 @@ namespace TacSim.Tests
             stage.Hud.PlanPage.Form.Part<TacSimKitBox>("day").Button.onClick.Invoke();
             Assert.AreEqual("✓ today\ntomorrow\nSun 17 Jan\nMon 18 Jan\nTue 19 Jan\nWed 20 Jan\nThu 21 Jan\nFri 22 Jan", stage.Hud.PlanPage.Form.Menu.Shown);
             stage.Hud.PlanPage.Root.GetComponentsInChildren<UnityEngine.UI.Button>().Single(button => button.name == "PlanMenu_day3").onClick.Invoke();
-            Assert.AreEqual((3, false, "Mon 18"), (stage.Hud.PlanPage.Form.Departure.Day, stage.Hud.PlanPage.Form.Menu.IsOpen, stage.Hud.PlanPage.Form.Part<TacSimKitBox>("day").Shown.Substring(0, 6)));
+            Assert.AreEqual((3, false, "Mon 18"), (stage.Hud.PlanPage.Form.Departure.DayAt(Now), stage.Hud.PlanPage.Form.Menu.IsOpen, stage.Hud.PlanPage.Form.Part<TacSimKitBox>("day").Shown.Substring(0, 6)));
         });
 
         [Test]
@@ -334,6 +336,121 @@ namespace TacSim.Tests
             Assert.AreEqual(1, Places());
             hud.PlanDraft.Add("Out", new[] { "+ship/order depart stickney" });
             Assert.AreEqual(TacSimReference.PortIds.Count, Places());
+        });
+
+        /// <summary>The server counts the arrival of its question from now, and the ship leaves only in four hours.</summary>
+        [Test]
+        public void ADepartureAfterASpanIsAskedForWithTheTimeThatItsFlightHas() => With(stage =>
+        {
+            var asked = new System.Collections.Generic.List<string>();
+            var answers = TacSimPassages.AnswersForTests;
+            TacSimPassages.AnswersForTests = (trade, query) =>
+            {
+                if (query.ContainsKey("arrive")) asked.Add(query.Str("arrive"));
+                var spans = query.Clone();
+                if (query.Str("arrive")?.Contains(":") == true) spans["arrive"] = JsonNode.FromString("+10h");
+                return answers(trade, spans);
+            };
+            PassageFeed.Need("stickney", 20, 10, 864_000);
+            Depart(stage, it => (it.To, it.Leaves, it.Arrives) = ("stickney", "+4h", TacSimDepartFields.AtHour));
+            stage.Hud.TypeInto("arriveHour", "18:00");
+            Assert.AreEqual("+ship/order depart stickney at=+4h arrive=18:00", stage.Hud.InForm().Line);
+            CollectionAssert.AreEqual(new[] { "+360m" }, asked.Distinct(), "from 12:00 to 18:00, and not from 08:00");
+            Depart(stage, it => it.Leaves = string.Empty);
+            Assert.AreEqual("18:00", asked.Last(), "one that leaves now");
+        });
+
+        [Test]
+        public void TheDayThatIsPickedStaysThatDayAfterMidnight() => With(stage =>
+        {
+            TacSimOwnTime.NowForTests = Now + 16L * 3_600L - 60L;
+            Depart(stage, it => (it.To, it.Leaves, it.Date, it.LeaveHour) = ("stickney", TacSimDepartFields.AtHour, OwnDay(2), "07:10"));
+            // Without an engine the letters are wider, and the end of a date is cut.
+            string Day() => stage.Hud.PlanPage.Form.Part<TacSimKitBox>("day").Shown.Substring(0, 5);
+            long? leaves = stage.Hud.PlanPage.Form.Made().Order.LeavesUtc;
+            Assert.AreEqual(("Sun 1", Now + 47L * 3_600L + 600L), (Day(), leaves));
+            TacSimOwnTime.NowForTests += 120L;
+            stage.Hud.Sailing.Draw();
+            Assert.AreEqual(("tomor", leaves), (Day(), stage.Hud.PlanPage.Form.Made().Order.LeavesUtc));
+            TacSimOwnTime.NowForTests = Now + 16L * 3_600L - 60L;
+            Depart(stage, it => it.Date = null);
+            Assert.AreEqual("today", Day());
+            TacSimOwnTime.NowForTests += 120L;
+            stage.Hud.Sailing.Draw();
+            Assert.AreEqual(("Fri 1", "That hour has passed."), (Day(), stage.Hud.InForm().Why));
+        });
+
+        // ---- What stands where ---------------------------------------------------------------------------------------
+
+        private static void Picture(string id, Action<ScreenStage> check)
+        {
+            var picture = ScreenPictures.All.Single(one => one.Id == id);
+            using var stage = new ScreenStage(picture);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in picture.Go)
+            {
+                way(stage);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            check(stage);
+        }
+
+        /// <summary>The player opens a list and makes the window larger, and smaller again.</summary>
+        [TestCase("sailing-form-buy")]
+        [TestCase("sailing-form-places")]
+        [TestCase("sailing-way-back")]
+        public void AnOpenListGoesWithItsBoxWhenTheWindowGetsAnotherSize(string id) => Picture(id, stage =>
+        {
+            var page = stage.Hud.PlanPage;
+            var list = id == "sailing-way-back" ? page.WayBack.Root : id == "sailing-form-buy" ? page.Form.Goods.Root : page.Form.Places.Root;
+            foreach (var size in new[] { new Vector2(1726f, 617f), new Vector2(1066f, 400f), new Vector2(1066f, 617f) })
+            {
+                page.Draw(size);
+                Assert.IsTrue(list.gameObject.activeSelf);
+                float x = list.anchoredPosition.x, top = -list.anchoredPosition.y, end = x + list.sizeDelta.x;
+                Assert.AreEqual(id == "sailing-way-back" ? size.x - 330f - 24f - TacSimKitTable.Side : size.x - 330f - 12f, end, $"{id} at {size}");
+                Assert.That(top, Is.InRange(0f, size.y - list.sizeDelta.y), $"{id} at {size}");
+            }
+        });
+
+        [Test]
+        public void TheMenuOfABoxGoesWithItToo() => With(stage =>
+        {
+            Depart(stage, it => it.To = "stickney");
+            Time.unscaledTime += 1f;
+            stage.Hud.PlanPage.Form.Part<TacSimKitBox>("leaves").Button.onClick.Invoke();
+            var at = stage.Hud.PlanPage.Form.Menu.Root.anchoredPosition;
+            var size = stage.Hud.Sailing.Size;
+            stage.Hud.PlanPage.Draw(size + new Vector2(660f, 0f));
+            Assert.AreEqual(at + new Vector2(660f, 0f), stage.Hud.PlanPage.Form.Menu.Root.anchoredPosition);
+        });
+
+        [Test]
+        public void AFigureAndItsUnitStandOnOneLine()
+        {
+            var root = new GameObject("words");
+            try
+            {
+                var text = TacSimBarParts.Word(root.transform, null, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+                const string Says = "Over hold (120 t / 48.0 m³; max 100 t) · about 24,000 cr (short 1,400 cr)";
+                bool Breaks(string words) => Enumerable.Range(100, 400).Any(wide => TacSimKitWords.Broken(text, words, wide).Any(line => line.StartsWith("cr") || line.StartsWith("t ") || line.StartsWith("t)") || line.StartsWith("m³")));
+                Assert.IsTrue(Breaks(Says));
+                Assert.IsFalse(Breaks(TacSimKitWords.WithUnits(Says)));
+                Assert.AreEqual("It takes 2 trips, 3 crates", TacSimKitWords.WithUnits("It takes 2 trips, 3 crates"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void TheLineWithTheSumHasItsUnitOnTheSameLine() => Picture("sailing-form-buy", stage =>
+            Assert.IsTrue(stage.Hud.PlanPage.Form.Add.Root.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Any(text => text.text.Contains("about 24,000\u00a0cr"))));
+
+        [Test]
+        public void TheScrollBarStandsApartFromTheFields() => With(stage =>
+        {
+            Depart(stage, it => it.To = "stickney");
+            var track = stage.Hud.PlanPage.Root.GetComponentsInChildren<RectTransform>(true).First(one => one.name == "ScrollTrack" && one.parent.name == "PlanFields");
+            Assert.GreaterOrEqual(((RectTransform)track.parent).sizeDelta.x + track.offsetMin.x, 330f + 4f);
         });
     }
 }

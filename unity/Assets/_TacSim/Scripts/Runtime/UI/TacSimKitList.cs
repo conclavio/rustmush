@@ -485,6 +485,8 @@ namespace TacSim.UI
         internal float Needs => _paneTop + _y;
         /// <summary>How far down it is scrolled.</summary>
         internal float Down => _content.anchoredPosition.y;
+        /// <summary>What the second press of the act that waits does, and how high the list has to be to show that sentence whole, as far down as it is scrolled now. Null while none waits.</summary>
+        internal (string Says, float Needs)? Deed => Table?.Deed is { } deed && IsUsed(_rowsBox) ? (deed.Says, _paneTop + _rowsAt + deed.Foot - Down) : ((string, float)?)null;
         /// <summary>How many times it was drawn.</summary>
         internal int Drawings { get; private set; }
 

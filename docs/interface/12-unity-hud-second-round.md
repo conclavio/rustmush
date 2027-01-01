@@ -437,6 +437,7 @@ This comes on top of §3. The owner can overrule each.
 | B3 | `At 11:30 the flight takes 8 h 01 min. ...` | Nothing under a typed hour that holds | The row has its fuel, and the bars have the need |
 | B4 | The burn solid, one burn for two legs | Hatched one way, the brake the other, and as many parts as there are | The feed has up to six, and a solid burn looks like a coast |
 | B4 | `Nothing here can be pressed.`, `Fuel for this trip is already spent.` | `This trip takes 31 t of fuel and 8 crew-days of provisions.` | Fuel will burn in flight (doc 55), and these would be false then |
+| A2 | What a second press does stands under its order | Also in the foot, where the list ends before that line | Else the button reads `Confirm`, and nobody sees for what |
 | B5, cleared | Only its foot | The card of the place, with the orders beside it | No feed has its hours before the ship leaves |
 | B5, ashore | The reason over the button | Under it | All reasons of a foot stand in one place, so that no button moves |
 | B2 | No word on a throttle that is picked | `These figures are for throttle 520 of 1000.` | Else nobody sees why they changed |
@@ -483,6 +484,5 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
   frames made by hand.
 - **What has to be looked at in a running client:** typing in a limit while an answer comes, Esc in the search of a list, the wheel over the left side of Departure, and the
   time that a frame takes with the list of 43 goods.
-- **What the second press of an order does stands under its row.** In a long list it can lie below the edge of the list: then the player has to scroll to read it.
 - **The cards of the helm, the chart and the sheet** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
 - **The other two clients** have their old sailing desks, and say `she`.

@@ -436,6 +436,8 @@ form put it there with one press on `Add to the plan`, and nothing is sent. So d
   another ship they are put aside, and come back with theirs. They go with `Drop`, with another sign-in, and with the client.
 - **An hour is kept as a moment.** A departure at an hour is written anew at each sending, as `HH:MM` up to 23 hours ahead and as `+Nm` beyond, so that
   check and file mean the same minute. When the game has read another hour, the row says so and `File` is off.
+- **An hour of arrival goes only with the next departure from this berth**, in every window (`WhyNotAddDeparture`). For a later one the server would take the
+  next such hour after the filing, and the ship could burn all its fuel for it.
 
 **Runs from here** (`TacSimRunsView`) lists each run of the free bulletin that starts where the ship lies, by flight time, then by port and good.
 Nothing is marked or opened for the player, and a run that loses money after its fuel stands there too, in red with its sign.
@@ -453,7 +455,8 @@ card of the place at the right. Its foot says whether the ship can leave and has
   their figures are empty until the answer is here.
 - **The need on each bar is the server's** (`tank_needed_t`, `stores_needed_crew_days`), and never a sum of the client.
 - **An hour of arrival** is typed in the player's own time. The line to the server ends with ` go` then, and from 12 hours on the question says
-  how far that is.
+  how far that is. What is typed and is no hour turns both ways to go off.
+- **The arrival, the route and the throttle hold for the place that they were picked for**, also when a chart opens it again or the departure is added.
 - **A landing site** has one bar with the way out, what is held back for the way home, and the tank. Where less thrust makes it fit, a button takes it.
 - **Under way** the page has the time left, the drive with the bar of the flight (`TacSimKitFlightBar`), the legs, and the orders for the port ahead. It does
   not say that the fuel is spent.
@@ -468,6 +471,8 @@ ships. The form at the right makes a purchase, a sale, a wait for the rigs or a 
   where its day is certain.
 - **Skip, Strike and a move of a held order say that the plan runs again.** The pills and the limits have columns of their own, so that no button
   moves when a state changes.
+- **What a second press does stands under its order.** Where the list has no room for that line, the foot says it in the place of its own words, since
+  a scroll would move the button.
 
 ## The solar chart
 

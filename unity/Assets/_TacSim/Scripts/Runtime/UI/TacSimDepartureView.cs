@@ -38,7 +38,7 @@ namespace TacSim.UI
         private readonly TacSimDepartureCard _card;
         private readonly TacSimFlightPage _flight;
         private TacSimSurveys _listensTo;
-        private Vector2 _size;
+        private Vector2 _size, _placesFor;
         private string _drawnFor;
         private long _drawnIn;
         private bool _isShown, _opensWhenRead;
@@ -122,12 +122,15 @@ namespace TacSim.UI
             if (TacSimOwnTime.Now / 60L != _drawnIn || _flight.WantsDraw) Redraw();
         }
 
+        private static Vector2 UnderTheBox => new Vector2(BoxAt, TacSimKitBox.Height + TacSimKitBox.UnderBox);
+
         public void OpenPlaces()
         {
             // The ports are asked for when the page opens, so the list can have to wait for them.
             _opensWhenRead = _hud.Trade.Passages.Ports == null;
             if (_places.IsOpen || !_box.Root.gameObject.activeSelf || !_box.Button.interactable) return;
-            _places.Open(new Vector2(BoxAt, TacSimKitBox.Height + TacSimKitBox.UnderBox), BoxWide, new Rect(0f, 0f, _size.x, _size.y), GroupsOf(), _hud.SailTo);
+            _placesFor = _size;
+            _places.Open(UnderTheBox, BoxWide, new Rect(0f, 0f, _size.x, _size.y), GroupsOf(), _hud.SailTo);
             Redraw();
         }
 
@@ -279,7 +282,13 @@ namespace TacSim.UI
                 });
                 _box.LayOut(BoxAt, 0f, BoxWide);
                 if (isOff) _places.Leave();
-                else if (_places.IsOpen) _places.Show(GroupsOf(), venue);
+                else if (_places.IsOpen)
+                {
+                    _places.Show(GroupsOf(), venue);
+                    // In a lower window it has less room.
+                    if (_placesFor != size) _places.StandAt(UnderTheBox, new Rect(0f, 0f, size.x, size.y));
+                    _placesFor = size;
+                }
                 else if (_opensWhenRead) OpenPlaces();
             }
 

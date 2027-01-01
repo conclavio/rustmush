@@ -123,14 +123,17 @@ namespace TacSim.UI
 
         /// <summary>
         /// The voyage of a departure, for its figures, or null for any other order. The server counts an arrival from now, so for a departure at a
-        /// moment of its own the time between the two stands for it.
+        /// moment of its own, and for one after a span, the time between the two stands for it.
         /// </summary>
         internal TacSimDeparting Voyage(long nowUtc)
         {
             var voyage = TacSimDeparting.Of($"+ship/order {Text}");
             if (voyage == null) return null;
             voyage.HasHour = HasHour;
-            if (ArrivesUtc is long there) voyage.Arrive = LeavesUtc is long leaves ? $"+{(there - leaves) / 60L}m" : Hour(there);
+            if (!(ArrivesUtc is long there)) return voyage;
+            long after = SpanOf(Words(Text));
+            long? leaves = LeavesUtc ?? (after > 0L ? nowUtc + after : (long?)null);
+            voyage.Arrive = leaves.HasValue ? $"+{(there - leaves.Value) / 60L}m" : Hour(there);
             return voyage;
         }
 
@@ -582,6 +585,8 @@ namespace TacSim.UI
         internal void SeenRevision(long? rev)
         {
             _seenRev = rev;
+            // A player has changed the plan since, so that they are on it can be false by now. Orders that merely run do not raise the revision.
+            if (rev > _filedRev) CloseVerdict();
             if (State != Stage.Checked || !(rev > Answer?.Rev)) return;
             Outdate();
             _changed();

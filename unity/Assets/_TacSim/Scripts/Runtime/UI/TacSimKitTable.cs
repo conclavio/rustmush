@@ -245,6 +245,8 @@ namespace TacSim.UI
             public readonly List<TacSimKitLine> Lines = new List<TacSimKitLine>();
             public readonly List<string> Says = new List<string>();
             public float Top, Height;
+            /// <summary>What the second press of its act does, and how far down in the row that ends. Null while none waits.</summary>
+            public (string Says, float Foot)? Deed;
 
             /// <summary>What was written: the row, the states of its acts, and the scale and the reason of the desk then.</summary>
             public TacSimKitTableRow Written;
@@ -1190,7 +1192,8 @@ namespace TacSim.UI
             int used = 0;
             float y = 0f;
             view.Says.Clear();
-            void Put(string says, TacSimKitLine.Tone tone)
+            view.Deed = null;
+            void Put(string says, TacSimKitLine.Tone tone, float? end = null)
             {
                 // Two acts can be off for one reason.
                 if (string.IsNullOrEmpty(says) || view.Says.Contains(says)) return;
@@ -1211,15 +1214,29 @@ namespace TacSim.UI
                 float wide = Mathf.Min(line.WidthOf(says) + 2f, width - 2f * Side);
                 if (y > 0f) y += 4f;
                 float high = line.Show(says, tone, wide);
-                line.Root.anchoredPosition = new Vector2(width - Side - wide, -top - y);
+                line.Root.anchoredPosition = new Vector2(Mathf.Max(Side, (end ?? width - Side) - wide), -top - y);
                 y += high;
             }
             for (int i = 0; i < view.ActsUsed; i++)
             {
                 var (state, says) = view.Stands[i];
                 if (says == view.At.WhyNot) continue;
-                if (state == TacSimKitState.Armed) Put(Joined(says, row.Then), TacSimKitLine.Tone.Deed);
-                else Put(says, TacSimKitLine.Tone.Reason);
+                // In the head of a group the next button can be one that is on. So each sentence ends with its own button, or with the last one that it is for.
+                float? end = null;
+                if (view.IsGroup)
+                {
+                    int last = i;
+                    for (int next = i + 1; next < view.ActsUsed; next++)
+                        if (view.Stands[next].Line == says) last = next;
+                    var button = view.Acts[last].Root;
+                    end = button.anchoredPosition.x + button.sizeDelta.x;
+                }
+                if (state == TacSimKitState.Armed)
+                {
+                    Put(Joined(says, row.Then), TacSimKitLine.Tone.Deed, end);
+                    view.Deed = (Joined(says, row.Then), top + y);
+                }
+                else Put(says, TacSimKitLine.Tone.Reason, end);
             }
             Put(row.Under, row.IsRefused ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
             for (int i = used; i < view.Lines.Count; i++) view.Lines[i].Show(null, TacSimKitLine.Tone.Quiet, 0f);
@@ -1309,6 +1326,17 @@ namespace TacSim.UI
                 foreach (var view in _shown)
                     for (int i = 0; i < view.ActsUsed; i++)
                         if (view.Acts[i].State == TacSimKitState.Armed) return (view.Key, view.Top, view.Height);
+                return null;
+            }
+        }
+
+        /// <summary>What the second press of the act that waits does, and how far down that sentence ends. Null while none waits.</summary>
+        internal (string Says, float Foot)? Deed
+        {
+            get
+            {
+                foreach (var view in _shown)
+                    if (view.Deed is { } deed) return (deed.Says, view.Top + deed.Foot);
                 return null;
             }
         }

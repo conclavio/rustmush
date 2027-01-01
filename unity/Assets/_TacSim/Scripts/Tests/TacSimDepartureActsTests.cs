@@ -214,5 +214,99 @@ namespace TacSim.Tests
             rig.Page.Arrivals.Draw(passage, 0f, 642f);
             Assert.AreEqual(TacSimKitRows.OldAlpha, rig.Named("ArrivalsRows").GetComponent<CanvasGroup>().alpha);
         });
+
+        // ---- The pick of the voyage -------------------------------------------------------------------------------------
+
+        /// <summary>The line that the page would leave with. What is picked for it holds until another place is picked.</summary>
+        private static string Leaves(DepartureRig rig) => rig.Trade.Passages.Command("+ship/undock", rig.Hud.SailTo);
+
+        [Test]
+        public void TheRouteStays_WhenItsOwnPlaceIsOpenedAgainOrAddedToThePlan() => With(rig =>
+        {
+            rig.Ready();
+            rig.Open();
+            rig.Named($"{TacSimDepartureView.RouteName}_kirkwood_depot").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            rig.PickRow("+8h");
+            const string Line = "+ship/undock stickney via=kirkwood_depot arrive=+8h";
+            Assert.AreEqual(Line, Leaves(rig));
+            // `Open the departure` of the solar chart comes this way.
+            rig.Open();
+            Assert.AreEqual(Line, Leaves(rig));
+            rig.Press(TacSimDepartureActs.AddId);
+            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney via=kirkwood_depot arrive=+8h" }, PassageFeed.Added(rig.Hud));
+            rig.Hud.Sailing.Show(TacSimSailingPage.Departure);
+            Assert.AreEqual(Line, Leaves(rig));
+            rig.Open("ahuna");
+            rig.Open();
+            Assert.AreEqual("+ship/undock stickney", Leaves(rig), "it was for the other voyage");
+        });
+
+        [Test]
+        public void TheOnlyPlaceKeepsItsPicks_ThoughNobodyPickedIt() => With(rig =>
+        {
+            var only = rig.Frame["destinations"].AsArray().Single(place => place.Str("venue") == "stickney").Clone();
+            rig.Frame["destinations"] = JsonNode.NewArray();
+            rig.Frame["destinations"].Add(only);
+            rig.Ready();
+            rig.Open(null);
+            Assert.AreEqual(string.Empty, rig.Trade.SelectedDestinationPort);
+            rig.PickRow("+8h");
+            rig.Press(TacSimDepartureActs.AddId);
+            Assert.AreEqual(("stickney", "+ship/undock stickney arrive=+8h"), (rig.Trade.SelectedDestinationPort, Leaves(rig)));
+        });
+
+        [Test]
+        public void AnHourThatCannotBeRead_IsNotTheSoonestArrival() => With(rig =>
+        {
+            rig.Ready();
+            rig.Open();
+            rig.PickRow(TacSimArrivalsTable.HourKey);
+            Assert.AreEqual(TacSimKitState.Rest, rig.Act(TacSimDepartureActs.UndockId).State, "with an empty field the page says that it is the soonest");
+            rig.Page.Arrivals.Type("7.30");
+            DepartureRig.Moment();
+            foreach (string id in new[] { TacSimDepartureActs.UndockId, TacSimDepartureActs.AddId })
+            {
+                Assert.AreEqual(TacSimKitState.Off, rig.Act(id).State, id);
+                rig.Act(id).Button.onClick.Invoke();
+            }
+            Assert.AreEqual("Clear and undock\nType another hour.\nAdd to the plan", Foot(rig));
+            Assert.AreEqual(TacSimHudController.NoHourTyped, rig.Hud.WhyNotAddDeparture("+ship/order depart stickney", "stickney"), "the charts say it too");
+            Assert.IsNull(rig.Hud.WhyNotAddDeparture("+ship/order depart ahuna", "ahuna"));
+            Assert.AreEqual((0, 0), (rig.Sent.Count, rig.Hud.PlanDraft.Orders.Count));
+            rig.Page.Arrivals.Type("07:30");
+            Assert.AreNotEqual(TacSimKitState.Off, rig.Act(TacSimDepartureActs.AddId).State);
+        });
+
+        /// <summary>Behind another departure the server would take the next such hour after the filing, whenever the ship leaves.</summary>
+        [Test]
+        public void AnHourOfArrival_GoesOnlyWithTheNextDeparture() => With(rig =>
+        {
+            rig.Ready();
+            rig.Open();
+            rig.PickRow(TacSimArrivalsTable.HourKey);
+            rig.Page.Arrivals.Type("11:30");
+            const string Order = "+ship/order depart stickney arrive=18:30";
+            Assert.IsNull(rig.Hud.WhyNotAddDeparture(Order, "stickney"));
+            rig.Hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "out", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(2, "back", HullsFeed.Depart("ceres"), "stickney"))));
+            rig.Draw();
+            var add = rig.Act(TacSimDepartureActs.AddId);
+            Assert.AreEqual((TacSimKitState.Off, TacSimHudController.HourOfALaterOne), (add.State, add.Line));
+            Assert.AreEqual((TacSimHudController.HourOfALaterOne, false), (rig.Hud.WhyNotAddDeparture(Order, "stickney"), rig.Hud.AddDeparture(Order, "stickney")), "from a chart");
+            Assert.AreEqual(0, rig.Hud.PlanDraft.Orders.Count);
+            Assert.IsNull(rig.Hud.WhyNotAddDeparture("+ship/order depart stickney arrive=+8h", "stickney"), "a span counts from when it leaves");
+            rig.PickRow("+8h");
+            Assert.AreEqual(TacSimKitState.Rest, rig.Act(TacSimDepartureActs.AddId).State);
+        });
+
+        /// <summary>The list of the places stays whole on the page when the window gets lower under it.</summary>
+        [Test]
+        public void TheOpenListOfPlacesFitsIntoALowerWindow() => With(rig =>
+        {
+            rig.Open();
+            rig.Page.OpenPlaces();
+            rig.Page.Draw(new Vector2(1066f, 150f));
+            Assert.IsTrue(rig.Page.Places.IsOpen);
+            Assert.LessOrEqual(-rig.Page.Places.Root.anchoredPosition.y + rig.Page.Places.Root.sizeDelta.y, 150f);
+        });
     }
 }

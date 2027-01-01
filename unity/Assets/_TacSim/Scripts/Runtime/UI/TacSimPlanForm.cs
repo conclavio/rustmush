@@ -52,7 +52,9 @@ namespace TacSim.UI
     internal sealed partial class TacSimPlanForm
     {
         internal const float Wide = 330f;
-        private const float SegmentsHigh = 36f, UnderSegments = 12f, ListWide = 356f, ListGap = 12f, MoreHigh = 26f, BarRoom = 8f;
+        private const float SegmentsHigh = 36f, UnderSegments = 12f, ListWide = 356f, ListGap = 12f, MoreHigh = 26f;
+        /// <summary>Right of the fields, for the scroll bar: it stands at the outer end, 4 from them.</summary>
+        private const float BarRoom = 12f;
         /// <summary>Over the button, and between its two sentences.</summary>
         private const float OverAdd = 10f, BetweenLines = 6f, OverLines = 12f;
         private static readonly int[] RigHours = { 12, 24, 48, 72, 288 };
@@ -85,6 +87,9 @@ namespace TacSim.UI
         /// <summary>Where the form begins on the page, how far down the next field begins, and where the controls of the last one end.</summary>
         private float _x, _y, _under;
         private Vector2 _pageSize;
+        /// <summary>Puts the open list to its box, and the size of the page that it was last done for.</summary>
+        private Action _standList;
+        private Vector2 _listFor;
 
         /// <param name="page">The page that the form stands in. Its lists lie over all of it.</param>
         /// <param name="redraw">Draws the page anew.</param>
@@ -212,11 +217,15 @@ namespace TacSim.UI
             _add.Root.anchoredPosition = new Vector2(0f, -foot);
             foot -= OverAdd;
             foot = Over(_reason, stop == null ? why : null, TacSimKitLine.Tone.Reason, foot);
-            foot = Over(_figure, figure.Words, figure.IsWrong ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason, foot);
+            foot = Over(_figure, TacSimKitWords.WithUnits(figure.Words), figure.IsWrong ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason, foot);
 
             float top = SegmentsHigh + UnderSegments, room = Mathf.Max(0f, foot + OverAdd - BetweenLines - OverLines - top);
             TacSimPanelColumn.Stand(_view, 0f, top, Wide + BarRoom, room);
             TacSimKitScroll.Fit(_scroll, Wide, Mathf.Max(0f, _y - TacSimKitFormField.Between), room);
+            // The window has another size than when the list was opened, so its box is somewhere else.
+            if (!IsListOpen || _listFor == page) return;
+            _listFor = page;
+            _standList();
         }
 
         /// <summary>Puts a sentence over what stands under it.</summary>
@@ -421,9 +430,10 @@ namespace TacSim.UI
         {
             Leave();
             (_open, _onPick) = (key, pick);
-            var box = PlaceOf(key);
             // Beside the form, so that its fields stay in sight, with its top at the box.
-            picker.Open(new Vector2(Mathf.Max(0f, _x - ListGap - ListWide), box.y - TacSimKitBox.Height), ListWide, new Rect(0f, 0f, _pageSize.x, _pageSize.y), groups, on);
+            Vector2 At() => new Vector2(Mathf.Max(0f, _x - ListGap - ListWide), PlaceOf(key).y - TacSimKitBox.Height);
+            (_standList, _listFor) = (() => picker.StandAt(At(), Page), _pageSize);
+            picker.Open(At(), ListWide, Page, groups, on);
             _redraw();
         }
 
@@ -431,10 +441,13 @@ namespace TacSim.UI
         {
             Leave();
             (_open, _onPick) = (key, pick);
-            var box = PlaceOf(key);
-            _menu.Open(new Vector2(box.x, box.y + TacSimKitBox.UnderBox), new Rect(0f, 0f, _pageSize.x, _pageSize.y), null, choices, on);
+            Vector2 At() => PlaceOf(key) + new Vector2(0f, TacSimKitBox.UnderBox);
+            (_standList, _listFor) = (() => _menu.StandAt(At(), Page), _pageSize);
+            _menu.Open(At(), Page, null, choices, on);
             _redraw();
         }
+
+        private Rect Page => new Rect(0f, 0f, _pageSize.x, _pageSize.y);
 
         /// <summary>The lower left corner of a box on the page.</summary>
         private Vector2 PlaceOf(string key)

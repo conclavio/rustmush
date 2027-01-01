@@ -415,5 +415,105 @@ namespace TacSim.Tests
                 IsPlain(hud.PlanPage.Words.Replace("at ceres", string.Empty), kind.ToString());
             }
         });
+
+        /// <summary>The server stops before it looks at the orders, when the plan is another one or has no room.</summary>
+        [Test]
+        public void ASetThatIsRefusedAsAWholeHasNoCheckedOrder() => With(stage =>
+        {
+            Add(stage, "buy metals 20", "depart stickney");
+            Checks(stage, frame => frame["refused_text"] = JsonNode.FromString("The sailing plan is at revision 5, and this was for revision 3."));
+            foreach (string row in new[] { "new0", "new1" }) StringAssert.Contains("| not checked", stage.Hud.RowOf(row));
+            StringAssert.Contains("The sailing plan is at revision 5", stage.Hud.PlanPage.Words);
+            Checks(stage);
+            foreach (string row in new[] { "new0", "new1" }) StringAssert.Contains("| checked", stage.Hud.RowOf(row));
+        });
+
+        [Test]
+        public void ThatTheyAreFiledIsSaidOnlyUntilThePlanIsChangedAgain() => With(stage =>
+        {
+            var hud = stage.Hud;
+            void Files()
+            {
+                Add(stage, "buy metals 20", "depart stickney");
+                Checks(stage);
+                hud.PressPlan("plan:file");
+                var filed = TacSimPlanDraftTests.AnswerTo(stage.Sent.Last(), rev: 4, ship: "#99");
+                for (int i = 0; i < 2; i++) filed["orders"].AsArray()[i]["id"] = JsonNode.FromLong(i + 2);
+                hud.PlanDraft.Observe(filed);
+            }
+            void Reads(int rev, params JsonNode[] steps)
+            {
+                var plan = HullsFeed.Plan("running", 1, steps);
+                plan["rev"] = JsonNode.FromLong(rev);
+                Plan(stage, plan);
+            }
+            const string Said = "Filed: orders 2 and 3 are on the plan.";
+            Files();
+            Reads(3, Step(1, "stop", HullsFeed.Stop));
+            StringAssert.Contains(Said, hud.PlanPage.Words, "an older answer");
+            Reads(4, Step(3, "out", HullsFeed.Depart("stickney")));
+            StringAssert.Contains(Said, hud.PlanPage.Words, "an order has run, and nobody has changed the plan");
+            Reads(5);
+            StringAssert.DoesNotContain("Filed: orders", hud.PlanPage.Words);
+            hud.Sailing.Show(TacSimSailingPage.Departure);
+            hud.Sailing.Show(TacSimSailingPage.Plan);
+            StringAssert.DoesNotContain("Filed: orders", hud.PlanPage.Words);
+        });
+
+        /// <summary>In the head both buttons can have a reason, and the one beside can be on.</summary>
+        [Test]
+        public void AReasonInTheHeadEndsWithItsOwnButton() => With(stage =>
+        {
+            var table = stage.Hud.PlanPage.List.Table;
+            TacSimAct Act(string id, string why) => new TacSimAct { Id = id, Label = id == "left" ? "Fuel and provisions for the departure" : "Load for the way back", Reason = why, Local = why == null ? () => { } : (Action)null };
+            float End(string left, string right, string says)
+            {
+                table.Draw(new[] { new TacSimKitTableRow { Key = "head", Group = "To file", Acts = new[] { Act("left", left), Act("right", right) } } }, 712f, false);
+                var line = table.ButtonOf("head").Root.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == says);
+                var box = (RectTransform)line.transform.parent;
+                return box.anchoredPosition.x + box.sizeDelta.x;
+            }
+            float EndOf(int act) => table.ButtonOf("head", act).Root.anchoredPosition.x + table.ButtonOf("head", act).Root.sizeDelta.x;
+            Assert.AreEqual(End("Add one.", null, "Add one."), EndOf(0), 2f);
+            Assert.AreEqual(End(null, "Under way", "Under way"), EndOf(1), 2f);
+            Assert.AreEqual(End("No room.", "No room.", "No room."), EndOf(1), 2f, "for both");
+        });
+
+        [Test]
+        public void WhatTheSecondPressDoesIsAlwaysInSight_AndTheButtonStays()
+        {
+            var picture = ScreenPictures.All.Single(one => one.Id == "sailing-plan-armed");
+            using var stage = new ScreenStage(picture);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in picture.Go)
+            {
+                way(stage);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            var page = stage.Hud.PlanPage;
+            const string Says = "Press again to send: strikes \"stop\"";
+            var box = (RectTransform)page.Root.Find("PlanOrders");
+            int inFoot = 0, inList = 0;
+            for (float high = 700f; high >= 300f; high -= 7f)
+            {
+                page.Draw(new Vector2(1066f, high));
+                Assert.AreEqual(("Confirm", 0f), (stage.Hud.Act("7:strike").Says, page.List.Down), "nothing scrolls");
+                bool isInFoot = page.Root.GetComponentsInChildren<UnityEngine.UI.Text>().Count(text => text.text == Says) == 2;
+                var deed = page.List.Deed.Value;
+                Assert.AreEqual(Says, deed.Says);
+                if (!isInFoot) Assert.LessOrEqual(deed.Needs, box.sizeDelta.y, $"{high}");
+                if (isInFoot) inFoot++;
+                else inList++;
+                float under = -box.anchoredPosition.y + box.sizeDelta.y;
+                Assert.LessOrEqual(under, high - 20f, "the foot has its room");
+            }
+            Assert.IsTrue(inFoot > 5 && inList > 5, $"{inFoot}, {inList}");
+            // It is over: the foot has its own words again.
+            page.Draw(new Vector2(1066f, 400f));
+            TacSimSecondPress.DropWaiting();
+            page.Draw(new Vector2(1066f, 400f));
+            StringAssert.DoesNotContain(Says, page.Words);
+            StringAssert.Contains("The sailing plan has room for 9 more.", page.Words);
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -479,6 +480,9 @@ namespace TacSim.UI
             ours.LineSlack = 0f;
             ours.OnPixels = true;
         }
+
+        /// <summary>A figure and its unit stay on one line: `24,000 cr`, `12 t` and `4.8 m³` have a space that no line breaks at.</summary>
+        internal static string WithUnits(string words) => Regex.Replace(words ?? string.Empty, "(?<=[0-9]) (?=(cr|t|m³)(?![a-z]))", "\u00a0");
 
         /// <summary>Writes the words, and tells how many lines they take at this width.</summary>
         internal static int Lines(Text text, string words, float width)

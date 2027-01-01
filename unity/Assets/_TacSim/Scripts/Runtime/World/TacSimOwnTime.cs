@@ -27,7 +27,10 @@ namespace TacSim.World
         private static long Zone(long utc) => ZoneMinutesForTests is int minutes ? minutes * 60L : (long)(ZoneForTests ?? TimeZoneInfo.Local).GetUtcOffset(At(utc)).TotalSeconds;
         private static long Own(long utc) => utc + Zone(utc);
         /// <summary>How many days <paramref name="utc"/> is after <paramref name="nowUtc"/> on the player's calendar.</summary>
-        private static long DaysFrom(long nowUtc, long utc) => (At(Own(utc)).Date - At(Own(nowUtc)).Date).Days;
+        private static long DaysFrom(long nowUtc, long utc) => (DateOf(utc) - DateOf(nowUtc)).Days;
+
+        /// <summary>The day of this second on the player's calendar.</summary>
+        internal static DateTime DateOf(long utc) => At(Own(utc)).Date;
 
         /// <summary>`07:30 (14:30 UTC)`, or `14:30 UTC` for a player whose own time that is.</summary>
         public static string Clock(long utc) => Zone(utc) == 0 ? $"{Hour(utc)} UTC" : $"{Hour(Own(utc))} ({Hour(utc)} UTC)";
