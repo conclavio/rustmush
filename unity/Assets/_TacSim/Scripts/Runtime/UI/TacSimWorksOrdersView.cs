@@ -20,11 +20,11 @@ namespace TacSim.UI
         private const float BesideState = 134f;
         private static readonly TacSimKitColumn[] Columns =
         {
-            new TacSimKitColumn { Head = "Order, newest first", Least = 218f }, new TacSimKitColumn { Head = "State", Least = BesideState }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn(),
+            new TacSimKitColumn { Head = "Order, newest first", Least = 238f }, new TacSimKitColumn { Head = "State", Least = BesideState }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn(),
         };
         private static readonly TacSimKitColumn[] OfGoods =
         {
-            new TacSimKitColumn { Least = 16f, Air = 0f }, new TacSimKitColumn { Least = 202f }, new TacSimKitColumn { Least = BesideState }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn(),
+            new TacSimKitColumn { Least = 16f, Air = 0f }, new TacSimKitColumn { Least = 222f }, new TacSimKitColumn { Least = BesideState }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn(),
         };
 
         private readonly TacSimHudController _hud;

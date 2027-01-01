@@ -164,6 +164,14 @@ namespace TacSim.Tests
             Assert.AreEqual(2, stage.List.List.Table.Shown.Count(row => row.Contains("for the quest")), "both are of the quest");
         }, Quest("collect", pending: 5), TacSimWorksSection.Orders, OrdersAt("collect"));
 
+        /// <summary>The newer one is ready too, and the server does not hand it over now. What can go is the next step, and not what is newest.</summary>
+        [Test]
+        public void TheBand_TakesTheOrderWhoseActCanGo() => With(stage =>
+        {
+            stage.Press(Band(stage).Id);
+            CollectionAssert.AreEqual(new[] { "+works/collect 172" }, stage.Sent);
+        }, Quest("collect", pending: 5), TacSimWorksSection.Orders, Ready(Order(173, "metals", 2), 27, "That order is still settling."), Ready(Order(172, "metals", 3), 27));
+
         [Test]
         public void WhileTheWorksIsBusy_TheBandCountsDown_AndHasNoButton() => With(stage =>
         {

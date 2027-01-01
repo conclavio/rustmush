@@ -31,7 +31,7 @@ namespace TacSim.Tests
             Assert.AreEqual($"{Now(StandardCard)}\n{ProspectorCard}\nRefit to Dray-P", stage.Yard.Words, "the card of today has neither a button nor the reason that the server sends for it");
             float y = stage.Yard.ButtonOf("prospector").Root.anchoredPosition.y;
             stage.Press("refit:prospector");
-            StringAssert.Contains("Press again to send: refits the Salt Moth as a Dray-P, with a bay for 2 rigs. The hold then takes 86 t and 103.2 m³, now 100 t and 120 m³. It takes no money and no time.", stage.Yard.Words);
+            StringAssert.Contains("Press again to send: refits the Salt Moth as a Dray-P, with a bay for 2 rigs. The hold then takes 86\u00a0t and 103.2\u00a0m³, now 100\u00a0t and 120\u00a0m³. It takes no money and no time.", stage.Yard.Words);
             Assert.AreEqual(y, stage.Yard.ButtonOf("prospector").Root.anchoredPosition.y, "the button stays under the mouse");
             CollectionAssert.IsEmpty(stage.Sent);
             stage.Server.Asked.Clear();
@@ -63,7 +63,7 @@ namespace TacSim.Tests
             stage.Yard.Ask();
             stage.Settle();
             stage.Press("refit:standard");
-            StringAssert.Contains("Press again to send: refits the Salt Moth as a standard Dray, without a bay. The hold then takes 100 t and 120 m³, now 86 t and 103.2 m³. It takes no money and no time.", stage.Yard.Words);
+            StringAssert.Contains("Press again to send: refits the Salt Moth as a standard Dray, without a bay. The hold then takes 100\u00a0t and 120\u00a0m³, now 86\u00a0t and 103.2\u00a0m³. It takes no money and no time.", stage.Yard.Words);
             stage.Press("refit:standard");
             CollectionAssert.AreEqual(new[] { "+coop/refit standard" }, stage.Sent);
         }, server => Refit(server, "tacsim.unit.dray_p", "Dray-P", Rig, Rig));

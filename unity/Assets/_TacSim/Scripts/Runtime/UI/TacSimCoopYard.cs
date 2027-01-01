@@ -95,7 +95,7 @@ namespace TacSim.UI
         private static TacSimAct ActOf(JsonNode choice, TacSimCoopFit fit, TacSimCoopFit now, string ship)
         {
             bool isStandard = fit.To == Standard;
-            string sizes = now != null ? $"{fit.Hold}, now {now.Hold}" : fit.Hold;
+            string sizes = TacSimKitWords.WithUnits(now != null ? $"{fit.Hold}, now {now.Hold}" : fit.Hold);
             string names = $"refits the {ship} as a {(isStandard ? "standard Dray, without a bay" : $"Dray-P, with a bay for {fit.Bay}")}. The hold then takes {sizes}. It takes no money and no time.";
             var act = TacSimAct.From(isStandard ? "Refit to standard Dray" : "Refit to Dray-P", PortGateButton.From(choice, "can_refit"), $"+coop/refit {fit.To}", names);
             act.Id = IdOf(fit.To);

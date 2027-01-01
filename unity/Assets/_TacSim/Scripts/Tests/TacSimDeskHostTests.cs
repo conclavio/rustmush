@@ -153,6 +153,9 @@ namespace TacSim.Tests
         {
             var page = pages[TacSimWorksSection.Refining];
             page.Line = string.Join(" ", Enumerable.Repeat("places", 40));
+            // Nothing stands between the title and the page here.
+            stage.Hud.Works.Host.PutBand(null);
+            stage.Hud.Works.Host.PutStrip(null);
             Open(stage);
             var line = PlaceOf(stage, TacSimDeskHost.LineName);
             Assert.AreEqual((216f, 28f, 850f), (line.x, line.y, line.width));

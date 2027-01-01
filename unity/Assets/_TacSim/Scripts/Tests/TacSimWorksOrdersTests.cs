@@ -198,11 +198,9 @@ namespace TacSim.Tests
         [Test]
         public void APillOfItsOwnColumn_StandsWhereItsWordsWould() => With(stage =>
         {
-            var tags = stage.List.List.Table;
-            var all = stage.Hud.Terminal.Root.GetComponentsInChildren<UnityEngine.RectTransform>().Where(one => one.name == "Tag").Select(one => one.anchoredPosition.x).Distinct().ToList();
-            Assert.AreEqual(1, all.Count, "pills of different widths begin at one line");
-            Assert.AreEqual(2, tags.Standing.Count(row => row.Key.StartsWith(TacSimWorksOrdersView.RowName)));
-        }, Order(176), Ready(Order(175), 27));
+            var all = stage.Hud.Terminal.Root.GetComponentsInChildren<UnityEngine.RectTransform>().Where(one => one.name == "Tag").Select(one => one.offsetMin.x).Distinct().ToList();
+            CollectionAssert.AreEqual(new[] { 246f }, all, "pills of different widths begin at one line");
+        }, Order(176), Short(Order(175), Lack(Carbon, CarbonLabel, 0, 10, "open")), Ready(Order(174), 27));
 
         // ---- Cancel -----------------------------------------------------------------------------------------------------
 
