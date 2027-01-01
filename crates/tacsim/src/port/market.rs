@@ -397,7 +397,7 @@ pub(crate) fn facility_of_vault(w: &World, vault: mush_economy::VaultId) -> Opti
 }
 
 /// The port venue where `facility_obj` resides, if any.
-fn facility_venue(w: &World, facility_obj: ObjId) -> Option<String> {
+pub(crate) fn facility_venue(w: &World, facility_obj: ObjId) -> Option<String> {
     enclosing_room(w, facility_obj).and_then(|room| room_port_venue(w, room))
 }
 

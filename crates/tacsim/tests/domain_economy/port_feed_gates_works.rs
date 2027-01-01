@@ -167,6 +167,18 @@ async fn a_buyer_short_of_credit_is_told_so() {
         assert!(why.contains("enough available credit"), "{why}");
         assert_eq!(line["next_purchase"], Value::Null, "{line}");
     }
+
+    // The row says at which port the order lies, there and from another port.
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    for (is_there, room) in [(true, None), (false, Some(exchange))] {
+        if let Some(room) = room {
+            teleport(&mut rig.tw, poor, room);
+        }
+        let seen = order_agrees(&mut rig, poor, id);
+        assert_eq!(seen["at_current_port"], is_there, "{seen}");
+        let port = ["port", "venue", "port_name"].map(|key| seen[key].clone());
+        assert_eq!(json!(port), json!([STICKNEY, "stickney", "Stickney Yards"]));
+    }
 }
 
 /// **The order that the three clients book for an organization is taken as they send it** (doc 53 unit

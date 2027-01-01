@@ -340,6 +340,18 @@ fn a3b_the_chart_frame_is_a_grid_with_the_chart_block_and_is_blessed_for_the_web
         let venue = route["venue"].as_str().expect("a word");
         assert_eq!(route["about"], place_text(&format!("{venue}_port")));
     }
+    // And each other market port, which has no route and no figure.
+    let others = block["other_ports"].as_array().expect("the other ports");
+    let words: Vec<&str> = others.iter().filter_map(|p| p["venue"].as_str()).collect();
+    assert_eq!(words, ["deimos", "isidis", "titan"]);
+    for port in others {
+        let entry = port["port"].as_str().expect("a port");
+        assert!(port["port_name"].is_string(), "{port}");
+        let keys: Vec<&String> = port.as_object().expect("a row").keys().collect();
+        assert_eq!(keys.len(), 4, "{port}");
+        assert!(port["about"].is_object(), "{port}");
+        assert_eq!(port["about"], place_text(entry));
+    }
     // The chart block.
     let chart = &frame["chart"];
     assert_eq!(chart["model"], "kepler");

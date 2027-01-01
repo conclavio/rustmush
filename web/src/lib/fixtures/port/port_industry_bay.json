@@ -180,6 +180,8 @@
         "phase_text": "delivered, ready to collect",
         "pinned_fee_minor": 12000,
         "pinned_fee_text": "120.00cr",
+        "port": null,
+        "port_name": null,
         "progress_units": 48,
         "quantity": 2,
         "recipe": "industrial_parts",
@@ -194,6 +196,7 @@
         "storage_charged_ic_days": 0,
         "storage_grace_remaining_ic_secs": 2419100,
         "total_units": 48,
+        "venue": null,
         "version": 1,
         "work_units": 48
       }

@@ -146,7 +146,7 @@ function endOf(row: Row): string {
 }
 
 /**
- * **The board of a port.** The server ranks it for the player. `route` is the port that they plan for, which the server
+ * **The board of a port.** The server sorts it: what the player can take, then by the time left. `route` is the port that they plan for, which the server
  * does not know: its jobs come first. `nowIc` is that of the answer.
  */
 export function boardDesk(board: unknown, nowIc: unknown, route = ""): BayGroup[] {
@@ -155,7 +155,7 @@ export function boardDesk(board: unknown, nowIc: unknown, route = ""): BayGroup[
   if (whose["venue"] === null) return [{ title, lines: [line("You are not at a market. Choose whose board to read.")] }];
   const rows = listOf(board);
   const notes = rows === null || rows.length === 0 || whose["record_unreadable"] === true ? notesOf({ ...whose, truncated: false }, "No job is posted here.") : [];
-  if (whose["more_posted"] === true) notes.push(line(`These are the best ${rows?.length ?? 0}, and more are posted.`));
+  if (whose["more_posted"] === true) notes.push(line(`The first ${rows?.length ?? 0} are shown, and more are posted.`));
   const onRoute = (row: Row): boolean => route !== "" && endOf(row) === route;
   const jobs = [...(rows ?? []).filter(onRoute), ...(rows ?? []).filter((row) => !onRoute(row))];
   const groups = jobs.map((row) => ({ title: jobTitle(row), lines: postedLines(row, nowIc, onRoute(row)) }));

@@ -748,7 +748,7 @@ everybody: `kind`, a few words for a row of a list, at most 40 characters and wi
 text there**, as for a port that a builder adds: show such a place without one, and write none in the client.
 
 Three frames have it: `port.passage` in `from` and in each row of `destinations`, `body.ground` in each row of
-`ground.sites`, and `sky.chart` in `chart.vantage` and in each row of `chart.routes`.
+`ground.sites`, and `sky.chart` in `chart.vantage` and in each row of `chart.routes` and of `chart.other_ports`.
 
 ### Filing a plan whole
 
@@ -1139,8 +1139,8 @@ These rules are for `port.jobs`.
 
 **`board`** is the job board of one port, as `+market/jobs` prints it: the one where the player stands,
 or the one that `venue` names. Its `port`, `venue` and `port_name` say whose it is. Away from every
-market, and with no `venue`, they are null and it is empty. It shows 32 jobs at most, the best ranked of
-those asked for. `total` counts them all, and `more_posted` is true when there are more than 32.
+market, and with no `venue`, they are null and it is empty. It shows 32 jobs at most, the first in
+its order of those asked for. `total` counts them all, and `more_posted` is true when there are more than 32.
 
 **`work`** is the player's own jobs that are not over, whichever port they are for. They posted them or
 took them, or an organization that they act for took them, and `roles` says which, with `"poster"`,
@@ -1160,9 +1160,14 @@ job. What it is about is in the field that has the name of its `kind`:
 | `passage` | `"#901"` | The `traveler` and where they want to go, `to`. A booked passenger is in `port.fleet` and not in `work` |
 | `crew` | `"#901"` | A player who offers to work for a wage: `person`, `rank` and `duties` |
 
-- **The board is ranked for the player.** What they can take comes first, then what pays the most for a
-  tonne, then what pays the most. To put the jobs for one port on top, compare `to.port`, and keep the
-  order within each part.
+- **The board is sorted, and never by what a job pays.** What the player can take comes first, with the
+  people who offer to work, whose `can_take` is null. Then comes what is refused. Each of the two parts goes
+  by the time left until the job must be done, the shortest first, and a job without a time (`on_performance`
+  and `daily`) is last in its part. Jobs with the same time go by the word of their `kind`, then by the
+  name of the good, ship, place or person, then by number. The sort is before the cut to 32, so a job with
+  little time stays in however little it pays. `+market/jobs` prints the same jobs in the order of its
+  own lists, and cuts that at 32. To put the jobs for one port on top, compare `to.port`, and keep the order
+  within each part.
 - **`pay_minor`** is what the job pays. When `is_negotiable` is true it is where the talk begins.
   `bond_minor` is what the taker leaves as a bond, and null when there is none.
 - **`term`** is when it must be done by: `from_acceptance` with `term_ic_secs`, `by` with `deadline_ic`,
@@ -1631,6 +1636,7 @@ A row of `orders` has:
 
 | Key | Meaning |
 | --- | --- |
+| `port`, `venue`, `port_name` | The port of the order, where its `facility_id` stands and every act on it is made, as [everywhere](#ports). `at_current_port` says whether the player is there. All three are null when the facility is in no port |
 | `phase` | `"booked"` (it waits for its materials), `"supplied"` (it waits for a slot), `"starting"`, `"running"`, `"awaiting_delivery"`, `"delivered"` (ready to collect), `"canceled"`, `"failed"`, `"collected"` or `"seized"` (taken for its storage). `phase_text` is the same as `+works` says it |
 | `closed` | The `phase` again when the order is over, and null while it is open. A canceled order stays open until its bill is back |
 | `progress_units`, `total_units` | The work done, and the whole. An order that was canceled or failed keeps what it had done |
@@ -2234,7 +2240,7 @@ cap is cut only when the frame is too large.
 | `refits` | none | No order to rely on |
 | `work` of `isidis_operation` | 32 | As `board` in `port.jobs` |
 | `past` of `isidis_operation` | 16 | Newest |
-| `port.jobs` `board` | 32 | What the player can take, best pay for a tonne, best pay |
+| `port.jobs` `board` | 32 | What the player can take, the shortest time left, then by name |
 | `work` | none | Hauls, escorts, surveys, retrievals; then the oldest |
 | `crew_for_hire`, `crew` | none | By the number of the person |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
@@ -2550,6 +2556,7 @@ alone.
 | `routes[].loaded` | `total_s`, `burn_t` and `crew_days` of the passage now, for the weight that she leaves with, as in [`port.passage`](#a-voyage-before-it-is-filed) |
 | `routes[].full` | The same with a full hold and the fuel for that trip, and in `cargo_t` that hold. It is for a hull of the player's own ship while she lies here, else for a Dray. **Take a trade run from this one.** To a mining site it is the way out alone |
 | `routes[].direct` | The straight way at the weight of `loaded`. Null on the same body, and beside a passage on a full tank |
+| `other_ports[]` | The other market ports, which no route from here leads to: `port`, `venue`, `port_name` and `about`, [what the port is](#what-a-place-is). It has no time and no burn, and no mining site is in it |
 | `window[]` | `now`, `fastest`, `cheapest` and `worst` of the next 365 IC days, all with a full hold |
 | `routes[].empty` | Only for clients from before: a hull with nothing aboard. Show it nowhere as the time of a trip |
 
