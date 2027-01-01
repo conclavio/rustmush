@@ -1398,7 +1398,7 @@ namespace TacSim.UI
             }
             string Of(Text text) => text != null && text.gameObject.activeSelf ? text.text : string.Empty;
             Add(Of(view.Group));
-            if (!view.IsGroup && view.Row.Tick is { } tick) Add(TacSimKitTick.WordsOf(tick));
+            if (view.Tick != null && view.Tick.Root.gameObject.activeSelf) Add(TacSimKitTick.WordsOf(view.Tick.State));
             for (int i = 0; i < view.Cells.Count; i++)
             {
                 var cell = view.Cells[i];
