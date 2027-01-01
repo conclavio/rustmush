@@ -163,7 +163,8 @@ function collection(order: Row, verb: string, id: string): BayLine[] {
   const lines = [line(`Ready to collect: ${what}`, false, act(hull ? "Commission" : "Collect", names, `${verb}/collect ${id}`, gate, false))];
   const free = numberIn(order["storage_grace_remaining_ic_secs"]);
   if (free === null) return lines;
-  const storage = free > 0 ? `Storage is free for ${icTime(Math.floor(free / 86_400), "day")} more.` : "Storage costs a slot-day for each IC day now.";
+  const storage = free > 0 ? `Storage is free for ${icTime(Math.floor(free / 86_400), "day")} more.`
+    : `Storage costs ${price(order, "booking", false)} an hour now (one game day). When the account is empty, the ${frontOf(order)} keeps the goods.`;
   return [...lines, line(storage, free <= 0)];
 }
 

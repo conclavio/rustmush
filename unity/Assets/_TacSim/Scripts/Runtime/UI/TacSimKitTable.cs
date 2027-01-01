@@ -53,6 +53,8 @@ namespace TacSim.UI
         public TacSimKitInk? SecondInk, ThirdInk;
         /// <summary>A state pill at the right end of the column, in place of words.</summary>
         public (string Words, TacSimKitTone Tone)? Tag;
+        /// <summary>The pill stands where the words of the column begin, for one that has a column of its own before the words about it.</summary>
+        public bool TagIsFirst;
         /// <summary>
         /// A figure is never cut and never wraps: its column gets wider, and the one that grows gives. Other words wrap. A sentence that stands
         /// there in place of figures is <see cref="TacSimKitInk.Quiet"/> and has smaller letters.
@@ -67,7 +69,7 @@ namespace TacSim.UI
 
         internal bool ReadsAs(TacSimKitCell other)
         {
-            if (other == null || Words != other.Words || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
+            if (other == null || Words != other.Words || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || TagIsFirst != other.TagIsFirst || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
                 Ink != other.Ink || Span != other.Span || IsStacked != other.IsStacked || (Parts?.Count ?? -1) != (other.Parts?.Count ?? -1)) return false;
             for (int i = 0; Parts != null && i < Parts.Count; i++)
                 if (Parts[i].Words != other.Parts[i].Words || (Parts[i].Open == null) != (other.Parts[i].Open == null)) return false;
@@ -1145,7 +1147,7 @@ namespace TacSim.UI
             }
             if (cell.Tag != null)
             {
-                if (!measuresOnly) on.Tag.Stand(left + room - on.Tag.Width, top);
+                if (!measuresOnly) on.Tag.Stand(cell.TagIsFirst ? left : left + room - on.Tag.Width, top);
                 y = Mathf.Max(y, top + TacSimKitTag.Height);
             }
             return y - top;
