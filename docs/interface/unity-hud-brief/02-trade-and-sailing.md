@@ -78,8 +78,8 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 | From Ceres, full hold | Now | Fastest | Worst |
 |---|---|---|---|
-| Stickney Yards | 5 h 21 min, 56 t | 3 h 16 min, 36 t, in 270 IC days (11 real days) | today |
-| Aitken Highport | 4 h 35 min, 49 t | 3 h 52 min, 42 t, in 85 IC days (3.5 real days) | 5 h 32 min, 58 t, in 307 IC days |
+| Stickney Yards | 5 h 21 min, 57 t | 3 h 16 min, 36 t, in 270 IC days (11 real days) | today |
+| Aitken Highport | 4 h 36 min, 49 t | 3 h 52 min, 42 t, in 85 IC days (3.5 real days) | 5 h 32 min, 58 t, in 307 IC days |
 | Ahuna Flank | 4 min, 1 t | the same every day | the same |
 
 - Sample numbers for a longer row (doc 54 section 3, calculated, by week): Ceres-Stickney 6h01, 5h52, 5h01, 3h30, 3h54. Stickney-Luna 2h07, 3h47, 4h22, 4h01, 3h07. Daily numbers: not found.
@@ -172,7 +172,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 **Acts**
 - Pick an arrival or route -> new figures.
 - "Top up" -> **second press**, total on the button. Aboard at a berth it reads "Step ashore to refuel" and goes to the airlock.
-- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 07:30 (14:30 UTC) today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions. 1 t of fuel stays aboard for maneuvers." Off with a reason until `can_depart`.
+- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.1 IC days, ~4h 04m real, there about 07:30 (14:30 UTC) today. Takes 51 of 108 t of fuel and 10 of 146 d of provisions. 1 t of fuel stays aboard for maneuvers." Off with a reason until `can_depart`.
 - "File sailing plan" -> puts the departure on a draft (board 6b).
 - "Check again" -> asks the server again.
 
@@ -304,7 +304,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 | | Stickney 450.00cr | Ceres 520.00cr | +70 (16%) | 7,000 |
 | Yard fittings | Stickney 520.00cr | Ceres 600.00cr | +80 (15%) | 5,166 |
 
-- One full example (calculated from two frames): 97 t of metals to Stickney, 7,760 cr before fuel, less 56 t of fuel and 6 crew-days (2,300 cr), leaves 5,460 cr for 5 h 21 min.
+- One full example (calculated from two frames): 97 t of metals to Stickney, 7,760 cr before fuel, less 57 t of fuel and 6 crew-days (2,340 cr), leaves 5,420 cr for 5 h 21 min.
 - A mark for runs that start here, and "publishes each IC day, 0 h old".
 - A side note where refining pays more: "Refine first: +... cr/t, before the works fee".
 - A two-way trip as one row: out, back, total before fuel.
@@ -340,11 +340,11 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 **Must show**
 - What the figures are for: "From Ceres Freeport, Dray-class bulk hauler". `vantage.port`, `vantage.hull`, `vantage.load`.
-- Each destination with **two loads**: hers now (`loaded`) and a full hold (`full`). The recorded frame has no own ship, so both are equal there: Stickney Yards 5 h 21 min, 56 t, 6 d; Aitken Highport 4 h 35 min, 49 t, 5 d; Rheasilvia Commons 6 h 08 min, 75 t, 7 d; each with 100 t of cargo. A real frame with two different values: not found.
+- Each destination with **two loads**: hers now (`loaded`) and a full hold (`full`). The recorded frame has no own ship, so both are equal there: Stickney Yards 5 h 21 min, 57 t, 6 d; Aitken Highport 4 h 36 min, 49 t, 5 d; Rheasilvia Commons 6 h 09 min, 75 t, 7 d; each with 100 t of cargo. A real frame with two different values: not found.
 - Distance and signal: Stickney 3.699 AU, 30 min 46 s one way. `from_here_au`, `lag_s`.
 - A trade column, worked out by the client: what her cargo brings there (form: "~3400cr +1400cr over cost, before fuel"), or, with an empty hold, a good to take (metal concentrate, +80cr/t).
 - Fuel, stores and hold for the picked port, from `port.passage`: "5/10 t, 5 t short".
-- The launch window, headed "with a full hold": now 5 h 21 min and 56 t; fastest 3 h 16 min and 36 t in 270 IC days; worst today.
+- The launch window, headed "with a full hold": now 5 h 21 min and 57 t; fastest 3 h 16 min and 36 t in 270 IC days; worst today.
 - **Landing sites on Ceres as rows that can be picked**: Ahuna Flank, Freeport Commons, Juling Shadow, Kerwan Floor, Occator Rim, Urvara Reach. Each recorded at about 4 real minutes and 1 t. Rheasilvia Commons is on Vesta.
 - For a site, from `body.ground`. Ahuna Flank: "metals fair, volatiles rich, carbon feedstock lean, strategic elements barren", "16 open", "Your readings: none." Occator Rim: "metals lean, volatiles rich, carbon feedstock lean, strategic elements barren", "12 open; 4 held by Occator Water & Propellant".
 - The quest's place, marked in the list and on the chart.
