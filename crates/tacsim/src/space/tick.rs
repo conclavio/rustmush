@@ -3755,6 +3755,9 @@ pub(crate) fn lapse_space_burns(
             passage = burn.passage,
             "tacsim: a queued space burn never landed and is given up"
         );
+        if burn.passage && burn.crew_days > 0 {
+            super::commands::withdraw_stores(ctx, burn.hull, burn.crew_days);
+        }
         let line = if burn.passage && super::commands::cut_unpaid_passage(ctx, burn.hull) {
             PASSAGE_CUT_UNPAID.to_owned()
         } else if burn.seized_strategic_ore_t > 0 {

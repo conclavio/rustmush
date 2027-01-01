@@ -3354,7 +3354,10 @@ fn short_of_every_port(
     let ports = open_port_places(ctx.w);
     let stores = ports.iter().filter_map(|(place, label, ..)| {
         let way = port_passage_from(ctx.w, hull, (&basis, live_kg), start, (place, label), true);
-        way.ok().map(|(plan, _)| u64::from(plan.crew_days))
+        let (plan, _) = way.ok()?;
+        Some(u64::from(
+            stores_due(ctx.w, hull, &plan, basis.occupants).crew_days,
+        ))
     });
     let have = basis.locker;
     Ok(match stores.min() {
@@ -3630,67 +3633,118 @@ fn prorated_prepaid_unflown_t(
         .min(route_burn_t)
 }
 
-/// Prorate the unflown crew-days already paid on `hull`'s departed passage proportionally to
-/// `prepaid_unflown_t` against `dep.burn_t` (`P2-TSW-11`). Returns `0` whenever
-/// `prepaid_unflown_t == 0` or no paid `crew_days`/`burn_t` were persisted. Of a passage that coasts she
-/// gets back no more than the share of the time that was left when she decoupled.
-fn prepaid_unflown_crew_days(w: &World, hull: ObjId, prepaid_unflown_t: u64) -> u32 {
-    if prepaid_unflown_t == 0 {
-        return 0;
-    }
-    let Some((paid_burn_t, paid_crew_days)) = w
+/// What an autopilot takes from the locker for a flight.
+struct StoresDue {
+    /// The crew-days that the locker gives now.
+    crew_days: u32,
+    /// What is paid for and not yet lived on once it has.
+    paid: crate::port::voyage::PaidStores,
+}
+
+/// **The stores that `hull` still has to pay for `plan`**, which begins now with `people` aboard (doc 55 repair
+/// R3): the crew-days beyond those that are paid and not yet lived on. Days whose debit has not landed do
+/// not count as paid here, so a debit that is given up ([`withdraw_stores`]) never fed a flight.
+fn stores_due(
+    w: &World,
+    hull: ObjId,
+    plan: &crate::port::families::PassagePlan,
+    people: u32,
+) -> StoresDue {
+    use crate::port::voyage::{PaidStores, VoyageState, crew_days_due, days_s};
+    let now_ic = w.world_ic_now().at;
+    let left_s = w
         .module_state::<crate::store::TacsimStore>()
         .and_then(|store| match store.voyage_state(hull) {
-            crate::port::voyage::VoyageState::Present(v) => {
-                let dep = v.departed.as_ref()?;
-                Some((dep.burn_t?, dep.crew_days?))
-            }
-            crate::port::voyage::VoyageState::Absent
-            | crate::port::voyage::VoyageState::Unreadable => None,
+            VoyageState::Present(voyage) => voyage.departed.as_ref()?.stores,
+            VoyageState::Absent | VoyageState::Unreadable => None,
         })
-    else {
-        return 0;
-    };
-    if paid_burn_t == 0 || paid_crew_days == 0 {
-        return 0;
-    }
-    let credit = u128::from(paid_crew_days).saturating_mul(u128::from(prepaid_unflown_t))
-        / u128::from(paid_burn_t);
-    let by_burn = u32::try_from(credit)
-        .unwrap_or(paid_crew_days)
-        .min(paid_crew_days);
-    let left_at = w
-        .module_state::<SpaceBubbleBook>()
-        .and_then(|book| book.free_flight_for_hull(hull))
-        .map(|flight| flight.decoupled_at_ic_s);
-    match coasting_plan(w, hull).zip(left_at) {
-        Some((plan, at)) => {
-            let elapsed_s = at.saturating_sub(plan.depart_ic);
-            let by_time =
-                prorated_prepaid_unflown_t(u64::from(paid_crew_days), plan.total_s, elapsed_s);
-            by_burn.min(u32::try_from(by_time).unwrap_or(by_burn))
-        }
-        None => by_burn,
+        .map_or(0, |paid| paid.left_at(now_ic));
+    let unlanded_s = w.module_state::<SpaceBubbleBook>().map_or(0, |book| {
+        book.pending_space_burns
+            .iter()
+            .filter(|burn| burn.hull == hull && burn.passage)
+            .fold(0_u64, |sum, burn| {
+                sum.saturating_add(days_s(burn.crew_days))
+            })
+    });
+    let crew_days = crew_days_due(
+        plan.crew_days,
+        plan.total_s,
+        people,
+        left_s.saturating_sub(unlanded_s),
+    );
+    StoresDue {
+        crew_days,
+        paid: PaidStores {
+            person_s: left_s.saturating_add(days_s(crew_days)),
+            from_ic: now_ic,
+            people,
+        },
     }
 }
 
-/// Update `voyage.departed`'s persisted burn and crew-days after a free-flight autopilot
-/// engagement (`P2-TSW-11`) so any subsequent decouple or engagement reflects the new passage.
-fn update_departed_burn(ctx: &mut Ctx<'_>, hull: ObjId, burn_t: u64, crew_days: u32) {
-    if let Some(mut voyage) =
-        ctx.w
-            .module_state::<crate::store::TacsimStore>()
-            .and_then(|s| match s.voyage_state(hull) {
-                crate::port::voyage::VoyageState::Present(v) => Some(v.clone()),
-                crate::port::voyage::VoyageState::Absent
-                | crate::port::voyage::VoyageState::Unreadable => None,
-            })
-        && let Some(dep) = &mut voyage.departed
+/// Take `crew_days` off what `hull` has paid for, because their debit never landed.
+pub(crate) fn withdraw_stores(ctx: &mut Ctx<'_>, hull: ObjId, crew_days: u32) {
+    change_departed(ctx, hull, |departed| {
+        if let Some(stores) = &mut departed.stores {
+            stores.person_s = stores
+                .person_s
+                .saturating_sub(crate::port::voyage::days_s(crew_days));
+        }
+    });
+}
+
+/// How a refusal for want of stores names `due` crew-days of a flight that takes `whole`.
+fn due_text(due: u32, whole: u32) -> String {
+    if due < whole {
+        return format!("{due} crew-days beyond those already paid");
+    }
+    format!("{due} crew-days")
+}
+
+/// What the line of an autopilot adds when some of the `whole` crew-days of a flight are paid already.
+fn paid_text(due: u32, whole: u32) -> String {
+    if due < whole {
+        return format!(" The locker gives {due} crew-days; the others were paid before.");
+    }
+    String::new()
+}
+
+/// Change the record of the passage that `hull` last left under, where she has one that reads.
+fn change_departed(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    change: impl FnOnce(&mut crate::port::voyage::Departed),
+) {
+    let voyage = ctx
+        .w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(|store| match store.voyage_state(hull) {
+            crate::port::voyage::VoyageState::Present(voyage) => Some(voyage.clone()),
+            crate::port::voyage::VoyageState::Absent
+            | crate::port::voyage::VoyageState::Unreadable => None,
+        });
+    if let Some(mut voyage) = voyage
+        && let Some(departed) = &mut voyage.departed
     {
-        dep.burn_t = Some(burn_t);
-        dep.crew_days = Some(crew_days);
+        change(departed);
         crate::store::put_voyage(ctx, &voyage);
     }
+}
+
+/// Update `voyage.departed`'s persisted burn and stores after a free-flight autopilot
+/// engagement (`P2-TSW-11`) so any subsequent decouple or engagement reflects the new passage.
+fn update_departed_burn(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    plan: &crate::port::families::PassagePlan,
+    paid: crate::port::voyage::PaidStores,
+) {
+    change_departed(ctx, hull, |departed| {
+        departed.burn_t = Some(plan.burn_t);
+        departed.crew_days = Some(plan.crew_days);
+        departed.stores = Some(paid);
+    });
 }
 
 /// Refuse a burn in free flight while a docking session holds `hull`'s main drive.
@@ -4105,11 +4159,12 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 cluster.display_name(),
             )));
         }
-        if basis.locker < u64::from(plan.crew_days) {
+        let stores = stores_due(ctx.w, hull, &plan, basis.occupants);
+        if basis.locker < u64::from(stores.crew_days) {
             return Err(CmdError::msg(format!(
-                "Insufficient provisions for passage to {}: requires {} crew-days, locker holds {}.",
+                "Insufficient provisions for passage to {}: requires {}, locker holds {}.",
                 cluster.display_name(),
-                plan.crew_days,
+                due_text(stores.crew_days, plan.crew_days),
                 basis.locker
             )));
         }
@@ -4140,20 +4195,21 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 .record_passage_burn_t(basis.tank, burn_t);
         }
         super::tick::set_free_flight(ctx.w, hull, Some(record));
-        let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, plan.crew_days)?;
-        update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
+        let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, stores.crew_days)?;
+        update_departed_burn(ctx, hull, &plan, stores.paid);
 
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.space",
             format!(
-                "Autopilot engaged for orbital cluster {} (`{}`): burn {} t reaction mass, {} crew-days, transit {}s ({} IC days).",
+                "Autopilot engaged for orbital cluster {} (`{}`): burn {} t reaction mass, {} crew-days, transit {}s ({} IC days).{}",
                 cluster.display_name(),
                 cluster.as_str(),
                 burn_t,
                 plan.crew_days,
                 plan.total_s,
-                crate::port::voyage::ic_days(plan.total_s)
+                crate::port::voyage::ic_days(plan.total_s),
+                paid_text(stores.crew_days, plan.crew_days)
             ),
         );
         push_space_panels(ctx, hull);
@@ -4266,10 +4322,10 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
         }
         let burn_t = plan.burn_t.saturating_sub(prepaid_unflown_t);
-        // P2-TSW-11: only credit crew-days actually paid on the unflown passage (scaled by the
-        // remaining prepaid burn ratio), never waiving extra expedition provisions.
-        let prepaid_crew_days = prepaid_unflown_crew_days(ctx.w, hull, prepaid_unflown_t);
-        let crew_days = plan.crew_days.saturating_sub(prepaid_crew_days);
+        // P2-TSW-11: only crew-days that are paid and not yet lived on count, never waiving extra
+        // expedition provisions.
+        let stores = stores_due(ctx.w, hull, &plan, basis.occupants);
+        let crew_days = stores.crew_days;
         if live_tank_t < burn_t {
             return Err(CmdError::msg(format!(
                 "Insufficient propellant for expedition to {}: requires {burn_t} t, tank holds {live_tank_t} t.",
@@ -4278,8 +4334,9 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         if basis.locker < u64::from(crew_days) {
             return Err(CmdError::msg(format!(
-                "Insufficient provisions for expedition to {}: requires {crew_days} crew-days, locker holds {}.",
+                "Insufficient provisions for expedition to {}: requires {}, locker holds {}.",
                 body_cid.as_str(),
+                due_text(crew_days, plan.crew_days),
                 basis.locker
             )));
         }
@@ -4310,7 +4367,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         super::tick::set_free_flight(ctx.w, hull, Some(record));
         let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, crew_days)?;
-        update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
+        update_departed_burn(ctx, hull, &plan, stores.paid);
 
         ctx.out.sys_to_actor(
             ctx.actor,
@@ -4338,13 +4395,14 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.actor,
         "tacsim.space",
         format!(
-            "Autopilot engaged for {} (`{}`): burn {} t reaction mass, {} crew-days, transit {}s ({} IC days).",
+            "Autopilot engaged for {} (`{}`): burn {} t reaction mass, {} crew-days, transit {}s ({} IC days).{}",
             engaged.port_label,
             engaged.target_place,
             engaged.burn_t,
             engaged.crew_days,
             engaged.total_s,
-            crate::port::voyage::ic_days(engaged.total_s)
+            crate::port::voyage::ic_days(engaged.total_s),
+            paid_text(engaged.crew_days_due, engaged.crew_days)
         ),
     );
     Ok(())
@@ -4368,6 +4426,8 @@ pub(crate) struct PortAutopilot {
     pub burn_t: u64,
     /// The plan's crew-days.
     pub crew_days: u32,
+    /// Those of them that the locker gives: the others were paid before and are not yet lived on.
+    pub crew_days_due: u32,
     /// The plan's transit, IC seconds.
     pub total_s: i64,
 }
@@ -4641,10 +4701,12 @@ pub(crate) fn engage_port_autopilot(
         (&target_place, &port_label),
         may_coast,
     )?;
-    if basis.locker < u64::from(plan.crew_days) {
+    let stores = stores_due(ctx.w, hull, &plan, basis.occupants);
+    if basis.locker < u64::from(stores.crew_days) {
         return Err(CmdError::msg(format!(
-            "Insufficient provisions for autopilot passage to {port_label}: requires {} crew-days, locker holds {}.",
-            plan.crew_days, basis.locker
+            "Insufficient provisions for autopilot passage to {port_label}: requires {}, locker holds {}.",
+            due_text(stores.crew_days, plan.crew_days),
+            basis.locker
         )));
     }
 
@@ -4726,7 +4788,7 @@ pub(crate) fn engage_port_autopilot(
             .record_passage_burn_t(basis.tank, charge_burn_t);
     }
     super::tick::set_free_flight(ctx.w, hull, None);
-    let _ = submit_passage_burn(ctx, hull, basis.vault.0, charge_burn_t, plan.crew_days)?;
+    let _ = submit_passage_burn(ctx, hull, basis.vault.0, charge_burn_t, stores.crew_days)?;
 
     if let Some(mut voyage) =
         ctx.w
@@ -4738,6 +4800,7 @@ pub(crate) fn engage_port_autopilot(
             })
     {
         if let Some(dep) = &mut voyage.departed {
+            dep.stores = Some(stores.paid);
             dep.to_venue = dest_def.venue.clone();
             dep.depart_ic = now.at;
             // Doc 50 cut KC.2 (Q-50-10): an engagement from free flight pins the terms too.
@@ -4761,6 +4824,7 @@ pub(crate) fn engage_port_autopilot(
         target_place,
         burn_t: plan.burn_t,
         crew_days: plan.crew_days,
+        crew_days_due: stores.crew_days,
         total_s: plan.total_s,
     })
 }

@@ -191,6 +191,60 @@ pub struct Departed {
     /// onto her route, and this does not. `None` for a departure to a place in open space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane: Option<CanonicalId>,
+    /// The stores that are paid for the passage and not yet lived on ([`PaidStores`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stores: Option<PaidStores>,
+}
+
+/// **Stores that have left the locker and are not yet lived on** (doc 55 repair R3). A departure and each
+/// autopilot pay for a whole flight at once, so one that is broken off leaves some over, and the next pays
+/// only for what that does not cover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaidStores {
+    /// What was left at `from_ic`, in seconds for one person.
+    pub person_s: u64,
+    /// The IC second from which the people aboard live on it.
+    pub from_ic: i64,
+    /// How many they are.
+    pub people: u32,
+}
+
+impl PaidStores {
+    /// `crew_days` from the locker, for `people` who live on them from `from_ic`.
+    pub(crate) fn of(crew_days: u32, from_ic: i64, people: u32) -> Self {
+        PaidStores {
+            person_s: days_s(crew_days),
+            from_ic,
+            people,
+        }
+    }
+
+    /// What is left at `now_ic`, in seconds for one person.
+    pub(crate) fn left_at(&self, now_ic: i64) -> u64 {
+        let lived_s = u64::try_from(now_ic.saturating_sub(self.from_ic)).unwrap_or(0);
+        self.person_s
+            .saturating_sub(lived_s.saturating_mul(u64::from(self.people)))
+    }
+}
+
+/// So many crew-days, in seconds for one person.
+pub(crate) fn days_s(crew_days: u32) -> u64 {
+    u64::from(crew_days).saturating_mul(u64::from(crate::port::passage::DAY_SECS))
+}
+
+/// **The crew-days that a flight of `total_s` still takes from the locker** when `left_s` of paid stores are
+/// not yet lived on ([`PaidStores::left_at`]). `whole` is what it takes with none left, by the rule of every
+/// passage: whole days for each of `people`.
+pub(crate) fn crew_days_due(whole: u32, total_s: i64, people: u32, left_s: u64) -> u32 {
+    let people = people.max(1);
+    let each_s = left_s / u64::from(people);
+    if each_s == 0 {
+        return whole;
+    }
+    let short_s = u64::try_from(total_s).unwrap_or(0).saturating_sub(each_s);
+    let days = short_s.div_ceil(u64::from(crate::port::passage::DAY_SECS));
+    u32::try_from(days.saturating_mul(u64::from(people))).map_or(whole, |due| due.min(whole))
 }
 
 /// **What a hull bound for a site will arrive with** (doc 20 cut SM.2; Q-20-7): the
@@ -5434,6 +5488,15 @@ fn departed_of(
         from_km: None,
         // The route of a passage to open space only stands in for its plan.
         lane: to_port.then(|| pending.plan.route.clone()),
+        // The crew lived on the days of a stay on a pad before she left.
+        stores: Some(PaidStores::of(
+            pending
+                .plan
+                .crew_days
+                .saturating_sub(pending.plan.landed_crew_days),
+            depart_ic,
+            pending.occupants,
+        )),
     })
 }
 
@@ -6290,6 +6353,49 @@ mod tests {
         );
     }
 
+    /// **No sequence of flights that are broken off gives a day for nothing** (doc 55 repair R3): each takes
+    /// from the locker what the paid stores do not cover, and together they have paid for every second that
+    /// is flown.
+    #[test]
+    fn broken_off_flights_pay_for_every_second_once() {
+        const DAY: i64 = 86_400;
+        let whole = |total_s: i64, people: u32| {
+            people * u32::try_from((total_s + DAY - 1) / DAY).expect("days")
+        };
+        assert_eq!(crew_days_due(4, 3 * DAY + 1, 1, 0), 4, "nothing is paid");
+        assert_eq!(crew_days_due(4, 4 * DAY, 1, 4 * 86_400), 0);
+        assert_eq!(crew_days_due(4, 4 * DAY, 1, 4 * 86_400 - 1), 1);
+        assert_eq!(crew_days_due(6, 3 * DAY, 2, 3 * 86_400), 4, "two share it");
+        for people in [1, 2, 5] {
+            for step in [1, 3_600, 23 * 3_600, DAY + 1, 3 * DAY] {
+                // She breaks off after `step` each time and turns to another port, now near and now far.
+                let mut paid = PaidStores::of(whole(8 * DAY, people), 0, people);
+                let (mut taken, mut now) = (u64::from(whole(8 * DAY, people)), 0);
+                for (n, total_s) in [8 * DAY, 2 * DAY, 9 * DAY, 5_000, 30 * DAY]
+                    .into_iter()
+                    .cycle()
+                    .take(40)
+                    .enumerate()
+                {
+                    now += step;
+                    let left_s = paid.left_at(now);
+                    let due = crew_days_due(whole(total_s, people), total_s, people, left_s);
+                    taken += u64::from(due);
+                    paid = PaidStores {
+                        person_s: left_s + days_s(due),
+                        from_ic: now,
+                        people,
+                    };
+                    let flown = u64::try_from(now + total_s).expect("a span") * u64::from(people);
+                    assert!(
+                        taken * 86_400 >= flown,
+                        "{people} people, {step} s, flight {n}: {taken} crew-days for {flown} s"
+                    );
+                }
+            }
+        }
+    }
+
     /// The refusals name the tonnes that [`MANEUVER_T`] is.
     #[test]
     fn the_refusals_name_the_fuel_that_she_keeps() {
@@ -6330,6 +6436,7 @@ mod tests {
                 plan: None,
                 from_km: None,
                 lane: Some(CanonicalId::new("ceres_stickney_direct").unwrap()),
+                stores: Some(PaidStores::of(5, 900, 1)),
             }),
         };
         flown.check().unwrap();

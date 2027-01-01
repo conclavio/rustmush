@@ -1,5 +1,5 @@
-//! The repairs of doc 55 §6: the fuel that a ship keeps for maneuvers (R1), and the stop at Kirkwood that a
-//! direct trip does not owe (R2).
+//! The three repairs of doc 55 §6: the fuel that a ship keeps for maneuvers (R1), the stop at Kirkwood that a
+//! direct trip does not owe (R2), and the stores that are paid for once (R3).
 
 use super::coast::to_buy;
 use super::*;
@@ -138,4 +138,83 @@ fn only_a_trip_that_left_for_kirkwood_owes_its_stop() {
     let due = journey(&rig.tw, hull).and_then(|j| j.leg_due_at(0));
     let _ = to_ic(&mut rig, due.expect("the end of her first leg"));
     assert!(picket_status(&rig.tw, hull).is_some(), "customs stop her");
+}
+
+/// The crew-days that flights until `end_ic` take, for one captain who left at `from_ic`.
+fn days_until(from_ic: i64, end_ic: i64) -> u64 {
+    u64::try_from(end_ic - from_ic)
+        .expect("a span")
+        .div_ceil(86_400)
+}
+
+/// When the flight that she is on now is over.
+fn there_at(rig: &Rig, hull: ObjId) -> i64 {
+    let flown = voyage(&rig.tw, hull).and_then(|v| v.departed);
+    let plan = flown.and_then(|departed| departed.plan).expect("a plan");
+    plan.depart_ic + plan.total_s
+}
+
+/// **R3: stores are paid for once.** Half way she leaves the route and goes back at once: the locker gives only
+/// the days by which she is later than she would have been.
+#[test]
+fn going_back_onto_the_route_takes_no_stores_twice() {
+    let (mut rig, pilot, row) = aboard_with_load(24, 80, 60);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let filed = away(&mut rig, pilot, hull, "+ship/undock stickney arrive=+8h");
+    assert_eq!(pool(&mut rig.tw, hold, "provisions"), 52);
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 4 * DAY);
+    leave_the_route(&mut rig, pilot);
+    let _ = go_on_to(&mut rig, pilot, "stickney");
+    let needs = days_until(filed.plan.depart_ic, there_at(&rig, hull)).max(8);
+    assert_eq!(pool(&mut rig.tw, hold, "provisions"), 60 - needs);
+}
+
+/// **R3: the days that are paid count for the check of the locker too**: with an empty one she goes back onto
+/// her route on what she paid at the departure.
+#[test]
+fn an_empty_locker_does_not_hold_a_trip_that_is_paid() {
+    let (mut rig, pilot, row) = aboard_with_load(24, 80, 8);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let filed = away(&mut rig, pilot, hull, "+ship/undock stickney arrive=+8h");
+    assert_eq!(pool(&mut rig.tw, hold, "provisions"), 0);
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 4 * DAY);
+    leave_the_route(&mut rig, pilot);
+    let said = go_on_to(&mut rig, pilot, "stickney");
+    let told = " The locker gives 0 crew-days; the others were paid before.";
+    assert!(said.contains(told), "{said}");
+    // Adrift she lives on them too: once they are gone the locker has to give the whole flight.
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 5 * DAY);
+    leave_the_route(&mut rig, pilot);
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 9 * DAY);
+    let said = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
+    assert!(said.contains("Insufficient provisions"), "{said}");
+    assert!(!said.contains("already paid"), "{said}");
+}
+
+/// **R3: leaving and rejoining again and again gives no stores for nothing**, and takes no day twice.
+#[test]
+fn leaving_and_rejoining_again_and_again_gives_no_free_stores() {
+    let (mut rig, pilot, row) = aboard_with_load(24, 80, 60);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let filed = away(&mut rig, pilot, hull, "+ship/undock stickney arrive=+8h");
+    let from = filed.plan.depart_ic;
+    let mut most = 8;
+    for (n, to) in ["ceres", "ceres_halo", "stickney"].into_iter().enumerate() {
+        let out_s = (i64::try_from(n).expect("small") + 1) * 7 * 3_600;
+        let _ = to_ic(&mut rig, from + out_s);
+        if book(&rig).free_flight_for_hull(hull).is_none() {
+            leave_the_route(&mut rig, pilot);
+        }
+        let _ = go_on_to(&mut rig, pilot, to);
+        let there = book(&rig)
+            .free_flight_for_hull(hull)
+            .and_then(|flight| flight.cluster_arrival_ic_s)
+            .unwrap_or_else(|| there_at(&rig, hull));
+        most = days_until(from, there).max(most);
+        let taken = 60 - pool(&mut rig.tw, hold, "provisions");
+        assert_eq!(taken, most, "flight {n}, to {to}");
+    }
 }
