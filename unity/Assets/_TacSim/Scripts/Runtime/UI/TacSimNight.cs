@@ -188,7 +188,18 @@ namespace TacSim.UI
         internal bool BuysComeFirst => _plan.Free.HasValue && IsNextDeparture && WaitsForResume == null && !Holds;
 
         /// <summary>The goods that no order buys for the way back to this port, which comes first then. Null without a way back, and when it has them.</summary>
-        internal IReadOnlyList<string> WayBackLacks => Orders.Count > 0 && Orders[0].Kind == "depart" && Ahead.Fills is { } fills && fills.At == _first ? fills.Lacks : null;
+        internal IReadOnlyList<string> WayBackLacks
+        {
+            get
+            {
+                if (Orders.Count == 0 || Orders[0].Kind != "depart") return null;
+                int last = _draft.Orders.FindLastIndex(order => order.Kind == "depart");
+                var has = _draft.Orders.Skip(last + 1).Where(order => order.IsFill).Select(order => order.Good).ToList();
+                if (last < 0) has.AddRange(_plan.Steps.Skip(_plan.Steps.FindLastIndex(step => step.What.Str("kind") == "depart") + 1).Where(step => step.What.Str("qty") == "fill").Select(step => step.What.Str("good")));
+                var lacks = new[] { "propellant", "provisions" }.Where(good => !has.Contains(good)).ToList();
+                return lacks.Count > 0 ? lacks : null;
+            }
+        }
 
         /// <summary>How many more orders fit on the plan now, or null while nobody can say.</summary>
         internal int? Free => _hud.PlanAhead.Free;
