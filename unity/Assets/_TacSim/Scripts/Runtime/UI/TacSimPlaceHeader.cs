@@ -63,6 +63,12 @@ namespace TacSim.UI
         /// <summary>What the header says, a line each.</summary>
         internal string Words => $"{_kicker.text}\n{_title.text}\n{_line.text}";
 
+        /// <summary>What the header says on the ground of a site, or null while the player is anywhere else.</summary>
+        internal Func<TacSimGroundHeader.Said?> OnGround;
+
+        /// <summary>The words are made anew with the next frame.</summary>
+        internal void Again() => _next = float.MinValue;
+
         internal void Show(in TacSimPlaceLine place)
         {
             _place = place;
@@ -78,6 +84,13 @@ namespace TacSim.UI
             // A clock that went back is that of the next picture.
             if (now < _next && _next - now <= Every) return;
             _next = now + Every;
+            if (OnGround?.Invoke() is { } ground)
+            {
+                WriteKicker(ground.Kicker.ToUpperInvariant());
+                WriteTitle(ground.Title);
+                WriteLine(ground.Line, () => ground.Shorter);
+                return;
+            }
             bool aboard = helm.IsQuiet || trade != null && trade.IsAboard && trade.BerthState.Length > 0;
             string where = aboard ? TacSimHelmWords.Where(helm, trade, helm.Board == TacSimHelmBoard.Stopped ? bound?.Invoke() : null) : string.Empty;
             string arrival = aboard ? TacSimHelmWords.ArrivalOf(trade, now) : string.Empty;

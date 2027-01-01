@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TacSim.Core;
+using TacSim.UI;
 using TacSim.World;
 using TMPro;
 using UnityEngine;
@@ -14,6 +15,7 @@ namespace TacSim.Surface
         {
             _lastReadings = readings;
             _oreBeacons.Clear();
+            _labels.Clear();
             QuestMatchedBeaconCount = 0;
             if (_markersRoot == null || TerrainGrid == null) return;
             for (int i = _markersRoot.childCount - 1; i >= 0; i--)
@@ -46,18 +48,15 @@ namespace TacSim.Surface
                 if (isQuest) QuestMatchedBeaconCount++;
                 Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 2.2f);
                 _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest, echo));
-                Color beaconCol = isQuest
-                    ? new Color(1.0f, 0.86f, 0.24f)
-                    : echo?.Color ?? (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
-                string beaconLabel = isQuest ? $"[QUEST] {txt}" : txt;
-                if (echo != null) beaconLabel = beaconLabel.Replace(": ", "\n");
-                SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest || echo?.IsOdd == true || echo?.IsStrong == true);
+                var row = Ground.Site?.RowOf(r.Str("target", string.Empty));
+                SpawnReadingMark(siteCx, siteCy, row == null ? txt : $"{row.Target} {row.Words}", row != null ? TacSimGroundMarks.Of(row) : new TacSimGroundMark(TacSimGroundSign.Pocket), row != null && row.Target == _stepTarget, row?.IsHere == true);
                 spawned++;
             }
         }
 
         private void RebuildOtherRigsVisuals(List<JsonNode> others)
         {
+            NameRig(ActiveRoverRig, $"Rig {AddressedRigSlot}");
             if (_otherRigsRoot == null || TerrainGrid == null) return;
             for (int i = _otherRigsRoot.childCount - 1; i >= 0; i--)
             {
@@ -80,42 +79,109 @@ namespace TacSim.Surface
                 if (!TerrainGrid.IsSiteCellInWindow(siteCx, siteCy))
                     continue;
                 Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 0f);
-                string tag = o.Bool("sounding", false) ? "OTHER RIG [SOUNDING!]" : "OTHER RIG [o]";
-                TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, _otherRigsRoot, tag, wp, 90f, isEscort: true);
+                string tag = o.Bool("sounding", false) ? "other rig, sounding" : "other rig";
+                NameRig(TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, _otherRigsRoot, tag, wp, 90f, isEscort: true), tag);
                 spawned++;
             }
         }
 
-        private void SpawnBeaconPillarAtSiteCell(int siteCx, int siteCy, string label, Color color, bool isRich = false)
+        /// <summary>The name over a rig, in the ink of every other name: amber is for the quest.</summary>
+        private static void NameRig(SpawnedGroundVehicleRig rig, string name)
+        {
+            if (rig?.Root == null) return;
+            foreach (var board in rig.Root.GetComponentsInChildren<WorldBillboard>(true))
+                if (board.NameplateText != null) (board.NameplateText.text, board.NameplateText.color) = (name, TacSimPalette.Text);
+        }
+
+        private readonly List<Transform> _labels = new List<Transform>();
+        /// <summary>From here on a label grows with its distance, so that its words can be read, and not without end, or those far off would lie on each other.</summary>
+        private const float LabelNear = 18f, MostOfLabel = 5f;
+
+        private void SizeLabels()
+        {
+            var camera = Camera.main;
+            if (camera == null) return;
+            foreach (var label in _labels)
+            {
+                if (label == null) continue;
+                float grown = Mathf.Clamp(Vector3.Distance(camera.transform.position, label.position) / LabelNear, 1f, MostOfLabel);
+                label.localScale = Vector3.one * grown;
+                label.localPosition = new Vector3(0f, PoleHeight + OverPole * grown, 0f);
+            }
+        }
+
+        private string _stepTarget;
+
+        /// <summary>The next step of the quest names this reading, or none. Its mark alone is amber.</summary>
+        internal void NameStep(string target)
+        {
+            if (_stepTarget == target) return;
+            _stepTarget = target;
+            if (_lastReadings != null && TerrainGrid != null) RebuildLiveReadingsMarkers(_lastReadings);
+        }
+
+        /// <summary>How large a mark lies on the ground, from its middle to its edge, in meters. It is the same for each, whatever was read there.</summary>
+        private const float MarkRadius = 2.6f, MarkLine = 0.3f, MarkOverGround = 0.3f, PoleHeight = 7f, OverPole = 0.6f;
+
+        /// <summary>
+        /// A reading in the view: the same mark as in its row and on the map (<see cref="TacSimGroundMarks"/>), flat on the ground, with a thin pole and its
+        /// name and words over it. None is larger or brighter for what was read there.
+        /// </summary>
+        private void SpawnReadingMark(int siteCx, int siteCy, string label, TacSimGroundMark mark, bool isOfStep, bool isUnderTheRig)
         {
             Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 0f);
             var root = new GameObject($"PocketBeacon_{siteCx}_{siteCy}");
             root.transform.SetParent(_markersRoot, false);
             root.transform.position = wp;
+            var ink = TacSimGroundMarks.InkOf(mark, isOfStep);
+            string key = isOfStep ? "Step" : mark.IsWorkedOut ? "WorkedOut" : "Plain";
+            var lines = UrpMaterialFactory.GetHologramUnlit($"ReadingMark_{key}", new Color(ink.r, ink.g, ink.b, 0.9f));
 
-            var halo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            halo.name = "OreYieldHaloRing";
-            halo.transform.SetParent(root.transform, false);
-            halo.transform.localPosition = new Vector3(0f, 0.14f, 0f);
-            float haloDia = isRich ? 7.8f : 4.8f;
-            halo.transform.localScale = new Vector3(haloDia, 0.08f, haloDia);
-            var hc = halo.GetComponent<Collider>();
-            if (hc != null) { if (Application.isPlaying) Destroy(hc); else DestroyImmediate(hc); }
-            string colorKey = $"{Mathf.RoundToInt(Mathf.Clamp01(color.r) * 255f):X2}{Mathf.RoundToInt(Mathf.Clamp01(color.g) * 255f):X2}{Mathf.RoundToInt(Mathf.Clamp01(color.b) * 255f):X2}";
-            halo.GetComponent<MeshRenderer>().sharedMaterial =
-                UrpMaterialFactory.GetHologramUnlit($"BeaconHalo_{isRich}_{colorKey}", new Color(color.r, color.g, color.b, isRich ? 0.42f : 0.26f));
+            foreach (var part in TacSimGroundMarks.Parts(mark))
+            {
+                // A mark counts down and the view counts north, so its upper edge points north.
+                Vector3 On(Vector2 point) => new Vector3(point.x * MarkRadius, MarkOverGround, -point.y * MarkRadius);
+                float wide = part.Wide > 0f ? part.Wide * MarkRadius : MarkLine;
+                if (part.Points.Length == 1) Stroke(On(part.Points[0]) - new Vector3(wide / 2f, 0f, 0f), On(part.Points[0]) + new Vector3(wide / 2f, 0f, 0f));
+                else if (!part.HasGaps) Stroke(Array.ConvertAll(part.Points, On));
+                else
+                    for (int i = 1; i < part.Points.Length; i++)
+                        for (int dash = 0; dash < 3; dash++)
+                            Stroke(On(Vector2.Lerp(part.Points[i - 1], part.Points[i], dash * 0.4f)), On(Vector2.Lerp(part.Points[i - 1], part.Points[i], dash * 0.4f + 0.2f)));
 
-            var beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            beam.transform.SetParent(root.transform, false);
-            beam.transform.localPosition = new Vector3(0f, 3.5f, 0f);
-            beam.transform.localScale = new Vector3(0.45f, 3.5f, 0.45f);
-            var bc = beam.GetComponent<Collider>();
-            if (bc != null) { if (Application.isPlaying) Destroy(bc); else DestroyImmediate(bc); }
-            beam.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"Beacon_{color}", new Color(color.r, color.g, color.b, 0.62f));
+                void Stroke(params Vector3[] points)
+                {
+                    var stroke = new GameObject("MarkStroke");
+                    stroke.transform.SetParent(root.transform, false);
+                    // A line faces along the forward axis of its object, and this one is to lie flat.
+                    stroke.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    var line = stroke.AddComponent<LineRenderer>();
+                    line.useWorldSpace = false;
+                    line.alignment = LineAlignment.TransformZ;
+                    line.sharedMaterial = lines;
+                    line.startWidth = line.endWidth = wide;
+                    line.positionCount = points.Length;
+                    // In the turned object x stays, and its y is the north of the view.
+                    for (int at = 0; at < points.Length; at++) line.SetPosition(at, new Vector3(points[at].x, points[at].z, -points[at].y));
+                }
+            }
+
+            // Through the rig itself no pole goes. The name stands over it.
+            if (!isUnderTheRig)
+            {
+                var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                pole.name = "MarkPole";
+                pole.transform.SetParent(root.transform, false);
+                pole.transform.localPosition = new Vector3(0f, PoleHeight / 2f, 0f);
+                pole.transform.localScale = new Vector3(0.16f, PoleHeight / 2f, 0.16f);
+                var solid = pole.GetComponent<Collider>();
+                if (solid != null) { if (Application.isPlaying) Destroy(solid); else DestroyImmediate(solid); }
+                pole.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"ReadingPole_{key}", new Color(ink.r, ink.g, ink.b, 0.4f));
+            }
 
             var tagGo = new GameObject("PocketLabel");
             tagGo.transform.SetParent(root.transform, false);
-            tagGo.transform.localPosition = new Vector3(0f, 7.6f, 0f);
+            tagGo.transform.localPosition = new Vector3(0f, PoleHeight + OverPole, 0f);
             var bb = tagGo.AddComponent<WorldBillboard>();
             var tmpGo = new GameObject("Txt");
             tmpGo.transform.SetParent(tagGo.transform, false);
@@ -123,11 +189,12 @@ namespace TacSim.Surface
             tmp.richText = false;
             tmp.text = label.Replace("<", "‹").Replace(">", "›");
             tmp.fontSize = 4.2f;
-            tmp.color = color;
+            tmp.color = ink;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
             tmp.rectTransform.sizeDelta = new Vector2(18f, 3f);
             bb.NameplateText = tmp;
+            _labels.Add(tagGo.transform);
         }
     }
 }
