@@ -85,8 +85,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 Assert.IsNotNull(hud.SolarMap); ChartRig.AtCeres(hud);
 
-                var cmds = new List<string>();
-                hud.SolarMap.OnCommandRequested += cmds.Add;
+                var cmds = ChartRig.AddedBy(hud.SolarMap);
                 hud.SolarMap.ApplyChartFrame(frame); hud.SolarMap.SelectBody("mars"); // The chart picks nothing by itself.
                 Assert.AreEqual("stickney", hud.SolarMap.SelectedPortId);
 
@@ -129,10 +128,11 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 Assert.IsNotNull(hud.GroundChart, "BuildHud must wire [G] Planetary Ground Survey modal");
 
-                string lastCmd = null;
+                string lastCmd = null, added = null;
                 string lastRefreshFam = null;
                 string lastSailingVenue = null;
                 hud.GroundChart.OnCommandRequested += c => lastCmd = c;
+                hud.GroundChart.OnAddToPlanRequested += (order, venue) => added = $"{order} for {venue}";
                 hud.GroundChart.OnRefreshGroundChartRequested += f => lastRefreshFam = f;
                 hud.GroundChart.OnOpenSailingPlanRequested += v => lastSailingVenue = v;
 
@@ -165,7 +165,7 @@ namespace TacSim.Tests
                 hud.GroundChart.DispatchPlanPassage();
                 Assert.AreEqual("+ship/plan juling", lastCmd);
                 hud.GroundChart.DispatchQueueDepart();
-                Assert.AreEqual("+ship/order depart juling", lastCmd);
+                Assert.AreEqual(("+ship/order depart juling for juling", "+ship/plan juling"), (added, lastCmd), "it goes under To file, and nothing is sent");
                 hud.GroundChart.DispatchChartWindow();
                 Assert.AreEqual("+chart juling", lastCmd);
 
@@ -253,6 +253,7 @@ namespace TacSim.Tests
 
                 var solarCmds = new List<string>();
                 hud.SolarMap.OnCommandRequested += solarCmds.Add;
+                hud.SolarMap.OnAddToPlanRequested += (order, _) => solarCmds.Add(order);
 
                 var chartFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""chart"": {
@@ -345,7 +346,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(gc.IsUndockSiteButtonInteractable);
                 Assert.IsTrue(gc.IsQueueDepartButtonInteractable);
 
-                // 1. Wrecked hull disables Undock to Site and Queue Depart & blocks dispatch
+                // 1. Wrecked hull disables Undock to Site and Add to the plan & blocks dispatch
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 gc.SelectSite("ahuna", "A");
                 Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
@@ -356,7 +357,7 @@ namespace TacSim.Tests
                 gc.DispatchQueueDepart();
                 Assert.AreEqual(0, cmds.Count);
 
-                // 2. Restored hull + active 6-DOF docking disables Undock & Queue Depart
+                // 2. Restored hull + active 6-DOF docking disables Undock & Add to the plan
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
                 space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jz.1"", ""target_label"": ""Ceres Bay 2"",
@@ -368,7 +369,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
                 space.StopDockingSession();
 
-                // 3. Under way disables Undock & Queue Depart
+                // 3. Under way disables Undock & Add to the plan
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
                     ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 gc.SelectSite("ahuna", "A");
@@ -398,6 +399,7 @@ namespace TacSim.Tests
 
                 var sent = new System.Collections.Generic.List<string>();
                 solar.OnCommandRequested += sent.Add;
+                solar.OnAddToPlanRequested += (order, _) => sent.Add(order);
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
@@ -441,9 +443,9 @@ namespace TacSim.Tests
                 // 2. A wrecked hull files nothing and offers no way to restock, and nothing says that the quest has arrived
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 solar.RefreshQuestGuidance();
-                Assert.IsFalse(solar.IsDepartButtonInteractable, "Wrecked hull must disable Queue depart");
+                Assert.IsFalse(solar.IsDepartButtonInteractable, "Wrecked hull must disable Add to the plan");
                 ChartRig.Depart(solar);
-                Assert.AreEqual(0, sent.Count, "Queue depart must send nothing when hull is wrecked");
+                Assert.AreEqual(0, sent.Count, "Add to the plan must send nothing when hull is wrecked");
                 Assert.IsFalse(solar.HasInlineTurnaroundFix);
                 StringAssert.Contains("Hull wrecked", solar.DossierSnapshot);
 
@@ -471,7 +473,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 solar.ApplyChartFrame(chartStickney);
-                Assert.IsFalse(solar.IsDepartButtonInteractable, "Departing voyage must disable Queue Depart");
+                Assert.IsFalse(solar.IsDepartButtonInteractable, "Departing voyage must disable Add to the plan");
                 Assert.AreEqual("Cleared to leave", solar.DepartButtonLabelSnapshot);
                 Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Departing voyage must suppress arrived banner");
                 Assert.IsFalse(solar.HasInlineTurnaroundFix, "Departing voyage must hide inline turnaround fix");
@@ -498,6 +500,7 @@ namespace TacSim.Tests
 
                 var sent = new System.Collections.Generic.List<string>();
                 ground.OnCommandRequested += sent.Add;
+                ground.OnAddToPlanRequested += (order, _) => sent.Add(order);
 
                 ground.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""width"": 8, ""height"": 4, ""title"": ""Ceres — Carbon Wash"",
@@ -541,7 +544,7 @@ namespace TacSim.Tests
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 ground.BindSpaceStage(space);
                 Assert.IsFalse(ground.IsUndockSiteButtonInteractable, "Departing voyage must disable Undock to Site");
-                Assert.IsFalse(ground.IsQueueDepartButtonInteractable, "Departing voyage must disable Queue Depart");
+                Assert.IsFalse(ground.IsQueueDepartButtonInteractable, "Departing voyage must disable Add to the plan");
                 Assert.AreEqual("Under Way", ground.UndockSiteLabelSnapshot);
                 StringAssert.DoesNotContain("+ship/leave", ground.QuestMiningBannerText);
                 StringAssert.DoesNotContain("+market/list", ground.QuestMiningBannerText);
