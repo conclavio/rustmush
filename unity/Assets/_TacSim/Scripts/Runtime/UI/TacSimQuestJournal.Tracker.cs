@@ -139,6 +139,44 @@ namespace TacSim.UI
         /// <summary>On the ground one line of the right column stands for the card, which stays away meanwhile. <see cref="ShownCard"/> is what that line says.</summary>
         internal void StandOnGround(bool on) => _isOnGround = on;
 
+        /// <summary>The card reads another thing now, or its button does another one.</summary>
+        internal event Action OnCardChanged;
+        private string _cardTold = string.Empty;
+
+        private void TellCard()
+        {
+            string now = ShownCard?.Signature ?? string.Empty;
+            if (now == _cardTold) return;
+            _cardTold = now;
+            OnCardChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// The card in one line for the ground: the name of the quest, what comes next, and how much of that is done. Null while no card would stand there.
+        /// The count is that of the next step, and not there when something else has to come first.
+        /// </summary>
+        internal (string Title, string Next, string Count)? GroundLine
+        {
+            get
+            {
+                if (ShownCard is not { } card) return null;
+                string next = card.Next.Length > 0 ? card.Next : card.Words, count = card.Steps.FirstOrDefault(step => step.State == TacSimStepState.Next)?.Count ?? string.Empty;
+                return (card.Title, next, next.Contains(count) ? string.Empty : count);
+            }
+        }
+
+        /// <summary>The page of what the line on the ground is about: the quest, the offer, or the Journal.</summary>
+        internal void OpenFromGround()
+        {
+            if (GetTrackedActiveQuest() is { } quest) OpensQuest(quest).Local();
+            else if (ShownCard is { State: TacSimTrackerState.Offer, Main: { Local: { } read } }) read();
+            else SetOpen(true);
+        }
+
+        /// <summary>`Turn in` or `Verify` of the card, or null: the rig has neither, and it is for this moment as the card says it.</summary>
+        internal TacSimAct RecordsOnGround =>
+            ShownCard?.Main is { } main && GetTrackedActiveQuest() is { } quest && (main.Kind == TacSimKitKind.Ready || main.Id == VerifyId(quest)) ? main : null;
+
         private bool _isAtHelm;
         private TacSimHelmBoard _helmBoard;
         private Func<string, bool> _helmHasFlight, _helmHasTrip;
@@ -173,6 +211,7 @@ namespace TacSim.UI
             TrackedQuestKey = PinnedCategory = PinnedTitle = PinnedDetail = string.Empty;
             _trackerDesk?.Forget();
             _tracker?.SetShown(false);
+            TellCard();
         }
 
         // ---- The way ------------------------------------------------------------------------------------------
@@ -291,9 +330,9 @@ namespace TacSim.UI
             PinnedCategory = card?.Kicker ?? string.Empty;
             PinnedTitle = card?.Title ?? string.Empty;
             PinnedDetail = card?.Next ?? string.Empty;
-            if (_tracker == null) return;
-            if (card == null) _tracker.SetShown(false);
-            else _tracker.Show(card, HasOtherToTrack);
+            if (card == null) _tracker?.SetShown(false);
+            else _tracker?.Show(card, HasOtherToTrack);
+            TellCard();
         }
 
         private TacSimTrackerCard CardNow()

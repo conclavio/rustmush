@@ -37,11 +37,12 @@ namespace TacSim.Tests
         };
 
         /// <summary>Puts one into each place that has no part yet. With all of them there the ground stands.</summary>
-        internal static Dictionary<TacSimGroundPlace, GroundStandIn> Fill(TacSimHudController hud)
+        /// <param name="all">Into each place that has a part too, for the tests of the frame alone.</param>
+        internal static Dictionary<TacSimGroundPlace, GroundStandIn> Fill(TacSimHudController hud, bool all = false)
         {
             var made = new Dictionary<TacSimGroundPlace, GroundStandIn>();
             foreach (TacSimGroundPlace where in Enum.GetValues(typeof(TacSimGroundPlace)))
-                if (hud.Ground.PartOf(where) == null)
+                if (all || hud.Ground.PartOf(where) == null)
                 {
                     made[where] = new GroundStandIn(hud.Ground, where, UsualHeight(where));
                     hud.Ground.Put(where, made[where]);

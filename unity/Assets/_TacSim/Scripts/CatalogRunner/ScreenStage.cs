@@ -192,6 +192,7 @@ namespace TacSim.Tests
                     typeof(TacSimGameCoordinator).GetMethod("Update", Hidden).Invoke(Game, null);
                     Minds.SyncPresentationLayer();
                     Hud.FollowHelm();
+                    Hud.FollowGround();
                 }
                 Server.Pass(ms / frames);
             }
