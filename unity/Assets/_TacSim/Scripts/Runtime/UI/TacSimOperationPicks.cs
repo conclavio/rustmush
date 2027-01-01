@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
+using static TacSim.UI.TacSimAccountPicks;
 using static TacSim.UI.TacSimTreasury;
 
 namespace TacSim.UI
@@ -41,11 +42,11 @@ namespace TacSim.UI
     /// </summary>
     internal static class TacSimOperationPicks
     {
-        internal const string ByNumber = "type", None = "none", TypeWords = "Type a number";
-        internal const string BondFirst = "Set the bond first.", NoAccount = "Pick an account.", NoAmount = "Type an amount of credits, such as 100 or 0.50.", NoWholeAmount = "Type an amount that is a whole number.",
+        internal const string ByNumber = TacSimAccountPicks.ByNumber, None = TacSimAccountPicks.Nobody, TypeWords = TacSimAccountPicks.TypeWords;
+        internal const string BondFirst = "Set the bond first.", NoAccount = "Pick an account.", NoAmount = TacSimAccountPicks.NoAmount, NoWholeAmount = "Type an amount that is a whole number.",
             NotWhole = "This account does not hold credits. Its amount is typed whole, in its smallest unit.", NoReader = "Pick who reads it.", NoOne = "Pick a person or an organization.", NoNumber = "Type the number of their account.",
             NoName = "Say the name of the side.", NoSign = "The name of a side cannot have : or = in it.";
-        private const string Credits = "tacsim.credit", Organization = "org:", Names = "name", Account = "account:", Amount = "amount:";
+        private const string Credits = TacSimAccountPicks.Credits, Organization = TacSimNamedOnes.Organization, Names = "name", Account = "account:", Amount = "amount:";
 
         /// <summary>The whole set of the server, and what each does now (`apply_field` of `mush-campaign/src/commands.rs`). A test holds both to it.</summary>
         internal static readonly (string Word, string Means)[] Readers =
@@ -80,8 +81,6 @@ namespace TacSim.UI
 
         // ---- Accounts ---------------------------------------------------------------------------------------------------
 
-        private static string Number(JsonNode row, string key) => row[key].IsNumber ? row.Long(key).ToString(CultureInfo.InvariantCulture) : null;
-        private static JsonNode AccountOf(JsonNode accounts, string id) => id == null ? null : TacSimFeedWords.Rows(accounts).Find(row => Number(row, "id") == id);
         /// <summary>The server reserves a bond on an active account of the declarer alone.</summary>
         private static bool IsForABond(JsonNode account) => IsTrue(account, "is_personal") && account.Str("status") == "active" && Number(account, "id") != null;
 
@@ -89,55 +88,34 @@ namespace TacSim.UI
         private static List<JsonNode> AccountsFor(string organization, JsonNode row, JsonNode accounts)
         {
             string bond = Number(row["terms"]["bond"], "account_id"), instrument = AccountOf(accounts, bond)?.Str("instrument", null);
-            return instrument == null ? new List<JsonNode>() : TacSimFeedWords.Rows(accounts).FindAll(one =>
-                Number(one, "organization_id") == organization && one.Str("status") == "active" && one.Str("instrument") == instrument && Number(one, "id") is { } id && id != bond);
+            return OfInstrument(accounts, instrument, except: bond).FindAll(one => Number(one, "organization_id") == organization && one.Str("status") == "active");
         }
 
         // ---- People and organizations -----------------------------------------------------------------------------------
 
-        /// <summary>Everybody whom an answer names, each once, with the name if any answer has it. The ids are as `@op/terms` takes them: `#4` and `org:0`.</summary>
-        private static Dictionary<string, string> Everybody(TacSimOperationKnown known)
+        /// <summary>Everybody whom an answer names, with the ids as `@op/terms` takes them.</summary>
+        private static IReadOnlyDictionary<string, string> Everybody(TacSimOperationKnown known)
         {
-            var all = new Dictionary<string, string>();
-            void Add(string id, string name)
-            {
-                if (id != null && (!all.TryGetValue(id, out string before) || before == null)) all[id] = name;
-            }
-            string NameOf(JsonNode who, string key = "name") => IsText(who, key) ? who.Str(key) : null;
-            void Person(JsonNode who) => Add(IsText(who, "id") && Regex.IsMatch(who.Str("id"), @"^#\d+$") ? who.Str("id") : null, NameOf(who));
-            void Principal(JsonNode who)
-            {
-                if (who.Str("kind") == "organization") Add(Number(who, "id") is { } id ? Organization + id : null, NameOf(who));
-                else if (who.Str("kind") == "object") Person(who);
-            }
+            var all = new TacSimNamedOnes();
             List<JsonNode> Each(JsonNode list) => list.AsArray() ?? new List<JsonNode>();
             foreach (var row in TacSimFeedWords.Rows(known.Operations))
             {
                 var terms = row["terms"];
-                Principal(row["declarer"]);
-                foreach (var who in Each(terms["defenders"]).Concat(Each(terms["other_readers"])).Concat(Each(terms["sides"]).Select(side => side["principal"]))) Principal(who);
-                Principal(terms["bond"]["forfeit_to"]);
+                all.Principal(row["declarer"]);
+                foreach (var who in Each(terms["defenders"]).Concat(Each(terms["other_readers"])).Concat(Each(terms["sides"]).Select(side => side["principal"]))) all.Principal(who);
+                all.Principal(terms["bond"]["forfeit_to"]);
             }
-            foreach (var account in TacSimFeedWords.Rows(known.Accounts)) Add(Number(account, "organization_id") is { } id ? Organization + id : null, NameOf(account, "organization_name"));
-            foreach (var party in TacSimFeedWords.Rows(known.Parties))
-            {
-                Person(party["leader"]);
-                foreach (var who in Each(party["members"]).Concat(Each(party["invited"]))) Person(who);
-            }
-            return all;
+            all.OfAccounts(known.Accounts);
+            all.OfParties(known.Parties, invited: true);
+            return all.All;
         }
 
-        private static List<TacSimKitPick> ByName(IEnumerable<TacSimKitPick> picks) =>
-            picks.OrderBy(pick => pick.Aside == null).ThenBy(pick => pick.Words, StringComparer.OrdinalIgnoreCase).ThenBy(pick => pick.Id, StringComparer.Ordinal).ToList();
-
-        private static TacSimKitPick Named(string id, string name) => new TacSimKitPick { Id = id, Words = name ?? id, Aside = name == null ? null : id };
-
-        private static TacSimKitPickGroup Others(params TacSimKitPick[] picks) => new TacSimKitPickGroup { Head = "Other", Rows = picks.Append(new TacSimKitPick { Id = ByNumber, Words = TypeWords }).ToList() };
+        private static TacSimKitPickGroup Others(params TacSimKitPick[] picks) => new TacSimKitPickGroup { Head = "Other", Rows = picks.Append(Typed).ToList() };
 
         private static List<TacSimKitPickGroup> People(TacSimOperationKnown known, Func<KeyValuePair<string, string>, IEnumerable<TacSimKitPick>> ofOrganization, TacSimKitPickGroup others)
         {
             var all = Everybody(known);
-            bool IsOne(KeyValuePair<string, string> who) => who.Key.StartsWith(Organization, StringComparison.Ordinal);
+            bool IsOne(KeyValuePair<string, string> who) => TacSimNamedOnes.IsOrganization(who.Key);
             return new List<TacSimKitPickGroup>
             {
                 new TacSimKitPickGroup { Head = "Organizations", Aside = "by name", Rows = ByName(all.Where(IsOne).SelectMany(ofOrganization)) },
@@ -179,8 +157,6 @@ namespace TacSim.UI
                 default: return new List<TacSimKitPickGroup>();
             }
         }
-
-        private static string FreeOn(JsonNode account) => account.Str("instrument") == Credits && account["available_minor"].IsNumber ? $"{TacSimKitWords.Credits(account.Long("available_minor"))} free" : $"{Plain(account, "available_text")} free";
 
         /// <summary>The entry that is picked, or null: also when it is no longer there.</summary>
         internal static TacSimKitPick PickOf(TacSimOperationTerm term, JsonNode row, TacSimOperationKnown known) =>

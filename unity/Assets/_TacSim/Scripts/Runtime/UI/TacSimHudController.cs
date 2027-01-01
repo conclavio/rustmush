@@ -400,6 +400,7 @@ namespace TacSim.UI
         private void HandleWsRoomReceived(MushRoomView rv)
         {
             if (rv == null) return;
+            _roomHere = rv;
             if (rv.TacSim != null)
             {
                 string candidateHull = !string.IsNullOrEmpty(rv.TacSim.HullId) ? rv.TacSim.HullId : rv.TacSim.OwnHull;
@@ -487,6 +488,7 @@ namespace TacSim.UI
             Talks?.Forget();
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
             ResetPeople();
+            _roomHere = null;
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
             if (_bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
 
