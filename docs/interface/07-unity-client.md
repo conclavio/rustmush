@@ -78,6 +78,9 @@ characters have a Quit button of their own, with one press. A talk, a question, 
 target, and only then opens the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press,
 send `QUIT`, and wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the
 server then keeps the character in the world for some minutes, as after a lost connection.
+- **Orders that are not filed are lost with the way out** (`TacSimNotFiled`), so the menu says how many there are as soon as it opens, over "Change character":
+  `3 orders are not filed, 2 of them for the Passenger Moth`, with `Show` for those of the ship that the player commands. The first press of each
+  way out names them again. With fewer of them the press still counts, and with more it asks anew. The X of the window asks nothing (ruled by the owner).
 - **In every window the first Esc leaves the field**, the typed words stay in it, and a first press waits no longer. The next Esc
   closes the window. That holds for the palette, the options and the studio too, but an empty palette closes at once. On the sign-in Esc only leaves the field.
 - **One place has this rule**: the engine would put the old text back on Esc, and `TacSimPlainField` does not. A new field needs
@@ -654,7 +657,9 @@ with a deploy of the servers.
 offer an update: `Update · 84 MB · built Dec 29`, left of the ship's figures. The second press loads it
 down, checks it, leaves the game with a goodbye and restarts. A failure keeps its reason, and Try again
 asks the server first. Where the client cannot replace itself, the download opens in the browser. On the
-sign-in one press is enough.
+sign-in one press is enough. **Orders that are not filed** are lost with the restart, so the press names them, and Try again too. When more of them are
+there once the download ends, the game does not restart by itself: the chip reads `Ready · Restart`, and it stays a press of the player, also once those
+orders are filed. Who leaves the game before that press finds the button on the sign-in, and a game that was closed offers the update anew.
 
 ## Tests
 

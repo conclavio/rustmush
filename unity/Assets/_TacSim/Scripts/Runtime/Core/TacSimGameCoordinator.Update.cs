@@ -25,6 +25,8 @@ namespace TacSim.Core
         private string _updateTold;
         /// <summary>Starts what puts the new files in place. It waits for the goodbye of the server.</summary>
         private Action _restartForUpdate;
+        /// <summary>The same for an update that is ready and waits for a press of the player, since orders were added that the last press did not name.</summary>
+        private Action _readyRestart;
 
         /// <summary>Asks the server, and loads the update down. Both are here so that a test needs no network.</summary>
         internal Func<string, Task<ClientUpdateCheckResult>> CheckForUpdate = server => TacSimClientUpdater.CheckForUpdateAsync(server);
@@ -40,6 +42,8 @@ namespace TacSim.Core
         private async void TriggerClientUpdateCheck(string serverUrl)
         {
             if (string.IsNullOrWhiteSpace(serverUrl)) return;
+            // One that is ready stays the one.
+            if (_readyRestart != null) return;
             string server = MushAuthClient.NormalizeBaseUrl(serverUrl);
             if (server == _updateAskedOf && Time.unscaledTime - _updateAskedAt < UpdateCheckEverySeconds)
             {
@@ -82,8 +86,16 @@ namespace TacSim.Core
 
         private async void HandleClientUpdateInstallRequested()
         {
+            if (_readyRestart is { } ready)
+            {
+                _readyRestart = null;
+                RestartNow(ready, "Restarting the game...");
+                return;
+            }
             if (_updateInstallInFlight || _latestUpdateCheck?.LatestEntry == null) return;
             _updateInstallInFlight = true;
+            // The press has named so many orders that are lost with the restart.
+            int named = Hud?.OrdersNotFiled.Count ?? 0;
             try
             {
                 string server = _latestUpdateServerUrl ?? Hud?.CurrentServerUrlText ?? string.Empty;
@@ -94,9 +106,13 @@ namespace TacSim.Core
                 var (end, words, restart) = await LoadUpdate(_latestUpdateCheck.LatestEntry, server, (step, done, says) => Hud?.ShowUpdateStep(step, done, says));
                 if (end == ClientUpdateEnd.Restarts)
                 {
-                    Hud?.ShowUpdateStep(ClientUpdateStep.Restarting, 1f, words);
-                    _restartForUpdate = restart;
-                    LeaveGame(toCharacters: false);
+                    if (Hud != null && Hud.OrdersNotFiled.Count > named)
+                    {
+                        _readyRestart = restart;
+                        Hud.ShowUpdateReady();
+                        NoteUpdate(TacSimUpdateChip.HeldBack);
+                    }
+                    else RestartNow(restart, words);
                     return;
                 }
                 EndUpdate(end, words);
@@ -109,6 +125,13 @@ namespace TacSim.Core
             {
                 _updateInstallInFlight = false;
             }
+        }
+
+        private void RestartNow(Action restart, string words)
+        {
+            Hud?.ShowUpdateStep(ClientUpdateStep.Restarting, 1f, words);
+            _restartForUpdate = restart;
+            LeaveGame(toCharacters: false);
         }
 
         /// <summary>After a failure the server is asked first: a new one can have come since, and the old file is gone then.</summary>

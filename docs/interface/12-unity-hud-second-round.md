@@ -501,6 +501,9 @@ What it does is in [07](07-unity-client.md#the-sailing-plan). The pictures to pu
 | `A Dray takes 85 t of water ice, a Dray-P 73 t.` | The price of today, and where the limit comes from | The load is that of the own ship already |
 | No band of the quest | The band, and the page 54 lower | As on the other pages |
 
+**Orders that are not filed** go with the client. The menu on Esc, the two ways out in it and the update of the client say so (pictures `esc-orders`,
+`esc-orders-armed`, `update-orders-armed`, `update-orders-ready`). That holds for every draft, not only for one of this page.
+
 **What is not known there** is left out: the fuel of a picked arrival, the money that the night costs, and what is left after it. The server says at `Check` what the purchases
 can cost.
 

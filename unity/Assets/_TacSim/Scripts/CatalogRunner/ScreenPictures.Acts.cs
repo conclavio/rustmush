@@ -1,6 +1,7 @@
 #if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.UI;
 
 namespace TacSim.Tests
 {
@@ -22,7 +23,33 @@ namespace TacSim.Tests
                 Id = "main-update-failed", At = "StationWalk", Words = "SHA-256 checksum mismatch",
                 Go = Ways(NewClient, stage => stage.Hud.ShowUpdateEnd(ClientUpdateEnd.Failed, "SHA-256 checksum mismatch — aborted update for safety.")),
             },
+
+            // ---- Orders that are not filed, and the player goes ----
+            new ScreenPicture { Id = "esc-orders", At = "menu", Words = "3 orders are not filed", Go = Ways(ThreeOrders, Named("Nav_Menu")) },
+            new ScreenPicture
+            {
+                // The ship is under way, and another one of the player has orders too.
+                Id = "esc-orders-armed", Room = "underWay", Before = OnTheFirstLeg, At = "menu", Words = "A ship under way flies on by herself. 3 orders are not filed, 2 of them for the Passenger Moth, and will be lost.",
+                Go = Ways(stage =>
+                {
+                    var draft = stage.Hud.PlanDraft;
+                    // The plan may not have been read yet.
+                    draft.OfShip("#200", "Salt Moth");
+                    draft.OfShip("#449", "Passenger Moth");
+                    draft.Add("Orders", new[] { "+ship/order buy metals 20", "+ship/order depart ceres" });
+                    draft.OfShip("#200", "Salt Moth");
+                    draft.Add("Orders", new[] { "+ship/order sell metals all" });
+                }, Named("Nav_Menu"), Named("Menu_Quit")),
+            },
+            new ScreenPicture
+            {
+                Id = "update-orders-armed", At = "StationWalk", Words = "Press again: downloads 84 MB, then closes and restarts the game. 3 orders are not filed and will be lost.",
+                Go = Ways(ThreeOrders, NewClient, Named("UpdateFace")),
+            },
+            new ScreenPicture { Id = "update-orders-ready", At = "StationWalk", Words = TacSimUpdateChip.HeldBack, Go = Ways(ThreeOrders, NewClient, stage => stage.Hud.ShowUpdateReady()) },
         };
+
+        private static void ThreeOrders(ScreenStage stage) => stage.Hud.PlanDraft.Add("Orders", new[] { "+ship/order buy metals 20", "+ship/order depart stickney", "+ship/order sell metals all" });
 
         /// <summary>The server has a newer client, and this one can take its place. A picture asks nobody over the network.</summary>
         internal static void NewClient(ScreenStage stage)

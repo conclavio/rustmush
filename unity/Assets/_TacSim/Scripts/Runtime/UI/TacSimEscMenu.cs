@@ -9,7 +9,7 @@ namespace TacSim.UI
     /// <summary>
     /// The menu under the last word of the panel bar. Esc opens it when there is nothing else to leave: no line, no window, no walk
     /// and no target. It pauses nothing, and the keys of a fight go on behind it. To quit and to change the character take a second
-    /// press, and the menu says what becomes of the ship or the unit.
+    /// press, and the menu says what becomes of the ship or the unit. Orders that are not filed stand over these two as soon as it opens.
     /// </summary>
     public sealed class TacSimEscMenu
     {
@@ -18,7 +18,7 @@ namespace TacSim.UI
         internal const float Top = TacSimFrameLayout.TopMargin + TacSimFrameLayout.BarHeight + 6f;
         /// <summary>Above all windows, and those of the minds and the studio have a canvas of their own.</summary>
         internal const int SortingOrder = 24;
-        internal const string Pauses = "The menu pauses nothing.";
+        internal const string Pauses = "The menu pauses nothing.", OrdersName = "Menu_Orders", ShowId = "menu:orders";
         private const float RowHeight = 36f;
         /// <summary>A row that waits for its second press is a button of the kit, a little narrower than the other rows.</summary>
         private const float ArmedHeight = TacSimKitButton.Normal, ArmedInset = 12f;
@@ -50,7 +50,14 @@ namespace TacSim.UI
         private readonly Text _foot;
         private readonly List<Row> _rows = new List<Row>();
         private readonly TacSimSecondPress _twice;
+        /// <summary>That orders are not filed, and the button that shows them.</summary>
+        private readonly RectTransform _orders;
+        private readonly Text _ordersLine;
+        private readonly TacSimKitButton _show;
         private Row _asking;
+        /// <summary>What the first press was for, and how many orders it has named.</summary>
+        private string _askedFor;
+        private int _askedOrders;
         /// <summary>The window that was on top when the menu opened.</summary>
         private RectTransform _over;
 
@@ -87,6 +94,14 @@ namespace TacSim.UI
             Open("Menu_HideHud", KeyCode.F9, "F9", "Hide HUD", () => _hud.DisplayOptions.ToggleCinematicHudMode());
             _line = TacSimBarParts.Box(_root, "Line");
             _line.gameObject.AddComponent<Image>().color = new Color(0.67f, 0.76f, 0.88f, 0.20f);
+            _orders = TacSimBarParts.Box(_root, OrdersName);
+            var raised = _orders.gameObject.AddComponent<Image>();
+            raised.color = TacSimPalette.Raised(0.07f);
+            raised.raycastTarget = false;
+            _ordersLine = TacSimBarParts.Word(_orders, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Bright);
+            _ordersLine.horizontalOverflow = HorizontalWrapMode.Wrap;
+            TacSimKitWords.OpenLines(_ordersLine);
+            _show = new TacSimKitButton(_orders, "Menu_ShowOrders", font, new TacSimKitDesk(_ => { }, () => null, () => IsOpen), TacSimKitButton.InTable, ownLine: false) { OnRaised = true };
             Leave("Menu_ChangeCharacter", "Change character", "Confirm change", "shows the list of characters.", changes: true);
             Leave("Menu_Quit", "Quit", "Confirm quit", "closes the game.", changes: false);
 
@@ -133,17 +148,24 @@ namespace TacSim.UI
             box.gameObject.SetActive(false);
         }
 
-        private string DeedOf(Row row) => $"Press again: {row.Does}{(Fate.Length > 0 ? " " : string.Empty)}{Fate}";
+        private string DeedOf(Row row) => TacSimTripActs.Joined($"Press again: {row.Does}", Fate);
+        /// <summary>The same without the orders: fewer of them are no other press.</summary>
+        private string AskedFor(Row row) => TacSimTripActs.Joined(row.Does, FateOfShip);
+
+        /// <summary>What becomes of the player's unit or ship, and of the orders that are not filed, when they go now.</summary>
+        internal string Fate => TacSimTripActs.Joined(FateOfShip, _hud.OrdersNotFiled.Fate);
 
         /// <summary>What becomes of the player's unit or ship when they go now. Empty where nothing goes on without them.</summary>
-        internal string Fate =>
+        internal string FateOfShip =>
             _hud.Overlays != null && _hud.Overlays.IsArenaLiveCombatActive ? "Your unit goes to its mind; BOARD takes it back." :
             _hud.IsShipOnHerWay ? "A ship under way flies on by herself." : string.Empty;
 
         private void PressToLeave(Row row)
         {
             if (Leaves) return;
-            if (!_twice.Press($"menu:{row.Button.name}", DeedOf(row), waits => Arm(waits ? row : null))) return;
+            // More orders than the first press has named: it was for something else.
+            if (_asking != null && _hud.OrdersNotFiled.Count > _askedOrders) _twice.Disarm();
+            if (!_twice.Press($"menu:{row.Button.name}", AskedFor(row), waits => Arm(waits ? row : null))) return;
             Leaves = true;
             LayOut();
             _hud.AskToLeave(row.Changes);
@@ -152,7 +174,16 @@ namespace TacSim.UI
         private void Arm(Row row)
         {
             _asking = row;
+            if (row != null) (_askedFor, _askedOrders) = (AskedFor(row), _hud.OrdersNotFiled.Count);
             LayOut();
+        }
+
+        /// <summary>The page with the orders, scrolled to the first that is not filed.</summary>
+        private void ShowOrders()
+        {
+            SetOpen(false);
+            _hud.PlanPage?.ShowNew(0);
+            _hud.SendCommand("ui:open_plan");
         }
 
         /// <summary>
@@ -187,11 +218,34 @@ namespace TacSim.UI
             var top = _hud.WindowOnTop;
             if (top != null && top != _over) { SetOpen(false); return; }
             StandAbove();
-            // The match began, or the ship left: the press was for something else.
-            if (_asking != null && _says != DeedOf(_asking)) _twice.Disarm();
+            // The match began, the ship left, or orders were added: the press was for something else. With fewer orders it says so and goes on.
+            if (_asking != null && (_askedFor != AskedFor(_asking) || _hud.OrdersNotFiled.Count > _askedOrders)) _twice.Disarm();
+            if (_ordersLine.text != OrdersLine) LayOut();
             foreach (var row in _rows)
                 if (row.Cap != null && row.Cap.gameObject.activeSelf != _bar.IsKeyLive(row.Key)) row.Cap.gameObject.SetActive(!row.Cap.gameObject.activeSelf);
             if (_asking != null) ShowTimeLeft();
+        }
+
+        private string OrdersLine => _hud.OrdersNotFiled.Line;
+
+        /// <summary>That orders are not filed, in a box of its own, and nothing without them.</summary>
+        /// <returns>Its height.</returns>
+        private float LayOutOrders()
+        {
+            var orders = _hud.OrdersNotFiled;
+            bool any = orders.Count > 0;
+            TacSimKitWords.Switch(_orders, any);
+            _ordersLine.text = OrdersLine;
+            // Only the orders of the ship that the player commands have a page.
+            var act = orders.Here > 0 ? new TacSimAct { Id = ShowId, Label = "Show", Local = ShowOrders } : null;
+            _show.Show(act, act == null ? 0f : _show.WidthFor(act));
+            if (!any) return 0f;
+            const float inset = 6f, pad = 12f, air = 9f, line = 17f;
+            float wide = Width - 2f * inset, button = act == null ? 0f : _show.Root.sizeDelta.x, words = wide - pad - (act == null ? pad : button + 2f * 8f);
+            float high = Mathf.Max(RowHeight, line * TacSimKitWords.Lines(_ordersLine, OrdersLine, words) + 2f * air);
+            TacSimPanelColumn.Stand(_ordersLine.rectTransform, pad, 0f, words, high);
+            _show.Root.anchoredPosition = new Vector2(wide - button - 8f, -Mathf.Floor((high - TacSimKitButton.InTable) / 2f));
+            return high;
         }
 
         /// <summary>The engine takes this only while the canvas is on the screen.</summary>
@@ -222,6 +276,8 @@ namespace TacSim.UI
                 {
                     y += 5f;
                     Stand(_line, 1f, 12f, 6f);
+                    float orders = LayOutOrders();
+                    if (orders > 0f) Stand(_orders, orders, 6f, 4f);
                 }
                 bool armed = row == _asking;
                 bool leaves = Leaves && row.Does != null;

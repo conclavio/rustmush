@@ -27,7 +27,7 @@ namespace TacSim.UI
             SailingPlan = TacSimSailingPlan.Read(view);
             if (view.State == PortSectionState.Data)
             {
-                PlanDraft.OfShip(SailingPlan.HullId);
+                PlanDraft.OfShip(SailingPlan.HullId, SailingPlan.HullName);
                 PlanDraft.SeenRevision(SailingPlan.Rev);
             }
             double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
@@ -53,6 +53,8 @@ namespace TacSim.UI
         private TacSimPlanDraft _planDraft;
         /// <summary>The sailing orders under "To file".</summary>
         public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailing, () => WhyNothingGoes ?? SailingPlan.WhyNotFiled(_planDraft.Orders.Count));
+        /// <summary>Those of all ships of this character, which are lost when the client closes.</summary>
+        internal TacSimNotFiled OrdersNotFiled => PlanDraft.NotFiled;
         /// <summary>The filed plan with those orders behind it.</summary>
         internal TacSimPlanAhead PlanAhead => TacSimPlanAhead.Of(this);
 

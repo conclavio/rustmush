@@ -393,6 +393,11 @@ namespace TacSim.Tests
             more["market_bulletins"]["by_good"]["provisions"] = JsonNode.Parse(@"[{""port_id"":""ceres"",""venue"":""ceres"",""port_name"":""Ceres Freeport"",""best_ask_minor"":900,""best_ask_qty"":400}]");
             rig.Feed(more);
             StringAssert.DoesNotContain("for sale at", rig.Words, "the board goes on, and the bulletin has both");
+            // One of the two alone.
+            more["market_bulletins"]["by_good"]["propellant"] = JsonNode.Parse("[]");
+            rig.Feed(more);
+            StringAssert.Contains("No fuel is for sale at", rig.Words);
+            StringAssert.DoesNotContain("No provisions are", rig.Words);
         }
 
         // ---- What the button waits for ------------------------------------------------------------------------------------

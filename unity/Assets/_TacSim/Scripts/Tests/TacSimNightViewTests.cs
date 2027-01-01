@@ -302,6 +302,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void InAMatchOfTheSimulatorItOpensAsTheOtherPagesDo()
+        {
+            var seat = ScreenPictures.All.First(one => one.Id == "cockpit-seat");
+            using var stage = new ScreenStage(seat);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in seat.Go) way(stage);
+            stage.Pass(ScreenStage.SettleMs);
+            stage.Game.ExecutePlayerCommand("ui:open_tonight");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual((true, TacSimSailingPage.Tonight), (stage.Hud.IsTradePanelOpen, stage.Hud.Sailing.Page));
+            StringAssert.Contains(TacSimNightWords.PickOne, stage.Hud.NightPage.Words, "the ship lies at its berth meanwhile");
+        }
+
+        [Test]
         public void ThePaletteFindsIt()
         {
             using var stage = new ScreenStage(ScreenPictures.All.First(one => one.Id == "sailing-runs"));
