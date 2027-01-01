@@ -233,7 +233,7 @@ namespace TacSim.Tests
             using var stage = Stage();
             var panes = new Component[] { stage.Hud, stage.Minds, stage.Studio }.SelectMany(root => root.GetComponentsInChildren<ScrollRect>(true)).ToList();
             Assert.Greater(panes.Count, 30);
-            CollectionAssert.IsSubsetOf(new[] { "CommsViewport", "LawList", "NotesList", "SimHistoryList", "ReplayRosterViewport", "SailingTextScrollViewport" }, panes.Select(pane => pane.name).ToList());
+            CollectionAssert.IsSubsetOf(new[] { "CommsViewport", "LawList", "NotesList", "SimHistoryList", "ReplayRosterViewport", "DepartureLeft" }, panes.Select(pane => pane.name).ToList());
             CollectionAssert.IsEmpty(panes.Where(pane => pane.GetComponent<Graphic>() is not { raycastTarget: true }).Select(pane => pane.name));
         }
 

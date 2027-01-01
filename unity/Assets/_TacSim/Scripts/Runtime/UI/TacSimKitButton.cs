@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -25,6 +26,8 @@ namespace TacSim.UI
         private const float HalfPad = 8f;
         /// <summary>The width of the line under a button that nobody has laid out.</summary>
         private const float LineWidth = 220f;
+        /// <summary>The square that an arrow is drawn in, of which it fills two thirds.</summary>
+        private const float ShapeSize = 13f;
 
         private readonly TacSimKitDesk _desk;
         private readonly float _height;
@@ -34,11 +37,12 @@ namespace TacSim.UI
         private readonly Text _price;
         private readonly Image _rule;
         private readonly TacSimKitLine _line;
+        private Image _shape;
         private TacSimAct _act;
         private float _width;
         private bool _over;
         private bool _held;
-        private bool _focused;
+        private bool _focused, _onRaised;
         private (TacSimKitState state, float timeLeft)? _posed;
         private (string words, float scale, float width) _widest;
         /// <summary>What the act does and for how much when the mouse went down on it, and the frame in which the mouse came up again.</summary>
@@ -86,6 +90,7 @@ namespace TacSim.UI
 
         /// <summary>The button and its line. Its upper left corner is what the caller puts in place.</summary>
         public RectTransform Root { get; }
+        internal float Height => _height;
         /// <summary>Its first text is the label.</summary>
         public Button Button { get; }
         public TacSimKitState State { get; private set; }
@@ -106,6 +111,18 @@ namespace TacSim.UI
         public bool Fills { get; set; }
         /// <summary>In a table: when the name and the price have no room together, the price goes, and the name keeps all of its letters.</summary>
         internal bool KeepsName { get; set; }
+
+        /// <summary>It stands on a raised card, or in the head of a group.</summary>
+        internal bool OnRaised
+        {
+            get => _onRaised;
+            set
+            {
+                if (_onRaised == value) return;
+                _onRaised = value;
+                Paint();
+            }
+        }
 
         /// <summary>Draws the ring of the keyboard around it.</summary>
         public bool Focused
@@ -141,6 +158,7 @@ namespace TacSim.UI
         /// </summary>
         internal float WidthFor(TacSimAct act)
         {
+            if (act.Shape != null) return _height;
             string after = act.Names != null ? act.Asks : null, gone = act.GoesOnce || act.Names != null && act.Local == null ? act.OutWords : null;
             string words = string.Join("\n", act.Label, act.Price, after, act.Total, gone);
             float scale = _label.pixelsPerUnit;
@@ -251,10 +269,11 @@ namespace TacSim.UI
         private void Paint()
         {
             if (_act == null) return;
-            var (skin, words, dashed) = TacSimKitLook.Of(_act.Kind, State, _over, _held);
+            var (skin, words, dashed) = TacSimKitLook.Of(_act.Kind, State, _over, _held, _onRaised);
             float left = State != TacSimKitState.Armed ? 0f : _posed?.timeLeft ?? _desk.TimeLeft;
             _chrome.Wear(skin, dashed, left, TacSimKitLook.Bar(skin), _focused);
             _label.color = words;
+            if (_shape != null) _shape.color = words;
             _price.color = _act.IsIncome && State == TacSimKitState.Rest && skin.Fill.a < 0.5f ? TacSimPalette.Green : words;
             _rule.color = TacSimKitLook.PriceRule(_act.Kind, State);
         }
@@ -262,6 +281,7 @@ namespace TacSim.UI
         private float Lay()
         {
             if (_act == null || !_act.Offered) return 0f;
+            if (LayShape()) return _height;
             string price = State == TacSimKitState.Sent ? null : State == TacSimKitState.Armed ? _act.Total ?? _act.Price : _act.Price;
             bool priced = !string.IsNullOrEmpty(price);
             _price.text = price ?? string.Empty;
@@ -300,6 +320,30 @@ namespace TacSim.UI
             }
             else Root.sizeDelta = new Vector2(width, height);
             return height;
+        }
+
+        /// <summary>One with a shape keeps its size and its shape in every state. What a second press does stands where the owner shows <see cref="Line"/>.</summary>
+        private bool LayShape()
+        {
+            bool has = _act.Shape != null;
+            if (_shape != null) TacSimKitWords.Switch(_shape, has);
+            TacSimKitWords.Switch(_label, !has);
+            if (!has) return false;
+            if (_shape == null)
+            {
+                _shape = TacSimPanelShapes.Put(Button.transform, _act.Shape.Value, ShapeSize, TacSimPalette.Text);
+                _shape.name = "Shape";
+            }
+            _shape.sprite = TacSimPanelShapes.Of(_act.Shape.Value);
+            float at = (_height - ShapeSize) / 2f;
+            TacSimKitWords.Stand(_shape.rectTransform, at, at, ShapeSize, ShapeSize);
+            TacSimKitWords.Switch(_price, false);
+            TacSimKitWords.Switch(_rule, false);
+            _label.text = Says = _act.Label ?? string.Empty;
+            PreferredWidth = _height;
+            TacSimKitWords.Stand((RectTransform)Button.transform, 0f, 0f, _height, _height);
+            Root.sizeDelta = new Vector2(_height, _height);
+            return true;
         }
 
         /// <summary>A text tells the width of its own words alone.</summary>
@@ -436,6 +480,9 @@ namespace TacSim.UI
             ours.LineSlack = 0f;
             ours.OnPixels = true;
         }
+
+        /// <summary>A figure and its unit stay on one line: `24,000 cr`, `12 t` and `4.8 m³` have a space that no line breaks at.</summary>
+        internal static string WithUnits(string words) => Regex.Replace(words ?? string.Empty, "(?<=[0-9]) (?=(cr|t|m³)(?![a-z]))", "\u00a0");
 
         /// <summary>Writes the words, and tells how many lines they take at this width.</summary>
         internal static int Lines(Text text, string words, float width)

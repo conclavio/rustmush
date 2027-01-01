@@ -19,6 +19,7 @@ namespace TacSim.Tests
         private TacSimHudController _hud;
         private TacSimTradeAndShipState _trade;
         private readonly List<string> _sent = new List<string>(), _bought = new List<string>(), _asked = new List<string>();
+        private readonly List<(string Order, string Venue)> _added = new List<(string Order, string Venue)>();
 
         private TacSimSolarSystemMap Map => _hud.SolarMap;
         private string Card => Map.Places.Card.Shown;
@@ -33,7 +34,9 @@ namespace TacSim.Tests
             _hud.ShowLoginOverlay(false);
             _trade = ChartRig.AtCeres(_hud);
             foreach (var list in new[] { _sent, _bought, _asked }) list.Clear();
+            _added.Clear();
             Map.OnCommandRequested += _sent.Add;
+            Map.OnAddToPlanRequested += (order, venue) => _added.Add((order, venue));
             Map.OnTurnaroundCommandsRequested += lines => _bought.AddRange(lines);
             // Without a server the surveys are always out.
             Map.Surveys.Ask = _ => true;
@@ -135,7 +138,7 @@ namespace TacSim.Tests
             Show("rheasilvia");
             StringAssert.Contains("\nFuel 80 of 108 t · 28 t short\nout 68 t | held back for home 40 t | in the tank 80 t\n", Card);
             Assert.IsNull(Map.Places.Acts.Supplies);
-            CollectionAssert.AreEqual(new[] { "Open the departure", "Queue depart", "Ground chart" }, Map.Places.Acts.Left.Concat(Map.Places.Acts.Right).Select(act => act.Label));
+            CollectionAssert.AreEqual(new[] { "Open the departure", TacSimRunWords.Add, "Ground chart" }, Map.Places.Acts.Left.Concat(Map.Places.Acts.Right).Select(act => act.Label));
             // With provisions short as well there is something to buy.
             Answers("port_passage_site", @"{""tank_t"":80,""tank_needed_t"":108,""tank_short_t"":28,""stores_crew_days"":10,""stores_needed_crew_days"":14,""stores_short_crew_days"":4}");
             Ship(80, 10);
@@ -257,19 +260,17 @@ namespace TacSim.Tests
         // ---- The departure ----------------------------------------------------------------------------------
 
         [Test]
-        public void TheSecondPressSendsTheLineThatIsPickedOnTheDesk_ByteForByte()
+        public void OnePressAddsTheDepartureThatIsPickedOnTheDesk_ByteForByte_AndSendsNothing()
         {
             _trade.PickTrip("stickney");
-            _trade.SelectedDestinationPort = "stickney";
             _trade.Passages.Arrive = "+8h";
             Show("stickney");
             StringAssert.Contains("\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
-            Assert.AreEqual("Queue depart", Says(TacSimChartActs.DepartId));
+            Assert.AreEqual(TacSimRunWords.Add, Says(TacSimChartActs.DepartId));
             ChartRig.Press(Map, TacSimChartActs.DepartId);
-            Assert.AreEqual("Confirm", Says(TacSimChartActs.DepartId));
+            CollectionAssert.AreEqual(new[] { ("+ship/order depart stickney arrive=+8h", "stickney") }, _added);
             CollectionAssert.IsEmpty(_sent);
-            ChartRig.Press(Map, TacSimChartActs.DepartId);
-            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney arrive=+8h" }, _sent);
+            Assert.AreEqual(TacSimRunWords.Add, Says(TacSimChartActs.DepartId), "nothing waits for a second press");
         }
 
         [TestCase("+776m", null, 1000, "Fuel and provisions for the arrival picked under Departure: 12 h 56 min after leaving.")]
@@ -282,64 +283,48 @@ namespace TacSim.Tests
             _trade.PickTrip("stickney");
             _trade.SelectedDestinationPort = "stickney";
             (_trade.Passages.Arrive, _trade.PreferredVia, _trade.Passages.Throttle) = (arrive, via, throttle);
-            Assert.AreEqual(says, TacSimChartActs.PickedWords(_trade, "stickney"));
-            Assert.AreEqual(string.Empty, TacSimChartActs.PickedWords(_trade, "luna"));
+            Assert.AreEqual(says, TacSimTripActs.PickedWords(_trade, "stickney"));
+            Assert.AreEqual(string.Empty, TacSimTripActs.PickedWords(_trade, "luna"));
         }
 
+        /// <summary>The order only goes under "To file", so nothing that the ship or the plan does now is its deed.</summary>
         [Test]
-        public void TheDeedSaysWhenItLeaves_AndTheFiguresThatMoveDropNoFirstPress()
+        public void WhatThePlanDoesChangesNothingOfTheAct()
         {
             PassageFeed.Need("stickney", 31, 6, 266_400);
             Ship(60, 60, aboard: true);
             Show("stickney");
-            string Deed() => Map.Places.Acts.Depart.Names;
-            void Plan(PortSectionView plan)
+            var buy = HullsFeed.Step(1, "buy", HullsFeed.Buy("metals", 5));
+            foreach (var plan in new[] { null, HullsFeed.With(), HullsFeed.With(HullsFeed.Plan("running", 0, buy)), HullsFeed.With(HullsFeed.Plan("paused", 0, buy)), HullsFeed.With(HullsFeed.Plan("held", 0, buy)) })
             {
-                _hud.ReadHulls(plan);
+                if (plan is { } read) _hud.ReadHulls(read);
                 Map.Places.Follow();
+                Map.AskToDraw();
+                Assert.IsNull(Map.Places.Acts.Depart.Names);
+                Assert.IsNull(Map.Places.Acts.Depart.Command);
+                Assert.IsTrue(Map.IsDepartButtonInteractable);
+                Assert.AreEqual(string.Empty, Map.Places.Acts.Then(Map.Places.Acts.Depart));
             }
-            const string files = "puts a departure for Stickney Yards on the sailing plan. ";
-            Assert.AreEqual(files + "It leaves by itself when its turn comes.", Deed(), "nobody has said what is on the plan");
-            Plan(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "buy", HullsFeed.Buy("metals", 5)))));
-            Assert.AreEqual(files + "It leaves by itself when its turn comes.", Deed());
-            Plan(HullsFeed.With(HullsFeed.Plan("paused", 0, HullsFeed.Step(1, "buy", HullsFeed.Buy("metals", 5)))));
-            Assert.AreEqual(files + "The plan stands still, and it leaves only after Resume.", Deed());
-            Plan(HullsFeed.With());
-            Assert.AreEqual("leaves for Stickney Yards at once", Deed());
+            // A tank that is short is filled by an order before it.
             Ship(5, 60, aboard: true);
-            Assert.AreEqual(files + "It waits until the ship can leave.", Deed());
-
-            Ship(60, 60, aboard: true);
-            ChartRig.Press(Map, TacSimChartActs.DepartId);
-            StringAssert.Contains("Press again to send: leaves for Stickney Yards at once. 3 h 05 min (3.1 game days), there about ", Card);
-            StringAssert.Contains(" Takes 31 of 60 t of fuel and 6 of 60 crew-days.", Card);
-            // The sky goes on: the flight takes longer and burns more.
-            PassageFeed.Need("stickney", 32, 6, 270_000);
             Map.AskToDraw();
-            StringAssert.Contains("at once. 3 h 08 min (3.1 game days), there about ", Card);
-            StringAssert.Contains(" Takes 32 of 60 t of fuel ", Card);
-            Assert.AreEqual("Confirm", Says(TacSimChartActs.DepartId), "the first press holds");
-            ChartRig.Press(Map, TacSimChartActs.DepartId);
-            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, _sent);
+            Assert.IsTrue(Map.IsDepartButtonInteractable);
         }
 
-        [Test]
-        public void WhileNobodyHasSaidWhetherTheShipCanGo_TheDeedDoesNotSayThatItWaits()
+        [TestCase("null")]
+        [TestCase("false")]
+        public void AShipThatCannotLeaveNowGetsItsOrderAllTheSame(string canDepart)
         {
-            const string files = "puts a departure for Stickney Yards on the sailing plan. ";
             _hud.ReadHulls(HullsFeed.With());
-            Answers("port_passage_coast", @"{""can_depart"":null,""depart_blocked_text"":null}");
+            Answers("port_passage_coast", $@"{{""can_depart"":{canDepart}}}");
             Ship(60, 60, aboard: true);
             Show("stickney");
-            Assert.AreEqual(files + "It leaves at once if the ship can.", Map.Places.Acts.Depart.Names);
-            Assert.IsTrue(Map.IsDepartButtonInteractable);
-            // An answer that never came is the same: a ready ship goes on the next tick.
+            ChartRig.Press(Map, TacSimChartActs.DepartId);
+            CollectionAssert.AreEqual(new[] { ("+ship/order depart stickney", "stickney") }, _added);
+            // So it does while no answer comes.
             TacSimPassages.AnswersForTests = null;
             Show("luna");
-            StringAssert.EndsWith("It leaves at once if the ship can.", Map.Places.Acts.Depart.Names);
-            Answers("port_passage_coast", @"{""can_depart"":false}");
-            Show("stickney");
-            Assert.AreEqual(files + "It waits until the ship can leave.", Map.Places.Acts.Depart.Names);
+            Assert.IsTrue(Map.IsDepartButtonInteractable);
         }
 
         [Test]
@@ -356,22 +341,21 @@ namespace TacSim.Tests
             var refused = HullsFeed.With();
             refused.Data["rows"].AsArray()[0].MergeObjectDelta(JsonNode.Parse($@"{{""can_order"":false,""order_blocked_text"":""{aboard}""}}"));
             Plan(refused);
-            Assert.AreEqual(("Queue depart", false), (Says(TacSimChartActs.DepartId), Map.IsDepartButtonInteractable));
-            StringAssert.Contains($"\n{aboard}\nOpen the departure\nQueue depart", Card);
+            Assert.AreEqual((TacSimRunWords.Add, false), (Says(TacSimChartActs.DepartId), Map.IsDepartButtonInteractable));
+            StringAssert.Contains($"\n{aboard}\nOpen the departure\n{TacSimRunWords.Add}", Card);
             Map.DispatchQueueDepart();
-            Map.DispatchQueueDepart();
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(_added);
             // A plan with no room for one more.
             Plan(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "buy", HullsFeed.Buy("metals", 5))).ToArray())));
             StringAssert.Contains("\nThe sailing plan has room for 0 more, and this needs 1.\n", Card);
             Assert.IsFalse(Map.IsDepartButtonInteractable);
-            // What the server did not say is no refusal.
+            // What the server did not say keeps it off too: the page would not take the order.
             var unsaid = HullsFeed.With();
             unsaid.Data["rows"].AsArray()[0].AsObject().Remove("can_order");
             Plan(unsaid);
-            Assert.IsTrue(Map.IsDepartButtonInteractable);
+            Assert.AreEqual((false, _hud.WhyNotAdd(1)), (Map.IsDepartButtonInteractable, Map.Places.Acts.Depart.Reason));
             Plan(HullsFeed.With());
-            Assert.AreEqual((true, "leaves for Stickney Yards at once"), (Map.IsDepartButtonInteractable, Map.Places.Acts.Depart.Names));
+            Assert.IsTrue(Map.IsDepartButtonInteractable);
         }
 
         [Test]
@@ -389,7 +373,7 @@ namespace TacSim.Tests
         public void WhyNoDepartureCanBeFiledStandsOnItsButton()
         {
             Show("stickney");
-            Assert.AreEqual("Queue depart", Map.DepartButtonLabelSnapshot);
+            Assert.AreEqual(TacSimRunWords.Add, Map.DepartButtonLabelSnapshot);
             void Voyage(string status, string port, string state)
             {
                 var frame = Frame(TacSimSpreadsTests.Ship(port, state: state), venue: null);
@@ -478,7 +462,7 @@ namespace TacSim.Tests
             Map.SetOpen(true);
             Map.ApplyChartFrame(TacSimChartPlacesTests.Own(TacSimChartPlacesTests.FromAhuna));
             var acts = Map.Places.Acts;
-            Assert.AreEqual(("Open the departure", "Queue depart"), (acts.Left[0].Label, acts.Left[1].Label), "no rig is out");
+            Assert.AreEqual(("Open the departure", TacSimRunWords.Add), (acts.Left[0].Label, acts.Left[1].Label), "no rig is out");
             Assert.IsTrue(acts.Passage.IsShort);
             Assert.IsNull(acts.Supplies);
             _hud.ReadHulls(HullsFeed.With());
@@ -488,8 +472,8 @@ namespace TacSim.Tests
             Map.Places.Follow();
             acts = Map.Places.Acts;
             CollectionAssert.AreEqual(new[] { "Recover rig 1" }, acts.Left.Select(act => act.Label));
-            CollectionAssert.AreEqual(new[] { "Open the departure", "Queue depart" }, acts.Right.Select(act => act.Label));
-            Assert.AreEqual("puts a departure for Ceres Freeport on the sailing plan. It waits until the ship can leave.", acts.Depart.Names, "the server takes the order while a rig is out, and lets it wait");
+            CollectionAssert.AreEqual(new[] { "Open the departure", TacSimRunWords.Add }, acts.Right.Select(act => act.Label));
+            Assert.IsTrue(acts.Depart.IsOn, "the server takes the order while a rig is out, and lets it wait");
             CollectionAssert.AreEqual(new[] { "Rig 1 is out." }, Reasons(Map));
             Assert.IsNull(acts.Supplies);
             ChartRig.Press(Map, TacSimChartActs.RigId);
@@ -500,7 +484,7 @@ namespace TacSim.Tests
         // ---- In the whole client ----------------------------------------------------------------------------
 
         [Test]
-        public void TheClientAsksOnce_AndNotAgainBeforeTheLineGoesOut()
+        public void AddToThePlan_ClosesTheChartAndOpensThePageWithTheDeparture_AndNothingGoesOut()
         {
             using var stage = new ScreenStage(ScreenPictures.All.First(one => one.Id == "chart-port"));
             stage.Pass(ScreenStage.SettleMs);
@@ -513,10 +497,9 @@ namespace TacSim.Tests
             ScreenStage.AMoment();
             stage.PressNamed(TacSimChartActs.DepartId);
             stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual((false, true, TradeTerminalTab.Sailing, TacSimSailingPage.Plan), (stage.Hud.SolarMap.IsOpen, stage.Hud.IsTradePanelOpen, stage.Hud.ActiveTradeTab, stage.Hud.Sailing.Page));
+            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, PassageFeed.Added(stage.Hud));
             CollectionAssert.IsEmpty(stage.Server.Commands);
-            stage.PressNamed(TacSimChartActs.DepartId);
-            stage.Pass(ScreenStage.SettleMs);
-            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, stage.Server.Commands);
         }
     }
 }

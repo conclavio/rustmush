@@ -22,6 +22,14 @@ namespace TacSim.World
         public bool Fits;
         public long IcSecs;
         public int BurnT, CrewDays, TankShortT, StoresShortDays;
+        /// <summary>How long the drive is off, in seconds of the game, or null when the server did not say.</summary>
+        public long? CoastIcSecs;
+
+        /// <summary>For how much of a passage the drive is off, in percent, or null when one of the two times is unknown.</summary>
+        public static int? DriveOffPercent(long? coastIcSecs, long? icSecs) =>
+            coastIcSecs is long coast && icSecs > 0L ? (int)Math.Round(100.0 * coast / icSecs.Value, MidpointRounding.AwayFromZero) : (int?)null;
+
+        public int? DriveOff => DriveOffPercent(CoastIcSecs, IcSecs);
 
         internal static List<TacSimArrival> In(JsonNode passage) =>
             (passage["arrivals"].AsArray() ?? new List<JsonNode>())
@@ -34,7 +42,8 @@ namespace TacSim.World
                     BurnT = row.Int("burn_t"),
                     CrewDays = row.Int("crew_days"),
                     TankShortT = row.Int("tank_short_t"),
-                    StoresShortDays = row.Int("stores_short_crew_days")
+                    StoresShortDays = row.Int("stores_short_crew_days"),
+                    CoastIcSecs = row["coast_ic_secs"].IsNumber ? row.Long("coast_ic_secs") : (long?)null
                 }).ToList();
 
         /// <summary>`8 h` for `+8h`, `1 h 30 min` for `+90m`, and `Soonest` for null.</summary>

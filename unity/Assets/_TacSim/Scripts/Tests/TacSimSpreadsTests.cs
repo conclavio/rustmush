@@ -106,7 +106,7 @@ namespace TacSim.Tests
             var trip = TacSimSpreads.Loops(trade, "fittings").Single(one => one.Out.Good == "volatiles");
             Assert.AreEqual((85, 42), (trip.Out.Load, trip.BackLoad));
             Assert.AreEqual("Out with 85 t of water ice, back with 42 t of yard fittings, crated: +8,500 and +3,360, 11,860 cr before fuel and the Co-op's share. The way back has no flight time yet.", TacSimSpreads.TripWords(trip));
-            CollectionAssert.Contains(TacSimSpreads.Orders(trade, HullsFeed.Read("running"), trip), "+ship/order buy industrial_parts 42 max=546 short=hold");
+            CollectionAssert.Contains(TacSimSpreads.Orders(trade, new TacSimPlanAhead(HullsFeed.Read("running")), trip), "+ship/order buy industrial_parts 42 max=546 short=hold");
             // With the player at another port it is the same ship.
             var away = Trade(Frame(Ship(hold: EmptyHold.Replace("{", @"{""charter_locked"":true,")), venue: "stickney", credits: 1_580_000));
             Assert.AreEqual(42, TacSimSpreads.Loops(away, "fittings").Single(one => one.Out.Good == "volatiles").BackLoad);
@@ -138,7 +138,7 @@ namespace TacSim.Tests
             // 25,000 cr buy 48 t at 520 cr. 10 t of fuel at 60 cr and 4 crew-days at 10 cr, as Stickney sells them. The flight takes 4 real hours.
             Assert.AreEqual((48, TacSimLoadLimit.Cash, 64_000L, 48 * 8_000L - 64_000L, 80_000L), (run.Load.Value, run.Limit, run.CostMinor.Value, run.LeftMinor.Value, run.HourMinor.Value));
             CollectionAssert.AreEqual(new[] { "+ship/order buy industrial_parts 48 max=546 short=hold", "+ship/order depart ceres", "+ship/order sell industrial_parts 48 min=540 short=partial" },
-                TacSimSpreads.Orders(trade, HullsFeed.Read("running"), run));
+                TacSimSpreads.Orders(trade, new TacSimPlanAhead(HullsFeed.Read("running")), run));
             Assert.AreEqual(TacSimFlightState.FromElsewhere, Run(trade, "metals", "ceres", "stickney").Flight);
             Assert.IsFalse(TacSimSpreads.CanBePlanned(trade, Run(trade, "metals", "ceres", "stickney")), "she would have to fly there first");
         }
@@ -216,7 +216,7 @@ namespace TacSim.Tests
         public void ARunGoesBehindTheFiledPlan()
         {
             var trade = Trade(Frame(Ship()));
-            var away = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("luna"), "ceres"));
+            var away = new TacSimPlanAhead(HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("luna"), "ceres")));
             Assert.AreEqual("+ship/order depart ceres", TacSimSpreads.Orders(trade, away, Run(trade, "metals", "ceres", "stickney"))[0]);
             var trip = TacSimSpreads.Loops(trade, null)[0];
             var orders = TacSimSpreads.Orders(trade, away, trip);
@@ -230,7 +230,7 @@ namespace TacSim.Tests
             string hold = EmptyHold.Replace(@"""cargo_kg"":0", @"""cargo_kg"":20000").Replace(@"""items"":[]", @"""items"":[{""good"":""metals"",""label"":""metal concentrate"",""unit"":""t"",""qty"":20,""movable_qty"":20}]");
             var trade = Trade(Frame(Ship(hold: hold)));
             var run = Run(trade, "metals", "ceres", "stickney");
-            Assert.AreEqual((80, "+ship/order sell metals 80 min=252 short=partial"), (run.Load, TacSimSpreads.Orders(trade, HullsFeed.Read("running"), run).Last()));
+            Assert.AreEqual((80, "+ship/order sell metals 80 min=252 short=partial"), (run.Load, TacSimSpreads.Orders(trade, new TacSimPlanAhead(HullsFeed.Read("running")), run).Last()));
         }
 
         [Test]
@@ -306,7 +306,7 @@ namespace TacSim.Tests
             try
             {
                 StringAssert.Contains("A new one comes each game day, every 2 real hours.", Line(published));
-                Assert.AreEqual("2 h 0 min", TacSimSpreads.FlightWords(86_400.0));
+                Assert.AreEqual("2 h 00 min", TacSimSpreads.FlightWords(86_400.0));
             }
             finally
             {
@@ -316,6 +316,7 @@ namespace TacSim.Tests
 
         [TestCase(462_258.0, "5 h 21 min")]
         [TestCase(3_600.0 * 24 * 44 / 60, "44 min")]
+        [TestCase(529_920.0, "6 h 08 min")]
         [TestCase(1.0, "1 min")]
         [TestCase(3_600.0 * 24 * 28, "1 d 4 h")]
         public void AFlightIsToldInRealTime(double secs, string words) => Assert.AreEqual(words, TacSimSpreads.FlightWords(secs));

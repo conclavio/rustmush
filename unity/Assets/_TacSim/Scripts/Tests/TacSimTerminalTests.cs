@@ -127,7 +127,7 @@ namespace TacSim.Tests
         [TestCase("trade-wanted", "Open shop|~Sell 15 ")]
         [TestCase("trade-hold", "Sell 1|Sell all|~Sell all 3 lots |Cargo and locker|~Stickney 280 cr")]
         [TestCase("trade-hold-crowded", "Sell 24")]
-        [TestCase("trade-spreads", "Load plan|From here only|By good|By what is left an hour|metal concentrate|Stickney")]
+        [TestCase("trade-spreads", "Add to the plan|Runs from here|From here only|By good|By what is left an hour|metal concentrate|Stickney")]
         [TestCase("trade-quest-lot", "Set the lot to 5")]
         [TestCase("trade-exchange-full-hold", "Show what is aboard")]
         [TestCase("trade-quest-ready", "Turn in")]
@@ -733,6 +733,10 @@ namespace TacSim.Tests
             hud.OnCommandSubmitted += sent.Add;
             trade.ApplyPortTradeFeed(Port(Ship(stowage: @"{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":2,""stores_limit_days"":120,""items"":[]}")));
             hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
+            Assert.AreNotEqual("[!] Top up supplies", hud.GetQuickActionLabelForTests(0), "nobody picked a port");
+            trade.PickTrip("stickney");
+            hud.RefreshContextualQuickActions(string.Empty, isSeatedAtHelm: false);
+            hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
             Assert.AreEqual("[!] Top up supplies", hud.GetQuickActionLabelForTests(0));
             Assert.IsTrue(hud.TriggerQuickActionSlot(0));
             trade.SelectedDestinationPort = "luna";
@@ -773,13 +777,16 @@ namespace TacSim.Tests
         public void NoTripIsPickedByItself()
         {
             var trade = new TacSimTradeAndShipState();
-            Assert.AreEqual(("stickney", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
             trade.SelectedDestinationPort = "luna";
             Assert.IsNull(trade.PickedTrip);
             trade.PickTrip("deimos");
             Assert.AreEqual(("deimos", "deimos"), (trade.SelectedDestinationPort, trade.PickedTrip));
+            trade.PickTrip(null);
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
+            trade.PickTrip("deimos");
             trade.ResetSessionState();
-            Assert.IsNull(trade.PickedTrip);
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
         }
     }
 

@@ -6,30 +6,16 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>What the trade terminal sends: one order, several in a row, and a draft for the sailing plan.</summary>
+    /// <summary>What the trade terminal sends: one order, several in a row, and a trip for the sailing plan.</summary>
     public sealed partial class TacSimHudController
     {
-        /// <summary>
-        /// Puts a run of sailing orders on the desk where it is checked and filed whole (Q-53-8): the player sees its price limits
-        /// there, and the second press is there too.
-        /// </summary>
-        private bool DraftRun(string label, List<string> commands)
-        {
-            if (!HasRoomForRun(commands.Count)) return false;
-            _twice.Disarm();
-            if (ActiveTradeTab != TradeTerminalTab.Sailing) SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            PlanDraft.Start(label, commands);
-            return true;
-        }
-
         /// <summary>The player goes on about a trip to this port: opens the sailing desk on it. Nothing departs.</summary>
         internal bool PlanTripTo(string portId)
         {
             if (IsSailingPlanBlocked(out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))
                 return false;
-            PickTripTo(safePort);
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OpenSailing(TacSimSailingPage.Departure, safePort);
             return true;
         }
 
@@ -63,16 +49,6 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>A button that spends, after its label at rest was written.</summary>
-        private void DrawSpending(Text label, List<string> buys, long totalMinor)
-        {
-            if (label == null) return;
-            buys.RemoveAll(string.IsNullOrEmpty);
-            string sends = OneAfterAnother(buys);
-            if (IsTradeOut(sends)) label.text = SentLabel;
-            else _twice.RedrawnToPay(sends, FormatTotal(totalMinor), label);
-        }
-
         private static string OneAfterAnother(List<string> commands) => string.Join("\n", commands);
         private static string FormatTotal(long minor) => string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr", minor / 100m);
 
@@ -88,22 +64,6 @@ namespace TacSim.UI
             Add(fuel && plan.HasFuel, plan.Fuel);
             Add(stores && plan.HasStores, plan.Stores);
             return buys;
-        }
-
-        /// <summary>Whether a run of this many orders can be filed now. It says why when it cannot.</summary>
-        private bool HasRoomForRun(int orders)
-        {
-            if (orders == 0) return false;
-            // Orders on their way are not in the plan yet, so the port where it ends is not known.
-            if (BatchQueue.IsInFlight)
-            {
-                ShowTradeNote("Not filed: the orders before these are still on their way. Try again in a moment.");
-                return false;
-            }
-            // A plan that was never read is not an empty one: it can end at another port.
-            string why = SailingPlan.WhyNotFiled(orders);
-            if (why != null) ShowTradeNote($"Not filed. {why}");
-            return why == null;
         }
 
         /// <param name="asks">

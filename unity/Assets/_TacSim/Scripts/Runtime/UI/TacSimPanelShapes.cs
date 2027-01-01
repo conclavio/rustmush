@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    internal enum TacSimPanelShape { Check, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ThinRing, ThinDashedRing, Disc }
+    internal enum TacSimPanelShape { Check, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ThinRing, ThinDashedRing, Disc, Ring }
 
     /// <summary>
     /// The shapes of the side panel, which are larger than those of <see cref="TacSimBarParts"/> and have thinner lines. Corners of a
@@ -64,6 +64,8 @@ namespace TacSim.UI
                 case TacSimPanelShape.ChevronRight: return IsChevron(y, -x);
                 case TacSimPanelShape.ChevronLeft: return IsChevron(y, x);
                 case TacSimPanelShape.ThinRing: return far <= 0.98f && far >= 0.845f;
+                // 1.5 wide at 14.
+                case TacSimPanelShape.Ring: return far <= 0.98f && far >= 0.765f;
                 case TacSimPanelShape.ThinDashedRing:
                     float turn = Mathf.Atan2(y, x) / (Mathf.PI * 0.25f) + 8f;
                     return far <= 0.98f && far >= 0.845f && turn - Mathf.Floor(turn) < 0.6f;

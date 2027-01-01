@@ -25,7 +25,7 @@ namespace TacSim.Tests
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.Exchange.Pick(TacSimTradeView.Spreads);
                     Assert.AreEqual(on, hud.Spreads.Trips.Count > 0);
-                    Assert.AreEqual(on, ButtonIsShown(root, TacSimSpreadsView.LoadPlan));
+                    Assert.AreEqual(on, hud.Spreads.List.Table.Shown.Any(row => row.EndsWith(TacSimRunWords.Add, System.StringComparison.Ordinal)));
                     if (!on) Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                     if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 }

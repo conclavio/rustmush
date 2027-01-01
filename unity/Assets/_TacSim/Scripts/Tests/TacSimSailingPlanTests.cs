@@ -25,6 +25,14 @@ namespace TacSim.Tests
         }
 
         private static IEnumerable<string> On(IEnumerable<TacSimAct> acts) => acts.Where(act => act.IsOn).Select(act => $"{act.Label}: {act.Command}");
+        /// <summary>Why acts of the plan are off: each reason once, behind the names of its acts.</summary>
+        private static List<string> WhyOff(TacSimSailingPlan plan)
+        {
+            var all = new TacSimActCard(string.Empty, plan.Acts.ToArray());
+            all.Elsewhere.AddRange(plan.Steps.SelectMany(step => step.Acts));
+            return all.WhyOff();
+        }
+
         private static List<string> Words(JsonNode list) => list.AsArray().Select(word => word.IsNull ? null : word.AsString()).ToList();
 
         [Test]
@@ -39,7 +47,7 @@ namespace TacSim.Tests
                 var plan = TacSimSailingPlan.Read(HullsFeed.Sampled(one.Str("sample"), one["set"], one["drop"]));
                 Assert.AreEqual((says.Str("title"), says.Str("next_due")), (plan.Title, plan.NextDue), name);
                 CollectionAssert.AreEqual(Words(says["acts"]), On(plan.Acts), name);
-                CollectionAssert.AreEqual(Words(says["off"]), plan.Cards(null)[0].WhyOff(), name);
+                CollectionAssert.AreEqual(Words(says["off"]), WhyOff(plan), name);
                 CollectionAssert.AreEqual(Words(says["not_filed"]), new[] { plan.WhyNotFiled(1), plan.WhyNotFiled(14) }, name);
                 var steps = says["steps"].AsArray();
                 Assert.AreEqual(steps.Count, plan.Steps.Count, name);
@@ -94,9 +102,9 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string Hulls = @"port.fleet {""sections"":[""hulls""]}";
-        private TacSimActRows PlanRows => _coord.Hud.SailingPlanRowsForTests;
-
-        private void PressPlan(string label, int row = 0) => PlanRows.Buttons(label)[row].onClick.Invoke();
+        private string PlanPageWords => _coord.Hud.PlanPage.Words;
+        /// <param name="act">The id of an act.</param>
+        private void PressPlan(string act) => _coord.Hud.PressPlan(act);
 
         /// <summary>The server has this sample of a plan from now on.</summary>
         private void Files(string file, string set = "{}")
@@ -111,22 +119,22 @@ namespace TacSim.Tests
         public void ThePlan_ShowsWhereEachStepRunsAndWhyItWaits_AndActsByTheGates()
         {
             Files("port_fleet_plan");
-            OpenTrade(TradeTerminalTab.Sailing);
-            StringAssert.Contains("Sailing plan of the Passenger Moth, revision 3: running. 3 of 16 steps.", PlanRows.Shown);
-            StringAssert.Contains("at Stickney Yards · runs on the next tick", PlanRows.Shown);
-            StringAssert.Contains("at Stickney Yards · waits for order 2", PlanRows.Shown);
-            StringAssert.Contains("As things stand, it would buy 2 at 450.00cr each from Kasei Metals.", PlanRows.Shown);
-            Assert.IsFalse(PlanRows.Buttons("Up")[0].interactable);
+            OpenTrade(TacSimSailingPage.Plan);
+            StringAssert.Contains("Sailing plan of the Passenger Moth, revision 3: running. 3 of 16 steps.", PlanPageWords);
+            StringAssert.Contains("at Stickney Yards · runs on the next tick", PlanPageWords);
+            StringAssert.Contains("at Stickney Yards · waits for order 2, and for its hour of departure", PlanPageWords);
+            StringAssert.Contains("As things stand, it would buy 2 at 450.00cr each from Kasei Metals.", PlanPageWords);
+            Assert.AreEqual((false, string.Empty), (_coord.Hud.IsOn("1:up"), _coord.Hud.Act("1:up").Line), "it leads nowhere, and needs no reason");
 
-            PressPlan("Down");
+            PressPlan("1:down");
             _server.Pass(AnsweredMs);
-            PressPlan("Skip", 1);
+            PressPlan("2:skip");
             CollectionAssert.AreEqual(new[] { "+ship/order move 1=2" }, _sent);
-            PressPlan("Skip", 1);
-            PressPlan("Strike", 2);
+            PressPlan("2:skip");
+            PressPlan("3:strike");
             CollectionAssert.AreEqual(new[] { "+ship/order move 1=2", "+ship/order skip 2" }, _sent);
-            StringAssert.Contains("strikes \"depart for Ceres Freeport", PlanRows.Shown);
-            PressPlan("CONFIRM Strike");
+            StringAssert.Contains("strikes \"depart for Ceres Freeport", PlanPageWords);
+            PressPlan("3:strike");
             _server.Pass(AnsweredMs);
             Assert.AreEqual("+ship/order del 3", _sent.Last());
             CollectionAssert.AreEqual(new[] { Hulls, Hulls }, _server.Asked, "the plan is read after each act");
@@ -140,7 +148,7 @@ namespace TacSim.Tests
                 var steps = kinds.Select((what, at) => HullsFeed.Step(at + 1, "depart for Ceres", what, "ceres")).ToArray();
                 return HullsFeed.Read("running", steps).Steps[step].Acts.Single(act => act.Label == label).Names;
             }
-            const string Puts = "puts \"depart for Ceres\" first, and she leaves when it is due";
+            const string Puts = "puts \"depart for Ceres\" first, and the ship leaves when it is due";
             string stop = HullsFeed.Stop, leaves = HullsFeed.Depart("ceres");
             Assert.AreEqual(Puts, Names(1, "Up", stop, leaves));
             Assert.AreEqual(Puts, Names(0, "Down", stop, leaves));
@@ -159,66 +167,76 @@ namespace TacSim.Tests
         [TestCase(3, true)]
         [TestCase(16, false)]
         [TestCase(16, true)]
-        public void ALongPlan_ScrollsInsideItsWindow_AndLeavesRoomForTheAnswers(int steps, bool quest)
+        public void ALongPlan_ScrollsInsideItsWindow(int steps, bool quest)
         {
             Files("port_fleet_stopped");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             var hud = _coord.Hud;
             if (quest) hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(QuestToStickney)));
             hud.RefreshTradeTerminal();
             Files("port_fleet_plan");
             if (steps > 3)
                 _server.Frames["port.fleet"]["hulls"] = HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, steps).Select(id => HullsFeed.Step(id, "stop", HullsFeed.Stop, "ceres")).ToArray())).Data;
-            PressPlan("Refresh");
+            hud.AskAgainFor(TacSimSailingPage.Plan);
             _server.Pass(AnsweredMs);
-            Assert.AreEqual(quest, hud.IsSailingQuestBannerVisible);
-            Assert.IsTrue(hud.IsSailingLegPreviewVisible);
-            Assert.AreEqual(steps, PlanRows.Buttons("Strike").Count);
+            var page = hud.PlanPage;
+            Assert.AreEqual(steps, page.Buttons.Count(button => button.Label == "Strike"));
+            // The band of the quest takes 44 and 10 under it.
+            Assert.AreEqual(quest ? 563f : 617f, hud.Sailing.Size.y);
 
-            RectTransform Named(string name) => hud.GetComponentsInChildren<RectTransform>(true).Single(rect => rect.name == name);
-            float room = hud.Terminal.BodyHeight + Named("SailingOutputViewport").offsetMax.y;
-            Assert.AreEqual(quest ? 413f : 445f, room);
-            float planEnds = -Named("SailingOrdersCardsPanel").offsetMin.y, answersBegin = -Named("SailingTextScrollViewport").offsetMax.y;
-            Assert.LessOrEqual(planEnds, answersBegin);
-            Assert.GreaterOrEqual(room - answersBegin, 80f, "some lines of the answers show");
-            Assert.Greater(planEnds, 100f, "the plan shows a step");
+            // The list takes all that the card and the foot leave, and what it has no room for scrolls in it.
+            var orders = (RectTransform)page.Root.Find("PlanOrders");
+            float top = -orders.offsetMax.y, room = orders.sizeDelta.y;
+            Assert.AreEqual(page.Card.sizeDelta.y + 10f, top);
+            Assert.Greater(top + room, quest ? 506f : 560f);
+            Assert.AreEqual(steps == 16, page.List.Needs > room);
         }
 
         [Test]
         public void APlanOutOfReach_TurnsEveryButtonOff_WithTheServersReasonOnce()
         {
             Files("port_fleet_held");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             const string Reason = "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.";
-            Assert.AreEqual(2, PlanRows.Shown.Split(new[] { Reason }, System.StringSplitOptions.None).Length, PlanRows.Shown);
-            StringAssert.Contains($"Resume, Clear, Up, Down, Skip, Strike: {Reason}", PlanRows.Shown);
-            StringAssert.Contains("held: The hold is full.", PlanRows.Shown);
-            Assert.IsTrue(PlanRows.Buttons("Skip").All(button => !button.interactable));
-            Assert.IsFalse(PlanRows.Buttons("Resume")[0].interactable);
-            Assert.IsFalse(_coord.Hud.IsSailingLegQueueInteractable);
-            StringAssert.Contains(Reason, _coord.Hud.SailingLegPreviewSummarySnapshot);
-            Press("+ Bunker Fuel (fill)");
+            var hud = _coord.Hud;
+            Assert.AreEqual(1, Times(Reason), PlanPageWords);
+            StringAssert.Contains("The hold is full.", PlanPageWords);
+            StringAssert.Contains("· held", hud.RowOf("order1"));
+            Assert.IsTrue(hud.PlanPage.Buttons.All(button => !button.Button.interactable), "every act that is there is off");
+            // An order that could be made waits for the same, and the form says so over its own button.
+            hud.Show(TacSimOrderForm.Rigs);
+            Assert.AreEqual(Reason, hud.InForm().Why);
+            Assert.AreEqual(2, Times(Reason), PlanPageWords);
             CollectionAssert.IsEmpty(_sent);
         }
+
+        private int Times(string words) => _coord.Hud.PlanWords().Split(new[] { words }, System.StringSplitOptions.None).Length - 1;
 
         [Test]
         public void NothingIsFiled_BeforeThePlanWasRead()
         {
             _server.Silent = true;
-            OpenTrade(TradeTerminalTab.Sailing);
-            StringAssert.Contains("Loading...", PlanRows.Shown);
-            Press("+ Bunker Fuel (fill)");
-            CollectionAssert.IsEmpty(_sent);
+            OpenTrade(TacSimSailingPage.Plan);
+            var hud = _coord.Hud;
+            StringAssert.Contains("Loading...", PlanPageWords);
+            // A single order comes in all the same, and waits there for the plan.
+            hud.Trade(isBuy: true, "propellant", "fill");
+            hud.PressPlan("plan:add");
+            StringAssert.Contains(TacSimSailingPlan.NotRead, PlanPageWords);
+            StringAssert.Contains("buy reaction mass, fill", hud.RowOf("new0"));
+            Assert.IsFalse(hud.IsOn("plan:check") || hud.IsOn("plan:file"));
+            hud.PressPlan("plan:drop");
             Follow(GatherMs + 2 * AnswerMs);
-            StringAssert.Contains("No answer from the game.", PlanRows.Shown);
+            StringAssert.Contains("No answer from the game.", PlanPageWords);
             _server.Silent = false;
             Files("port_fleet_plan");
-            PressPlan("Refresh");
+            hud.AskAgainFor(TacSimSailingPage.Plan);
             _server.Pass(AnsweredMs);
-            Press("+ Bunker Fuel (fill)");
-            CollectionAssert.IsEmpty(_sent, "a docked ship buys at once, so it takes a second press");
-            Press("+ Bunker Fuel (fill)");
-            CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, _sent);
+            hud.Trade(isBuy: true, "propellant", "fill");
+            hud.PressPlan("plan:add");
+            CollectionAssert.IsEmpty(_sent, "it stands under To file");
+            CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill short=partial" }, PassageFeed.Added(hud));
+            Assert.IsTrue(hud.IsOn("plan:check"));
         }
 
         [Test]
@@ -226,7 +244,7 @@ namespace TacSim.Tests
         {
             long now = Sample("port_fleet_plan.json")["now_utc"].AsStrictLong();
             Files("port_fleet_plan", $@"{{ ""/hulls/rows/0/orders_plan/forecasts_from_utc"": {now + 2} }}");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             Time.unscaledTime += 1.9f;
             Follow();
             CollectionAssert.IsEmpty(_server.Asked);

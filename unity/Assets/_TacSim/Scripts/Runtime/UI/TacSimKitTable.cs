@@ -28,6 +28,8 @@ namespace TacSim.UI
         /// <summary>The width that it has when nothing in it needs more. The one that grows can get less than that.</summary>
         public float Least;
         public bool IsRight, Grows;
+        /// <summary>The air on both sides of its cells. Before the acts, or the part that stands before them, it is what the last column has at its left.</summary>
+        public float Air = TacSimKitTable.Side;
     }
 
     internal sealed class TacSimKitCell
@@ -35,12 +37,22 @@ namespace TacSim.UI
         public string Words;
         /// <summary>Behind the figure, quieter, such as "cr a tonne".</summary>
         public string Unit;
+        /// <summary>The unit is a word and no part of the figure, such as "tomorrow" behind an hour.</summary>
+        public bool UnitIsWords;
+        /// <summary>Words that never wrap, as a figure does not: their column gets wider, and another one gives.</summary>
+        public bool IsWhole;
         /// <summary>A line under it, small and quiet. It wraps.</summary>
         public string Second;
         /// <summary>The line under it is a figure too, such as the fuel under a time: in the face of the figures, and it never wraps.</summary>
         public bool SecondIsFigure;
         /// <summary>A small quiet line over it, such as "about" over a sum.</summary>
         public string First;
+        /// <summary>A third line, under the second, such as what the server expects of an order. It wraps, and is as light as a reason.</summary>
+        public string Third;
+        /// <summary>In another ink than the quiet one that the second line has, and than that of the third.</summary>
+        public TacSimKitInk? SecondInk, ThirdInk;
+        /// <summary>A state pill at the right end of the column, in place of words.</summary>
+        public (string Words, TacSimKitTone Tone)? Tag;
         /// <summary>
         /// A figure is never cut and never wraps: its column gets wider, and the one that grows gives. Other words wrap. A sentence that stands
         /// there in place of figures is <see cref="TacSimKitInk.Quiet"/> and has smaller letters.
@@ -55,7 +67,7 @@ namespace TacSim.UI
 
         internal bool ReadsAs(TacSimKitCell other)
         {
-            if (other == null || Words != other.Words || Unit != other.Unit || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
+            if (other == null || Words != other.Words || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
                 Ink != other.Ink || Span != other.Span || IsStacked != other.IsStacked || (Parts?.Count ?? -1) != (other.Parts?.Count ?? -1)) return false;
             for (int i = 0; Parts != null && i < Parts.Count; i++)
                 if (Parts[i].Words != other.Parts[i].Words || (Parts[i].Open == null) != (other.Parts[i].Open == null)) return false;
@@ -82,6 +94,8 @@ namespace TacSim.UI
         public string Group, Aside;
         /// <summary>A disk or a ring before the name, or none.</summary>
         public bool? Dot;
+        /// <summary>One of several of which one is always in force: picked or not. It stands in the first column, which needs 26 for it, and whose cell is null.</summary>
+        public bool? Radio;
         /// <summary>A diamond before the name. The words of the row say it too.</summary>
         public bool IsOfQuest;
         /// <summary>For a press anywhere on the row beside its links and its acts, or null.</summary>
@@ -93,6 +107,19 @@ namespace TacSim.UI
         /// <summary>It wraps under the first cells, over so many columns, and is never cut.</summary>
         public string Second;
         public int SecondSpan = 1;
+        /// <summary>Which of the sets of columns it has: 0 for <see cref="TacSimKitTable.Columns"/>, and 1 or more for <see cref="TacSimKitTable.MoreColumns"/>.</summary>
+        public int Set;
+        /// <summary>
+        /// Its words, its pill and its acts hang from its upper edge, and not in its middle: for a row whose words can have more lines than the others,
+        /// such as an order.
+        /// </summary>
+        public bool FromTop;
+        /// <summary>It is not in force yet, and has a fill of its own.</summary>
+        public bool IsNew;
+        /// <summary>It is at least so high, so that nothing under it moves when a control comes into it.</summary>
+        public float LeastHeight;
+        /// <summary>A row that is only this text, small and quiet over the whole width. It has nothing else.</summary>
+        public string Says;
         /// <summary>What the part before the acts shows (<see cref="TacSimKitTable.MakePart"/>). It is compared with `Equals`.</summary>
         public object Part;
         /// <summary>
@@ -109,12 +136,14 @@ namespace TacSim.UI
         public string Then;
         /// <summary>A sentence under the row, whole: a reason, or what the server refused.</summary>
         public string Under;
+        /// <summary>The sentences under it begin where the words of this column do, and have all the width from there. Null: they end at the right edge, under the acts.</summary>
+        public int? LineFrom;
         public bool IsRefused;
 
         /// <summary>Whether it looks the same. What a press calls does not count.</summary>
         internal bool ReadsAs(TacSimKitTableRow other)
         {
-            if (other == null || Key != other.Key || Group != other.Group || Aside != other.Aside || Dot != other.Dot || IsOfQuest != other.IsOfQuest || IsPicked != other.IsPicked || (Open == null) != (other.Open == null) || Second != other.Second || SecondSpan != other.SecondSpan ||
+            if (other == null || Key != other.Key || Group != other.Group || Aside != other.Aside || Dot != other.Dot || Radio != other.Radio || Set != other.Set || FromTop != other.FromTop || IsNew != other.IsNew || LeastHeight != other.LeastHeight || Says != other.Says || LineFrom != other.LineFrom || IsOfQuest != other.IsOfQuest || IsPicked != other.IsPicked || (Open == null) != (other.Open == null) || Second != other.Second || SecondSpan != other.SecondSpan ||
                 Then != other.Then || Under != other.Under || IsRefused != other.IsRefused || !Equals(Part, other.Part)) return false;
             return Same(Cells, other.Cells, (a, b) => a.ReadsAs(b)) && Same(Acts, other.Acts, (a, b) => a.ReadsAs(b)) && Same(Widest, other.Widest, (a, b) => a.ReadsAs(b));
         }
@@ -143,7 +172,7 @@ namespace TacSim.UI
     {
         /// <summary>It hangs from its upper left corner. The table puts it in the middle of the row by its `sizeDelta`.</summary>
         RectTransform Root { get; }
-        /// <summary>The same in every row and for everything that it shows.</summary>
+        /// <summary>The same in every row and for everything that it shows. One in a column of its own (<see cref="TacSimKitTable.PartColumn"/>) can change the width of its <see cref="Root"/>.</summary>
         float Width { get; }
         /// <summary>With null it shows nothing, and keeps its place.</summary>
         void Show(object what);
@@ -170,6 +199,9 @@ namespace TacSim.UI
         /// <summary>The line under a figure widens the column up to this, and wraps beyond.</summary>
         private const float LongestSum = 140f;
         private const float DotSize = 9f, DotIndent = 6f, MarkGap = 7f;
+        private const float RadioSize = 14f, RadioDisk = 7f, RadioColumn = 26f, BehindPart = 8f;
+        /// <summary>Over and under the words of a row that hang from its upper edge, and of one that is only a text.</summary>
+        private const float TopAir = 8f, SaysTop = 7f;
         /// <summary>The mark of the quest. It has this size wherever it stands in the terminal: in a row, in the band and in the line of the ship.</summary>
         internal const float DiamondSize = 10f;
 
@@ -189,7 +221,8 @@ namespace TacSim.UI
 
         private sealed class CellView
         {
-            public Text First, Words, Unit, Second;
+            public Text First, Words, Unit, Second, Third;
+            public TacSimKitTag Tag;
             public readonly List<PartView> Parts = new List<PartView>();
             public int PartsUsed;
         }
@@ -200,7 +233,7 @@ namespace TacSim.UI
             public bool IsGroup;
             public TacSimKitTableRow Row;
             public RectTransform Root;
-            public Image Fill, Rule, Dot, Diamond;
+            public Image Fill, Rule, Dot, Diamond, Radio, RadioDisk;
             public Button Open;
             public bool IsOver;
             public readonly List<CellView> Cells = new List<CellView>();
@@ -212,6 +245,8 @@ namespace TacSim.UI
             public readonly List<TacSimKitLine> Lines = new List<TacSimKitLine>();
             public readonly List<string> Says = new List<string>();
             public float Top, Height;
+            /// <summary>What the second press of its act does, and how far down in the row that ends. Null while none waits.</summary>
+            public (string Says, float Foot)? Deed;
 
             /// <summary>What was written: the row, the states of its acts, and the scale and the reason of the desk then.</summary>
             public TacSimKitTableRow Written;
@@ -222,6 +257,15 @@ namespace TacSim.UI
             public readonly List<float> Wide = new List<float>();
             /// <summary>The widths that it was laid out for. Null: not yet.</summary>
             public float[] LaidFor;
+        }
+
+        /// <summary>Columns with their widths. The rows of each set stand under each other.</summary>
+        private sealed class ColumnSet
+        {
+            public IReadOnlyList<TacSimKitColumn> Columns = Array.Empty<TacSimKitColumn>();
+            public float[] Widths = Array.Empty<float>();
+            /// <summary>The part has its place before the acts, also in a row without one.</summary>
+            public bool KeepsPart;
         }
 
         private readonly RectTransform _head, _into;
@@ -236,11 +280,11 @@ namespace TacSim.UI
         private readonly List<(string Key, float Top, float Height)> _standing = new List<(string Key, float Top, float Height)>();
         private readonly Dictionary<string, View> _byKey = new Dictionary<string, View>();
         private readonly List<View> _free = new List<View>();
-        private IReadOnlyList<TacSimKitColumn> _columns = Array.Empty<TacSimKitColumn>();
+        private ColumnSet[] _sets = { new ColumnSet() };
         private Func<Transform, ITacSimKitPart> _makePart;
         private ITacSimKitPart _spare;
         private float _partWidth;
-        private float[] _widths = Array.Empty<float>();
+        private int? _partColumn;
 
         /// <param name="head">Where the head of the columns stands. The table sets its size.</param>
         /// <param name="into">The rows start at its upper left corner. They set no size on it.</param>
@@ -259,22 +303,61 @@ namespace TacSim.UI
 
         internal IReadOnlyList<TacSimKitColumn> Columns
         {
-            get => _columns;
+            get => _sets[0].Columns;
+            set => Put(_sets[0], value);
+        }
+
+        /// <summary>More sets of columns with widths of their own, for rows that have other parts (<see cref="TacSimKitTableRow.Set"/>). The head is that of <see cref="Columns"/>.</summary>
+        internal IReadOnlyList<TacSimKitColumn>[] MoreColumns
+        {
             set
             {
-                var before = _columns;
-                _columns = value ?? Array.Empty<TacSimKitColumn>();
-                // Another word in the head changes no row.
-                bool same = before.Count == _columns.Count;
-                for (int i = 0; same && i < before.Count; i++) same = before[i].IsRight == _columns[i].IsRight && before[i].Grows == _columns[i].Grows;
-                if (!same) Forget();
+                if (_sets.Length != value.Length + 1)
+                {
+                    int before = _sets.Length;
+                    Array.Resize(ref _sets, value.Length + 1);
+                    for (int i = before; i < _sets.Length; i++) _sets[i] = new ColumnSet();
+                    Forget();
+                }
+                for (int i = 0; i < value.Length; i++) Put(_sets[i + 1], value[i]);
+            }
+        }
+
+        private void Put(ColumnSet into, IReadOnlyList<TacSimKitColumn> columns)
+        {
+            var before = into.Columns;
+            into.Columns = columns ?? Array.Empty<TacSimKitColumn>();
+            // Another word in the head changes no row.
+            bool same = before.Count == into.Columns.Count;
+            for (int i = 0; same && i < before.Count; i++) same = before[i].IsRight == into.Columns[i].IsRight && before[i].Grows == into.Columns[i].Grows && before[i].Air == into.Columns[i].Air;
+            if (!same) Forget();
+        }
+
+        /// <summary>How high the head is. Without a word in any column it is only the line over the rows.</summary>
+        internal float HeadHigh => HasHead ? HeadHeight : 1f;
+        private bool HasHead => Columns.Any(column => !string.IsNullOrEmpty(column.Head));
+
+        private ColumnSet SetOf(View view) => _sets[view.IsGroup ? 0 : Mathf.Clamp(view.Row.Set, 0, _sets.Length - 1)];
+
+        /// <summary>
+        /// The part stands at the left end of this column, and the words of its cell behind it, such as a field for an hour in the column of the hours.
+        /// Null: it stands before the acts.
+        /// </summary>
+        internal int? PartColumn
+        {
+            get => _partColumn;
+            set
+            {
+                if (_partColumn == value) return;
+                _partColumn = value;
+                Forget();
             }
         }
 
         /// <summary>All rows are written anew at the next draw.</summary>
         private void Forget()
         {
-            _widths = Array.Empty<float>();
+            foreach (var set in _sets) set.Widths = Array.Empty<float>();
             foreach (var view in _views) view.Written = null;
         }
 
@@ -338,8 +421,9 @@ namespace TacSim.UI
         internal float Draw(IReadOnlyList<TacSimKitTableRow> rows, float width, bool isOld)
         {
             Find(rows);
-            var needs = new float[_columns.Count];
-            WriteHead(needs);
+            SeeParts(rows);
+            var needs = _sets.Select(set => new float[set.Columns.Count]).ToArray();
+            WriteHead(needs[0]);
             string why = _desk.WhyNot;
             float scale = _captions.Count > 0 ? _captions[0].pixelsPerUnit : 1f;
             for (int i = 0; i < rows.Count; i++)
@@ -354,13 +438,17 @@ namespace TacSim.UI
                     Write(view, scale, why);
                     WrittenRows++;
                 }
-                for (int at = 0; at < needs.Length && !view.IsGroup; at++) needs[at] = Mathf.Max(needs[at], view.Needs[at]);
+                if (view.IsGroup || row.Says != null) continue;
+                var of = needs[Array.IndexOf(_sets, SetOf(view))];
+                for (int at = 0; at < of.Length; at++) of[at] = Mathf.Max(of[at], view.Needs[at]);
             }
 
-            var widths = Widths(_columns, needs, width);
-            // The same ones again, so that a row can see at a glance that it stands right.
-            if (widths.AsSpan().SequenceEqual(_widths)) widths = _widths;
-            _widths = widths;
+            for (int i = 0; i < _sets.Length; i++)
+            {
+                var widths = Widths(_sets[i].Columns, needs[i], width);
+                // The same ones again, so that a row can see at a glance that it stands right.
+                if (!widths.AsSpan().SequenceEqual(_sets[i].Widths)) _sets[i].Widths = widths;
+            }
             LayHead(width);
             float y = 0f;
             _standing.Clear();
@@ -368,10 +456,10 @@ namespace TacSim.UI
             {
                 var view = _shown[i];
                 bool isLast = i == _shown.Count - 1;
-                if (view.LaidFor != widths)
+                if (view.LaidFor != SetOf(view).Widths)
                 {
-                    view.Height = view.IsGroup ? LayGroup(view, width) : Lay(view, width);
-                    view.LaidFor = widths;
+                    view.Height = view.IsGroup ? LayGroup(view, width) : view.Row.Says != null ? LaySays(view, width) : Lay(view, width);
+                    view.LaidFor = SetOf(view).Widths;
                 }
                 view.Top = y;
                 TacSimPanelColumn.Stand(view.Root, 0f, y, width, view.Height);
@@ -395,7 +483,7 @@ namespace TacSim.UI
         internal bool DrawRow(TacSimKitTableRow row)
         {
             var view = _shown.Find(one => one.Key == row.Key && !one.IsGroup && row.Group == null);
-            if (view?.Written == null || view.LaidFor != _widths) return false;
+            if (view?.Written == null || view.Row.Says != null || row.Says != null || row.Set != view.Row.Set || view.LaidFor != SetOf(view).Widths) return false;
             var (needs, high) = (view.Needs, view.Height);
             view.Row = row;
             Write(view, view.At.Scale, view.At.WhyNot);
@@ -403,8 +491,25 @@ namespace TacSim.UI
             if (!view.Needs.AsSpan().SequenceEqual(needs)) return false;
             view.Height = Lay(view, view.Root.sizeDelta.x);
             if (view.Height != high) return false;
-            view.LaidFor = _widths;
+            view.LaidFor = SetOf(view).Widths;
             return true;
+        }
+
+        /// <summary>
+        /// Where the part has its place. In a table with one set of columns it is before the acts of every row, so that no button moves when one comes.
+        /// With more sets only those have it whose rows have a part.
+        /// </summary>
+        private void SeeParts(IReadOnlyList<TacSimKitTableRow> rows)
+        {
+            bool other = false;
+            for (int i = 0; i < _sets.Length; i++)
+            {
+                int at = i;
+                bool keeps = _makePart != null && _partColumn == null && (_sets.Length == 1 || rows.Any(row => row.Group == null && row.Set == at && row.Part != null));
+                other |= _sets[i].KeepsPart != keeps;
+                _sets[i].KeepsPart = keeps;
+            }
+            if (other) Forget();
         }
 
         /// <summary>How many rows were written since it was made. One that is as it was is only put in its place.</summary>
@@ -535,7 +640,7 @@ namespace TacSim.UI
 
         private void WriteHead(float[] needs)
         {
-            for (int i = 0; i < _columns.Count; i++)
+            for (int i = 0; i < Columns.Count; i++)
             {
                 if (i == _captions.Count)
                 {
@@ -543,27 +648,28 @@ namespace TacSim.UI
                     TacSimFonts.Wear(made, TacSimFace.Label);
                     _captions.Add(made);
                 }
-                string says = (_columns[i].Head ?? string.Empty).ToUpperInvariant();
+                string says = (Columns[i].Head ?? string.Empty).ToUpperInvariant();
                 if (_captions[i].text != says) _captions[i].text = says;
                 // The one that grows is measured by its cells: a long head there takes nothing from the figures.
-                needs[i] = _columns[i].Grows || says.Length == 0 ? 0f : WidthOf(_captions[i]) + 2f * Side;
+                needs[i] = Columns[i].Grows || says.Length == 0 ? 0f : WidthOf(_captions[i]) + 2f * Columns[i].Air;
             }
-            for (int i = 0; i < _captions.Count; i++) TacSimKitWords.Switch(_captions[i], i < _columns.Count);
+            for (int i = 0; i < _captions.Count; i++) TacSimKitWords.Switch(_captions[i], i < Columns.Count && HasHead);
         }
 
         private void LayHead(float width)
         {
-            TacSimPanelColumn.Stand(_head, 0f, 0f, width, HeadHeight);
+            TacSimPanelColumn.Stand(_head, 0f, 0f, width, HeadHigh);
+            var (columns, widths) = (Columns, _sets[0].Widths);
             float x = 0f;
-            for (int i = 0; i < _columns.Count; i++)
+            for (int i = 0; i < columns.Count; i++)
             {
-                bool atRight = _columns[i].IsRight || i == _columns.Count - 1;
+                bool atRight = columns[i].IsRight || i == columns.Count - 1;
                 var align = atRight ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
                 if (_captions[i].alignment != align) _captions[i].alignment = align;
-                TacSimPanelColumn.Stand(_captions[i].rectTransform, x + Side, 0f, Mathf.Max(0f, _widths[i] - 2f * Side), HeadHeight);
-                x += _widths[i];
+                TacSimPanelColumn.Stand(_captions[i].rectTransform, x + columns[i].Air, 0f, Mathf.Max(0f, widths[i] - 2f * columns[i].Air), HeadHeight);
+                x += widths[i];
             }
-            TacSimPanelColumn.Stand(_headLine.rectTransform, 0f, HeadHeight - 1f, width, 1f);
+            TacSimPanelColumn.Stand(_headLine.rectTransform, 0f, HeadHigh - 1f, width, 1f);
         }
 
         // ---- A row: its words, and what they need ---------------------------------------------------------------
@@ -577,22 +683,25 @@ namespace TacSim.UI
             if (view.IsGroup) WriteGroup(view);
             else
             {
-                view.Needs = new float[_columns.Count];
+                var columns = SetOf(view).Columns;
+                view.Needs = new float[columns.Count];
                 WriteOpen(view);
                 PaintFill(view);
+                WritePart(view);
                 for (int i = 0; i < Mathf.Max(view.Cells.Count, row.Cells?.Length ?? 0); i++)
                 {
                     if (i == view.Cells.Count) view.Cells.Add(new CellView());
                     var cell = row.Cells != null && i < row.Cells.Length ? row.Cells[i] : null;
-                    float need = WriteCell(view, view.Cells[i], cell);
-                    if (cell == null || i >= view.Needs.Length || cell.Span > 1) continue;
-                    view.Needs[i] = need + (i == 0 ? Indent(row) : 0f) + 2f * Side;
+                    float need = WriteCell(view, view.Cells[i], cell), part = PartIn(view, i);
+                    if (i >= view.Needs.Length || cell == null && part <= 0f || cell?.Span > 1) continue;
+                    view.Needs[i] = need + part + (i == 0 ? Indent(row) : 0f) + 2f * columns[i].Air;
                 }
-                Say(ref view.Second, view.Root, row.Second, 12, TacSimFace.Body, TacSimPalette.TextMuted);
+                Say(ref view.Second, view.Root, row.Says ?? row.Second, 12, TacSimFace.Body, TacSimPalette.TextMuted);
                 if (view.Second != null && view.Second.horizontalOverflow != HorizontalWrapMode.Wrap) view.Second.horizontalOverflow = HorizontalWrapMode.Wrap;
                 WriteMarks(view);
-                WritePart(view);
                 if (view.Needs.Length > 0) view.Needs[view.Needs.Length - 1] = NeedOfActs(view);
+                // Its column has no words, and would give all its width to one that lacks some: the ring then stands on the name.
+                if (row.Radio != null && view.Needs.Length > 0) view.Needs[0] = Mathf.Max(view.Needs[0], RadioColumn);
             }
             view.Written = row.Copy();
             view.At = (scale, why);
@@ -632,8 +741,9 @@ namespace TacSim.UI
             var fill = TacSimPalette.Raised(0.05f);
             if (row.IsPicked) fill = TacSimPalette.SelectedFill;
             else if (row.IsOfQuest) fill = TacSimPalette.QuestFill;
+            else if (row.IsNew && !over) fill = TacSimPalette.Raised(0.02f);
             if (!view.Fill.color.Equals(fill)) view.Fill.color = fill;
-            TacSimKitWords.Switch(view.Fill, row.IsPicked || row.IsOfQuest || over);
+            TacSimKitWords.Switch(view.Fill, row.IsPicked || row.IsOfQuest || row.IsNew || over);
         }
 
         private static float Indent(TacSimKitTableRow row) => (row.Dot != null ? DotIndent + DotSize + MarkGap : 0f) + (row.IsOfQuest ? DiamondSize + MarkGap : 0f);
@@ -655,6 +765,15 @@ namespace TacSim.UI
                 view.Diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
             }
             if (view.Diamond != null) TacSimKitWords.Switch(view.Diamond, row.IsOfQuest);
+            if (row.Radio != null && view.Radio == null)
+            {
+                view.Radio = TacSimPanelShapes.Put(view.Root, TacSimPanelShape.Ring, RadioSize, TacSimPalette.ControlBorder);
+                view.RadioDisk = TacSimPanelShapes.Put(view.Root, TacSimPanelShape.Disc, RadioDisk, TacSimPalette.Cyan);
+            }
+            if (view.Radio == null) return;
+            TacSimKitWords.Switch(view.Radio, row.Radio != null);
+            TacSimKitWords.Switch(view.RadioDisk, row.Radio == true);
+            view.Radio.color = row.Radio == true ? TacSimPalette.Cyan : TacSimPalette.ControlBorder;
         }
 
         private void WritePart(View view)
@@ -672,6 +791,9 @@ namespace TacSim.UI
             view.PartShows = view.Row.Part;
         }
 
+        /// <summary>What the part takes of this column, with what is between it and the words.</summary>
+        private float PartIn(View view, int column) => _partColumn == column && view.Part != null && view.Row.Part != null ? view.Part.Root.sizeDelta.x + BehindPart : 0f;
+
         /// <returns>What the cell needs, without the air at its sides.</returns>
         private float WriteCell(View view, CellView on, TacSimKitCell cell)
         {
@@ -680,9 +802,9 @@ namespace TacSim.UI
             var color = ColorOf(cell?.Ink ?? TacSimKitInk.Plain);
             float need = 0f;
             if (Say(ref on.Words, view.Root, parts ? null : cell?.Words, isSmall ? 12 : 13, face, color)) need = WidthOf(on.Words);
-            if (Say(ref on.Unit, view.Root, parts ? null : cell?.Unit, 13, TacSimFace.Number, TacSimPalette.TextMuted)) need += UnitGap + WidthOf(on.Unit);
+            if (Say(ref on.Unit, view.Root, parts ? null : cell?.Unit, 13, cell?.UnitIsWords == true ? TacSimFace.Body : TacSimFace.Number, TacSimPalette.TextMuted)) need += UnitGap + WidthOf(on.Unit);
             if (Say(ref on.First, view.Root, cell?.First, 12, TacSimFace.Body, TacSimPalette.TextMuted)) need = Mathf.Max(need, WidthOf(on.First));
-            if (Say(ref on.Second, view.Root, cell?.Second, 12, cell?.SecondIsFigure == true ? TacSimFace.Number : TacSimFace.Body, TacSimPalette.TextMuted))
+            if (Say(ref on.Second, view.Root, cell?.Second, 12, cell?.SecondIsFigure == true ? TacSimFace.Number : TacSimFace.Body, cell?.SecondInk is { } quiet ? ColorOf(quiet) : TacSimPalette.TextMuted))
             {
                 var mode = cell.SecondIsFigure ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;
                 if (on.Second.horizontalOverflow != mode) on.Second.horizontalOverflow = mode;
@@ -690,6 +812,11 @@ namespace TacSim.UI
                 // A sum under a figure stays on its line while it is short, such as "you get 11,600 cr".
                 else if (cell.IsFigure) need = Mathf.Max(need, Mathf.Min(WidthOf(on.Second) + 2f, LongestSum));
             }
+
+            if (Say(ref on.Third, view.Root, cell?.Third, 12, TacSimFace.Body, cell?.ThirdInk is { } ink ? ColorOf(ink) : TacSimPalette.TextOverWorld) && on.Third.horizontalOverflow != HorizontalWrapMode.Wrap)
+                on.Third.horizontalOverflow = HorizontalWrapMode.Wrap;
+            if (cell?.Tag != null && on.Tag == null) on.Tag = new TacSimKitTag(view.Root, _font);
+            float tag = on.Tag?.Show(cell?.Tag?.Words, cell?.Tag?.Tone ?? TacSimKitTone.Plain) ?? 0f;
 
             on.PartsUsed = parts ? cell.Parts.Count : 0;
             for (int i = 0; i < Mathf.Max(on.Parts.Count, on.PartsUsed); i++)
@@ -708,10 +835,10 @@ namespace TacSim.UI
                 }
                 need = cell.IsStacked ? Mathf.Max(need, WidthOf(part.Text)) : need + WidthOf(part.Text);
             }
-            return cell != null && IsOneLine(cell) ? need : Mathf.Min(need, LeastWords);
+            return Mathf.Max(tag, cell != null && IsOneLine(cell) ? need : Mathf.Min(need, LeastWords));
         }
 
-        private static bool IsOneLine(TacSimKitCell cell) => cell.IsFigure || !string.IsNullOrEmpty(cell.Unit);
+        private static bool IsOneLine(TacSimKitCell cell) => cell.IsFigure || cell.IsWhole || !string.IsNullOrEmpty(cell.Unit);
 
         private PartView MakeWordPart(View view, int cell, int at)
         {
@@ -749,7 +876,7 @@ namespace TacSim.UI
             for (int i = 0; i < Mathf.Max(view.Acts.Count, view.ActsUsed); i++)
             {
                 if (i == view.Acts.Count)
-                    view.Acts.Add(new TacSimKitButton(view.Root, "TableAct", _font, _desk, view.IsGroup ? TacSimKitButton.InGroup : _actHeight, ownLine: false, listens: false) { Fills = true, KeepsName = true });
+                    view.Acts.Add(new TacSimKitButton(view.Root, "TableAct", _font, _desk, view.IsGroup ? TacSimKitButton.InGroup : _actHeight, ownLine: false, listens: false) { Fills = true, KeepsName = true, OnRaised = view.IsGroup });
                 if (i >= view.ActsUsed)
                 {
                     view.Acts[i].Show(null);
@@ -772,7 +899,7 @@ namespace TacSim.UI
             if (row.Widest != null && !view.IsGroup)
                 for (int i = 0; i < row.Widest.Length; i++)
                     if (row.Widest[i] != null && row.Widest[i].Offered && (row.Acts.Length == 1 || i == at)) wide = Mathf.Max(wide, button.WidthFor(row.Widest[i]));
-            return wide > 0f && _makePart != null ? wide : Mathf.Max(wide, button.WidthFor(row.Acts[at]));
+            return wide > 0f && SetOf(view).KeepsPart ? wide : Mathf.Max(wide, button.WidthFor(row.Acts[at]));
         }
 
         private float NeedOfActs(View view)
@@ -781,8 +908,19 @@ namespace TacSim.UI
             foreach (float wide in view.Wide)
                 if (wide > 0f) all += (all > 0f ? Between : 0f) + wide;
             // The part keeps its place also in a row without one.
-            if (_makePart != null) return BeforePart + _partWidth + (all > 0f ? Between + all : 0f) + Side;
-            return all > 0f ? all + Side : 0f;
+            if (SetOf(view).KeepsPart) return BeforePartOf(view) + _partWidth + (all > 0f ? Between + all : 0f) + Side;
+            return all > 0f ? BeforeActsOf(view) + all + Side : 0f;
+        }
+
+        /// <summary>The air of the last column, when its owner said one. Else the column before it has enough.</summary>
+        private float BeforeActsOf(View view) => BeforePartOf(view) is var air && air == BeforePart ? 0f : air;
+
+        /// <summary>A column whose owner said its air has that before the part.</summary>
+        private float BeforePartOf(View view)
+        {
+            var columns = SetOf(view).Columns;
+            float air = columns.Count > 0 ? columns[columns.Count - 1].Air : Side;
+            return air == Side ? BeforePart : air;
         }
 
         /// <returns>Where the first act begins.</returns>
@@ -793,7 +931,7 @@ namespace TacSim.UI
             {
                 float wide = view.Wide[i];
                 // Beside a part the first act takes all that is left, so that the part stands right before it.
-                bool fills = i == 0 && _makePart != null && !view.IsGroup;
+                bool fills = i == 0 && !view.IsGroup && SetOf(view).KeepsPart && view.Row.Acts[i]?.Shape == null;
                 var button = view.Acts[i];
                 if (wide <= 0f)
                 {
@@ -802,7 +940,7 @@ namespace TacSim.UI
                 }
                 if (fills) wide = Mathf.Max(0f, right - from);
                 button.Show(view.Row.Acts[i], wide);
-                var to = new Vector2(right - wide, -Mathf.Floor((height - button.Root.sizeDelta.y) / 2f));
+                var to = new Vector2(right - wide, -(view.Row.FromTop ? TopAir : Mathf.Floor((height - button.Root.sizeDelta.y) / 2f)));
                 if (button.Root.anchoredPosition != to) button.Root.anchoredPosition = to;
                 right -= wide + Between;
             }
@@ -811,65 +949,89 @@ namespace TacSim.UI
 
         // ---- Laying out -----------------------------------------------------------------------------------------
 
+        /// <summary>A row that is only a text.</summary>
+        private float LaySays(View view, float width)
+        {
+            float words = SmallLine * TacSimKitWords.Lines(view.Second, view.Row.Says, width - 2f * Side), all = SaysTop + words + TopAir + 1f;
+            TacSimPanelColumn.Stand(view.Second.rectTransform, Side, SaysTop, width - 2f * Side, words);
+            TacSimPanelColumn.Stand(view.Fill.rectTransform, 0f, 0f, width, all);
+            return all;
+        }
+
         private float Lay(View view, float width)
         {
             var row = view.Row;
-            int columns = _columns.Count, cells = Mathf.Min(row.Cells?.Length ?? 0, columns);
+            var set = SetOf(view);
+            int columns = set.Columns.Count, cells = Mathf.Min(row.Cells?.Length ?? 0, columns);
             float indent = Indent(row);
             // First how high each cell is.
             var heights = new float[Mathf.Max(cells, 1)];
             float first = 0f, rest = 0f;
             bool hasSecond = !string.IsNullOrEmpty(row.Second);
             int under = hasSecond ? Mathf.Clamp(row.SecondSpan, 1, columns) : 0;
+            (float Left, float Room) Of(int i, float x)
+            {
+                float air = set.Columns[i].Air, left = x + air + PartIn(view, i) + (i == 0 ? indent : 0f);
+                return (left, Mathf.Max(0f, x + Across(set, i, row.Cells[i].Span) - air - left));
+            }
             float x = 0f;
             for (int i = 0; i < cells; i++)
             {
                 if (row.Cells[i] != null)
                 {
-                    float left = x + Side + (i == 0 ? indent : 0f);
-                    heights[i] = LayCell(view.Cells[i], row.Cells[i], left, Mathf.Max(0f, x + Across(i, row.Cells[i].Span) - Side - left), IsRight(i, row.Cells[i]), 0f, measuresOnly: true);
+                    var (left, room) = Of(i, x);
+                    heights[i] = LayCell(view.Cells[i], row.Cells[i], left, room, IsRight(set, i, row.Cells[i]), 0f, measuresOnly: true);
                 }
                 if (i < under) first = Mathf.Max(first, heights[i]);
                 else rest = Mathf.Max(rest, heights[i]);
-                x += _widths[i];
+                x += set.Widths[i];
             }
             float secondWide = 0f, second = 0f;
             if (hasSecond)
             {
-                secondWide = Mathf.Max(0f, Across(0, under) - 2f * Side - indent);
+                secondWide = Mathf.Max(0f, Across(set, 0, under) - 2f * Side - indent);
                 second = SmallLine * TacSimKitWords.Lines(view.Second, row.Second, secondWide);
             }
-            float height = Mathf.Max(_rowHeight, Mathf.Max(first + second, rest) + Air);
+            float words = Mathf.Max(first + second, rest), height = Mathf.Max(Mathf.Max(_rowHeight, row.LeastHeight), words + (row.FromTop ? 2f * TopAir + 1f : Air));
 
-            float top = Mathf.Floor((height - first - second) / 2f);
+            float top = row.FromTop ? TopAir : Mathf.Floor((height - first - second) / 2f);
             x = 0f;
             for (int i = 0; i < cells; i++)
             {
                 if (row.Cells[i] != null)
                 {
-                    float left = x + Side + (i == 0 ? indent : 0f);
+                    var (left, room) = Of(i, x);
                     // The cells over the second line begin with it, on one line. Each of the others stands in the middle.
-                    float y = i < under ? top : Mathf.Floor((height - heights[i]) / 2f);
-                    LayCell(view.Cells[i], row.Cells[i], left, Mathf.Max(0f, x + Across(i, row.Cells[i].Span) - Side - left), IsRight(i, row.Cells[i]), y, measuresOnly: false);
+                    float y = i < under || row.FromTop ? top : Mathf.Floor((height - heights[i]) / 2f);
+                    // A pill is higher than a line, and its words stand beside those of the first one.
+                    if (row.FromTop && row.Cells[i].Tag != null) y += 1f;
+                    LayCell(view.Cells[i], row.Cells[i], left, room, IsRight(set, i, row.Cells[i]), y, measuresOnly: false);
                 }
-                x += _widths[i];
+                x += set.Widths[i];
             }
             if (hasSecond) TacSimPanelColumn.Stand(view.Second.rectTransform, Side + indent, top + first, secondWide, second);
 
             // The marks stand beside the first line of the name.
-            float nameTop = under > 0 ? top : Mathf.Floor((height - heights[0]) / 2f), mark = Side;
+            float nameTop = under > 0 || row.FromTop ? top : Mathf.Floor((height - heights[0]) / 2f), mark = Side;
             if (row.Dot != null)
             {
                 TacSimPanelColumn.Stand(view.Dot.rectTransform, mark + DotIndent, nameTop + (NameLine - DotSize) / 2f, DotSize, DotSize);
                 mark += DotIndent + DotSize + MarkGap;
             }
             if (row.IsOfQuest) TacSimPanelColumn.Stand(view.Diamond.rectTransform, mark, nameTop + (NameLine - DiamondSize) / 2f, DiamondSize, DiamondSize);
+            if (row.Radio != null)
+            {
+                float ring = Mathf.Floor((height - RadioSize) / 2f);
+                TacSimPanelColumn.Stand(view.Radio.rectTransform, Side, ring, RadioSize, RadioSize);
+                TacSimPanelColumn.Stand(view.RadioDisk.rectTransform, Side + (RadioSize - RadioDisk) / 2f, ring + (RadioSize - RadioDisk) / 2f, RadioDisk, RadioDisk);
+            }
 
-            float last = width - (columns > 0 ? _widths[columns - 1] : 0f) + (_makePart != null ? BeforePart : 0f);
+            float last = width - (columns > 0 ? set.Widths[columns - 1] : 0f) + (set.KeepsPart ? BeforePartOf(view) : 0f);
             if (view.Part != null)
             {
                 var root = view.Part.Root;
-                var to = new Vector2(last, -Mathf.Floor((height - root.sizeDelta.y) / 2f));
+                float at = _partColumn is { } its && its < columns ? StartOf(set, its) : last;
+                var to = new Vector2(at, -(row.FromTop ? TopAir : Mathf.Floor((height - root.sizeDelta.y) / 2f)));
                 if (root.anchoredPosition != to) root.anchoredPosition = to;
             }
             LayActs(view, width, height, last + _partWidth + Between);
@@ -881,15 +1043,18 @@ namespace TacSim.UI
         }
 
         /// <summary>A sentence over several columns begins at the first of them, also where their figures stand at the right.</summary>
-        private bool IsRight(int column, TacSimKitCell cell) => _columns[column].IsRight && (cell.Span <= 1 || IsOneLine(cell));
+        private static bool IsRight(ColumnSet set, int column, TacSimKitCell cell) => set.Columns[column].IsRight && (cell.Span <= 1 || IsOneLine(cell));
 
         /// <summary>The width of a cell with the columns that it goes over.</summary>
-        private float Across(int from, int span)
+        private static float Across(ColumnSet set, int from, int span)
         {
             float wide = 0f;
-            for (int i = from; i < Mathf.Min(from + Mathf.Max(1, span), _columns.Count); i++) wide += _widths[i];
+            for (int i = from; i < Mathf.Min(from + Mathf.Max(1, span), set.Columns.Count); i++) wide += set.Widths[i];
             return wide;
         }
+
+        /// <summary>Where the words of a column begin.</summary>
+        private static float StartOf(ColumnSet set, int column) => (column > 0 ? Across(set, 0, column) : 0f) + set.Columns[column].Air;
 
         /// <returns>The height of its words.</returns>
         private static float LayCell(CellView on, TacSimKitCell cell, float left, float room, bool isRight, float top, bool measuresOnly)
@@ -927,6 +1092,18 @@ namespace TacSim.UI
                 float high = SmallLine * (cell.SecondIsFigure ? 1 : TacSimKitWords.Lines(on.Second, cell.Second, room));
                 if (!measuresOnly) Hang(on.Second, isRight, left, y, room, high);
                 y += high;
+            }
+            if (!string.IsNullOrEmpty(cell.Third))
+            {
+                // A little air over it: it is another sentence.
+                float high = 1f + SmallLine * TacSimKitWords.Lines(on.Third, cell.Third, room);
+                if (!measuresOnly) Hang(on.Third, isRight, left, y + 1f, room, high - 1f);
+                y += high;
+            }
+            if (cell.Tag != null)
+            {
+                if (!measuresOnly) on.Tag.Stand(left + room - on.Tag.Width, top);
+                y = Mathf.Max(y, top + TacSimKitTag.Height);
             }
             return y - top;
         }
@@ -1015,26 +1192,51 @@ namespace TacSim.UI
             int used = 0;
             float y = 0f;
             view.Says.Clear();
-            void Put(string says, TacSimKitLine.Tone tone)
+            view.Deed = null;
+            void Put(string says, TacSimKitLine.Tone tone, float? end = null)
             {
                 // Two acts can be off for one reason.
                 if (string.IsNullOrEmpty(says) || view.Says.Contains(says)) return;
                 view.Says.Add(says);
                 if (used == view.Lines.Count) view.Lines.Add(new TacSimKitLine(view.Root, _font));
                 var line = view.Lines[used++];
+                if (row.LineFrom is { } from)
+                {
+                    var set = SetOf(view);
+                    float left = StartOf(set, from);
+                    if (y > 0f) y += 4f;
+                    float all = line.Show(says, tone, width - Side - left);
+                    line.Root.anchoredPosition = new Vector2(left, -top - y);
+                    y += all;
+                    return;
+                }
                 // Words that wrap get a little more than they need: with a hair less the last one would go on a line of its own.
                 float wide = Mathf.Min(line.WidthOf(says) + 2f, width - 2f * Side);
                 if (y > 0f) y += 4f;
                 float high = line.Show(says, tone, wide);
-                line.Root.anchoredPosition = new Vector2(width - Side - wide, -top - y);
+                line.Root.anchoredPosition = new Vector2(Mathf.Max(Side, (end ?? width - Side) - wide), -top - y);
                 y += high;
             }
             for (int i = 0; i < view.ActsUsed; i++)
             {
                 var (state, says) = view.Stands[i];
                 if (says == view.At.WhyNot) continue;
-                if (state == TacSimKitState.Armed) Put(Joined(says, row.Then), TacSimKitLine.Tone.Deed);
-                else Put(says, TacSimKitLine.Tone.Reason);
+                // In the head of a group the next button can be one that is on. So each sentence ends with its own button, or with the last one that it is for.
+                float? end = null;
+                if (view.IsGroup)
+                {
+                    int last = i;
+                    for (int next = i + 1; next < view.ActsUsed; next++)
+                        if (view.Stands[next].Line == says) last = next;
+                    var button = view.Acts[last].Root;
+                    end = button.anchoredPosition.x + button.sizeDelta.x;
+                }
+                if (state == TacSimKitState.Armed)
+                {
+                    Put(Joined(says, row.Then), TacSimKitLine.Tone.Deed, end);
+                    view.Deed = (Joined(says, row.Then), top + y);
+                }
+                else Put(says, TacSimKitLine.Tone.Reason, end);
             }
             Put(row.Under, row.IsRefused ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
             for (int i = used; i < view.Lines.Count; i++) view.Lines[i].Show(null, TacSimKitLine.Tone.Quiet, 0f);
@@ -1128,6 +1330,17 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>What the second press of the act that waits does, and how far down that sentence ends. Null while none waits.</summary>
+        internal (string Says, float Foot)? Deed
+        {
+            get
+            {
+                foreach (var view in _shown)
+                    if (view.Deed is { } deed) return (deed.Says, view.Top + deed.Foot);
+                return null;
+            }
+        }
+
         public void AddPlaces(List<TacSimKitPlace> into)
         {
             foreach (var view in _shown)
@@ -1182,6 +1395,8 @@ namespace TacSim.UI
                 Add(unit.Length == 0 ? Of(cell.Words) : $"{Of(cell.Words)} {unit}".Trim());
                 if (cell.PartsUsed > 0) Add(string.Join(view.Row.Cells[i].IsStacked ? " / " : " ", cell.Parts.Take(cell.PartsUsed).Where(part => part.Box.gameObject.activeSelf).Select(part => part.Text.text)));
                 Add(Of(cell.Second));
+                Add(Of(cell.Third));
+                Add(cell.Tag?.Says);
             }
             Add(Of(view.Aside));
             Add(Of(view.Second));

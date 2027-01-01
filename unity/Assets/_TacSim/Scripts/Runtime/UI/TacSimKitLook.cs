@@ -12,7 +12,8 @@ namespace TacSim.UI
     {
         private static readonly Color Clear = new Color(0f, 0f, 0f, 0f);
 
-        internal static (TacSimSkin Skin, Color Words, bool Dashed) Of(TacSimKitKind kind, TacSimKitState state, bool over, bool held)
+        /// <param name="onRaised">It stands on a raised card, where the fill of a button that is off would not be seen: it is as dark as the panel there.</param>
+        internal static (TacSimSkin Skin, Color Words, bool Dashed) Of(TacSimKitKind kind, TacSimKitState state, bool over, bool held, bool onRaised = false)
         {
             bool ends = kind == TacSimKitKind.Destructive;
             switch (state)
@@ -22,7 +23,7 @@ namespace TacSim.UI
                         ? (new TacSimSkin(TacSimPalette.Red, TacSimPalette.Red), TacSimPalette.OnRed, false)
                         : (new TacSimSkin(TacSimPalette.Text, TacSimPalette.Text), TacSimPalette.OnLight, false);
                 case TacSimKitState.Sent: return (new TacSimSkin(Clear, TacSimPalette.Raised(0.40f)), TacSimPalette.TextMuted, true);
-                case TacSimKitState.Off: return (new TacSimSkin(TacSimPalette.Raised(0.08f), Clear), TacSimPalette.TextOff, false);
+                case TacSimKitState.Off: return (new TacSimSkin(onRaised ? TacSimPalette.PanelSolid : TacSimPalette.Raised(0.08f), Clear), TacSimPalette.TextOff, false);
                 case TacSimKitState.Unknown: return (new TacSimSkin(Clear, TacSimPalette.Raised(0.30f)), TacSimPalette.TextOff, true);
             }
             if (kind == TacSimKitKind.Quest) return Filled(TacSimPalette.Amber, TacSimPalette.OnAmber, over, held);

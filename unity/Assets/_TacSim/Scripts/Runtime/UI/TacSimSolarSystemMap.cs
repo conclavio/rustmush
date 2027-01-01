@@ -20,6 +20,9 @@ namespace TacSim.UI
         public event Action OnRefreshChartRequested;
         public event Action<string> OnCommandRequested;
         public event Action<string> OnOpenSailingPlanRequested;
+        /// <summary>The player adds a departure: the line `+ship/order depart ...` and the place. The chart closes, and the page with the orders under "To file" opens. Nothing is sent.</summary>
+        public event Action<string, string> OnAddToPlanRequested;
+        internal void AddToPlan(string order, string venue) => OnAddToPlanRequested?.Invoke(order, venue);
         /// <summary>The body and the site, or two nulls for the ground where the ship lies.</summary>
         public event Action<string, string> OnOpenGroundChartRequested;
         public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;

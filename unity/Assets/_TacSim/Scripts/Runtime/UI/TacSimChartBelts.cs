@@ -35,7 +35,7 @@ namespace TacSim.UI
         private readonly RectTransform _table;
         private readonly TacSimKitList _list;
         private readonly TacSimKitLine _missing;
-        private readonly TacSimChartCard _card;
+        private readonly TacSimKitCard _card;
         private string _shownBelt;
 
         internal TacSimChartBelts(TacSimSolarSystemMap map)
@@ -48,11 +48,11 @@ namespace TacSim.UI
             _table = TacSimBarParts.Box(_root, TableName);
             _list = new TacSimKitList(_table, map.Font, map.Desk, map.AskForChart, Columns(true), TacSimKitTable.Tall);
             _missing = new TacSimKitLine(_root, map.Font);
-            _card = new TacSimChartCard(_root, CardName, map.Font, map.Desk);
+            _card = new TacSimKitCard(_root, CardName, map.Font, map.Desk);
         }
 
         internal TacSimKitList List => _list;
-        internal TacSimChartCard Card => _card;
+        internal TacSimKitCard Card => _card;
         internal IReadOnlyList<string> Rows => _list.Table.Shown;
         /// <summary>The act that takes the ship to the picked belt, or null.</summary>
         internal TacSimKitButton WayThere => _card.ButtonOf(UndockId) ?? _card.ButtonOf(AutopilotId);
@@ -81,7 +81,7 @@ namespace TacSim.UI
             float left = _filter.LayOut(size.x, 0f);
             TacSimPanelColumn.Stand(_caption.rectTransform, 0f, CaptionTop, Mathf.Max(0f, left - 12f), CaptionHeight);
 
-            var stand = TacSimChartStand.Of(state);
+            var stand = TacSimShipStand.Of(state);
             var belts = TacSimBelts.Of(state.Trade, state.Frame);
             var picked = state.Pick.Kind == TacSimChartPicks.Belt ? belts.Find(belt => belt.Id == state.Pick.Belt) : null;
             var shown = belts.Where(belt => on == TacSimSolarSystemMap.OrbitalClusterZoneFilter.All || belt.IsCore == (on == TacSimSolarSystemMap.OrbitalClusterZoneFilter.Core)).ToList();
@@ -97,7 +97,7 @@ namespace TacSim.UI
         // ---- The table ------------------------------------------------------------------------------------------
 
         /// <returns>How high it is, with what stands under it.</returns>
-        private float DrawTable(TacSimChartState state, List<TacSimBelt> belts, TacSimBelt picked, TacSimChartStand stand, Vector2 size)
+        private float DrawTable(TacSimChartState state, List<TacSimBelt> belts, TacSimBelt picked, TacSimShipStand stand, Vector2 size)
         {
             // The belts stand there without a chart too. Then nothing in the table has a distance, and a line says why, once.
             var data = JsonNode.NewObject();
@@ -115,7 +115,7 @@ namespace TacSim.UI
             float needs = TacSimKitTable.HeadHeight + rows.Count * TacSimKitTable.Tall, room = size.y - TableTop - high;
             for (int i = 0; i < 2; i++)
             {
-                float table = TacSimChartCard.Share(room, needs).Table;
+                float table = TacSimKitCard.Share(room, needs).Table;
                 _list.Place(0f, TableTop, size.x, table);
                 _list.Draw(view, rows, string.Empty);
                 // Why nothing can be sent stands in it as well, and a row with more words is higher.
@@ -158,9 +158,9 @@ namespace TacSim.UI
         // ---- The card -------------------------------------------------------------------------------------------
 
         /// <summary>It lies where a passage starts, and is not cleared yet.</summary>
-        private static bool IsAtBerth(TacSimChartStand stand) => stand.HasShip && !stand.IsAtNoBerth && !stand.HasPassage;
+        private static bool IsAtBerth(TacSimShipStand stand) => stand.HasShip && !stand.IsAtNoBerth && !stand.HasPassage;
 
-        private void DrawCard(TacSimChartState state, TacSimBelt belt, TacSimChartStand stand)
+        private void DrawCard(TacSimChartState state, TacSimBelt belt, TacSimShipStand stand)
         {
             _card.Begin(belt?.Id ?? string.Empty);
             if (belt == null)
@@ -190,10 +190,10 @@ namespace TacSim.UI
             _card.Small(NoPort, underFigure: false);
 
             var way = isThere || !stand.HasShip ? null : stand.IsAtNoBerth ? Autopilot(state, stand, belt) : Undock(stand, belt, passage);
-            _card.Foot(way?.Id == UndockId && way.Label == UndockWords(belt) && !way.IsOn ? TacSimChartActs.WhyNot(trade, passage) : null, act => act.Id == UndockId ? ThenOf(passage) : null, new[] { way, PortNear(state, belt) }, new[] { LicenseOf(trade) });
+            _card.Foot(way?.Id == UndockId && way.Label == UndockWords(belt) && !way.IsOn ? TacSimTripActs.WhyNot(trade, passage) : null, act => act.Id == UndockId ? ThenOf(passage) : null, new[] { way, PortNear(state, belt) }, new[] { LicenseOf(trade) });
         }
 
-        private static string FlightWords(TacSimChartStand stand, TacSimPassage passage)
+        private static string FlightWords(TacSimShipStand stand, TacSimPassage passage)
         {
             if (!stand.HasShip) return "not known without a ship";
             if (stand.IsAtNoBerth) return "not known before the press";
@@ -267,7 +267,7 @@ namespace TacSim.UI
 
         private static string UndockWords(TacSimBelt belt) => $"Undock for {belt.Label}";
 
-        private static TacSimAct Undock(TacSimChartStand stand, TacSimBelt belt, TacSimPassage passage)
+        private static TacSimAct Undock(TacSimShipStand stand, TacSimBelt belt, TacSimPassage passage)
         {
             string stop = stand.Stop ?? (stand.IsDeparting ? "Cleared to leave" : stand.IsUnderWay ? "Under way" : null);
             if (stop != null) return new TacSimAct { Id = UndockId, Label = stop };
@@ -283,13 +283,13 @@ namespace TacSim.UI
         private static string ThenOf(TacSimPassage passage)
         {
             if (!(passage?.IcSecs is { } secs)) return null;
-            string says = TacSimChartActs.There(secs >= GameDay ? passage.OwnTime : TacSimPassage.OwnSpan(secs), passage);
+            string says = TacSimTripActs.There(secs >= GameDay ? passage.OwnTime : TacSimPassage.OwnSpan(secs), passage);
             if (passage.BurnT is { } burn && passage.TankT is { } tank) says += $" Takes {burn} of {tank} t of fuel{(passage.TankLeftT is { } left ? $", and {TacSimChartWords.TonnesAre(left)} left on arrival" : string.Empty)}.";
-            string duty = TacSimChartActs.Duty(passage);
+            string duty = TacSimTripActs.Duty(passage);
             return duty.Length > 0 ? $"{says} {duty}" : says;
         }
 
-        private static TacSimAct Autopilot(TacSimChartState state, TacSimChartStand stand, TacSimBelt belt)
+        private static TacSimAct Autopilot(TacSimChartState state, TacSimShipStand stand, TacSimBelt belt)
         {
             string line = $"+helm/autopilot {belt.Id}";
             if (stand.Stop != null) return new TacSimAct { Id = AutopilotId, Label = stand.Stop };

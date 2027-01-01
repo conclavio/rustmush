@@ -6,8 +6,8 @@ using TacSim.World;
 namespace TacSim.Space
 {
     /// <summary>
-    /// A port or a landing site of the solar chart. The feed has a row for each one that the ship can clear for from here, and the others are in
-    /// the reference: they have a name and a body, and no more until the server sends it.
+    /// A port or a landing site of the solar chart. The feed has a row with a flight for each one that the ship can clear for from here, and one
+    /// with what it is for each other market port. A landing site without a flight is in the reference alone: it has a name and a body.
     /// </summary>
     public sealed class SolarChartPlace
     {
@@ -29,7 +29,7 @@ namespace TacSim.Space
     public sealed partial class TacSimSolarChartFrame
     {
         private List<SolarChartPlace> _places;
-        private (int Routes, string Port, string Body) _placesOf;
+        private (int Routes, int Others, string Port, string Body) _placesOf;
 
         /// <summary>
         /// The ports and sites of the reference in its order, and then each place of the feed that is not in it. A place with a flight has the body
@@ -39,7 +39,7 @@ namespace TacSim.Space
         {
             get
             {
-                var of = (Routes.Count, Vantage.Port, Vantage.Body);
+                var of = (Routes.Count, OtherPorts.Count, Vantage.Port, Vantage.Body);
                 if (_places != null && _placesOf == of) return _places;
                 _placesOf = of;
                 return _places = MakePlaces();
@@ -62,6 +62,12 @@ namespace TacSim.Space
                 place.Route ??= route;
                 if (route.Body.Length > 0) place.Body = route.Body;
                 place.About = route.About;
+            }
+            foreach (var other in OtherPorts)
+            {
+                var place = places.Find(one => string.Equals(one.Venue, other.Venue, StringComparison.OrdinalIgnoreCase));
+                if (place == null) places.Add(place = new SolarChartPlace { Venue = other.Venue, Name = other.Name.Length > 0 ? other.Name : other.Venue });
+                place.About ??= other.About;
             }
             var port = places.Find(one => one.IsHere);
             if (port == null) return places;

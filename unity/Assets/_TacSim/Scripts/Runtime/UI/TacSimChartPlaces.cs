@@ -64,9 +64,7 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(_root, 0f, 0f, size.x, size.y);
             _drawnWith = Untold;
             string picked = state.Pick.Kind == TacSimChartPicks.Place ? state.Pick.Port : null;
-            // The act has one number for all places. That a departure for the last one is on its way says nothing of this one.
-            if (picked != _picked) _map.Desk.WasRead(TacSimChartActs.DepartId);
-            var stand = TacSimChartStand.Of(state);
+            var stand = TacSimShipStand.Of(state);
             var trades = new TacSimChartTrades(state);
             Quest = TacSimChartQuest.Of(state);
             Acts = TacSimChartActs.Of(_map, state, state.Pick.Place, Quest);
@@ -76,7 +74,7 @@ namespace TacSim.UI
             float top = DrawOver(state, stand, rows, size.x), room = size.y - top;
             List.Table.Columns = TacSimChartRows.Columns(state, stand.IsAway);
             DrawTable(state, rows, top, size.x);
-            var (table, card) = TacSimChartCard.Share(room, List.Needs);
+            var (table, card) = TacSimKitCard.Share(room, List.Needs);
             if (table != _high)
             {
                 _high = table;
@@ -85,7 +83,7 @@ namespace TacSim.UI
             // A press on a row leaves the rows where they are. A pick from the picture brings its row into sight.
             if (picked != null && picked != _picked && !_isOwnPick) List.Show(picked);
             (_picked, _isOwnPick) = (picked, false);
-            Card.Draw(state, trades, Quest, Acts, top + table + TacSimChartCard.Gap, size.x, card);
+            Card.Draw(state, trades, Quest, Acts, top + table + TacSimKitCard.Gap, size.x, card);
         }
 
         private void DrawTable(TacSimChartState state, List<TacSimKitTableRow> rows, float top, float width)
@@ -122,7 +120,7 @@ namespace TacSim.UI
         }
 
         /// <returns>How far down the table begins.</returns>
-        private float DrawOver(TacSimChartState state, TacSimChartStand stand, List<TacSimKitTableRow> rows, float width)
+        private float DrawOver(TacSimChartState state, TacSimShipStand stand, List<TacSimKitTableRow> rows, float width)
         {
             float y = 0f;
             string figures = state.Frame == null || !stand.IsAway ? string.Empty : $"{(stand.IsInFreeFlight ? "The ship is in free flight. " : string.Empty)}Figures from {state.Frame.Vantage.Port}, with a full hold.";

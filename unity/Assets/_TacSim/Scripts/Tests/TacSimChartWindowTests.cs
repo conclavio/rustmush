@@ -351,7 +351,7 @@ namespace TacSim.Tests
             var map = stage.Hud.SolarMap;
             map.SetOpen(true);
             stage.Server.Commands.Clear();
-            var act = new TacSimAct { Id = "chart:depart", Label = "Queue depart", Command = "+ship/order depart stickney", Names = "leaves for Stickney Yards at once" };
+            var act = new TacSimAct { Id = "chart:depart", Label = "Undock", Command = "+ship/undock stickney", Names = "leaves for Stickney Yards at once" };
             map.Desk.Press(act);
             Assert.IsTrue(map.Desk.IsArmed(act));
             stage.Hud.InventoryModal.SetOpen(true);
@@ -370,7 +370,7 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(stage.Server.Commands);
             map.Desk.Press(act);
             stage.Pass(10);
-            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, stage.Server.Commands);
+            CollectionAssert.AreEqual(new[] { "+ship/undock stickney" }, stage.Server.Commands);
         }
 
         [Test]

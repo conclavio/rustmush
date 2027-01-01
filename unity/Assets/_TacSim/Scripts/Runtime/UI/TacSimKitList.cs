@@ -361,7 +361,7 @@ namespace TacSim.UI
         private readonly RectTransform _box;
         private readonly TacSimKitDesk _desk;
         private readonly Action _again;
-        private readonly float _head, _side, _reach;
+        private readonly float _side, _reach;
         private readonly Text _title, _aside, _says, _foot;
         private readonly RectTransform _view, _content, _rowsBox, _notices;
         private readonly ScrollRect _scroll;
@@ -413,7 +413,6 @@ namespace TacSim.UI
             _box = box;
             _desk = desk;
             _again = again;
-            _head = isTable ? TacSimKitTable.HeadHeight : Head;
             _side = isTable ? TacSimKitTable.Side : TacSimKitRows.Side;
             _reach = isTable ? PaneReach : 0f;
 
@@ -479,12 +478,15 @@ namespace TacSim.UI
         internal TacSimKitRows Rows => _rows;
         /// <summary>Null in a list with plain rows.</summary>
         internal TacSimKitTable Table { get; }
+        private float HeadHigh => Table?.HeadHigh ?? Head;
         /// <summary>How high all is that scrolls.</summary>
         internal float ContentHeight => _y;
         /// <summary>How high it has to be to show all of it without a scroll: down to its rows, and all of them. It holds after a draw.</summary>
         internal float Needs => _paneTop + _y;
         /// <summary>How far down it is scrolled.</summary>
         internal float Down => _content.anchoredPosition.y;
+        /// <summary>What the second press of the act that waits does, and how high the list has to be to show that sentence whole, as far down as it is scrolled now. Null while none waits.</summary>
+        internal (string Says, float Needs)? Deed => Table?.Deed is { } deed && IsUsed(_rowsBox) ? (deed.Says, _paneTop + _rowsAt + deed.Foot - Down) : ((string, float)?)null;
         /// <summary>How many times it was drawn.</summary>
         internal int Drawings { get; private set; }
 
@@ -584,8 +586,8 @@ namespace TacSim.UI
             if (has && view.Trouble != null) OldNotice(view.Notice);
             float pinned = pins ? _y : 0f;
             Switch(_notices, pins && pinned > 0f);
-            TacSimPanelColumn.Stand(_notices, 0f, _head, _width, pinned);
-            _paneTop = _head + pinned;
+            TacSimPanelColumn.Stand(_notices, 0f, HeadHigh, _width, pinned);
+            _paneTop = HeadHigh + pinned;
             TacSimPanelColumn.Stand(_view, -_reach, _paneTop, _width + 2f * _reach, Room);
             if (pins)
             {
@@ -768,7 +770,7 @@ namespace TacSim.UI
         /// <summary>The line over a part, which takes no room of its own. The head of a table has one already.</summary>
         private void Rule()
         {
-            if (Table != null && _y <= 0f && (_at == _notices || _paneTop <= _head)) return;
+            if (Table != null && _y <= 0f && (_at == _notices || _paneTop <= HeadHigh)) return;
             if (_rulesUsed == _rules.Count)
             {
                 var made = TacSimBarParts.Box(_at, "Rule").gameObject.AddComponent<Image>();

@@ -240,7 +240,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "ceres", "isidis" }, _trade.Passages.Ports.Select(port => port.Venue));
             Assert.AreEqual("Kirkwood Depot", _trade.Passages.Ports[0].Via[0].Label);
             Assert.AreEqual("isidis", _trade.Passages.Next(" Isidis"));
-            Assert.AreEqual("ceres", _trade.Passages.Next("stickney"));
+            Assert.IsNull(_trade.Passages.Next("stickney"), "nobody picked one of the two");
             Pass(5_000);
             Assert.AreEqual(2, Asked.Count);
         }
@@ -496,8 +496,7 @@ namespace TacSim.Tests
                     ""key"": ""return_cargo"", ""title"": ""Return Cargo"",
                     ""checkpoints"": [{ ""id"": ""return_to_ceres"", ""title"": ""Return to Ceres Freeport (+ship/plan ceres)"", ""checked"": false }] }] }")));
                 hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: true);
-                StringAssert.Contains("[FUEL SHORT]", hud.SailingOutputSnapshot);
-                StringAssert.Contains("[FUEL SHORT]", hud.SailingQuestBannerText);
+                StringAssert.Contains("Fuel 42 of 59 t · 17 t short", hud.SailingOutputSnapshot);
                 Assert.IsTrue(hud.IsSailingUndockShown);
 
                 var away = LoadedShip();
@@ -508,10 +507,7 @@ namespace TacSim.Tests
                 away["ship"]["voyage"] = JsonNode.Parse(@"{ ""status"": ""under_way"", ""destination"": ""Ceres Freeport"", ""leg"": 1, ""legs"": 1, ""eta_real_seconds"": 21342 }");
                 trade.ApplyPortTradeFeed(away);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
-                StringAssert.Contains("Under way for Ceres Freeport", hud.SailingOutputSnapshot);
-                StringAssert.Contains("arrives in 05:55:4", hud.SailingOutputSnapshot);
-                StringAssert.Contains(TacSimPassages.FuelIsSpent, hud.SailingOutputSnapshot);
-                StringAssert.Contains("[IN TRANSIT]", hud.SailingQuestBannerText);
+                StringAssert.Contains("Time left\n5 h 55 min\nthere ", hud.SailingOutputSnapshot);
                 foreach (string words in new[] { hud.SailingOutputSnapshot, hud.SailingQuestBannerText, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
                 {
                     StringAssert.DoesNotContain("SHORT", words);
@@ -524,8 +520,9 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(away);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
                 Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(hud.QuestJournal.GetTrackedActiveQuest(), out string tracker, out _));
-                foreach (string words in new[] { tracker, hud.SailingQuestBannerText, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
+                foreach (string words in new[] { tracker, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
                     StringAssert.Contains("Under way for Aitken Highport", words);
+                StringAssert.DoesNotContain("Ceres", hud.Departure.Words);
                 foreach (string words in new[] { tracker, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
                     StringAssert.DoesNotContain("Ceres", words);
             }
@@ -563,7 +560,8 @@ namespace TacSim.Tests
                 StringAssert.Contains(Says, TacSimQuestJournal.DepartureMarkup(trade, hud.BoundPort));
 
                 hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: true);
-                StringAssert.Contains(Says, hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 42 of 59 t · 17 t short", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 146 of 10 crew-days", hud.SailingOutputSnapshot);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
                 hud.TriggerSailingUndockForTests();
                 Assert.IsFalse(sent.Exists(line => line.StartsWith("+ship/undock")));

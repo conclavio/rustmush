@@ -66,7 +66,7 @@ namespace TacSim.Tests
         {
             using var desk = new Desk(Frame(Ship(), credits: 1_580_000));
             Assert.AreEqual("Ceres → Stickney | 200 | 280 | +80 · 40% | 2,142 t | 79 t · cash | 5 h 21 min | 2,300 cr | +4,020 cr | +751 cr | " +
-                "Refined first, as structural alloy stock, Stickney pays +79 cr a tonne more, before the works fee. It takes 10 t. | Load plan", desk.Row("Ceres → Stickney | 200"));
+                "Refined first, as structural alloy stock, Stickney pays +79 cr a tonne more, before the works fee. It takes 10 t. | Add to the plan", desk.Row("Ceres → Stickney | 200"));
             StringAssert.EndsWith("| No route from Ceres Freeport, so no flight and nothing to work out.", desk.Row("Ceres → Voltaire"));
             StringAssert.EndsWith("| Flight not known from here. Times are known only from this port.", desk.Row("Ligeia → Aitken"));
             StringAssert.Contains(TacSimSpreadsView.Foot, desk.Words);
@@ -113,19 +113,20 @@ namespace TacSim.Tests
             Assert.AreEqual(wide > 1600f, desk.Table.Shown.Any(line => line.StartsWith("Ceres Freeport → Stickney Yards |")), "a wide window has room for the whole names");
         }
 
-        // ---- Load plan --------------------------------------------------------------------------------------------
+        // ---- Add to the plan --------------------------------------------------------------------------------------
 
         [Test]
-        public void LoadPlanWritesOneDraftWithOnePress()
+        public void OnePressPutsARunUnderToFile()
         {
             using var desk = new Desk();
             var button = desk.Table.ButtonOf(Metals).Button;
             button.onClick.Invoke();
             Assert.AreEqual(TradeTerminalTab.Sailing, desk.Hud.ActiveTradeTab);
-            CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 100 short=hold max=210; depart stickney; sell metals 100 short=partial min=252" }, desk.Sent);
+            CollectionAssert.IsEmpty(desk.Sent);
+            CollectionAssert.AreEqual(new[] { "+ship/order buy metals 100 short=hold max=210", "+ship/order depart stickney", "+ship/order sell metals 100 short=partial min=252" }, PassageFeed.Added(desk.Hud));
             // The second click of a double click comes after the window has gone to the other tab.
             button.onClick.Invoke();
-            Assert.AreEqual(1, desk.Sent.Count);
+            Assert.AreEqual((0, 3), (desk.Sent.Count, desk.Hud.PlanDraft.Orders.Count));
         }
 
         [Test]
@@ -136,7 +137,7 @@ namespace TacSim.Tests
             Assert.AreEqual(4, desk.View.Trips.Count, "all of them, and none is picked");
             desk.Table.ButtonOf(Home).Button.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+ship/order buy volatiles 85", "+ship/order depart stickney", "+ship/order sell volatiles 85", "+ship/order buy industrial_parts 52", "+ship/order depart ceres", "+ship/order sell industrial_parts 52" },
-                PassageFeed.Checked(desk.Sent).Select(order => string.Join(" ", order.Split(' ').Take(order.Contains("depart") ? 3 : 4))));
+                PassageFeed.Added(desk.Hud).Select(order => string.Join(" ", order.Split(' ').Take(order.Contains("depart") ? 3 : 4))));
         }
 
         /// <summary>At 1600x900, with the letters of the font. Two lines are as high as the row of the board.</summary>
@@ -167,7 +168,7 @@ namespace TacSim.Tests
         [TestCase(Metals, null)]
         [TestCase(Metals, "luna")]
         [TestCase(Home, "luna")]
-        public void LoadPlanPicksTheTrip_SoTheDeskAndTheSuppliesAreForThatFlight(string run, string pickedBefore)
+        public void ARunOnThePlanPicksTheTrip_SoTheDeskAndTheSuppliesAreForThatFlight(string run, string pickedBefore)
         {
             PassageFeed.Need("stickney", 56, 6);
             PassageFeed.Need("luna", 49, 5);

@@ -68,6 +68,7 @@ namespace TacSim.Tests
         public void TheBoard_IsAskedForAgain_WhenThePlayerPostsAJob(string post, string confirm, string command)
         {
             OpenTrade(TradeTerminalTab.Jobs);
+            Trade.PickTrip("isidis");
             _coord.Hud.SetActiveHullRef("#468");
             void Fill(string box, string text) => _coord.Hud.GetComponentsInChildren<InputField>(true).First(b => (b.placeholder as Text)?.text == box).text = text;
             Fill("#hull / site/blk", "#892");

@@ -53,6 +53,22 @@ namespace TacSim.World
                 : $"Burn, {(index + 1 < _parts.Count && _parts[index + 1].Kind == Part.Coast ? "drive off" : "turns")} in {left}";
         }
 
+        /// <summary>The parts of the whole passage in order, each from and until which share of it. Two legs have up to six.</summary>
+        public IReadOnlyList<(Part Kind, float From, float Until)> Parts =>
+            _parts.Select((part, index) => (part.Kind, (float)(StartOf(index) / (double)_parts.Last().Until), (float)(part.Until / (double)_parts.Last().Until))).ToList();
+
+        /// <summary>What the drive does now and what comes next, for the panels of this client alone: `Coast, brakes in 2 h 46 min`.</summary>
+        public string NowWords(float progress01)
+        {
+            var (at, index) = Find(progress01);
+            var (kind, until) = _parts[index];
+            if (kind == Part.Brake) return "Brake";
+            long minutes = Math.Max(1L, (long)Math.Floor((until - at) / TacSimIcRate.Now / 60.0));
+            string left = minutes < 60L ? $"{minutes} min" : $"{minutes / 60L} h {minutes % 60L:00} min";
+            return kind == Part.Coast ? $"Coast, brakes in {left}"
+                : $"Burn, {(index + 1 < _parts.Count && _parts[index + 1].Kind == Part.Coast ? "drive off" : "turns")} in {left}";
+        }
+
         /// <summary>How much of the passage is over when she begins to brake for the last time.</summary>
         public float LastBrake01 => StartOf(_parts.Count - 1) / (float)_parts.Last().Until;
 

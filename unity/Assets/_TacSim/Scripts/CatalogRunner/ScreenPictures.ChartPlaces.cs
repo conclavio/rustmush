@@ -32,15 +32,11 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Buy 4 t of reaction mass. Nothing was burned.", Before = ShortForTheArrival, Go = Ways(Named("Nav_Map"), PickAnArrival) },
             new ScreenPicture
             {
-                Id = "chart-port-armed", Room = "bridge", At = "chart", Words = "Press again to send: puts a departure for Stickney Yards on the sailing plan", Before = ShortForTheArrival,
-                Go = Ways(Named("Nav_Map"), PickAnArrival, OnePress(TacSimChartActs.DepartId)),
+                Id = "chart-port-armed", At = "chart", Words = "Press again to send: buys 45 t of reaction mass", Before = ShortAshore,
+                // The button comes with the answer for the passage, and a card whose foot has just moved takes no press for half a second.
+                Go = Ways(Named("Nav_Map"), Pick("stickney"), _ => { }, _ => { }, OnePress(TacSimChartActs.SuppliesId)),
             },
-            Chart("chart-top-up", "stickney", stage =>
-            {
-                OwnChart(stage);
-                Tank(stage, 5, 60);
-                Passage(stage, "stickney", 5, 60, burn: 48, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: Ashore);
-            }, words: "5 of 50 t · 45 t short"),
+            Chart("chart-top-up", "stickney", ShortAshore, words: "5 of 50 t · 45 t short"),
             Chart("chart-site", "ahuna", stage =>
             {
                 OwnChart(stage);
@@ -116,6 +112,13 @@ namespace TacSim.Tests
                 Go = Ways(Named("Nav_Map"), Pick("ahuna"), OnePress(TacSimChartActs.GroundId), Press("CLAIMS")),
             },
         };
+
+        private static void ShortAshore(ScreenStage stage)
+        {
+            OwnChart(stage);
+            Tank(stage, 5, 60);
+            Passage(stage, "stickney", 5, 60, burn: 48, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: Ashore);
+        }
 
         /// <summary>The chart with this place picked in the picture.</summary>
         private static ScreenPicture Chart(string id, string venue, Action<ScreenStage> before, string words, string room = "exchange") =>

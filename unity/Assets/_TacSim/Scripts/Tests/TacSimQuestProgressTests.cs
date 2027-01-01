@@ -219,7 +219,7 @@ namespace TacSim.Tests
             StringAssert.Contains("20 t of yard fittings, bought at Stickney Yards · 0 of 20 t bought", Hud.ExchangeQuestBannerText);
             Assert.AreEqual("Sail to Stickney Yards", Hud.ExchangeSailJumpLabelSnapshot);
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
-            StringAssert.StartsWith("[QUEST] Dest: STICKNEY", Hud.SailingQuestBannerText);
+            StringAssert.Contains("20 t of yard fittings, bought at Stickney Yards · 0 of 20 t bought", Hud.SailingQuestBannerText);
         }
 
         /// <summary>The goods are bought where the run begins, so aboard at any other port the way there comes next (review of 2026-12-28).</summary>

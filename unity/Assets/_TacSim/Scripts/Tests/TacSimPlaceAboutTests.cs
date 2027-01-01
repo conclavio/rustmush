@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>What a port or a mining site is, and why a pilot goes there: on the sailing desk and on both charts.</summary>
-    public sealed class TacSimPlaceAboutTests
+    public sealed partial class TacSimPlaceAboutTests
     {
         private static readonly string[] FromCeres = { "ahuna", "commons", "juling", "kerwan", "luna", "occator", "rheasilvia", "stickney", "urvara" };
         private GameObject _root;
@@ -36,10 +36,6 @@ namespace TacSim.Tests
         public void TearDown() => Object.DestroyImmediate(_root);
 
         private RectTransform Named(string name) => _hud.GetComponentsInChildren<RectTransform>(true).Single(rect => rect.name == name);
-
-        private List<Button> Chips() => Named("CorridorPortButtons").GetComponentsInChildren<Button>(true).Where(chip => chip.gameObject.activeSelf).ToList();
-
-        private static string Words(Component of) => of.GetComponentInChildren<Text>(true).text;
 
         private void OpenDesk(params string[] ports)
         {
@@ -75,26 +71,26 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheSailingDesk_SaysTheKindOfEachPort_AndTheTextOfThePickedOneUnderItsFigures()
+        public void TheDeparture_SaysTheKindOfEachPort_AndTheTextOfThePickedOneInItsCard()
         {
             PassageFeed.Tell(_places);
+            _hud.ShowLoginOverlay(false);
             OpenDesk("luna", "stickney");
-            Chips().Single(chip => Words(chip) == "Aitken Highport\nOrbital port over the Moon").onClick.Invoke();
+            _hud.Departure.OpenPlaces();
+            StringAssert.Contains("Aitken Highport | Orbital port over the Moon", _hud.Departure.Places.Shown);
+            Named($"{TacSimDepartureView.PlacesName}_luna").GetComponent<Button>().onClick.Invoke();
             Assert.AreEqual("luna", _trade.SelectedDestinationPort);
-            // The arrivals are what the captain chooses from, so they stand over all that is only to read.
-            StringAssert.StartsWith("<size=12>* Soonest: ", _hud.SailingOutputSnapshot);
-            InOrder(_hud.SailingOutputSnapshot, "* Soonest: ", TacSimQuestJournal.DepartureMarkup(_trade, "luna"), _places["luna"].Str("about"), _places["luna"].Str("why"));
-            StringAssert.Contains(TacSimQuestJournal.DepartureMarkup(_trade, "luna"), _hud.SailingOutputSnapshot);
+            string Card() => _hud.Departure.Card.Shown;
+            InOrder(Card(), _places["luna"].Str("kind"), "Aitken Highport", _places["luna"].Str("about"), _places["luna"].Str("why"), "Clear and undock");
+            InOrder(_hud.SailingOutputSnapshot, "Aitken Highport | Orbital port over the Moon", "Soonest | ", "Fuel ", "Provisions ", _places["luna"].Str("about"));
             // This sample has no text of Stickney, as for a port that a builder adds.
-            PickedAfterScrolling(_hud.SailingOutputSnapshot, Chips().Single(chip => Words(chip) == "Stickney Yards").onClick.Invoke);
-            InOrder(_hud.SailingOutputSnapshot, "* Soonest: ", TacSimQuestJournal.DepartureMarkup(_trade, "stickney"));
+            _hud.PickTripTo("stickney");
+            StringAssert.StartsWith("Stickney Yards\n", Card());
+            StringAssert.DoesNotContain(_places["luna"].Str("about"), Card());
         }
 
-        [TestCase(true, false, 2)]
-        [TestCase(true, true, 2)]
-        [TestCase(false, false, 1)]
-        [TestCase(false, true, 1)]
-        public void TheRowsOfTheDeskLieUnderThePorts(bool told, bool quest, int rows)
+        /// <summary>The desk with all the ports, and the quest of one of them.</summary>
+        private void OpenDeskWithAllPorts(bool told, bool quest)
         {
             if (told) PassageFeed.Tell(_places);
             if (quest)
@@ -102,41 +98,35 @@ namespace TacSim.Tests
                     ""key"": ""deliver"", ""title"": ""Deliver Metals"",
                     ""checkpoints"": [{ ""id"": ""sail_stickney"", ""title"": ""Go to Stickney Yards (+ship/plan stickney)"", ""checked"": false }] }] }")));
             OpenDesk(FromCeres);
-            _hud.RefreshTradeTerminal();
-            Assert.AreEqual(quest, _hud.IsSailingQuestBannerVisible);
+            Assert.AreEqual((quest, FromCeres.Length), (_hud.IsSailingQuestBannerVisible, _hud.SailingPorts.Count));
+        }
 
-            var chips = Chips();
-            Assert.AreEqual(FromCeres.Length, chips.Count);
-            var strip = Named("CorridorPortBar");
-            // The strip leaves 152 of the body to its label.
-            float Width = _hud.Terminal.BodyWidth - 152f;
-            float height = strip.offsetMax.y - strip.offsetMin.y - 8f;
-            var places = chips.Select(chip => chip.GetComponent<RectTransform>())
-                .Select(at => Rect.MinMaxRect(at.anchorMin.x * Width + at.offsetMin.x, at.offsetMin.y, at.anchorMax.x * Width + at.offsetMax.x, at.offsetMax.y)).ToList();
-            Assert.AreEqual(rows, places.Select(at => at.yMax).Distinct().Count());
-            foreach (var at in places)
+        /// <summary>At the smallest window, and with the band of the quest over it, every part lies under the one before it and nothing goes over the edge of its pane.</summary>
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void ThePartsOfTheDepartureLieUnderEachOther(bool told, bool quest)
+        {
+            OpenDeskWithAllPorts(told, quest);
+            _hud.PickTripTo("stickney");
+            Assert.AreEqual(quest ? 563f : 617f, _hud.Sailing.Size.y);
+            float Top(RectTransform part) => -part.anchoredPosition.y;
+            var departure = _hud.Departure;
+            var head = Named("ArrivalsHead");
+            var rows = Named("ArrivalsRows");
+            var route = Named(TacSimDepartureView.RouteName);
+            float foot = 0f;
+            foreach (var part in new[] { head, rows, route, departure.Bars[0].Root })
             {
-                Assert.IsTrue(at.xMin >= -0.01f && at.xMax <= Width + 0.01f && at.yMax <= 0f && at.yMin >= -height, $"{at} is outside the strip");
-                Assert.GreaterOrEqual(at.width, told ? 160f : 90f);
-                Assert.AreEqual(1, places.Count(other => other.Overlaps(at)), "it lies over another port");
+                Assert.GreaterOrEqual(Top(part), foot, part.name);
+                foot = Top(part) + part.sizeDelta.y;
             }
-
-            var below = new[] { "CorridorPortBar", "SailingQuestBanner", "OrderRow1", "OrderRow2", "OrderRow3", "OrderLegPreviewStrip" }
-                .Where(name => quest || name != "SailingQuestBanner").Select(Named).ToList();
-            for (int i = 1; i < below.Count; i++) Assert.LessOrEqual(below[i].offsetMax.y, below[i - 1].offsetMin.y, below[i].name);
-            Assert.IsTrue(_hud.IsSailingLegPreviewVisible);
-            var output = Named("SailingOutputViewport");
-            Assert.LessOrEqual(output.offsetMax.y, below.Last().offsetMin.y);
-            if (!told) Assert.AreEqual(quest ? -250f : -218f, output.offsetMax.y, "an older server has the desk as it was");
-            var answers = Named("SailingTextScrollViewport");
-            float Room() => _hud.Terminal.BodyHeight + output.offsetMax.y + answers.offsetMax.y;
-            Assert.GreaterOrEqual(Room(), 80f, "some lines of the answers show");
-            Assert.Greater(answers.GetComponent<ScrollRect>().scrollSensitivity, 20f, "the wheel moves it as it moves the other texts");
-
-            // The text of Aitken takes three lines of 14, and the departure with its reason up to two of 16.
-            chips.Single(chip => Words(chip).Contains("Aitken")).onClick.Invoke();
-            Assert.GreaterOrEqual(Room(), told ? 3f * 14f + 2f * 16f + 16f : 80f, "the departure shows under the text of the port");
-            Assert.GreaterOrEqual(-Named("SailingOrdersCardsPanel").offsetMin.y, 55f, "a row of the plan shows with its buttons");
+            Assert.AreEqual(Top(departure.Bars[0].Root), Top(departure.Bars[1].Root), "both bars stand beside each other");
+            Assert.LessOrEqual(foot, departure.Left.High);
+            Assert.AreEqual(_hud.Sailing.Size.y - 48f, departure.Left.Room);
+            Assert.LessOrEqual(departure.Left.High, departure.Left.Room, "a port has room without a scroll");
+            var card = departure.Card.Card.Root;
+            Assert.AreEqual((new Vector2(666f, 0f), new Vector2(400f, _hud.Sailing.Size.y)), (new Vector2(card.offsetMin.x, Top(card)), card.sizeDelta));
         }
 
         [Test]

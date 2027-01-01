@@ -397,7 +397,12 @@ namespace TacSim.UI
             // A command and its answer stand in the tab System, and elsewhere the player would see neither.
             if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, ChannelWords))
                 ShowWholeLog();
-            // What the player typed is no press of a button.
+            SendTyped(line);
+        }
+
+        /// <summary>Sends a line that the player typed, here or in the palette. It is no press of a button, so nothing asks about it and nothing stops it.</summary>
+        internal void SendTyped(string line)
+        {
             TacSimSecondPress.LetGo(line);
             SendsTypedLine = true;
             try { OnCommandSubmitted?.Invoke(line); }

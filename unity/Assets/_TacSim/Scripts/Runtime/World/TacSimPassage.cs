@@ -109,6 +109,20 @@ namespace TacSim.World
         }
     }
 
+    /// <summary>The way home from a mining site with a full hold of ore. The fuel and the provisions are null where the ship could not lift with it.</summary>
+    public sealed class TacSimLadenHome
+    {
+        public int CargoT;
+        public int? BurnT, CrewDays;
+    }
+
+    /// <summary>The throttle at which what is aboard is enough for a mining site and back, and what the trip takes then.</summary>
+    public sealed class TacSimThrottleFit
+    {
+        public int Throttle;
+        public int? BurnT, CrewDays;
+    }
+
     /// <summary>
     /// Choosing a passage (doc 53 unit CL.34), from `port.passage`. The server works out the burn, the stores and the time
     /// for the player's own ship at the load that she has, and says whether she can leave. This only puts it into words. Its
@@ -129,8 +143,8 @@ namespace TacSim.World
         public string Reason = string.Empty;
         /// <summary>With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.</summary>
         public string Advice = string.Empty;
-        /// <summary>The throttle at which what is aboard is enough for a mining site and back, or null.</summary>
-        public int? ThrottleThatFits;
+        /// <summary>The same with its figures, or null.</summary>
+        public TacSimThrottleFit ThrottleFit;
         /// <summary>What the player can choose. It does not depend on the arrival that was asked for.</summary>
         public List<TacSimArrival> Arrivals = new List<TacSimArrival>();
         /// <summary>The second when she is there, for an hour of the clock that was asked for and can be kept. Null for any other passage.</summary>
@@ -147,8 +161,20 @@ namespace TacSim.World
         public int? ThrottlePermille;
         /// <summary>What is left in the tank on arrival when nothing more is burned, or null while the tank is short or nobody can say.</summary>
         public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT;
-        /// <summary>All that she carries now, the fuel too.</summary>
-        public int? PayloadKg;
+        /// <summary>All that she carries now, the fuel too, and the most that the hull is rated for.</summary>
+        public int? PayloadKg, MaxPayloadKg;
+        /// <summary>The ship carries more than it is rated for, so the way out is the hold and not the tank. False while nobody can say.</summary>
+        public bool IsTooHeavy => PayloadKg > MaxPayloadKg;
+        /// <summary>How long the drive is off, in seconds of the game, or null without figures.</summary>
+        public long? CoastIcSecs;
+        /// <summary>The way home from a mining site with a full hold of ore, or null for any other place and for a hull that takes none.</summary>
+        public TacSimLadenHome Laden;
+        /// <summary>Whether the arrival and the fuel that were asked for can be kept, or null when nothing was asked.</summary>
+        public bool? IsMet;
+        /// <summary>What became of the question.</summary>
+        internal PortSectionState State = PortSectionState.NotHere;
+        /// <summary>The answer before this one still stands, because the server makes a player wait who asks too often.</summary>
+        public bool IsOld;
         public long? IcSecs;
         public string DutyText = string.Empty;
         public string ToName = string.Empty;
@@ -191,6 +217,15 @@ namespace TacSim.World
 
         internal static TacSimPassage Read(PortSectionView view)
         {
+            var it = ReadAnswer(view);
+            it.State = view.State;
+            // An answer is marked as old while another one is asked for as well. Only the wait has a question that failed without a line.
+            it.IsOld = view.Old && view.FailedAsk > 0 && view.Trouble == null;
+            return it;
+        }
+
+        private static TacSimPassage ReadAnswer(PortSectionView view)
+        {
             switch (view.State)
             {
                 case PortSectionState.Loading: return new TacSimPassage { Reason = "The server was asked for the passage." };
@@ -213,6 +248,11 @@ namespace TacSim.World
                 StoresShortDays = Number(row, "stores_short_crew_days"),
                 BurnT = Number(row, "burn_t"),
                 PayloadKg = Number(row, "payload_kg"),
+                MaxPayloadKg = Number(row, "max_payload_kg"),
+                CoastIcSecs = row["coast_ic_secs"].IsNumber ? row.Long("coast_ic_secs") : (long?)null,
+                IsMet = row["asked"]["is_met"].Kind == JsonKind.Bool ? row["asked"].Bool("is_met") : (bool?)null,
+                Laden = LadenOf(row["home_leg"]["laden"]),
+                ThrottleFit = FitOf(row["throttle_that_fits"]),
                 CrewDays = Number(row, "crew_days"),
                 HomeBurnT = Number(row["home_leg"], "burn_t"),
                 HomeCrewDays = Number(row["home_leg"], "crew_days"),
@@ -235,10 +275,15 @@ namespace TacSim.World
                 // The figures of an hour of the clock count from the answer, and not from the question that shows them.
                 if (frame["params"].Str("arrive", string.Empty).IndexOf(':') > 0) it.ArrivesUtc = (long)Math.Floor(now + secs / TacSimIcRate.Now);
             }
-            it.ThrottleThatFits = Number(row["throttle_that_fits"], "throttle_permille");
-            it.Advice = AdviceOf(it, row["throttle_that_fits"], now);
+            it.Advice = AdviceOf(it, now);
             return it;
         }
+
+        private static TacSimLadenHome LadenOf(JsonNode row) =>
+            Number(row, "cargo_t") is int cargo ? new TacSimLadenHome { CargoT = cargo, BurnT = Number(row, "burn_t"), CrewDays = Number(row, "crew_days") } : null;
+
+        private static TacSimThrottleFit FitOf(JsonNode row) =>
+            Number(row, "throttle_permille") is int throttle ? new TacSimThrottleFit { Throttle = throttle, BurnT = Number(row, "burn_t"), CrewDays = Number(row, "crew_days") } : null;
 
         /// <summary>Of so many seconds of the game, in real time and to the minute, as <see cref="Time"/> has it.</summary>
         internal static string OwnSpan(long icSecs)
@@ -247,12 +292,12 @@ namespace TacSim.World
             return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L:00} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
         }
 
-        private static string AdviceOf(TacSimPassage it, JsonNode throttle, long now)
+        private static string AdviceOf(TacSimPassage it, long now)
         {
             // The line with which `+ship/undock` refuses for want of fuel says what fits too.
             if (it.Reason.Split('\n').Any(line => line.StartsWith("Arrival:", StringComparison.Ordinal) || line.StartsWith("Throttle:", StringComparison.Ordinal))) return string.Empty;
-            if (it.ThrottleThatFits.HasValue)
-                return $"At throttle {it.ThrottleThatFits} what is aboard is enough: {Number(throttle, "burn_t")} t of fuel and {Number(throttle, "crew_days")} d of provisions.";
+            if (it.ThrottleFit is { } fit)
+                return $"At throttle {fit.Throttle} what is aboard is enough: {fit.BurnT} t of fuel and {fit.CrewDays} d of provisions.";
             return (it.IsShort ? it.Arrivals.Find(row => row.Fits)?.FitsWords(now) : null) ?? string.Empty;
         }
 
@@ -304,6 +349,7 @@ namespace TacSim.World
             public TacSimPassage Passage = TacSimPassage.Read(PortSectionView.Loading);
             public List<TacSimDestination> Ports;
             public string From;
+            public TacSimPlaceAbout FromAbout;
         }
 
         private readonly TacSimTradeAndShipState _trade;
@@ -379,6 +425,13 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The passage of a departure that has picks of its own, such as one under "To file". With the picks of the sailing desk it is that of
+        /// <see cref="To"/>. Null for a place that this port does not clear her for: the server would only refuse the question.
+        /// </summary>
+        internal TacSimPassage For(TacSimDeparting voyage) =>
+            voyage == null || _trade.HasPassage || !CanClearFor(voyage.To) ? null : View(voyage.To, voyage.Via, voyage.Throttle, voyage.Arrive, voyage.FuelT).Passage;
+
+        /// <summary>
         /// The line of figures under the question before <paramref name="voyage"/>, or nothing. A departure for the plan has them
         /// only when it is the next one, since those of this berth would be of another leg. Reading it also asks for it.
         /// </summary>
@@ -397,7 +450,10 @@ namespace TacSim.World
         public string Command(string verb, string port)
         {
             var (via, throttle, arrive) = Picked(port);
-            return TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle, arrive);
+            string line = TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle, arrive);
+            // For an hour of the clock that is far off the server asks once more, and its question ends with this word. It changes nothing when
+            // the server does not ask, so the client needs no border of its own. A span is never asked about, and no order takes the word.
+            return verb == "+ship/undock" && arrive?.IndexOf(':') > 0 ? $"{line} go" : line;
         }
 
         private (string Via, int Throttle, string Arrive) Picked(string port)
@@ -420,10 +476,15 @@ namespace TacSim.World
 
         /// <summary>The market where she lies, or null while nobody has said, and at sea.</summary>
         public string From => View(null).From;
+        /// <summary>What that place is, or null.</summary>
+        public TacSimPlaceAbout FromAbout => View(null).FromAbout;
 
         public bool CanClearFor(string port) => Ports?.Exists(at => string.Equals(at.Venue, port, StringComparison.OrdinalIgnoreCase)) ?? false;
 
-        /// <summary>The first of these that she can clear for, else the first port that she can clear for. Null while nobody has said.</summary>
+        /// <summary>
+        /// The first of these that she can clear for, else the only port that she can clear for when there is just one. Null for several, since
+        /// nobody picked one of them, and while nobody has said.
+        /// </summary>
         public string Next(params string[] wanted)
         {
             var ports = Ports;
@@ -432,10 +493,10 @@ namespace TacSim.World
                 var found = ports?.Find(at => string.Equals(at.Venue, port?.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (found != null) return found.Venue;
             }
-            return ports?.FirstOrDefault()?.Venue;
+            return ports?.Count == 1 ? ports[0].Venue : null;
         }
 
-        /// <summary>Where she is bound: the quest's port, or the one picked, else the first that she can clear for.</summary>
+        /// <summary>Where she is bound: the quest's port, or the one picked, or the only one. Null when nobody picked one.</summary>
         public string Bound(string questPort) =>
             !string.IsNullOrEmpty(questPort) && !string.Equals(questPort, From, StringComparison.OrdinalIgnoreCase)
                 ? questPort
@@ -485,6 +546,7 @@ namespace TacSim.World
             asked.Ports = known ? TacSimPassage.Ports(view.Frame) : null;
             string from = known ? view.Frame["from"].Str("venue") : null;
             asked.From = string.IsNullOrEmpty(from) ? null : from;
+            asked.FromAbout = known ? TacSimPlaceAbout.Of(view.Frame["from"]) : null;
             _news = true;
         }
     }
