@@ -351,7 +351,7 @@ namespace TacSim.UI
         /// <summary>Opens the chart with this port, site or body picked. Without one it opens as it was.</summary>
         public void FocusPort(string portSlug)
         {
-            if (!string.IsNullOrWhiteSpace(portSlug)) Pick(pick => pick.PickPort(portSlug));
+            if (!string.IsNullOrWhiteSpace(portSlug)) Pick(pick => pick.PickPort(portSlug, waits: true));
             SetOpen(true);
         }
 

@@ -201,6 +201,41 @@ namespace TacSim.Tests
             Assert.AreEqual("+ship/order depart stickney", sent[2]);
         }
 
+        /// <summary>The same with a press on a row, with a link of a card and with a name in the sky: none of them comes back after the trip.</summary>
+        [Test]
+        public void B338_APressInTheChartEndsWithTheTripToo()
+        {
+            var map = BuildHud(out var trade).SolarMap;
+            ShipFeed(trade, "ceres_port");
+            map.SetOpen(true);
+            foreach (var press in new Action[]
+            {
+                () => map.Places.List.Table.OpenOf("luna").onClick.Invoke(),
+                () =>
+                {
+                    map.Pick(pick => pick.PickBody("mars", whole: true));
+                    ChartRig.Wait();
+                    map.Places.Card.Frame.LinkOf("Stickney Yards").onClick.Invoke();
+                },
+                () =>
+                {
+                    var sky = (TacSimChartSky)map.SkyView;
+                    sky.PressAt(sky.Names.First(name => name.Mark.Key == "earth").Box.center);
+                },
+            })
+            {
+                map.ApplyChartFrame(ChartFromCeres());
+                ChartRig.Wait();
+                press();
+                Assert.AreEqual("Queue depart", map.DepartButtonLabelSnapshot);
+                Sail(trade, "ceres_port");
+                Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
+                map.ApplyChartFrame(ChartFromCeres());
+                Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
+                Assert.AreEqual(TacSimChartPicks.Here, map.Picked.Kind);
+            }
+        }
+
         [Test]
         public void B473_ALotThatIsSoldOnlyWholeIsOfferedWholeAndNoPlanTakesAPartOfIt()
         {

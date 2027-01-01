@@ -14,18 +14,18 @@ namespace TacSim.UI
         /// <summary>Cleared to leave and still at the berth.</summary>
         internal readonly bool IsDeparting;
         internal readonly bool IsUnderWay, IsInFreeFlight;
-        /// <summary>It lies at no berth and is on no passage: in free flight, or stopped on the way.</summary>
+        /// <summary>It lies at no berth and is on no passage: in free flight, or stopped at no port. No feed says where it is, no passage starts there, and the autopilot takes it on.</summary>
         internal readonly bool IsAtNoBerth;
         /// <summary>`Hull wrecked` or `Docking`, or null.</summary>
         internal readonly string Stop;
 
-        private TacSimChartStand(TacSimTradeAndShipState trade, SpaceFlightController space)
+        internal TacSimChartStand(TacSimTradeAndShipState trade, SpaceFlightController space)
         {
             HasShip = trade != null && trade.ShipHullId.Length > 0;
             IsDeparting = trade != null && trade.IsVoyageDeparting && trade.HasPassage;
             IsUnderWay = trade != null && trade.HasPassage && !IsDeparting;
             IsInFreeFlight = trade != null && trade.BerthState == "free_flight";
-            IsAtNoBerth = IsInFreeFlight || trade != null && trade.BerthState.Length > 0 && !trade.AtBerth && !trade.HasPassage;
+            IsAtNoBerth = IsInFreeFlight || HasShip && !trade.AtBerth && !trade.HasPassage;
             Stop = space == null ? null : space.IsHullWrecked ? "Hull wrecked" : space.IsDockingActive ? "Docking" : null;
         }
 
@@ -143,11 +143,13 @@ namespace TacSim.UI
         internal static bool IsHop(TacSimSolarChartFrame frame, SolarChartPlace place) =>
             string.Equals(frame.PrimaryBodyId(place.Body), frame.PrimaryBodyId(frame.Vantage.Body), StringComparison.OrdinalIgnoreCase);
 
-        internal static TacSimKitColumn[] Columns(TacSimChartState state, bool isAway)
+        internal static TacSimKitColumn[] Columns(TacSimChartState state, bool isAway) => Columns(state.IsOnPad, state.HasOwnLoad && !isAway, isAway);
+
+        /// <param name="atLoad">With the figures at the load aboard before those of a full hold.</param>
+        internal static TacSimKitColumn[] Columns(bool isOnPad, bool atLoad, bool isAway)
         {
-            var columns = new List<TacSimKitColumn> { new TacSimKitColumn { Head = state.IsOnPad ? "Home port" : "Ports, by flight time", Least = 156f, Grows = true } };
+            var columns = new List<TacSimKitColumn> { new TacSimKitColumn { Head = isOnPad ? "Home port" : "Ports, by flight time", Least = 156f, Grows = true } };
             // With two loads they leave the port the room for `Shipyard on Phobos, Mars` on one line at the smallest window, and one alone has room for `No route from here`.
-            bool atLoad = state.HasOwnLoad && !isAway;
             if (atLoad) columns.Add(new TacSimKitColumn { Head = "Load now", Least = 106f, IsRight = true });
             columns.Add(new TacSimKitColumn { Head = "Full hold", Least = atLoad ? 106f : 122f, IsRight = true });
             if (!isAway) columns.Add(new TacSimKitColumn { Head = "Trade there", Least = 94f });

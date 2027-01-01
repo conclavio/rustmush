@@ -37,7 +37,8 @@ namespace TacSim.UI
         internal int Sites => Stars.Sum(star => star.Sites);
     }
 
-    internal enum TacSimChartSide { Right, Left, Above, Below }
+    /// <summary>Where a name stands beside its mark. The last four are for a mark on a way, whose line goes through two of these corners and leaves the others free.</summary>
+    internal enum TacSimChartSide { Right, Left, Above, Below, RightAbove, RightBelow, LeftAbove, LeftBelow }
 
     /// <summary>A thing in the picture that has a name, or that no name may lie on.</summary>
     internal sealed class TacSimChartMark
@@ -53,6 +54,8 @@ namespace TacSim.UI
         internal bool Opens;
         /// <summary>The diamond of the quest stands beside it.</summary>
         internal bool HasDiamond;
+        /// <summary>A line of the picture goes through it, such as the way of the ship. It has no diamond.</summary>
+        internal bool IsOnWay;
         /// <summary>The lower one gets its place first. One that keeps its name has it always, and any other only where a side is free.</summary>
         internal int Rank;
         internal bool Keeps;
@@ -110,9 +113,12 @@ namespace TacSim.UI
         // ---- Where the names stand ------------------------------------------------------------------------------
 
         private static readonly TacSimChartSide[] Sides = { TacSimChartSide.Right, TacSimChartSide.Left, TacSimChartSide.Above, TacSimChartSide.Below };
+        private static readonly TacSimChartSide[] SidesOnWay = Sides.Concat(new[] { TacSimChartSide.RightAbove, TacSimChartSide.RightBelow, TacSimChartSide.LeftAbove, TacSimChartSide.LeftBelow }).ToArray();
+        /// <summary>How far to each side of its mark a name in a corner begins.</summary>
+        private const float ToCorner = 6f;
 
         /// <summary>
-        /// The places of the names in a square picture of this size. Each tries right, left, above and below, and takes a side that leaves the ways in
+        /// The places of the names in a square picture of this size. Each tries right, left, above and below, on a way the corners too, and takes a side that leaves the ways in
         /// sight before one that does not. A name that has to stay and finds no free side lies on a dot, before it lies on another name.
         /// </summary>
         /// <param name="measure">How wide the words of a mark are, with what stands behind its name.</param>
@@ -128,7 +134,7 @@ namespace TacSim.UI
             {
                 float wide = measure(mark);
                 var last = first?.Invoke(mark.Key);
-                var sides = Sides.OrderBy(side => side == last ? 0 : 1).Select(side => (Side: side, Box: BoxOf(mark, side, wide))).ToList();
+                var sides = (mark.IsOnWay ? SidesOnWay : Sides).OrderBy(side => side == last ? 0 : 1).Select(side => (Side: side, Box: BoxOf(mark, side, wide))).ToList();
                 bool IsIn(Rect box) => box.xMin >= 0f && box.yMin >= 0f && box.xMax <= size && box.yMax <= size;
                 bool IsOffNames(TacSimChartSide side, Rect box) => IsIn(box) && !taken.Exists(box.Overlaps) && (!mark.HasDiamond || !taken.Exists(DiamondOf(mark, side).Overlaps));
                 bool IsOffDots(Rect box) => !marks.Any(one => one != mark && FromBox(one.At, box) < one.Reach);
@@ -170,6 +176,11 @@ namespace TacSim.UI
         private static Rect BoxOf(TacSimChartMark mark, TacSimChartSide side, float words)
         {
             float wide = words + 2f * PlatePad, high = NameLine + (string.IsNullOrEmpty(mark.Second) ? 0f : SecondLine);
+            if (side >= TacSimChartSide.RightAbove)
+            {
+                bool isRight = side == TacSimChartSide.RightAbove || side == TacSimChartSide.RightBelow, isAbove = side == TacSimChartSide.RightAbove || side == TacSimChartSide.LeftAbove;
+                return new Rect(Mathf.Round(isRight ? mark.At.x + ToCorner : mark.At.x - ToCorner - wide), Mathf.Round(isAbove ? mark.At.y - ToCorner - high : mark.At.y + ToCorner), wide, high);
+            }
             float x = side == TacSimChartSide.Right ? mark.At.x + mark.Gap - PlatePad : side == TacSimChartSide.Left ? mark.At.x - mark.Gap + PlatePad - wide : mark.At.x - wide / 2f;
             float y = side == TacSimChartSide.Above ? mark.At.y - mark.Gap - high : side == TacSimChartSide.Below ? mark.At.y + mark.Gap : mark.At.y - high / 2f;
             return new Rect(Mathf.Round(x), Mathf.Round(y), wide, high);

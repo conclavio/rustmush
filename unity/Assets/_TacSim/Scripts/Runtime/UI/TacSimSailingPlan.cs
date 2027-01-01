@@ -222,6 +222,21 @@ namespace TacSim.UI
             return $"As things stand, it would {(sells ? "sell" : "buy")} {traded}{(cut.Length > 0 ? $", cut by {cut}" : string.Empty)}.";
         }
 
+        /// <summary>
+        /// Why the server takes no further order now, whole, or null when it takes one. Null as well while nobody can say: then the server answers
+        /// the order itself. <see cref="WhyNotFiled"/> has words for that too, for the desks that file only what they know to be right.
+        /// </summary>
+        internal string WhyNoOrder
+        {
+            get
+            {
+                if (Title.Length == 0 || IsUnread) return null;
+                if (!Free.HasValue && State.Length == 0) return Title;
+                if (!_file.Interactable) return _file.IsUnknown ? null : _file.Reason ?? Unknown;
+                return Free < 1 ? WhyNotFiled(1) : null;
+            }
+        }
+
         /// <summary>Why <paramref name="count"/> more steps cannot be filed now, or null when they can. Plain text.</summary>
         public string WhyNotFiled(int count)
         {

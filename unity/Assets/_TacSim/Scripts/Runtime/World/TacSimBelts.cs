@@ -175,14 +175,11 @@ namespace TacSim.World
         internal static string HeldWords(TacSimBelt belt)
         {
             var held = belt.Rocks.Where(rock => rock.IsHeld).Select(rock => rock.Letter).ToList();
-            return held.Count == 0 ? null : $"The Syndicate holds {(held.Count == 1 ? "rock" : "rocks")} {Listed(held)} of this belt.";
+            return held.Count == 0 ? null : $"The Syndicate holds {(held.Count == 1 ? "rock" : "rocks")} {TacSimChartWords.And(held)} of this belt.";
         }
 
         /// <summary>What the letters of its rocks mean: "C: ice and carbon. S: metal."</summary>
         internal static string ClassWords(TacSimTradeAndShipState trade, TacSimBelt belt) => string.Join(" ", belt.Rocks.Select(rock => rock.Class).Distinct()
-            .Select(letter => (letter, ores: OresOf(trade, letter).Select(ore => ore.Name.Replace(" ore", string.Empty)).ToList())).Where(one => one.ores.Count > 0).Select(one => $"{one.letter}: {Listed(one.ores)}."));
-
-        private static string Listed(IReadOnlyList<string> words) =>
-            words.Count < 2 ? string.Concat(words) : $"{string.Join(", ", words.Take(words.Count - 1))} and {words[words.Count - 1]}";
+            .Select(letter => (letter, ores: OresOf(trade, letter).Select(ore => ore.Name.Replace(" ore", string.Empty)).ToList())).Where(one => one.ores.Count > 0).Select(one => $"{one.letter}: {TacSimChartWords.And(one.ores)}."));
     }
 }

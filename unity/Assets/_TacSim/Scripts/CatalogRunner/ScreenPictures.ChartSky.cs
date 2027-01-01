@@ -11,12 +11,12 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] ChartSkyPictures() => new[]
         {
-            new ScreenPicture { Id = "chart-shared", At = "chart", Words = "3 BODIES SHARE THIS DOT", Go = Ways(Named("Nav_Map"), OnSky("ceres")) },
-            new ScreenPicture { Id = "chart-tilted", At = "chart", Words = "Rings: as far as a signal gets in 8, 15, 30 and 60 s", Go = Ways(Named("Nav_Map"), Named("ChartSky_tilt"), Named("ChartSky_rings")) },
+            new ScreenPicture { Id = "chart-shared", At = "chart", Words = "3 BODIES SHARE THIS DOT", Before = EmptyHold, Go = Ways(Named("Nav_Map"), OnSky("ceres")) },
+            new ScreenPicture { Id = "chart-tilted", At = "chart", Words = "Rings: as far as a signal gets in 8, 15, 30 and 60 s", Before = EmptyHold, Go = Ways(Named("Nav_Map"), Named("ChartSky_tilt"), Named("ChartSky_rings")) },
             new ScreenPicture
             {
                 // Kirkwood has a name of its own then. Before that it stands in the line about the shared dot alone.
-                Id = "chart-zoomed", At = "chart", Words = "\nKirkwood\n",
+                Id = "chart-zoomed", At = "chart", Words = "\nKirkwood\n", Before = EmptyHold,
                 Go = Ways(Named("Nav_Map"), stage =>
                 {
                     for (int i = 0; i < 8; i++) stage.PressNamed("ChartSky_in");

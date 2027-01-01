@@ -21,12 +21,13 @@ namespace TacSim.UI
     /// <summary>
     /// What the player has picked on the solar chart, and when that ends. It knows the frame of the chart and nothing else. A pick stays while the
     /// chart is closed and when a new frame comes, also one of another port, such as after the player has boarded. It ends with a trip: when a
-    /// voyage begins and when it is over (B-338). A port that was asked for before its chart was there is picked once more when that comes.
+    /// voyage begins and when it is over (B-338). A port that was asked for from outside, or before there was a chart, is picked once more when the next one
+    /// comes.
     /// </summary>
     internal sealed class TacSimChartPick
     {
         private TacSimSolarChartFrame _frame;
-        /// <summary>The port that was asked for. The frame at hand may be from before a trip, so the next one decides.</summary>
+        /// <summary>The port that was asked for from outside. The frame at hand may be from before a trip, so the next one decides.</summary>
         private string _awaits;
 
         internal TacSimChartPicks Kind { get; private set; }
@@ -128,14 +129,15 @@ namespace TacSim.UI
 
         /// <summary>
         /// Picks a port or a site by its venue word or its whole name. A word that is none goes to <see cref="PickBody"/>, since the holotank sends
-        /// `juno` this way too. The next chart decides once more.
+        /// `juno` this way too.
         /// </summary>
-        internal void PickPort(string nameOrVenue)
+        /// <param name="waits">It was asked for from outside, and the next chart decides once more. What the player presses in this chart is of this one.</param>
+        internal void PickPort(string nameOrVenue, bool waits = false)
         {
             string said = (nameOrVenue ?? string.Empty).Trim();
             if (said.Length == 0) return;
             Look(said);
-            _awaits = said;
+            _awaits = waits || _frame == null ? said : null;
         }
 
         private void Look(string said)
@@ -163,6 +165,8 @@ namespace TacSim.UI
         /// <param name="isUnderWay">It has begun. The chart at hand is still that of the place that is left.</param>
         internal void VoyageChanged(bool isUnderWay)
         {
+            // It was found in a chart already, so nothing is waited for any more.
+            if (_frame != null) _awaits = null;
             Set(TacSimChartPicks.Here);
             if (!isUnderWay) PickHomePort();
         }

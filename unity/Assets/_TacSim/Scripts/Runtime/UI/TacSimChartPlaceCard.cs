@@ -16,7 +16,7 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimChartPlaceCard
     {
-        internal const string NoRoute = "No route from here.", SameBody = "On the same body: no distance, no signal delay", NoBuyer = "no buyer", TradeThere = "Trade there", CargoThere = "Your cargo there";
+        internal const string NoRoute = "No route from here.", SameBody = "On the same body: no distance, no signal delay", NoBuyer = "no buyer", TradeThere = "Trade there", CargoThere = "Your cargo there", QuestPlace = "the quest's place";
         private const string With = "Launch window, with a full hold", Window = "Launch window", Between = " · ";
 
         private readonly TacSimSolarSystemMap _map;
@@ -68,12 +68,14 @@ namespace TacSim.UI
         {
             bool isOfQuest = _quest.Port == place.Venue, isPort = !place.IsSite;
             string kind = place.About?.Kind ?? Sky.NameOf(Sky.PrimaryBodyId(place.Body));
-            Frame.Head(isOfQuest ? $"{kind}{Between}the quest's place" : kind, TacSimKitInk.Plain, place.Name, WayTo(place), isOfQuest);
+            Frame.Head(kind, TacSimKitInk.Plain, place.Name, WayTo(place), isOfQuest, isOfQuest ? QuestPlace : null);
             if (place.Route != null)
             {
-                Needs(place, acts.Passage);
+                bool hasNeeds = Needs(place, acts.Passage);
                 if (isPort) CargoOf(trade);
                 WindowOf(place);
+                // Behind the window, which decides more: with two reasons in the foot this line pushed `Slowest` out of sight.
+                if (hasNeeds) Frame.Small(TacSimChartActs.PickedWords(_state.Trade, place.Venue), underFigure: false);
                 if (isPort) GainsOf(place, trade);
             }
             if (isOfQuest) QuestLine();
@@ -96,13 +98,14 @@ namespace TacSim.UI
             : TacSimChartWords.Far(body.FromHereAu.Value) + (body.LagSeconds.HasValue ? Between + TacSimChartWords.Signal(body.LagSeconds.Value) : string.Empty);
 
         /// <summary>Fuel, provisions and hold. All of it comes from one answer: from the passage, or until that is here from the flight of the chart at the load aboard.</summary>
-        private void Needs(SolarChartPlace place, TacSimPassage passage)
+        /// <returns>Whether the figures are there.</returns>
+        private bool Needs(SolarChartPlace place, TacSimPassage passage)
         {
-            if (!_stand.HasShip) return;
+            if (!_stand.HasShip) return false;
             if (_stand.HasPassage)
             {
                 Frame.Words(TacSimPassages.FuelIsSpent, TacSimKitInk.Quiet);
-                return;
+                return false;
             }
             var trade = _state.Trade;
             int? tank = trade.KnowsTank ? trade.TankTonnes : (int?)null, stores = trade.KnowsStores ? trade.StoresCrewDays : (int?)null, fuel, days, fuelShort, daysShort;
@@ -114,7 +117,7 @@ namespace TacSim.UI
                 (fuel, days) = ((int)Math.Ceiling(loaded.BurnTonnes), (int)Math.Ceiling(loaded.CrewDays));
                 (fuelShort, daysShort) = (fuel - tank, days - stores);
             }
-            else return;
+            else return false;
 
             IsFuelShort = fuelShort > 0;
             AreProvisionsShort = daysShort > 0;
@@ -125,7 +128,7 @@ namespace TacSim.UI
             if (hasBar) Frame.Bar(passage.BurnT.Value, passage.HomeBurnT.Value, fuel.Value, tank.Value, IsFuelShort);
             Frame.Figure("Provisions", OfNeed(stores, days, daysShort, "crew-days", string.Empty), right: ("Hold", HoldOf(trade)), isShort: AreProvisionsShort);
             if (place.IsSite && passage?.HomeCrewDays > 0) Frame.Small($"{passage.HomeCrewDays} of them held back for the way home");
-            Frame.Small(TacSimChartActs.PickedWords(trade, place.Venue));
+            return true;
         }
 
         /// <summary>`5 of 50 t · 45 t short`, and `2 of 6 crew-days · 4 short`.</summary>
@@ -207,15 +210,9 @@ namespace TacSim.UI
             Frame.Small(TacSimChartActs.Duty(passage), underFigure: false);
             var legs = place.Route.Legs;
             if (legs.Count < 2) return;
-            string by = And(legs.Take(legs.Count - 1).Select(leg => Sky.NameOf(leg.To)));
+            string by = TacSimChartWords.And(legs.Take(legs.Count - 1).Select(leg => Sky.NameOf(leg.To)));
             var direct = place.Route.Direct;
             Frame.Small($"By {by}, {legs.Count} legs.{(direct == null ? string.Empty : $" The straight way: {TacSimChartWords.Span(direct.TotalSeconds)}, {TacSimChartRows.Tonnes(direct.BurnTonnes)}.")}", underFigure: false);
-        }
-
-        private static string And(IEnumerable<string> names)
-        {
-            var all = names.ToList();
-            return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all.Take(all.Count - 1))} and {all[all.Count - 1]}";
         }
 
         /// <summary>What the Registry says of the ground of a site.</summary>
@@ -250,7 +247,7 @@ namespace TacSim.UI
                 string Degrees(double value, string form) => value.ToString(form, CultureInfo.InvariantCulture);
                 Frame.Words($"{TacSimChartWords.Far(body.RadiusAu)} from the Sun{Between}longitude {Degrees(body.LonDeg, "0.0")}{Between}latitude {Degrees(body.LatDeg, "+0.0;-0.0;0.0")}");
                 var moons = Sky.Bodies.Where(moon => string.Equals(moon.ParentId, body.Id, StringComparison.OrdinalIgnoreCase)).Select(moon => Sky.NameOf(moon.Id)).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
-                var more = new[] { body.PeriodDays is { } period && period > 0.0 ? TacSimChartWords.Orbit(period) : null, moons.Count == 0 ? null : $"{(moons.Count == 1 ? "Moon" : "Moons")}: {And(moons)}." };
+                var more = new[] { body.PeriodDays is { } period && period > 0.0 ? TacSimChartWords.Orbit(period) : null, moons.Count == 0 ? null : $"{(moons.Count == 1 ? "Moon" : "Moons")}: {TacSimChartWords.And(moons)}." };
                 Frame.Small(string.Join(" ", more.Where(part => part != null)), underFigure: false);
             }
             if (places.Count == 0) Frame.Line(NoRoute, TacSimKitLine.Tone.Reason);
@@ -259,10 +256,9 @@ namespace TacSim.UI
         /// <summary>The place where the chart is of. The player is there, or the ship is, or neither.</summary>
         private void DrawHere(SolarChartPlace place)
         {
-            var trade = _state.Trade;
-            string who = _stand.IsAway ? "The chart starts here" : _stand.HasShip && trade.IsShipElsewhere && trade.ShipDockedPort.Length > 0 ? "The ship lies here" : "You are here";
+            string who = TacSimChartShip.Words(TacSimChartShip.HereOf(_state.Trade, Sky));
             bool isOfQuest = _quest.Port == place.Venue;
-            Frame.Head(string.Join(Between, new[] { who, place.About?.Kind ?? Sky.NameOf(place.Body), isOfQuest ? "the quest's place" : null }.Where(part => !string.IsNullOrEmpty(part))), TacSimKitInk.Plain, place.Name, null, isOfQuest);
+            Frame.Head(string.Join(Between, new[] { who, place.About?.Kind ?? Sky.NameOf(place.Body) }.Where(part => !string.IsNullOrEmpty(part))), TacSimKitInk.Plain, place.Name, null, isOfQuest, isOfQuest ? QuestPlace : null);
             Texts(place);
             if (isOfQuest) QuestLine();
             if (place.IsSite) Ground(place);

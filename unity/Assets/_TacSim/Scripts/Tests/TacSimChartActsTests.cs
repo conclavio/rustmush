@@ -204,6 +204,47 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AfterThePurchaseNoOtherActComesInThePlaceOfTheTopUp()
+        {
+            PassageFeed.Need("stickney", 50, 5);
+            Ship(5, 60);
+            Show("stickney");
+            StringAssert.StartsWith("Top up ", Says(TacSimChartActs.SuppliesId));
+            // The hold is told first, and the passage is still the one from before it.
+            Answers("port_passage_coast", @"{""tank_t"":5,""tank_needed_t"":50,""tank_short_t"":45,""stores_crew_days"":60,""stores_needed_crew_days"":5,""stores_short_crew_days"":0}");
+            Ship(51, 60);
+            Map.AskToDraw();
+            Assert.IsTrue(Map.Places.Acts.Passage.IsShort);
+            Assert.IsNull(Map.Places.Acts.Supplies);
+            Assert.IsNull(Map.ButtonOf(TacSimChartActs.ExchangeId));
+        }
+
+        [TestCase(1, "1 t is")]
+        [TestCase(28, "28 t are")]
+        [TestCase(1200, "1,200 t are")]
+        public void OneTonneIsOne(int tonnes, string says) => Assert.AreEqual(says, TacSimChartWords.TonnesAre(tonnes));
+
+        /// <summary>At the smallest window, with two reasons of two lines each and an arrival that the player picked.</summary>
+        [Test]
+        public void TheWholeLaunchWindowIsInSight_AlsoForAPickedArrival()
+        {
+            // A letter is 8 wide here, so 50 of them go on a line. With a full tank and locker no third button needs a second row, as in the game with one.
+            string reason = "A sample of a reason of the server that takes two lines of the card and no more.";
+            Answers("port_passage_coast", $@"{{""can_depart"":false,""depart_blocked_text"":""{reason}\nArrival: {reason}""}}");
+            Ship(80, 120, aboard: true);
+            _trade.PickTrip("stickney");
+            _trade.SelectedDestinationPort = "stickney";
+            _trade.Passages.Arrive = "+8h";
+            Show("stickney");
+            Assert.AreEqual((482f, 657f), (Map.Chart.RightWidth, Map.Chart.RightHeight));
+            Assert.AreEqual(2, Reasons(Map).Length);
+            var card = Map.Places.Card.Frame;
+            var slowest = card.Root.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "SLOWEST").rectTransform;
+            Assert.LessOrEqual(-slowest.offsetMin.y, card.MiddleRoom);
+            StringAssert.Contains("\nSlowest today\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
+        }
+
+        [Test]
         public void NothingShort_NoSupplyAct()
         {
             PassageFeed.Need("stickney", 50, 5);
@@ -222,7 +263,7 @@ namespace TacSim.Tests
             _trade.SelectedDestinationPort = "stickney";
             _trade.Passages.Arrive = "+8h";
             Show("stickney");
-            StringAssert.Contains("\nFor the arrival picked under Departure: 8 h after leaving.\n", Card);
+            StringAssert.Contains("\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
             Assert.AreEqual("Queue depart", Says(TacSimChartActs.DepartId));
             ChartRig.Press(Map, TacSimChartActs.DepartId);
             Assert.AreEqual("Confirm", Says(TacSimChartActs.DepartId));
@@ -231,11 +272,11 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney arrive=+8h" }, _sent);
         }
 
-        [TestCase("+776m", null, 1000, "For the arrival picked under Departure: 12 h 56 min after leaving.")]
-        [TestCase("+45m", null, 1000, "For the arrival picked under Departure: 45 min after leaving.")]
-        [TestCase("07:10", null, 1000, "For the arrival picked under Departure: 07:10 UTC.")]
-        [TestCase(null, "kirkwood_depot", 1000, "As picked under Departure: by Kirkwood Depot.")]
-        [TestCase("+8h", "kirkwood_depot", 500, "For the arrival picked under Departure: 8 h after leaving, by Kirkwood Depot, at throttle 500 of 1000.")]
+        [TestCase("+776m", null, 1000, "Fuel and provisions for the arrival picked under Departure: 12 h 56 min after leaving.")]
+        [TestCase("+45m", null, 1000, "Fuel and provisions for the arrival picked under Departure: 45 min after leaving.")]
+        [TestCase("07:10", null, 1000, "Fuel and provisions for the arrival picked under Departure: 07:10 UTC.")]
+        [TestCase(null, "kirkwood_depot", 1000, "Fuel and provisions as picked under Departure: by Kirkwood Depot.")]
+        [TestCase("+8h", "kirkwood_depot", 500, "Fuel and provisions for the arrival picked under Departure: 8 h after leaving, by Kirkwood Depot, at throttle 500 of 1000.")]
         public void WhatIsPickedOnTheDeskIsSaid(string arrive, string via, int throttle, string says)
         {
             _trade.PickTrip("stickney");
@@ -280,6 +321,68 @@ namespace TacSim.Tests
             Assert.AreEqual("Confirm", Says(TacSimChartActs.DepartId), "the first press holds");
             ChartRig.Press(Map, TacSimChartActs.DepartId);
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, _sent);
+        }
+
+        [Test]
+        public void WhileNobodyHasSaidWhetherTheShipCanGo_TheDeedDoesNotSayThatItWaits()
+        {
+            const string files = "puts a departure for Stickney Yards on the sailing plan. ";
+            _hud.ReadHulls(HullsFeed.With());
+            Answers("port_passage_coast", @"{""can_depart"":null,""depart_blocked_text"":null}");
+            Ship(60, 60, aboard: true);
+            Show("stickney");
+            Assert.AreEqual(files + "It leaves at once if the ship can.", Map.Places.Acts.Depart.Names);
+            Assert.IsTrue(Map.IsDepartButtonInteractable);
+            // An answer that never came is the same: a ready ship goes on the next tick.
+            TacSimPassages.AnswersForTests = null;
+            Show("luna");
+            StringAssert.EndsWith("It leaves at once if the ship can.", Map.Places.Acts.Depart.Names);
+            Answers("port_passage_coast", @"{""can_depart"":false}");
+            Show("stickney");
+            Assert.AreEqual(files + "It waits until the ship can leave.", Map.Places.Acts.Depart.Names);
+        }
+
+        [Test]
+        public void AnOrderThatTheServerWouldRefuseIsOff_WithItsWholeLineOverTheButton()
+        {
+            const string aboard = "You file the Starling's sailing plan aboard her, or in the port where she is docked.";
+            Show("stickney");
+            Assert.IsTrue(Map.IsDepartButtonInteractable, "nobody has read the plan, and the server answers the order itself");
+            void Plan(PortSectionView plan)
+            {
+                _hud.ReadHulls(plan);
+                Map.Places.Follow();
+            }
+            var refused = HullsFeed.With();
+            refused.Data["rows"].AsArray()[0].MergeObjectDelta(JsonNode.Parse($@"{{""can_order"":false,""order_blocked_text"":""{aboard}""}}"));
+            Plan(refused);
+            Assert.AreEqual(("Queue depart", false), (Says(TacSimChartActs.DepartId), Map.IsDepartButtonInteractable));
+            StringAssert.Contains($"\n{aboard}\nOpen the departure\nQueue depart", Card);
+            Map.DispatchQueueDepart();
+            Map.DispatchQueueDepart();
+            CollectionAssert.IsEmpty(_sent);
+            // A plan with no room for one more.
+            Plan(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "buy", HullsFeed.Buy("metals", 5))).ToArray())));
+            StringAssert.Contains("\nThe sailing plan has room for 0 more, and this needs 1.\n", Card);
+            Assert.IsFalse(Map.IsDepartButtonInteractable);
+            // What the server did not say is no refusal.
+            var unsaid = HullsFeed.With();
+            unsaid.Data["rows"].AsArray()[0].AsObject().Remove("can_order");
+            Plan(unsaid);
+            Assert.IsTrue(Map.IsDepartButtonInteractable);
+            Plan(HullsFeed.With());
+            Assert.AreEqual((true, "leaves for Stickney Yards at once"), (Map.IsDepartButtonInteractable, Map.Places.Acts.Depart.Names));
+        }
+
+        [Test]
+        public void AShipThatStoppedAtNoPortHasNoPassageToAskFor()
+        {
+            Answers("port_passage_coast");
+            Ship(60, 60, aboard: true, port: null, state: "elsewhere");
+            Show("stickney");
+            CollectionAssert.AreEqual(new[] { TacSimChartActs.StartsAtABerth }, Reasons(Map));
+            Assert.AreEqual("Not at a berth", Map.DepartButtonLabelSnapshot);
+            CollectionAssert.IsEmpty(_asked);
         }
 
         [Test]
@@ -378,11 +481,15 @@ namespace TacSim.Tests
             Assert.AreEqual(("Open the departure", "Queue depart"), (acts.Left[0].Label, acts.Left[1].Label), "no rig is out");
             Assert.IsTrue(acts.Passage.IsShort);
             Assert.IsNull(acts.Supplies);
+            _hud.ReadHulls(HullsFeed.With());
+            // With a rig out nobody plans the flight, so the answer does not say whether the ship can go.
+            Answers("port_passage_site", @"{""can_depart"":null,""plan_blocked_text"":""Rig 1 is out."",""to"":{""venue"":""ceres"",""port_name"":""Ceres Freeport""}}", "ceres");
             TacSimRecoverRig.Slot = 1;
             Map.Places.Follow();
             acts = Map.Places.Acts;
             CollectionAssert.AreEqual(new[] { "Recover rig 1" }, acts.Left.Select(act => act.Label));
-            CollectionAssert.AreEqual(new[] { "Open the departure", "Recover rig first" }, acts.Right.Select(act => act.Label));
+            CollectionAssert.AreEqual(new[] { "Open the departure", "Queue depart" }, acts.Right.Select(act => act.Label));
+            Assert.AreEqual("puts a departure for Ceres Freeport on the sailing plan. It waits until the ship can leave.", acts.Depart.Names, "the server takes the order while a rig is out, and lets it wait");
             CollectionAssert.AreEqual(new[] { "Rig 1 is out." }, Reasons(Map));
             Assert.IsNull(acts.Supplies);
             ChartRig.Press(Map, TacSimChartActs.RigId);

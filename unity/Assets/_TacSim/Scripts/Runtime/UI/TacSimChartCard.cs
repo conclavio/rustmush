@@ -138,7 +138,7 @@ namespace TacSim.UI
         private readonly List<string> _footSays = new List<string>();
         private FootNow _footNow;
         private string _key, _drawnKey;
-        private (string Kicker, TacSimKitInk Ink, string Title, string Line, bool IsOfQuest) _head;
+        private (string Kicker, string IfRoom, TacSimKitInk Ink, string Title, string Line, bool IsOfQuest) _head;
         private float _wide;
         /// <summary>The rule of a figure that is short, from which the bar under it goes on, and where it begins.</summary>
         private (Image Rule, float Top)? _short;
@@ -195,7 +195,7 @@ namespace TacSim.UI
             Root.GetComponentsInChildren<Button>().FirstOrDefault(button => button.name == Link.Name && button.GetComponentInChildren<Text>().text == words);
 
         /// <summary>All words on it, a line each: the head, the middle, the reasons or the deed, the buttons, and what stands under them.</summary>
-        internal string Shown => string.Join("\n", _says.Concat(_footSays));
+        internal string Shown => string.Join("\n", _says.Concat(_footSays).Where(line => line.Length > 0));
 
         private Text Words(Transform on, int size, TacSimFace face, Color ink)
         {
@@ -238,15 +238,18 @@ namespace TacSim.UI
             _footSays.Clear();
             _footNow = null;
             // A card that is off the screen has none.
-            _head = (string.Empty, TacSimKitInk.Plain, string.Empty, null, false);
+            _head = (string.Empty, null, TacSimKitInk.Plain, string.Empty, null, false);
         }
 
         /// <param name="ink">Of the kicker: plain is cyan, and quiet for a body without a port. Of the quest it is amber, and so is the title.</param>
         /// <param name="line">The distance and the signal, or null: then the head is lower.</param>
-        internal void Head(string kicker, TacSimKitInk ink, string title, string line, bool isOfQuest)
+        /// <param name="ifRoom">More words of the kicker, which it has whole or not at all.</param>
+        internal void Head(string kicker, TacSimKitInk ink, string title, string line, bool isOfQuest, string ifRoom = null)
         {
-            _head = (kicker ?? string.Empty, ink, title ?? string.Empty, line, isOfQuest);
-            Note(_says, _head.Kicker, isOfQuest ? $"◆ {_head.Title}" : _head.Title, line);
+            _head = (kicker ?? string.Empty, ifRoom, ink, title ?? string.Empty, line, isOfQuest);
+            // What the kicker says is known when it is laid out.
+            _says.Add(string.Empty);
+            Note(_says, isOfQuest ? $"◆ {_head.Title}" : _head.Title, line);
         }
 
         private static void Note(List<string> into, params string[] lines) => into.AddRange(lines.Where(line => !string.IsNullOrEmpty(line)));
@@ -515,15 +518,29 @@ namespace TacSim.UI
             _drawnKey = _key;
         }
 
+        /// <summary>The words of a kicker with those that need not be there, when all of it has room.</summary>
+        internal static string KickerOf(string words, string ifRoom, float room, Func<string, float> widthOf)
+        {
+            if (string.IsNullOrEmpty(ifRoom)) return words;
+            string all = $"{words} · {ifRoom}";
+            return widthOf(all.ToUpperInvariant()) <= room ? all : words;
+        }
+
         private float LayHead()
         {
-            var (kicker, ink, title, line, isOfQuest) = _head;
+            var (kicker, ifRoom, ink, title, line, isOfQuest) = _head;
             float room = _wide - 2f * Pad;
             string Fit(Text text, string says, float wide) => TacSimKitWords.Cut(says, wide, words =>
             {
                 text.text = words;
                 return WidthOf(text);
             });
+            kicker = KickerOf(kicker, ifRoom, room, words =>
+            {
+                _kicker.text = words;
+                return WidthOf(_kicker);
+            });
+            if (_says.Count > 0) _says[0] = kicker;
             _kicker.color = isOfQuest ? TacSimPalette.Amber : InkOf(ink, TacSimPalette.Cyan);
             _kicker.text = Fit(_kicker, kicker.ToUpperInvariant(), room);
             TacSimPanelColumn.Stand(_kicker.rectTransform, Pad, KickerTop, room, 14f);

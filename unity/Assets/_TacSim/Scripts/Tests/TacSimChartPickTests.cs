@@ -165,13 +165,25 @@ namespace TacSim.Tests
             // The frame at hand is from before a trip: the next one decides once more, and only that one.
             pick.Frame(From("stickney", "ceres"));
             Assert.AreEqual("Here by itself", Said(pick));
-            pick.PickPort("stickney");
+            pick.PickPort("stickney", waits: true);
             pick.Frame(Recorded());
             Assert.AreEqual("Place stickney", Said(pick));
-            pick.PickPort("luna");
+            pick.PickPort("luna", waits: true);
             pick.PickBody("juno");
             pick.Frame(Recorded());
             Assert.AreEqual("Body juno", Said(pick), "another pick ends the wait");
+            // What the player presses in the chart is of that chart, and waits for none.
+            pick.Frame(From("stickney", "ceres"));
+            pick.PickPort("stickney", waits: true);
+            pick.PickPort("ceres");
+            pick.VoyageChanged(isUnderWay: true);
+            pick.Frame(From("stickney", "ceres"));
+            Assert.AreEqual("Here by itself", Said(pick));
+            // The trip ends also what was asked for from outside.
+            pick.PickPort("ceres", waits: true);
+            pick.VoyageChanged(isUnderWay: false);
+            pick.Frame(From("stickney", "ceres"));
+            Assert.AreEqual("Here by itself", Said(pick));
         }
 
         [Test]

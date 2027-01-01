@@ -43,7 +43,7 @@ namespace TacSim.UI
             var it = new TacSimChartActs();
             var stand = TacSimChartStand.Of(state);
             var trade = state.Trade;
-            bool? clears = place != null && stand.HasShip && !stand.HasPassage && !stand.IsInFreeFlight ? trade.Passages.Ports == null ? (bool?)null : trade.Passages.CanClearFor(place.Venue) : false;
+            bool? clears = place != null && stand.HasShip && !stand.HasPassage && !stand.IsAtNoBerth ? trade.Passages.Ports == null ? (bool?)null : trade.Passages.CanClearFor(place.Venue) : false;
             if (clears == true) it.Passage = trade.Passages.To(place.Venue);
             it.Depart = DepartOf(map, state, stand, place, quest, clears, it.Passage);
             if (place == null) return it;
@@ -80,14 +80,16 @@ namespace TacSim.UI
         private void Reasons(TacSimChartState state, TacSimChartStand stand, bool? clears)
         {
             if (clears == null) Why.Add((Asked, TacSimKitLine.Tone.Reason));
-            else if (clears == false) Why.Add((stand.IsInFreeFlight ? StartsAtABerth : NoPassage, TacSimKitLine.Tone.Reason));
-            else if (Passage.CanDepart != true)
-            {
-                // Ashore the server says from where the player undocks. That is no fault.
-                bool isRefused = state.Trade.IsAboard && (Passage.CanDepart == false || Passage.Tag == "[NO PASSAGE]");
-                foreach (string line in Passage.Reason.Split('\n').Append(Passage.Advice))
-                    if (line.Trim().Length > 0) Why.Add((line.Trim(), isRefused ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason));
-            }
+            else if (clears == false) Why.Add((stand.IsAtNoBerth ? StartsAtABerth : NoPassage, TacSimKitLine.Tone.Reason));
+            else Why.AddRange(WhyNot(state.Trade, Passage));
+        }
+
+        /// <summary>The lines of the server why the ship cannot leave, each whole, or none. Ashore it says from where the player undocks, and that is no fault.</summary>
+        internal static List<(string Plain, TacSimKitLine.Tone Tone)> WhyNot(TacSimTradeAndShipState trade, TacSimPassage passage)
+        {
+            if (passage.CanDepart == true) return new List<(string, TacSimKitLine.Tone)>();
+            var tone = trade.IsAboard && (passage.CanDepart == false || passage.Tag == "[NO PASSAGE]") ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason;
+            return passage.Reason.Split('\n').Append(passage.Advice).Select(line => line.Trim()).Where(line => line.Length > 0).Select(line => (line, tone)).ToList();
         }
 
         // ---- The departure ------------------------------------------------------------------------------------------
@@ -100,13 +102,17 @@ namespace TacSim.UI
             string why = stand.Stop ?? (!stand.HasShip ? "No ship" : stand.IsDeparting ? "Cleared to leave" : stand.IsUnderWay ? "Under way" : stand.IsAtNoBerth ? "Not at a berth"
                 : quest.NeedsRig ? "Recover rig first" : place == null ? "Pick a place first" : place.Route == null || clears == false || !MushProtocol.TryValidateSafeCommandToken(place.Venue, out _, maxLen: 48) ? "No route from here" : null);
             if (why != null) return new TacSimAct { Id = DepartId, Label = why };
+            const string Queue = "Queue depart";
+            if (state.Hud?.SailingPlan.WhyNoOrder is { } refused) return new TacSimAct { Id = DepartId, Label = Queue, Reason = refused };
             string files = $"puts a departure for {place.Name} on the sailing plan";
             bool isFirst = state.Hud != null && state.Hud.SailingPlan.LeavesAtOnce == true;
+            // The order waits until the rig is aboard. While nobody has said whether the ship can go, nobody can say that it waits either.
+            bool? can = state.IsOnPad && TacSimRecoverRig.Slot != null ? false : passage?.CanDepart;
             return new TacSimAct
             {
-                Id = DepartId, Label = "Queue depart", Command = state.Trade.Passages.Command("+ship/order depart", place.Venue),
+                Id = DepartId, Label = Queue, Command = state.Trade.Passages.Command("+ship/order depart", place.Venue),
                 Names = StandsStill(state) ? $"{files}. The plan stands still, and it leaves only after Resume."
-                    : !isFirst ? $"{files}. It leaves by itself when its turn comes." : passage?.CanDepart == true ? $"leaves for {place.Name} at once" : $"{files}. It waits until the ship can leave.",
+                    : !isFirst ? $"{files}. It leaves by itself when its turn comes." : can == true ? $"leaves for {place.Name} at once" : can == false ? $"{files}. It waits until the ship can leave." : $"{files}. It leaves at once if the ship can.",
             };
         }
 
@@ -114,25 +120,34 @@ namespace TacSim.UI
         internal static string Flight(TacSimPassage passage)
         {
             if (!(passage?.IcSecs is { } secs)) return string.Empty;
-            long now = TacSimOwnTime.Now, there = passage.ArrivesUtc ?? (long)Math.Floor(now + secs / TacSimIcRate.Now);
             var takes = new List<string>(2);
             if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
             if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days");
-            return Joined($"{TacSimChartWords.Flight(secs)}, there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, now)}.", takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, Duty(passage));
+            return Joined(There(TacSimChartWords.Flight(secs), passage), takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, Duty(passage));
+        }
+
+        /// <summary>`1 min, there about 14:05 (21:05 UTC) today.` Of a passage with a time.</summary>
+        internal static string There(string span, TacSimPassage passage)
+        {
+            long now = TacSimOwnTime.Now, there = passage.ArrivesUtc ?? (long)Math.Floor(now + passage.IcSecs.Value / TacSimIcRate.Now);
+            return $"{span}, there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, now)}.";
         }
 
         internal static string Duty(TacSimPassage passage) => string.IsNullOrEmpty(passage?.DutyText) ? string.Empty : $"Duty about {passage.DutyText}.";
 
-        /// <summary>What the player has picked on the sailing desk for this place, since the figures and the order count it in, or nothing.</summary>
+        /// <summary>
+        /// What the player has picked on the sailing desk for this place, since the figures and the order count it in, or nothing. It says of which
+        /// figures, for it stands apart from them.
+        /// </summary>
         internal static string PickedWords(TacSimTradeAndShipState trade, string venue)
         {
             if (!(trade?.Passages.PickedFor(venue) is { } picked)) return string.Empty;
             var also = new List<string>(2);
             if (!string.IsNullOrEmpty(picked.Via)) also.Add($"by {trade.Passages.Ports?.Find(port => port.Venue == venue)?.Via.Find(way => way.Id == picked.Via).Label ?? "another way"}");
             if (picked.Throttle < 1000) also.Add($"at throttle {picked.Throttle} of 1000");
-            if (picked.Arrive == null) return $"As picked under Departure: {string.Join(", ", also)}.";
+            if (picked.Arrive == null) return $"Fuel and provisions as picked under Departure: {string.Join(", ", also)}.";
             also.Insert(0, ArrivalWords(picked.Arrive));
-            return $"For the arrival picked under Departure: {string.Join(", ", also)}.";
+            return $"Fuel and provisions for the arrival picked under Departure: {string.Join(", ", also)}.";
         }
 
         /// <summary>`8 h after leaving`, or `07:10 (14:10 UTC)` for an hour of the clock, which the desk holds in UTC.</summary>
@@ -163,10 +178,12 @@ namespace TacSim.UI
             if (trip.TopUp != null)
             {
                 trip.TopUp.Label = "Top up";
-                if (trip.FuelBeyondTheTank > 0) _thenSupplies = $"The tank is full then, and {trip.FuelBeyondTheTank} t are still missing.";
+                if (trip.FuelBeyondTheTank > 0) _thenSupplies = $"The tank is full then, and {TacSimChartWords.TonnesAre(trip.FuelBeyondTheTank)} still missing.";
                 return trip.TopUp;
             }
-            return trip.CostMinor == 0L ? new TacSimAct { Id = ExchangeId, Label = "Open the Exchange", Local = map.OpenExchange } : null;
+            // The passage can be from before a purchase. By what is aboard nothing is missing then, and the next answer says so too.
+            bool isBought = trip.FuelMissing + trip.StoresMissing == 0 && (trade.KnowsTank || !(Passage.TankShortT > 0)) && (trade.KnowsStores || !(Passage.StoresShortDays > 0));
+            return trip.CostMinor == 0L && !isBought ? new TacSimAct { Id = ExchangeId, Label = "Open the Exchange", Local = map.OpenExchange } : null;
         }
 
         private static TacSimAct RigOf(TacSimChartState state)

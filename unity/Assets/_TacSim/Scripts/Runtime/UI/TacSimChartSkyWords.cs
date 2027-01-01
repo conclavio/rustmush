@@ -11,16 +11,12 @@ namespace TacSim.UI
     {
         private const double Minute = 60.0;
 
-        /// <summary>`Ceres, Kirkwood and Pallas`.</summary>
-        internal static string List(IReadOnlyList<string> names) =>
-            names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[names.Count - 1]}";
-
         /// <summary>Which bodies one dot stands for, or how many dots stand for several. Null when each stands for one.</summary>
         internal static string Shared(IReadOnlyList<TacSimChartDot> dots, Func<string, bool> fits)
         {
             var shared = dots.Where(dot => dot.IsShared).ToList();
             if (shared.Count == 0) return null;
-            string names = $"{List(shared[0].Stars.Select(star => star.Name).ToList())} share one dot. Press the name to open the list.";
+            string names = $"{TacSimChartWords.And(shared[0].Stars.Select(star => star.Name))} share one dot. Press the name to open the list.";
             if (shared.Count == 1 && fits(names)) return names;
             return shared.Count == 1 ? $"{shared[0].Stars.Count} bodies share one dot. Press the name to open the list." : $"{shared.Count} dots stand for several bodies each. Press the name of one to open its list.";
         }
@@ -40,11 +36,11 @@ namespace TacSim.UI
         /// <param name="around">The body in their middle, where that is not where the player or the ship is, or null.</param>
         internal static string Rings(IReadOnlyList<int> gameMinutes, double rate, string around)
         {
-            string game = List(gameMinutes.Select(minutes => minutes.ToString(CultureInfo.InvariantCulture)).ToList());
+            string game = TacSimChartWords.And(gameMinutes.Select(minutes => minutes.ToString(CultureInfo.InvariantCulture)));
             var secs = gameMinutes.Select(minutes => minutes * Minute / rate).ToList();
             bool inMinutes = secs[secs.Count - 1] > 2.0 * Minute;
             string Figure(double value) => value >= 1.0 ? Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) : value.ToString("0.##", CultureInfo.InvariantCulture);
-            string own = $"{List(secs.Select(value => Figure(inMinutes ? value / Minute : value)).ToList())} {(inMinutes ? "min" : "s")}";
+            string own = $"{TacSimChartWords.And(secs.Select(value => Figure(inMinutes ? value / Minute : value)))} {(inMinutes ? "min" : "s")}";
             return around == null ? $"Rings: as far as a signal gets in {own} ({game} min of game time)." : $"Rings around {around}: {own} of signal ({game} min of game time).";
         }
     }

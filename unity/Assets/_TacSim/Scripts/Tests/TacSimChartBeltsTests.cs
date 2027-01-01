@@ -356,10 +356,12 @@ namespace TacSim.Tests
             StringAssert.Contains("\nFlight from here not known\nWhat the rocks have\n", Card);
             Assert.AreEqual(1, Regex.Matches(Card, "A rig is out on the ground.").Count);
             Assert.AreEqual(TacSimKitState.Unknown, Act(TacSimChartBelts.UndockId).State);
+            Assert.AreEqual(1, Rules("CardFoot", TacSimPalette.Red), "aboard it is a refusal, as at a port");
             // Nobody has answered yet.
             _passage = null;
             _map.SelectOrbitalCluster("kirkwood_gap_3_1");
             StringAssert.Contains("\nThe server was asked for the passage.\nUndock for Kirkwood 3:1 Gap", Card);
+            Assert.AreEqual(0, Rules("CardFoot", TacSimPalette.Red), "and this is none");
         }
 
         [TestCase(@"{""berth_state"":""under_way"",""docked"":false,""voyage"":{""status"":""under_way"",""destination"":""stickney""}}", "Under way")]
@@ -411,6 +413,38 @@ namespace TacSim.Tests
             _map.AskToDraw();
             Assert.AreEqual(TacSimKitState.Off, Act(TacSimChartBelts.AutopilotId).State);
             StringAssert.Contains("\nThe drive is locked.\nAutopilot to Ceres Halo", Card);
+        }
+
+        /// <summary>Stopped on the way, at no port and off no lane. Both sides and the sky go by one rule.</summary>
+        [Test]
+        public void AShipThatStoppedAtNoPortIsNowhereHere_AndTheAutopilotTakesItOn()
+        {
+            var feed = Feed(ship: @"{""berth_state"":""elsewhere"",""docked"":false,""port"":null,""voyage"":null}");
+            // Aboard the player stands in no port.
+            feed["venue"] = JsonNode.Null;
+            Open(feed);
+            _root.GetComponent<TacSimHudController>().BindOpenSpaceStage(_root);
+            _map.AskToDraw();
+            Wait();
+            StringAssert.StartsWith("Ceres Halo | near Ceres |", _map.Belts.Rows[0]);
+            StringAssert.Contains("Flight from here not known before the press", Card);
+            Assert.IsNull(Act(TacSimChartBelts.UndockId));
+            Assert.AreEqual(("Autopilot to Ceres Halo", TacSimKitState.Rest), (Act(TacSimChartBelts.AutopilotId).Says, Act(TacSimChartBelts.AutopilotId).State));
+            _map.Pick(pick => pick.PickPort("stickney"));
+            Assert.AreEqual("Not at a berth", _map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("The chart starts here", ((TacSimChartSky)_map.SkyView).Names.First(name => name.Mark.Key == "ceres").Mark.Second);
+            _map.Pick(pick => pick.PickHere());
+            StringAssert.StartsWith("The chart starts here · Belt trading port, Ceres\n", _map.Places.Card.Shown);
+            CollectionAssert.IsEmpty(_asked);
+        }
+
+        [Test]
+        public void OneTonneThatIsLeftIsOne()
+        {
+            _passage = Passage(Ready, @"{""burn_t"":59,""tank_needed_t"":59}");
+            Open();
+            Act(TacSimChartBelts.UndockId).Button.onClick.Invoke();
+            StringAssert.Contains(" Takes 59 of 60 t of fuel, and 1 t is left on arrival.\n", Card);
         }
 
         [Test]

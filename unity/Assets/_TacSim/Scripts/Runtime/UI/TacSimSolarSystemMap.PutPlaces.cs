@@ -70,8 +70,7 @@ namespace TacSim.UI
 
         // ---- The rows -----------------------------------------------------------------------------------------------
 
-        /// <summary>The first row, and all of them, a line each: its cells with ` | ` between them.</summary>
+        /// <summary>The first row: its cells with ` | ` between them.</summary>
         public string FirstSidebarRouteLabelSnapshot => Places?.List.Table.Shown.FirstOrDefault() ?? string.Empty;
-        public string SidebarRoutesSummarySnapshot => Places is { } places ? string.Join("\n", places.List.Table.Shown) : string.Empty;
     }
 }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TacSim.Core;
 using TacSim.World;
 
@@ -57,6 +59,16 @@ namespace TacSim.UI
 
         /// <summary>`3.70 AU`.</summary>
         internal static string Far(double au) => $"{Figure(au, "0.00")} AU";
+
+        /// <summary>`1 t is`, `28 t are`.</summary>
+        internal static string TonnesAre(int tonnes) => tonnes == 1 ? "1 t is" : $"{tonnes.ToString("#,##0", CultureInfo.InvariantCulture)} t are";
+
+        /// <summary>`Ceres, Kirkwood and Pallas`.</summary>
+        internal static string And(IEnumerable<string> names)
+        {
+            var all = names.ToList();
+            return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all.Take(all.Count - 1))} and {all[all.Count - 1]}";
+        }
 
         /// <summary>`1 crew-day`, `6 crew-days`.</summary>
         internal static string CrewDays(int days) => days == 1 ? "1 crew-day" : $"{days.ToString("#,##0", CultureInfo.InvariantCulture)} crew-days";

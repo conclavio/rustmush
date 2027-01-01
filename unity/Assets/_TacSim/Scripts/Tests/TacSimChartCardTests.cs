@@ -159,6 +159,23 @@ namespace TacSim.Tests
             Assert.IsTrue(_desk.IsHeld);
         }
 
+        // ---- The head ---------------------------------------------------------------------------------------
+
+        [TestCase("The chart starts here · Bonded anchorage on Deimos, Mars", false)]
+        [TestCase("The ship lies here · Bonded anchorage on Deimos, Mars", false)]
+        [TestCase("The chart starts here · Company port over Titan, Saturn", false)]
+        [TestCase("The ship lies here · Company port over Titan, Saturn", false)]
+        [TestCase("You are here · Bonded anchorage on Deimos, Mars", true)]
+        [TestCase("Mining ground, ice volcano", true)]
+        public void TheKickerIsNeverCut_AndNamesTheQuestWhereItHasRoom(string words, bool hasRoom)
+        {
+            // In the letters of the game, with the 1 that stands between two of them.
+            var letters = new FontFile("IBMPlexSansCondensed-SemiBold");
+            float Wide(string says) => letters.Width(says, 11) + says.Length;
+            Assert.AreEqual(hasRoom ? $"{words} · the quest's place" : words, TacSimChartCard.KickerOf(words, "the quest's place", 452f, Wide));
+            Assert.LessOrEqual(Wide(words.ToUpperInvariant()), 452f);
+        }
+
         // ---- The middle -------------------------------------------------------------------------------------
 
         [Test]

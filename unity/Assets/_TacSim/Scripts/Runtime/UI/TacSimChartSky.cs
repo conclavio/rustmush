@@ -437,8 +437,9 @@ namespace TacSim.UI
             lines.AddRange(dots);
             _lines.Show(lines);
 
-            // The way to what is picked, or the one that the ship has flown: the names leave it in sight.
-            var ways = lines.Where(line => line.Points.Length == 2 && line.IsWhole && line.Ink.Equals(TacSimPalette.Cyan)).Select(line => (line.Points[0], line.Points[1])).ToList();
+            // The way to what is picked, or all of the way of the ship, also what is still ahead: the names leave it in sight.
+            bool IsWay(TacSimChartLines.Line line) => line.IsWhole ? line.Ink.Equals(TacSimPalette.Cyan) : _ship.IsUnderWay && line.Ink.Equals(TacSimPalette.QuietRule);
+            var ways = lines.Where(line => line.Points.Length == 2 && IsWay(line)).Select(line => (line.Points[0], line.Points[1])).ToList();
             _names = TacSimChartNames.Place(_marks, _size, WidthOf, SideBefore(), ways);
             foreach (var mark in _marks.Where(one => one.HasDiamond))
             {
@@ -492,12 +493,7 @@ namespace TacSim.UI
             into.Add(TacSimChartLines.Line.Dot(at, dot, TacSimPalette.Cyan));
         }
 
-        private string HereWords => _ship.Here switch
-        {
-            TacSimChartShip.Heres.You => "You are here",
-            TacSimChartShip.Heres.Ship => "The ship lies here",
-            _ => "The chart starts here",
-        };
+        private string HereWords => TacSimChartShip.Words(_ship.Here);
 
         /// <summary>The line under the name of a dot: what the player looks for there, or else how much there is. Null for a body with nothing.</summary>
         private string SecondOf(TacSimChartDot dot)
@@ -549,7 +545,7 @@ namespace TacSim.UI
             }
             var way = to.At - from.At;
             _shapes.Put(TacSimChartArrow.Shape, at, TacSimChartArrow.Size, Color.white, Mathf.Atan2(-way.y, way.x) * Mathf.Rad2Deg - 90f);
-            return new TacSimChartMark { Key = TacSimChartNames.Ship, At = at, Reach = ShipReach, Gap = 11f, Name = _ship.Name, Second = _ship.Left, Rank = 1, Keeps = true, FromSun = -1.0 };
+            return new TacSimChartMark { Key = TacSimChartNames.Ship, At = at, Reach = ShipReach, Gap = 11f, Name = _ship.Name, Second = _ship.Left, Rank = 1, Keeps = true, IsOnWay = true, FromSun = -1.0 };
         }
 
         // ---- Names ----------------------------------------------------------------------------------------------

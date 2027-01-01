@@ -37,11 +37,7 @@ namespace TacSim.Tests
 
             // A table with a picked row, and the card of that port under it: both in the room that they have at the smallest screen.
             var one = Column(0);
-            var list = new TacSimKitList(TacSimBarParts.Box(one, "KitPlaces"), font, desk, Nowhere, new[]
-            {
-                new TacSimKitColumn { Head = "Ports, by flight time", Least = 156f, Grows = true }, new TacSimKitColumn { Head = "Load now", Least = 116f, IsRight = true }, new TacSimKitColumn { Head = "Full hold", Least = 116f, IsRight = true },
-                new TacSimKitColumn { Head = "Trade there", Least = 94f }, new TacSimKitColumn(),
-            }, TacSimKitTable.Low);
+            var list = new TacSimKitList(TacSimBarParts.Box(one, "KitPlaces"), font, desk, Nowhere, TacSimChartRows.Columns(isOnPad: false, atLoad: true, isAway: false), TacSimKitTable.Low);
             TacSimKitCell Load(string time, string fuel) => new TacSimKitCell { Words = time, IsFigure = true, Second = fuel, SecondIsFigure = true };
             TacSimKitTableRow Row(string key, string name, string what, TacSimKitCell now, TacSimKitCell full, TacSimKitCell trade) => new TacSimKitTableRow
             {
@@ -116,10 +112,9 @@ namespace TacSim.Tests
             var three = Column(2);
             var body = new TacSimChartCard(three, "KitBodyCard", font, desk);
             body.Begin("mars");
-            body.Head("A body with 3 places", TacSimKitInk.Quiet, "Mars", "3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)", false);
+            body.Head("A body with 3 places", TacSimKitInk.Plain, "Mars", "3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)", false);
             body.Links(("Isidis Concession", "port · no route", Nowhere), ("Stickney Yards", "port", Nowhere), ("Voltaire Anchorage", "port · no route", Nowhere));
             body.Small(TacSimChartWords.Orbit(687), underFigure: false);
-            body.Line("No route from here.", TacSimKitLine.Tone.Reason);
             body.End(0f, 0f, Wide, 230f);
             var menu = new TacSimKitMenu(three, "KitDot", font, _ => { }, countsAside: true);
             menu.Open(new Vector2(0f, 250f), new Rect(0f, 0f, Wide, 780f), "3 bodies share this dot",

@@ -452,6 +452,19 @@ namespace TacSim.Tests
             StringAssert.StartsWith("The ship | ", Legend);
         }
 
+        /// <summary>Also the way that is still ahead: the name of the ship stands beside all of it, in a corner when no side is free.</summary>
+        [Test]
+        public void TheNameOfTheShipLeavesItsWayInSight()
+        {
+            // At three quarters the Earth is close, and the wide letters of CI leave no corner free there.
+            foreach (int part in new[] { 100, 250, 500, 900 })
+            {
+                Ship(Voyage("Ceres Freeport", "Stickney Yards", part, 14_430));
+                var (from, to) = (PlaceOf("ceres"), PlaceOf("mars"));
+                Assert.IsFalse(TacSimChartNames.Meets(from, to, NameOf(TacSimChartNames.Ship).Box), $"at {part}");
+            }
+        }
+
         [Test]
         public void AFlightHomeEndsWhereTheChartIsOf_AndARingSaysSo()
         {

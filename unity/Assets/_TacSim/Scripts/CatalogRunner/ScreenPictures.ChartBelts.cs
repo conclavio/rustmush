@@ -19,7 +19,8 @@ namespace TacSim.Tests
         {
             var trade = stage.Server.Frames["port.trade"];
             var ship = trade["ship"];
-            ship.MergeObjectDelta(JsonNode.Parse($@"{{""hull_id"":""#200"",""unit"":""tacsim.unit.{unit}"",""class"":""{(unit == "dray_p" ? "Dray-P" : "Dray")}""}}"));
+            ship["hull_id"] = JsonNode.FromString("#200");
+            SailsA(stage, unit);
             ship["stowage"].MergeObjectDelta(JsonNode.Parse($@"{{""cargo_kg"":0,""cargo_limit_kg"":{(unit == "dray_p" ? 86_000 : 100_000)},""cargo_l"":0,""cargo_limit_l"":{(unit == "dray_p" ? 103_200 : 120_000)},""tank_kg"":60000,""stores_days"":60,""items"":[]}}"));
             if (!hasPrices) trade["market_bulletins"] = JsonNode.Null;
             if (license != null) stage.Server.Frames["port.operations"]["license"].MergeObjectDelta(JsonNode.Parse(license));

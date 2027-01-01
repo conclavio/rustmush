@@ -43,10 +43,8 @@ namespace TacSim.UI
         {
             var ship = new TacSimChartShip();
             if (trade == null || frame == null) return ship;
-            string of = TacSimTradeAndShipState.VenueNamed(frame.Vantage.Port, out _), stands = TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _);
-            bool isAway = trade.BerthState == "free_flight" || trade.BerthState == "elsewhere" || trade.IsVoyageUnderWay;
             ship.IsUnderWay = trade.HasPassage && trade.IsVoyageUnderWay;
-            ship.Here = stands.Length > 0 ? stands == of || of.Length == 0 ? Heres.You : isAway ? Heres.Nobody : Heres.Ship : isAway ? Heres.Nobody : Heres.You;
+            ship.Here = HereOf(trade, frame);
             if (!ship.IsUnderWay) return ship;
 
             (ship.From, _, _) = EndOf(trade.VoyageOrigin, frame);
@@ -59,6 +57,22 @@ namespace TacSim.UI
             ship.Says = left > 0L ? $"{way} · {ship.Left} · there {TacSimOwnTime.Clock(nowUtc + left)}" : $"{way} · {ship.Left}";
             return ship;
         }
+
+        /// <summary>For the name in the sky and for the card, so that they never say two things.</summary>
+        internal static Heres HereOf(TacSimTradeAndShipState trade, TacSimSolarChartFrame frame)
+        {
+            if (trade == null || frame == null) return Heres.You;
+            string of = TacSimTradeAndShipState.VenueNamed(frame.Vantage.Port, out _), stands = TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _);
+            if (stands.Length > 0 && (stands == of || of.Length == 0)) return Heres.You;
+            return new TacSimChartStand(trade, null).IsAway ? Heres.Nobody : stands.Length > 0 ? Heres.Ship : Heres.You;
+        }
+
+        internal static string Words(Heres here) => here switch
+        {
+            Heres.You => "You are here",
+            Heres.Ship => "The ship lies here",
+            _ => "The chart starts here",
+        };
 
         /// <summary>The body, the name and the kind of one end of a passage. The feed has its name, and a belt is no port.</summary>
         private static (string Body, string Name, string Kind) EndOf(string said, TacSimSolarChartFrame frame)

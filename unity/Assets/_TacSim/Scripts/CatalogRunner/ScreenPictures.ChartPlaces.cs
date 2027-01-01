@@ -22,29 +22,18 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] ChartPlacesPictures() => new[]
         {
-            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "From Ceres Freeport", Go = Ways(Named("Nav_Map")) },
+            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "From Ceres Freeport", Before = EmptyHold, Go = Ways(Named("Nav_Map")) },
             Chart("chart-port", "stickney", stage =>
             {
                 Aboard(stage);
                 Passage(stage, "stickney", 80, 60, burn: 50, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: null);
             }, room: "bridge", words: "Open the departure"),
+            // The recorded answer is for an arrival that the player picked on the sailing desk.
+            new ScreenPicture { Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Buy 4 t of reaction mass. Nothing was burned.", Before = ShortForTheArrival, Go = Ways(Named("Nav_Map"), PickAnArrival) },
             new ScreenPicture
             {
-                // The recorded answer is for an arrival that the player picked on the sailing desk. The first press waits.
-                Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Press again to send: puts a departure for Stickney Yards on the sailing plan",
-                Before = stage =>
-                {
-                    Aboard(stage);
-                    Tank(stage, 5, 60);
-                    stage.Server.Frames[PortFeedStore.PassageFeed] = RecordedPortServer.Sample("port_passage_coast.json");
-                },
-                Go = Ways(Named("Nav_Map"), stage =>
-                {
-                    stage.Game.TradeState.PickTrip("stickney");
-                    stage.Game.TradeState.SelectedDestinationPort = "stickney";
-                    stage.Game.TradeState.Passages.Arrive = "+8h";
-                    Pick("stickney")(stage);
-                }, OnePress(TacSimChartActs.DepartId)),
+                Id = "chart-port-armed", Room = "bridge", At = "chart", Words = "Press again to send: puts a departure for Stickney Yards on the sailing plan", Before = ShortForTheArrival,
+                Go = Ways(Named("Nav_Map"), PickAnArrival, OnePress(TacSimChartActs.DepartId)),
             },
             Chart("chart-top-up", "stickney", stage =>
             {
@@ -55,6 +44,7 @@ namespace TacSim.Tests
             Chart("chart-site", "ahuna", stage =>
             {
                 OwnChart(stage);
+                SailsA(stage, "dray_p");
                 Tank(stage, 5, 60);
                 Hold(stage, 86);
                 Passage(stage, "ahuna", 5, 60, burn: 1, days: 1, needsFuel: 2, needsDays: 2, secs: 3_641, blocked: Ashore, homeBurn: 1, homeDays: 1);
@@ -63,12 +53,15 @@ namespace TacSim.Tests
             Chart("chart-site-far", "rheasilvia", stage =>
             {
                 Aboard(stage);
+                SailsA(stage, "dray_p");
                 Tank(stage, 80, 120);
                 Hold(stage, 86);
-                Passage(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 108, needsDays: 14, secs: 530_593, blocked: TooFar, homeBurn: 40, homeDays: 9);
+                // The row has the way out of the card.
+                RouteTo(stage.Server.Frames["sky.chart"]["chart"], "rheasilvia")["loaded"] = JsonNode.Parse(@"{""total_s"":480000,""burn_t"":68,""crew_days"":5}");
+                Passage(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 108, needsDays: 14, secs: 480_000, blocked: TooFar, homeBurn: 40, homeDays: 9);
                 stage.Server.Frames["body.ground body"] = GroundOfVesta();
             }, room: "bridge", words: "80 of 108 t · 28 t short"),
-            new ScreenPicture { Id = "chart-body", At = "chart", Words = "A BODY WITH NO PORT", Go = Ways(Named("Nav_Map"), stage => stage.Hud.SolarMap.SelectBody("juno")) },
+            new ScreenPicture { Id = "chart-body", At = "chart", Words = "A BODY WITH NO PORT", Before = EmptyHold, Go = Ways(Named("Nav_Map"), stage => stage.Hud.SolarMap.SelectBody("juno")) },
             Chart("chart-crowded", "stickney", stage =>
             {
                 MorePorts(OwnChart(stage));
@@ -97,11 +90,12 @@ namespace TacSim.Tests
             {
                 // 62 t of metals that cost more than the Moon pays, and a port that buys none.
                 var chart = OwnChart(stage);
+                AtLoad(chart, 62);
                 Fly(chart, "Ligeia Terminal", "titan", "titan", 662_400, 80, 871_200, 80);
                 Tank(stage, 60, 60);
                 Hold(stage, 100, FullHoldFeed.Held("metals", 62, 27_500));
                 NoCharter(stage);
-                Passage(stage, "stickney", 60, 60, burn: 54, days: 6, needsFuel: 54, needsDays: 6, secs: 440_000, blocked: Ashore);
+                Passage(stage, "stickney", 60, 60, burn: 54, days: 6, needsFuel: 54, needsDays: 6, secs: 422_051, blocked: Ashore);
             }, words: "over cost, before fuel"),
             new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Named("Nav_Map"), Pick("ahuna"), OnePress(TacSimChartActs.GroundId)) },
             new ScreenPicture
@@ -136,6 +130,45 @@ namespace TacSim.Tests
         };
 
         // ---- What the server says ---------------------------------------------------------------------------
+
+        private static JsonNode RouteTo(JsonNode chart, string venue) => chart["routes"].AsArray().First(route => route.Str("venue") == venue);
+
+        private static void EmptyHold(ScreenStage stage) => OwnChart(stage);
+
+        /// <summary>The kind of the ship, in the feed and in its rooms: the header, the deck plan, the row and the card go by it.</summary>
+        private static void SailsA(ScreenStage stage, string unit)
+        {
+            string kind = $@"{{""unit"":""tacsim.unit.{unit}"",""class"":""{(unit == "dray_p" ? "Dray-P" : "Dray")}""}}";
+            stage.Server.Frames["port.trade"]["ship"].MergeObjectDelta(JsonNode.Parse(kind));
+            foreach (string room in new[] { "bridge", "underWay" }) stage.Parts["rooms"][room]["ambient"]["tacsim"].MergeObjectDelta(JsonNode.Parse(kind));
+        }
+
+        /// <summary>The flights with so much in a hold of 100 t, between those of an empty and a full one. The server reckons them, and this is only near it.</summary>
+        private static void AtLoad(JsonNode chart, int tonnes)
+        {
+            chart["vantage"]["payload_kg"] = JsonNode.FromLong(tonnes * 1000L + 100L);
+            foreach (var route in chart["routes"].AsArray())
+                foreach (string figure in new[] { "total_s", "burn_t", "crew_days" })
+                {
+                    long empty = route["empty"].Long(figure), more = (route["full"].Long(figure) - empty) * tonnes;
+                    route["loaded"][figure] = JsonNode.FromLong(empty + (figure == "total_s" ? more / 100L : (more + 99L) / 100L));
+                }
+        }
+
+        private static void ShortForTheArrival(ScreenStage stage)
+        {
+            Aboard(stage);
+            Tank(stage, 5, 60);
+            stage.Server.Frames[PortFeedStore.PassageFeed] = RecordedPortServer.Sample("port_passage_coast.json");
+        }
+
+        private static void PickAnArrival(ScreenStage stage)
+        {
+            stage.Game.TradeState.PickTrip("stickney");
+            stage.Game.TradeState.SelectedDestinationPort = "stickney";
+            stage.Game.TradeState.Passages.Arrive = "+8h";
+            Pick("stickney")(stage);
+        }
 
         /// <summary>The chart of the ship of the player, whose hold is empty: `loaded` is for that then.</summary>
         private static JsonNode OwnChart(ScreenStage stage)
@@ -231,7 +264,8 @@ namespace TacSim.Tests
             var trade = stage.Server.Frames["port.trade"];
             FullHoldFeed.StepAboard(trade);
             trade["aboard_docked_port"] = JsonNode.Null;
-            trade["ship"].MergeObjectDelta(JsonNode.Parse(@"{""hull_id"":""#200"",""class"":""Dray-P"",""unit"":""tacsim.unit.dray_p"",""berth_state"":""settled"",""port"":""ahuna_port"",""port_name"":""Ahuna Flank""}"));
+            SailsA(stage, "dray_p");
+            trade["ship"].MergeObjectDelta(JsonNode.Parse(@"{""hull_id"":""#200"",""berth_state"":""settled"",""port"":""ahuna_port"",""port_name"":""Ahuna Flank""}"));
             Hold(stage, 86, FullHoldFeed.Held("metal_ore", 62, 0, source: "mined"));
             NoCharter(stage);
             Tank(stage, 22, 96);
@@ -245,7 +279,7 @@ namespace TacSim.Tests
         {
             var bay = stage.Parts["rooms"]["bridge"].Clone();
             bay["ambient"]["tacsim"].MergeObjectDelta(JsonNode.Parse(
-                @"{""unit"":""tacsim.unit.dray_p"",""room"":""bay"",""class"":""Dray-P"",""port"":""ahuna_port"",""settled_pad"":true,""rigs"":[{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}]}"));
+                @"{""room"":""bay"",""port"":""ahuna_port"",""settled_pad"":true,""rigs"":[{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}]}"));
             stage.Tell("room", bay);
         }
     }
