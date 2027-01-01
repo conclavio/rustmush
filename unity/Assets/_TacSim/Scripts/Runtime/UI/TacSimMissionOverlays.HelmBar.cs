@@ -40,7 +40,6 @@ namespace TacSim.UI
             if (_isHelmQuiet == isQuiet) return;
             _isHelmQuiet = isQuiet;
             RefreshOrbitalOpsVisibility();
-            RefreshOrbitalQuestStrip();
         }
 
         /// <summary>
@@ -90,7 +89,7 @@ namespace TacSim.UI
             if (_orbitalOpsBarRt != null)
             {
                 // Keep exact horizontal anchor (`452..-16`) cleanly above HelmFlightDeckBar (`96..144`)
-                // and collapse vertical height cleanly when docked/unarmed so `_orbitalQuestStrip` docks cleanly above.
+                // and collapse vertical height cleanly when docked/unarmed so that what stands over it comes down.
                 float topY = anyOpsRow ? 228f : 148f;
                 _orbitalOpsBarRt.offsetMin = new Vector2(452f, 148f);
                 _orbitalOpsBarRt.offsetMax = new Vector2(-16f, topY);
