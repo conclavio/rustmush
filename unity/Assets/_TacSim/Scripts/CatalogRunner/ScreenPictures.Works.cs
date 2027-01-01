@@ -80,6 +80,7 @@ namespace TacSim.Tests
             Catalog("works-no-front", "The works are at Ceres Freeport and Stickney Yards.", stage =>
             {
                 WorksAt(stage, "luna", "Aitken Highport");
+                StandsIn(stage, "Cabeus Exchange", "neighborhood.aitken_highport", "room.l07_exchange");
                 foreach (string section in new[] { "facilities", "recipes" })
                     foreach (string front in new[] { "works", "yard" }) stage.Server.Frames["port.industry"][section][front] = JsonNode.Null;
             }),
@@ -150,9 +151,15 @@ namespace TacSim.Tests
         {
             WorksAt(stage, "stickney", "Stickney Yards");
             FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, hold);
-            stage.Parts["rooms"]["exchange"]["name"] = JsonNode.FromString("Materials Exchange");
-            var atlas = stage.Parts["rooms"]["exchange"]["ambient"]["atlas"];
-            (atlas["pack"], atlas["entry"]) = (JsonNode.FromString("neighborhood.stickney_yards"), JsonNode.FromString("room.p08_exchange"));
+            StandsIn(stage, "Materials Exchange", "neighborhood.stickney_yards", "room.p08_exchange");
+        }
+
+        /// <summary>The room in which the client starts is that of another port.</summary>
+        private static void StandsIn(ScreenStage stage, string name, string pack, string entry)
+        {
+            var room = stage.Parts["rooms"]["exchange"];
+            room["name"] = JsonNode.FromString(name);
+            (room["ambient"]["atlas"]["pack"], room["ambient"]["atlas"]["entry"]) = (JsonNode.FromString(pack), JsonNode.FromString(entry));
         }
 
         /// <summary>The answer of the works to a player who is in no port: every section is empty, and aboard it names the port where the ship lies.</summary>

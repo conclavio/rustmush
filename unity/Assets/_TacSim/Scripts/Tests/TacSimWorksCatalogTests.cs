@@ -109,6 +109,14 @@ namespace TacSim.Tests
             Assert.AreEqual(sent, stage.Server.Commands.Count);
         });
 
+        /// <summary>Aitken is nearer than Stickney, and a port without a route stands behind those with one.</summary>
+        [Test]
+        public void APortWithoutARoute_StandsBehindTheOthers() => With(stage =>
+        {
+            ScreenPictures.WorksAtCeres(stage);
+            stage.Server.Frames[PortFeedStore.PassageFeed]["destinations"].AsArray().RemoveAll(one => one.Str("venue") == "luna");
+        }, stage => StringAssert.Contains("Sells: Stickney 280 cr, takes 2,142 · No route from here: Aitken 215 cr, takes 800", RowOf(stage, "metals")));
+
         [Test]
         public void WhileNobodyHasSaidWhereTheShipCanGo_NoPortIsALink_AndNoneIsWithoutARoute() => With(stage =>
         {
@@ -227,7 +235,26 @@ namespace TacSim.Tests
             Assert.AreEqual(4, Table(stage).Shown.Count(row => row.EndsWith("| Quote")));
             CollectionAssert.AreEqual(before, Table(stage).Standing);
             Assert.AreEqual(down, Page(stage).List.Down);
+            // Its words have all their room behind the fee.
+            var texts = Page(stage).Card.Frame.Root.parent.GetComponentsInChildren<Text>();
+            var (says, fee) = (texts.Single(text => text.text == TacSimWorksCatalog.QuoteOpen), texts.First(text => text.text == "a run"));
+            Assert.GreaterOrEqual(says.rectTransform.offsetMin.x + says.rectTransform.sizeDelta.x - says.preferredWidth, fee.rectTransform.offsetMax.x);
         });
+
+        /// <summary>A way in that names a recipe brings its row, and so does the quest. Nothing else scrolls by itself.</summary>
+        [Test]
+        public void TheRowThatThePlayerComesFor_IsInView() => With(stage => ScreenPictures.WorksAtStickney(stage), stage =>
+        {
+            Assert.AreEqual(0f, Page(stage).List.Down);
+            stage.Hud.OpenWorks(recipe: "tycho_lifter");
+            stage.Pass(ScreenStage.SettleMs);
+            var list = Page(stage).List;
+            var (top, height) = Table(stage).PlaceOf(TacSimWorksCatalog.KeyOf + "tycho_lifter").Value;
+            Assert.Greater(list.Down, 0f);
+            Assert.LessOrEqual(top + height, list.Down + 629f - TacSimKitTable.HeadHeight + 0.5f);
+            Turn(stage, TacSimWorksSection.Parts);
+            Assert.AreEqual(0f, list.Down, "another section begins at its top");
+        }, TacSimWorksSection.HeavyYard);
 
         // ---- The quest --------------------------------------------------------------------------------------------------
 

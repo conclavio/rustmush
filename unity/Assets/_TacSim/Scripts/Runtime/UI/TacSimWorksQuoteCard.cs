@@ -20,7 +20,7 @@ namespace TacSim.UI
         private readonly TacSimWorksTab _works;
         private readonly TacSimKitAmount _runs;
         private readonly TacSimKitBox _for;
-        private readonly TacSimKitPicker _picker;
+        private readonly TacSimKitMenu _list;
         private readonly TacSimKitFormRow _runsRow, _forRow;
         private TacSimWorksQuote _quote;
         private string _front;
@@ -40,20 +40,21 @@ namespace TacSim.UI
                 works.State.TypeRuns(runs);
                 works.Draw();
             };
-            _for = new TacSimKitBox(_forRow.Root, ForName, font, OpenPicker, onRaised: true);
+            _for = new TacSimKitBox(_forRow.Root, ForName, font, OpenList, onRaised: true);
             // Over everything of the tab: in the card the list would be cut.
-            _picker = new TacSimKitPicker(works.Host.Lists, $"{ForName}List", font, Pick, hint: null);
-            _picker.OnLeft += ShowBox;
+            _list = new TacSimKitMenu(works.Host.Lists, $"{ForName}List", font, Pick);
+            _list.OnLeft += ShowBox;
         }
 
         internal TacSimKitCard Frame { get; }
         internal TacSimKitAmount Runs => _runs;
         internal TacSimKitBox For => _for;
-        internal TacSimKitPicker Picker => _picker;
+        internal TacSimKitMenu List => _list;
         /// <summary>What it said at the last draw.</summary>
         internal TacSimWorksQuote Quote => _quote;
 
-        internal void Draw(TacSimWorksSection section, float x, float y, float width, float height)
+        /// <param name="trip">Picks the trip to a port, or gives null where none can be planned.</param>
+        internal void Draw(TacSimWorksSection section, Func<string, Action> trip, float x, float y, float width, float height)
         {
             var state = _works.State;
             _front = TacSimWorksWords.FrontOf(section);
@@ -78,7 +79,7 @@ namespace TacSim.UI
                 case TacSimWorksQuoteStage.Here:
                     Frame.Grid(_quote.Heads, _quote.Rows, _quote.LossColumn);
                     Frame.Values(_quote.Values.ToArray());
-                    if (!_quote.IsHull) PutBuyers();
+                    if (!_quote.IsHull) PutBuyers(trip);
                     Frame.IsOld = _quote.IsOld;
                     break;
                 default:
@@ -87,14 +88,14 @@ namespace TacSim.UI
             }
             if (isPicked && _quote.Stage != TacSimWorksQuoteStage.Booked) Frame.FootOfPage(null, _quote.Book, _quote.Why, _quote.Fund ?? Again(), null, under: _quote.FundWords);
             Frame.End(x, y, width, height);
-            StandPicker();
+            StandList();
         }
 
         /// <summary>Only where the last try brought nothing.</summary>
         private TacSimAct Again() => _quote.Stage != TacSimWorksQuoteStage.NoAnswer && _works.State.Quote.Trouble == null ? null
             : new TacSimAct { Id = TacSimWorksQuote.AskAgainId, Label = "Ask again", Local = _works.AskAgain };
 
-        private void PutBuyers()
+        private void PutBuyers(Func<string, Action> trip)
         {
             var buyers = TacSimWorksBuyers.Of(_hud.Trade, _quote.Makes, _hud.PortOfTheBoard);
             Frame.Label(buyers.Head);
@@ -103,7 +104,7 @@ namespace TacSim.UI
                 Frame.Small(buyers.IsUnknown ? TacSimFeedWords.Unknown : TacSimWorksBuyers.NobodyBuys, underFigure: false);
                 return;
             }
-            if (buyers.Near.Any()) Frame.Links(buyers.Near.Select(one => (one.Words, (string)null, one.Route == TacSimWorksRoute.Open && _hud.CanSailTo(one.Port) ? () => _hud.PlanTripTo(one.Port) : (Action)null)).ToArray());
+            if (buyers.Near.Any()) Frame.Links(buyers.Near.Select(one => (one.Words, (string)null, one.Route == TacSimWorksRoute.Open ? trip(one.Port) : null)).ToArray());
             if (buyers.FarWords is { } far) Frame.Small(far, underFigure: false);
         }
 
@@ -145,22 +146,23 @@ namespace TacSim.UI
             return y - Between + Air;
         }
 
-        private void ShowBox() => _for.Show(new TacSimKitBoxLook { Words = _works.State.HouseAt(_front)?.Name ?? You, IsOpen = _picker.IsOpen });
+        private void ShowBox() => _for.Show(new TacSimKitBoxLook { Words = _works.State.HouseAt(_front)?.Name ?? You, IsOpen = _list.IsOpen });
 
-        private void OpenPicker()
+        private void OpenList()
         {
             if (Leaves()) return;
-            _picker.Open(UnderBox, _for.Root.sizeDelta.x, Within, Groups(), _works.State.For ?? You);
-            _works.Draw();
+            WriteList();
+            _list.Open();
+            ShowBox();
         }
 
-        private List<TacSimKitPickGroup> Groups()
+        private void WriteList()
         {
-            var group = new TacSimKitPickGroup();
-            group.Rows.Add(new TacSimKitPick { Id = You, Words = You });
             // One that may not order now can be picked all the same: its reason stands under the button then, whole.
-            group.Rows.AddRange(_works.State.OrganizationsAt(_front).Select(house => new TacSimKitPick { Id = house.Id, Words = house.Name }));
-            return new List<TacSimKitPickGroup> { group };
+            _list.Write(_works.State.OrganizationsAt(_front).Select(house => new TacSimKitChoice(house.Id, house.Name)).Prepend(new TacSimKitChoice(You, You)).ToList(), _works.State.For ?? You);
+            var size = _list.LayOut(_for.Root.sizeDelta.x);
+            var at = TacSimKitSheet.Within(UnderBox, size, new Rect(Vector2.zero, _works.Host.Size));
+            _list.Stand(at.x, at.y, size);
         }
 
         private void Pick(string id)
@@ -168,8 +170,6 @@ namespace TacSim.UI
             _works.State.For = id == You ? null : id;
             _works.Draw();
         }
-
-        private Rect Within => new Rect(Vector2.zero, _works.Host.Size);
 
         /// <summary>The point under the box, from the upper left corner of the page.</summary>
         private Vector2 UnderBox
@@ -182,26 +182,22 @@ namespace TacSim.UI
             }
         }
 
-        private void StandPicker()
+        /// <summary>The open list goes with its box, and closes when that goes.</summary>
+        private void StandList()
         {
-            if (!_picker.IsOpen) return;
-            if (_quote.Stage == TacSimWorksQuoteStage.Nothing || _quote.Stage == TacSimWorksQuoteStage.Booked || !_for.Root.gameObject.activeInHierarchy)
-            {
-                Leaves();
-                return;
-            }
-            _picker.Show(Groups(), _works.State.For ?? You);
-            _picker.StandAt(UnderBox, Within);
+            if (!_list.IsOpen) return;
+            if (_forRow.Root.gameObject.activeSelf) WriteList();
+            else Leaves();
         }
 
         internal void Follow()
         {
-            if (_picker.Root.gameObject.activeSelf) _picker.Follow();
+            if (_list.Root.gameObject.activeSelf) _list.Follow();
         }
 
         /// <summary>Closes the list of the organizations.</summary>
         /// <returns>False when it was not open.</returns>
-        internal bool Leaves() => _picker.IsOpen && _picker.Leave();
+        internal bool Leaves() => _list.IsOpen && _list.Leave();
 
         /// <summary>The page goes: what was typed and not taken is gone.</summary>
         internal void Drop()

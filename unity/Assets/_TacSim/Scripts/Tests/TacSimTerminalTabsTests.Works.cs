@@ -29,7 +29,7 @@ namespace TacSim.Tests
         [TestCase("coop-assets")]
         [TestCase("trade-jobs")]
         [TestCase("trade-jobs-salvage")]
-        [TestCase("trade-works")]
+        [TestCase("works-older")]
         [TestCase("trade-bay")]
         [TestCase("trade-atlas")]
         [TestCase("trade-posture")]
@@ -66,7 +66,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-works", stage =>
+        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With(OlderWorks.Id, stage =>
         {
             float From(string name) => Place(stage, name).Top;
             var before = (Place(stage, "IndustryOrderCardsPanel"), From("IndustryCatalogPanel"));
@@ -83,7 +83,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-works", stage =>
+        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With(OlderWorks.Id, stage =>
         {
             var content = Body(stage).transform.Find("IndustryCatalogPanel").GetComponent<ScrollRect>().content;
             Answers(stage, 64);

@@ -293,6 +293,11 @@ namespace TacSim.Tests
             StringAssert.Contains(why, Words(stage));
             Press(stage, Book(stage));
             StringAssert.DoesNotContain(why, Words(stage), "until the next press");
+            // Another press takes the words away, and the booking does not come back with that.
+            stage.Hud.Works.Acts.Press(new TacSimAct { Id = "other", Label = "Other", Local = () => { } });
+            stage.Hud.Works.Acts.Disarm();
+            stage.Hud.Works.Draw();
+            Assert.AreEqual(TacSimKitState.Rest, Book(stage).State);
         });
 
         /// <summary>Neither an order nor a refusal: after a while the button is back, and nobody has to leave the page for that.</summary>
@@ -307,9 +312,15 @@ namespace TacSim.Tests
             Press(stage, Book(stage));
             Press(stage, Book(stage));
             stage.Pass(ScreenStage.SettleMs);
-            stage.Hud.Works.Acts.Tick();
-            Wait(TacSimWorksState.BookingWait);
+            Wait(TacSimWorksState.AgainAfter);
             stage.Pass(ScreenStage.SettleMs);
+            stage.Hud.Works.Acts.Tick();
+            // The engine calls it in each frame, and a test without one does not.
+            stage.Hud.Works.Follow();
+            Assert.AreEqual(TacSimKitState.Sent, Book(stage).State);
+            // Nothing comes from the server any more that would draw the page.
+            Wait(TacSimWorksState.BookingWait);
+            stage.Hud.Works.Follow();
             Assert.AreEqual(TacSimKitState.Rest, Book(stage).State);
         });
 
@@ -338,7 +349,7 @@ namespace TacSim.Tests
             Assert.AreEqual("you", Card(stage).For.Shown);
             Assert.IsNull(Fund(stage), "the treasury of nobody is asked for");
             stage.PressNamed(TacSimWorksQuoteCard.ForName);
-            Assert.AreEqual("✓ you\nMeridiani\nLarkline", Card(stage).Picker.Shown);
+            Assert.AreEqual("✓ you\nMeridiani\nLarkline", Card(stage).List.Shown);
             Assert.IsTrue(stage.Hud.WorksCatalog.Leaves());
             Assert.IsFalse(stage.Hud.WorksCatalog.Leaves());
             PickFor(stage, "30");
@@ -356,6 +367,7 @@ namespace TacSim.Tests
             Ask(stage, Dray);
             PickFor(stage, "30");
             Assert.AreEqual("Fund 165,582 cr", Fund(stage).Says);
+            Assert.AreEqual(TacSimWorksQuoteCard.Wide - 2f * Card(stage).Frame.SidePad, Fund(stage).Root.sizeDelta.x, "half of the card has no room for `Confirm` with the price");
             Press(stage, Fund(stage));
             StringAssert.Contains("orders one Dray hull for Meridiani from its treasury for 165,582 cr, in 1 d 8 h (32 game days).", Words(stage));
             CollectionAssert.IsEmpty(Commanded(stage));

@@ -32,7 +32,7 @@ namespace TacSim.UI
 
         /// <summary>The bulletin was not read, so nobody can say.</summary>
         internal bool IsUnknown { get; private set; }
-        /// <summary>This port first, then the others by flight time. Those without a route come last.</summary>
+        /// <summary>This port first, then the others by flight time.</summary>
         internal IReadOnlyList<TacSimWorksBuyer> All { get; private set; } = Array.Empty<TacSimWorksBuyer>();
         /// <summary>`Sells, by flight time`, and only `Sells` while nobody has said how far the ports are.</summary>
         internal string Head { get; private set; } = "Sells";
@@ -47,9 +47,10 @@ namespace TacSim.UI
                 var route = one.IsWhereTheShipLies ? TacSimWorksRoute.Here : !isKnown ? TacSimWorksRoute.Unknown : trade.Passages.CanClearFor(one.Port) ? TacSimWorksRoute.Open : TacSimWorksRoute.None;
                 return new TacSimWorksBuyer(one.Port, $"{one.Name} {TacSimKitWords.Credits(one.PriceMinor)}, takes {TacSimTradeWords.Amount(one.Takes, null)}{(route == TacSimWorksRoute.Here ? ", here" : string.Empty)}", route);
             });
-            return new TacSimWorksBuyers { All = all.OrderBy(one => one.Route == TacSimWorksRoute.None).ToList(), Head = isKnown && trade.HasChartHere ? "Sells, by flight time" : "Sells" };
+            return new TacSimWorksBuyers { All = all, Head = isKnown && trade.HasChartHere ? "Sells, by flight time" : "Sells" };
         }
 
+        /// <summary>Those without a route from here stand behind the others, whatever their flight would take.</summary>
         internal IEnumerable<TacSimWorksBuyer> Near => All.Where(one => one.Route != TacSimWorksRoute.None);
         internal IEnumerable<TacSimWorksBuyer> Far => All.Where(one => one.Route == TacSimWorksRoute.None);
         /// <summary>The ports without a route, as one sentence, or null.</summary>
@@ -74,7 +75,7 @@ namespace TacSim.UI
             public string Here;
             /// <summary>Opens the quote of a recipe.</summary>
             public Action<string> Quote;
-            /// <summary>Picks the trip to a port, or null where no trip can be planned now.</summary>
+            /// <summary>Picks the trip to a port. It gives null while none can be planned, such as with a wrecked hull.</summary>
             public Func<string, Action> Trip;
         }
 

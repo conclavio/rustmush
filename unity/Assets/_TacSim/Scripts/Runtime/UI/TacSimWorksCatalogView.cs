@@ -24,7 +24,7 @@ namespace TacSim.UI
         private readonly TacSimKitLine _note;
         private readonly TacSimKitButton _ashore;
         private TacSimWorksSection? _drawn;
-        private string _says = string.Empty;
+        private string _says = string.Empty, _asked;
         private bool _bringsPick, _wasBooking;
         private float _looksAt;
 
@@ -82,7 +82,10 @@ namespace TacSim.UI
             if (takes) List.Draw(ListOf(view), view.Data == null || view.Data[Front]["rows"].AsArray() == null ? null : TacSimWorksCatalog.Rows(State.RecipesOf(Section), ask), $"The {Front} has no recipe of this kind now.");
             else if (!isSaid || IsSilentOnFront) List.Draw(isSaid ? Known : view, isSaid ? Array.Empty<TacSimKitTableRow>() : null, "Ask again in a moment.");
             else List.Draw(Known, TacSimWorksCatalog.Rows(TacSimWorksWords.OfReference(Section), ask), string.Empty);
-            if (takes) Card.Draw(Section, size.x - TacSimWorksQuoteCard.Wide, top, TacSimWorksQuoteCard.Wide, high);
+            if (takes) Card.Draw(Section, TripTo, size.x - TacSimWorksQuoteCard.Wide, top, TacSimWorksQuoteCard.Wide, high);
+            // A quote that was not asked for in this list comes with a way in from elsewhere, and its row comes into view.
+            if (State.Asked != _asked && State.Asked != null) _bringsPick = true;
+            _asked = State.Asked;
             if (!_bringsPick || view.State == PortSectionState.Loading) return;
             _bringsPick = false;
             if (KeyToBring is { } key) List.Show(key);
@@ -136,6 +139,8 @@ namespace TacSim.UI
 
         private void AskFor(string recipe)
         {
+            // The player pressed on the row, so it is in view, and the list stays where it is.
+            _asked = recipe;
             State.Ask(recipe);
             _works.Draw();
         }
@@ -156,7 +161,6 @@ namespace TacSim.UI
         {
             TacSimKitWords.Switch(_root, on);
             if (!on) Card.Drop();
-            // Only when it comes: a quote that opens moves nothing.
             _bringsPick = on;
             // Who buys a good is in the bulletin, and how far that is in the chart. Each time that the page comes it can ask again for what is old.
             _hud.MarketAsk.Begin();
@@ -187,7 +191,7 @@ namespace TacSim.UI
         public void Reset()
         {
             Card.Drop();
-            (_drawn, _wasBooking) = (null, false);
+            (_drawn, _asked, _wasBooking) = (null, null, false);
             List.ToTop();
         }
 

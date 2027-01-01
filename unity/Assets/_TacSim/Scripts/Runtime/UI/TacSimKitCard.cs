@@ -700,7 +700,7 @@ namespace TacSim.UI
         /// </summary>
         /// <param name="verdict">Such as `Ready to leave`, or null.</param>
         /// <param name="why">The reasons, each whole and with its own rule. Why an act is off stands behind them by itself.</param>
-        /// <param name="left">With one half alone the other side stays empty.</param>
+        /// <param name="left">With one half alone the other side stays empty, unless the act has no room in its half in one of its states: then it has the whole width.</param>
         /// <param name="then">What stands behind what the second press of an act does, such as the hour of the arrival. It is no part of what the first press asked for.</param>
         /// <param name="under">A quiet line under all, with the link behind it.</param>
         internal void FootOfPage(string verdict, TacSimAct main, IReadOnlyList<(string Plain, TacSimKitLine.Tone Tone)> why, TacSimAct left, TacSimAct right, Func<TacSimAct, string> then = null,
@@ -909,7 +909,10 @@ namespace TacSim.UI
             float wide = _wide - 2f * Pad, half = Mathf.Floor((wide - ButtonGap) / 2f);
             if (foot.Main != null) ButtonFor(foot.Main, TacSimKitButton.Primary).Show(foot.Main, wide);
             foreach (var act in new[] { foot.LeftHalf, foot.RightHalf })
-                if (act != null) ButtonFor(act, TacSimKitButton.Normal).Show(act, half);
+                if (act != null) ButtonFor(act, TacSimKitButton.Normal);
+            float left = foot.LeftHalf != null && foot.RightHalf == null && ButtonFor(foot.LeftHalf).WidthFor(foot.LeftHalf) > half ? wide : half;
+            if (foot.LeftHalf != null) ButtonFor(foot.LeftHalf).Show(foot.LeftHalf, left);
+            if (foot.RightHalf != null) ButtonFor(foot.RightHalf).Show(foot.RightHalf, half);
             string DeedOf(TacSimAct act) => act != null && ButtonFor(act).State == TacSimKitState.Armed ? Joined(ButtonFor(act).Line, foot.Then?.Invoke(act)) : null;
             string deed = DeedOf(foot.Main), halfDeed = DeedOf(foot.LeftHalf) ?? DeedOf(foot.RightHalf);
 
@@ -989,7 +992,7 @@ namespace TacSim.UI
             }
             if (up.Count == 0) Note(_footSays, says.Select(line => line.Plain).ToArray());
             foreach (var (line, high) in laid) Put(line.Root, high);
-            if (foot.LeftHalf != null) Act(foot.LeftHalf, Pad, TacSimKitButton.Normal, half);
+            if (foot.LeftHalf != null) Act(foot.LeftHalf, Pad, TacSimKitButton.Normal, left);
             if (foot.RightHalf != null) Act(foot.RightHalf, _wide - Pad - half, TacSimKitButton.Normal, half);
             if (halves) y += TacSimKitButton.Normal + PageGap;
             TacSimKitWords.Switch(_under, under);

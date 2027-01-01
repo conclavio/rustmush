@@ -20,9 +20,12 @@ namespace TacSim.Tests
     {
         private static readonly Vector2 Board = new Vector2(1600f, 900f), Wide = new Vector2(2133f, 900f), Large = new Vector2(1920f, 1080f);
 
+        /// <summary>The older tab of the works, which stands until the new one has a page for each section. Its tests go with it.</summary>
+        private static readonly ScreenPicture OlderWorks = new ScreenPicture { Id = "works-older", Go = new Action<ScreenStage>[] { stage => stage.Press("Trade board"), stage => stage.PressNamed("TradeTab_Industry") } };
+
         internal static void With(string id, Action<ScreenStage> check)
         {
-            var picture = ScreenPictures.All.First(one => one.Id == id);
+            var picture = id == OlderWorks.Id ? OlderWorks : ScreenPictures.All.First(one => one.Id == id);
             using var stage = new ScreenStage(picture);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
@@ -85,7 +88,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-works", stage =>
+        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With(OlderWorks.Id, stage =>
         {
             // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
             stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
@@ -369,7 +372,7 @@ namespace TacSim.Tests
         [TestCase("trade-history", 20)]
         [TestCase("trade-jobs", 6)]
         [TestCase("trade-jobs-salvage", 9)]
-        [TestCase("trade-works", 10)]
+        [TestCase("works-older", 10)]
         [TestCase("trade-mind-berth", 12)]
         [TestCase("sailing-plan", 3)]
         [TestCase("sailing-draft", 4)]

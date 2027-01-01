@@ -593,7 +593,7 @@ namespace TacSim.Tests
         [Test]
         public void TheWorksNameTheGoods() => With("trade-works", (stage, _) =>
         {
-            StringAssert.Contains("5 carbon ore, run-of-mine -> 4 carbon billet, pressed", stage.Words);
+            StringAssert.Contains("5 carbon ore, run-of-mine → 4 carbon billet, pressed", stage.Words);
             StringAssert.DoesNotContain("5 carbon_ore", stage.Words);
         });
 
