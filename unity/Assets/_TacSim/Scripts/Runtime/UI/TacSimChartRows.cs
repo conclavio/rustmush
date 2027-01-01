@@ -177,8 +177,8 @@ namespace TacSim.UI
             return new TacSimKitTableRow
             {
                 Key = place.Venue, IsOfQuest = isOfQuest, IsPicked = state.Pick.Kind == TacSimChartPicks.Place && state.Pick.Port == place.Venue, Open = () => open(place), Cells = cells.ToArray(),
-                // Without figures beside it, what the place is has their columns too, and stays on one line.
-                Second = place.Route == null ? place.About?.Kind : null, SecondSpan = atLoad ? 3 : 2,
+                // Without figures beside it, what the place is goes on under all of them, and stays on one line.
+                Second = place.Route == null ? place.About?.Kind : null, SecondSpan = cells.Count,
             };
         }
 

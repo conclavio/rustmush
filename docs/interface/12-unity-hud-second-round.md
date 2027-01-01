@@ -99,7 +99,7 @@ None of them changes a ruling. The owner can overrule each.
 | Exchange | "Prices still show aboard" | Aboard there are none, only the bulletin |
 | Exchange | No search, no typed amount, no Refresh | All three exist today and stay |
 | Spreads | A sort by a figure that no column shows | Add "An hour". Say "with a full hold, at the soonest arrival". Cut the load by cash |
-| Exchange, Spreads | "Runs from here" | Only when the list exists. Until then Load plan stays |
+| Exchange, Spreads | "Runs from here" | Built in cut 8, behind the pills. The button of a run reads `Add to the plan` in every window |
 | Belts | "Time and fuel are not known" | They are: `port.passage` answers for a belt. The brief was wrong |
 | Belts | Dead or missing buttons for Pallas and Saturn | "Undock for <belt>" by `port.passage`, "Go to the port near it" by the routes |
 | Belts | Saturn pays in ice ore | Metal ore, by the class of its rocks |
@@ -111,6 +111,8 @@ None of them changes a ruling. The owner can overrule each.
 | All | "1 rig" in amber on the hull plan | Plain text |
 
 ## 4. One short drawing first
+
+All three were drawn in the third round, and are built: 1 and 2 in cut 8 (§11), 3 in cut 7 (§10).
 
 1. **Plan:** the filed orders with "To file" under them, and the three missing forms of the order builder: Sell, Wait for rigs, Depart.
    Depart is the largest: where to, when to leave, when to be there, the route, and the most fuel to burn.
@@ -150,14 +152,14 @@ Nothing here holds up the next cuts.
 | 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | written |
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
-| 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after the drawing of §4 |
+| 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
 | 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
 
-## 7. What cuts 2 to 7 leave for the later ones
+## 7. What cuts 2 to 8 leave for the later ones
 
 - **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
-- **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 7
+- **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 8
   rebuilt, since it is wider.
 - **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
   ground and in the arena. On foot the header and the map of the deck stand in their place.
@@ -175,10 +177,9 @@ Nothing here holds up the next cuts.
 - **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
   (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
   share. The cargo window has its own board in a later batch.
-- **The four other tabs of the terminal** have their old rows, words and buttons in the new window. Only their heights are new. The
-  help page is in the new look.
-- **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
-  at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
+- **The three other tabs of the terminal** (history, jobs, works) have their old rows, words and buttons in the new window. Only their heights
+  are new. The help page is in the new look.
+- **The advisors of the works** still pick for the player, and reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
   the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
   three: the sale of the whole hold leaves aboard parts, munitions, kits, what a quest wants elsewhere and what it sells here while a
@@ -288,8 +289,8 @@ This comes on top of §3. The owner can overrule each.
 | Spreads | `Her load` | `Load`, with what limits it: `79 t · cash` | No label says he or she |
 | Spreads | `By what is left a day` | `By what is left an hour`, and a column `An hour` | The player's own time |
 | Spreads | "Refine first" beside the good, by the price here | Under a run, by what the port of that run pays for the refined good | It promised a gain at a port that buys none |
-| Spreads | One row `Out and back`, without an act | Every pair of runs, each with `Load plan` | One row would pick for the player |
-| Spreads | `Runs from here` | Not there | The list comes with cut 8 |
+| Spreads | One row `Out and back`, without an act | Every pair of runs, each with `Add to the plan` | One row would pick for the player |
+| Spreads | `Runs from here` | The same, since cut 8 | |
 
 ### What a designer has to know for the next boards
 
@@ -314,7 +315,7 @@ This comes on top of §3. The owner can overrule each.
 ### Left
 
 - The money that a run keeps for its flight is an estimate by the bulletin, and leaves out the berth, the duty and the fuel for the way home.
-- A plan that `Load plan` drafts buys no fuel. The player tops up in For sale or on the sailing plan.
+- `Add to the plan` buys no fuel. One more press under "To file" does.
 - What has to be looked at in a running client: the caret while a number is typed, a click on `Sell` right behind the typing, and
   the time that a long board takes to draw.
 
@@ -339,18 +340,17 @@ This comes on top of §3. The owner can overrule each.
 
 | Board | Drawn | Built | Why |
 |---|---|---|---|
-| C1, foot | `Add to the plan` | `Queue depart`, which files on its second press | "To file" comes with cut 8 |
 | C1, foot | A sentence about the shortage beside `Top up` | `You undock from aboard the Salt Moth.` in gray | The server says no more to a player ashore. The red row says what lacks |
 | C1, sky | Routes in a dark blue-gray | A lighter one | The drawn one has 2 to 1 on this ground |
 | C1, sky | No word about the scale | A line: log scale, drag, scroll | The picture misleads without it |
 | C1, table | Columns of 116 for the loads | 106, and 122 for one alone | `Shipyard on Phobos, Mars` has one line then, and one row more is in sight |
-| C1, table | A second line for ports without a route | Their name alone | The feed says what a place is only where a flight goes. See Left |
+| C1, table | A second line for ports without a route | The same, over all columns that have no figure | On one line of the first column it would wrap |
 | C2, cargo | Sum and gain | Also what the sum is made of, and that the Co-op took its share or the port takes no more | Price times amount is not the sum |
 | C2, Rheasilvia | No texts, no ground, two rows of the window | All of it | The data is there |
 | C2 | A site without `Slowest` | Always three rows | It looked like a fault |
 | C2, `Trade there` | A line of the card | A caption with the link under it | An empty hold has the count with a link, and no good is named (ruled 2026-12-31) |
 | C3, sky | One ring at Ceres | Two, and the name in cyan | The home port is picked, and it lies there |
-| C3, foot | `Recover rig first`, off | `Queue depart`, which waits until the rig is aboard | The server files it, as today. Only a quest that wants its rig home turns it off |
+| C3, foot | `Recover rig first`, off | `Add to the plan`: the filed departure waits until the rig is aboard | The server takes it. Only a quest that wants its rig home turns it off |
 | C4, large | The chart from the port ahead | Today's form, the inset | The server has no chart from there |
 | C4, trade | The count with 67 t in the hold | What the cargo brings | One rule for the table and the card |
 | Belts | Rows of 39, `by distance` in the line over the table | Rows of 44, and `Belt, by distance` as the head of the column | The rows of the kit, and the head names the order |
@@ -389,11 +389,100 @@ buttons.** To put one back takes an act in `TacSimChartActs.Of` and its place in
 
 ### Left
 
-- **From the server:** what a port without a route is (`about`, small), and the chart from the port ahead for a ship under way (§5).
+- **From the server:** the chart from the port ahead for a ship under way (§5).
 - **To look at with a real server:** `Undock` for a belt, and `port.passage` for one. By the code a port that a berth does not clear for can be read
   as a belt: `titan` from Ceres is Saturn B-Ring Edge. The client asks for no such port.
 - **Not recorded:** a chart from a pad, one under way, and a flight to a belt. Their pictures and tests stand on frames made by hand.
 - **The other two clients** still order the belts by value and mark a best one, and count the hours of the launch window in game time.
-- **For cut 8:** `Queue depart` becomes `Add to the plan`, and `Open the departure` leads to its own board. Today it opens the tab `Sailing plan`.
 - **What has to be looked at in a running client:** the mouse on a row and on a name in the sky, the wheel, and the time that a frame takes while the
   sky is turned.
+
+## 11. Cut 8 as it is built
+
+The tab `Sailing plan` has the three pages of boards A, B and D. What they do is in [07](07-unity-client.md#the-sailing-plan). The pictures to put
+beside the boards:
+
+| Board | Pictures |
+|---|---|
+| A1 | `sailing-draft-held`, `sailing-form-sell` |
+| A2 | `sailing-draft-crowded`, `sailing-plan-armed`, `sailing-form-depart` |
+| A3 | `sailing-draft`, `sailing-draft-refused`, `sailing-draft-new`, `sailing-draft-limit`, `sailing-draft-filed`, `sailing-form-buy`, `sailing-form-rigs`, `sailing-way-back`, `sailing-plan-away`, `sailing-plan-held` |
+| B1 | `sailing-to-list`, `sailing-route` |
+| B2 | `sailing-site`, `sailing-site-far` |
+| B3 | `sailing-arrivals-short`, `sailing-hour`, `sailing-hour-too-soon`, `sailing-hour-armed` |
+| B4 | `sailing-legs`, `sailing-under-way`, `sailing-stopped` |
+| B5 | `sailing-ashore-armed`, `sailing-pad`, `sailing-heavy`, `sailing-cleared` |
+| D1 | `sailing-runs`, `sailing-runs-open`, `sailing-runs-night`, `sailing-runs-thin`, `sailing-runs-mining`, `sailing-runs-no-ship`, `sailing-runs-under-way` |
+| Without a board | `sailing-no-pick`, `sailing-free-flight`, `sailing-no-ship`, `sailing-runs-none`, `sailing-plan`, `sailing-plan-none`, `sailing-plan-arrow`, `sailing-form-places`, `trade-journeys` |
+| The parts alone | `kit-plan`, `kit-plan-cards`, `kit-flight` |
+
+### What differs from the boards
+
+This comes on top of §3. The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | No band of the quest | 44 or more, with 10 under it | The tracker stands behind the window, and six acts of the quest would have no place |
+| All | No `Refresh` on Runs and on the plan | At the right of the pills | Forecasts of a player who asked too often come only with it |
+| A3 | A set that only waits or stops files itself after the check | `File` is always pressed | Ruled on 2026-12-31 |
+| A3 | `File` off while the orders may be filed already | On, with that sentence before the summary | The player can look at the plan and decide |
+| A1, A2 | Pills and limits move while a state changes | They have columns of their own, 122 and 103 wide for the pills | No button may move under the mouse |
+| A1 | What a draft lacks to leave, for the load after its own purchases | `At the load now: ...` under the next departure | The server does not say it yet (§5) |
+| A1, A3 | `To file` stands there only with orders | Always, while the ship can take orders | The way back begins from it |
+| A3 | `Cut to 9 t` on no board | Beside the amount of a purchase that does not fit | The player had it as `CLAMP` |
+| A3 | `Rig 1`, `Rig 2` | As many as the client has heard of, and before that 4 | No feed says how many places a bay has |
+| A | No other ships | `Your other ships` at the end, with their legs | The player had them there |
+| B1 | The list 6 to the right of its box | At its left edge, 4 under it | It belongs to the box |
+| B1, B3 | `Step ashore to refuel` | `Step ashore to restock` | Provisions too |
+| B3 | `At 11:30 the flight takes 8 h 01 min. ...` | Nothing under a typed hour that holds | The row has its fuel, and the bars have the need |
+| B4 | The burn solid, one burn for two legs | Hatched one way, the brake the other, and as many parts as there are | The feed has up to six, and a solid burn looks like a coast |
+| B4 | `Nothing here can be pressed.`, `Fuel for this trip is already spent.` | `This trip takes 31 t of fuel and 8 crew-days of provisions.` | Fuel will burn in flight (doc 55), and these would be false then |
+| B5, cleared | Only its foot | The card of the place, with the orders beside it | No feed has its hours before the ship leaves |
+| B5, ashore | The reason over the button | Under it | All reasons of a foot stand in one place, so that no button moves |
+| B2 | No word on a throttle that is picked | `These figures are for throttle 520 of 1000.` | Else nobody sees why they changed |
+| D1 | A night is picked, and the first run is opened | Nothing is picked and nothing opened | Ruled |
+| D1 | A disk before each run | None | It said nothing |
+| D1 | A run that buys over the bid, in red | Not there | It is no run. One that loses after its fuel stands there in red |
+| D1 | `Put it on the plan` | `Add to the plan` | One name in every window |
+| D1 | `Plan the night`, `Arrive at` | The right half of the foot is empty | Board E |
+
+Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Sell Volatiles`, `+ Sell Alloys`, which picked for the player, `Standing Orders`
+(`+ship/orders` can be typed, and the palette and the sheet have it), and the texts `EMPTY HOLD TIP` and `DEST TOP BIDS`. **The owner has not ruled on these six.**
+
+### What a designer has to know for the next boards
+
+1. **A page of the tab is 1066 by 617 at 1600 by 900, and 563 high under the band of the quest.** Draw both. The band is higher when its words wrap.
+2. **Two columns on each page**: 642 and a card of 400 on Departure, 690 and 352 on Runs, 712 and a form of 330 on the plan. What a wider window has goes to
+   the left one.
+3. **The foot of a page card** has one button over the whole width and a row of two halves under it. Reasons, and what a second press does, stand between
+   them and push the middle up, and never a button.
+4. **A table column with a ring** is 26 wide. The names of the arrivals begin at 34, and the head of the column stands over them.
+5. **A row of a list with a second line is 44 high, one without is 32**, also in the same list. The kind of a place is in the server's words and
+   is not cut: `Bonded anchorage on Deimos, Mars` has no room beside its name and its flight at 440.
+6. **There are 43 goods for an order**, in six groups. A Dray can carry 16 of them. What the hull cannot take stays in the list and is off, with the reason.
+7. **A plan has 16 orders at most**, with the new ones. A sentence of an order wraps to three lines at 1600 by 900, such as a departure with an hour, a
+   route, a throttle, an hour of arrival and a limit for the fuel.
+8. **The form of a departure has seven fields and scrolls** at both heights. Under the band the first five are in sight.
+9. **Figures of a departure exist for the next one from this berth alone.** Behind another departure or a stop there are none, and the page says so.
+
+### What the page Tonight (board E) finds ready
+
+- The segment `A night` of Runs, the empty right half in the foot of an opened run, and the list of pages (`TacSimSailingPage`), which takes one more.
+- `AddToPlan` for a whole set at once, `PlanAhead` for the port and the room behind all orders, and orders with an hour as a moment.
+- `TacSimRunWords.Values` for the sums of a run, `TacSimHoldAhead` for the hold and the money after all orders, `TacSimSpreads.Orders` for its limits.
+- The flight bar, the card of a page with its foot, and the picker of places.
+
+### Left
+
+- **Open for the owner:** whether Runs may show `Is left` and `An hour` before all costs are known, whether what a player types should wait under "To file" too, and
+  whether the web should follow: there a single order still files at once.
+- **From the server:** what a draft lacks to leave for the load after its own purchases, and how many places for rigs a bay has.
+- **To look at with a real server:** ` go` behind an hour that is far off, a departure more than 23 hours ahead, `fuel=` in an order, a real answer for an hour that is
+  too soon, a held clearance, and an order for a mineral. None of them was run against one.
+- **Not recorded:** provisions that lack, a duty, two legs with a coast, a throttle that fits, a ship that is too heavy, a rig that is out. Their pictures and tests stand on
+  frames made by hand.
+- **What has to be looked at in a running client:** typing in a limit while an answer comes, Esc in the search of a list, the wheel over the left side of Departure, and the
+  time that a frame takes with the list of 43 goods.
+- **What the second press of an order does stands under its row.** In a long list it can lie below the edge of the list: then the player has to scroll to read it.
+- **The cards of the helm, the chart and the sheet** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
+- **The other two clients** have their old sailing desks, and say `she`.

@@ -216,6 +216,17 @@ namespace TacSim.Tests
             rig.KeepsTheRules(rig.Passage.Str("depart_blocked_text").Split('\n'));
         });
 
+        [Test]
+        public void TheCardGoes_WhenTheNextDrawHasNone() => With(rig =>
+        {
+            rig.Open(null);
+            Assert.IsTrue(rig.Page.Card.IsNote, rig.Page.Words);
+            rig.Frame["destinations"] = JsonNode.NewArray();
+            rig.Draw();
+            Assert.AreEqual((false, string.Empty), (rig.Page.Card.IsNote, rig.Page.Card.Shown));
+            StringAssert.Contains(TacSimDepartureView.NoPlace, rig.Page.Words);
+        });
+
         /// <summary>The ring is 14 wide at 8, and the names begin behind it, also where the other columns need more than there is.</summary>
         [Test]
         public void NoNameStandsOnItsRing_AndTheHeadStandsOverItsColumns() => With(rig =>
