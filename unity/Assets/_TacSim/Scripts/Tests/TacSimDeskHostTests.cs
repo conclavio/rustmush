@@ -29,6 +29,13 @@ namespace TacSim.Tests
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
             var pages = stands ? DeskStandIn.Fill(stage.Hud) : new Dictionary<TacSimWorksSection, DeskStandIn>();
+            // The frame is what is held here, so the sections that have their page already are stand-ins too.
+            foreach (TacSimWorksSection section in stands ? Enum.GetValues(typeof(TacSimWorksSection)) : Array.Empty<TacSimWorksSection>())
+            {
+                if (pages.ContainsKey(section)) continue;
+                pages.Add(section, new DeskStandIn(stage.Hud.Works.Host) { Title = TacSimWorksTab.NameOf(section) });
+                stage.Hud.Works.Put(section, pages[section]);
+            }
             SizeTo(stage, Board);
             check(stage, pages);
         }

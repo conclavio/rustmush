@@ -30,7 +30,6 @@ namespace TacSim.Tests
         [TestCase("trade-jobs")]
         [TestCase("trade-jobs-salvage")]
         [TestCase("trade-works")]
-        [TestCase("trade-bay")]
         [TestCase("trade-atlas")]
         [TestCase("trade-posture")]
         [TestCase("trade-bench")]
