@@ -126,7 +126,7 @@ namespace TacSim.UI
         private void FollowAssets(PortFeedStore feeds, bool history)
         {
             bool shown = history && IsAssetsOpen;
-            _titlesFeed.Follow(history && (IsAssetsOpen || IsPersonalPostOpen), feeds);
+            _titlesFeed.Follow(shown, feeds);
             _grantsFeed.Follow(shown, feeds);
             _hullsFeed.Follow(shown, feeds);
             _contractsFeed.Follow(shown, feeds);

@@ -202,97 +202,8 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(Cards(@"{""lost_ship_id"":null}"));
         }
 
-        // ---- Lists to choose from -----------------------------------------------------------------------
-
         [Test]
-        public void ALotToSellIsChosen_AndOneThatAListingHoldsIsNoChoice()
-        {
-            var lots = Section(Finance, "lots")["rows"].AsArray();
-            var free = lots.First(row => !row.Bool("is_listed"));
-            Set(Row(Finance, "assets", 0), @"{""kind"":""ship"",""is_personal"":true}");
-            var ship = Row(Finance, "assets", 0);
-            OpenTrade(TradeTerminalTab.History);
-            Press("Post Ask");
-            Follow();
-            CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""lots"",""assets""]}" }, _server.Asked);
-            Assert.AreEqual(lots.Count(row => !row.Bool("is_listed")) + 1, Desk.PostTarget.Buttons.Count);
-            Desk.PostTarget.Buttons[0].onClick.Invoke();
-            Assert.AreEqual($"{What(free)}, in {free.Str("vault_name")}", Desk.PostTarget.Shown);
-            // The helper presses past the button that asks with its own words, and the way out asks then.
-            Desk.TriggerPersonalPostSubmitForTests();
-            CollectionAssert.IsEmpty(_sent);
-            Desk.TriggerPersonalPostSubmitForTests();
-            CollectionAssert.AreEqual(new[] { $"+market/post {free.Str("lot")} price=25000 days=7" }, _sent);
-            Desk.PostTarget.Buttons[Desk.PostTarget.Buttons.Count - 1].onClick.Invoke();
-            Assert.AreEqual((ship.Str("object_id"), $"{ship.Str("object_name")} ({ship.Str("object_id")})"), (Desk.PostTarget.Value, Desk.PostTarget.Shown));
-        }
-
-        [Test]
-        public void NoShipThatIsLentGivenUpOrFrozenIsOffered_AndNothingWhoseOwnerIsNotKnown()
-        {
-            JsonNode Changed(JsonNode row, string changes)
-            {
-                var copy = row.Clone();
-                Set(copy, changes);
-                return copy;
-            }
-            const string Kestrel = @"""is_personal"":false,""owner"":{""kind"":""organization"",""id"":4,""name"":""Kestrel""}";
-            var own = Changed(Row(Finance, "assets", 0), @"{""kind"":""ship"",""is_personal"":true}");
-            var lot = Row(Finance, "lots", 0);
-            PortSectionView View(params JsonNode[] rows) => new PortSectionView(PortSectionState.Data, BookFeed.List(rows));
-            var none = TacSimVaults.SaleChoices(
-                View(Changed(lot, @"{""is_personal"":null}"), Changed(lot, @"{""is_personal"":false,""organization_id"":null}")),
-                View(
-                    Changed(own, @"{""object_id"":""#91"",""is_personal"":false,""encumbrances"":null}"),
-                    Changed(own, $@"{{""object_id"":""#92"",{Kestrel},""encumbrances"":null}}"),
-                    Changed(own, @"{""object_id"":""#93"",""lifecycle"":""abandoned""}"),
-                    Changed(own, @"{""object_id"":""#94"",""is_frozen"":true}")));
-            CollectionAssert.IsEmpty(none.Rows.Select(row => row.Value));
-            Assert.AreEqual("You have nothing to sell", none.Hint);
-            var theirs = TacSimVaults.SaleChoices(View(), View(Changed(own, $"{{{Kestrel}}}"))).Rows.Single();
-            Assert.AreEqual((own.Str("object_id"), "#4", $"{own.Str("object_name")} ({own.Str("object_id")}), of Kestrel"), (theirs.Value, theirs.Seller, theirs.Label));
-        }
-
-        [Test]
-        public void AnOrganizationsLotIsSoldInItsName_AndTheFirstPressSaysWhat()
-        {
-            LoseAShip();
-            Set(Cargo, @"{""is_personal"":false,""organization_id"":4,""organization_name"":""Kestrel"",""is_listed"":false}");
-            OpenTrade(TradeTerminalTab.History);
-            Press("Post Ask");
-            Follow();
-            Assert.IsFalse(Button("PostAskInputsRow", "Post Ask").interactable, "nothing is chosen");
-            Desk.PostTarget.Choose(Cargo.Str("lot"));
-            Button("PostAskInputsRow", "Post Ask").onClick.Invoke();
-            CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains($"it sells {What(Cargo)}, in {Cargo.Str("vault_name")}, of Kestrel, and pays a listing fee of ", Words("HistoryViewport"));
-            Button("PostAskInputsRow", "CONFIRM POST").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { $"+market/post {Cargo.Str("lot")} price=25000 days=7 as=#4" }, _sent);
-        }
-
-        [Test]
-        public void ThePriceHelpIsAboutTheGoodOfTheChosenLot_AlsoAfterThePanelWasHidden()
-        {
-            // The good of the History tab is another one than that of the lot.
-            Assert.AreNotEqual("metals", Desk.SelectedHistoryGood);
-            var lot = Row(Finance, "lots", 0);
-            Set(lot, @"{""good"":""metals"",""is_listed"":false,""is_personal"":true}");
-            OpenTrade(TradeTerminalTab.History);
-            Press("Post Ask");
-            Follow();
-            string before = Desk.PersonalPostPricingHintSnapshot;
-            Desk.PostTarget.Choose(lot.Str("lot"));
-            string hint = Desk.PersonalPostPricingHintSnapshot;
-            Assert.AreNotEqual(before, hint);
-            Desk.SetPersonalPostOpen(false);
-            Follow();
-            Desk.SetPersonalPostOpen(true);
-            Follow();
-            Assert.AreEqual((lot.Str("lot"), hint), (Desk.PostTarget.Value, Desk.PersonalPostPricingHintSnapshot));
-        }
-
-        [Test]
-        public void EachThingInAVaultHasARowOfItsOwn_AndTheChoicesHaveRoomForTheirWords()
+        public void EachThingInAVaultHasARowOfItsOwn()
         {
             var locker = Sample("port_finance_lost_ship.json")["vaults"]["rows"].AsArray().First(row => row.Str("kind") == "locker");
             var thing = locker["objects"]["rows"][0];
@@ -307,7 +218,6 @@ namespace TacSim.Tests
                 Assert.AreEqual($"It holds {thing.Str("object_name")} ({id}).", card.Text);
                 Assert.AreEqual($"WITHDRAW {thing.Str("object_name")} ({id})", card.Acts.Single().Label);
             }
-            Assert.AreEqual(1, Card("PostAskTargetRow").GetComponentsInChildren<Button>(true).Length);
         }
     }
 }

@@ -197,7 +197,7 @@ namespace TacSim.UI
                 Label = $"{Named(offer, "unit")}{(IsNullField(offer, "parent_id") ? string.Empty : $", by grant #{Plain(offer, "parent_id")}")}: {string.Join(", ", UsesOf(offer).Select(UseWords))}"
             });
             var view = grants.Data == null ? grants : new PortSectionView(PortSectionState.Data, grants.Data["can_lend"]);
-            return ChoicesOf(new[] { view }, rows, "Choose what to lend", "You have nothing to lend now");
+            return TacSimChoices.ChoicesOf(new[] { view }, rows, "Choose what to lend", "You have nothing to lend now");
         }
 
         /// <summary>The uses of the unit that is chosen.</summary>
@@ -238,7 +238,7 @@ namespace TacSim.UI
                 .Where(unit => IsText(unit.row, unit.what + "_id"))
                 .GroupBy(unit => unit.row.Str(unit.what + "_id"))
                 .Select(same => new TacSimChoice { Value = same.Key, Label = Named(same.First().row, same.First().what) });
-            return ChoicesOf(new[] { assets, hulls, grants }, units, "Choose a ship or a rig", "You have no ship and no rig");
+            return TacSimChoices.ChoicesOf(new[] { assets, hulls, grants }, units, "Choose a ship or a rig", "You have no ship and no rig");
         }
 
         public static TacSimChoices CheckUses() => new TacSimChoices

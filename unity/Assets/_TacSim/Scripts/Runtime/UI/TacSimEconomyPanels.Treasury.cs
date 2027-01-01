@@ -10,33 +10,88 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The treasury and the lots of the History tab (doc 53 unit CL.39), from `port.finance`. <see cref="TacSimTreasury"/> has
+    /// The treasury of the History tab, and the cards of what the player owes (doc 53 unit CL.39), from `port.finance`. <see cref="TacSimTreasury"/> has
     /// their words.
     /// </summary>
     public sealed partial class TacSimEconomyPanels
     {
         private readonly PortFeedPane _treasuryFeed = new PortFeedPane(TacSimMarketBooks.Feed, TacSimTreasury.Lists);
-        private readonly PortFeedPane _lotsFeed = new PortFeedPane(TacSimMarketBooks.Feed, "lots");
         private readonly Dictionary<string, TacSimActRows> _treasuryRows = new Dictionary<string, TacSimActRows>(StringComparer.Ordinal);
         private readonly Dictionary<string, TacSimAskAgain> _treasuryAgain = TacSimTreasury.Lists.ToDictionary(list => list, _ => new TacSimAskAgain());
         private TacSimActRows _composerRows;
-        private TacSimActRows _lotRows;
-        private InputField _lotPartInput;
+        private GameObject _treasuryDeskPanel;
+        private InputField _treasuryFromInput;
+        private InputField _treasuryToInput;
+        private InputField _treasuryAmountInput;
+        private InputField _treasuryAssetOrForInput;
+        private InputField _treasuryReasonInput;
+        public bool IsTreasuryDeskOpen => _treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf;
+
+        public int ParsedDebtCount { get; private set; }
+
+        public void SetTreasuryDeskOpen(bool open)
+        {
+            if (_treasuryDeskPanel == null) return;
+            OpenDesk(_treasuryDeskPanel, open);
+        }
+
+        public void SetTreasuryComposerInputsForTests(
+            string fromAccount,
+            string toAccount,
+            string creditsText,
+            string assetOrFor = "",
+            string reason = "")
+        {
+            if (_treasuryFromInput != null) _treasuryFromInput.text = fromAccount ?? string.Empty;
+            if (_treasuryToInput != null) _treasuryToInput.text = toAccount ?? string.Empty;
+            if (_treasuryAmountInput != null) _treasuryAmountInput.text = creditsText ?? string.Empty;
+            if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = assetOrFor ?? string.Empty;
+            if (_treasuryReasonInput != null) _treasuryReasonInput.text = reason ?? string.Empty;
+        }
+
+        private decimal ResolveTreasuryAmountCredits()
+        {
+            string raw = _treasuryAmountInput != null ? (_treasuryAmountInput.text ?? string.Empty).Trim() : string.Empty;
+            return decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) && val > 0m
+                ? val
+                : 0m;
+        }
+
+        /// <summary>What the player owes themselves, the charges that the server takes by itself too.</summary>
+        private List<ParsedDebtCard> _debts = new List<ParsedDebtCard>();
 
         internal JsonNode TreasuryAccounts => _treasuryFeed.View("accounts").Data;
         internal string TreasuryShown => string.Join("\n", _treasuryRows.Values.Prepend(_composerRows).Select(rows => rows.Shown));
-        internal string LotsShown => _lotRows.Shown;
         internal IEnumerable<Button> TreasuryButtons(string label) => _treasuryRows.Values.Prepend(_composerRows).SelectMany(rows => rows.Buttons(label));
-        internal List<Button> LotButtons(string label) => _lotRows.Buttons(label);
 
-        private void BuildLotsAndTreasury()
+        partial void AddMoneyButtons(Transform row)
         {
-            _lotPartInput = CreateMiniInput(_lotInspectorPanel.transform.Find("LotInspectorBarRow"), "Split Off", string.Empty);
-            _lotPartInput.onValueChanged.AddListener(_ => DrawLots());
-            _lotRows = NewDeskRows(NewDeskScroll(_lotInspectorPanel.transform, "LotRowsScroll", -34f), SendLotAct, () => _lotsFeed.View("lots"));
-            // A part is split off once for each press, and not again before the list says what is left.
-            _lotRows.OnePressWaits = () => _lotsFeed.Awaits("lots");
+            CreateButton(row, "Treasury", new Color(0.24f, 0.34f, 0.56f), () =>
+                SetTreasuryDeskOpen(!IsInFront(_treasuryDeskPanel)));
+            CreateButton(row, "Assets", new Color(0.20f, 0.38f, 0.48f), () => SetAssetsOpen(!IsInFront(_assetsPanel)));
+        }
 
+        partial void BuildMoney()
+        {
+            // The treasury (CL.39): what to pay, and the rows of `port.finance` below it.
+            _treasuryDeskPanel = CreatePanel(HistoryTabBody.transform, "TreasuryGovernancePanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -234f), new Vector2(0f, -162f), new Color(0.05f, 0.11f, 0.20f, 0.96f));
+            var treasActionRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryComposerRow", -32f, -4f);
+            _treasuryFromInput = CreateMiniInput(treasActionRow, "From #", string.Empty);
+            _treasuryToInput = CreateMiniInput(treasActionRow, "To #", string.Empty);
+            _treasuryAmountInput = CreateMiniInput(treasActionRow, "Credits", "100");
+            _treasuryAssetOrForInput = CreateMiniInput(treasActionRow, "Asset/For", string.Empty);
+            _treasuryReasonInput = CreateMiniInput(treasActionRow, "Reason", string.Empty);
+            CreateButton(treasActionRow, "Refresh", new Color(0.18f, 0.38f, 0.54f), () => _treasuryFeed.Refresh());
+            BuildTreasury();
+            _treasuryDeskPanel.SetActive(false);
+
+            BuildVaults();
+            BuildAssets();
+            _desks.AddRange(new[] { _treasuryDeskPanel, _assetsPanel, _vaultsPanel });
+        }
+
+        private void BuildTreasury()
+        {
             var rows = NewDeskScroll(_treasuryDeskPanel.transform, "TreasuryRowsScroll", -36f);
             _composerRows = NewDeskRows(NewDeskSection(rows, "TreasuryPay", null), SendTreasuryAct, () => _treasuryFeed.View("accounts"));
             foreach (string list in TacSimTreasury.Lists)
@@ -44,48 +99,6 @@ namespace TacSim.UI
             foreach (var input in new[] { _treasuryFromInput, _treasuryToInput, _treasuryAmountInput, _treasuryAssetOrForInput, _treasuryReasonInput })
                 input.onValueChanged.AddListener(_ => DrawComposer());
             DrawTreasury();
-            DrawLots();
-        }
-
-        /// <summary>A list that scrolls, from <paramref name="top"/> to the bottom of its panel.</summary>
-        private RectTransform NewDeskScroll(Transform panel, string name, float top)
-        {
-            BuildCardSection(panel, name, top - 10f, top, out var content);
-            var scroll = content.parent.GetComponent<RectTransform>();
-            SetRect(scroll, Vector2.zero, Vector2.one, new Vector2(0f, 4f), new Vector2(0f, top));
-            scroll.gameObject.SetActive(true);
-            return content.GetComponent<RectTransform>();
-        }
-
-        private RectTransform NewDeskSection(RectTransform content, string name, string title)
-        {
-            var section = new GameObject(name, typeof(RectTransform));
-            section.transform.SetParent(content, false);
-            var column = section.AddComponent<VerticalLayoutGroup>();
-            column.spacing = 4f;
-            column.childControlWidth = true;
-            column.childControlHeight = false;
-            column.childForceExpandWidth = true;
-            column.childForceExpandHeight = false;
-            if (title != null)
-            {
-                var head = CreateText(section.transform, title.ToUpperInvariant(), 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
-                head.rectTransform.sizeDelta = new Vector2(0f, 18f);
-            }
-            return section.GetComponent<RectTransform>();
-        }
-
-        private TacSimActRows NewDeskRows(RectTransform rows, Action<string> send, Func<PortSectionView> view)
-        {
-            var layout = rows.GetComponent<VerticalLayoutGroup>();
-            layout.childControlHeight = false;
-            var line = CreateText(rows, string.Empty, 11, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.75f, 0.86f, 0.94f));
-            line.rectTransform.sizeDelta = new Vector2(0f, 30f);
-            return new TacSimActRows(rows, line, 110,
-                at => CreatePanel(at, "ActRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f)),
-                at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white),
-                (at, press) => CreateButton(at, string.Empty, new Color(0.14f, 0.38f, 0.48f), press),
-                _twice, send, view);
         }
 
         /// <summary>An act changes more than its own list: a hold that is released is money on an account.</summary>
@@ -96,13 +109,7 @@ namespace TacSim.UI
             if (!command.StartsWith("@econ/history", StringComparison.Ordinal)) _treasuryFeed.Refresh();
         }
 
-        private void SendLotAct(string command)
-        {
-            SendInTurn(command);
-            _lotsFeed.Refresh();
-        }
-
-        /// <summary>Asks for the treasury and the lots while they are on the screen. It may run in every frame.</summary>
+        /// <summary>Asks for the treasury while it is on the screen. It may run in every frame.</summary>
         private void FollowTreasury(PortFeedStore feeds, bool history)
         {
             _treasuryFeed.Follow(history && IsTreasuryDeskOpen, feeds);
@@ -110,6 +117,55 @@ namespace TacSim.UI
             bool due = false;
             foreach (string list in TacSimTreasury.Lists) due |= _treasuryAgain[list].IsDue(_treasuryFeed.View(list));
             if (due) _treasuryFeed.Refresh();
+        }
+
+        partial void FollowMoney(PortFeedStore feeds, bool isOpen)
+        {
+            FollowTreasury(feeds, isOpen);
+            FollowVaults(feeds, isOpen);
+            FollowAssets(feeds, isOpen);
+        }
+
+        partial void ReadMoney()
+        {
+            bool treasury = false;
+            foreach (string list in TacSimTreasury.Lists) treasury |= Fresh(_treasuryFeed, list, "treasury/" + list);
+            if (treasury) DrawTreasury();
+            bool titles = Fresh(_titlesFeed, "assets", "assets");
+            if (Fresh(_lotsFeed, "lots", "lots") | Fresh(_vaultsFeed, "vaults", "vaults")) DrawVaults();
+            if (titles) DrawAssets();
+            if (Fresh(_grantsFeed, "unit_grants", "unit_grants") | Fresh(_hullsFeed, "hulls", "hulls")) DrawGrants();
+            if (Fresh(_booksFeed, "obligations", "debts"))
+            {
+                var debts = _booksFeed.View("obligations").Data;
+                _debts = debts != null ? TacSimMarketBooks.DebtsOf(debts) : new List<ParsedDebtCard>();
+            }
+        }
+
+        partial void MoneyRoomChanged()
+        {
+            RefreshVaults();
+            _titlesFeed.Refresh();
+        }
+
+        partial void DrawDebtCards()
+        {
+            ParsedDebtCount = _debts.Count;
+            foreach (var d in _debts)
+            {
+                var card = CreateCardRow(_bookCardsRoot, $"DebtCard_{d.Id}", d.IsDelinquent ? new Color(0.32f, 0.10f, 0.12f, 0.94f) : new Color(0.10f, 0.18f, 0.28f, 0.94f), 40f);
+                var lbl = CreateText(card.transform,
+                    $"[{(d.IsDelinquent ? "DELINQUENT" : "DUE")}] Debt #{d.Id} · {d.AmountText} to {d.Creditor}{Because(d.Pay)}",
+                    12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                FitWords(lbl);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(d.Pay.Offered ? -128f : -10f, -2f));
+                if (!d.Pay.Offered) continue;
+                var btn = CreateBookButton(card.transform, "obligations", "PAY NOW", "CONFIRM PAY", new Color(0.56f, 0.26f, 0.16f),
+                    $"Press again to pay {d.AmountText} for debt #{d.Id}.", d.PayCommand);
+                if (!d.Pay.Interactable) btn.interactable = false;
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
+            }
+            BookLine("DebtLine", "obligations", "All clear — no open debts or arrears.");
         }
 
         private void DrawTreasury()
@@ -136,26 +192,19 @@ namespace TacSim.UI
             yield return TacSimAct.Free("HISTORY", $"@econ/history #{id}");
         }
 
-        private void DrawLots()
+        partial void ForgetMoney()
         {
-            var view = _lotsFeed.View("lots");
-            int? part = int.TryParse(_lotPartInput.text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int typed) ? typed : (int?)null;
-            _lotRows.Draw(TacSimTreasury.LotCards(view.Data, LotActs, _ => part), TacSimSquadFeeds.ListLine(view, TacSimTreasury.NoLots));
-        }
-
-        private IEnumerable<TacSimAct> LotActs(JsonNode row)
-        {
-            string lot = row.Str("lot", string.Empty);
-            yield return new TacSimAct
-            {
-                Label = "POST ASK",
-                Local = () =>
-                {
-                    SetPersonalPostOpen(true);
-                    _postTarget.Choose(lot);
-                }
-            };
-            yield return TacSimAct.Free("LINEAGE", TacSimEconomyParsers.FormatInvLotInspectCommand(lot));
+            _debts = new List<ParsedDebtCard>();
+            ParsedDebtCount = 0;
+            ForgetTreasury();
+            ForgetVaults();
+            ForgetAssets();
+            if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
+            if (_treasuryFromInput != null) _treasuryFromInput.text = string.Empty;
+            if (_treasuryToInput != null) _treasuryToInput.text = string.Empty;
+            if (_treasuryAmountInput != null) _treasuryAmountInput.text = "100";
+            if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = string.Empty;
+            if (_treasuryReasonInput != null) _treasuryReasonInput.text = string.Empty;
         }
 
         /// <summary>Another character plays.</summary>
@@ -163,8 +212,6 @@ namespace TacSim.UI
         {
             foreach (var rows in _treasuryRows.Values) rows.Forget();
             _composerRows?.Forget();
-            _lotRows?.Forget();
-            if (_lotPartInput != null) _lotPartInput.text = string.Empty;
         }
     }
 }
