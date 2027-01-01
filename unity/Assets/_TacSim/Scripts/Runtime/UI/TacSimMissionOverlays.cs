@@ -242,9 +242,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId));
             return true;
         }
-        public bool IsOrbitalQuestStripVisible => _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
-        public string OrbitalQuestBannerSnapshot => _orbitalQuestText != null ? _orbitalQuestText.text : string.Empty;
-        public string OrbitalQuestButtonLabel => _orbitalQuestBtnLbl != null ? _orbitalQuestBtnLbl.text : string.Empty;
 
         // Wave D (P4): Surface Prospecting Pipeline Strip & Orbital Mining Collar Reticle telemetry
         public int SurfacePipelineStageIndex { get; private set; }
@@ -438,49 +435,32 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"space:rock:{_spaceNextRockId}");
             return true;
         }
-        public Color OrbitalQuestAccentColorSnapshot => _orbitalQuestAccentImg != null ? _orbitalQuestAccentImg.color : Color.clear;
-        public Color OrbitalQuestButtonColorSnapshot =>
-            _orbitalQuestBtn != null && _orbitalQuestBtn.GetComponent<Image>() != null
-                ? _orbitalQuestBtn.GetComponent<Image>().color
-                : Color.clear;
-
-        public bool TriggerOrbitalQuestActionForTests()
-        {
-            if (!IsOrbitalQuestStripVisible) return false;
-            return TriggerOrbitalQuestAction();
-        }
 
         public void BindQuestJournal(TacSimQuestJournal journal)
         {
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated -= RefreshOrbitalQuestStrip;
             }
             _questJournal = journal;
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated += RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated += RefreshOrbitalQuestStrip;
             }
             RefreshSurfaceHud();
-            RefreshOrbitalQuestStrip();
         }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged -= RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged -= RefreshSurfaceHud;
             }
             _tradeState = trade;
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged += RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged += RefreshSurfaceHud;
             }
-            RefreshOrbitalQuestStrip();
             RefreshSurfaceHud();
         }
 
@@ -494,14 +474,6 @@ namespace TacSim.UI
         public bool IsZeroGMiningRowVisible => _zeroGMiningRow != null && _zeroGMiningRow.activeSelf;
         public bool IsNavalTacticalRowVisible => _navalTacticalRow != null && _navalTacticalRow.activeSelf;
         public event Action<bool> OnOpsDrawerToggled;
-        private GameObject _orbitalQuestStrip;
-        private Image _orbitalQuestStripImg;
-        private Image _orbitalQuestAccentImg;
-        private Text _orbitalQuestText;
-        private Button _orbitalQuestBtn;
-        private Text _orbitalQuestBtnLbl;
-        private string _orbitalQuestCommand = string.Empty;
-        private bool _orbitalQuestOpenGround;
         private Text _orbitalTargetLabel;
         private GameObject _orbitalCollarBar;
         private RectTransform _orbitalCollarBarRt;
@@ -2465,11 +2437,9 @@ namespace TacSim.UI
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated -= RefreshOrbitalQuestStrip;
             }
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged -= RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged -= RefreshSurfaceHud;
             }
             _surface = null;
@@ -2504,14 +2474,11 @@ namespace TacSim.UI
             _dismissedDebriefNoMatch = false;
             _lastDebriefCopyMatchId = 0;
             LastCopiedDebriefSummary = string.Empty;
-            _orbitalQuestCommand = string.Empty;
-            _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
             _rigsRead = null;
             RefreshSurfacePostureLabel();
             HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
-            if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
@@ -2714,7 +2681,6 @@ namespace TacSim.UI
             if (!seatedAtHelm)
                 IsOpsDrawerExpanded = false;
             RefreshOrbitalOpsVisibility();
-            RefreshOrbitalQuestStrip();
             RefreshSpaceFireCard();
         }
 
@@ -3005,7 +2971,6 @@ namespace TacSim.UI
             if (_orbitalOreReturnBarRt != null)
             {
                 float yMin = 4f;
-                if (_orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf) yMin += 32f;
                 if (_orbitalCollarBar != null && _orbitalCollarBar.activeSelf) yMin += 36f;
                 _orbitalOreReturnBarRt.offsetMin = new Vector2(0f, yMin);
                 _orbitalOreReturnBarRt.offsetMax = new Vector2(0f, yMin + 30f);
@@ -3581,8 +3546,7 @@ namespace TacSim.UI
 
             if (_orbitalCollarBarRt != null)
             {
-                bool questVisible = _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
-                float yMin = questVisible ? 36f : 4f;
+                const float yMin = 4f;
                 _orbitalCollarBarRt.offsetMin = new Vector2(0f, yMin);
                 _orbitalCollarBarRt.offsetMax = new Vector2(0f, yMin + 32f);
             }
@@ -3752,43 +3716,6 @@ namespace TacSim.UI
                     return;
                 OnCommandRequested?.Invoke("+helm/run");
             });
-
-            // Compact quest navigation & Step 3 surface-mining strip docked right above Orbital Ops Bar
-            _orbitalQuestStrip = CreatePanel(
-                _orbitalOpsBar.transform,
-                "OrbitalQuestStrip",
-                new Vector2(0f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(0f, 4f),
-                new Vector2(0f, 32f),
-                new Color(0.08f, 0.11f, 0.17f, 0.94f));
-            _orbitalQuestStripImg = _orbitalQuestStrip.GetComponent<Image>();
-            _orbitalQuestAccentImg = CreatePanel(
-                _orbitalQuestStrip.transform,
-                "QuestAccent",
-                new Vector2(0f, 0f),
-                new Vector2(0f, 1f),
-                Vector2.zero,
-                new Vector2(3f, 0f),
-                new Color(1.0f, 0.80f, 0.28f, 0.96f)).GetComponent<Image>();
-            _orbitalQuestText = CreateTxt(
-                _orbitalQuestStrip.transform,
-                string.Empty,
-                11,
-                FontStyle.Bold,
-                TextAnchor.MiddleLeft,
-                new Color(1.0f, 0.88f, 0.52f));
-            _orbitalQuestText.supportRichText = false;
-            SetRect(_orbitalQuestText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
-            _orbitalQuestBtn = CreateBtn(
-                _orbitalQuestStrip.transform,
-                string.Empty,
-                new Color(0.56f, 0.40f, 0.10f),
-                () => TriggerOrbitalQuestAction());
-            _orbitalQuestBtnLbl = _orbitalQuestBtn.GetComponentInChildren<Text>();
-            if (_orbitalQuestBtnLbl != null) _orbitalQuestBtnLbl.fontSize = 11;
-            SetRect(_orbitalQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 3f), new Vector2(-6f, -3f));
-            _orbitalQuestStrip.SetActive(false);
 
             // Wave D (P4): Orbital Mining Approach & Match Velocity Collar Reticle Strip
             _orbitalCollarBar = CreatePanel(
@@ -6343,6 +6270,32 @@ namespace TacSim.UI
             }
             sb.Append("<color=#88CCFF>[WASD / LMB Terrain] Drive   [RMB + Scroll] Orbit   [G] Ground Chart</color>");
             _surfaceReadingsText.text = sb.ToString();
+        }
+
+        private bool TryResolvePostMineReturnPort(QuestSurfaceMiningStatus qm, out string portId, out string portLabel)
+        {
+            portId = string.Empty;
+            portLabel = string.Empty;
+            if (!qm.MineDone || _questJournal == null) return false;
+            if (_questJournal.TryGetActiveDestinationPort(out var retDest))
+            {
+                portId = retDest.PortId;
+                portLabel = retDest.PortLabel;
+                return !string.IsNullOrEmpty(portId);
+            }
+            var tracked = _questJournal.GetTrackedActiveQuest();
+            string inferred = TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry);
+            if (string.IsNullOrEmpty(inferred)) inferred = "ceres";
+            portId = inferred;
+            portLabel = inferred switch
+            {
+                "stickney" => "Stickney Yards",
+                "luna" => "Aitken Basin",
+                "deimos" => "Voltaire Base",
+                "titan" => "Ligeia Dock",
+                _ => "Ceres Freeport"
+            };
+            return true;
         }
 
         public bool TriggerSurfacePipelineNextStage()

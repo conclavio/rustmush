@@ -138,7 +138,7 @@ namespace TacSim.UI
     internal sealed class TacSimHelmPen
     {
         internal const float Pad = 18f, PadTop = 18f, PadFoot = 13f, Gap = 8f;
-        internal const float ReasonPlace = 36f, UnderButtons = 6f, OverButtons = 9f, BetweenButtons = 10f;
+        internal const float ReasonPlace = 36f, UnderButtons = 6f, OverButtons = 9f, BetweenButtons = 10f, BetweenReasons = 2f;
         /// <summary>The least width of the next step of a quest.</summary>
         internal const float StepWidth = 220f;
         private const float TitleTop = 36f, TitleLine = 27f, UnderTitle = 5f, BesideRight = 24f;
@@ -274,14 +274,14 @@ namespace TacSim.UI
             {
                 row.Button.Show(row.Act, row.Width);
                 Pen.Says.Add(row.Button.Says);
-                if (row.Button.State == TacSimKitState.Armed) deed = TacSimTripActs.Joined(row.Button.Line, _then);
+                if (row.Button.State == TacSimKitState.Armed) deed = TacSimKitCard.Joined(row.Button.Line, _then);
                 else Why(row.Button.Line);
             }
 
             // From the lower edge up, so each part is measured before the height is known.
             float linkWide = _link is { } link ? Pen.WidthOf(link.Words, face: TacSimFace.Strong) + 16f : 0f;
             var rows = Rows();
-            float whyHigh = _why.Sum(line => Measure(line.Plain, Room - linkWide));
+            float whyHigh = _why.Sum(line => Measure(line.Plain, Room - linkWide)) + Mathf.Max(0, _why.Count - 1) * BetweenReasons;
             bool hasFoot = _row.Count > 0 || _why.Count > 0 || _link != null;
             float place = !hasFoot ? 0f : Mathf.Max(_row.Count > 0 ? ReasonPlace : TacSimPagePen.Body, whyHigh);
             float buttons = rows.Sum(row => row.Max(one => one.Button.Height)) + Mathf.Max(0, rows.Count - 1) * Gap;
@@ -303,7 +303,7 @@ namespace TacSim.UI
             }
             if (rows.Count > 0) y += UnderButtons - Gap;
             if (_link is { } opens) Pen.Link(opens.Words, _width - Pad, y, opens.Open);
-            foreach (var (plain, tone) in _why) y += Pen.Line(plain, tone, Pad, y, Room - linkWide);
+            foreach (var (plain, tone) in _why) y += Pen.Line(plain, tone, Pad, y, Room - linkWide) + BetweenReasons;
             Pen.End();
             Words = string.Join("\n", Pen.Says);
             return high;

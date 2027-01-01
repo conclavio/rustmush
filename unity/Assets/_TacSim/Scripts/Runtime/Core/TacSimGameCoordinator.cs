@@ -3449,7 +3449,11 @@ namespace TacSim.Core
             if (!_isAboardShip) return;
             bool launched = allowCinematic && wasDocked && !_hullIsDocked && TradeState?.BerthState != "elsewhere";
             bool arrived = !wasDocked && _hullIsDocked;
-            if (wasDocked && !_hullIsDocked) SurfaceStage?.ForgetSite();
+            if (wasDocked && !_hullIsDocked)
+            {
+                SurfaceStage?.ForgetSite();
+                TradeState?.Rigs.ForgetSite();
+            }
 
             if (launched)
             {

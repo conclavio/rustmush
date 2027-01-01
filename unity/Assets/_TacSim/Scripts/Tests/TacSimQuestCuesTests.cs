@@ -268,8 +268,6 @@ namespace TacSim.Tests
             HasQuests(Done("room.c10_slack_line"), QuestOf(NextTable,
                 @"{""id"":""go"",""title"":""Go to Stickney"",""instructions"":""+ship/plan stickney"",""checked"":false,""live_ready"":false}"));
             var hud = _coord.Hud;
-            StringAssert.Contains("[QUEST ARRIVED] At CERES FREEPORT", hud.Overlays.OrbitalQuestBannerSnapshot);
-            Assert.AreEqual((true, "LEAVE SHIP"), (hud.Overlays.IsOrbitalQuestStripVisible, hud.Overlays.OrbitalQuestButtonLabel));
             StringAssert.Contains("ready to turn in", hud.SailingQuestBannerText);
             CollectionAssert.Contains(new[] { "Show the way", "Step ashore" }, hud.SailingQuestActionLabelSnapshot);
             Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
