@@ -147,7 +147,7 @@ namespace TacSim.UI
             var body = new List<TacSimKitCell> { Small(WhoDeclared(row)) };
             if (times != null) body.Add(Small(TacSimFeedWords.Capital(times)));
             if (StoppedWords(row) != null) body.Add(Small(row.ContainsKey("paused_text") ? "It has stopped" : "Whether it has stopped is unknown"));
-            if (StateOf(row) is { } state) body.Add(new TacSimKitCell { Tag = state, TagIsFirst = true });
+            if (StateOf(row) is { } state) body.Add(new TacSimKitCell { Tag = state, TagIsFirst = true, OverTag = 4f });
             return new TacSimKitTableRow { Key = $"op:{id}", IsPicked = look.Open == id, Open = () => look.Turn(id), Cells = new[] { new TacSimKitCell { Words = NameOf(row), IsStrong = true } }, Body = body.ToArray() };
         }).ToList();
 

@@ -605,7 +605,7 @@ namespace TacSim.Tests
         [Test]
         public void NoWordOfTheClient_CallsAHullAPerson()
         {
-            string source = string.Concat(new[] { "TacSimBayTable.cs", "TacSimBayView.cs", "TacSimBayHull.cs", "TacSimBayWork.cs", "TacSimBayOrderCard.cs", "TacSimCoreTable.cs", "TacSimCoreView.cs", "TacSimPartLabels.cs" }.Select(file => RecordedPortServer.TextInRepository($"unity/Assets/_TacSim/Scripts/Runtime/UI/{file}")));
+            string source = string.Concat(new[] { "TacSimBayTable.cs", "TacSimBayView.cs", "TacSimBayHull.cs", "TacSimBayWork.cs", "TacSimBayOrderCard.cs", "TacSimCoreTable.cs", "TacSimCoreView.cs", "TacSimPartLabels.cs", "TacSimOperationsDesk.cs", "TacSimOperationsDesk.Table.cs", "TacSimOperationsView.cs", "TacSimOperationCard.cs", "TacSimOperationPicks.cs" }.Select(file => RecordedPortServer.TextInRepository($"unity/Assets/_TacSim/Scripts/Runtime/UI/{file}")));
             var words = System.Text.RegularExpressions.Regex.Matches(source, "\"[^\"\\n]*\"").Cast<System.Text.RegularExpressions.Match>().Select(one => one.Value).ToList();
             Assert.Greater(words.Count, 200);
             CollectionAssert.IsEmpty(words.Where(one => System.Text.RegularExpressions.Regex.IsMatch(one, @"\b(she|her|hers|he|his|best|cheapest|IC)\b")));
@@ -1066,6 +1066,34 @@ namespace TacSim.Tests
             foreach (string gone in new[] { TacSimBayHull.Sections, "Give the", "Order", "Work" }) StringAssert.DoesNotContain(gone.ToUpperInvariant(), view.Words.ToUpperInvariant());
         });
 
+        [Test]
+        public void AllTheWork_GoesOutOnTheSecondPress_WithItsPriceInTheSentence()
+        {
+            var rig = Rig();
+            (rig["quote"]["total"]["can_order"], rig["quote"]["total"]["order_blocked_text"]) = (JsonNode.FromBool(true), JsonNode.Null);
+            With((stage, view) =>
+            {
+                Press(stage, TacSimBayTable.AllId);
+                CollectionAssert.IsEmpty(Sent(stage));
+                StringAssert.Contains("Press again to send: orders all the work for 6,011.20 cr", view.Words);
+                Press(stage, TacSimBayTable.AllId);
+                CollectionAssert.AreEqual(new[] { "+bay/order #588=all" }, Sent(stage));
+            }, rig);
+        }
+
+        /// <summary>A rig of its own in the bay of its carrier, to a player in the workshop: one press berths it, since it costs nothing.</summary>
+        [Test]
+        public void ARigAboard_IsBerthedByOnePress()
+        {
+            var rig = ScreenPictures.AboardAtCeres();
+            Open(rig, "berth");
+            With((stage, view) =>
+            {
+                Press(stage, TacSimBayTable.BerthId);
+                CollectionAssert.AreEqual(new[] { $"+bay/berth {rig.Str("hull_id")}" }, Sent(stage));
+            }, rig);
+        }
+
         /// <summary>An answer that may be out of date is said once over the page, and nobody spends on its figures. To read and to tick goes on.</summary>
         [Test]
         public void AnOldAnswer_IsSaidOnce_AndNoActGoesOut() => With((stage, view) =>
@@ -1083,6 +1111,16 @@ namespace TacSim.Tests
             stage.Pass(ScreenStage.SettleMs);
             StringAssert.DoesNotContain("out of date", view.Words);
             Assert.AreEqual(TacSimKitState.Rest, view.Work.Foot.ButtonOf(TacSimBayTable.OrderId).State);
+        }, Rig());
+
+        /// <summary>While a newer answer is only on its way nothing is wrong, and no button blinks.</summary>
+        [Test]
+        public void WhileANewerAnswerIsOnItsWay_TheActsStayOn() => With((stage, view) =>
+        {
+            stage.Server.Change("port.industry/bay");
+            Assert.IsTrue(stage.Hud.Works.Feeds.View(TacSimBayDesk.Feed, TacSimBayDesk.Section).Old, "else this proves nothing");
+            stage.Hud.Works.Draw();
+            Assert.Greater(Acts(view.Sheet).Count(act => act.IsOn), 2);
         }, Rig());
 
         [Test]

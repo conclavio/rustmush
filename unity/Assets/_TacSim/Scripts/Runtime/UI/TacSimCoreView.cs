@@ -200,8 +200,7 @@ namespace TacSim.UI
         {
             act.Reads = () => ShopView;
             act.After = Ask;
-            // The first card says that this may be out of date, and offers to ask again. Until then nobody spends on figures of before.
-            if (ShopView.Trouble != null && act.IsOn) act.Command = null;
+            act.WaitForNews(ShopView);
         }
 
         private void WireRegister(TacSimAct act)

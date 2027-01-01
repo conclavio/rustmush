@@ -576,16 +576,76 @@ namespace TacSim.Tests
             Assert.Greater(Page(stage).List.Down, 0f);
         });
 
+        /// <summary>The state stands under the time, with a little air between them, and the row has that height too.</summary>
         [Test]
-        public void AnOldAnswerIsSaidOnce_AndTheOpenOneStays() => With(stage =>
+        public void TheStateInTheList_HasAirOverIt() => With(stage =>
         {
-            Open(stage, Own(stage));
-            stage.Server.Refusal = "Wait a moment.";
-            Page(stage).Ask();
-            stage.Pass(ScreenStage.SettleMs);
-            stage.Hud.Works.Draw();
+            var row = stage.Hud.Terminal.Root.GetComponentsInChildren<RectTransform>().First(part => part.name == $"op:{Id(Own(stage))}");
+            var words = row.GetComponentsInChildren<UnityEngine.UI.Text>().First(text => text.text == "Not activated").rectTransform;
+            var tag = row.GetComponentsInChildren<RectTransform>().First(part => part.name == "Tag");
+            // Without an engine only the one of the two is set by which a part was put in its place.
+            float Top(RectTransform part) => -(part.offsetMin != part.offsetMax ? part.offsetMax.y : part.anchoredPosition.y);
+            Assert.AreSame(words.parent, tag.parent);
+            Assert.AreEqual(4f, Top(tag) - Top(words) - 16f);
+            var stands = Page(stage).List.Table.Standing.First(one => one.Key == row.name);
+            Assert.AreEqual(9f, stands.Height - Top(tag) - TacSimKitTag.Height, "the row has that height too");
+        });
+
+        [Test]
+        public void Concede_GoesOutOnTheSecondPress() => With(stage =>
+        {
+            var own = Own(stage);
+            string id = $"op:{Id(own)}:concede";
+            Open(stage, own);
+            Press(stage, id);
+            CollectionAssert.IsEmpty(stage.Server.Commands);
+            StringAssert.Contains("Press again to send: concedes", Page(stage).Words);
+            Press(stage, id);
+            stage.Pass(1d);
+            CollectionAssert.AreEqual(new[] { $"@op/resolve op{Id(own)}=failure" }, stage.Server.Commands);
+        }, stage =>
+        {
+            var own = Own(stage);
+            Put(own, "state", "\"activated\"");
+            (own["can_concede"], own["concede_blocked_text"]) = (JsonNode.FromBool(true), JsonNode.Null);
+        });
+
+        /// <summary>An answer that may be out of date is said once. The open operation stays, to read, to pick and to type go on, and nothing goes out until there is news.</summary>
+        [Test]
+        public void AnOldAnswerIsSaidOnce_TheOpenOneStays_AndNoActGoesOut() => With(stage =>
+        {
+            var own = Own(stage);
+            Open(stage, own);
+            string[] foot = { $"op:{Id(own)}:activate", $"op:{Id(own)}:drop" };
+            void Read(string refusal)
+            {
+                stage.Server.Refusal = refusal;
+                Page(stage).Ask();
+                stage.Pass(ScreenStage.SettleMs);
+                stage.Hud.Works.Draw();
+            }
+            void Are(TacSimKitState state)
+            {
+                Page(stage).PickTerm("window");
+                Page(stage).Value.Input.text = "3";
+                foreach (string id in foot.Append(TacSimOperationsDesk.TermId)) Assert.AreEqual(state, Page(stage).ButtonOf(id).State, id);
+                Units(stage);
+                Page(stage).Unit.Input.text = "88";
+                foreach (string id in new[] { TacSimOperationsDesk.AddId, TacSimOperationsDesk.TakeId }) Assert.AreEqual(state, Page(stage).ButtonOf(id).State, id);
+            }
+            Are(TacSimKitState.Rest);
+            Read("Wait a moment.");
             Assert.AreEqual(1, Regex.Matches(Page(stage).Words, "This may be out of date").Count, Page(stage).Words);
-            Assert.IsNotNull(Page(stage).ButtonOf($"op:{Id(Own(stage))}:drop"));
+            Assert.AreEqual(1, Regex.Matches(Page(stage).Words, TacSimKitList.TryAgain).Count, Page(stage).Words);
+            Are(TacSimKitState.Off);
+            // The form for a new one comes back, and its words wait too.
+            Press(stage, TacSimOperationsView.NewId);
+            Page(stage).Objective.Input.text = "hold the ice";
+            Assert.AreEqual(TacSimKitState.Off, Page(stage).ButtonOf(TacSimOperationsDesk.DeclareId).State);
+            Read(null);
+            Assert.AreEqual(TacSimKitState.Rest, Page(stage).ButtonOf(TacSimOperationsDesk.DeclareId).State);
+            Open(stage, Own(stage));
+            Are(TacSimKitState.Rest);
         });
 
         [Test]

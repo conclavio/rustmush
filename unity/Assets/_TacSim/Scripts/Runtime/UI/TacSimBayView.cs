@@ -151,8 +151,7 @@ namespace TacSim.UI
         {
             act.Reads = () => View;
             act.After = Ask;
-            // The notice over the list says that this may be out of date, and offers to ask again. Until then nobody spends on figures of before.
-            if (View.Trouble != null && act.IsOn) act.Command = null;
+            act.WaitForNews(View);
         }
 
         public void Draw(Vector2 size)

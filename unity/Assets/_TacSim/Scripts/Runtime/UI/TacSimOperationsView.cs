@@ -203,6 +203,7 @@ namespace TacSim.UI
         private TacSimAct Wired(TacSimAct act)
         {
             (act.Reads, act.After) = (() => View, _operations.Refresh);
+            act.WaitForNews(View);
             return act;
         }
 

@@ -82,6 +82,15 @@ namespace TacSim.UI
             OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome &&
             Cap == other.Cap && IsKeyOff == other.IsKeyOff && IsOfQuest == other.IsOfQuest;
 
+        /// <summary>
+        /// Off while the last try to read its section failed. The page says once that what stands there may be out of date, and offers to ask again. Until then
+        /// nobody spends on figures of before. What the window does by itself goes on.
+        /// </summary>
+        internal void WaitForNews(PortSectionView section)
+        {
+            if (section.Trouble != null) Command = null;
+        }
+
         /// <summary>As it is now. Its owner can change the act and draw it again.</summary>
         internal TacSimAct Copy() => (TacSimAct)MemberwiseClone();
 

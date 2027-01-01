@@ -443,11 +443,30 @@ acts. Whether what was made fits into the hold is worked out by the client, and 
 **The band of the quest** stands under the title of every section. One button on the screen at most is amber: that of the band, or `Book` and the refit while
 they are the next step, and then the band has none.
 
-**The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Ship bay` has the work in the order of the workshop with boxes to tick,
-and one order for all that is ticked. `Core shop` has the cores, the registration and the private offers. `Posture and captives` has on what a mind flies the ship while the
-crew has no link, and whom the player holds. `Operations` has the declared operations, and a press on a row opens its terms, its units and its acts. `Walk to ...` beside an act
-that is off leads to the room where it can be done. The bay and the core shop go by the entry of the room that the server sends. The server sends none for the
-Co-op yard: its room is a constant of the client (`TacSimCoopYard.OfficeEntry`), and a test holds it to the lane.
+**`Ship bay`** (`TacSimBayView`) has two columns under one head. The head has a pill for each hull, `Berth` and `Stow in ...` at its right end for a rig, the name with
+what the hull is, and a line on where the work is done and by what right. At the left, 330 wide at every size, stand the sections as bars, the parts, the magazines and the
+loose material (`TacSimBayHull`), and under them `Scrap`. At the right, and growing with the window, stand the jobs with boxes to tick, what they cost and take, and the foot
+with both orders (`TacSimBayWork`). While the bay works on an order, a card over the other work has the time left and `Cancel` (`TacSimBayOrderCard`). What all of it says is
+worked out by `TacSimBayTable`, which knows no window. What lies aboard is counted by the client (`AboardOf`), only for the hold of the ship that `port.trade` tells of, docked
+here. `missing` is said only when less lies there than the work takes, since the server counts sold goods too. The name of each good opens the Exchange with that name in
+its search.
+
+**`Core shop`** (`TacSimCoreView`) has two cards beside each other: the cores to order with the registration, and the cores in hand with `Fit`, `Sell` and `Offer`. Under them stand
+the private offers, which keep at least 100 in height, and at the lower edge the form for an offer. Its height counts the sentence of the second press from the start, so
+nothing moves at the press. `Offer` beside a core fills the form and sends nothing. The register is a feed of its own, and what it lacks is said in its row.
+
+**`Operations`** (`TacSimOperationsView`) is a list, and beside it the open operation: its name with its state, its times, its terms and units, one card that sets one term or moves one
+unit (`TacSimOperationCard`), and the acts that move it on. With none open the form for a new one stands there. Accounts, people, organizations and readers are picked by name from
+what the client knows (`TacSimOperationPicks`), and the last entry, `Type a number`, takes what the command takes. Credits are typed as credits. The parties of the player are
+asked for only when somebody is to be picked. The page knows nothing of the tab, since it can move to another window.
+
+**What the three have in common:** before the first answer, without one and after a refusal one list stands over the whole page, with one `Try again`. While the last try to read a
+page failed, it says once that it may be out of date, and no act goes out until there is news (`TacSimAct.WaitForNews`). The other sections and windows leave their acts on then, and
+the server answers them.
+
+**The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Posture and captives` has on what a mind flies the ship while the
+crew has no link, and whom the player holds. `Walk to ...` beside an act that is off leads to the room where it can be done. The bay and the core shop go by the entry of
+the room that the server sends. The server sends none for the Co-op yard: its room is a constant of the client (`TacSimCoopYard.OfficeEntry`), and a test holds it to the lane.
 
 **A refusal is about what was asked for.** It goes with the next press, and also when the player turns to another hull, quote, offer or operation or types another amount
 (`TacSimActRefusals.Turned`). The log keeps it.

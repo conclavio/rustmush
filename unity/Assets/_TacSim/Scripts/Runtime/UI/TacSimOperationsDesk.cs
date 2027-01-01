@@ -137,7 +137,7 @@ namespace TacSim.UI
                     && (comesBack || (bond["forfeit_account_id"].IsNumber && (to["id"].IsNumber || IsText(to, "id")))));
         }
 
-        /// <summary>How a term stands, for whoever may set it.</summary>
+        /// <summary>How a term stands, for whoever may set it. The two that are hours are in <see cref="TermOf"/>.</summary>
         private static string Standing(JsonNode row, string term)
         {
             var terms = row["terms"];
@@ -156,8 +156,7 @@ namespace TacSim.UI
                     string word = Plain(terms, "visibility"), readers = ReadersWords(word);
                     var others = terms["other_readers"].AsArray() ?? new List<JsonNode>();
                     return $"{word}{(readers == null ? string.Empty : $", which is {readers}")}{(others.Count > 0 ? $"; and {string.Join(", ", others.Select(NamedParty))}" : string.Empty)}";
-                case "notice": return $"{Plain(terms, "notice_ic_hours")} IC hours";
-                default: return $"{Plain(terms, "window_ic_hours")} IC hours";
+                default: return null;
             }
         }
 
