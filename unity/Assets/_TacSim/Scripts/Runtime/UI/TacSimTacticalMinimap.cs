@@ -12,10 +12,9 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Unified WoW / EverQuest-style Corner Tactical Minimap of the three stages where the player steers something. While they walk it
-    /// is off, and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead:
+    /// Unified WoW / EverQuest-style Corner Tactical Minimap of the two stages where the player flies or fights. While they walk it is off,
+    /// and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead. On the ground with a rig that is <see cref="TacSimGroundMapCard"/>:
     /// - Orbital Space: live 360° holo-radar of ships, asteroids, and torpedoes + click blip to lock/approach
-    /// - Planetary Surface: live `site.map` terrain &amp; ore wash radar + click cell to drive rover
     /// - OOC Arena: live `arena.map` tactical battlefield radar + team pips + key spots
     ///
     /// Automatically shifts cleanly to Mid-Left (below Player Unit Frame, above CommsDrawer) whenever a
@@ -34,7 +33,6 @@ namespace TacSim.UI
         public bool IsVisible => _root != null && _root.activeSelf;
         public TacSimActiveStage ActiveStage { get; private set; } = TacSimActiveStage.StationWalk;
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
-        public Color HeaderColor => _headerText != null ? _headerText.color : Color.clear;
         public string SpaceRadarRingsScaleSnapshot => _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf ? (_spaceRangeRingsText.text ?? string.Empty) : string.Empty;
         public int LastArenaMinimapContactBlipCount => _arenaContactHits.Count;
         public int LastReplayMinimapUnitCount => _replayUnitHits.Count;

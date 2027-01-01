@@ -297,7 +297,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 mine carbon go", NewGround.Mine.Command, "its only ore");
             // A pocket that nobody of this player has read is cored, with the ore of the open tab.
             Assert.IsNull(Why(RigWith(Rest(), "ores", "null")));
-            Assert.AreEqual(("Core", "+tv/1 mine metals go"), (NewGround.Mine.Label, NewGround.Mine.Command));
+            Assert.AreEqual(("Core metal ore", "+tv/1 mine metals go"), (NewGround.Mine.Label, NewGround.Mine.Command));
             var little = RigWith(Rest(), "ores", "null");
             StringAssert.StartsWith("3 t of room needed to core an unread pocket", Why(RigWith(little, "hopper_kg", "10000")));
         }

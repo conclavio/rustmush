@@ -28,7 +28,7 @@ namespace TacSim.UI
         private readonly TacSimLogButton _pill;
         private readonly Image _chevron;
         private readonly TacSimKitMenu _menu;
-        private (int Slot, string Posture)? _asked;
+        private readonly Dictionary<int, string> _asked = new Dictionary<int, string>();
 
         internal TacSimRigCard(TacSimGround ground, RectTransform into, Font font)
         {
@@ -121,7 +121,7 @@ namespace TacSim.UI
 
         // ---- The posture -------------------------------------------------------------------------------------
 
-        internal const string PosturesHead = "With nobody at the controls";
+        internal const string PosturesHead = "In an open field, with nobody at the controls";
         /// <summary>By `help field`, "Postures": a rig that has nothing to fire cannot guard, and stays as on hold.</summary>
         private static readonly (string Id, string Does)[] Postures = { ("return", "it goes home"), ("guard", "it stays and defends; unarmed, it only stays"), ("hold", "it stays") };
 
@@ -132,9 +132,9 @@ namespace TacSim.UI
         {
             string posture = _ground.PostureOf(_ground.Slot);
             // The rigs were read again and have the new one, so nothing is on its way any more.
-            if (_asked is { } asked && (asked == (_ground.Slot, posture) || !IsSent))
+            if (_asked.TryGetValue(_ground.Slot, out string asked) && (asked == posture || !IsSent))
             {
-                _asked = null;
+                _asked.Remove(_ground.Slot);
                 _ground.Acts.WasRead(TacSimGround.PostureId);
             }
             bool isOn = _ground.Acts.WhyNot == null && !IsSent;
@@ -162,7 +162,7 @@ namespace TacSim.UI
         {
             // The one that it has already needs no order, and while one is on its way the next one waits.
             if (posture == _ground.PostureOf(_ground.Slot) || IsSent) return;
-            _asked = (_ground.Slot, posture);
+            _asked[_ground.Slot] = posture;
             _ground.Acts.Press(_ground.Posture(posture));
             _ground.Touch();
         }
@@ -183,7 +183,7 @@ namespace TacSim.UI
 
         public void Reset()
         {
-            _asked = null;
+            _asked.Clear();
             _menu.Leave();
             Words = string.Empty;
         }

@@ -21,6 +21,8 @@ namespace TMPro
         public TextWrappingModes textWrappingMode { get; set; }
         public TextOverflowModes overflowMode { get; set; }
         public bool richText { get; set; } = true;
+        // As `Text` has it in its own stub.
+        public virtual float preferredWidth => 8f * text.Length;
     }
     public class TextMeshPro : TMP_Text { }
     public class TextMeshProUGUI : TMP_Text { }

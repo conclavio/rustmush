@@ -172,7 +172,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(lines, _sent);
                 Status(1, "out");
             }
-            Assert.AreEqual("3 Core | one cycle", Slots[2], "nobody has read this pocket");
+            Assert.AreEqual("3 Core metal ore | one cycle", Slots[2], "nobody has read this pocket");
             Presses("+tv/1 mine metals go");
             Maps2(RigWith(TacSimGroundFrames.Site("rest"), "ores", "[]"));
             Presses();

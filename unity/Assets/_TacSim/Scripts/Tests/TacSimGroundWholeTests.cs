@@ -196,7 +196,7 @@ namespace TacSim.Tests
             var refused = TacSimGroundFrames.Refused;
             Stage.Ground.AsksWhole();
             Gets("site.map", refused);
-            if (Stage.Ground.WholeRefused == null) Assert.Inconclusive("the refusal was taken for the map around the rig");
+            Assert.IsNotNull(Stage.Ground.WholeRefused, "the refusal is not one of the map around the rig");
             CollectionAssert.DoesNotContain(Asks(2f), "site 1 metals");
             CollectionAssert.Contains(Asks(4f), "site 1 metals");
             NewGround.ShowsWhole = false;

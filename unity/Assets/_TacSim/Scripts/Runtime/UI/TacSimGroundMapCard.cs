@@ -50,7 +50,7 @@ namespace TacSim.UI
             _north = Word(_map.Head, 11, TacSimFace.Label, TacSimPalette.TextMuted, TextAnchor.MiddleRight);
             _north.text = "N ↑";
             _sizes = new TacSimKitSegments(_map.Head, SizesName, font, size => Ground.ShowsWhole = size == Whole, shares: true);
-            foreach (var ground in new[] { TacSimGroundClass.Loose, TacSimGroundClass.Rock, TacSimGroundClass.Ice, TacSimGroundClass.Other, TacSimGroundClass.Crater, TacSimGroundClass.Shut })
+            foreach (var ground in new[] { TacSimGroundClass.Loose, TacSimGroundClass.Rock, TacSimGroundClass.Ice, TacSimGroundClass.Other, TacSimGroundClass.Shut })
             {
                 var swatch = TacSimLogPanel.Framed(_map.Foot, SwatchName, 2f, TacSimGroundMap.ColorOf(ground), TacSimPalette.ControlBorder).GetComponent<Image>();
                 swatch.raycastTarget = false;
@@ -276,6 +276,13 @@ namespace TacSim.UI
             {
                 // Loose ground, rock and ice always stand there. The others only while the picture has them.
                 bool has = isShown && (ground is TacSimGroundClass.Loose or TacSimGroundClass.Rock or TacSimGroundClass.Ice || Data?.Has(ground) == true);
+                if (ground == TacSimGroundClass.Other && Data?.Has(TacSimGroundClass.Crater) == true && isShown)
+                {
+                    // Both have one tone, so they have one swatch. The line under the pointer tells them apart.
+                    string crater = TacSimGroundMapData.WordOf(TacSimGroundClass.Crater);
+                    (word.text, has) = (has ? $"{TacSimGroundMapData.WordOf(ground)}, {crater}" : crater, true);
+                }
+                else word.text = TacSimGroundMapData.WordOf(ground);
                 float wide = Swatch + 4f + Mathf.Ceil(word.preferredWidth);
                 if (has && x + wide > Pad + _legendRoom)
                 {

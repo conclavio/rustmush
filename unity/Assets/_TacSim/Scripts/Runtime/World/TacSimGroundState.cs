@@ -220,7 +220,7 @@ namespace TacSim.World
         /// <param name="isShort">Without how long that is, for a place that has one line for both.</param>
         internal static IEnumerable<Line> HomeLines(TacSimGroundWords.RigNow rig, double? nowIc, long nowUtc, bool isShort = false)
         {
-            if (TacSimIcRate.IsStopped) yield break;
+            if (TacSimIcRate.IsStopped || rig.IsInField) yield break;
             string hour = TacSimGroundWords.Hour(rig.HomeIc, nowIc, nowUtc);
             if (hour == null)
             {
@@ -230,7 +230,7 @@ namespace TacSim.World
             }
             double left = rig.HomeIc.Value - nowIc.Value;
             if (left <= 0.0) yield return new Line("With no order the rig comes home by itself now.");
-            else if (rig.Ask == null) yield return new Line($"With no order the rig comes home by itself in {TacSimGroundWords.Span(left)}, at {hour}.");
+            else if (!rig.IsAsked) yield return new Line($"With no order the rig comes home by itself in {TacSimGroundWords.Span(left)}, at {hour}.");
             else yield return new Line(isShort ? $"It waits until {hour}." : $"It waits for your answer until {hour}, for {TacSimGroundWords.Span(left)}.");
         }
     }

@@ -37,7 +37,7 @@ namespace TacSim.UI
             }
 
             if (isStill) Trouble(NoConnection, noConnection ?? ground.Acts.WhyNot);
-            else if (RefusalOf(ground) is { } refused) Trouble($"Rig {ground.Slot}: order refused", refused);
+            else if (RefusalOf(ground) is { } refused) Trouble($"Rig {ground.RefusedRig}: order refused", refused);
             if (ground.Site == null)
             {
                 if (!isStill) rows.Add(new Entry(new TacSimGoesOnRow { Words = "The ground", Sentence = ground.WhyBlind }));

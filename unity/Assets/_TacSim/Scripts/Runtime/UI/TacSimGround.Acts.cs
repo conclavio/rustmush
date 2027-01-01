@@ -24,13 +24,19 @@ namespace TacSim.UI
         private void Send(string line)
         {
             string id = Acts.Pressing ?? string.Empty;
-            _went = (id, Slot, RigNow(Slot).Ask?.Yes);
+            _went = (id, Slot, RigNow(Slot).Ask?.Yes, RigOf(id));
             Refusals.Went(id, line);
             _hud.SendCommand(line);
         }
 
-        /// <summary>The last order of the screen: its act, the rig, and the question that stood there then.</summary>
-        private (string Id, int Slot, string Yes) _went;
+        /// <summary>The last order of the screen: its act, the picked rig, the question that stood there then, and the rig that it went to.</summary>
+        private (string Id, int Slot, string Yes, string Rig) _went;
+
+        /// <summary>The rig that an act goes to now, as its order begins: `+tv/2`. It is the picked one, and only the step of the quest can be for another.</summary>
+        private string RigOf(string id) => id == StepButtonId && Step is { } step ? step.Command.Split(' ')[0] : $"{OfRig}{Slot}";
+        private const string OfRig = "+tv/";
+        /// <summary>The number of the rig whose order was refused.</summary>
+        internal string RefusedRig => _went.Rig?.Replace(OfRig, string.Empty);
 
         /// <summary>The act that the server refused, or null. It holds until the next press.</summary>
         internal string RefusedId => _went.Id != null && _went.Slot == Slot && Refusals.Of(_went.Id) != null ? _went.Id : null;
@@ -39,18 +45,13 @@ namespace TacSim.UI
 
         private string Tv(string rest) => $"+tv/{Slot} {rest}";
 
-        /// <summary>The server has said something of this rig: what was sent to it has been read.</summary>
+        /// <summary>
+        /// The server has said something of this rig, picked or not: what was sent to it has been read. Its posture comes with another feed, and the card of
+        /// the rig waits for that.
+        /// </summary>
         internal void HearStatus(int slot)
         {
-            if (slot != Slot) return;
-            foreach (string id in new[] { ScanId, SoundId, QuietId, MineId, DeeperId, UnloadId, HomeId, LaunchId, TacSimGroundState.StopAct, TacSimGroundState.DumpAct, TacSimGroundState.ClearAct, FilePlanId, TowId, ReleaseId, LoadId, StepButtonId }) Acts.WasRead(id);
-            foreach (var row in Site?.Rows ?? Array.Empty<TacSimSiteView.Row>()) Acts.WasRead(DriveId + row.Target);
-            foreach (var thing in Site?.OnGround ?? Array.Empty<TacSimSiteView.Thing>())
-                if (thing.Number is { } number)
-                {
-                    Acts.WasRead($"{PickUpId}{number}");
-                    Acts.WasRead($"{ScrapId}{number}");
-                }
+            Acts.WasReadOf($"{OfRig}{slot}", but: PostureId);
             Touch();
         }
 
@@ -103,7 +104,7 @@ namespace TacSim.UI
             get
             {
                 var (rig, now, room) = (Rig, RigNow(Slot), Room);
-                string ore = IsCore ? Tab.Length > 0 ? Tab : null : Ore, at = State.Here is { IsField: false } here ? here.Target : null;
+                string ore = Ore, at = State.Here is { IsField: false } here ? here.Target : null;
                 string sentence = !room.IsHopperShort && !room.IsHoldShort ? null
                     : IsCore && Site?.IsTrial != true ? $"{room.NeedsT} t of room needed to core an unread pocket; the hopper or the hold has less."
                     : room.IsHopperShort ? now.Ask?.Full ?? $"The hopper has less than {room.NeedsT} t of room. Bring the rig in first." : TacSimGroundWords.HoldHasNoRoom(ShipName);
@@ -113,8 +114,8 @@ namespace TacSim.UI
                     : rig?.Ores?.Count == 0 ? $"Your reading{(at == null ? " here" : $" of {at}")} is barren: nothing to mine here."
                     : sentence ?? (ore == null ? "Pick an ore." : null);
                 // While it drills the slot has the name of what it drills, whichever tab is open.
-                string words = now.IsRun && now.Doing.RunOre.Length > 0 ? now.Doing.RunOre : ore == null ? string.Empty : TacSimGroundWords.Ore(ore);
-                return Act(MineId, now.IsCore || IsCore && !now.IsRun ? "Core" : $"Mine {words}".TrimEnd(), $"mine {ore} go", why);
+                string words = now.Doing?.IsRun == true ? now.Doing.RunOre : ore == null ? string.Empty : TacSimGroundWords.Ore(ore);
+                return Act(MineId, $"{(now.IsCore || IsCore && !now.IsRun ? "Core" : "Mine")} {words}".TrimEnd(), $"mine {ore} go", why);
             }
         }
 
@@ -233,8 +234,6 @@ namespace TacSim.UI
                 }
             }
         }
-
-        internal bool IsInSight(string actId) => actId != null && actId == StepId;
 
         /// <summary>The step as the one amber button, where no act in sight does it, or null.</summary>
         internal TacSimAct StepAct

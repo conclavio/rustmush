@@ -128,7 +128,7 @@ namespace TacSim.Tests
             TheNewGround();
             StringAssert.Contains("Posture unknown", RigCard.Words);
             RigCard.PressPosture();
-            Assert.AreEqual("WITH NOBODY AT THE CONTROLS\nreturn | it goes home\nguard | it stays and defends; unarmed, it only stays\nhold | it stays", RigCard.Shown, "none is checked while nobody knows it");
+            Assert.AreEqual("IN AN OPEN FIELD, WITH NOBODY AT THE CONTROLS\nreturn | it goes home\nguard | it stays and defends; unarmed, it only stays\nhold | it stays", RigCard.Shown, "none is checked while nobody knows it");
             RigCard.PressPosture();
             Assert.AreEqual(string.Empty, RigCard.Shown);
 

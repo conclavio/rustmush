@@ -33,6 +33,8 @@ namespace TacSim.World
             private readonly TacSimRigBoard.Rig _board;
             internal readonly int Slot;
             internal readonly bool IsTrial;
+            /// <summary>A field is open on the site. The server sends no rig home by itself meanwhile.</summary>
+            internal readonly bool IsInField;
             /// <summary>`bay`, `ground` or `away` of `port.operations`, or empty.</summary>
             private readonly string _place;
 
@@ -43,6 +45,7 @@ namespace TacSim.World
                 _board = board?.Rigs.FirstOrDefault(rig => rig.Slot == slot);
                 _place = place ?? string.Empty;
                 IsTrial = site?.IsTrial == true;
+                IsInField = board?.Field != null;
             }
 
             internal bool IsKnown => Row != null || _board != null;
@@ -60,9 +63,11 @@ namespace TacSim.World
             internal bool WorksPlan => _board?.WorksPlan ?? (Plan != null && !Plan.HasEnded);
             internal bool UnloadsNext => Row?.Queued != null && (_board == null || _board.UnloadsNext);
             internal TacSimCoreAsk Ask => _board != null ? _board.Ask : Row?.Ask;
+            /// <summary>There is something to answer. After somebody else has drilled there the server still sends the question, and takes no answer.</summary>
+            internal bool IsAsked => Ask is { } ask && (ask.Yes.Length > 0 || ask.Full != null);
             internal TacSimCoreFind Find => _board != null ? _board.Find : Row?.Find;
             internal TacSimCoreTold CoreIn(TacSimSiteView site) => _board?.Core ?? site?.CoreOf(Row, Ask);
-            internal long? HomeIc => Doing != null || WorksPlan ? null : _board?.HomeIc ?? Row?.HomeIc;
+            internal long? HomeIc => Doing != null || WorksPlan || IsInField ? null : _board?.HomeIc ?? Row?.HomeIc;
         }
 
         /// <summary>The words of an act, as `Mining metal ore, cycle 1 of 4` or `Coring`.</summary>
@@ -75,7 +80,7 @@ namespace TacSim.World
             if (rig.IsAway) return new Said("away");
             if (rig.IsInBay) return new Said(row?.HopperKg > 0 ? $"{InTheBay}, {Hopper(row)}" : InTheBay);
             if (!rig.IsOut) return new Said($"place {Unknown}", true);
-            if (rig.Ask is { } ask && ask.Addr.Length > 0) return new Said($"asks: hole {ask.Addr}", true);
+            if (rig.IsAsked && rig.Ask.Addr.Length > 0) return new Said($"asks: hole {rig.Ask.Addr}", true);
             if (rig.IsStuck) return new Said(rig.State, true);
             if (rig.Doing == null && row?.HopperRoomT == 0) return new Said("full, waits", true);
             if (rig.Doing == null && rig.UnloadsNext) return new Said("unloads next");

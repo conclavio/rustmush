@@ -89,11 +89,12 @@ namespace TacSim.UI
             _column.gameObject.AddComponent<RectMask2D>();
             _content = TacSimKitChoices.Root(_column, "GroundColumnContent");
             _scroll = TacSimKitScroll.Make(_column, _content);
-            Acts = new TacSimKitDesk(Send, () => _hud.WhyNothingGoes, () => IsShown);
-            Refusals = new TacSimActRefusals(Acts.IsOut, () =>
+            Acts = new TacSimKitDesk(Send, () => _hud.WhyNothingGoes, () => IsShown) { About = RigOf };
+            // The player can have picked another rig since.
+            Refusals = new TacSimActRefusals(id => Acts.IsOut(id, _went.Rig), () =>
             {
                 // The answer is here, so the act is not on its way any more.
-                Acts.WasRead(_went.Id);
+                Acts.WasRead(_went.Id, _went.Rig);
                 Touch();
             });
             Acts.OnChanged += Touch;
@@ -194,7 +195,7 @@ namespace TacSim.UI
             {
                 var rig = Rig;
                 if (rig == null) return Tab.Length > 0 ? Tab : null;
-                if (_ore != null && _oreOf == (Slot, rig.Cell)) return _ore;
+                if (_ore != null && _oreOf == (Slot, rig.Cell) && (!rig.TellsOres || rig.Ores?.Contains(_ore) == true)) return _ore;
                 if (!rig.TellsOres || rig.Ores == null || rig.Ores.Count == 0 || rig.Ores.Contains(Tab)) return Tab.Length > 0 ? Tab : null;
                 return rig.Ores.Count == 1 ? rig.Ores[0] : null;
             }
@@ -287,6 +288,7 @@ namespace TacSim.UI
             bool isTime = Time.unscaledTime - _drawnAt >= 1f && (IsStill || Board != null && Board.Rigs.Any(rig => rig.AtWork)) || _minute != TacSimOwnTime.Now / 60L;
             if (_isStale || isTime || _refusedDrawn != RefusedId || !from.Equals(_drawnFrom) || !ReferenceEquals(_rigsDrawn, _hud.Overlays?.RigRows) || !Size().Equals(_placed)) Draw();
             foreach (var part in _parts.Where(one => _shown[one.Key])) part.Value.Follow();
+            Surface?.KeepNamesClear(_hud.HudSize, _hud.Room?.Covered(_hud.HudSize));
         }
 
         private void Turn(bool on)
@@ -296,6 +298,7 @@ namespace TacSim.UI
             if (!on)
             {
                 Acts.Disarm();
+                Surface?.ShowAllNames();
                 foreach (var where in _parts.Keys) Switch(where, false);
             }
             _hud.ShowGround();

@@ -13,8 +13,8 @@ namespace TacSim.UI
     public enum TacticalOverviewFilter
     {
         All = 0,
-        Primary = 1,   // Space: Ships | Surface: Rich Ore | Arena: Hostiles
-        Secondary = 2, // Space: Rocks | Surface: All Readings | Arena: Friendlies
+        Primary = 1,   // Space: Ships | Arena: Hostiles
+        Secondary = 2, // Space: Rocks | Arena: Friendlies
         Hostiles = 3   // Space only: Hostile ships only (parity with Web orbital Hostiles filter)
     }
 
@@ -67,7 +67,6 @@ namespace TacSim.UI
     /// Docks cleanly on the left edge beneath `UnitFrames` (`y = -428..-172`) with zero overlap
     /// against Minimap, CommsDrawer, SpaceFireCard, or Docking HUD.
     /// - Orbital Space: nearest-sorted Ships, Hostiles, Asteroids &amp; Torpedoes with 1-click Lock / Approach.
-    /// - Planetary Surface: nearest-sorted Scanned Ore Pockets with 1-click Rover Drive-To (`+tv/drive`).
     /// - OOC Arena: nearest-sorted Enemy/Friendly Vehicles with Hit % and 1-click Lock.
     /// </summary>
     public sealed class TacSimTacticalOverview : MonoBehaviour

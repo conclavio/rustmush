@@ -1028,6 +1028,7 @@ namespace TacSim.UI
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
                 Room.SideWidth = SideWidth;
+                Room.IsOnGround = IsOnGround;
                 Room.MindsAreBehind = ResolveActiveMindTerminal()?.IsBehind ?? false;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 FollowPlace();

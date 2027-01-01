@@ -623,7 +623,11 @@ arrows drive, Tab goes to the next ore, and G opens the ground survey.
 - **What the server would refuse does not go out:** each act asks the rules of the rig board, a press on the map or on the ground asks them too, and nothing leaves the bay of a ship that is cleared.
   A refusal of the server stands whole on the line over the slots, on the card of the drill or in the form of the plan, until the next press.
 - **A second press** is asked for `Dump the hopper`, `Scrap` and `Load into the bay`. `Go deeper` has its risk on the button and takes one.
-- **A rig waits for the answer to the drill** until the hour that the card names (`home_ic` of the server).
+- **A rig waits for the answer to the drill** until the hour that the card names (`home_ic` of the server), also after a scan or a sounding. Where somebody else has drilled since, there is nothing to
+  answer, and the card has the ordinary way home. While a field is open no card says that the rig comes home, since the server sends none.
+- **An order is of one rig.** It reads `Sent` until that rig reports, the server refuses it or five seconds are over, and it holds no act of another rig, whichever is picked.
+- **The names in the view** are left out where a card, a window or another name covers them (`SurfaceMiningController.Names`). The mark stays, and the map and the readings have the name. The step of the
+  quest comes first, then the picked rig, then the nearest. A line of news stands under the bar of the panels, over the names.
 
 ## The solar chart
 

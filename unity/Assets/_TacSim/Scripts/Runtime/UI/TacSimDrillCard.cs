@@ -29,7 +29,6 @@ namespace TacSim.UI
         private string _findId;
         private float _high;
 
-        /// <param name="covers">The card has come and covers the rig in the view, or it has gone.</param>
         internal TacSimDrillCard(TacSimGround ground, Font font)
         {
             _ground = ground;

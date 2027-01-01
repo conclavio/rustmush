@@ -4958,32 +4958,6 @@ namespace TacSim.UI
             }
         }
 
-        private bool TryResolvePostMineReturnPort(QuestSurfaceMiningStatus qm, out string portId, out string portLabel)
-        {
-            portId = string.Empty;
-            portLabel = string.Empty;
-            if (!qm.MineDone || _questJournal == null) return false;
-            if (_questJournal.TryGetActiveDestinationPort(out var retDest))
-            {
-                portId = retDest.PortId;
-                portLabel = retDest.PortLabel;
-                return !string.IsNullOrEmpty(portId);
-            }
-            var tracked = _questJournal.GetTrackedActiveQuest();
-            string inferred = TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry);
-            if (string.IsNullOrEmpty(inferred)) inferred = "ceres";
-            portId = inferred;
-            portLabel = inferred switch
-            {
-                "stickney" => "Stickney Yards",
-                "luna" => "Aitken Basin",
-                "deimos" => "Voltaire Base",
-                "titan" => "Ligeia Dock",
-                _ => "Ceres Freeport"
-            };
-            return true;
-        }
-
         // ---- DIEGETIC OOC SIMULATOR SELECTOR CONSOLE MODAL (PURE LIVE MUSHD VERBS) ----
 
         private void BuildArenaLobbyModal(Transform parent)
