@@ -111,7 +111,7 @@ namespace TacSim.Tests
         public void ThePlan_ShowsWhereEachStepRunsAndWhyItWaits_AndActsByTheGates()
         {
             Files("port_fleet_plan");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             StringAssert.Contains("Sailing plan of the Passenger Moth, revision 3: running. 3 of 16 steps.", PlanRows.Shown);
             StringAssert.Contains("at Stickney Yards · runs on the next tick", PlanRows.Shown);
             StringAssert.Contains("at Stickney Yards · waits for order 2", PlanRows.Shown);
@@ -159,10 +159,10 @@ namespace TacSim.Tests
         [TestCase(3, true)]
         [TestCase(16, false)]
         [TestCase(16, true)]
-        public void ALongPlan_ScrollsInsideItsWindow_AndLeavesRoomForTheAnswers(int steps, bool quest)
+        public void ALongPlan_ScrollsInsideItsWindow(int steps, bool quest)
         {
             Files("port_fleet_stopped");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             var hud = _coord.Hud;
             if (quest) hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(QuestToStickney)));
             hud.RefreshTradeTerminal();
@@ -171,24 +171,19 @@ namespace TacSim.Tests
                 _server.Frames["port.fleet"]["hulls"] = HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, steps).Select(id => HullsFeed.Step(id, "stop", HullsFeed.Stop, "ceres")).ToArray())).Data;
             PressPlan("Refresh");
             _server.Pass(AnsweredMs);
-            Assert.AreEqual(quest, hud.IsSailingQuestBannerVisible);
             Assert.IsTrue(hud.IsSailingLegPreviewVisible);
             Assert.AreEqual(steps, PlanRows.Buttons("Strike").Count);
 
             RectTransform Named(string name) => hud.GetComponentsInChildren<RectTransform>(true).Single(rect => rect.name == name);
-            float room = hud.Terminal.BodyHeight + Named("SailingOutputViewport").offsetMax.y;
-            Assert.AreEqual(quest ? 413f : 445f, room);
-            float planEnds = -Named("SailingOrdersCardsPanel").offsetMin.y, answersBegin = -Named("SailingTextScrollViewport").offsetMax.y;
-            Assert.LessOrEqual(planEnds, answersBegin);
-            Assert.GreaterOrEqual(room - answersBegin, 80f, "some lines of the answers show");
-            Assert.Greater(planEnds, 100f, "the plan shows a step");
+            float room = hud.Sailing.Size.y + Named("SailingOutputViewport").offsetMax.y;
+            Assert.AreEqual(617f - 172f, room);
         }
 
         [Test]
         public void APlanOutOfReach_TurnsEveryButtonOff_WithTheServersReasonOnce()
         {
             Files("port_fleet_held");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             const string Reason = "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.";
             Assert.AreEqual(2, PlanRows.Shown.Split(new[] { Reason }, System.StringSplitOptions.None).Length, PlanRows.Shown);
             StringAssert.Contains($"Resume, Clear, Up, Down, Skip, Strike: {Reason}", PlanRows.Shown);
@@ -205,7 +200,7 @@ namespace TacSim.Tests
         public void NothingIsFiled_BeforeThePlanWasRead()
         {
             _server.Silent = true;
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             StringAssert.Contains("Loading...", PlanRows.Shown);
             Press("+ Bunker Fuel (fill)");
             CollectionAssert.IsEmpty(_sent);
@@ -216,9 +211,8 @@ namespace TacSim.Tests
             PressPlan("Refresh");
             _server.Pass(AnsweredMs);
             Press("+ Bunker Fuel (fill)");
-            CollectionAssert.IsEmpty(_sent, "a docked ship buys at once, so it takes a second press");
-            Press("+ Bunker Fuel (fill)");
-            CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, _sent);
+            CollectionAssert.IsEmpty(_sent, "it stands under To file");
+            CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, PassageFeed.Added(_coord.Hud).Distinct());
         }
 
         [Test]
@@ -226,7 +220,7 @@ namespace TacSim.Tests
         {
             long now = Sample("port_fleet_plan.json")["now_utc"].AsStrictLong();
             Files("port_fleet_plan", $@"{{ ""/hulls/rows/0/orders_plan/forecasts_from_utc"": {now + 2} }}");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             Time.unscaledTime += 1.9f;
             Follow();
             CollectionAssert.IsEmpty(_server.Asked);

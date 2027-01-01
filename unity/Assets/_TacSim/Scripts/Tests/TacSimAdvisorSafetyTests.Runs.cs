@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using TacSim.UI;
 
 namespace TacSim.Tests
 {
@@ -8,7 +9,7 @@ namespace TacSim.Tests
         [Test]
         public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole() => WithRuns((hud, emitted, Sends) =>
         {
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
+            hud.OpenSailing(TacSimSailingPage.Plan);
             StringAssert.Contains("BACKHAUL", hud.SailingBackhaulSummarySnapshot);
             Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
             Assert.IsTrue(hud.IsTopBulletinLoopInteractable);

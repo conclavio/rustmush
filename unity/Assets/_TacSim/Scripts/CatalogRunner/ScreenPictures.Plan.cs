@@ -11,9 +11,9 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] PlanPictures() => new[]
         {
-            Sailing("sailing-plan", Take("port.fleet", "port_fleet_plan.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
-            Sailing("sailing-plan-held", Take("port.fleet", "port_fleet_held.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
-            Sailing("trade-journeys", stage =>
+            Sailing("sailing-plan", TacSimSailingPage.Plan, Take("port.fleet", "port_fleet_plan.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
+            Sailing("sailing-plan-held", TacSimSailingPage.Plan, Take("port.fleet", "port_fleet_held.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
+            Sailing("trade-journeys", TacSimSailingPage.Plan, stage =>
             {
                 stage.Take("port.fleet", "port_fleet_under_way.json", "hulls");
                 var hulls = stage.Server.Frames["port.fleet"]["hulls"];
@@ -28,7 +28,7 @@ namespace TacSim.Tests
         private static ScreenPicture Draft(string id, string file, string words) => new ScreenPicture
         {
             Id = id, At = "trade Sailing", Words = words, Top = words,
-            Go = Ways(Press(Board), Named("TradeTab_Sailing"), stage =>
+            Go = Ways(Press(Board), Named("TradeTab_Sailing"), Named($"{TacSimSailingDesk.ViewsName}_{TacSimSailingPage.Plan}"), stage =>
             {
                 var frame = RecordedPortServer.Sample(file);
                 stage.Hud.PlanDraft.Add("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());

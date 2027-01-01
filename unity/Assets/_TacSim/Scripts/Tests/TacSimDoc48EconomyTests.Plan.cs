@@ -49,7 +49,7 @@ namespace TacSim.Tests
                     HullsFeed.Step(1, "buy metals, 20 t", HullsFeed.Buy("metals", 20), "ceres"),
                     HullsFeed.Step(2, "depart for stickney now", HullsFeed.Depart("stickney"), "ceres"),
                     HullsFeed.Step(3, "sell metals, 20 t", HullsFeed.Sell("metals", "20"), "stickney"))));
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 StringAssert.Contains("The plan buys for about 4000cr and sells for about 6000cr, +2000cr before fuel, stores and duty.", hud.SailingPlanRowsForTests.Shown);
             }
             finally
@@ -104,7 +104,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
 
                 // 1. Buy 25t metals exceeds 20t hold AND 15t credit budget (3000cr / 200cr = 15t) -> warns & offers CLAMP 15
                 hud.SetSailingLegDraftForTests(isBuy: true, goodSlug: "metals", qty: 25, qtyMode: "count", priceLimitMajor: 210);
@@ -126,7 +126,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", hud.SailingLegPreviewCommandSnapshot);
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", emitted[0]);
+                CollectionAssert.IsEmpty(emitted, "it stands under To file");
+                CollectionAssert.AreEqual(new[] { "+ship/order buy metals 15 short=partial max=210" }, PassageFeed.Added(hud));
 
                 // 3. Sell 20t volatiles exceeds 12t held -> offers CLAMP 12; clamping shows Stickney proceeds 1920.00cr (Net +720.00cr)
                 hud.SetSailingLegDraftForTests(isBuy: false, goodSlug: "volatiles", qty: 20, qtyMode: "count", priceLimitMajor: 150);
@@ -154,7 +155,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+                hud.OpenSailing(TacSimSailingPage.Plan);
 
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += c => cmds.Add(c);
@@ -170,11 +171,12 @@ namespace TacSim.Tests
                 StringAssert.Contains("Await Rig #2 parked in bay (cap 24 IC h)", hud.SailingLegPreviewSummarySnapshot);
                 Assert.IsTrue(hud.IsSailingLegQueueInteractable);
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.IsTrue(cmds.Contains("+ship/order await tv 2 until=24h"));
-                cmds.Clear();
+                CollectionAssert.IsEmpty(cmds, "it stands under To file");
+                CollectionAssert.AreEqual(new[] { "+ship/order await tv 2 until=24h" }, PassageFeed.Added(hud));
+                hud.PlanDraft.Close();
 
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 Assert.IsFalse(hud.IsSailingLegQueueInteractable);
                 StringAssert.Contains("[NOT NOW]</b></color> The sailing plan has room for 0 more, and this needs 1.", hud.SailingLegPreviewSummarySnapshot);
                 Assert.IsFalse(hud.TriggerQueueCustomSailingLegForTests());
@@ -205,7 +207,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var st = new TacSimTradeAndShipState();
                 hud.BindTradeState(st);
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+                hud.OpenSailing(TacSimSailingPage.Plan);
 
                 // B-177: Cycling Buy -> Sell -> Await TV must NOT leak default "10" into until=10h, and back restores "10"
                 hud.SailingLegActionButtonForTests.onClick.Invoke(); // buy -> sell
@@ -218,7 +220,7 @@ namespace TacSim.Tests
 
                 // B-159: the 12 finished steps of a full plan leave their places free
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 12, Enumerable.Range(13, 4).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 StringAssert.Contains("4 of 16 steps, 12 finished.", hud.SailingPlanRowsForTests.Shown);
                 Assert.AreEqual(4, hud.SailingPlanRowsForTests.Buttons("Skip").Count);
                 Assert.IsTrue(hud.IsSailingLegQueueInteractable);

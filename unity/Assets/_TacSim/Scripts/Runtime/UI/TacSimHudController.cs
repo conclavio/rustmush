@@ -204,9 +204,13 @@ namespace TacSim.UI
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
-            // The chart says whether a departure leaves at once, and that goes by the plan.
-            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
-            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) RefreshSailingOutputBox();
+            // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.
+            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
+            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing)
+            {
+                _drawLegsAt = Time.unscaledTime + 1f;
+                DrawSailing();
+            }
             if (Time.unscaledTime < _askHullsAt) return;
             _askHullsAt = float.MaxValue;
             _hullsFeed.Refresh();
@@ -565,7 +569,7 @@ namespace TacSim.UI
             foreach (var kv in _tabEchoLines)
                 kv.Value.Clear();
 
-            ResetSailing();
+            Sailing?.Reset();
             _tradeHelp?.Forget();
             Exchange?.Reset();
 
@@ -607,7 +611,6 @@ namespace TacSim.UI
                 else DestroyImmediate(ch);
             }
             _avatarButtons.Clear();
-            _destPortImages.Clear();
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
 
@@ -671,7 +674,6 @@ namespace TacSim.UI
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 FollowTrip();
-                RefreshSailingQuestGuidance();
                 RefreshJournalBadge();
                 RefreshEconomyPanelsQuestGuidance();
                 if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
@@ -1587,7 +1589,6 @@ namespace TacSim.UI
                 FollowQuickBar();
                 FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
-                SyncSailingUndockLabel();
                 PanelBar.Refresh();
                 NoteWhoHasTheKeys();
             }

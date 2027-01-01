@@ -169,13 +169,13 @@ namespace TacSim.Tests
         public void TheOrdersStayThroughWindowsAndTabs_AndOnlyTheWordThatTheyAreFiledGoes() => With(stage =>
         {
             var hud = stage.Hud;
-            hud.OpenTerminal(TradeTerminalTab.Sailing);
+            hud.OpenSailing(TacSimSailingPage.Plan);
             Add(stage, "depart stickney");
             Press(stage, "Check");
             hud.PlanDraft.Observe(TacSimPlanDraftTests.AnswerTo(stage.Sent.Last(), ship: "#99"));
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
             hud.CloseTradeTerminal();
-            hud.OpenTerminal(TradeTerminalTab.Sailing);
+            hud.OpenSailing(TacSimSailingPage.Plan);
             Assert.IsTrue(hud.PlanDraft.CanFile);
             (stage.Trade.Passages.Arrive, stage.Trade.Passages.Throttle) = ("+8h", 700);
             hud.PlanDraft.File();
@@ -249,7 +249,7 @@ namespace TacSim.Tests
             Assert.AreEqual((string.Empty, (string)null, (string)null), (trade.SelectedDestinationPort, hud.BoundPort, hud.DepartsFor));
             Assert.AreEqual("Depart", Helm(stage));
             CollectionAssert.Contains(hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(text => text.text), "Plan");
-            hud.OpenTerminal(TradeTerminalTab.Sailing);
+            hud.OpenSailing(TacSimSailingPage.Departure);
             StringAssert.Contains("Pick a place to see its flights.", hud.SailingOutputSnapshot);
             Assert.IsFalse(hud.IsSailingUndockInteractable);
             hud.TriggerSailingUndockForTests();

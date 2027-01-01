@@ -289,7 +289,7 @@ namespace TacSim.Tests
                 var trade = new TacSim.World.TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.OpenTradeAndSailingModal("CERES", openSailingTab: true);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 _sent.Clear();
                 hud.PlanDraft.Add("Metals", Run);
                 CollectionAssert.IsEmpty(_sent, "the player presses Check");

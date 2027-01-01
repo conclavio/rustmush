@@ -35,7 +35,7 @@ namespace TacSim.Tests
         public void TheArrivalOfTheSailingDeskAsksForOnePassage_AndADepartureIsFiledWhole()
         {
             HasArrivals();
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Trade.PickTrip("isidis");
             Follow();
             Follow();
@@ -62,6 +62,7 @@ namespace TacSim.Tests
             PressPlan("Confirm Departure");
             Assert.AreEqual("+ship/order file rev=4 from=stickney depart isidis arrive=+4h", _sent.Last());
             Assert.IsNull(Trade.Passages.Arrive, "the next voyage begins with the soonest arrival");
+            _coord.Hud.Sailing.Show(TacSimSailingPage.Departure);
             _coord.Hud.TriggerSailingArrivalForTests();
             Follow();
 
@@ -97,7 +98,7 @@ namespace TacSim.Tests
         public void TheSailingDeskShowsWhatEachArrivalTakes_AndTakesAnHourInThePlayersOwnTime()
         {
             HasArrivals();
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Trade.PickTrip("isidis");
             Follow();
             Follow();
@@ -138,7 +139,7 @@ namespace TacSim.Tests
         public void AMiningSiteOffersTheThrottleThatFits_AndFullThrustAgain()
         {
             var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Trade.PickTrip("isidis");
             Follow();
             var hud = _coord.Hud;
@@ -163,7 +164,7 @@ namespace TacSim.Tests
         [Test]
         public void APassageWithOneTimeHasNothingToChoose()
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Trade.PickTrip("isidis");
             Trade.Passages.Arrive = "+8h";
             Follow();
@@ -178,7 +179,7 @@ namespace TacSim.Tests
         [TestCase("out")]
         public void TheRigDialogPlansTheReturnThatIsPickedOnTheSailingDesk(string rig)
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Follow();
             _coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""active"": [{
                 ""key"": ""mine"", ""title"": ""Mine"",

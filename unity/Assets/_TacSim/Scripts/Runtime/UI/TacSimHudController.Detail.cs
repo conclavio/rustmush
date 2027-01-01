@@ -213,7 +213,7 @@ namespace TacSim.UI
         private void ShowTabLines(List<string> tabLines)
         {
             if (ActiveTradeTab == TradeTerminalTab.Sailing)
-                RefreshSailingOutputBox();
+                DrawSailing();
             else if (ActiveTradeTab == TradeTerminalTab.History ||
                      ActiveTradeTab == TradeTerminalTab.Jobs ||
                      ActiveTradeTab == TradeTerminalTab.Industry)

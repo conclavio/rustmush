@@ -130,10 +130,9 @@ namespace TacSim.Tests
             var below = new[] { "CorridorPortBar", "SailingQuestBanner", "OrderRow1", "OrderRow2" }
                 .Where(name => quest || name != "SailingQuestBanner").Select(Named).ToList();
             for (int i = 1; i < below.Count; i++) Assert.LessOrEqual(below[i].offsetMax.y, below[i - 1].offsetMin.y, below[i].name);
-            var output = Named("SailingOutputViewport");
-            Assert.LessOrEqual(output.offsetMax.y, below.Last().offsetMin.y);
             var answers = Named("SailingTextScrollViewport");
-            float Room() => _hud.Terminal.BodyHeight + output.offsetMax.y + answers.offsetMax.y;
+            Assert.LessOrEqual(answers.offsetMax.y, below.Last().offsetMin.y);
+            float Room() => _hud.Sailing.Size.y + answers.offsetMax.y;
             Assert.GreaterOrEqual(Room(), 80f, "some lines of the answers show");
             Assert.Greater(answers.GetComponent<ScrollRect>().scrollSensitivity, 20f, "the wheel moves it as it moves the other texts");
 

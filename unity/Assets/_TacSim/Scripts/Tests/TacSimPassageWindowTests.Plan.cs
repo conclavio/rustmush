@@ -1,6 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 using TacSim.UI;
+using TacSim.World;
 
 namespace TacSim.Tests
 {
@@ -8,30 +9,29 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         [Test]
-        public void ADepartureOfTheLegBuilderKeepsItsArrivalUntilTheSecondPress()
+        public void ADepartureOfTheLegBuilderTakesItsArrivalWithIt()
         {
             _server.Frames["port.fleet"]["hulls"] = HullsFeed.With().Data;
-            OpenTrade(TradeTerminalTab.Sailing);
+            TacSimOwnTime.NowForTests = 0L;
+            OpenTrade(TacSimSailingPage.Plan);
             Follow();
             var hud = _coord.Hud;
             foreach (var (arrive, sends) in new[] { ("+8h", "+ship/order depart ceres arrive=+8h"), ("07:10", "+ship/order depart ceres arrive=07:10") })
             {
                 hud.SetSailingDepartLegForTests("ceres", arrive: arrive);
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                CollectionAssert.IsEmpty(_sent, "a departure waits for the second press");
-                Follow();
                 Assert.AreEqual(sends, hud.SailingLegPreviewCommandSnapshot);
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.AreEqual(sends, _sent.Single());
+                CollectionAssert.IsEmpty(_sent, "it stands under To file");
+                Assert.AreEqual(sends, PassageFeed.Added(hud).Single());
                 Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot, "the next departure begins with the soonest arrival");
-                _sent.Clear();
+                hud.PlanDraft.Close();
             }
         }
 
         [Test]
         public void ALaterLegCanBeFiledBackToThePortWhereSheLies()
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             Trade.PickTrip("isidis");
             Follow();
             var hud = _coord.Hud;

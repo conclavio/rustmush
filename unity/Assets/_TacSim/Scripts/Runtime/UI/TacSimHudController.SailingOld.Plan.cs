@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
@@ -14,7 +13,6 @@ namespace TacSim.UI
     public sealed partial class TacSimHudController
     {
         private GameObject _sailingOrdersCardsPanel;
-        private RectTransform _sailingOrdersCardsRt;
         /// <summary>The filed plan: a row for it, and one for each step.</summary>
         private TacSimActRows _sailingPlanRows;
         private Button _sailingTopLoopBtn;
@@ -26,6 +24,59 @@ namespace TacSim.UI
         private TacSimTradeAndShipState.DestinationBackhaulBrief _cachedDestBackhaul;
         private bool _hasDestBackhaul;
         private RectTransform _sailingOrderCardsContent;
+        private RectTransform _oldPlan, _sailingOrderRow3Rect, _sailingLegPreviewRect, _sailingOutputViewportRect;
+
+        private List<(string Venue, string Name)> LegPorts => PlanAhead.PlacesFor(PlanDraft.Orders.Count).ToList();
+        /// <summary>Where the departure of the leg builder goes: the port of the desk, until the player picks another one.</summary>
+        private string LegDest => LegPorts.Exists(port => port.Venue == _sailingLegDest) ? _sailingLegDest : SailTo;
+
+        /// <summary>Adds one more order, or says why it cannot be added now.</summary>
+        private bool FileStep(string command) => AddToPlan("Order", new[] { command });
+
+        partial void PutPlan()
+        {
+            _oldPlan = TacSimKitChoices.Root(Sailing.Into, "SailingOldPlan");
+            RectTransform Row(string name, float top)
+            {
+                var row = CreatePanel(_oldPlan, name, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -top - 42f), new Vector2(0f, -top), Color.clear);
+                var side = row.AddComponent<HorizontalLayoutGroup>();
+                side.spacing = 8f; side.childControlWidth = true; side.childControlHeight = true; side.childForceExpandWidth = true;
+                return row.GetComponent<RectTransform>();
+            }
+            BuildOldOrders(Row("PlanRow1", 0f).gameObject);
+            var second = Row("PlanRow2", 48f).gameObject;
+            BuildOldSales(second);
+            BuildOldLoops(second);
+            BuildOldLeg();
+            var cards = CreatePanel(_oldPlan, "SailingOutputViewport", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -172f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
+            _sailingOutputViewportRect = cards.GetComponent<RectTransform>();
+            cards.AddComponent<RectMask2D>();
+            BuildOldCards(cards);
+            Sailing.Put(TacSimSailingPage.Plan, new OldPlan(this));
+        }
+
+        /// <summary>The old half as a page, until the new one comes.</summary>
+        private sealed class OldPlan : ITacSimSailingView
+        {
+            private readonly TacSimHudController _hud;
+            internal OldPlan(TacSimHudController hud) => _hud = hud;
+            public void Draw(Vector2 size)
+            {
+                TacSimKitChoices.Place(_hud._oldPlan, 0f, 0f, size.x, size.y);
+                _hud.DrawOldBackhaul(_hud.SailTo);
+                _hud.RefreshSailingOrderCards();
+            }
+            public void SetShown(bool on) => TacSimKitWords.Switch(_hud._oldPlan, on);
+            public void Reset() => _hud.ResetSailingLegBuilder();
+            public bool Leaves() => false;
+            public void Follow() { }
+            public string Words => string.Join("\n", _hud._oldPlan.GetComponentsInChildren<Text>().Select(text => text.text));
+        }
+
+        private void LayOutOldPlan()
+        {
+            if (_sailingOutputViewportRect != null) _sailingOutputViewportRect.offsetMax = new Vector2(0f, IsSailingLegPreviewVisible ? -172f : -136f);
+        }
 
         public Button SailingLegActionButtonForTests => _sailingLegActionBtn;
         internal TacSimActRows SailingPlanRowsForTests => _sailingPlanRows;
@@ -200,7 +251,7 @@ namespace TacSim.UI
         private void RefreshSailingLegPreview()
         {
             DrawSailingLeg();
-            string why = SailingPlan.WhyNotFiled(1);
+            string why = WhyNotAdd(1);
             if (_sailingLegQueueBtn != null) _sailingLegQueueBtn.interactable = why == null && !string.IsNullOrEmpty(_sailingLegPreviewCmd);
             if (why != null && _sailingLegPreviewStrip != null && _sailingLegPreviewLabel != null)
             {
@@ -209,7 +260,7 @@ namespace TacSim.UI
                 if (_sailingLegClampBtn != null) _sailingLegClampBtn.gameObject.SetActive(false);
                 _sailingLegPreviewStrip.SetActive(true);
             }
-            LayOutSailingOutput();
+            LayOutOldPlan();
         }
 
         private void DrawSailingLeg()
@@ -363,7 +414,7 @@ namespace TacSim.UI
             _sailingLegPreviewStrip.SetActive(true);
         }
 
-        partial void DrawOldBackhaul(StringBuilder sb, string destCode)
+        private void DrawOldBackhaul(string destCode)
         {
             // Wave MV: Destination Market Top Bids & Best Backhaul Brief (prevents empty return deadheading)
             SailingBackhaulSummarySnapshot = string.Empty;
@@ -376,16 +427,10 @@ namespace TacSim.UI
                 var bhSb = new System.Text.StringBuilder(192);
                 if (!string.IsNullOrEmpty(destBrief.TopBidsSummary))
                 {
-                    sb.AppendFormat("<color=#66DDFF><b>DEST TOP BIDS ({0}):</b></color> {1}\n",
-                        MushProtocol.EscapeUnityRichText(destBrief.DestPortName),
-                        MushProtocol.EscapeUnityRichText(destBrief.TopBidsSummary));
                     bhSb.Append($"TOP BIDS ({destBrief.DestPortName}): {destBrief.TopBidsSummary}");
                 }
                 if (_hasDestBackhaul)
                 {
-                    sb.AppendFormat("<color=#77FFBB><b>BACKHAUL FROM {0}:</b></color> {1}\n",
-                        MushProtocol.EscapeUnityRichText(destBrief.DestPortName.ToUpperInvariant()),
-                        MushProtocol.EscapeUnityRichText(destBrief.BackhaulSummary));
                     if (bhSb.Length > 0) bhSb.Append(" | ");
                     bhSb.Append($"BACKHAUL: {destBrief.BackhaulSummary}");
                 }
@@ -423,7 +468,7 @@ namespace TacSim.UI
                 s.SellBidMinor,
                 includeConsumableFill: false,
                 preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(PlanAhead, s.BuyPortId, s.BuyPortId));
-            return DraftRun($"{s.GoodLabel} → {s.SellPortName}", cmds);
+            return AddToPlan($"{s.GoodLabel} → {s.SellPortName}", cmds);
         }
 
         private bool TriggerQueueDestinationBackhaul()
@@ -433,7 +478,7 @@ namespace TacSim.UI
             var b = _cachedDestBackhaul;
             if (b.LoadableQty <= 0 || string.IsNullOrEmpty(b.GoodSlug) || string.IsNullOrEmpty(b.SellPortId))
                 return false;
-            return DraftRun($"{b.GoodLabel} → {b.SellPortName}", BackhaulCommands());
+            return AddToPlan($"{b.GoodLabel} → {b.SellPortName}", BackhaulCommands());
         }
 
         private bool BackhaulNeedsDeparture => TacSimEconomyParsers.DepartureToBuyPort(
@@ -496,26 +541,25 @@ namespace TacSim.UI
             cards[0].Acts.Add(new TacSimAct { Label = "Refresh", Local = _hullsFeed.Refresh });
             if (_hullsView.Data != null)
                 cards.InsertRange(0, TacSimVoyageLegs.Cards(_hullsView.Data, _hullsView.Frame, TacSimTravelFeeds.SecondsSince(_hullsView.Frame, Time.unscaledTime)));
-            if (_drawLegsAt < float.MaxValue) _drawLegsAt = Time.unscaledTime + 1f;
             cards.InsertRange(0, PlanDraft.Cards(_boundTradeState.Passages.Leaving(PlanDraft.Leaves, SailingPlan.LeavesAtOnce)));
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
         }
 
-        partial void BuildOldOrders(GameObject row1)
+        private void BuildOldOrders(GameObject row1)
         {
             CreateButton(row1.transform, "+ Bunker Fuel (fill)", new Color(0.48f, 0.32f, 0.12f), () => FileStep("+ship/order buy propellant fill"));
             CreateButton(row1.transform, "+ Provisions (fill)", new Color(0.32f, 0.26f, 0.48f), () => FileStep("+ship/order buy provisions fill"));
             CreateButton(row1.transform, "+ Buy Metals", new Color(0.14f, 0.44f, 0.36f), () => FileStep($"+ship/order buy metals {GetOrderTradeQty()}"));
         }
 
-        partial void BuildOldSales(GameObject row2)
+        private void BuildOldSales(GameObject row2)
         {
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell volatiles all"));
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell structural_alloys all"));
         }
 
-        partial void BuildOldLoops(GameObject row2)
+        private void BuildOldLoops(GameObject row2)
         {
             _sailingTopLoopBtn = CreateButton(row2.transform, "Queue Top Loop", new Color(0.14f, 0.54f, 0.36f), () => TriggerQueueTopBulletinLoop());
             _sailingTopLoopBtnLbl = _sailingTopLoopBtn.GetComponentInChildren<Text>();
@@ -532,10 +576,10 @@ namespace TacSim.UI
             });
         }
 
-        partial void BuildOldLeg()
+        private void BuildOldLeg()
         {
             // Wave NO / NT: Custom Sailing Order Leg Builder row (Buy / Sell / Await Rigs) + live Preview strip
-            var row3 = CreatePanel(_sailingTabBody.transform, "OrderRow3", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -176f), new Vector2(0f, -140f), Color.clear);
+            var row3 = CreatePanel(_oldPlan, "OrderRow3", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -130f), new Vector2(0f, -94f), Color.clear);
             _sailingOrderRow3Rect = row3.GetComponent<RectTransform>();
             var r3Hlg = row3.AddComponent<HorizontalLayoutGroup>();
             r3Hlg.spacing = 6f; r3Hlg.childControlWidth = true; r3Hlg.childControlHeight = true; r3Hlg.childForceExpandWidth = true;
@@ -690,7 +734,7 @@ namespace TacSim.UI
                 RefreshSailingLegPreview();
             });
 
-            _sailingLegPreviewStrip = CreatePanel(_sailingTabBody.transform, "OrderLegPreviewStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -212f), new Vector2(0f, -180f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
+            _sailingLegPreviewStrip = CreatePanel(_oldPlan, "OrderLegPreviewStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -166f), new Vector2(0f, -134f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
             _sailingLegPreviewRect = _sailingLegPreviewStrip.GetComponent<RectTransform>();
             _sailingLegPreviewBg = _sailingLegPreviewStrip.GetComponent<Image>();
             CreatePanel(_sailingLegPreviewStrip.transform, "OrderLegPreviewAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.86f, 0.96f, 1f));
@@ -708,11 +752,10 @@ namespace TacSim.UI
             _sailingLegPreviewStrip.SetActive(false);
         }
 
-        partial void BuildOldCards(GameObject sailViewport)
+        private void BuildOldCards(GameObject sailViewport)
         {
             // Wave E: Interactive Filed Sailing Plan Order Cards panel docked at top of SailingOutputViewport
-            _sailingOrdersCardsPanel = CreatePanel(sailViewport.transform, "SailingOrdersCardsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -124f), new Vector2(-8f, -6f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
-            _sailingOrdersCardsRt = _sailingOrdersCardsPanel.GetComponent<RectTransform>();
+            _sailingOrdersCardsPanel = CreatePanel(sailViewport.transform, "SailingOrdersCardsPanel", Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
             var planViewport = CreatePanel(_sailingOrdersCardsPanel.transform, "SailingOrderCardsViewport", Vector2.zero, Vector2.one, new Vector2(6f, 4f), new Vector2(-6f, -4f), Color.clear);
             _sailingOrderCardsContent = TacSimReadingPane.AddColumn(planViewport, 4f, rowsHaveOwnHeight: true);
             var planLine = CreateText(_sailingOrderCardsContent, "Loading...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));

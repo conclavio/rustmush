@@ -94,7 +94,7 @@ namespace TacSim.Tests
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", arrive: "+8h", via: "kirkwood_depot");
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot arrive=+8h"), string.Join(" | ", sent));
+                CollectionAssert.AreEqual(new[] { "+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot arrive=+8h" }, PassageFeed.Added(hud));
 
                 // The hours are typed in the player's own time, and sent in UTC.
                 TacSim.World.TacSimOwnTime.ZoneMinutesForTests = -420;

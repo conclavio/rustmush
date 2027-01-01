@@ -17,7 +17,7 @@ namespace TacSim.UI
         // ---- The trip -----------------------------------------------------------------------------------------
 
         /// <summary>The player goes on about a trip to this port: the sailing desk is on it, and the supplies are for it.</summary>
-        private void PickTripTo(string port)
+        internal void PickTripTo(string port)
         {
             _boundTradeState?.PickTrip(port);
             SelectDestinationPort(port);
@@ -93,7 +93,7 @@ namespace TacSim.UI
 
         public bool JumpFromExchangeToQuestSailing()
         {
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OpenSailing(TacSimSailingPage.Departure);
             return ApplyQuestDestinationPort();
         }
 

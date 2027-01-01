@@ -52,7 +52,7 @@ namespace TacSim.UI
 
         private TacSimPlanDraft _planDraft;
         /// <summary>The sailing orders under "To file".</summary>
-        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailingPlan, () => WhyNothingGoes ?? SailingPlan.WhyNotFiled(_planDraft.Orders.Count));
+        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailing, () => WhyNothingGoes ?? SailingPlan.WhyNotFiled(_planDraft.Orders.Count));
         /// <summary>The filed plan with those orders behind it.</summary>
         internal TacSimPlanAhead PlanAhead => TacSimPlanAhead.Of(this);
 
@@ -71,28 +71,14 @@ namespace TacSim.UI
             : BoundPort ?? (_boundTradeState.Passages.Ports == null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort) ? _boundTradeState.SelectedDestinationPort : null);
 
         /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, or the only one. Null while nobody has said, and without a pick.</summary>
-        private string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
-        private string SailVia => _boundTradeState?.Passages.Via(SailTo);
+        internal string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
+        internal string SailVia => _boundTradeState?.Passages.Via(SailTo);
         /// <summary>The voyage as it is on the sailing desk.</summary>
-        private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
+        internal TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
 
         /// <summary>The text of the place over the figures of that voyage. Null for a place without one, and while she is under way.</summary>
-        private TacSimPlaceAbout SailAbout =>
+        internal TacSimPlaceAbout SailAbout =>
             _boundTradeState == null || _boundTradeState.HasPassage ? null : _boundTradeState.Passages.Ports?.Find(at => at.Venue == SailTo)?.About;
-
-        private List<(string Venue, string Name)> LegPorts =>
-            SailingPlan.DepartPorts(_boundTradeState?.HasActiveVoyage == true, _boundTradeState?.Passages.Ports);
-        /// <summary>Where the departure of the leg builder goes: the port of the desk, until the player picks another one.</summary>
-        private string LegDest => LegPorts.Exists(port => port.Venue == _sailingLegDest) ? _sailingLegDest : SailTo;
-
-        /// <summary>Files one more step, or says why it cannot be filed now.</summary>
-        private bool FileStep(string command)
-        {
-            string why = SailingPlan.WhyNotFiled(1);
-            if (why == null) ActOnPlan(command);
-            else ShowTradeNote($"Not filed. {why}");
-            return why == null;
-        }
 
         private bool IsSailingPlanBlocked(out string blockedLabel)
         {
@@ -139,14 +125,11 @@ namespace TacSim.UI
                 _boundTradeState.SelectedDestinationPort = portCode;
                 _boundTradeState.PreferredVia = null;
             }
-            RefreshDestinationPortButtons();
-            // The text begins with what the port is, so it shows from its first line.
-            if (_sailingPlanOutputText != null) _sailingPlanOutputText.rectTransform.anchoredPosition = Vector2.zero;
-            RefreshSailingOutputBox();
+            DrawSailing();
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }
 
-        private bool TryResolveSailingQuestDestination(out QuestDestinationHint hint)
+        internal bool TryResolveSailingQuestDestination(out QuestDestinationHint hint)
         {
             hint = default;
             if (QuestJournal == null) return false;
@@ -179,7 +162,6 @@ namespace TacSim.UI
             if (!TryResolveSailingQuestDestination(out var hint))
                 return false;
             PickTripTo(hint.PortId);
-            RefreshSailingQuestGuidance();
             return true;
         }
     }

@@ -23,6 +23,80 @@ namespace TacSim.UI
         public IReadOnlyList<TacSimDestination> SailingPorts { get; private set; } = new List<TacSimDestination>();
 
         private Text _sailingPlanOutputText;
+        private const float PortStripHeight = 40f;
+        private RectTransform _oldDeparture, _sailingPortStripRect, _sailingOrderRow1Rect, _sailingOrderRow2Rect, _sailingTextScrollViewportRect;
+        private string _oldDepartureOf;
+
+        partial void PutDeparture()
+        {
+            _destPortImages.Clear();
+            _destPortTexts.Clear();
+            _oldDeparture = TacSimKitChoices.Root(Sailing.Into, "SailingOldDeparture");
+            BuildOldPorts();
+            _sailingOrderRow1Rect = OldRow(_oldDeparture, "OrderRow1");
+            BuildOldUndock(_sailingOrderRow1Rect.gameObject);
+            _sailingOrderRow2Rect = OldRow(_oldDeparture, "OrderRow2");
+            BuildOldRoute(_sailingOrderRow2Rect.gameObject);
+            BuildOldArrivals(_sailingOrderRow2Rect.gameObject);
+            BuildOldText(_oldDeparture.gameObject);
+            Sailing.Put(TacSimSailingPage.Departure, new OldDeparture(this));
+        }
+
+        private RectTransform OldRow(RectTransform on, string name)
+        {
+            var row = CreatePanel(on, name, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -42f), Vector2.zero, Color.clear);
+            var side = row.AddComponent<HorizontalLayoutGroup>();
+            side.spacing = 8f; side.childControlWidth = true; side.childControlHeight = true; side.childForceExpandWidth = true;
+            return row.GetComponent<RectTransform>();
+        }
+
+        /// <summary>The old half as a page, until the new one comes.</summary>
+        private sealed class OldDeparture : ITacSimSailingView
+        {
+            private readonly TacSimHudController _hud;
+            internal OldDeparture(TacSimHudController hud) => _hud = hud;
+            public void Draw(Vector2 size)
+            {
+                TacSimKitChoices.Place(_hud._oldDeparture, 0f, 0f, size.x, size.y);
+                _hud.RefreshSailingQuestGuidance();
+                _hud.DrawOldDeparturePage();
+            }
+            public void SetShown(bool on) => TacSimKitWords.Switch(_hud._oldDeparture, on);
+            public void Reset() => _hud.ResetOldDeparture();
+            public bool Leaves() => false;
+            public void Follow() => _hud.SyncSailingUndockLabel();
+            public string Words => _hud.SailingOutputSnapshot;
+        }
+
+        private void DrawOldDeparturePage()
+        {
+            if (_oldDepartureOf != SailTo)
+            {
+                // The text begins with what the port is, so it shows from its first line.
+                _oldDepartureOf = SailTo;
+                _sailingPlanOutputText.rectTransform.anchoredPosition = Vector2.zero;
+            }
+            var sb = new StringBuilder(640);
+            DrawOldDeparture(sb);
+            DrawOldText(sb);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_sailingPlanOutputText.rectTransform);
+        }
+
+        /// <summary>The rows lie under the strip of ports, which is higher when it has more rows of them, and under the quest.</summary>
+        private void LayOutSailingRows(float portStripHeight)
+        {
+            void Lay(RectTransform row, float top, float high)
+            {
+                row.offsetMin = new Vector2(0f, -top - high);
+                row.offsetMax = new Vector2(0f, -top);
+            }
+            Lay(_sailingPortStripRect, 0f, portStripHeight);
+            Lay(_sailingQuestBanner.GetComponent<RectTransform>(), portStripHeight + 4f, 28f);
+            float y = portStripHeight + 6f + (IsSailingQuestBannerVisible ? 32f : 0f);
+            Lay(_sailingOrderRow1Rect, y, 42f);
+            Lay(_sailingOrderRow2Rect, y + 48f, 42f);
+            _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -y - 96f);
+        }
 
         private GameObject _sailingQuestBanner;
         private Image _sailingQuestBannerImg;
@@ -114,7 +188,7 @@ namespace TacSim.UI
             if (ways == null) return;
             int now = ways.FindIndex(way => way.Id == SailVia);
             _boundTradeState.PreferredVia = now + 1 < ways.Count ? ways[now + 1].Id : null;
-            RefreshSailingOutputBox();
+            DrawSailing();
         }
 
         /// <summary>The arrivals of the voyage on the desk. They stand while the figures for another one of them are asked for.</summary>
@@ -129,7 +203,7 @@ namespace TacSim.UI
         {
             if (_boundTradeState == null) return;
             _boundTradeState.Passages.Throttle = SailPassage.ThrottleThatFits ?? 1000;
-            RefreshSailingOutputBox();
+            DrawSailing();
         }
 
         /// <summary>One press asks for one passage.</summary>
@@ -139,7 +213,7 @@ namespace TacSim.UI
             var passages = _boundTradeState.Passages;
             passages.Arrive = NextArrival(_sailingArrivals.Where(row => row.Arrive != null).Select(row => row.Arrive).ToList(), passages.Arrive);
             if (IsHour(passages.Arrive)) passages.Arrive = TypedHour(_sailingHourInput);
-            RefreshSailingOutputBox();
+            DrawSailing();
         }
 
         /// <summary>
@@ -480,7 +554,7 @@ namespace TacSim.UI
             return TopUpBuys(plan, fuel, both || !fuel);
         }
 
-        partial void DrawOldDeparture(StringBuilder sb)
+        private void DrawOldDeparture(StringBuilder sb)
         {
             RefreshDestinationPortButtons();
             string destCode = SailTo;
@@ -493,7 +567,6 @@ namespace TacSim.UI
                     _sailingViaToggleLbl.text = $"Route: {port?.Via.Find(way => way.Id == SailVia).Label ?? "The fastest"}";
             }
             string arrivals = DrawSailingArrivals(passage);
-            LayOutSailingOutput();
             int throttle = _boundTradeState.Passages.Throttle;
             _sailingThrottleBtn.gameObject.SetActive(passage.ThrottleThatFits.HasValue || throttle < 1000);
             _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {fits}" : $"Full Throttle (now {throttle})";
@@ -664,7 +737,7 @@ namespace TacSim.UI
             }
         }
 
-        partial void DrawOldText(StringBuilder sb)
+        private void DrawOldText(StringBuilder sb)
         {
             var sailingLines = _tabEchoLines[TradeTerminalTab.Sailing];
             if (sailingLines.Count > 0)
@@ -676,9 +749,9 @@ namespace TacSim.UI
             _sailingPlanOutputText.text = sb.ToString();
         }
 
-        partial void BuildOldPorts()
+        private void BuildOldPorts()
         {
-            var portStrip = CreatePanel(_sailingTabBody.transform, "CorridorPortBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -PortStripHeight), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
+            var portStrip = CreatePanel(_oldDeparture, "CorridorPortBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -PortStripHeight), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
             _sailingPortStripRect = portStrip.GetComponent<RectTransform>();
             var pLbl = CreateText(portStrip.transform, "CORRIDOR PORT:", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.75f, 0.88f, 0.96f));
             SetRect(pLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(12f, 0f), new Vector2(142f, 0f));
@@ -704,7 +777,7 @@ namespace TacSim.UI
             }
 
             // Golden active quest corridor destination banner (shown only when a quest targets a corridor port)
-            _sailingQuestBanner = CreatePanel(_sailingTabBody.transform, "SailingQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -72f), new Vector2(0f, -44f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
+            _sailingQuestBanner = CreatePanel(_oldDeparture, "SailingQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -72f), new Vector2(0f, -44f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
             _sailingQuestBannerImg = _sailingQuestBanner.GetComponent<Image>();
             _sailingQuestAccentImg = CreatePanel(_sailingQuestBanner.transform, "QuestAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(1f, 0.84f, 0.24f, 1f)).GetComponent<Image>();
             _sailingQuestBannerText = CreateText(_sailingQuestBanner.transform, "[QUEST] Destination", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.90f, 0.45f));
@@ -722,7 +795,7 @@ namespace TacSim.UI
             _sailingQuestBanner.SetActive(false);
         }
 
-        partial void BuildOldUndock(GameObject row1)
+        private void BuildOldUndock(GameObject row1)
         {
             _sailingPlanBtn = CreateButton(row1.transform, "Check Again", new Color(0.14f, 0.42f, 0.54f), () => _boundTradeState?.Passages.Refresh());
             _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
@@ -737,14 +810,14 @@ namespace TacSim.UI
             _sailingQuickTopUpBtn.gameObject.SetActive(false);
         }
 
-        partial void BuildOldRoute(GameObject row2)
+        private void BuildOldRoute(GameObject row2)
         {
             _sailingViaToggleBtn = CreateButton(row2.transform, "Route: The fastest", new Color(0.16f, 0.36f, 0.52f), () => NextSailingWay());
             _sailingViaToggleLbl = _sailingViaToggleBtn.GetComponentInChildren<Text>();
             _sailingViaToggleBtn.gameObject.SetActive(false);
         }
 
-        partial void BuildOldArrivals(GameObject row2)
+        private void BuildOldArrivals(GameObject row2)
         {
             _sailingThrottleBtn = CreateButton(row2.transform, "Full Throttle", new Color(0.16f, 0.36f, 0.52f), () => NextSailingThrottle());
             _sailingThrottleLbl = _sailingThrottleBtn.GetComponentInChildren<Text>();
@@ -756,18 +829,18 @@ namespace TacSim.UI
             {
                 if (_boundTradeState == null || !IsHour(_boundTradeState.Passages.Arrive)) return;
                 _boundTradeState.Passages.Arrive = TypedHour(_sailingHourInput);
-                RefreshSailingOutputBox();
+                DrawSailing();
             });
             _sailingHourInput.gameObject.SetActive(false);
             _sailingDepartBtn = CreateButton(row2.transform, "File Sailing Plan", new Color(0.16f, 0.50f, 0.42f), () =>
             {
                 if (SailTo == null || IsSailingPlanBlocked(out _)) return;
-                DraftRun($"Depart for {TacSimTradeAndShipState.FormatArrivalPortDisplayName(SailTo)}", new List<string> { SailingCommand("+ship/order depart") });
+                AddDeparture(SailingCommand("+ship/order depart"), SailTo);
             });
             _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
         }
 
-        partial void BuildOldText(GameObject sailViewport)
+        private void BuildOldText(GameObject sailViewport)
         {
             var sailTextViewport = CreatePanel(sailViewport.transform, "SailingTextScrollViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
             _sailingTextScrollViewportRect = sailTextViewport.GetComponent<RectTransform>();
@@ -793,7 +866,7 @@ namespace TacSim.UI
             sailScroll.scrollSensitivity = TacSimEconomyPanels.ScrollSpeed;
         }
 
-        partial void ResetOldDeparture()
+        private void ResetOldDeparture()
         {
             if (_sailingPlanOutputText != null)
                 _sailingPlanOutputText.text = "Select a corridor destination above to dry-run burn/stores (+ship/plan) or queue automated captain's orders (+ship/order).";

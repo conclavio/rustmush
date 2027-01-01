@@ -15888,7 +15888,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("buy 5 t of metal concentrate", hud.ExchangeQuestBannerText);
 
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
                 StringAssert.Contains("[Step 7/8]", hud.SailingQuestBannerText);
 
@@ -42493,13 +42493,13 @@ namespace TacSim.Tests
 
                 // 1. Healthy docked at Ceres: Preview Route, Queue Depart, and Step Ashore (Refuel) all enabled/visible
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQueueDepartInteractable);
                 Assert.IsTrue(hud.IsSailingQuickTopUpVisible);
 
                 // 2. Wrecked hull: disables Preview Route, Undock, Queue Depart; hides Step Ashore (Refuel) & ExchangeJump; blocks corridor commands
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Wrecked hull must disable + Queue Depart");
                 Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Wrecked hull must hide Step Ashore (Refuel)");
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "Wrecked hull must hide quest STEP ASHORE jump");
@@ -42521,7 +42521,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
                 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Active docking must disable + Queue Depart");
                 StringAssert.DoesNotContain("[QUEST ARRIVED]", hud.SailingQuestBannerText, "Active docking must suppress aboard [QUEST ARRIVED]");
 
@@ -42535,7 +42535,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
                     }
                 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingUndockInteractable, "Departing voyage must disable Clear & Undock");
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Departing voyage must disable + Queue Depart");
                 Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Departing voyage must hide Step Ashore (Refuel)");

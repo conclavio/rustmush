@@ -1041,7 +1041,7 @@ namespace TacSim.Tests
             HasQuest(stage, TradeCallStage.Step("market_sale", "metals", 60, AtStickney, @"{""have"":0,""need"":60}", "room.p08_exchange", "Materials Exchange"));
             Assert.AreEqual((leads, leads ? "Sell here" : null), (journal.TrackerActionLabelSnapshot == "Sell here", journal.RowsOf(journal.GetTrackedActiveQuest())[0].Act?.Label));
             Assert.AreEqual(leads, journal.TryGetNpcQuestQuickAction(journal.GetTrackedActiveQuest(), out var kind, out _, out _) && kind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell);
-            stage.Hud.OpenTerminal(TradeTerminalTab.Sailing);
+            stage.Hud.OpenSailing(TacSimSailingPage.Departure);
             StringAssert.StartsWith("[QUEST ARRIVED]", stage.Hud.SailingQuestBannerText);
             Assert.AreEqual(leads, stage.Hud.SailingQuestBannerText.Contains("Sell 60 × METALS at Exchange"));
         });

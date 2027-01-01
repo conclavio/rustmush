@@ -31,7 +31,7 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += emitted.Add;
 
                 // 1. The ports on the strip are those that the server clears her for, by their venue words (`48d H-40`).
-                var portButtons = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/SailingTabBody/CorridorPortBar/CorridorPortButtons");
+                var portButtons = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/SailingTabBody/SailingPage/SailingOldDeparture/CorridorPortBar/CorridorPortButtons");
                 Assert.IsNotNull(portButtons);
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.AreEqual(-1, hud.SailingPortIndex("aitken"));

@@ -189,7 +189,7 @@ namespace TacSim.Tests
         {
             Id = id, At = $"trade {at}", Words = words, Top = top, Before = before,
             // A tab goes by its name, since the quick bar has an act with the same words. So does a part of the row under the tabs.
-            Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
+            Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one.StartsWith(TacSimSailingDesk.ViewsName) || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
         };
 
         private static ScreenPicture Works(string id, string words, string top, Action<ScreenStage> before, params string[] presses) =>

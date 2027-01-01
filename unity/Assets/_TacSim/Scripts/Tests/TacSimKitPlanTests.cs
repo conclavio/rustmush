@@ -147,6 +147,9 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "mineral7" }, _picked);
             Assert.IsFalse(picker.IsOpen);
             picker.Open(new Vector2(0f, 0f), 356f, Window, Goods(), null);
+            picker.Search.Input.text = "mineral 4";
+            picker.Leave();
+            picker.Open(new Vector2(0f, 0f), 356f, Window, Goods(), null);
             Assert.AreEqual(string.Empty, picker.Search.Input.text, "a new one begins without a search");
         }
 
@@ -380,6 +383,8 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimPalette.Raised(0.02f), fill.color);
             list.Draw(Data, new[] { new TacSimKitTableRow { Key = "says", Cells = new[] { new TacSimKitCell { Words = "1", IsFigure = true } } }, Order("8", "buy", "checked", 1) }, string.Empty);
             Assert.AreEqual("1", list.Table.Shown[0], "the text goes with the row that had it");
+            foreach (string words in new[] { "one", "two" }) list.Draw(Data, new[] { new TacSimKitTableRow { Key = "says", Says = words } }, string.Empty);
+            Assert.AreEqual("two", list.Table.Shown[0], "another text is written anew");
         }
 
         private TacSimKitList Arrivals()

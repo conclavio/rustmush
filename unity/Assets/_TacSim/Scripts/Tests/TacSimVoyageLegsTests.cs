@@ -43,7 +43,7 @@ namespace TacSim.Tests
         {
             var sample = Sample("port_fleet_under_way.json");
             Files("port_fleet_under_way");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             var ship = sample["hulls"]["rows"][0];
             var leg = ship["voyage"]["legs"][0];
             StringAssert.Contains($"The passage of the {ship.Str("hull_name")} ({ship.Str("hull_id")})", PlanRows.Shown);
@@ -56,7 +56,7 @@ namespace TacSim.Tests
         public void ThePassage_SaysWhyAShipStopped_AndIsNotThereAtABerth()
         {
             Files("port_fleet_stopped");
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             StringAssert.Contains(Sample("port_fleet_stopped.json")["hulls"]["rows"][0]["voyage"].Str("stopped_text"), PlanRows.Shown);
             Files("port_fleet");
             PressPlan("Refresh");
@@ -68,7 +68,7 @@ namespace TacSim.Tests
         public void ThePassage_CountsDown_AndLeavesALimitThatIsBeingTyped()
         {
             Sails(100);
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             var draft = _coord.Hud.PlanDraft;
             draft.Add("Metals", new[] { "+ship/order buy metals 20 max=210 short=hold" });
             var box = PlanRows.Boxes.Single();
@@ -87,7 +87,7 @@ namespace TacSim.Tests
         public void ThePassage_CountsDown_AndIsReadOnceMoreWhenItsTimeHasPassed()
         {
             Sails(100);
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Plan);
             StringAssert.Contains("arrives in 01:40", PlanRows.Shown);
             Time.unscaledTime += 50f;
             Follow();

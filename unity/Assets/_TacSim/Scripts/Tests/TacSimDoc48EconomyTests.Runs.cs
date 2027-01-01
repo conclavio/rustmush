@@ -148,7 +148,7 @@ namespace TacSim.Tests
                     HullsFeed.Step(1, "buy metals, 20 t", HullsFeed.Buy("metals", 20), "ceres"),
                     HullsFeed.Step(2, "depart for stickney now", HullsFeed.Depart("stickney"), "ceres"),
                     HullsFeed.Step(3, "sell metals, 20 t", HullsFeed.Sell("metals", "20"), "stickney"))));
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
 
                 // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
@@ -170,7 +170,7 @@ namespace TacSim.Tests
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 Assert.IsFalse(hud.IsTopBulletinLoopInteractable);
                 Assert.AreEqual("Hull Wrecked", hud.TopBulletinLoopLabelSnapshot);
             }
@@ -297,7 +297,7 @@ namespace TacSim.Tests
 
                 trade.SelectedDestinationPort = "stickney";
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+                hud.OpenSailing(TacSimSailingPage.Plan);
 
                 // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
                 StringAssert.Contains("TOP BIDS (Stickney Yards):", hud.SailingBackhaulSummarySnapshot);
@@ -333,7 +333,7 @@ namespace TacSim.Tests
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+                hud.OpenSailing(TacSimSailingPage.Plan);
                 Assert.IsFalse(hud.IsSailingBackhaulButtonInteractable);
                 Assert.IsFalse(hud.TriggerQueueDestinationBackhaulForTests());
             }

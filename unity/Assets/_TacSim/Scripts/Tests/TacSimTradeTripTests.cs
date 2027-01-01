@@ -94,7 +94,7 @@ namespace TacSim.Tests
         {
             ("the port button of the sailing desk", stage =>
             {
-                stage.Hud.OpenTerminal(TradeTerminalTab.Sailing);
+                stage.Hud.OpenSailing(TacSimSailingPage.Departure);
                 stage.Pass(ScreenStage.SettleMs);
                 stage.Press(stage.Hud.Trade.Passages.Ports.First(port => port.Venue != "ceres").Name);
             }),

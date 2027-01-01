@@ -44,8 +44,7 @@ namespace TacSim.UI
         internal bool LoadSpread(string to, string label, List<string> orders)
         {
             if (ActiveTradeTab != TradeTerminalTab.Exchange || WhyNothingGoes != null || ShipStop != null || orders.Count == 0 || WhyNoRun(orders.Count) != null) return false;
-            PickTripTo(to);
-            return DraftRun(label, orders);
+            return AddToPlan(label, orders, to);
         }
 
         // ---- The ways in of the older tests ---------------------------------------------------------------------

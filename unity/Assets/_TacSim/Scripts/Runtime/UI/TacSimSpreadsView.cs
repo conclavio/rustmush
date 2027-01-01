@@ -23,8 +23,6 @@ namespace TacSim.UI
         /// <summary>From this width on, the first column has room for the whole names of three ports.</summary>
         private const float WholeNamesFrom = 1300f;
         private const float LineHeight = 16f, FootLine = 18f, FootLeast = 47f, DotSize = 7f;
-        /// <summary>In real seconds: how long the bulletin and the chart hold, and how long an answer can take.</summary>
-        private const float ChartHolds = 3_600f, BulletinLate = 10f, AsksAfter = 5f, GivesUpAfter = 15f;
 
         private readonly TacSimHudController _hud;
         private readonly RectTransform _root;
@@ -139,7 +137,7 @@ namespace TacSim.UI
             _isShown = on;
             TacSimKitWords.Switch(_root, on);
             // Each time that it comes it can ask again for what is old.
-            (_askedForBulletin, _askedForChart, _missedChartFor) = (null, null, null);
+            _hud.MarketAsk.Begin();
         }
 
         public void Moved() => _desk.RowsMoved();
@@ -150,7 +148,7 @@ namespace TacSim.UI
             (_order, _fromHereOnly, _drawn) = (TacSimSpreadOrder.ByGood, false, default);
             _desk.Forget();
             _list.ToTop();
-            (_askedForBulletin, _askedForChart, _missedChartFor) = (null, null, null);
+            _hud.MarketAsk.Begin();
         }
 
         public string Words
@@ -216,7 +214,7 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(_root, 0f, 0f, size.x, size.y);
             _runs = TacSimSpreads.Runs(trade, _fromHereOnly, Search, _order);
             _trips = TacSimSpreads.Loops(trade, Search);
-            NoteMissedChart(trade);
+            _hud.MarketAsk.Note(trade);
 
             float top = DrawLine(trade, size.x);
             // Why no run can be filed now stands here once. Without a connection the table says that by itself.
@@ -397,21 +395,8 @@ namespace TacSim.UI
 
         // ---- What is old --------------------------------------------------------------------------------------------
 
-        private long? _askedForBulletin;
-        private float? _askedForChart;
-        private string _missedChartFor;
-        private float _missedSince, _looksAt;
-        private bool _askedForMissed;
-
-        /// <summary>Whether the chart of this port was asked for and did not come.</summary>
-        private bool HasNoChart => _missedChartFor != null && Time.unscaledTime - _missedSince >= GivesUpAfter;
-
-        private void NoteMissedChart(TacSimTradeAndShipState trade)
-        {
-            string here = TacSimSpreads.Here(trade);
-            if (here.Length == 0 || trade.HasChartHere) _missedChartFor = null;
-            else if (_missedChartFor != here) (_missedChartFor, _missedSince, _askedForMissed) = (here, Time.unscaledTime, false);
-        }
+        private float _looksAt;
+        private bool HasNoChart => _hud.MarketAsk.HasNoChart;
 
         /// <summary>In each frame while it is on the screen, and it looks once a second: the bulletin gets older, and what is old is asked for again, once.</summary>
         internal void Look()
@@ -419,33 +404,12 @@ namespace TacSim.UI
             if (Time.unscaledTime < _looksAt || !_isShown || _hud.Trade == null) return;
             _looksAt = Time.unscaledTime + 1f;
             var trade = _hud.Trade;
-            if (_hud.Terminal.IsSeen && _desk.WhyNot == null) AskAgain(trade);
+            if (_hud.Terminal.IsSeen && _desk.WhyNot == null) _hud.MarketAsk.Look(trade);
             if (_line.text != TacSimSpreads.BulletinLine(trade, trade.Rigs.Clock.Now) || HasNoChart != _saidNoChart) Redraw();
             _saidNoChart = HasNoChart;
         }
 
         private bool _saidNoChart;
-
-        private void AskAgain(TacSimTradeAndShipState trade)
-        {
-            double holds = TacSimSpreads.Day / TacSimIcRate.Now + BulletinLate;
-            if (TacSimSpreads.AgeSeconds(trade, trade.Rigs.Clock.Now) > holds && _askedForBulletin != trade.BulletinPublishedIcSecs)
-            {
-                _askedForBulletin = trade.BulletinPublishedIcSecs;
-                _hud.AskForTrade();
-            }
-            NoteMissedChart(trade);
-            if (_missedChartFor != null && !_askedForMissed && Time.unscaledTime - _missedSince >= AsksAfter)
-            {
-                _askedForMissed = true;
-                _hud.AskForSkyChart();
-            }
-            else if (trade.HasChartHere && Time.unscaledTime - trade.ChartReadAt >= ChartHolds && _askedForChart != trade.ChartReadAt)
-            {
-                _askedForChart = trade.ChartReadAt;
-                _hud.AskForSkyChart();
-            }
-        }
 
         // ---- For the tests ------------------------------------------------------------------------------------------
 

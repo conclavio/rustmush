@@ -258,6 +258,9 @@ namespace TacSim.UI
         public event Action<string> OnRefreshGroundChartRequested; // (familyOrNull)
         public event Action<string> OnCommandRequested;
         public event Action<string> OnOpenSailingPlanRequested;
+        /// <summary>The player adds a departure: the line `+ship/order depart ...` and the place. The chart closes, and the page with the orders under "To file" opens. Nothing is sent.</summary>
+        public event Action<string, string> OnAddToPlanRequested;
+        internal void AddToPlan(string order, string venue) => OnAddToPlanRequested?.Invoke(order, venue);
 
         private const int TexWidth = 560;
         private const int TexHeight = 280;

@@ -258,7 +258,7 @@ namespace TacSim.Tests
         [Test]
         public void AboardInThePortWhereAFinishedQuestIsTakenIn_TheClientSaysArrivedAndNothingOfAVoyage()
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             var trade = _server.Frames["port.trade"];
             trade["venue"] = trade["port_name"] = JsonNode.Null;
             trade["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");

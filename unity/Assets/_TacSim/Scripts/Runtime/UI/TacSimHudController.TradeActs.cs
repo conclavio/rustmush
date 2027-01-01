@@ -6,29 +6,16 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>What the trade terminal sends: one order, several in a row, and a draft for the sailing plan.</summary>
+    /// <summary>What the trade terminal sends: one order, several in a row, and a trip for the sailing plan.</summary>
     public sealed partial class TacSimHudController
     {
-        /// <summary>
-        /// Puts a run of sailing orders behind those under "To file", where the player sees its price limits, and checks and files all of them whole
-        /// (Q-53-8). Nothing is sent.
-        /// </summary>
-        private bool DraftRun(string label, List<string> commands)
-        {
-            if (!HasRoomForRun(commands.Count)) return false;
-            _twice.Disarm();
-            if (ActiveTradeTab != TradeTerminalTab.Sailing) SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            return PlanDraft.Add(label, commands);
-        }
-
         /// <summary>The player goes on about a trip to this port: opens the sailing desk on it. Nothing departs.</summary>
         internal bool PlanTripTo(string portId)
         {
             if (IsSailingPlanBlocked(out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))
                 return false;
-            PickTripTo(safePort);
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OpenSailing(TacSimSailingPage.Departure, safePort);
             return true;
         }
 
@@ -87,16 +74,6 @@ namespace TacSim.UI
             Add(fuel && plan.HasFuel, plan.Fuel);
             Add(stores && plan.HasStores, plan.Stores);
             return buys;
-        }
-
-        /// <summary>Whether a run of this many orders can be filed now. It says why when it cannot.</summary>
-        private bool HasRoomForRun(int orders)
-        {
-            if (orders == 0) return false;
-            // Orders on their way are not in the plan yet, and a plan that was never read is not an empty one: it can end at another port.
-            string why = WhyNoRun(orders);
-            if (why != null) ShowTradeNote($"Not added. {why}");
-            return why == null;
         }
 
         /// <param name="asks">
