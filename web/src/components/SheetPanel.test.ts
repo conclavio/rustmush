@@ -217,7 +217,7 @@ describe("SheetPanel guided corridor tour summary", () => {
 
     const pfEl = screen.getByLabelText("sheet quest sailing preflight");
     expect(pfEl.textContent).toContain("[PROVISIONS SHORT]");
-    expect(pfEl.textContent).toContain("Fuel 12/1 t");
+    expect(pfEl.textContent).toContain("Fuel 12/2 t");
     expect(pfEl.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(pfEl.textContent).toContain("→ Stickney Yards");
     first.unmount();
@@ -509,7 +509,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(vcLow.classList.contains("warn")).toBe(true);
     expect(vcLow.textContent).toContain("Drift Kestrel");
     expect(vcLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(vcLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(vcLow.textContent).toContain("Fuel 10/51 t (41 t short)");
     expect(vcLow.textContent).toContain("Provisions 2/5 d (3 d short)");
     expect(vcLow.textContent).toContain("~4h 08m real");
     expect(vcLow.textContent).toContain("Cargo ~10400cr");
@@ -519,7 +519,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const vcOk = screen.getByLabelText("sheet vessel corridor telemetry");
     expect(vcOk.classList.contains("ready")).toBe(false);
     expect(vcOk.textContent).toContain("[READY TO LEAVE]");
-    expect(vcOk.textContent).toContain("Fuel 55/50 t · Provisions 10/5 d");
+    expect(vcOk.textContent).toContain("Fuel 55/51 t · Provisions 10/5 d");
     expect(vcOk.textContent).toContain("~4h 08m real");
     expect(vcOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();

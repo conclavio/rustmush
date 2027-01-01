@@ -285,6 +285,7 @@ namespace TacSim.UI
             if (!(passage?.IcSecs is { } secs)) return null;
             string says = TacSimTripActs.There(secs >= GameDay ? passage.OwnTime : TacSimPassage.OwnSpan(secs), passage);
             if (passage.BurnT is { } burn && passage.TankT is { } tank) says += $" Takes {burn} of {tank} t of fuel{(passage.TankLeftT is { } left ? $", and {TacSimChartWords.TonnesAre(left)} left on arrival" : string.Empty)}.";
+            says = TacSimTripActs.Joined(says, passage.StaysAboard);
             string duty = TacSimTripActs.Duty(passage);
             return duty.Length > 0 ? $"{says} {duty}" : says;
         }

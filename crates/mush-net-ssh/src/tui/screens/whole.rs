@@ -73,7 +73,7 @@ const AT_120: [Mend; 24] = [
     (
         "trade-other-ports",
         // The flights are those of the solar chart, which the list asks for.
-        &["water ice ", "reaction mass ", "before fuel", "4h 35m"],
+        &["water ice ", "reaction mass ", "before fuel", "4h 36m"],
         &["volatiles"],
     ),
     ("trade-history", &["anti-armor missiles, canistered "], &[]),

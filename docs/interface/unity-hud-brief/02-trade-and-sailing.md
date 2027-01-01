@@ -78,8 +78,8 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 | From Ceres, full hold | Now | Fastest | Worst |
 |---|---|---|---|
-| Stickney Yards | 5 h 21 min, 56 t | 3 h 16 min, 36 t, in 270 IC days (11 real days) | today |
-| Aitken Highport | 4 h 35 min, 49 t | 3 h 52 min, 42 t, in 85 IC days (3.5 real days) | 5 h 32 min, 58 t, in 307 IC days |
+| Stickney Yards | 5 h 21 min, 57 t | 3 h 16 min, 36 t, in 270 IC days (11 real days) | today |
+| Aitken Highport | 4 h 36 min, 49 t | 3 h 52 min, 42 t, in 85 IC days (3.5 real days) | 5 h 32 min, 58 t, in 307 IC days |
 | Ahuna Flank | 4 min, 1 t | the same every day | the same |
 
 - Sample numbers for a longer row (doc 54 section 3, calculated, by week): Ceres-Stickney 6h01, 5h52, 5h01, 3h30, 3h54. Stickney-Luna 2h07, 3h47, 4h22, 4h01, 3h07. Daily numbers: not found.
@@ -138,7 +138,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - The form itself is DP.3. The orders under it work today.
 - A sale is never promised. The slip that would promise it is DP.9.
 - An arrival can be at most 24 real hours after she leaves.
-- If her hour cannot be kept she still sails, at the nearest arrival that what is aboard allows, and the log says so. That can take all her fuel unless a limit is set.
+- If her hour cannot be kept she still sails, at the nearest arrival that what is aboard allows, and the log says so. That can take all the fuel that she can spare unless a limit is set.
 
 **Open question.** A page of its own, or a last step of the runs list? Recommendation: "a night" in the runs list leads into this form, so that there is one path.
 
@@ -153,26 +153,26 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 | Choice | Fuel | Stores | There | Missing | Drive off |
 |---|---|---|---|---|---|
-| Soonest | 36 t | 4 d | 06:45 (13:45 UTC) | 31 t | 13% of the way |
-| 4 h | 21 t | 4 d | 07:29 (14:29 UTC) | 16 t | 61% |
-| 6 h | 12 t | 6 d | 09:29 (16:29 UTC) | 7 t | 85% |
-| 8 h | 9 t | 8 d | 11:29 (18:29 UTC) | 4 t | 92% |
-| 10 h | 7 t | 10 d | 13:29 (20:29 UTC) | 2 t | 95% |
-| On the fuel aboard | 5 t | 13 d | 16:25 (23:25 UTC) | nothing | 97% |
+| Soonest | 36 t | 4 d | 06:45 (13:45 UTC) | 32 t | 13% of the way |
+| 4 h | 21 t | 4 d | 07:29 (14:29 UTC) | 17 t | 61% |
+| 6 h | 12 t | 6 d | 09:29 (16:29 UTC) | 8 t | 85% |
+| 8 h | 9 t | 8 d | 11:29 (18:29 UTC) | 5 t | 92% |
+| 10 h | 7 t | 10 d | 13:29 (20:29 UTC) | 3 t | 95% |
+| On the fuel aboard | 4 t | 17 d | 19:35 (02:35 UTC) | nothing | 98% |
 
 - "At an hour": a box, "07:10, your time".
 - What waiting saves: "About three hours more saves 24 t of fuel."
 - The route, only where there is a choice: The fastest, or Kirkwood Depot. `via_options`. **Show the risk beside it:** the Kirkwood lane has customs and other pickets, and a transit duty while the Republic holds it (`duty_estimate_text`; none while the Co-op holds it, and none on an empty hold). The direct lane has neither.
-- Fuel and provisions: "Fuel 5/9 t (4 t short), Provisions 60/8 d". `tank_t`, `tank_needed_t`, `tank_short_t` and the three `stores_` fields.
-- Why she cannot leave: "To be at Stickney Yards by 18:29 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass." `depart_blocked_text`, with the hour of the table filled in. A second line can follow: "Arrival: fuel=5 fits what is aboard: ...".
+- Fuel and provisions: "Fuel 5/10 t (5 t short), Provisions 60/8 d". `tank_t`, `tank_needed_t`, `tank_short_t` and the three `stores_` fields. The need has the 1 t in it that a departure keeps for maneuvers (`maneuver_t`). Where no fuel is sold, as on a pad, that is 0.
+- Why she cannot leave: "To be at Stickney Yards by 18:29 UTC today takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass." `depart_blocked_text`, with the hour of the table filled in. A second line can follow: "Arrival: fuel=4 fits what is aboard: ...".
 - Duty, when there is one. `duty_estimate_text`. It is null in every frame opened.
 - What the place is, below the choice: "Shipyard on Phobos, Mars", then two sentences.
-- For a mining site, the fuel for the way home that is held back: Ahuna Flank burns 1 t and needs 2 t. `home_leg`.
+- For a mining site, the fuel for the way home that is held back: Ahuna Flank burns 1 t and needs 3 t, with 1 t for the way home and 1 t for maneuvers. `home_leg`.
 
 **Acts**
 - Pick an arrival or route -> new figures.
 - "Top up" -> **second press**, total on the button. Aboard at a berth it reads "Step ashore to refuel" and goes to the airlock.
-- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 07:30 (14:30 UTC) today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions." Off with a reason until `can_depart`.
+- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.1 IC days, ~4h 04m real, there about 07:30 (14:30 UTC) today. Takes 51 of 108 t of fuel and 10 of 146 d of provisions. 1 t of fuel stays aboard for maneuvers." Off with a reason until `can_depart`.
 - "File sailing plan" -> puts the departure on a draft (board 6b).
 - "Check again" -> asks the server again.
 
@@ -304,7 +304,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 | | Stickney 450.00cr | Ceres 520.00cr | +70 (16%) | 7,000 |
 | Yard fittings | Stickney 520.00cr | Ceres 600.00cr | +80 (15%) | 5,166 |
 
-- One full example (calculated from two frames): 97 t of metals to Stickney, 7,760 cr before fuel, less 56 t of fuel and 6 crew-days (2,300 cr), leaves 5,460 cr for 5 h 21 min.
+- One full example (calculated from two frames): 97 t of metals to Stickney, 7,760 cr before fuel, less 57 t of fuel and 6 crew-days (2,340 cr), leaves 5,420 cr for 5 h 21 min.
 - A mark for runs that start here, and "publishes each IC day, 0 h old".
 - A side note where refining pays more: "Refine first: +... cr/t, before the works fee".
 - A two-way trip as one row: out, back, total before fuel.
@@ -340,11 +340,11 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 **Must show**
 - What the figures are for: "From Ceres Freeport, Dray-class bulk hauler". `vantage.port`, `vantage.hull`, `vantage.load`.
-- Each destination with **two loads**: hers now (`loaded`) and a full hold (`full`). The recorded frame has no own ship, so both are equal there: Stickney Yards 5 h 21 min, 56 t, 6 d; Aitken Highport 4 h 35 min, 49 t, 5 d; Rheasilvia Commons 6 h 08 min, 75 t, 7 d; each with 100 t of cargo. A real frame with two different values: not found.
+- Each destination with **two loads**: hers now (`loaded`) and a full hold (`full`). The recorded frame has no own ship, so both are equal there: Stickney Yards 5 h 21 min, 57 t, 6 d; Aitken Highport 4 h 36 min, 49 t, 5 d; Rheasilvia Commons 6 h 09 min, 75 t, 7 d; each with 100 t of cargo. A real frame with two different values: not found.
 - Distance and signal: Stickney 3.699 AU, 30 min 46 s one way. `from_here_au`, `lag_s`.
 - A trade column, worked out by the client: what her cargo brings there (form: "~3400cr +1400cr over cost, before fuel"), or, with an empty hold, a good to take (metal concentrate, +80cr/t).
-- Fuel, stores and hold for the picked port, from `port.passage`: "5/9 t, 4 t short".
-- The launch window, headed "with a full hold": now 5 h 21 min and 56 t; fastest 3 h 16 min and 36 t in 270 IC days; worst today.
+- Fuel, stores and hold for the picked port, from `port.passage`: "5/10 t, 5 t short".
+- The launch window, headed "with a full hold": now 5 h 21 min and 57 t; fastest 3 h 16 min and 36 t in 270 IC days; worst today.
 - **Landing sites on Ceres as rows that can be picked**: Ahuna Flank, Freeport Commons, Juling Shadow, Kerwan Floor, Occator Rim, Urvara Reach. Each recorded at about 4 real minutes and 1 t. Rheasilvia Commons is on Vesta.
 - For a site, from `body.ground`. Ahuna Flank: "metals fair, volatiles rich, carbon feedstock lean, strategic elements barren", "16 open", "Your readings: none." Occator Rim: "metals lean, volatiles rich, carbon feedstock lean, strategic elements barren", "12 open; 4 held by Occator Water & Propellant".
 - The quest's place, marked in the list and on the chart.

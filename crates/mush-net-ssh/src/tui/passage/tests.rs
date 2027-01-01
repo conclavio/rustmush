@@ -22,17 +22,17 @@ impl Passages {
         Passages::needing(1, 1, tank_kg, stores)
     }
 
-    /// Every voyage takes this much.
+    /// Every voyage burns this much, and 1 t of fuel stays aboard for maneuvers.
     pub fn needing(burn: i64, days: i64, tank_kg: i64, stores: i64) -> Passages {
         let tank = tank_kg / 1_000;
-        let (fuel, food) = ((burn - tank).max(0), (days - stores).max(0));
+        let (fuel, food) = ((burn + 1 - tank).max(0), (days - stores).max(0));
         let blocked = match (fuel, food) {
             (0, 0) => Value::Null,
             (0, _) => json!("The locker is short."),
             _ => json!("The tank is short."),
         };
         let passage = Passage::of(&json!({ "passage": {
-            "tank_t": tank, "tank_needed_t": burn, "tank_short_t": fuel,
+            "burn_t": burn, "maneuver_t": 1, "tank_t": tank, "tank_needed_t": burn + 1, "tank_short_t": fuel,
             "stores_crew_days": stores, "stores_needed_crew_days": days, "stores_short_crew_days": food,
             "total_ic_secs": 86_400, "can_depart": blocked.is_null(), "depart_blocked_text": blocked,
         } }));
@@ -454,14 +454,14 @@ fn the_quest_rail_and_what_it_buys_first_take_the_servers_figure_and_not_the_tan
     let rail: Vec<_> = rail.iter().map(ToString::to_string).collect();
     let rail = rail.join("\n");
     assert!(
-        rail.contains("[FUEL SHORT] Fuel 42/59 t (17 t short)"),
+        rail.contains("[FUEL SHORT] Fuel 42/60 t (18 t short)"),
         "{rail}"
     );
     let need = QuestsSnapshot::origin_port_restock_need(&snap.active[0], &hold, "ceres");
     let need = need.expect("she is short of fuel");
     assert_eq!(
         (need.commodity_slug.as_str(), need.target_quantity),
-        ("propellant", 59)
+        ("propellant", 60)
     );
 }
 

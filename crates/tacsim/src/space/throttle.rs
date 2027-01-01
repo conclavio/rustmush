@@ -443,6 +443,7 @@ pub(super) fn engage_free_flight_burn(
             rec.thrust_mmps2 = flown_mmps2;
             rec.burn_remaining_ic_s = Some(burn_ic_s);
             rec.fuel_credit_g = credit_g;
+            rec.is_at_body = false;
             // This burn takes the place of a throttle. The caller sets the one that it pays for.
             rec.held_throttle = None;
         }

@@ -678,6 +678,7 @@ fn chart_frame_inner(
                 "load": if v.aboard.is_some() { "aboard" } else { "full" },
                 "payload_kg": v.load().basis.payload,
                 "occupants": v.load().basis.occupants,
+                "maneuver_t": v.load().basis.maneuver_t,
             },
             "scale": { "kind": "log", "au_max": au_max, "r0_au": R0_AU },
             "bodies": body_rows,
@@ -927,6 +928,25 @@ mod tests {
         assert_eq!(summary.cheapest, days[2]);
         assert_eq!(summary.worst, days[3]);
         assert!(summarize_window_days(&[]).is_none());
+    }
+
+    /// Today is the fastest and the worst day when no other is a minute sooner or later.
+    #[test]
+    fn a_day_that_is_no_sooner_and_no_later_to_a_minute_is_not_named() {
+        let day = |offset, total_s| WindowDay {
+            offset,
+            total_s,
+            burn_t: 40,
+        };
+        let today = day(0, 100_000);
+        let told = |soonest, latest| {
+            let days = [today, day(9, soonest), day(1, latest)];
+            let summary = summarize_window_days(&days).expect("a summary");
+            let summary = summary.or_today(today);
+            (summary.fastest.offset, summary.worst.offset)
+        };
+        assert_eq!(told(100_000 - 1_440, 100_000 + 1_440), (0, 0));
+        assert_eq!(told(100_000 - 1_441, 100_000 + 1_441), (9, 1));
     }
 
     /// **P2-TSW-19**: `sky.chart` panel queries are per-actor rate-limited on `ChartQuery` so a

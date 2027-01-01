@@ -421,8 +421,8 @@ namespace TacSim.UI
             {
                 float at = y + _needs.Figure("Fuel", TacSimNeedBars.OfNeed(passage.TankT, needed, passage.TankShortT, "t", " t"), passage.TankShortT > 0, Reach, y, wide, false) + UnderFigure;
                 TacSimKitWords.Switch(_needs.Bars[0].Root, true);
-                at += passage.TankT is { } tank ? _needs.Bars[0].Show(passage.BurnT ?? 0, passage.HomeBurnT ?? 0, needed, tank, wide - Inset)
-                    : _needs.Bars[0].Show(new[] { new TacSimKitBarPart("takes", $"{TacSimNeedBars.Count(needed)} t", needed) }, null, needed, wide - Inset);
+                at += passage.TankT is { } tank ? _needs.Bars[0].Show(passage.BurnT ?? 0, passage.HomeBurnT ?? 0, passage.ManeuverT ?? 0, needed, tank, wide - Inset)
+                    : _needs.Bars[0].Show(TacSimNeedBars.Takes(needed, passage.ManeuverT ?? 0, " t"), null, needed, wide - Inset);
                 _needs.Bars[0].Root.anchoredPosition = new Vector2(Reach + Inset, -y - FigureLine - UnderFigure);
                 _pen.Says.Add(_needs.Bars[0].Shown);
                 if (passage.TankShortT > 0) _pen.Box(Reach, y, Rule, at - y, TacSimPalette.Red);

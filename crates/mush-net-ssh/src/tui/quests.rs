@@ -6985,7 +6985,7 @@ mod tests {
 
         let txt_missing = render_with(&step7, &stow_missing_stores);
         assert!(
-            txt_missing.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d"),
+            txt_missing.contains("[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d"),
             "expected Step 4 missing provisions warning in overlay:\n{txt_missing}"
         );
         assert!(
@@ -7000,7 +7000,7 @@ mod tests {
         };
         let txt_ok = render_with(&step7, &stow_ready);
         assert!(
-            txt_ok.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 15/1 d"),
+            txt_ok.contains("[READY TO LEAVE] Fuel 12/2 t · Provisions 15/1 d"),
             "expected Step 4 pre-flight line in overlay:\n{txt_ok}"
         );
 
@@ -7048,7 +7048,7 @@ mod tests {
             .join("\n");
         assert!(
             joined.contains(
-                "[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards"
+                "[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d (1 d short) → Stickney Yards"
             ),
             "expected tracker pre-flight warning:\n{joined}"
         );
@@ -7120,7 +7120,7 @@ mod tests {
         );
         assert!(
             joined.contains(
-                "[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards"
+                "[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d (1 d short) → Stickney Yards"
             ),
             "expected pre-flight readiness on sheet:\n{joined}"
         );

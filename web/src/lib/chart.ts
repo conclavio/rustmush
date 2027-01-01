@@ -113,6 +113,8 @@ export interface ChartVantage {
   /** `aboard` when `loaded` is for the player's own ship, else `full`: a full hold, the same as `full` of each route. */
   load: "aboard" | "full";
   payload_kg: number;
+  /** The fuel that a departure from here keeps aboard for maneuvers, beside the burn: 0 where none is sold. */
+  maneuver_t: number;
 }
 
 /** The chart's vector block. */
@@ -244,8 +246,9 @@ export function parseChartFrame(raw: unknown): ChartFrame | null {
         hull: str(c.vantage.hull).replace(/tacsim\.unit\.(\w+)/g, (id, unit: string) => (UNITS as Readonly<Record<string, UnitRef | undefined>>)[unit]?.label ?? id),
         load: c.vantage.load === "aboard" ? "aboard" : "full",
         payload_kg: num(c.vantage.payload_kg),
+        maneuver_t: num(c.vantage.maneuver_t),
       }
-    : { port: "", body: "", hull: "", load: "full", payload_kg: 0 };
+    : { port: "", body: "", hull: "", load: "full", payload_kg: 0, maneuver_t: 0 };
   const scale = isObj(c.scale)
     ? {
         kind: str(c.scale.kind, "log"),

@@ -40,7 +40,8 @@
 //!
 //! The return is `execute_linkdead_return_journey` (`commands.rs`): the filed port, then
 //! every open port nearest first, each through the planner with its tank and locker checks and
-//! its debit. Nothing here draws from a vault; the seat has no verb that mines or trades.
+//! its debit. It is for a hull in free flight that is neither on her way to a belt or a body nor
+//! at one. Nothing here draws from a vault; the seat has no verb that mines or trades.
 //!
 //! # The posture her player left on her
 //!
@@ -59,7 +60,14 @@
 //! bubble ([`super::applier::Answers`]): never first, never at a party her party only marks
 //! or holds hostile, and nothing that mines or trades (the seat has no such act).
 //!
-//! **Holding station.** A hull adrift or at a cluster stays where she is. A hull on a
+//! **Belts and bodies** (doc 55 repair R4; owner, 2026-12-31). A hull on an autopilot flight to a
+//! cluster or a body flies on and waits there, and one that is at either stays: under every
+//! posture, and whichever source would think, the seat asks no mind and takes her nowhere. While
+//! nobody of her crew has a link her visit to the cluster does not close (`super::mining`). One that
+//! closes with her crew aboard leaves her at the body that the cluster goes with. At a body she keeps her
+//! place without fuel until she burns (`super::tick`). The table above is for a hull that is at neither.
+//!
+//! **Holding station.** A hull adrift stays where she is. A hull on a
 //! passage keeps her passage (Q-44-45): her plan is her player's own act, and the seat
 //! never thinks for a hull on a corridor. Inside a bubble her drive is cut and she keeps the
 //! way she had; the one burn the seat lets through is the one that heaves her to, under
@@ -148,6 +156,34 @@ pub enum BackupAct {
     /// She has answered a ship that fired on her, or on another unit of her player (doc 45
     /// unit AP.9).
     ReturningFire,
+    /// She flies on to the cluster or the body that she was sent to (doc 55 repair R4).
+    FlyingOn,
+    /// She waits at a cluster or a body (doc 55 repair R4).
+    Waiting,
+}
+
+/// What a hull with nobody linked does on her way to a belt or a body: `{place}`.
+pub const BACKUP_FLIES_ON: &str = "She flies on to {place} and waits there.";
+/// What she does at one: `{place}`.
+pub const BACKUP_WAITS: &str = "She waits at {place} until one of her crew is back.";
+
+/// **What `hull` does with nobody linked when she is on her way to a belt or a body, or at one**; `None` for
+/// any other, whom the backup mind flies.
+pub(crate) fn stays_line(w: &World, hull: ObjId) -> Option<String> {
+    let line = match whereabouts(w, hull) {
+        Whereabouts::FlyingOn => BACKUP_FLIES_ON,
+        Whereabouts::Waiting => BACKUP_WAITS,
+        Whereabouts::Bubble
+        | Whereabouts::Adrift
+        | Whereabouts::Corridor
+        | Whereabouts::Alongside => return None,
+    };
+    let book = w.module_state::<SpaceBubbleBook>()?;
+    let place = match book.cluster_sessions.get(&hull) {
+        Some(session) => &session.cluster,
+        None => &book.free_flight_for_hull(hull)?.target_place,
+    };
+    Some(line.replace("{place}", &crate::port::voyage::venue_name(w, place)))
 }
 
 /// The hull's line when she holds station on her posture: `{posture}`.
@@ -485,7 +521,11 @@ fn tier1_view(
 enum Whereabouts {
     /// In an interdiction bubble: she is flown on the bubble's own step ([`land_in_bubble`]).
     Bubble,
-    /// In free flight or at a cluster: the seat may engage a passage.
+    /// On an autopilot flight to a cluster or a body: she flies on (doc 55 repair R4).
+    FlyingOn,
+    /// At a cluster or a body: she waits (doc 55 repair R4).
+    Waiting,
+    /// In free flight for any other reason: the seat may engage a passage.
     Adrift,
     /// On a corridor journey: she is already flying to a port.
     Corridor,
@@ -497,10 +537,16 @@ fn whereabouts(w: &World, hull: ObjId) -> Whereabouts {
     let book = w.module_state::<SpaceBubbleBook>();
     if book.is_some_and(|book| book.active_for_hull(hull).is_some()) {
         Whereabouts::Bubble
-    } else if book.is_some_and(|book| {
-        book.free_flights.contains_key(&hull) || book.cluster_sessions.contains_key(&hull)
-    }) {
-        Whereabouts::Adrift
+    } else if book.is_some_and(|book| book.cluster_sessions.contains_key(&hull)) {
+        Whereabouts::Waiting
+    } else if let Some(flight) = book.and_then(|book| book.free_flight_for_hull(hull)) {
+        if flight.cluster_arrival_ic_s.is_some() {
+            Whereabouts::FlyingOn
+        } else if flight.is_at_body {
+            Whereabouts::Waiting
+        } else {
+            Whereabouts::Adrift
+        }
     } else if w
         .module_state::<mush_sim::JourneyBook>()
         .is_some_and(|journeys| journeys.get(hull).is_some())
@@ -524,7 +570,8 @@ fn keep(ctx: &mut Ctx<'_>, hull: ObjId, state: SpaceLinkdeadState) {
 }
 
 /// Step every hull a backup mind has that is outside a bubble (doc 35 §11): release one that
-/// has docked, leave one on a corridor to her journey, and think for one adrift.
+/// has docked, leave one on a corridor to her journey and one at a belt or a body, or bound for one,
+/// to her place, and think for one adrift.
 pub(crate) fn step_backup_minds(ctx: &mut Ctx<'_>) {
     if ctx.w.world_timeline().is_frozen() {
         return;
@@ -584,8 +631,23 @@ pub(crate) fn step_backup_minds(ctx: &mut Ctx<'_>) {
                     keep(ctx, hull, state);
                 }
             }
+            Whereabouts::FlyingOn => say_she_stays(ctx, state, BackupAct::FlyingOn),
+            Whereabouts::Waiting => say_she_stays(ctx, state, BackupAct::Waiting),
             Whereabouts::Adrift => step_adrift(ctx, state),
         }
+    }
+}
+
+/// Keep that a hull flies on or waits (`act`), and tell whoever is aboard once.
+fn say_she_stays(ctx: &mut Ctx<'_>, mut state: SpaceLinkdeadState, act: BackupAct) {
+    if state.backup_act == act {
+        return;
+    }
+    let hull = state.hull;
+    state.backup_act = act;
+    keep(ctx, hull, state);
+    if let Some(stays) = stays_line(ctx.w, hull) {
+        crate::port::voyage::narrate_hull(ctx, hull, &format!("[SPACE] Backup mind: {stays}"));
     }
 }
 
@@ -949,8 +1011,8 @@ pub(crate) fn land_in_bubble(
     let stop = situation.stop_of(ship_id);
     let customs_holds = active.picket.is_some() && stop.holds();
     // Doc 50 cut OP.4 (Q-50-56): a hauling house's hull answers a customs picket by rule. She
-    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds:
-    // her passage commits all her reaction mass, so she could never brake for it herself.
+    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds.
+    // Since doc 55 repair R1 she keeps 1 t, on which she could brake herself; the rule stands.
     let by_rule = customs_holds && crate::port::hauler::is_hauler(w, state.hull);
     // `B-4`: she never runs a picket under power. While a stop holds her the one burn the seat
     // lets her mind fly is one that takes her drift against the stopping ship off; with no

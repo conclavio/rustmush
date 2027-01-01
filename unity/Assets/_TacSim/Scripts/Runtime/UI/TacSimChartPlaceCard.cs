@@ -113,8 +113,8 @@ namespace TacSim.UI
                 (tank, fuel, fuelShort, stores, days, daysShort) = (passage.TankT, passage.TankNeededT, passage.TankShortT, passage.StoresDays, passage.StoresNeededDays, passage.StoresShortDays);
             else if (!place.IsSite && _state.HasOwnLoad && !_stand.IsAway && place.Route.Loaded is { } loaded)
             {
-                // The chart has the way out alone, which is all of it to a port and never to a site.
-                (fuel, days) = ((int)Math.Ceiling(loaded.BurnTonnes), (int)Math.Ceiling(loaded.CrewDays));
+                // The chart has the way out alone, which with the fuel for maneuvers is all of it to a port and never to a site.
+                (fuel, days) = ((int)Math.Ceiling(loaded.BurnTonnes) + Sky.Vantage.ManeuverT, (int)Math.Ceiling(loaded.CrewDays));
                 (fuelShort, daysShort) = (fuel - tank, days - stores);
             }
             else return false;
@@ -125,7 +125,7 @@ namespace TacSim.UI
             Provisions = $"Provisions {OfNeed(stores, days, daysShort, "crew-days", string.Empty)}";
             bool hasBar = place.IsSite && passage?.BurnT != null && passage.HomeBurnT != null && fuel != null && tank != null;
             Frame.Figure("Fuel", OfNeed(tank, fuel, fuelShort, "t", " t"), isShort: IsFuelShort, atRight: hasBar);
-            if (hasBar) Frame.Bar(passage.BurnT.Value, passage.HomeBurnT.Value, fuel.Value, tank.Value, IsFuelShort);
+            if (hasBar) Frame.Bar(passage.BurnT.Value, passage.HomeBurnT.Value, passage.ManeuverT ?? 0, fuel.Value, tank.Value, IsFuelShort);
             Frame.Figure("Provisions", OfNeed(stores, days, daysShort, "crew-days", string.Empty), right: ("Hold", HoldOf(trade)), isShort: AreProvisionsShort);
             if (place.IsSite && passage?.HomeCrewDays > 0) Frame.Small($"{passage.HomeCrewDays} of them held back for the way home");
             return true;

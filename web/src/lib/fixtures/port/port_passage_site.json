@@ -136,18 +136,18 @@
     "to": "ahuna"
   },
   "passage": {
-    "arrival_ic": 8781,
+    "arrival_ic": 8801,
     "arrivals": [
       {
-        "arrival_ic": 8781,
+        "arrival_ic": 8801,
         "arrive": null,
         "burn_t": 1,
         "coast_ic_secs": 0,
         "crew_days": 1,
         "fits": false,
         "stores_short_crew_days": 2,
-        "tank_short_t": 2,
-        "total_ic_secs": 3641
+        "tank_short_t": 3,
+        "total_ic_secs": 3661
       }
     ],
     "asked": null,
@@ -165,10 +165,11 @@
         "burn_t": 1,
         "cargo_t": 86,
         "crew_days": 1,
-        "throttle_permille": 521
+        "throttle_permille": 524
       },
-      "throttle_permille": 384
+      "throttle_permille": 387
     },
+    "maneuver_t": 1,
     "max_payload_kg": 181000,
     "payload_kg": 100,
     "plan_blocked_text": null,
@@ -176,13 +177,13 @@
     "route": "ceres_ahuna",
     "soonest": {
       "burn_t": 1,
-      "total_ic_secs": 3641
+      "total_ic_secs": 3661
     },
     "stores_crew_days": 0,
     "stores_needed_crew_days": 2,
     "stores_short_crew_days": 2,
-    "tank_needed_t": 2,
-    "tank_short_t": 2,
+    "tank_needed_t": 3,
+    "tank_short_t": 3,
     "tank_t": 0,
     "throttle_permille": 1000,
     "throttle_that_fits": null,
@@ -191,7 +192,7 @@
       "port_name": "Ahuna Flank",
       "venue": "ahuna"
     },
-    "total_ic_secs": 3641,
+    "total_ic_secs": 3661,
     "waypoints": []
   },
   "port": "ceres_port",

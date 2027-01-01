@@ -1747,7 +1747,7 @@ export function computeBulletinSpreadMatrix(params: {
         const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
         const suppliesShortMinor =
           transit && stowage && hasActiveHull && knowsSupplies
-            ? Math.max(0, transit.burnTonnes - Math.floor(stowage.propellantKg / 1000)) * fuelPriceMinor +
+            ? Math.max(0, transit.burnTonnes + (passages?.maneuverT ?? 0) - Math.floor(stowage.propellantKg / 1000)) * fuelPriceMinor +
               Math.max(0, Math.ceil(transit.crewDays) - stowage.provisionsCrewDays) * storesPriceMinor
             : 0;
         // The server keeps that money back, and does not buy at all when the rest is too little for the order.

@@ -255,8 +255,8 @@ try {
     const burn=plan.match(/Burn (\d+) t.*\(tank (\d+)/);
     const food=plan.match(/Stores (\d+) crew-days.*\(locker (\d+)/);
     assert(burn&&food,'planner figures: '+plan);
-    if(+burn[2]>=+burn[1] && +food[2]>=+food[1]) break;
-    if(+burn[2]<+burn[1]) await buy(listing('propellant',beforeMap.vendors.occator.vendor),+burn[1]-+burn[2]);
+    if(+burn[2]>+burn[1] && +food[2]>=+food[1]) break;
+    if(+burn[2]<=+burn[1]) await buy(listing('propellant',beforeMap.vendors.occator.vendor),+burn[1]+1-+burn[2]);
     if(+food[2]<+food[1]) await buy(listing('provisions',beforeMap.vendors.coop.vendor),+food[1]-+food[2]);
   }
   // Draw receipts settle through the existing market sweep, not direct pool edits.

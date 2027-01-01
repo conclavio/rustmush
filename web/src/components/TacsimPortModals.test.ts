@@ -355,7 +355,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const blocked = render(TacsimPortModals, { props: { app: blockedApp, onCmd: vi.fn() } });
     const blockedStrip = screen.getByLabelText("sailing pre-flight readiness");
     expect(blockedStrip.textContent).toContain("[CARGO MISSING]");
-    expect(blockedStrip.textContent).toContain("Fuel 0/1 t (1 t short)");
+    expect(blockedStrip.textContent).toContain("Fuel 0/2 t (2 t short)");
     expect(blockedStrip.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(blockedStrip.textContent).toContain("✗ metals 2/5");
     await fireEvent.click(screen.getByRole("button", { name: "Open Exchange" }));
@@ -377,7 +377,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const readyStrip = screen.getByLabelText("sailing pre-flight readiness");
     expect(readyStrip.textContent).toContain("[READY TO LEAVE]");
     expect(readyStrip.classList.contains("ready")).toBe(false);
-    expect(readyStrip.textContent).toContain("Fuel 14/1 t");
+    expect(readyStrip.textContent).toContain("Fuel 14/2 t");
     expect(readyStrip.textContent).toContain("Provisions 10/1 d");
     expect(readyStrip.textContent).toContain("✓ metals 5/5");
   });
@@ -5685,7 +5685,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const summary2 = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(summary2.textContent).toContain("[READY TO LEAVE]");
-    expect(summary2.textContent).toContain("Fuel 100/50 t");
+    expect(summary2.textContent).toContain("Fuel 100/51 t");
     expect(summary2.textContent).not.toMatch(/\bOK\b|Round trip/);
     expect(summary2.classList.contains("ready")).toBe(false);
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");

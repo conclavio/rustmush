@@ -517,7 +517,7 @@ over midnight UTC, fills that need nothing, a price over the limit, a player ash
 - **A purchase that cannot be had holds the plan until `Resume`**, also when the price falls again. The page then says that the ship stays, and names no hour of docking.
 - **Without enough fuel or provisions the ship stays too**, whatever is picked for a part, and the cargo is paid by then.
 - **Ashore the purchases are made only when no departure, no stop and no held plan stands before them.**
-- **The soonest flight can dock with an empty tank.** So the page says when no order buys fuel for the way back that a set of six begins with.
+- **The soonest flight can dock with only the 1 t that is kept for maneuvers.** So the page says when no order buys fuel for the way back that a set of six begins with.
 
 **Still open:** a real client over a socket, Redis, a restart of the server in the night, other ports than these two, a fight on the way, and a flight of more than 14 h into
 stores that are full, where the price can fall by more than the 10% of the limit.

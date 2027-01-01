@@ -311,6 +311,18 @@ namespace TacSim.Tests
             Assert.AreEqual(58, Trade.FuelForVoyage(Trade.Passages.To("ceres")));
         }
 
+        /// <summary>Where no fuel is sold nothing is kept for maneuvers, so the need can be the burn of a server that counts the weight.</summary>
+        [TestCase("0", 58, false)]
+        [TestCase("null", 64, true)]
+        public void AServerThatSaysWhatIsKept_CountsTheWeightItself(string kept, int atLeast, bool isOld)
+        {
+            var row = JsonNode.Parse($@"{{""passage"":{{""to"":{{""port_name"":""Ceres Freeport""}},""burn_t"":58,""tank_t"":6,""tank_needed_t"":58,""tank_short_t"":52,""maneuver_t"":{kept},""payload_kg"":26000,""home_leg"":null}}}}");
+            var passage = TacSimPassage.Read(new PortSectionView(PortSectionState.Data, row, row, false, null, 0));
+            ShipAt("stickney", 20, tank: 6);
+            Assert.AreEqual(isOld, passage.LeavesOutFuelToBuy);
+            Assert.That(Trade.FuelForVoyage(passage), isOld ? Is.GreaterThanOrEqualTo(atLeast) : Is.EqualTo(atLeast));
+        }
+
         [Test]
         public void TheRouteBannerSellsEnoughInOneGo()
         {

@@ -14,7 +14,7 @@ type Loop = { out: string; to: string; back: string; out_load: number; back_load
 type Hold = { cargo_kg: number; cargo_limit_kg: number; cargo_l: number; cargo_limit_l: number; tank_kg: number; stores_days: number };
 type Flights = Record<string, { total_s: number; burn_t: number; crew_days: number }>;
 type Case = { name: string; credits_minor: number | null; hold: Hold | null; bulletin?: Bulletin; flights?: Flights; share_permille?: number; runs: Run[]; loops: Loop[] };
-type Fixture = { here: string; bulletin: Bulletin; flights: Flights; cases: Case[] };
+type Fixture = { here: string; maneuver_t: number; bulletin: Bulletin; flights: Flights; cases: Case[] };
 
 const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/spreads.json"), "utf8")) as Fixture;
 
@@ -30,7 +30,7 @@ function bulletinOf(change: Bulletin | undefined): MarketBulletinSnapshot {
 }
 
 const passagesOf = (it: Case) => ({
-  port: fixture.here,
+  port: fixture.here, maneuverT: fixture.maneuver_t,
   to: Object.fromEntries(Object.entries({ ...fixture.flights, ...it.flights }).map(([port, one]) => [port, { secs: one.total_s, burnT: one.burn_t, soloDays: one.crew_days }])),
 });
 

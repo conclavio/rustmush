@@ -4430,8 +4430,8 @@ fn rk1_the_site_plan_prices_the_leg_home_with_a_full_hold() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let lines: Vec<&str> = plan.lines().collect();
     for want in [
-        line("Rheasilvia Commons", SITE_HOME, 40, 9, 400),
-        line("Rheasilvia Commons", SITE_HOME_LADEN, 52, 9, 523),
+        line("Rheasilvia Commons", SITE_HOME, 40, 9, 402),
+        line("Rheasilvia Commons", SITE_HOME_LADEN, 52, 9, 524),
     ] {
         assert!(
             lines.contains(&want.as_str()),
@@ -4716,7 +4716,10 @@ fn a_fill_for_a_site_weighs_the_rig_on_the_leg_home() {
         digits.parse().expect(&plan)
     };
     let short = figure("(tank 5 t; ");
-    assert!(plan.contains(" t short with the leg home, "), "{plan}");
+    assert!(
+        plan.contains(" t short with the leg home and 1 t for maneuvers, "),
+        "{plan}"
+    );
     assert_eq!(
         figure("would leave the passage to Rheasilvia Commons short; it needs "),
         5 + short,

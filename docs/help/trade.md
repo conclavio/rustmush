@@ -87,10 +87,11 @@ Every figure below is one you read off the game, not one to remember.
   `+market/quote <number>=<tonnes>` and `+market/accept <quote>` for each good,
   until the plan reads the hold full by mass and by volume.
 
-  At the chandlery: `+ship/plan stickney` again. Buy reaction mass to its burn
-  and provisions to its crew-days by name, for example `+market/buy reaction
-  mass <tonnes>` and then `+market/buy go`; plan once more, since what you
-  bunkered weighs too, and top up if the figures moved.
+  At the chandlery: `+ship/plan stickney` again. Buy the reaction mass and the
+  provisions that it says you are short of, by name, for example `+market/buy
+  reaction mass <tonnes>` and then `+market/buy go`. That is the burn and 1 t more,
+  which a ship keeps for maneuvers. Plan once more, since what you bunkered weighs
+  too, and top up if the figures moved.
 
   Board in the berth gallery and `+ship/undock stickney`, or file the day as a
   sailing plan and log off.

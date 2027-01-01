@@ -347,9 +347,9 @@ fn house_via(from_venue: &str, to_venue: &str) -> Option<CanonicalId> {
 }
 
 /// **The passage's fuel and stores** with `extra_kg` more aboard than she holds, priced at this
-/// port's asks, minor units, and its crew-days; or why it cannot be flown. The burn is the least
-/// fixed point of "the burn with its own fuel aboard" (the executor's `fill`), three passes, and
-/// it must fit her tank.
+/// port's asks, minor units, and its crew-days; or why it cannot be flown. The fuel is the least
+/// fixed point of "the burn with its own fuel aboard, and the 1 t for maneuvers" (the executor's
+/// `fill`), three passes, and it must fit her tank.
 fn stores_priced(
     ctx: &Ctx<'_>,
     hull: ObjId,
@@ -388,7 +388,7 @@ fn stores_priced(
     let tank = tank_t(ctx, hull, &propellant);
     if burn > tank {
         return Err(format!(
-            "the tank carries {tank} t, the passage burns {burn} t with the lot aboard"
+            "the tank carries {tank} t, the passage takes {burn} t with the lot aboard"
         ));
     }
     let fuel = burn

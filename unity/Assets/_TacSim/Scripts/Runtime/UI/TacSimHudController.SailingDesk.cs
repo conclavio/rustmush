@@ -132,7 +132,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Why this departure cannot come under "To file" now, for every window that offers one. An hour of arrival goes only with the next departure
-        /// from this berth: for a later one the server would take the next such hour after the filing, and the ship could burn all its fuel for it.
+        /// from this berth: for a later one the server would take the next such hour after the filing, and the ship could burn all the fuel that it can spare for it.
         /// </summary>
         internal string WhyNotAddDeparture(string order, string venue) => WhyNotAdd(1)
             ?? (IsNoHourTyped(venue) ? NoHourTyped : TacSimDraftOrder.Of(order) is { ArrivesUtc: { }, HasHour: false } && !PlanAhead.IsNext(PlanDraft.Orders.Count) ? HourOfALaterOne : null);

@@ -204,7 +204,7 @@ pub mod ship_mind {
     /// `tacsim::port::ship_mind::MIND_USAGE`.
     pub const MIND_USAGE: &str = "Usage: +ship/mind | +ship/mind filed:<license>";
     /// `tacsim::port::ship_mind::MIND_NONE`.
-    pub const MIND_NONE: &str = "If you lose your link, the house default takes her home.";
+    pub const MIND_NONE: &str = "If you lose your link, the house default has her helm.";
     /// `tacsim::port::ship_mind::MIND_ADMITTING`.
     pub const MIND_ADMITTING: &str = "The Registry is admitting license ";
     /// `tacsim::port::ship_mind::MIND_ABOARD`.
