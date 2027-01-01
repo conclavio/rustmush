@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pictures of the ship bay and the core shop.</summary>
+    /// <summary>The pictures of the ship bay. Those of the core shop stand behind them, in a file of their own.</summary>
     internal static partial class ScreenPictures
     {
         // A method, since the order of static fields over two files is not defined.
@@ -19,9 +19,7 @@ namespace TacSim.Tests
             Section("bay-elsewhere", TacSimWorksSection.ShipBay, "That is done in the workshop the hull stands in.", Elsewhere),
             Section("bay-whole", TacSimWorksSection.ShipBay, TacSimBayTable.NothingToDo, stage => SetBay(stage, WholeShip())),
             Section("bay-none", TacSimWorksSection.ShipBay, TacSimBayView.NoHull, stage => SetBay(stage)),
-            SectionIn("room.c01_berth_gallery", "trade-cores", TacSimWorksSection.CoreShop, "Reserved Mind core, Class II", Cores),
-            Section("cores-away", TacSimWorksSection.CoreShop, "Fittings are signed at the Basin fitting shop.", CoresAway),
-        };
+        }.Concat(CorePictures()).ToArray();
 
         /// <summary>A section of the tab Works &amp; yard.</summary>
         private static ScreenPicture Section(string id, TacSimWorksSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) =>
@@ -128,25 +126,6 @@ namespace TacSim.Tests
                 ""magazines"":[{""mount"":""pdc_dorsal"",""good"":""ammo_pd"",""good_label"":""point-defense rounds"",""rounds"":2000,""rounds_max"":2000},{""mount"":""pdc_ventral"",""good"":""ammo_pd"",""good_label"":""point-defense rounds"",""rounds"":2000,""rounds_max"":2000},{""mount"":""decoys"",""good"":""decoy_canister"",""good_label"":""decoy canister, crated"",""rounds"":4,""rounds_max"":4}],
                 ""quote"":{""jobs"":[],""total"":null,""draws"":[],""bale_after"":null,""berth_cost_minor"":null,""berth_cost_text"":null}}").AsObject()) ship[key] = value;
             return ship;
-        }
-
-        private static void Cores(ScreenStage stage)
-        {
-            stage.Take("port.industry", "port_industry_core_shop.json", "core_shop");
-            stage.Take("port.operations", "port_operations_end_user.json", "end_user");
-            // The time that an offer has left goes by the hour of its own answer.
-            stage.Server.Frames["port.industry"]["now_ic"] = JsonNode.FromLong(173_244);
-        }
-
-        /// <summary>The player is in the Exchange Hall: the two sentences of the server for that (`hardware/counter.rs`, `hardware/sale`).</summary>
-        private static void CoresAway(ScreenStage stage)
-        {
-            Cores(stage);
-            var shop = stage.Server.Frames["port.industry"]["core_shop"];
-            shop["fit"]["hulls"] = JsonNode.NewArray();
-            shop["fit"]["can_fit"] = JsonNode.FromBool(false);
-            shop["fit"]["fit_blocked_text"] = JsonNode.FromString("Fittings are signed at the Basin fitting shop.");
-            shop["cores"][0]["sell_blocked_text"] = JsonNode.FromString("The fitting shop buys cores only across its own counter.");
         }
     }
 }
