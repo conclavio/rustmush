@@ -141,6 +141,12 @@ namespace TacSim.World
         public int? TankT, TankNeededT, TankShortT, StoresDays, StoresNeededDays, StoresShortDays;
         /// <summary>The leg itself, for its cost and its length.</summary>
         public int? BurnT, CrewDays;
+        /// <summary>What is held back for the leg home from a mining site. Null for a port and for a belt.</summary>
+        public int? HomeBurnT, HomeCrewDays;
+        /// <summary>The throttle that the plan goes by, or null. The server can choose a low one for a belt.</summary>
+        public int? ThrottlePermille;
+        /// <summary>What is left in the tank on arrival when nothing more is burned, or null while the tank is short or nobody can say.</summary>
+        public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT;
         /// <summary>All that she carries now, the fuel too.</summary>
         public int? PayloadKg;
         public long? IcSecs;
@@ -208,6 +214,9 @@ namespace TacSim.World
                 BurnT = Number(row, "burn_t"),
                 PayloadKg = Number(row, "payload_kg"),
                 CrewDays = Number(row, "crew_days"),
+                HomeBurnT = Number(row["home_leg"], "burn_t"),
+                HomeCrewDays = Number(row["home_leg"], "crew_days"),
+                ThrottlePermille = Number(row, "throttle_permille"),
                 CanDepart = row.ContainsKey("can_depart") && !row["can_depart"].IsNull ? row.Bool("can_depart") : (bool?)null,
                 DutyText = row.Str("duty_estimate_text") ?? string.Empty,
                 ToName = row["to"].Str("port_name") ?? string.Empty,
@@ -232,7 +241,7 @@ namespace TacSim.World
         }
 
         /// <summary>Of so many seconds of the game, in real time and to the minute, as <see cref="Time"/> has it.</summary>
-        private static string OwnSpan(long icSecs)
+        internal static string OwnSpan(long icSecs)
         {
             long minutes = Math.Max(1L, (long)Math.Round(icSecs / TacSimIcRate.Now / 60.0, MidpointRounding.AwayFromZero));
             return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L:00} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
@@ -396,6 +405,14 @@ namespace TacSim.World
             if (Arrive == null && Throttle >= 1000 && string.IsNullOrEmpty(_trade.PreferredVia)) return (null, 1000, null);
             string desk = Next(_trade.SelectedDestinationPort);
             return string.Equals(desk, port.Trim(), StringComparison.OrdinalIgnoreCase) ? (Via(desk), Throttle, Arrive) : (null, 1000, null);
+        }
+
+        /// <summary>What the player has picked on the sailing desk for the voyage to this port, which <see cref="To"/> and <see cref="Command(string, string)"/> count in. Null when it is the soonest arrival, at full thrust, by the fastest way.</summary>
+        internal (string Arrive, string Via, int Throttle)? PickedFor(string port)
+        {
+            if (string.IsNullOrWhiteSpace(port)) return null;
+            var (via, throttle, arrive) = Picked(port);
+            return arrive == null && string.IsNullOrEmpty(via) && throttle >= 1000 ? ((string, string, int)?)null : (arrive, via, throttle);
         }
 
         /// <summary>The ports that she can clear for, or null while nobody has said.</summary>

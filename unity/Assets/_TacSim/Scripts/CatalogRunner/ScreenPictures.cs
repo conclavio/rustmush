@@ -161,25 +161,6 @@ namespace TacSim.Tests
             },
             new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Named("Nav_Social"), Press("CHANNELS")) },
             new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Named("Nav_Social")) },
-            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Named("Nav_Map")) },
-            new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Named("Nav_Map"), Press("GROUND [G]")) },
-            new ScreenPicture
-            {
-                Id = "quarry-claims", At = "ground", Words = "The Registry at Ahuna Flank",
-                Before = stage =>
-                {
-                    // The Registry of one site has that site alone.
-                    var one = RecordedPortServer.Sample("port_operations.json");
-                    foreach (string list in new[] { "rows", "sites" })
-                    {
-                        var ofSite = JsonNode.NewArray();
-                        foreach (var row in one["claims"][list].AsArray().Where(row => row.Str("venue") == "ahuna")) ofSite.Add(row);
-                        one["claims"][list] = ofSite;
-                    }
-                    stage.Server.Frames["port.operations site"] = one;
-                },
-                Go = Ways(Named("Nav_Map"), Press("GROUND [G]"), stage => stage.Hud.GroundChart.SelectSite("ahuna", string.Empty), Press("CLAIMS")),
-            },
             new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
             new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds")) },
             new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("Pay Quote")) },
@@ -449,7 +430,8 @@ namespace TacSim.Tests
         public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
-            .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures()).ToArray();
+            .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
+            .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures()).ToArray();
     }
 }
 #endif

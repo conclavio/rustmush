@@ -54,6 +54,18 @@ namespace TacSim.UI
         public QuestTradeNeed? Wants;
         /// <summary>The words say how long something still takes.</summary>
         public bool CountsDown;
+        /// <summary>It is done at the port of the board, and "here" in the words is that port.</summary>
+        private bool _isHere;
+        /// <summary>The words without what must not be done at the port of the board, or null when they say nothing of that.</summary>
+        private string _wordsElsewhere;
+
+        /// <summary>The words as they are true on a card of <paramref name="port"/>. The band stands at the port of the board, and that card can be of another one.</summary>
+        internal string WordsAt(TacSimHudController hud, string port)
+        {
+            string board = hud.PortOfTheBoard;
+            if (port == board || board.Length == 0) return Words;
+            return _isHere ? $"At {PortName(board)}: {Words}" : _wordsElsewhere ?? Words;
+        }
 
         /// <summary>The list of the runs has none of these goods, so there it would say nothing.</summary>
         private bool IsAboutTheBoard => Case == TacSimTradeCallCase.Buy || Case == TacSimTradeCallCase.AnotherShop || Case == TacSimTradeCallCase.Sell || Case == TacSimTradeCallCase.Restock;
@@ -103,7 +115,7 @@ namespace TacSim.UI
         {
             var trade = hud.Trade;
             int left = need.StillNeeded(trade);
-            var call = new TacSimTradeCall { Title = need.QuestTitle };
+            var call = new TacSimTradeCall { Title = need.QuestTitle, _isHere = true };
             if (left == 0)
             {
                 // The goods come aboard before the payment settles, and the step is met only after that.
@@ -176,7 +188,7 @@ namespace TacSim.UI
             string sold = need.Step?.Progress is { } progress && progress.Have + progress.Pending > 0 ? Between + TacSimQuestProgress.Count(need.Step) : string.Empty;
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.Sell, Title = need.QuestTitle,
+                Case = TacSimTradeCallCase.Sell, Title = need.QuestTitle, _isHere = isHere,
                 Words = $"sell {Goods(trade, need.CommoditySlug, need.TargetQuantity)}{(isHere ? " here" : string.Empty)}{Between}{AboardOf(need, trade)}{sold}",
                 Act = isHere && Aboard(need, trade) > 0 ? ShowTheHold(hud, view) : null,
             };
@@ -192,7 +204,7 @@ namespace TacSim.UI
             // To sell there she has to have something of it.
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.AnotherPort, Title = need.QuestTitle,
+                Case = TacSimTradeCallCase.AnotherPort, Title = need.QuestTitle, _isHere = isHere,
                 Words = $"{Goods(trade, need.CommoditySlug, buys ? need.StillNeeded(trade) : need.TargetQuantity)}, {(buys ? "bought" : "sold")} {where}{Between}{(buys ? CountOf(need, trade) : AboardOf(need, trade))}",
                 Act = !isHere && (buys || Aboard(need, trade) > 0) ? SailTo(hud, port) : null,
             };
@@ -205,10 +217,11 @@ namespace TacSim.UI
             bool isMarket = trade.ActiveVenue.Length > 0;
             string lacks = trade.HasActiveVoyage ? string.Empty : TacSimTradeTrip.LacksFor(trade, to.PortId);
             var supplies = hud.SuppliesOfTheQuest(trade.OpenShop?.Id);
+            string aboard = $"{Goods(trade, need.CommoditySlug, need.TargetQuantity)} aboard for {to.PortLabel}{unrecorded}.", flight = lacks.Length > 0 ? $" The flight lacks {lacks}." : string.Empty;
             return new TacSimTradeCall
             {
                 Case = TacSimTradeCallCase.Haul, Title = need.QuestTitle,
-                Words = $"{Goods(trade, need.CommoditySlug, need.TargetQuantity)} aboard for {to.PortLabel}{unrecorded}.{(isMarket ? " Do not sell it here." : string.Empty)}{(lacks.Length > 0 ? $" The flight lacks {lacks}." : string.Empty)}",
+                Words = $"{aboard}{(isMarket ? " Do not sell it here." : string.Empty)}{flight}", _wordsElsewhere = aboard + flight,
                 Act = SailTo(hud, to.PortId), Wants = supplies.Count > 0 ? supplies[0] : (QuestTradeNeed?)null,
             };
         }
@@ -274,7 +287,7 @@ namespace TacSim.UI
             string where = isHere ? " here" : string.IsNullOrEmpty(quest.NextRoomName) ? string.Empty : $" at the {quest.NextRoomName}{(isAway ? $", {PortName(port)}" : string.Empty)}";
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.Record, Title = quest.Title, Words = $"done, and still to be recorded{where}",
+                Case = TacSimTradeCallCase.Record, Title = quest.Title, _isHere = isHere, Words = $"done, and still to be recorded{where}",
                 // The page of the quest has the press that does it.
                 Act = isHere ? Local("verify", "Verify", () => hud.OpenQuestPage(quest)) : isAway ? SailTo(hud, port) : ShowTheWay(hud, quest.NextRoomEntry),
             };
@@ -312,7 +325,7 @@ namespace TacSim.UI
                 : $" to {quest.TurnInName}{(room.Length > 0 ? $", {room}" : isHere ? " here" : string.Empty)}";
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.TurnIn, Title = quest.Title, Words = $"ready to turn in{where}{(isAway ? $", {PortName(port)}" : string.Empty)}",
+                Case = TacSimTradeCallCase.TurnIn, Title = quest.Title, _isHere = isHere, Words = $"ready to turn in{where}{(isAway ? $", {PortName(port)}" : string.Empty)}",
                 // It opens the page of the quest, where the closing words and the last press are.
                 Act = isHere ? new TacSimAct { Id = "call:turn-in", Label = "Turn in", Kind = TacSimKitKind.Quest, Local = () => hud.OpenQuestPage(quest) }
                     : isAway ? SailTo(hud, port)

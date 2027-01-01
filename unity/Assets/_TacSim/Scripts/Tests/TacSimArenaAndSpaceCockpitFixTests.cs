@@ -939,7 +939,7 @@ namespace TacSim.Tests
             {
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""disabled"": true, ""hull_status"": ""disabled"" }"));
                 Assert.IsTrue(space.IsHullWrecked);
-                Assert.AreEqual("HULL WRECKED", Chart());
+                Assert.AreEqual("Hull wrecked", Chart());
             }
 
             void Bridge() => coord.SimulateServerRoomViewForTests(new MushRoomView

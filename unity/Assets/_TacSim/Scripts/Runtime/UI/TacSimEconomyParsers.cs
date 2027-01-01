@@ -7664,7 +7664,7 @@ namespace TacSim.UI
 
         public static OrbitalClusterMiningPlan BuildOrbitalClusterMiningPlanner(TacSimTradeAndShipState trade)
         {
-            bool isProspector = ShipUnitKey(trade) == "dray_p";
+            bool isProspector = TacSimBelts.TakesOre(trade) == true;
 
             int laserCycles = (int)Math.Ceiling(OrbitalDrayPHoldTonnes / (double)OrbitalLaserYieldTonnes);
             int laserMins = (int)Math.Ceiling((laserCycles * OrbitalLaserCycleSecs) / 60.0);

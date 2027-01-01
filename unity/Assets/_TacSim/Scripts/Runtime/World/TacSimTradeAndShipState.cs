@@ -1834,8 +1834,18 @@ namespace TacSim.World
             public bool HasCostBasis;
             /// <summary>Some of what this port would buy has an unknown cost: the net P/L leaves it out.</summary>
             public bool HasUnknownCost;
+            /// <summary>Some of it was mined, or is partly mined or paid for only in part. Then the net P/L is no gain over what was paid.</summary>
+            public bool HasMinedCargo;
             public long MatchedCostBasisMinor;
             public long NetPnlMinor;
+            /// <summary>What the player gets for all that the port takes, after the Co-op's share. It does not ask what anything cost.</summary>
+            public long NetProceedsMinor;
+            /// <summary>The goods that the port takes, and of the last of them how much, how much there is, and for what a unit.</summary>
+            public int GoodCount;
+            public (string Slug, int Takes, int Held, long BidMinor) Good;
+
+            /// <summary>Every unit that the port takes was bought at a price that is known, so <see cref="NetPnlMinor"/> is the gain or the loss on all of it.</summary>
+            public bool KnowsGain => HasCostBasis && !HasUnknownCost && !HasMinedCargo;
 
             /// <summary>The profit in words. Cargo with an unknown cost has none, and says so.</summary>
             public string Label
@@ -1848,6 +1858,12 @@ namespace TacSim.World
                     return $"{profit}{(HasUnknownCost ? ", some cost unknown" : string.Empty)}, before fuel";
                 }
             }
+        }
+
+        private static string SlugOf(HoldCargoLot lot)
+        {
+            string slug = CanonicalCargoGoodSlug(lot.GoodId);
+            return string.IsNullOrEmpty(slug) ? CanonicalCargoGoodSlug(lot.Label) : slug;
         }
 
         /// <summary>
@@ -1865,16 +1881,17 @@ namespace TacSim.World
             {
                 var lot = CargoLots[i];
                 if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
-                string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                string slug = SlugOf(lot);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
                 qtyBySlug[slug] = (qtyBySlug.TryGetValue(slug, out int cur) ? cur : 0) + lot.Quantity;
             }
 
             bool hasAnyBasis = false;
             long costedNetProceedsMinor = 0L;
-            long totalBasisMinor = 0L;
-            bool hasUnknownCost = false;
+            long totalBasisMinor = 0L, proceedsMinor = 0L;
+            bool hasUnknownCost = false, hasMinedCargo = false;
+            int goods = 0;
+            (string, int, int, long) good = default;
             foreach (var kv in qtyBySlug)
             {
                 long refBidMinor = ResolveDestinationBidMinor(destPort, kv.Key, out int bidQtyCap, out _);
@@ -1883,6 +1900,10 @@ namespace TacSim.World
                 int sellableQty = Math.Min(kv.Value, bidQtyCap);
                 if (sellableQty <= 0) continue;
                 long goodRefMinor = ResolveGoodReferencePriceMinor(kv.Key, refBidMinor);
+                proceedsMinor += ComputeSaleNetProceeds(refBidMinor, sellableQty, referenceMinor: goodRefMinor, coopSharePermille: CharterSharePermille).NetProceedsMinor;
+                hasMinedCargo |= CargoLots.Exists(lot => lot != null && lot.Quantity > 0 && (lot.CostSource == "mined" || lot.CostSource == "mixed") && SlugOf(lot) == kv.Key);
+                goods++;
+                good = (kv.Key, sellableQty, kv.Value, refBidMinor);
                 bool hasBasisForGood = TryGetHoldCostBasis(kv.Key, out long avgCostMinor, out string costSource, out int basisQty);
                 // Review B-89: Clamp matched quantity strictly to basis-backed quantity.
                 int matchedQty = hasBasisForGood && basisQty > 0 ? Math.Min(sellableQty, basisQty) : 0;
@@ -1905,6 +1926,10 @@ namespace TacSim.World
                 Payout = payout,
                 HasCostBasis = hasAnyBasis,
                 HasUnknownCost = hasUnknownCost,
+                HasMinedCargo = hasMinedCargo,
+                NetProceedsMinor = proceedsMinor,
+                GoodCount = goods,
+                Good = good,
                 MatchedCostBasisMinor = totalBasisMinor,
                 NetPnlMinor = hasAnyBasis ? costedNetProceedsMinor - totalBasisMinor : 0
             };
@@ -2691,160 +2716,6 @@ namespace TacSim.World
                 opts[maxIdx] = top;
             }
             return opts;
-        }
-
-        public struct OrbitalMiningClusterSummary
-        {
-            public string ClusterId;
-            public string Label;
-            public string Zone;
-            public string TenureSummary;
-            public string AnchorBody;
-            public string RockComposition;
-            public bool HasMType;
-            public bool IsSyndicateHeld;
-            public string TopOreLabel;
-            public long TopBidMinor;
-            public string BestPortLabel;
-            public int FreeHoldTonnes;
-            public long EstFullHoldMinor;
-            /// <summary>Review B-208: Optional one-way transit estimate with a full hold &amp; net value less its fuel.</summary>
-            public int TransitSeconds;
-            public int TransitFuelTonnes;
-            public long EstNetRunMinor;
-            public string AutopilotCommand;
-        }
-
-        /// <summary>
-        /// Wave MR + Review B-208: Evaluates the 4 canonical orbital asteroid mining clusters
-        /// (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins,
-        /// ship hold capacity, and optional transit distance/fuel, ranking best net-value belts first.
-        /// </summary>
-        public List<OrbitalMiningClusterSummary> EvaluateOrbitalMiningClusters(
-            string currentBodyId = null,
-            IReadOnlyList<TacSim.Space.SolarChartRoute> routes = null)
-        {
-            var defs = Ref.At("clusters").AsArray().ConvertAll(cluster =>
-            {
-                var rocks = cluster["rocks"].AsArray();
-                bool held = rocks.Exists(rock => rock["tenure"].AsString() == "held");
-                bool commons = rocks.TrueForAll(rock => rock["tenure"].AsString() == "commons");
-                var spectrals = new List<string>();
-                foreach (var rock in rocks)
-                    if (!spectrals.Contains(rock["spectral"].AsString())) spectrals.Add(rock["spectral"].AsString());
-                return (
-                    id: cluster["id"].AsString(), label: cluster["label"].AsString(), zone: cluster["zone"].AsString(),
-                    tenure: commons ? "Patrolled Commons" : held ? "Syndicate + Open" : "Open Claims", anchor: cluster["anchor_body"].AsString(),
-                    comp: string.Join(" / ", rocks.ConvertAll(rock => rock["spectral"].AsString().Substring(0, 1))),
-                    spectrals: spectrals.ToArray(), syndicate: held);
-            });
-
-            // Review B-201 / B-139: A full hold shows 0t free (never invent 100t); only fall back when stowage is absent.
-            int estTonnes = HasAuthoritativeStowage
-                ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
-                : (HoldMassLimitTonnes > 0 ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes) : 0);
-
-            string curBodyNorm = (currentBodyId ?? string.Empty).Trim().ToLowerInvariant();
-            // What the fuel of the way out costs, for the ranking of the belts. The way home with ore takes more.
-            long PropRefMinorPerT = Ref.GoodPrice("propellant");
-            (int secs, int fuelT, int distRank) ResolveAnchorTransit(string anchor)
-            {
-                string anchorNorm = (anchor ?? string.Empty).Trim().ToLowerInvariant();
-                if (!string.IsNullOrEmpty(curBodyNorm) && curBodyNorm == anchorNorm)
-                    return (0, 0, 0);
-                if (routes != null)
-                {
-                    for (int ri = 0; ri < routes.Count; ri++)
-                    {
-                        var r = routes[ri];
-                        if (r == null) continue;
-                        if (string.Equals(r.To, anchorNorm, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(r.Body, anchorNorm, StringComparison.OrdinalIgnoreCase))
-                        {
-                            var p = r.Full;
-                            int secs = p != null && p.TotalSeconds > 0.0 ? (int)Math.Round(p.TotalSeconds) : -1;
-                            int burn = p != null && p.BurnTonnes > 0.0 ? (int)Math.Ceiling(p.BurnTonnes) : -1;
-                            int rank = secs >= 0 ? secs : (burn >= 0 ? burn * 100 : 1000000);
-                            return (secs, burn, rank);
-                        }
-                    }
-                }
-                int fb = anchorNorm == "ceres" ? 1 : (anchorNorm == "pallas" ? 2 : 3);
-                return (-1, -1, fb * 1000000);
-            }
-
-            var ranked = new List<(OrbitalMiningClusterSummary item, int distRank)>(defs.Count);
-            for (int i = 0; i < defs.Count; i++)
-            {
-                var d = defs[i];
-                string topOre = "Metal Ore";
-                long topBid = 0;
-                int topBidQty = 0;
-                string bestPort = "Ceres Freeport";
-                bool hasM = false;
-                for (int si = 0; si < d.spectrals.Length; si++)
-                {
-                    if (string.Equals(d.spectrals[si], "M-TYPE", StringComparison.OrdinalIgnoreCase))
-                        hasM = true;
-                    var opts = GetSpectralOreFamilyOptions(d.spectrals[si]);
-                    for (int oi = 0; oi < opts.Count; oi++)
-                    {
-                        if (opts[oi].BestBidMinor > topBid)
-                        {
-                            topBid = opts[oi].BestBidMinor;
-                            topBidQty = opts[oi].BestBidQty;
-                            topOre = opts[oi].OreLabel;
-                            bestPort = opts[oi].BestPortLabel;
-                        }
-                    }
-                }
-                // Review B-203: Cap full-hold payout by live port bid intake (`bid_qty`).
-                int sellableTonnes = topBidQty > 0 ? Math.Min(estTonnes, topBidQty) : estTonnes;
-                long estFullHold = topBid * sellableTonnes;
-                var tr = ResolveAnchorTransit(d.anchor);
-                long estNetRun = Math.Max(0L, estFullHold - Math.Max(0L, tr.fuelT) * PropRefMinorPerT);
-                ranked.Add((new OrbitalMiningClusterSummary
-                {
-                    ClusterId = d.id,
-                    Label = d.label,
-                    Zone = d.zone,
-                    TenureSummary = d.tenure,
-                    AnchorBody = d.anchor,
-                    RockComposition = d.comp,
-                    HasMType = hasM,
-                    IsSyndicateHeld = d.syndicate,
-                    TopOreLabel = topOre,
-                    TopBidMinor = topBid,
-                    BestPortLabel = bestPort,
-                    FreeHoldTonnes = estTonnes,
-                    EstFullHoldMinor = estFullHold,
-                    TransitSeconds = tr.secs,
-                    TransitFuelTonnes = tr.fuelT,
-                    EstNetRunMinor = estNetRun,
-                    AutopilotCommand = $"+helm/autopilot {d.id}"
-                }, tr.distRank));
-            }
-
-            ranked.Sort((a, b) =>
-            {
-                long netA = estTonnes > 0 ? a.item.EstNetRunMinor : a.item.TopBidMinor;
-                long netB = estTonnes > 0 ? b.item.EstNetRunMinor : b.item.TopBidMinor;
-                int nCmp = netB.CompareTo(netA);
-                if (nCmp != 0) return nCmp;
-                int dCmp = a.distRank.CompareTo(b.distRank);
-                if (dCmp != 0) return dCmp;
-                int bCmp = b.item.TopBidMinor.CompareTo(a.item.TopBidMinor);
-                if (bCmp != 0) return bCmp;
-                int sCmp = a.item.IsSyndicateHeld.CompareTo(b.item.IsSyndicateHeld);
-                if (sCmp != 0) return sCmp;
-                int zCmp = string.Equals(b.item.Zone, "Core", StringComparison.OrdinalIgnoreCase)
-                    .CompareTo(string.Equals(a.item.Zone, "Core", StringComparison.OrdinalIgnoreCase));
-                if (zCmp != 0) return zCmp;
-                return string.Compare(a.item.Label, b.item.Label, StringComparison.OrdinalIgnoreCase);
-            });
-            var list = new List<OrbitalMiningClusterSummary>(ranked.Count);
-            for (int i = 0; i < ranked.Count; i++) list.Add(ranked[i].item);
-            return list;
         }
 
         /// <summary>

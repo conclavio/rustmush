@@ -14,6 +14,17 @@ namespace TacSim.UI
 
         internal void AskForSkyChart() => OnSkyChartWanted?.Invoke();
 
+        /// <summary>Opens the runs from here to this port, from the solar chart, which closes. It is the list whose goods the chart has counted.</summary>
+        /// <param name="portName">Its whole name.</param>
+        internal void OpenSpreadsTo(string portName)
+        {
+            SolarMap?.SetOpen(false);
+            OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Spreads);
+            // In this order: the search of a window that opens is empty.
+            Spreads.FromHereOnly = true;
+            Exchange.Find(portName);
+        }
+
         private void PutSpreads()
         {
             Spreads = new TacSimSpreadsView(this, Exchange.Into, Exchange.Row, _uiFont);

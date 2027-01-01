@@ -117,6 +117,7 @@ None of them changes a ruling. The owner can overrule each.
 2. **Sailing:** the open list "To" with its nine places, the layout for a landing site (one fuel bar in two parts, a button
    for the throttle that fits), a picked "At an hour", and the card under way with the time left and the hour of arrival.
 3. **Chart:** the crowded case with 15 ports, labels of bodies that stand close, one card for ports and sites, and the view from a pad.
+   Drawn as board C of the third round, and built in cut 7 (§10).
 
 Each can be one more state of an existing board.
 
@@ -148,15 +149,15 @@ Nothing here holds up the next cuts.
 | 4 | Kit of buttons and lists, left column, deck map, offers, target frame, talk prompt | XL | written |
 | 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | written |
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
-| 7 | Chart and belts | L | after 4 and the drawing of §4 |
+| 7 | Chart and belts | L | written |
 | 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after the drawing of §4 |
 | 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
 
-## 7. What cuts 2 to 6 leave for the later ones
+## 7. What cuts 2 to 7 leave for the later ones
 
 - **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
-- **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 6
+- **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 7
   rebuilt, since it is wider.
 - **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
   ground and in the arena. On foot the header and the map of the deck stand in their place.
@@ -316,3 +317,83 @@ This comes on top of §3. The owner can overrule each.
 - A plan that `Load plan` drafts buys no fuel. The player tops up in For sale or on the sailing plan.
 - What has to be looked at in a running client: the caret while a number is typed, a click on `Sell` right behind the typing, and
   the time that a long board takes to draw.
+
+## 10. Cut 7 as it is built
+
+The solar chart has the window of board C, with the sky, the ports and sites, and the belts. What it does is in
+[07](07-unity-client.md#the-solar-chart). Board C is of the third round, the board of the belts of the second. The pictures to put beside them:
+
+| Board | Pictures |
+|---|---|
+| C1 | `chart-quest`, `chart-top-up`, `chart-port`, `chart-port-short`, `chart-port-armed`, `chart-shared`, `chart-crowded` |
+| C2 | `chart-cargo`, `chart-site-far`, `chart-site`, `chart-body`, `chart-sky` |
+| C3 | `chart-pad` |
+| C4, its inset for today | `chart-voyage` |
+| Belts | `chart-belts*` |
+| Without a board | `chart-tilted`, `chart-zoomed`, `chart-no-ship`, `chart-none` |
+| The table and the card alone | `kit-chart`, `kit-chart-reasons` |
+
+### What differs from the boards
+
+This comes on top of §3. The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| C1, foot | `Add to the plan` | `Queue depart`, which files on its second press | "To file" comes with cut 8 |
+| C1, foot | A sentence about the shortage beside `Top up` | `You undock from aboard the Salt Moth.` in gray | The server says no more to a player ashore. The red row says what lacks |
+| C1, sky | Routes in a dark blue-gray | A lighter one | The drawn one has 2 to 1 on this ground |
+| C1, sky | No word about the scale | A line: log scale, drag, scroll | The picture misleads without it |
+| C1, table | Columns of 116 for the loads | 106, and 122 for one alone | `Shipyard on Phobos, Mars` has one line then, and one row more is in sight |
+| C1, table | A second line for ports without a route | Their name alone | The feed says what a place is only where a flight goes. See Left |
+| C2, cargo | Sum and gain | Also what the sum is made of, and that the Co-op took its share or the port takes no more | Price times amount is not the sum |
+| C2, Rheasilvia | No texts, no ground, two rows of the window | All of it | The data is there |
+| C2 | A site without `Slowest` | Always three rows | It looked like a fault |
+| C2, `Trade there` | A line of the card | A caption with the link under it | An empty hold has the count with a link, and no good is named (ruled 2026-12-31) |
+| C3, sky | One ring at Ceres | Two, and the name in cyan | The home port is picked, and it lies there |
+| C3, foot | `Recover rig first`, off | `Queue depart`, which waits until the rig is aboard | The server files it, as today. Only a quest that wants its rig home turns it off |
+| C4, large | The chart from the port ahead | Today's form, the inset | The server has no chart from there |
+| C4, trade | The count with 67 t in the hold | What the cargo brings | One rule for the table and the card |
+| Belts | Rows of 39, `by distance` in the line over the table | Rows of 44, and `Belt, by distance` as the head of the column | The rows of the kit, and the head names the order |
+| Belts | `To the body near it`, no time | Flight, fuel and what is left on arrival | The server plans it |
+| Belts | `Her free hold`, `Pays most`, `Go to the port near it` | `Your free hold`, `Highest price`, `Show the port near it` | No label says she, none calls a price the best, and the button flies nowhere |
+| Belts | No button for a license in force | `Extend license` with its price | The player has it today |
+
+Gone from the window: `Plot course` and `Launch windows`, which only wrote into the log what the card shows (`+ship/plan` and `+chart` can be
+typed), the rows of the bodies, whose names in the sky can be pressed now, the marks for a best belt, and two more buttons. `QUEST`, which picked
+the port of the quest: its diamond stands in the sky, where a press picks it, and on its row. `GROUND [G]`, which opened the ground under the ship:
+`Ground chart` stands at each site, and G opens it as before. **The owner has not ruled on the two
+buttons.** To put one back takes an act in `TacSimChartActs.Of` and its place in `Left`.
+
+### What a designer has to know for the next boards
+
+1. **The right side is 482 wide at 1600 by 900**, and all that a wider window has goes there. The sky is a square of 560, and grows with the
+   height alone.
+2. **The table and the card share the room by one rule.** The card has at least 371, and the table what is left, 276 at 1600 by 900: its head and
+   about six rows. No pick moves a row. What a short table leaves goes to the card.
+3. **The middle of the card scrolls, and its head and foot stand.** At 1600 by 900 fuel, provisions and the whole launch window are in sight with
+   two reasons of two lines each, or while a press waits. A cargo takes two lines more. With two reasons of three lines, as at Rheasilvia Commons, only fuel and provisions are. Put
+   what decides the trip first. That the figures are for an arrival picked under Departure stands behind the window for that reason.
+4. **Reasons that would leave the middle less than 72 stand in it**, at its top, and scroll.
+5. **A press on a row picks, and a press on a link or a button in it does not.** The row under the mouse is lighter, the picked one filled.
+6. **A name in the sky tries right, left, above, below.** What is picked, "here", the ship, the quest's place and each body with a port keep their
+   names always. Any other is left out where no side is free, and its dot can still be pressed. The name of the ship tries the corners too, since
+   its way goes through the middle of it.
+7. **A dot is 5 or 8 across and a line 1 to 1.5.** The sky is one mesh with soft edges. A shape out of a texture that is 5 pixels wide came out as
+   a square.
+8. **The small line over the title of a card drops "the quest's place" as a whole** where it has no room for it, as at `The ship lies here · Bonded
+   anchorage on Deimos, Mars`. The diamond and the amber title say it too. 452 is the room at 1600 by 900.
+9. **A figure is in Mono and a sentence in Sans**, also with a figure or a command in it. One text has one font.
+10. **The chart steps back whole under any other window**, and the world behind it is dark.
+11. **At another scale of the screen all letters are drawn again.** Before this cut those that did not change were only made larger, in every
+    window at 2560 by 1080, and the bar at 1920 by 1080 too, and looked blurred. Older pictures of these sizes show it.
+
+### Left
+
+- **From the server:** what a port without a route is (`about`, small), and the chart from the port ahead for a ship under way (§5).
+- **To look at with a real server:** `Undock` for a belt, and `port.passage` for one. By the code a port that a berth does not clear for can be read
+  as a belt: `titan` from Ceres is Saturn B-Ring Edge. The client asks for no such port.
+- **Not recorded:** a chart from a pad, one under way, and a flight to a belt. Their pictures and tests stand on frames made by hand.
+- **The other two clients** still order the belts by value and mark a best one, and count the hours of the launch window in game time.
+- **For cut 8:** `Queue depart` becomes `Add to the plan`, and `Open the departure` leads to its own board. Today it opens the tab `Sailing plan`.
+- **What has to be looked at in a running client:** the mouse on a row and on a name in the sky, the wheel, and the time that a frame takes while the
+  sky is turned.

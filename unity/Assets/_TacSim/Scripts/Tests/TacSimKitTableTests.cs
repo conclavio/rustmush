@@ -131,6 +131,122 @@ namespace TacSim.Tests
             Assert.Greater(23f * 8f, before);
         }
 
+        // ---- A row that can be picked -----------------------------------------------------------------------
+
+        private TacSimKitTableRow Pickable(string id, bool isPicked = false)
+        {
+            var row = Row(id);
+            row.Open = () => _opened.Add(id);
+            row.IsPicked = isPicked;
+            row.Cells[2] = new TacSimKitCell { Parts = new (string, Action)[] { ($"link {id}", () => _opened.Add($"link {id}")) } };
+            return row;
+        }
+
+        private Image FillOf(string key) => Table.OpenOf(key).transform.parent.Find("Fill").GetComponent<Image>();
+
+        [Test]
+        public void APressOnARowPicksIt_AndNotOnItsLinkOrItsAct()
+        {
+            Draw(Pickable("1"), Pickable("2"), Row("3"));
+            Wait();
+            Table.OpenOf("2").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "2" }, _opened);
+            Assert.IsNull(Table.OpenOf("3"), "a row that opens nothing takes no press");
+            Table.LinkOf("1", "link 1").onClick.Invoke();
+            Press("1");
+            CollectionAssert.AreEqual(new[] { "2", "link 1" }, _opened);
+            // It lies under the link and the act, and is as large as the row.
+            var takes = (RectTransform)Table.OpenOf("1").transform;
+            Assert.Less(takes.GetSiblingIndex(), Table.LinkOf("1", "link 1").transform.GetSiblingIndex());
+            Assert.Less(takes.GetSiblingIndex(), Table.ButtonOf("1").Root.GetSiblingIndex());
+            Assert.AreEqual(((RectTransform)takes.parent).sizeDelta, takes.sizeDelta);
+        }
+
+        [Test]
+        public void ARowThatHasJustMovedTakesNoPress()
+        {
+            Draw(Pickable("1"), Pickable("2"));
+            Wait();
+            Draw(Pickable("0"), Pickable("1"), Pickable("2"));
+            Table.OpenOf("1").onClick.Invoke();
+            CollectionAssert.IsEmpty(_opened);
+            Wait();
+            Table.OpenOf("1").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "1" }, _opened);
+        }
+
+        [Test]
+        public void ThePickedRowKeepsItsLookOverAFeed_AndLiesOverTheQuest()
+        {
+            var quest = Pickable("1", isPicked: true);
+            quest.IsOfQuest = true;
+            Draw(quest, Pickable("2"));
+            Assert.AreEqual((true, TacSimPalette.SelectedFill), (FillOf("1").gameObject.activeSelf, FillOf("1").color));
+            Assert.IsFalse(FillOf("2").gameObject.activeSelf);
+            int written = Table.WrittenRows;
+            Draw(quest.Copy(), Pickable("2"));
+            Assert.AreEqual(written, Table.WrittenRows, "the same rows are not written again");
+            Assert.IsTrue(FillOf("1").gameObject.activeSelf);
+            Draw(Pickable("1"), Pickable("2", isPicked: true));
+            Assert.IsFalse(FillOf("1").gameObject.activeSelf);
+            Assert.AreEqual(TacSimPalette.SelectedFill, FillOf("2").color);
+            Table.OpenOf("1").GetComponent<TacSimLogTouch>().OnPointerEnter(null);
+            Assert.AreEqual((true, TacSimPalette.Raised(0.05f)), (FillOf("1").gameObject.activeSelf, FillOf("1").color));
+            Table.OpenOf("1").GetComponent<TacSimLogTouch>().OnPointerExit(null);
+            Assert.IsFalse(FillOf("1").gameObject.activeSelf);
+        }
+
+        [Test]
+        public void ACellCanHaveASmallLineOverIt_AndAFigureUnderIt()
+        {
+            var row = Row("1");
+            row.Cells[1] = new TacSimKitCell { First = "about", Words = "4,340 cr", IsFigure = true, Second = "50 t of something long that is a figure", SecondIsFigure = true };
+            Draw(row);
+            StringAssert.Contains("good 1 | about | 4,340 cr | 50 t of something long that is a figure", Table.Shown.Single());
+            var words = Table.ButtonOf("1").Root.parent.GetComponentsInChildren<Text>().ToDictionary(text => text.text, text => text.rectTransform);
+            float Top(string says) => -words[says].offsetMax.y;
+            Assert.AreEqual((16f, 33f), (Top("4,340 cr") - Top("about"), Top("50 t of something long that is a figure") - Top("about")));
+            Assert.AreEqual(39f * 8f, words["50 t of something long that is a figure"].sizeDelta.x, "it is never cut and never wraps");
+        }
+
+        [Test]
+        public void ShowScrollsNoFartherThanItTakes()
+        {
+            Draw(Enumerable.Range(0, 30).Select(i => Pickable($"{i}")).ToArray());
+            float high = Table.PlaceOf("0").Value.Height, room = Room - TacSimKitTable.HeadHeight;
+            _list.Show("2");
+            Assert.AreEqual(0f, _list.Down, "it is in sight");
+            _list.Show("20");
+            Assert.AreEqual(21f * high - room, _list.Down);
+            _list.Show("19");
+            Assert.AreEqual(21f * high - room, _list.Down);
+            _list.Show("3");
+            Assert.AreEqual(3f * high, _list.Down);
+            _list.Show("none");
+            Assert.AreEqual(3f * high, _list.Down);
+        }
+
+        [Test]
+        public void AMenuOpensBesideAThing_WholeInItsRoom_WithAHead()
+        {
+            var parent = TacSimBarParts.Box(_root.transform, "Sky");
+            var menu = new TacSimKitMenu(parent, "Dot", null, _opened.Add, countsAside: true);
+            var bodies = new[] { new TacSimKitChoice("ceres", "Ceres", "you are here"), new TacSimKitChoice("kirkwood", "Kirkwood", "no port") };
+            Assert.AreEqual(string.Empty, menu.Shown);
+            menu.Open(new Vector2(500f, 540f), new Rect(0f, 0f, 560f, 560f), "2 bodies share this dot", bodies, "ceres");
+            Assert.AreEqual("2 BODIES SHARE THIS DOT\n✓ Ceres | you are here\nKirkwood | no port", menu.Shown);
+            var root = menu.Root;
+            Assert.AreEqual((560f, 560f), (root.anchoredPosition.x + root.sizeDelta.x, -root.anchoredPosition.y + root.sizeDelta.y));
+            Assert.GreaterOrEqual(root.sizeDelta.x, TacSimKitMenu.Least);
+            menu.Open(new Vector2(100f, 50f), new Rect(0f, 0f, 560f, 560f), null, bodies, null);
+            Assert.AreEqual(new Vector2(100f, -50f), root.anchoredPosition);
+            Assert.AreEqual("Ceres | you are here\nKirkwood | no port", menu.Shown);
+            Named("Dot_kirkwood").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "kirkwood" }, _opened);
+            Assert.IsFalse(menu.IsOpen);
+            Assert.IsFalse(menu.Leave());
+        }
+
         // ---- The part before the act ------------------------------------------------------------------------
 
         private sealed class Amount : ITacSimKitPart

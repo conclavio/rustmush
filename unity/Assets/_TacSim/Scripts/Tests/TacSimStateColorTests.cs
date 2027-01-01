@@ -64,8 +64,6 @@ namespace TacSim.Tests
             ["TacSimReplayControlsHud.cs slot.Background (0.28 0.36 0.16 0.96)"] = "WRECK",
             ["TacSimOpsDirectory.cs row.Background (0.28 0.14 0.14 0.96)"] = "[LOCK]",
             ["TacSimOpsDirectory.cs row.Background (0.08 0.18 0.16 0.94)"] = "[PILOT]",
-            ["TacSimSolarSystemMap.cs CreateButton $\"{prefix}{b.Label}"] = "[QUEST] or [HERE]",
-            ["TacSimSolarSystemMap.cs CreateButton line"] = "the rock is named in the row",
         };
 
         [Test]

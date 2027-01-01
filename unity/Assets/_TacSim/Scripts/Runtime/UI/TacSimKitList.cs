@@ -481,6 +481,8 @@ namespace TacSim.UI
         internal TacSimKitTable Table { get; }
         /// <summary>How high all is that scrolls.</summary>
         internal float ContentHeight => _y;
+        /// <summary>How high it has to be to show all of it without a scroll: down to its rows, and all of them. It holds after a draw.</summary>
+        internal float Needs => _paneTop + _y;
         /// <summary>How far down it is scrolled.</summary>
         internal float Down => _content.anchoredPosition.y;
         /// <summary>How many times it was drawn.</summary>
@@ -507,6 +509,20 @@ namespace TacSim.UI
             if (Down <= 0f) return;
             _content.anchoredPosition = new Vector2(_content.anchoredPosition.x, 0f);
             _desk.RowsMoved();
+        }
+
+        /// <summary>
+        /// Scrolls no farther than it takes to see this row whole, or its upper edge when it is higher than the room. For what the player has
+        /// picked elsewhere. Call it after the draw that has the row.
+        /// </summary>
+        internal void Show(string key)
+        {
+            if (Table == null || !IsUsed(_rowsBox) || !(Table.PlaceOf(key) is { } place)) return;
+            float top = _rowsAt + place.Top, foot = top + place.Height, was = Down, to = was;
+            if (foot > to + Room) to = foot - Room;
+            if (top < to) to = top;
+            TacSimKitScroll.ScrollTo(_scroll, to, _y, Room);
+            if (Mathf.Abs(Down - was) > Moved) _desk.RowsMoved();
         }
 
         /// <summary>Draws the list. The state comes from <paramref name="view"/>.</summary>

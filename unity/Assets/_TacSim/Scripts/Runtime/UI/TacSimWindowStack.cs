@@ -40,7 +40,7 @@ namespace TacSim.UI
         {
             _hud = hud;
             void Add(string name, Action close) => _all.Add(new Entry { Name = name, Window = () => room.Named(name), Close = close });
-            Add("SolarSystemMapOverlay", () => hud.SolarMap.SetOpen(false));
+            Add(TacSimChart.LayerName, () => hud.SolarMap.Leave());
             Add("PlanetaryGroundChartModal", () => hud.GroundChart.SetOpen(false));
             Add("OocArenaLobbyModal", () => hud.Overlays.ShowArenaLobbyModal(false));
             Add("CharacterShipSheetModal", () => hud.CharacterSheet.SetOpen(false));

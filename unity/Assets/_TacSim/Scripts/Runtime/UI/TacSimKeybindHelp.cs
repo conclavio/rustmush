@@ -89,7 +89,7 @@ namespace TacSim.UI
             var grid = CreatePanel(_modalRoot.transform, "KeybindColumns", new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(16f, 6f), new Vector2(-16f, -48f), Color.clear);
             WindowKeybindCardSnapshot =
                 "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette   <b>[F12]</b> Report Bug (+Screenshot)\n" +
-                "<b>[C]</b> Pilot/Ship Sheet   <b>[I]</b> Inventory   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
+                "<b>[C]</b> Pilot/Ship Sheet   <b>[I]</b> Inventory   <b>[M]</b> Solar Chart   <b>[G]</b> Ground Survey\n" +
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster   <b>[T]</b> Contacts\n" +
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Journal: Quests, Sailing Plan, Charter   <b>[L]</b> World Affairs, Scenes & Intel\n" +
