@@ -1787,7 +1787,7 @@ pub(crate) struct OrderTerms {
     /// Whether it is the house's own order at its own facility.
     house: bool,
     /// The booking fee held, minor units.
-    booking: u64,
+    pub(crate) booking: u64,
 }
 
 /// **Whether `actor` may book an order for `beneficiary` at `facility` now** (B-486), whatever the

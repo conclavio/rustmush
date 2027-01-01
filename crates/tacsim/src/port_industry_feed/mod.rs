@@ -22,6 +22,7 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
+use mush_org::{OrgStore, Organization, PrincipalId};
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -137,6 +138,18 @@ fn money_opt(w: &World, minor: Option<u64>) -> (Option<i64>, Option<String>) {
     (Some(m), Some(money(w, Amount::from_minor(m))))
 }
 
+/// The organizations that the reader acts for by right, and for which they may order here.
+fn acted_for(w: &World, reader: Reader) -> Vec<&Organization> {
+    w.module_state::<OrgStore>()
+        .into_iter()
+        .flat_map(|store| store.state().orgs())
+        .filter(|org| {
+            let whom = PrincipalId::Organization(org.id);
+            reader.share(w, &whom).is_some()
+        })
+        .collect()
+}
+
 /// Where the reader stands at a port: its two desks, or why there is none.
 struct Desks {
     works: Result<Desk, String>,
@@ -215,7 +228,8 @@ fn build_port_industry_frame(
     );
 
     frame.section("facilities", || {
-        desks.each(|front, desk| build_facility_json(ctx, w, actor, front, desk))
+        let houses = acted_for(w, Reader::own(actor));
+        desks.each(|front, desk| build_facility_json(ctx, w, actor, &houses, front, desk))
     });
     frame.section("recipes", || {
         let asked = Asked {

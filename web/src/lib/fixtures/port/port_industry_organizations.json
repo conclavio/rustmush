@@ -1,0 +1,97 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "facilities": {
+    "works": {
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "capabilities": [
+        "tacsim.works"
+      ],
+      "facility_id": "#153",
+      "free_slots": 2,
+      "front": "works",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "may_order": true,
+      "may_order_for_operator": null,
+      "name": "Yard Maintenance Spine",
+      "order_blocked_text": null,
+      "order_for_operator_blocked_text": null,
+      "organizations": {
+        "rows": [
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "may_order": true,
+            "order_blocked_text": null,
+            "organization_id": 30,
+            "organization_name": "Meridiani"
+          }
+        ],
+        "total": 1,
+        "truncated": false
+      },
+      "quarantined": false,
+      "record_unreadable": false,
+      "storage_grace_ic_days": 28
+    },
+    "yard": {
+      "booking_fee_minor": 163100,
+      "booking_fee_text": "1631.00cr",
+      "capabilities": [
+        "tacsim.yard",
+        "tacsim.yard.heavy"
+      ],
+      "facility_id": "#152",
+      "free_slots": 2,
+      "front": "yard",
+      "is_heavy_yard": true,
+      "max_slots": 2,
+      "may_order": true,
+      "may_order_for_operator": null,
+      "name": "Yard Observation Gallery",
+      "order_blocked_text": null,
+      "order_for_operator_blocked_text": null,
+      "organizations": {
+        "rows": [
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "may_order": true,
+            "order_blocked_text": null,
+            "organization_id": 30,
+            "organization_name": "Meridiani"
+          }
+        ],
+        "total": 1,
+        "truncated": false
+      },
+      "quarantined": false,
+      "record_unreadable": false,
+      "storage_grace_ic_days": 28
+    }
+  },
+  "ic_rate": 24,
+  "max_open_contracts": 16,
+  "now_ic": 630,
+  "now_utc": 630,
+  "open_contract_count": 0,
+  "params": {
+    "sections": [
+      "facilities"
+    ]
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "revisions": {
+    "port.industry/facilities": 0
+  },
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "started_utc": 630,
+  "storage_grace_ic_days": 28,
+  "venue": "stickney"
+}

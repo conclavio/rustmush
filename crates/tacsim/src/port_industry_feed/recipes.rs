@@ -1,10 +1,9 @@
 //! The `recipes` section of `port.industry`: what each facility makes.
 
 use mush_core::{HookReadContext, World};
-use mush_org::{OrgStore, PrincipalId};
 use serde_json::{Value, json};
 
-use super::{good_label, money_opt};
+use super::{acted_for, good_label, money_opt};
 use crate::port::pools;
 use crate::port::works::{self, Desk, Front, Goods, ORDER_DARK, RunsQuote, YARD_HEAVY_CAPABILITY};
 use crate::port_feed_wire::{NO_CAP, Reader, capped};
@@ -115,15 +114,7 @@ fn quote_json(w: &World, store: &TacsimStore, quantity: u32, quote: &RunsQuote) 
 /// **What the hull costs an organization that orders her for itself** (`+yard/fund`), and which of
 /// those that the reader acts for may. Null for a reader who acts for none.
 fn fund_json(ctx: Option<&HookReadContext<'_>>, w: &World, reader: Reader, recipe: &str) -> Value {
-    let organizations: Vec<_> = w
-        .module_state::<OrgStore>()
-        .into_iter()
-        .flat_map(|store| store.state().orgs())
-        .filter(|org| {
-            let whom = PrincipalId::Organization(org.id);
-            reader.share(w, &whom).is_some()
-        })
-        .collect();
+    let organizations = acted_for(w, reader);
     if organizations.is_empty() {
         return Value::Null;
     }

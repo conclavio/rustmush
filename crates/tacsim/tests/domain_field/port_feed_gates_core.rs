@@ -60,6 +60,7 @@ pub(crate) fn told(world: &mut M8World) -> Vec<ObjId> {
 pub(crate) fn sample(world: &mut M8World, who: ObjId) {
     let frame = core_shop(&mut world.rig.tw, who);
     let shown = [
+        "/core_shop/place_entry",
         "/core_shop/cores",
         "/core_shop/fit/hulls",
         "/core_shop/offers/rows",
