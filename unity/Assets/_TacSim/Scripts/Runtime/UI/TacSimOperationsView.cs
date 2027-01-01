@@ -27,6 +27,7 @@ namespace TacSim.UI
         private readonly Func<PortFeedStore> _feeds;
         private readonly Func<string, string> _refusalOf;
         private readonly TacSimKitList _list;
+        private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private readonly TacSimPagePen _pen, _footPen;
         private readonly TacSimKitField _objective, _value, _unit;
         private readonly TacSimKitBox _termBox, _shipBox;
@@ -226,6 +227,7 @@ namespace TacSim.UI
             foreach (var act in rows.Where(one => one.Acts != null).SelectMany(one => one.Acts)) Wired(act);
             bool isUnread = View.Data != null && View.Data["rows"].AsArray() == null;
             _list.Draw(View, isUnread ? null : rows, TacSimOperationsDesk.NoOperations);
+            _armed.Look(_list, Mathf.Max(0f, size.y - top - foot));
             if (_scrollTo == null) return;
             _list.Show(_scrollTo);
             _scrollTo = null;

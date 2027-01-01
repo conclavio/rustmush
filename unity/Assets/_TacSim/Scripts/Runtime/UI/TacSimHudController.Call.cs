@@ -97,7 +97,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(entry) || !(QuestJournal?.WayTo?.Invoke(entry) is { IsHere: false, Rooms: { } rooms }) || rooms <= 0) return null;
             return new TacSimAct
             {
-                Id = $"walk:{entry}", Label = $"Walk to {name}", Local = () =>
+                Id = $"walk:{entry}", Label = $"Walk to {name}", Kind = TacSimKitKind.Leads, Local = () =>
                 {
                     CloseTradeTerminal();
                     SendCommand($"{TacSimGameCoordinator.WalkToCommand} {entry}");

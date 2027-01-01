@@ -27,6 +27,7 @@ namespace TacSim.UI
         private readonly TacSimPagePen _pen;
         private readonly TacSimKitSegments _segments;
         private readonly TacSimKitList _list;
+        private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private readonly PortFeedPane _pane = new PortFeedPane(TacSimJobsDesk.FleetFeed, Hulls, Held);
         private JsonNode _hullsFrame, _heldFrame;
         private float _heldAt;
@@ -177,6 +178,7 @@ namespace TacSim.UI
             _pen.End();
             _list.Place(0f, y, size.x, Mathf.Max(0f, size.y - y));
             DrawCaptives();
+            _armed.Look(_list, Mathf.Max(0f, size.y - y));
         }
     }
 }

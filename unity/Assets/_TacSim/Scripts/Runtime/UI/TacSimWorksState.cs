@@ -403,10 +403,11 @@ namespace TacSim.UI
         internal MushQuestCheckpoint StepHere => _step() is { } step && Place.Where == TacSimWorksWhere.Here && step.Objective.Market == Place.Port ? step : null;
 
         /// <summary>
-        /// The quote that stands there is the order that the quest wants next: its recipe, with runs enough, for the player. Then the button that books it
-        /// is that of the quest, and no other one on the screen is.
+        /// The quote that stands there is the order that the quest wants next: its recipe, with runs enough or as many as one order takes, for the player.
+        /// Then the button that books it is that of the quest, and no other one on the screen is. It holds on after the booking until the quest goes on.
         /// </summary>
-        internal bool IsQuoteOfTheQuest => Asked != null && BookedOrder == null && _for == null && StepHere is { Progress: { Stage: "order", Left: > 0 } } step && step.Objective.Recipe == Asked && Runs >= step.Progress.Left;
+        internal bool IsQuoteOfTheQuest => Asked != null && _for == null && StepHere is { Progress: { Stage: "order" } } step && step.Objective.Recipe == Asked &&
+            Runs >= Math.Min(Math.Max(1, step.Progress.Left), MostRunsOf(Asked));
 
         private void SettleBooking()
         {

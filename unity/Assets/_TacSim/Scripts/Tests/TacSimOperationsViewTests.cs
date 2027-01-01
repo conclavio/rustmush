@@ -18,7 +18,7 @@ namespace TacSim.Tests
             using var stage = new ScreenStage(new ScreenPicture { Id = "operations", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            ScreenPictures.OpenSection(stage, TacSimWorksSection.Operations);
+            stage.Hud.OpenWorks(TacSimWorksSection.Operations);
             stage.Pass(ScreenStage.SettleMs);
             stage.Server.Commands.Clear();
             check(stage);

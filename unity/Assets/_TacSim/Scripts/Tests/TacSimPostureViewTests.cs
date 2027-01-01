@@ -19,7 +19,7 @@ namespace TacSim.Tests
             using var stage = new ScreenStage(new ScreenPicture { Id = "posture", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            ScreenPictures.OpenSection(stage, TacSimWorksSection.Posture);
+            stage.Hud.OpenWorks(TacSimWorksSection.Posture);
             stage.Pass(ScreenStage.SettleMs);
             stage.Server.Commands.Clear();
             TacSimOperationsViewTests.Wait();

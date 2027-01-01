@@ -45,15 +45,8 @@ namespace TacSim.Tests
 
         private static ScreenPicture OfSection(string id, TacSimWorksSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
         {
-            Id = id, At = "trade Industry", Words = words, Before = before, Go = new Action<ScreenStage>[] { stage => OpenSection(stage, section) }.Concat(then).ToArray(),
+            Id = id, At = "trade Industry", Words = words, Before = before, Go = new Action<ScreenStage>[] { stage => stage.Hud.OpenWorks(section) }.Concat(then).ToArray(),
         };
-
-        /// <summary>The desk stands only when each section has its page, so the ones of other builders are stand-ins while they are not there.</summary>
-        internal static void OpenSection(ScreenStage stage, TacSimWorksSection section)
-        {
-            DeskStandIn.Fill(stage.Hud);
-            stage.Hud.OpenWorks(section);
-        }
 
         private static ScreenPicture InTheBayOnThePad(string id, string rigs, string words, params Action<ScreenStage>[] then) => new ScreenPicture
         {

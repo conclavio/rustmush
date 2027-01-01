@@ -26,7 +26,7 @@ namespace TacSim.Tests
 
         /// <summary>The order of the quest, with so much of its ore in the hold.</summary>
         private static JsonNode Wanted(int inHold, int id = 172, int runs = 5) => Short(Order(id, "metals", runs), Lack(Ore, OreLabel, 18, 50, why: Mined, brings: inHold));
-        private static string Strip(WorksOrdersStage stage) => stage.Works.Host.StripInto.gameObject.activeSelf ? string.Join("\n", stage.Works.Host.Words.Split('\n').SkipWhile(line => !line.StartsWith("Your orders that need you")).TakeWhile(line => !line.Contains("not built yet"))) : string.Empty;
+        private static string Strip(WorksOrdersStage stage) => stage.Works.Host.StripInto.gameObject.activeSelf ? stage.Works.Host.Strip.Words : string.Empty;
         private static TacSimKitButton Band(WorksOrdersStage stage) => stage.KitButtons.FirstOrDefault(button => button.Button.name == TacSimWorksCall.ActName);
 
         // ---- The strip --------------------------------------------------------------------------------------------------

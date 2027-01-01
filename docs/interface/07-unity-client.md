@@ -57,7 +57,7 @@ in `Scripts/Runtime/UI`.
 | L | scenes, contacts, factions, territory | `TacSimSceneAndIntelModal` |
 | F1 or ? | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
 | F9, F11 | hide the HUD; full screen | `TacSimDisplayOptions` |
-| F10 | mind market, holdings, workshop and live trace | `TacSimMindTerminal` |
+| F10 | mind market, holdings and the seal of a ship, workshop, live trace, proving bench | `TacSimMindTerminal` |
 | F12 | report a bug, with a screenshot | `TacSimBugReportModal` |
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
 | PageUp, PageDown | scroll the chat, as the mouse wheel does | `TacSimCommsLog` |
@@ -316,18 +316,17 @@ tracker does.
 **The window** (`TacSimTerminal`) has the room beside the left column and grows with the screen. Its head says the place, the title of
 the open tab or shop, how full the ship is, and the player's credits. What nobody has told reads `unknown`. While the ship lies
 at another port, the head shows the locker here when it is open, and else says that no ship of the player is here.
-- **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and [the sailing plan](#the-sailing-plan). The code
-  of the three in the middle is in `TacSimEconomyPanels`.
+- **The five tabs** are the Exchange, the price history, jobs and crew, [works and yard](#the-works), and [the sailing plan](#the-sailing-plan). The code
+  of the history and the jobs is in `TacSimEconomyPanels`.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
 - **Esc** leaves a field first, as in every window, then closes the list of the shops or the help page, then the window. A run of trades
   goes on when a field is left. Closing the window in any way stops the run. The keys 1 to 9 pick nothing here.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
-- **On History, Jobs and Works the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
+- **On History and Jobs the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
   tab, and scrolls from there. The lists have the rest. It never moves a row under the mouse.
-- **The works picks nothing for the player.** Its tab has the catalog, the quote, the orders and the desks, and no card that names
-  the best run, part, port or bid. The web has such cards still, as its advisors.
+- **`Refresh`** in the head asks again for what the open tab shows, on the Exchange and on the works.
 
 **The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
 four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
@@ -421,6 +420,37 @@ nothing to say. On Spreads the band is silent while it is about the board.
 chart, a link in a view, or a warning about supplies. It is over at the arrival, and when the quest goes to another port. With a trip,
 For sale has one button for the fuel and the stores that the flight still needs. It buys both, or the one that the money covers.
 A purchase that leaves too little for them says so and is not held back.
+
+## The works
+
+The tab `Works & yard` (`TacSimWorksTab`) has a sidebar with twelve sections, and the link `Minds` to the window of the minds. `TacSimDeskHost` is
+the frame: the sidebar, the title, the band of the quest, the strip and the open section. Another tab can take it.
+- **It picks nothing for the player.** The recipes stand in the order of the works, ports by flight time, and each head names its order. No quote is open
+  before a press. The tab opens on the section that was open last, and a way in from a quest opens the section of its recipe.
+- **Every act goes through one desk** (`TacSimWorksTab.Acts`), with one id wherever it stands. After one press the band, the strip and the list all read
+  `Sent`, and a refusal of the server stands under the row of the act. What spends or cannot be undone takes a second press.
+- **`TacSimWorksState` reads the feeds** for all sections: where the player stands, the recipes of this port alone, the orders and the quote. The works can
+  give up a move long after the press. Its line is then kept under the row of its order until the next press on that order.
+
+**The six sections with recipes** (`TacSimWorksCatalogView`) show what goes in and what comes out, the time, how far the hold reaches and who buys the product.
+`Quote` opens the card beside the list, with the runs and, for who acts for an organization, whom the order is for. Nothing is booked before the second
+press. A section that this port does not have says where it is and lists its recipes without a button. Aboard and at no port the page says so.
+
+**The strip** over the recipes has up to two orders that lack goods or can be collected, that of the quest first. **`Your orders`** (`TacSimWorksOrders`) has all of them in
+groups, by whom they are for: the state as a word, the words of the server, a row for each good that is missing with its seller and price, and the
+acts. Whether what was made fits into the hold is worked out by the client, and the button reads `Room for 4 t` when it does not.
+
+**The band of the quest** stands under the title of every section. One button on the screen at most is amber: that of the band, or `Book` and the refit while
+they are the next step, and then the band has none.
+
+**The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Ship bay` has the work in the order of the workshop with boxes to tick,
+and one order for all that is ticked. `Core shop` has the cores, the registration and the private offers. `Posture and captives` has on what a mind flies the ship while the
+crew has no link, and whom the player holds. `Operations` has the declared operations, and a press on a row opens its terms, its units and its acts. `Walk to ...` beside an act
+that is off leads to the room where it can be done, by the entry of the room that the server sends.
+
+**Elsewhere:** a mind is sealed in the window of the minds, which has the proving bench as its fifth tab. Nothing tells when a run of the bench is over, so
+`Refresh Runs` asks. A rig goes down the ramp with a mind from the vehicle bay, on a pad: name the mind (`filed:12`, `draft:name`) and press the button of the rig. The corridor atlas, the
+world clock and the rules packs are typed (`@corridor/show`, `@tacsim/time show`, `@tacsim/pack list`).
 
 ## The sailing plan
 

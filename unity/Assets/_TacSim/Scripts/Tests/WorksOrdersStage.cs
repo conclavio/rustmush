@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>A client at Ceres with the tab of the works, for its orders, the strip, the band of the quest and the Co-op yard. The sections of other files that have no page are stand-ins.</summary>
+    /// <summary>A client at Ceres with the tab of the works, for its orders, the strip, the band of the quest and the Co-op yard.</summary>
     internal sealed class WorksOrdersStage : IDisposable
     {
         internal static readonly JsonNode NoQuest = JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[]}");
@@ -34,7 +34,6 @@ namespace TacSim.Tests
             });
             Hud.BindWsClient(Server.Client);
             Stage.Pass(ScreenStage.SettleMs);
-            DeskStandIn.Fill(Hud);
         }
 
         public void Dispose() => Stage.Dispose();

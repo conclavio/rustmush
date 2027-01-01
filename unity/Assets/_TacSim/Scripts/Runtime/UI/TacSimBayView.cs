@@ -10,24 +10,6 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Brings the sentence of a second press into the list when the row of its act is the last that can be seen: nobody confirms what they could not read.
-    /// It does so once for each first press, so that the player can scroll away again.
-    /// </summary>
-    internal sealed class TacSimArmedRow
-    {
-        private string _shown;
-
-        /// <summary>Right after a draw of the list.</summary>
-        internal void Look(TacSimKitList list, float height)
-        {
-            string armed = list.Table.Armed?.Key;
-            if (armed == _shown) return;
-            _shown = armed;
-            if (armed != null && list.Deed is { } deed && deed.Needs > height) list.Show(armed);
-        }
-    }
-
-    /// <summary>
     /// The ship bay: the hulls that the player can have worked on, how the open one is, its work with boxes to tick, its parts and magazines, and the foot
     /// with the two orders. What the rows say is in <see cref="TacSimBayTable"/>. Nothing is ticked for the player.
     /// </summary>
@@ -311,7 +293,6 @@ namespace TacSim.UI
             var facility = row["facility"];
             string shop = facility.Str("workshop_name");
             var walk = _hud.WalkTo(facility.Str("room_entry", null), $"the {(string.IsNullOrEmpty(shop) ? "workshop" : shop)}");
-            if (walk != null) walk.Kind = TacSimKitKind.Leads;
             _foot.Button(walk);
             _foot.Why(Sheet.Refused, TacSimKitLine.Tone.Refused);
             // One of the two, so that the foot is as high with a tick as without.

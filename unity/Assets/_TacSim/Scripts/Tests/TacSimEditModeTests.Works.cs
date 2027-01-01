@@ -12,6 +12,23 @@ namespace TacSim.Tests
     /// <summary>The tab Works &amp; yard, alone or with the other tabs of the trade window.</summary>
     public sealed partial class TacSimEditModeTests
     {
+        /// <summary>What the band of the quest says over the open section of the works, with its button. Empty without one.</summary>
+        private static string WorksBand(TacSim.UI.TacSimHudController hud)
+        {
+            hud.ShowLoginOverlay(false);
+            hud.Works.Draw();
+            return hud.Works.Host.Band.Words;
+        }
+
+        private static void PressWorksBand(TacSim.UI.TacSimHudController hud, string label)
+        {
+            hud.Works.Draw();
+            var button = ((TacSim.UI.TacSimWorksCall)hud.Works.Host.Band).Button;
+            Assert.AreEqual(label, button.Says);
+            Time.unscaledTime += TacSim.UI.TacSimKitDesk.HoldSeconds + 0.1f;
+            button.Button.onClick.Invoke();
+        }
+
         [Test]
         public void EconomyPanels_AutoSelectsQuestCommodityInHistoryAndShowsStep5RefitBannerInWorksAndYard()
         {
@@ -96,8 +113,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[REFIT CHECK]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.Contains("empty the hold first · 4 t left", WorksBand(hud));
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
@@ -111,12 +127,12 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.Contains("the hold is empty.", WorksBand(hud));
 
                 emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                CollectionAssert.IsEmpty(emitted, "a refit is confirmed at the desk of the Co-op's yard");
-                Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
+                PressWorksBand(hud, "Show the Co-op yard");
+                CollectionAssert.IsEmpty(emitted, "a refit is confirmed in the section of the Co-op's yard");
+                Assert.AreEqual("CoopYard", hud.Works.OpenSection);
             }
             finally
             {
@@ -203,8 +219,8 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
 
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[Step 2/8]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                hud.OpenWorks();
+                StringAssert.Contains("Refit the Dray for Surface Mining", WorksBand(hud));
 
                 // NPC Detail modal button displays [Step 1/8]
                 hud.ShowDetailModal("MAREN HALVORSEN", "Port Watch Clerk", npcName: "Maren Halvorsen");
@@ -260,15 +276,14 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("WORKS & YARD", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
 
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[QUEST READY]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.Contains("[Step 1/8]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.Contains("Ilse Oduya-Brandt", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("TURN IN (?)", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                CollectionAssert.AreEqual(new[] { "+quest/finish #55=tok-step1" }, submitted);
+                StringAssert.Contains("First Papers at the Registry · ready to turn in to Ilse Oduya-Brandt", WorksBand(hud));
+                PressWorksBand(hud, "Turn in");
+                Assert.IsTrue(hud.QuestJournal.IsQuestDialogOpen, "the page of the quest has the last press");
+                CollectionAssert.IsEmpty(submitted);
 
-                // 2. Step 2 refitted -> Return to Rosalind in Exchange Hall -> WAYFINDER triggers room.c07_exchange
+                // 2. Step 2 refitted -> Return to Rosalind in Exchange Hall -> the button shows the way to room.c07_exchange
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""listings"": [] }"));
+                hud.QuestJournal.ObserveRoom("#1", "room.c08_chandlery");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -292,12 +307,9 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("WORKS & YARD", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
 
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[QUEST READY]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.Contains("[Step 2/8]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.Contains("Rosalind Qureshi-Mbeki (Exchange Hall)", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("WAYFINDER", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
+                StringAssert.Contains("Rosalind Qureshi-Mbeki", WorksBand(hud));
+                StringAssert.Contains("Exchange Hall", WorksBand(hud));
+                PressWorksBand(hud, "Show the way");
                 Assert.AreEqual("room.c07_exchange", wayfinderRoom);
             }
             finally
@@ -365,7 +377,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
                 Assert.IsTrue(hud.IsTradePanelOpen, "the band says how long the rig is at work");
 
-                // Jobs & Industry tabs also suppress premature [QUEST READY] with crimson [RECOVER RIG FIRST]
+                // The Jobs tab and the works also suppress premature [QUEST READY] with crimson [RECOVER RIG FIRST]
                 sentCmd = null;
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
@@ -381,13 +393,9 @@ namespace TacSim.Tests
                 sentCmd = null;
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.DoesNotContain("[QUEST READY]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("RECOVER RIG", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
-                Assert.Greater(hud.EconomyPanels.IndustryQuestBannerColorSnapshot.r, 0.28f);
-                Assert.Less(hud.EconomyPanels.IndustryQuestBannerColorSnapshot.g, 0.16f);
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
+                StringAssert.Contains("the carbon ore is still with the rig", WorksBand(hud));
+                StringAssert.DoesNotContain("ready to turn in", WorksBand(hud));
+                PressWorksBand(hud, "Recover rig");
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald [QUEST READY] resumes on Exchange, Jobs & Industry
@@ -488,13 +496,13 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible, "one act at a time, and the tracked quest goes first");
                 Assert.IsFalse(hud.TriggerExchangeQuestTurnIn());
 
-                // 3. Jobs & Works tabs surface secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
+                // 3. The Jobs tab surfaces the secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
                 StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.JobsQuestBannerTextForTests);
                 StringAssert.DoesNotContain("[Step 7/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
-                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.DoesNotContain("[Step 7/8]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.Contains("buy 5 t of metal concentrate", WorksBand(hud), "the works speaks of the tracked quest alone, as the Exchange does");
+                StringAssert.DoesNotContain("Assay Receipt Delivery", WorksBand(hud));
 
                 // 4. Station quick actions expose green [?] Turn In button for secondary quest
                 hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
@@ -565,8 +573,7 @@ namespace TacSim.Tests
                     for (int i = 0; i < t.childCount; i++) n += CardCountUnder(t.GetChild(i), prefix);
                     return n;
                 }
-                int CardCount(string prefix) => CardCountUnder(hud.EconomyPanels.HistoryTabBody.transform, prefix)
-                    + CardCountUnder(hud.EconomyPanels.IndustryTabBody.transform, prefix);
+                int CardCount(string prefix) => CardCountUnder(hud.EconomyPanels.HistoryTabBody.transform, prefix) + CardCountUnder(hud.Works.Body, prefix);
                 void AssertNoButton(string surface)
                 {
                     Assert.IsEmpty(hud.EconomyPanels.JobsTextForTests, $"{surface} made a job card");

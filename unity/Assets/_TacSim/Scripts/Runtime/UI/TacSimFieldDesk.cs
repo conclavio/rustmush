@@ -45,7 +45,6 @@ namespace TacSim.UI
         public const string OperationsFeed = "port.operations";
         private const string Unknown = TacSimFeedWords.Unknown;
         private const string NotSaidWhich = "The server did not say which one it is.";
-        private const string NotSaidWhere = "The server did not say where it leaves them.";
 
         /// <summary>The player's own claims and those of their organizations.</summary>
         public static readonly JsonNode OwnClaims = Asks("own_claims_only", JsonNode.FromBool(true));
@@ -142,54 +141,6 @@ namespace TacSim.UI
         }
 
         // ---- The ship and whom she holds ----------------------------------------------------------------
-
-        /// <summary>On what a mind flies the ship that the player commands.</summary>
-        public static TacSimBayGroup Posture(JsonNode hulls, JsonNode frame)
-        {
-            var row = TacSimMindBerth.Commanded(hulls, frame, out string none);
-            if (row == null) return new TacSimBayGroup { Title = "Her posture", Lines = { Line(none) } };
-            string posture = IsText(row, "posture") ? row.Str("posture") : null;
-            var group = new TacSimBayGroup { Title = $"The posture of the {TacSimBayDesk.Title(row)}" };
-            group.Lines.Add(Line(posture != null ? $"While her crew has no link, a mind flies her on {posture.ToUpperInvariant()}."
-                : TacSimBayDesk.IsNullIn(row, "posture") ? "Her posture is not told to you." : "Her posture is unknown."));
-            var gate = PortGateButton.From(row, "may_set_posture");
-            foreach (string word in new[] { "return", "guard", "hold" })
-            {
-                if (word == posture || !gate.Offered) continue;
-                string to = word.ToUpperInvariant();
-                var act = TacSimBayDesk.Act(TacSimFeedWords.Capital(word), $"Order the {Said(row, "hull_name")} to {to}", $"+ship/posture {word}", gate, twice: false);
-                group.Lines.Add(Line($"She can fly on {to}.", act: act));
-            }
-            return group;
-        }
-
-        /// <summary>Whom the player holds.</summary>
-        public static List<TacSimBayGroup> Captives(JsonNode captives, long? nowIc)
-        {
-            var groups = new List<TacSimBayGroup>();
-            var notes = TacSimJobsDesk.NotesOf(captives, "You hold nobody aboard.");
-            if (notes.Count > 0) groups.Add(new TacSimBayGroup { Title = "Captives", Lines = notes });
-            foreach (var row in TacSimBayDesk.ListOf(captives) ?? new List<JsonNode>())
-            {
-                string name = Said(row, "person_name"), id = Said(row, "person_id");
-                var to = row["released_to"];
-                string leaves = to.Str("kind") switch
-                {
-                    "port" => $"they are set down in the arrivals of {Said(to, "port_name")}",
-                    "carrier" => $"they stay aboard the {Said(to, "hull_name")} as a passenger",
-                    _ => null,
-                };
-                var gate = PortGateButton.From(row, "can_release");
-                // Nobody ends what they were not told of (Q-53-7).
-                if (!Regex.IsMatch(id, @"^#\d+$")) gate = gate.Off(NotSaidWhich);
-                else if (leaves == null) gate = gate.Off(NotSaidWhere);
-                var release = TacSimBayDesk.Act("Release", TacSimBayDesk.Deed($"Release {name}", $": {leaves}", gate), $"+ship/release {id}", gate);
-                long? held = nowIc - TacSimBayDesk.Number(row, "since_ic");
-                string text = $"Held aboard the {Said(row, "carrier_name")}, {Said(row, "condition")}, for {Span(held)}.";
-                groups.Add(new TacSimBayGroup { Title = $"{name} ({id})", Lines = { Line(text, act: release) } });
-            }
-            return groups;
-        }
 
         // ---- Claims -------------------------------------------------------------------------------------
 

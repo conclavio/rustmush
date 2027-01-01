@@ -31,6 +31,7 @@ namespace TacSim.UI
         private readonly TacSimWorksOrders _orders;
         private readonly RectTransform _root, _listBox;
         private readonly TacSimKitList _list;
+        private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private readonly TacSimKitButton _all, _finished;
         private readonly TacSimKitLine _says;
         private bool _showsFinished, _countsDown, _isCollecting;
@@ -119,9 +120,11 @@ namespace TacSim.UI
 
             var finished = view.Data == null ? new List<TacSimWorksOrder>() : _orders.Finished;
             float foot = DrawFoot(finished.Count > 0, size);
-            _list.Place(0f, 0f, size.x, Mathf.Max(0f, size.y - foot - (foot > 0f ? UnderList : 0f)));
+            float high = Mathf.Max(0f, size.y - foot - (foot > 0f ? UnderList : 0f));
+            _list.Place(0f, 0f, size.x, high);
             var rows = view.Data == null ? new List<TacSimKitTableRow>() : RowsOf(view, open, _showsFinished ? finished : null);
             _list.Draw(view, view.Data != null && view.Data["rows"].AsArray() == null ? null : rows, "You have no open order.");
+            _armed.Look(_list, high);
         }
 
         /// <summary>The button for the finished orders, and beside it what the last run said, or why nothing goes out. It stands while the list scrolls.</summary>

@@ -184,7 +184,6 @@ namespace TacSim.UI
             if (shop != null)
             {
                 var walk = _hud.WalkTo(shop.Str("place_entry", null), $"the {TacSimBayDesk.Said(shop, "place_name")}");
-                if (walk != null) walk.Kind = TacSimKitKind.Leads;
                 rows = TacSimCoreTable.Of(shop, register.Data, register.Notice, new TacSimCoreAsks
                 {
                     NowIc = TacSimBayDesk.Number(view.Frame, "now_ic"), Passed = Math.Max(0d, Time.unscaledTime - _readAt) * TacSimIcRate.Now, Refused = _works.State.Refusals.Of, Wire = Wire, WireRegister = WireRegister, Walk = walk,

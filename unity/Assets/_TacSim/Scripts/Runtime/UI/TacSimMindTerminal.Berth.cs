@@ -11,7 +11,7 @@ namespace TacSim.UI
     /// <summary>
     /// The ship's berth above the holdings (doc 53 unit CL.36b): which mind is aboard the ship that the player commands, and the
     /// buttons that seal a license of theirs, unseal it, and set what she does while her crew has no link. What it says is in
-    /// <see cref="TacSimMindBerth"/>, as on the Industry tab.
+    /// <see cref="TacSimMindBerth"/>.
     /// </summary>
     public sealed partial class TacSimMindTerminal
     {

@@ -13,9 +13,13 @@ namespace TacSim.Tests
         private static ScreenPicture[] WorksOrdersPictures() => new[]
         {
             AtTheDesk("works-orders", TacSimWorksSection.Orders, "Confirm cancel", stage => WorksHas(stage.Server, EachState()), Act("order:176:cancel")),
-            AtTheDesk("works-orders-goods", TacSimWorksSection.Orders, "held for you, 9 min left", stage => WorksHas(stage.Server,
+            AtTheDesk("works-orders-goods", TacSimWorksSection.Orders, "held for you, 9 min left", stage =>
+            {
+                HoldHas(stage, FullHoldFeed.Held("metal_ore", 32, 0));
+                WorksHas(stage.Server,
                 Short(Order(178, "ball_762", 2, fee: 1_076_000), Lack(Alloy, AlloyLabel, 0, 2, why: "Nobody sells structural alloy stock here."), Lack(Carbon, CarbonLabel, 1, 2, "private", 6_000), Lack("volatiles", "water ice, processed", 0, 2, "unlisted", 10_000)),
-                Short(Order(172, "metals", 5, fee: 44_500), Lack(Ore, OreLabel, 18, 50, why: "No port on the lane sells metal ore, run-of-mine.", brings: 32)))),
+                Short(Order(172, "metals", 5, fee: 44_500), Lack(Ore, OreLabel, 18, 50, why: "No port on the lane sells metal ore, run-of-mine.", brings: 32)));
+            }),
             AtTheDesk("works-orders-settling", TacSimWorksSection.Orders, TacSimWorksOrders.Settling, stage => WorksHas(stage.Server,
                 Put(Ready(Order(176, "structural_alloys", 4, fee: 158_800), 27, "That order is still settling."), ("settling", JsonNode.FromBool(true))), Ready(Order(166, "metals", 5, fee: 44_500), 20))),
             AtTheDesk("works-orders-finished", TacSimWorksSection.Orders, "Hide finished orders", stage => WorksHas(stage.Server, Order(176, "structural_alloys", 4, fee: 158_800),
@@ -29,6 +33,7 @@ namespace TacSim.Tests
             {
                 WorksHas(stage.Server, Ready(Order(176, "structural_alloys", 4, fee: 158_800), 27), Short(Order(174, "fittings", 1), Lack(Alloy, AlloyLabel, 0, 5, "open", 45_000), Lack(Carbon, CarbonLabel, 0, 1, "unlisted", 6_000)), OreForTheQuest(32));
                 stage.Server.Frames["tacsim.quests"] = Quest("supply", pending: 5);
+                HoldHas(stage, FullHoldFeed.Held("metal_ore", 32, 0));
             }),
             AtTheDesk("works-quest-order", TacSimWorksSection.Refining, "Quote 5 runs", stage =>
             {
@@ -39,6 +44,7 @@ namespace TacSim.Tests
             {
                 WorksHas(stage.Server, OreForTheQuest(32));
                 stage.Server.Frames["tacsim.quests"] = Quest("supply", pending: 5);
+                HoldHas(stage, FullHoldFeed.Held("metal_ore", 32, 0));
             }),
             AtTheDesk("works-quest-collect", TacSimWorksSection.Orders, "collect 20 t of metals", stage =>
             {
@@ -46,10 +52,16 @@ namespace TacSim.Tests
                 stage.Server.Frames["tacsim.quests"] = Quest("collect", pending: 5);
             }),
             AtTheDesk("trade-refit", TacSimWorksSection.CoopYard, "Press again to send: refits the Salt Moth as a Dray-P", stage => Refit(stage.Server, "tacsim.unit.dray", "Dray", null, "The Salt Moth is already a standard Dray."), Act("refit:prospector")),
-            AtTheDesk("refit-cargo", TacSimWorksSection.CoopYard, "hold must be empty", stage => Refit(stage.Server, "tacsim.unit.dray", "Dray", "The Salt Moth's hold must be empty but for her tank and stores before the yard refits her.", "The Salt Moth is already a standard Dray.")),
+            AtTheDesk("refit-cargo", TacSimWorksSection.CoopYard, "hold must be empty", stage =>
+            {
+                HoldHas(stage, FullHoldFeed.Held("metals", 3, 20_000));
+                Refit(stage.Server, "tacsim.unit.dray", "Dray", "The Salt Moth's hold must be empty but for her tank and stores before the yard refits her.", "The Salt Moth is already a standard Dray.");
+            }),
             AtTheDesk("refit-dray-p", TacSimWorksSection.CoopYard, "Rig 1 is still in", stage => Refit(stage.Server, "tacsim.unit.dray_p", "Dray-P", "Rig 1 is still in the Salt Moth's bay; return it to Occator first.", "Rig 1 is still in the Salt Moth's bay; return it to Occator first.")),
             AtTheDesk("refit-away", TacSimWorksSection.CoopYard, "The Co-op refits the", null),
         };
+
+        private static void HoldHas(ScreenStage stage, params JsonNode[] goods) => FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, goods);
 
         /// <summary>The order of the quest: 50 t of ore, of which so much is in the hold.</summary>
         private static JsonNode OreForTheQuest(int inHold) => Short(Order(172, "metals", 5, fee: 44_500), Lack(Ore, OreLabel, 18, 50, why: "No port on the lane sells metal ore, run-of-mine.", brings: inHold));
@@ -68,15 +80,11 @@ namespace TacSim.Tests
             stage.PressAct(id);
         };
 
-        /// <summary>A section of the works at Ceres. The sections of other files that are not built yet are stand-ins.</summary>
+        /// <summary>A section of the works at Ceres.</summary>
         private static ScreenPicture AtTheDesk(string id, TacSimWorksSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then)
         {
             var go = new Action<ScreenStage>[then.Length + 1];
-            go[0] = stage =>
-            {
-                DeskStandIn.Fill(stage.Hud);
-                stage.Hud.OpenWorks(section);
-            };
+            go[0] = stage => stage.Hud.OpenWorks(section);
             then.CopyTo(go, 1);
             return new ScreenPicture
             {

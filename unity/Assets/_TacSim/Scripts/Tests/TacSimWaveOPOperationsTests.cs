@@ -43,11 +43,11 @@ namespace TacSim.Tests
                 coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
-                var window = coord.Hud.EconomyPanels.IndustryTabBody;
+                var window = coord.Hud.Works.Body;
                 string Label(Button b) => b.GetComponentInChildren<Text>(true)?.text ?? string.Empty;
 
                 Time.unscaledTime += 60f;
-                window.GetComponentsInChildren<Button>(true).First(b => Label(b) == "Operations").onClick.Invoke();
+                window.GetComponentsInChildren<Button>(true).First(b => b.name == "Side_Operations").onClick.Invoke();
                 CollectionAssert.IsEmpty(sent);
 
                 foreach (var (command, answer) in new[]

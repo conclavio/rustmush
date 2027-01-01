@@ -23,7 +23,7 @@ namespace TacSim.Tests
             Section("cores-away", TacSimWorksSection.CoreShop, "Fittings are signed at the Basin fitting shop.", CoresAway),
         };
 
-        /// <summary>A section of the tab Works &amp; yard, while the other lanes have not put theirs in.</summary>
+        /// <summary>A section of the tab Works &amp; yard.</summary>
         private static ScreenPicture Section(string id, TacSimWorksSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) =>
             SectionIn(null, id, section, words, before, then);
 
@@ -36,11 +36,7 @@ namespace TacSim.Tests
                 {
                     if (room != null) stage.StandIn("neighborhood.ceres_freeport", room);
                 },
-                stage =>
-                {
-                    DeskStandIn.Fill(stage.Hud);
-                    stage.Hud.OpenWorks(section);
-                },
+                stage => stage.Hud.OpenWorks(section),
             }.Concat(then).ToArray(),
         };
 

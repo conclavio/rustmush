@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// History, Jobs, Works and Sailing in the window of the trade terminal: their lists have the height, the box for the server's words has
+    /// History, Jobs and Sailing in the window of the trade terminal: their lists have the height, the box for the server's words has
     /// what the words need, and no row moves under the mouse for it. And the help page, which stands in place of the open tab.
     /// </summary>
     [TestFixture]
@@ -20,12 +20,9 @@ namespace TacSim.Tests
     {
         private static readonly Vector2 Board = new Vector2(1600f, 900f), Wide = new Vector2(2133f, 900f), Large = new Vector2(1920f, 1080f);
 
-        /// <summary>The older tab of the works, which stands until the new one has a page for each section. Its tests go with it.</summary>
-        private static readonly ScreenPicture OlderWorks = new ScreenPicture { Id = "works-older", Go = new Action<ScreenStage>[] { stage => stage.Press("Trade board"), stage => stage.PressNamed("TradeTab_Industry") } };
-
         internal static void With(string id, Action<ScreenStage> check)
         {
-            var picture = id == OlderWorks.Id ? OlderWorks : ScreenPictures.All.First(one => one.Id == id);
+            var picture = ScreenPictures.All.First(one => one.Id == id);
             using var stage = new ScreenStage(picture);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
@@ -68,7 +65,7 @@ namespace TacSim.Tests
             return foot - top;
         }
 
-        private static string BoxOf(ScreenStage stage) => Body(stage).name switch { "HistoryTabBody" => "HistoryViewport", "JobsTabBody" => "JobsViewport", _ => "IndustryViewport" };
+        private static string BoxOf(ScreenStage stage) => Body(stage).name switch { "HistoryTabBody" => "HistoryViewport", _ => "JobsViewport" };
 
         private static void Answers(ScreenStage stage, int lines)
         {
@@ -88,14 +85,14 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With(OlderWorks.Id, stage =>
+        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-history", stage =>
         {
             // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
             stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
-            float narrow = High(stage, "IndustryViewport");
+            float narrow = High(stage, "HistoryViewport");
             Assert.AreEqual(5 * 13f * TacSimFonts.BuiltInLine + 8f, narrow, 0.01f);
             Frame(stage, Wide);
-            Assert.AreEqual(4 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "IndustryViewport"), 0.01f);
+            Assert.AreEqual(4 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "HistoryViewport"), 0.01f);
         });
 
         [TestCase("sailing-plan")]
@@ -213,11 +210,11 @@ namespace TacSim.Tests
         public void ALateAnswerDoesNotOpenOverWhatThePlayerDoesNow_AndATypedPageDoes() => WithHelp((stage, asked) =>
         {
             stage.PressNamed(TacSimTerminal.HelpName);
-            stage.PressNamed("TradeTab_Industry");
+            stage.PressNamed("TradeTab_Jobs");
             Assert.IsFalse(Page(stage).activeSelf, "another tab closes it");
             Answer(stage);
             Assert.IsFalse(Page(stage).activeSelf);
-            StringAssert.DoesNotContain("Trading", stage.Hud.EconomyPanels.IndustryTabBody.transform.Find("IndustryViewport").GetComponentInChildren<Text>().text);
+            StringAssert.DoesNotContain("Trading", stage.Hud.EconomyPanels.JobsTabBody.transform.Find("JobsViewport").GetComponentInChildren<Text>().text);
             Answer(stage, "Works", "The works.\n## Orders\nThey take slots.");
             Assert.IsTrue(Page(stage).activeSelf, "this one was typed");
             StringAssert.StartsWith("Works\n", Reads(stage));
@@ -372,7 +369,6 @@ namespace TacSim.Tests
         [TestCase("trade-history", 20)]
         [TestCase("trade-jobs", 6)]
         [TestCase("trade-jobs-salvage", 9)]
-        [TestCase("works-older", 10)]
         [TestCase("trade-operations", 3)]
         [TestCase("sailing-plan", 3)]
         [TestCase("sailing-draft", 4)]

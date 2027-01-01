@@ -178,12 +178,8 @@ namespace TacSim.UI
         /// Whether the quote that stands in this section is the one that the quest waits for, with all its runs. Then `Book` is the next step of the quest,
         /// and the band has no button beside it.
         /// </summary>
-        internal static bool BooksForTheQuest(TacSimHudController hud, TacSimWorksSection section)
-        {
-            var (state, step) = (hud.Works.State, hud.QuestJournal?.WorksStepNow);
-            if (step?.Progress?.Stage != "order" || step.Objective.Market != hud.PortOfTheBoard || state.Asked != step.Objective.Recipe || state.For != null) return false;
-            return section == state.SectionOf(state.Asked) && state.Runs >= Math.Min(Math.Max(1, step.Progress.Left), state.MostRunsOf(state.Asked));
-        }
+        internal static bool BooksForTheQuest(TacSimHudController hud, TacSimWorksSection section) =>
+            hud.Works.State.IsQuoteOfTheQuest && section == hud.Works.State.SectionOf(hud.Works.State.Asked);
 
         /// <summary>Opens the board, and there what the act would do on it. An amount is not picked: the player has not seen the board yet.</summary>
         private static Action ToTheBoard(TacSimHudController hud, Action then) => () =>

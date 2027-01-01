@@ -408,7 +408,6 @@ namespace TacSim.Tests
             using var stage = new ScreenStage(new ScreenPicture { Id = "bay-table", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            DeskStandIn.Fill(stage.Hud);
             ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = new Vector2(1600f, 900f);
             stage.Hud.Terminal.LayOut(new Vector2(1600f, 900f));
             stage.Hud.OpenWorks(TacSimWorksSection.ShipBay);

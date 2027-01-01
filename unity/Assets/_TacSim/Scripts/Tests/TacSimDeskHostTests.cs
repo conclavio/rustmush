@@ -23,12 +23,12 @@ namespace TacSim.Tests
         private static readonly Vector2 Board = new Vector2(1600f, 900f);
 
         /// <summary>The client beside the recorded server, in the Exchange Hall, with the window closed.</summary>
-        private static void With(Action<ScreenStage, Dictionary<TacSimWorksSection, DeskStandIn>> check, Action<ScreenStage> before = null, bool stands = true)
+        private static void With(Action<ScreenStage, Dictionary<TacSimWorksSection, DeskStandIn>> check, Action<ScreenStage> before = null)
         {
             using var stage = new ScreenStage(new ScreenPicture { Id = "desk-host", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            var pages = stands ? DeskStandIn.Fill(stage.Hud, all: true) : new Dictionary<TacSimWorksSection, DeskStandIn>();
+            var pages = DeskStandIn.Fill(stage.Hud);
             SizeTo(stage, Board);
             check(stage, pages);
         }
@@ -46,7 +46,6 @@ namespace TacSim.Tests
         }
 
         private static GameObject BodyOf(ScreenStage stage, string name) => stage.Hud.Terminal.Root.transform.Find(name).gameObject;
-        private static bool OldStands(ScreenStage stage) => BodyOf(stage, "IndustryTabBody").activeSelf;
         private static bool NewStands(ScreenStage stage) => BodyOf(stage, TacSimWorksTab.BodyName).activeSelf;
         private static Rect PlaceOf(ScreenStage stage, string name)
         {
@@ -62,45 +61,29 @@ namespace TacSim.Tests
                 ""progress"":{{""have"":0,""need"":5,""pending"":0,""stage"":""{stage}""}}}}]}}],""available"":[],""completed"":[]}}";
         private static void Track(ScreenStage stage, string quest) => stage.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(quest)));
 
-        // ---- It stands as a whole, or not at all ------------------------------------------------------------------------
+        // ---- The pages --------------------------------------------------------------------------------------------------
 
+        /// <summary>One page for each row of the sidebar, and the older tab is gone with its rows.</summary>
         [Test]
-        public void WhileOneSectionHasNoPage_TheOlderTabStands_Whole() => With((stage, _) =>
+        public void EachSection_HasItsPage_AndNothingElseIsInTheWindow()
         {
-            var works = stage.Hud.Works;
-            var sections = (TacSimWorksSection[])Enum.GetValues(typeof(TacSimWorksSection));
-            // Each way in leads to the older tab until the last section has its page.
-            var made = new List<DeskStandIn>();
-            foreach (var section in sections)
-            {
-                if (works.Host.PageOf(TacSimWorksTab.IdOf(section)) != null) continue;
-                Assert.IsFalse(works.Stands);
-                Open(stage);
-                Assert.AreEqual((true, false), (OldStands(stage), NewStands(stage)), $"before {section}");
-                made.Add(new DeskStandIn(works.Host));
-                works.Put(section, made[made.Count - 1]);
-            }
-            Assert.IsTrue(made.All(page => page.Draws == 0 && page.Follows == 0 && !page.IsShown));
-            Assert.IsTrue(works.Stands);
-            Open(stage);
-            Assert.AreEqual((false, true), (OldStands(stage), NewStands(stage)));
-        }, stands: false);
-
-        /// <summary>The older tab asks what it always did, and the new one asks nothing beside it.</summary>
-        [Test]
-        public void WhileTheOlderTabStands_ThisOneAsksForNothing() => With((stage, _) =>
-        {
-            stage.Server.Asked.Clear();
-            stage.Hud.OpenWorks(TacSimWorksSection.CoopYard);
+            using var stage = new ScreenStage(new ScreenPicture { Id = "desk-pages" });
+            stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            Assert.IsFalse(stage.Server.Asked.Any(ask => ask.Contains(@"""sections"":[""facilities"",""recipes""]")), string.Join("\n", stage.Server.Asked));
-            Assert.AreEqual(TacSimEconomyParsers.IndustryCatalogCategory.Drydock, stage.Hud.EconomyPanels.SelectedIndustryCategory);
-            Assert.AreEqual(TacSimWorksWhere.Loading, stage.Hud.Works.State.Place.Where);
-            Assert.IsFalse(stage.Hud.Terminal.Root.GetComponentsInChildren<Button>().Any(button => button.name == TacSimTerminal.RefreshName));
-        }, stands: false);
+            foreach (TacSimWorksSection section in Enum.GetValues(typeof(TacSimWorksSection)))
+            {
+                Open(stage, section);
+                var host = stage.Hud.Works.Host;
+                Assert.AreEqual((TacSimWorksTab.IdOf(section), true), (host.Section, NewStands(stage)));
+                Assert.IsNotNull(host.PageOf(host.Section), section.ToString());
+                Assert.IsNotEmpty(host.PageOf(host.Section).Words, section.ToString());
+                Assert.AreEqual(1, host.Into.Cast<Transform>().Count(page => page.gameObject.activeSelf), $"one page at a time: {section}");
+            }
+            Assert.IsNull(stage.Hud.Terminal.Root.transform.Find("IndustryTabBody"));
+        }
 
         [Test]
-        public void WhenItStands_TheOlderTabAsksForNothing_AndTwoRequestsAreEnough() => With((stage, _) =>
+        public void TwoRequestsAreEnoughToOpenIt() => With((stage, _) =>
         {
             stage.Server.Asked.Clear();
             Open(stage);
@@ -109,8 +92,6 @@ namespace TacSim.Tests
             stage.Server.Asked.Clear();
             foreach (var section in new[] { TacSimWorksSection.Parts, TacSimWorksSection.Munitions }) Open(stage, section);
             CollectionAssert.IsEmpty(stage.Server.Asked, "another section asks only for what its own page reads");
-            Open(stage, TacSimWorksSection.Operations);
-            CollectionAssert.AreEquivalent(new[] { @"campaign {""sections"":[""operations""]}", @"port.fleet {""sections"":[""hulls""]}", @"port.finance {""sections"":[""accounts""]}" }, stage.Server.Asked);
         });
 
         // ---- The places -------------------------------------------------------------------------------------------------

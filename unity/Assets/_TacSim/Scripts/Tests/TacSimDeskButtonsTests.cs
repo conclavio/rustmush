@@ -41,13 +41,6 @@ namespace TacSim.Tests
             if (_root != null) Object.DestroyImmediate(_root);
         }
 
-        private static string One(string path, string pattern)
-        {
-            var found = Regex.Match(ShippedLane.Rust(path), pattern);
-            Assert.IsTrue(found.Success, $"the server no longer says {pattern}");
-            return found.Groups[1].Value;
-        }
-
         private TacSimEconomyPanels Open(TradeTerminalTab tab, TacSimTradeAndShipState trade, params string[] lines)
         {
             _root = new GameObject("DeskButtonsRoot");
@@ -62,19 +55,6 @@ namespace TacSim.Tests
             _sent.Clear();
             return _hud.EconomyPanels;
         }
-
-        private Button Find(string label) =>
-            _root.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.GetComponentInChildren<Text>(true)?.text == label);
-
-        private void Press(string label)
-        {
-            var button = Find(label);
-            Assert.IsNotNull(button, $"no button '{label}'");
-            Assert.IsTrue(button.interactable, label);
-            button.onClick.Invoke();
-        }
-
-        private bool Shows(string text) => _root.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains(text));
 
         private static TacSimTradeAndShipState Trade(string venue = "ceres", string more = "", string listings = "")
         {
@@ -106,58 +86,6 @@ namespace TacSim.Tests
             Assert.IsTrue(panels.TriggerJobsQuestFilterForTests());
             Assert.AreEqual(@"{""venue"":""stickney"",""kind"":""haul""}", panels.BoardAskedForTests, "B-265");
             CollectionAssert.IsEmpty(_sent);
-        }
-
-        [Test]
-        public void TheIndustryCards_StandStill_WhenTheBoardChanges()
-        {
-            string Asks(int id) => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 80,
-                ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }}";
-            var trade = Trade(listings: Asks(1401));
-            var panels = Open(TradeTerminalTab.Industry, trade, "The works here: 3 slots, 1 free.");
-            int drawn = panels.IndustryDrawCount;
-            trade.ApplyPortTradeFeed(Feed("ceres", listings: Asks(1401)));
-            trade.ApplyPortTradeFeed(Feed("ceres", listings: Asks(1402)));
-            Assert.AreEqual(drawn, panels.IndustryDrawCount, "no row of the works has a price of the board");
-        }
-
-        /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
-        private static readonly string[] AskAgain =
-        {
-            @"""CANCEL""", @"""FORGET"""
-        };
-
-        [Test]
-        public void ACardThatSpendsOrEnds_AsksAgain()
-        {
-            string source = File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.Bench.cs"));
-            foreach (string label in AskAgain)
-            {
-                Assert.IsTrue(Regex.IsMatch(source, $@"\bCreateConfirmButton\([\w.]+, {Regex.Escape(label)},"), $"no card has {label}");
-                Assert.IsFalse(Regex.IsMatch(source, $@"\bCreateButton\([\w.]+, {Regex.Escape(label)},"), $"{label} acts on one press");
-            }
-        }
-
-        /// <summary>The same for the commands: whatever its label, no card of the bay and the works takes an order on one press.</summary>
-        [Test]
-        public void NoCardOfTheBayTakesAnOrderOnOnePress()
-        {
-            var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(Feed("stickney", items: @"{ ""good"": ""tacsim.part.sensor.thermal_mk1"", ""label"": ""Thermal sight"", ""qty"": 1, ""unit"": ""each"", ""mass_kg"": 1200 }"));
-            var panels = Open(TradeTerminalTab.Industry, trade);
-            BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty,
-                TacSimBayRows.Job("armor:hull", 500), TacSimBayRows.Job("replace:thermal_sensor", 900, @"""fits"":{""rows"":[{""selector"":""thermal_sensor lot#0000000000000009"",""condition"":""intact"",""can_fit"":true}]}")))));
-            panels.ShowWorks();
-            _sent.Clear();
-            var cards = Find("ORDER").transform.parent.parent.GetComponentsInChildren<Button>(true);
-            var labels = cards.Select(b => b.GetComponentInChildren<Text>(true)?.text).ToArray();
-            CollectionAssert.IsSubsetOf(new[] { "ORDER", "FIT" }, labels);
-            foreach (var card in cards)
-            {
-                TacSimSecondPress.DropWaiting();
-                if (card.interactable) card.onClick.Invoke();
-            }
-            CollectionAssert.IsEmpty(_sent.Where(c => Regex.IsMatch(c, @"^\+bay/(order|fit) |^\+(works|yard)/(order|buy) |\sgo$")), "B-267");
         }
 
         [Test]

@@ -141,6 +141,7 @@ namespace TacSim.UI
         public GameObject? _tradePanel;
         public int ActiveTradeTab { get; set; }
         public TacSimEconomyPanels? EconomyPanels { get; set; }
+        public TacSimWorksTab? Works { get; set; }
         public TacSimOpsDirectory? OpsDirectory { get; set; }
         public int Stage { get; set; }
         public TacSimDisplayOptions? DisplayOptions { get; set; }
@@ -230,11 +231,12 @@ namespace TacSim.UI
 
     internal sealed class TacSimOpsDirectory { public Net.MushRoomView? _lastRoomView; }
 
+    internal sealed class TacSimWorksTab { public string OpenSection { get; set; } = string.Empty; }
+
     internal sealed class TacSimEconomyPanels
     {
         public GameObject _lotInspectorPanel = new(), _treasuryDeskPanel = new(), _assetsPanel = new(), _vaultsPanel = new();
         public GameObject _postAskPanel = new(), _postBidPanel = new();
-        public GameObject _operationsPanel = new(), _posturePanel = new(), _corridorAtlasPanel = new(), _benchPanel = new();
         public GameObject? _frontDesk;
     }
 

@@ -90,17 +90,14 @@ namespace TacSim.Tests
                 QuoteOf(stage, "structural_alloys", 1, 39_700);
             }, null, AsksFor("structural_alloys"), Books, stage =>
             {
-                stage.Server.Frames["port.industry"]["orders"]["rows"].AsArray().Insert(0, OrderAtWorks(stage, 173, "structural_alloys", 1));
+                stage.Server.Frames["port.industry"]["orders"]["rows"].AsArray().Insert(0, WorksFrames.Short(WithoutBill(OrderAtWorks(stage, 173, "structural_alloys", 1)), WorksFrames.Lack("metals", "metal concentrate", 0, 5, "open", 21_000, 2, brings: 3)));
+                stage.Server.Frames["port.industry"]["open_contract_count"] = JsonNode.FromLong(1);
                 Books(stage);
             }),
         };
 
-        /// <summary>The tab on a section, with a stand-in for each one that has no page yet.</summary>
-        internal static Action<ScreenStage> OpensCatalog(TacSimWorksSection? section) => stage =>
-        {
-            DeskStandIn.Fill(stage.Hud);
-            stage.Hud.OpenWorks(section);
-        };
+        /// <summary>The tab on a section.</summary>
+        internal static Action<ScreenStage> OpensCatalog(TacSimWorksSection? section) => stage => stage.Hud.OpenWorks(section);
 
         private static ScreenPicture Catalog(string id, string words, Action<ScreenStage> before, TacSimWorksSection? section = null, params Action<ScreenStage>[] then) => new ScreenPicture
         {
@@ -217,13 +214,19 @@ namespace TacSim.Tests
             return order;
         }
 
+        /// <summary>The recorded order is of another recipe, and so is its bill.</summary>
+        private static JsonNode WithoutBill(JsonNode order) => WorksFrames.Put(order, ("bill", JsonNode.NewArray()));
+
         /// <summary>The tracked quest waits for five runs of milling at a port.</summary>
         /// <param name="at">`order`, `supply`, `working` or `collect`. With an order it is 172.</param>
         internal static void WorksQuest(ScreenStage stage, string port, string at, int ordered)
         {
             stage.Server.Frames["tacsim.quests"] = QuestOfTheWorks(port, at, ordered);
             if (ordered == 0) return;
-            stage.Server.Frames["port.industry"]["orders"]["rows"].Add(OrderAtWorks(stage, 172, "metals", ordered));
+            var order = OrderAtWorks(stage, 172, "metals", ordered);
+            // The ore that it still lacks is in the hold of the picture.
+            if (at == "supply") WorksFrames.Short(WithoutBill(order), WorksFrames.Lack(WorksFrames.Ore, WorksFrames.OreLabel, Math.Max(0, ordered * 10 - 32), ordered * 10, why: "No port on the lane sells metal ore, run-of-mine.", brings: Math.Min(32, ordered * 10)));
+            stage.Server.Frames["port.industry"]["orders"]["rows"].Add(order);
             stage.Server.Frames["port.industry"]["open_contract_count"] = JsonNode.FromLong(1);
         }
 

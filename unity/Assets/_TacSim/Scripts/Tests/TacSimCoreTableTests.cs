@@ -195,7 +195,6 @@ namespace TacSim.Tests
             } });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            DeskStandIn.Fill(stage.Hud);
             ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = new Vector2(1600f, 900f);
             stage.Hud.Terminal.LayOut(new Vector2(1600f, 900f));
             stage.Hud.OpenWorks(TacSimWorksSection.CoreShop);

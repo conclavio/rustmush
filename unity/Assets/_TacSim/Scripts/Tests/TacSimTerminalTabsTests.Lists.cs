@@ -11,12 +11,12 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The room of the lists, which the works shares with the other old tabs.</summary>
+    /// <summary>The room of the lists in the tabs that have a box for the words of the server at their foot.</summary>
     internal sealed partial class TacSimTerminalTabsTests
     {
         private static readonly string[] Lists =
         {
-            "BookCardsPanel", "VaultLotInspectorPanel", "TreasuryGovernancePanel", "AssetsPanel", "VaultsPanel", "JobCardsPanel", "IndustryOrderCardsPanel", "IndustryCatalogPanel", "OperationsPanel",
+            "BookCardsPanel", "VaultLotInspectorPanel", "TreasuryGovernancePanel", "AssetsPanel", "VaultsPanel", "JobCardsPanel",
         };
 
         // ---- The room -----------------------------------------------------------------------------------------
@@ -29,7 +29,6 @@ namespace TacSim.Tests
         [TestCase("coop-assets")]
         [TestCase("trade-jobs")]
         [TestCase("trade-jobs-salvage")]
-        [TestCase("works-older")]
         public void TheListsHaveTheHeight_AndNothingStandsOnAnotherPart(string id) => With(id, stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })
@@ -51,7 +50,7 @@ namespace TacSim.Tests
                     Assert.AreEqual((lines == 0 ? least : Mathf.Floor(body * 0.2f), body), (to - from, to), $"the words at {screen}, {lines} lines");
                     var lists = parts.Where(part => Lists.Contains(part.name)).ToList();
                     Assert.AreEqual(from - 4f, lists.Max(part => Place(stage, part).Foot), 0.01f, "a list reaches down to the words");
-                    // Before this cut 158 for each list of the works, and 132 for the books.
+                    // It was 132 for the books.
                     if (lines == 0 && id != "trade-listings")
                         foreach (var list in lists) Assert.Greater(High(stage, list.name), 175f, $"{list.name} at {screen}");
                     Body(stage).GetComponentsInChildren<ScrollRect>().ToList().ForEach(scroll => scroll.content.anchoredPosition = Vector2.zero);
@@ -61,41 +60,41 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With(OlderWorks.Id, stage =>
+        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-history", stage =>
         {
             float From(string name) => Place(stage, name).Top;
-            var before = (Place(stage, "IndustryOrderCardsPanel"), From("IndustryCatalogPanel"));
-            Assert.AreEqual(40f, High(stage, "IndustryViewport"));
+            var before = From("BookCardsPanel");
+            Assert.AreEqual(40f, High(stage, "HistoryViewport"));
             Answers(stage, 2);
-            Assert.AreEqual(40f, High(stage, "IndustryViewport"), "two lines have room");
+            Assert.AreEqual(40f, High(stage, "HistoryViewport"), "two lines have room");
             Answers(stage, 3);
-            Assert.AreEqual(5 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "IndustryViewport"), 0.01f);
-            Assert.AreEqual(before, (Place(stage, "IndustryOrderCardsPanel"), From("IndustryCatalogPanel")));
+            Assert.AreEqual(5 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "HistoryViewport"), 0.01f);
+            Assert.AreEqual(before, From("BookCardsPanel"));
             Answers(stage, 60);
-            Assert.AreEqual(132f, High(stage, "IndustryViewport"), "from there on it scrolls");
-            Assert.AreEqual(before, (Place(stage, "IndustryOrderCardsPanel"), From("IndustryCatalogPanel")));
-            Assert.Greater(High(stage, "IndustryCatalogPanel"), 100f);
+            Assert.AreEqual(132f, High(stage, "HistoryViewport"), "from there on it scrolls");
+            Assert.AreEqual(before, From("BookCardsPanel"));
+            Assert.Greater(High(stage, "BookCardsPanel"), 100f);
         });
 
         [Test]
-        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With(OlderWorks.Id, stage =>
+        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-history", stage =>
         {
-            var content = Body(stage).transform.Find("IndustryCatalogPanel").GetComponent<ScrollRect>().content;
+            var content = Body(stage).transform.Find("BookCardsPanel").GetComponent<ScrollRect>().content;
             Answers(stage, 64);
             // The next command begins with an empty log. The list is scrolled to its end, and a higher one would pull its rows down.
             content.anchoredPosition = new Vector2(0f, 120f);
-            stage.Hud.AppendModalResponseLine("+works/order", resetPreviousResponses: true);
-            Assert.AreEqual(132f, High(stage, "IndustryViewport"));
+            stage.Hud.AppendModalResponseLine("+market/post", resetPreviousResponses: true);
+            Assert.AreEqual(132f, High(stage, "HistoryViewport"));
             // The player looks at the upper end again.
             content.anchoredPosition = Vector2.zero;
             stage.Hud.AppendModalResponseLine("Done.");
-            Assert.AreEqual(40f, High(stage, "IndustryViewport"));
+            Assert.AreEqual(40f, High(stage, "HistoryViewport"));
             Answers(stage, 64);
             content.anchoredPosition = new Vector2(0f, 120f);
-            stage.Hud.AppendModalResponseLine("+works/order", resetPreviousResponses: true);
+            stage.Hud.AppendModalResponseLine("+market/post", resetPreviousResponses: true);
             stage.PressNamed("TradeTab_Jobs");
-            stage.PressNamed("TradeTab_Industry");
-            Assert.AreEqual(40f, High(stage, "IndustryViewport"), "nothing was under the mouse while the tab was away");
+            stage.PressNamed("TradeTab_History");
+            Assert.AreEqual(40f, High(stage, "HistoryViewport"), "nothing was under the mouse while the tab was away");
         });
     }
 }
