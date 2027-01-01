@@ -511,7 +511,7 @@ detailed for staff.
   | `named:<n>:<obj>,<obj>…` | `none`. `@account/close <id>` (zero balance, `Active`; org accounts:
   staff or post authority). `@account/unfreeze <id>` (staff recovery; E2 shipped no unfreeze).
 - `post` on `NeedsApproval`: if a live request for this hash exists, report it; else mint one
-  (`Pending`, `expires_at = now + APPROVAL_TTL_SECS` = 86 400), persist, non-strict gate (no money
+  (`Pending`, `expires_at = now + APPROVAL_TTL_SECS`, see §9), persist, non-strict gate (no money
   moved). Caps: `MAX_PENDING_PER_REQUESTER` (4), `MAX_PENDING_PER_ACCOUNT` (16) — refuse beyond.
   Re-submitting the same plan after enough live-qualifying approvals posts it and marks the
   request `Consumed { transaction }` in the same bundle; `consumed_approval` rides the journal.
@@ -818,12 +818,15 @@ reproduces balances from the journal.
 
 `MAX_ASSET_OPS_PER_PLAN` 32 · `MAX_CUSTODY_OPS_PER_PLAN` 32 · `MAX_ENCUMBRANCES_PER_ASSET` 16 ·
 `MAX_REASON_BYTES` 512 · `MAX_APPROVERS_PER_REQUEST` 8 · `MAX_PENDING_PER_REQUESTER` 4 ·
-`MAX_PENDING_PER_ACCOUNT` 16 · `APPROVAL_TTL_SECS` 86 400 · approval GC at 7×TTL ·
+`MAX_PENDING_PER_ACCOUNT` 16 · `APPROVAL_TTL_SECS` 100 800 (86 400 until 2027-01-01) · approval GC after 7 d ·
 `MAX_SCOPES_PER_ORG` 64 · list cap 20 · `MAX_CONTAINMENT_DEPTH` (core, 8) reused for custody walks.
 
 ## 10. Open questions — resolved by the owner 2026-09-03
 
-1. `APPROVAL_TTL_SECS` = 86 400 real seconds — **confirmed** ("fine for now").
+1. `APPROVAL_TTL_SECS` = 86 400 real seconds — **confirmed** ("fine for now"). **Raised 2027-01-01 by the
+   owner** to 100 800, 28 IC days at the live 24:1 rate: 86 400 was 24 IC days, under the 28 that any
+   wait on a player gets. Pinned by `engine_contracts::player_wait_floors`. A request that waits
+   already keeps the time it was given.
 2. D-E3-12's "transfer to another character is staff-only in E3" — **confirmed** until E4 consent.
 3. Reorder `FactionModule` after `OrgModule` for boot-time link validation — **yes**; done as a
    post-E3 commit (§6.1).
