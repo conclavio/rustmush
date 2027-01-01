@@ -5755,7 +5755,7 @@ namespace TacSim.UI
                     {
                         var batchCmds = new List<string>(las.Commands);
                         string batchLabel = las.RouteLabel;
-                        _loopAutopilotQueueAllBtn = CreateButton(lasc.transform, $"CHECK ({batchCmds.Count})", new Color(0.14f, 0.50f, 0.34f), () => OnDraftRequested?.Invoke(batchLabel, batchCmds));
+                        _loopAutopilotQueueAllBtn = CreateButton(lasc.transform, $"ADD TO PLAN ({batchCmds.Count})", new Color(0.14f, 0.50f, 0.34f), () => OnDraftRequested?.Invoke(batchLabel, batchCmds));
                         SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                     }
                 }

@@ -11,13 +11,13 @@ namespace TacSim.UI
 {
     /// <summary>
     /// The view Spreads of the Exchange: every run of the free bulletin that sells for more than it costs, with its load, its flight and what is
-    /// left. No run is marked, and a long flight stands there as a short one does. It buys nothing: `Load plan` writes a draft on the sailing desk.
+    /// left. No run is marked, and a long flight stands there as a short one does. It buys nothing: a run goes under "To file" on the sailing desk.
     /// </summary>
     internal sealed class TacSimSpreadsView : ITacSimTradeView
     {
         /// <summary>The names in the scene of the tools. An id stands behind them.</summary>
         internal const string FromHereName = "ExchangeSpreadsFromHereBtn", OrderName = "ExchangeSpreadsOrder";
-        internal const string LoadPlan = "Load plan", OutAndBack = "Out and back", NoAnswer = "No answer about the flight yet.";
+        internal const string OutAndBack = "Out and back", NoAnswer = "No answer about the flight yet.";
         internal const string Foot = "\"Is left\" counts the fuel and the stores of the whole flight for one aboard. It leaves out the berth, duty and the Co-op's share. Fuel and provisions are not in this table.";
         private const string OnlyHere = "on";
         /// <summary>From this width on, the first column has room for the whole names of three ports.</summary>
@@ -84,9 +84,9 @@ namespace TacSim.UI
             TacSimKitColumn Figure(string head, float least) => new TacSimKitColumn { Head = head, Least = least, IsRight = true };
             return new[]
             {
-                new TacSimKitColumn { Head = FirstHead(order, isWide), Least = 212f, Grows = true },
+                new TacSimKitColumn { Head = FirstHead(order, isWide), Least = 181f, Grows = true },
                 Figure("Buy at", 55f), Figure("Sell at", 59f), Figure("Difference", 100f), Figure("Takes", 71f), Figure("Load", 99f), Figure("Flight", 103f), Figure("Fuel, stores", 94f), Figure("Is left", 94f),
-                Figure("An hour", 91f), new TacSimKitColumn { Head = string.Empty, Least = 88f },
+                Figure("An hour", 91f), new TacSimKitColumn { Head = string.Empty, Least = 119f },
             };
         }
 
@@ -249,16 +249,18 @@ namespace TacSim.UI
             float wide = legend.Length == 0 ? 0f : Mathf.Ceil(_legend.preferredWidth) + 2f;
             TacSimKitWords.Switch(_legend, legend.Length > 0);
             TacSimKitWords.Switch(_dot, legend.Length > 0);
-            TacSimPanelColumn.Stand(_legend.rectTransform, width - wide, 0f, wide, LineHeight);
-            TacSimPanelColumn.Stand(_dot.rectTransform, width - wide - 7f - DotSize, Mathf.Floor((LineHeight - DotSize) / 2f), DotSize, DotSize);
-            float room = width - (wide > 0f ? wide + 7f + DotSize + 16f : 0f);
+            // The link to the runs from here stands at the right end when the row of the pills has no room for it.
+            float aside = _hud.Exchange.LineTaken, end = width - aside;
+            TacSimPanelColumn.Stand(_legend.rectTransform, end - wide, 0f, wide, LineHeight);
+            TacSimPanelColumn.Stand(_dot.rectTransform, end - wide - 7f - DotSize, Mathf.Floor((LineHeight - DotSize) / 2f), DotSize, DotSize);
+            float room = width - (wide > 0f ? wide + 7f + DotSize + 16f : 0f) - aside;
             float high = LineHeight * TacSimKitWords.Lines(_line, TacSimSpreads.BulletinLine(trade, trade.Rigs.Clock.Now), room);
             TacSimPanelColumn.Stand(_line.rectTransform, 0f, 0f, room, high);
             return high + 10f;
         }
 
         /// <summary>What was read holds until something else comes, also from a frame that no feed of the store has brought.</summary>
-        private static PortSectionView Bulletin(TacSimTradeAndShipState trade)
+        internal static PortSectionView Bulletin(TacSimTradeAndShipState trade)
         {
             var view = trade.BulletinView;
             return view.State == PortSectionState.Loading && trade.HasMarketBulletin ? new PortSectionView(PortSectionState.Data, JsonNode.NewObject(), JsonNode.NewObject()) : view;
@@ -364,14 +366,13 @@ namespace TacSim.UI
             cells[3] = Figure($"{'+'}{TacSimTradeWords.Number(run.GainMinor)} · {run.Percent}%");
             cells[4] = Figure(TacSimTradeWords.Amount(run.Takes, run.Unit));
             // In place of the figures: without a flight from here there is nothing to work out.
-            if (run.Flight == TacSimFlightState.NoRoute) cells[5] = Sentence($"No route from {run.FromName}, so no flight and nothing to work out.", 5);
+            if (run.Flight == TacSimFlightState.NoRoute) cells[5] = Sentence(TacSimSpreads.NoFlightWords(run, HasNoChart), 5);
             else if (run.Flight == TacSimFlightState.FromElsewhere)
                 cells[5] = Sentence(Elsewhere is { } lies ? $"Flight not known. Times are known only from {lies}, where your ship lies." : "Flight not known from here. Times are known only from this port.", 5);
             if (cells[5] != null) return cells;
 
             cells[5] = run.Load == null ? trade.HasNoShip ? null : Figure(TacSimFeedWords.Unknown, TacSimKitInk.Quiet) : Figure(TacSimTradeWords.Amount(run.Load.Value, run.Unit), unit: $"· {TacSimSpreads.LimitWord(run.Limit)}");
-            if (run.Flight == TacSimFlightState.NotRead) cells[6] = Sentence(HasNoChart ? NoAnswer : "The flight is being read.", 4);
-            else if (run.Flight == TacSimFlightState.NotPlanned) cells[6] = Sentence("This passage cannot be planned now.", 4);
+            if (TacSimSpreads.NoFlightWords(run, HasNoChart) is { } none) cells[6] = Sentence(none, 4);
             if (run.Flight != TacSimFlightState.Known) return cells;
             cells[6] = Figure(TacSimSpreads.FlightWords(run.Seconds.Value));
             cells[7] = Figure(TacSimKitWords.Credits(run.CostMinor.Value), TacSimKitInk.Second);
@@ -380,13 +381,13 @@ namespace TacSim.UI
             return cells;
         }
 
-        /// <summary>One press: it writes a draft and spends nothing. It is off without a word where one line over the table says why.</summary>
+        /// <summary>One press: it puts the orders under "To file", and spends and sends nothing. It is off without a word where one line over the table says why.</summary>
         private TacSimAct Plan(string key, bool isShut, Action load)
         {
-            var act = _desk.WhyNot is { } why ? TacSimAct.Off(LoadPlan, why)
+            var act = _desk.WhyNot is { } why ? TacSimAct.Off(TacSimRunWords.Add, why)
                 : _hud.ShipStop is { } word ? TacSimAct.Off(word, null)
-                : isShut ? TacSimAct.Off(LoadPlan, null)
-                : new TacSimAct { Label = LoadPlan, Local = load };
+                : isShut ? TacSimAct.Off(TacSimRunWords.Add, null)
+                : new TacSimAct { Label = TacSimRunWords.Add, Local = load };
             act.Id = $"{key}:plan";
             return act;
         }

@@ -7,8 +7,13 @@ using Ref = TacSim.World.TacSimReference;
 
 namespace TacSim.UI
 {
-    /// <summary>In what order the runs stand. Both go by a figure or a name that the table shows, and neither is an opinion.</summary>
-    internal enum TacSimSpreadOrder { ByGood, ByHour }
+    /// <summary>In what order the runs stand. Each goes by a figure or a name that the table shows, and none is an opinion.</summary>
+    internal enum TacSimSpreadOrder
+    {
+        ByGood, ByHour,
+        /// <summary>One run behind the other by the time of its flight, then by the names of the port and the good. What has no flight comes last.</summary>
+        ByFlight
+    }
 
     /// <summary>What keeps a load from being larger.</summary>
     internal enum TacSimLoadLimit { None, Hold, Cash, Stock, Buyer }
@@ -46,6 +51,8 @@ namespace TacSim.UI
         public TacSimFlightState Flight;
         /// <summary>How long it takes, in seconds of the game, with a full hold at the soonest arrival.</summary>
         public double? Seconds;
+        /// <summary>What that flight burns, and the crew-days that it takes for one aboard.</summary>
+        public int? BurnT, CrewDays;
         /// <summary>The fuel and the stores of that flight.</summary>
         public long? CostMinor;
         /// <summary>What the fuel and the stores cost that she still lacks for that flight, or 0 when nobody knows. A plan buys no cargo with this money.</summary>
@@ -93,12 +100,30 @@ namespace TacSim.UI
         internal static List<TacSimSpreadRun> Runs(TacSimTradeAndShipState trade, bool fromHereOnly, string search, TacSimSpreadOrder order)
         {
             string here = Here(trade);
-            var runs = trade.ComputeBulletinSpreadMatrix().Select(pair => Of(trade, pair, here)).Where(run => (!fromHereOnly || run.StartsHere) && Matches(run, search)).ToList();
+            var runs = trade.ComputeBulletinSpreadMatrix().Where(pair => Stows(trade, pair.GoodSlug)).Select(pair => Of(trade, pair, here)).Where(run => (!fromHereOnly || run.StartsHere) && Matches(run, search)).ToList();
+            if (order == TacSimSpreadOrder.ByFlight)
+                return runs.OrderBy(run => run.Seconds ?? double.MaxValue).ThenBy(run => run.ToName, StringComparer.OrdinalIgnoreCase).ThenBy(run => run.GoodName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(run => run.FromName, StringComparer.OrdinalIgnoreCase).ToList();
             var goods = runs.GroupBy(run => run.Good, StringComparer.Ordinal).Select(good => (Name: good.First().GoodName, Here: good.Any(run => run.StartsHere), Most: good.Max(run => run.HourMinor),
                 Runs: good.OrderBy(run => order == TacSimSpreadOrder.ByHour && run.HourMinor.HasValue ? -run.HourMinor.Value : long.MaxValue).ThenBy(run => run.Seconds ?? double.MaxValue)
                     .ThenByDescending(run => run.StartsHere).ThenBy(run => run.FromName, StringComparer.OrdinalIgnoreCase).ThenBy(run => run.ToName, StringComparer.OrdinalIgnoreCase)));
             return goods.OrderBy(good => order == TacSimSpreadOrder.ByHour && good.Most.HasValue ? -good.Most.Value : long.MaxValue).ThenByDescending(good => good.Here)
                 .ThenBy(good => good.Name, StringComparer.OrdinalIgnoreCase).SelectMany(good => good.Runs).ToList();
+        }
+
+        /// <summary>
+        /// Whether the hull has a place for a good at all. Ore goes into a prospector alone, and no hull has a place for what is stowed as a kit,
+        /// such as relay blanks. While nobody has said which hull it is, every good counts.
+        /// </summary>
+        internal static bool Stows(TacSimTradeAndShipState trade, string good) => WhyNotStowed(trade, good) == null;
+
+        internal const string NoOre = "this ship takes no ore", NoPlace = "this ship has no place for it";
+
+        /// <summary>The same in words, or null when it has a place.</summary>
+        internal static string WhyNotStowed(TacSimTradeAndShipState trade, string good)
+        {
+            string stowage = trade.FindGoodByNameOrCode(good)?.Stowage;
+            return !(TacSimBelts.TakesOre(trade) is { } takesOre) ? null : stowage == "stow.kit" ? NoPlace : stowage == "stow.ore" && !takesOre ? NoOre : null;
         }
 
         private static bool Has(string words, string search) => !string.IsNullOrEmpty(words) && words.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -123,7 +148,7 @@ namespace TacSim.UI
             };
             run.StartsHere = here.Length > 0 && run.From == here;
             var passage = Fly(trade, run, here);
-            (run.Load, run.Limit) = LoadOf(trade, run, trade.KnownCreditsMinor - run.LacksMinor);
+            (run.Load, run.Limit) = LoadOf(run, trade.RoomAboard(run.Good), trade.KnownCreditsMinor - run.LacksMinor);
             if (passage.HasValue && run.Load > 0) Gain(run, passage.Value.Seconds);
             Refine(trade, run);
             return run;
@@ -132,15 +157,16 @@ namespace TacSim.UI
         private static string UnitOf(TacSimTradeAndShipState trade, string good) => trade.FindGoodByNameOrCode(good)?.LedgerUnit ?? string.Empty;
 
         /// <summary>The smallest of the hold, the money, the stock and the buyer, and which of them it is.</summary>
+        /// <param name="room">How much of it the ship can take then, or null while nobody knows.</param>
         /// <param name="cashMinor">
         /// All of the money but for what the ship still lacks for the flight (<see cref="TacSimSpreadRun.LacksMinor"/>): the server keeps that back, and does not buy at all
         /// when the rest is too little for the order.
         /// </param>
-        private static (int? Load, TacSimLoadLimit Limit) LoadOf(TacSimTradeAndShipState trade, TacSimSpreadRun run, long? cashMinor)
+        internal static (int? Load, TacSimLoadLimit Limit) LoadOf(TacSimSpreadRun run, int? room, long? cashMinor)
         {
             // Not known is not 0.
-            if (!(trade.RoomAboard(run.Good) is { } room) || cashMinor == null) return (null, TacSimLoadLimit.None);
-            var most = (Load: (long)room, Limit: TacSimLoadLimit.Hold);
+            if (room == null || cashMinor == null) return (null, TacSimLoadLimit.None);
+            var most = (Load: (long)room.Value, Limit: TacSimLoadLimit.Hold);
             void Cut(long to, TacSimLoadLimit by)
             {
                 if (to < most.Load) most = (to, by);
@@ -156,12 +182,19 @@ namespace TacSim.UI
             run.Flight = FlightOf(trade, run, here);
             if (run.Flight != TacSimFlightState.Known || !(trade.PassageInView(run.From, run.To) is { } passage)) return null;
             long fuel = PriceOf(trade, "propellant", run.From), stores = PriceOf(trade, "provisions", run.From);
-            run.Seconds = passage.Seconds;
+            (run.Seconds, run.BurnT, run.CrewDays) = (passage.Seconds, passage.BurnT, passage.SoloDays);
             run.CostMinor = passage.BurnT * fuel + passage.SoloDays * stores;
-            // What nobody has said is not missing.
-            run.LacksMinor = (trade.KnowsTank ? Math.Max(0, passage.BurnT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, passage.SoloDays - trade.StoresCrewDays) * stores : 0L);
+            run.LacksMinor = LacksOf(trade, passage.BurnT, passage.SoloDays, fuel, stores);
             return passage;
         }
+
+        /// <summary>What nobody has said is not missing.</summary>
+        private static long LacksOf(TacSimTradeAndShipState trade, int burnT, int soloDays, long fuel, long stores) =>
+            (trade.KnowsTank ? Math.Max(0, burnT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, soloDays - trade.StoresCrewDays) * stores : 0L);
+
+        /// <summary>What the fuel and the stores cost that the ship lacks for the flight from here to this port, or 0 while nobody knows the flight.</summary>
+        internal static long LacksFor(TacSimTradeAndShipState trade, string from, string to) =>
+            trade.PassageInView(from, to) is { } passage ? LacksOf(trade, passage.BurnT, passage.SoloDays, PriceOf(trade, "propellant", from), PriceOf(trade, "provisions", from)) : 0L;
 
         private static void Gain(TacSimSpreadRun run, double seconds)
         {
@@ -179,13 +212,13 @@ namespace TacSim.UI
             return trade.PassageInView(here, run.To).HasValue ? TacSimFlightState.Known : TacSimFlightState.NotPlanned;
         }
 
-        private static IEnumerable<PortBulletinQuote> Quotes(TacSimTradeAndShipState trade, string good) =>
+        internal static IEnumerable<PortBulletinQuote> Quotes(TacSimTradeAndShipState trade, string good) =>
             trade.BulletinByGood.TryGetValue(good, out var quotes) && quotes != null ? quotes.Where(quote => quote != null) : Enumerable.Empty<PortBulletinQuote>();
 
-        private static string PortOf(PortBulletinQuote quote) => Venue((string.IsNullOrEmpty(quote.PortId) ? quote.Venue : quote.PortId ?? string.Empty).Trim().ToLowerInvariant());
+        internal static string PortOf(PortBulletinQuote quote) => Venue((string.IsNullOrEmpty(quote.PortId) ? quote.Venue : quote.PortId ?? string.Empty).Trim().ToLowerInvariant());
 
         /// <summary>What a tonne of fuel or a crew-day of stores costs at this port. Where it has none, what the first port of the bulletin asks, and else the price of the catalog.</summary>
-        private static long PriceOf(TacSimTradeAndShipState trade, string good, string port)
+        internal static long PriceOf(TacSimTradeAndShipState trade, string good, string port)
         {
             var asks = Quotes(trade, good).Where(quote => quote.BestAskMinor > 0L).ToList();
             if (asks.Count > 0) return (asks.Find(quote => PortOf(quote) == port) ?? asks[0]).BestAskMinor.Value;
@@ -223,7 +256,7 @@ namespace TacSim.UI
                     long gain = outward.GainMinor * outward.Load.Value;
                     long share = ShareOf(trade, outward, outward.Load.Value);
                     // What she carried out is sold then, so its room is free again, and what the player gets for it is in the purse.
-                    int load = LoadOf(trade, home, trade.KnownCreditsMinor - outward.LacksMinor + gain - share).Load ?? 0;
+                    int load = LoadOf(home, trade.RoomAboard(home.Good), trade.KnownCreditsMinor - outward.LacksMinor + gain - share).Load ?? 0;
                     if (load == 0 || !Matches(outward, search) && !Matches(home, search)) continue;
                     trips.Add(new TacSimRoundTrip
                     {
@@ -318,6 +351,16 @@ namespace TacSim.UI
             long minutes = Math.Max(1L, (long)Math.Round(icSeconds / TacSimIcRate.Now / 60.0, MidpointRounding.AwayFromZero));
             return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
         }
+
+        /// <summary>Why a run from here has no flight, in place of its figures. Null for one that has them, and for one that starts elsewhere.</summary>
+        /// <param name="hasNoChart">The chart of this port was asked for and did not come.</param>
+        internal static string NoFlightWords(TacSimSpreadRun run, bool hasNoChart) => run.Flight switch
+        {
+            TacSimFlightState.NoRoute => $"No route from {run.FromName}, so no flight and nothing to work out.",
+            TacSimFlightState.NotRead => hasNoChart ? TacSimSpreadsView.NoAnswer : "The flight is being read.",
+            TacSimFlightState.NotPlanned => "This passage cannot be planned now.",
+            _ => null,
+        };
 
         /// <summary>The word behind a load.</summary>
         internal static string LimitWord(TacSimLoadLimit limit) => limit switch

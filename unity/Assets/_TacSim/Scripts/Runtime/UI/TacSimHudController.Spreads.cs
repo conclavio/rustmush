@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -33,11 +34,17 @@ namespace TacSim.UI
         }
 
         /// <summary>Why a run of so many orders cannot be put behind the filed plan and the new orders now, or null.</summary>
-        internal string WhyNoRun(int orders) =>
-            BatchQueue.IsInFlight ? TacSimPlanAhead.StillOut : PlanAhead.WhyNot(orders);
+        internal string WhyNoRun(int orders)
+        {
+            if ((BatchQueue.IsInFlight ? TacSimPlanAhead.StillOut : PlanAhead.WhyNot(orders)) is { } why) return why;
+            // The run begins here, so the ship has to come back first, and not each port has a passage back.
+            string here = TacSimSpreads.Here(_boundTradeState), ends = PlanAhead.EndsAfter(here);
+            return string.IsNullOrEmpty(ends) || ends == here || TacSimReference.HasRoute(ends, here) ? null
+                : $"The plan ends at {TacSimReference.PortName(ends)}, and no passage goes from there back to {TacSimReference.PortName(here)}.";
+        }
 
         /// <summary>
-        /// Puts a run under "To file" on the sailing desk. The desk opens then, so a second click finds nothing here.
+        /// Puts a run of the view Spreads under "To file" on the sailing desk. The desk opens then, so a second click finds nothing here.
         /// The player has picked the trip with it: the desk and the supplies are for that flight.
         /// </summary>
         /// <param name="to">Where the first flight of the run goes.</param>

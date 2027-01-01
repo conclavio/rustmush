@@ -127,7 +127,7 @@ namespace TacSim.Tests
         [TestCase("trade-wanted", "Open shop|~Sell 15 ")]
         [TestCase("trade-hold", "Sell 1|Sell all|~Sell all 3 lots |Cargo and locker|~Stickney 280 cr")]
         [TestCase("trade-hold-crowded", "Sell 24")]
-        [TestCase("trade-spreads", "Load plan|From here only|By good|By what is left an hour|metal concentrate|Stickney")]
+        [TestCase("trade-spreads", "Add to the plan|Runs from here|From here only|By good|By what is left an hour|metal concentrate|Stickney")]
         [TestCase("trade-quest-lot", "Set the lot to 5")]
         [TestCase("trade-exchange-full-hold", "Show what is aboard")]
         [TestCase("trade-quest-ready", "Turn in")]

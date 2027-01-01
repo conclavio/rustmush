@@ -34,7 +34,7 @@ namespace TacSim.UI
         public string DepartButtonLabelSnapshot => ButtonOf(TacSimChartActs.DepartId)?.Says ?? Places?.Acts?.Depart.Label ?? string.Empty;
         public bool IsDepartButtonInteractable => ButtonOf(TacSimChartActs.DepartId)?.Button.interactable == true;
 
-        /// <summary>A press on `Queue depart`. The first one asks, and the second one files it.</summary>
+        /// <summary>A press on `Add to the plan`: the departure goes under "To file".</summary>
         public void DispatchQueueDepart() => Press(Places?.Acts?.Depart);
 
         /// <summary>Opens the sailing plan with the picked place as the trip.</summary>

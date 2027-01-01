@@ -281,7 +281,7 @@ namespace TacSim.Tests
             Settle(stage);
             Assert.IsFalse(stage.Hud.IsTradePanelOpen);
             Assert.IsTrue(panel.Press("Drift Barge 31 charter"));
-            CollectionAssert.AreEqual(new[] { "ui:open_sailing", "ui:open_coop_enrol" }, asked);
+            CollectionAssert.AreEqual(new[] { "ui:open_plan", "ui:open_coop_enrol" }, asked);
             CollectionAssert.IsEmpty(stage.Server.Commands, "to look at it sends nothing to the game");
         });
 

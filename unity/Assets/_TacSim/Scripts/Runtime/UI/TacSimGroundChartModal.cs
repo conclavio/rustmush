@@ -661,7 +661,7 @@ namespace TacSim.UI
             _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", UndockUncheckedColor, DispatchUndockToSite);
             _undockSiteBg = _undockSiteBtn.GetComponent<Image>();
             _undockSiteLbl = _undockSiteBtn.GetComponentInChildren<Text>();
-            _departSiteBtn = CreateButton(act1.transform, "Queue Depart", new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
+            _departSiteBtn = CreateButton(act1.transform, TacSimRunWords.Add, new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
             _departSiteLbl = _departSiteBtn.GetComponentInChildren<Text>();
 
             var act2 = CreatePanel(rightPane.transform, "GroundActs2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
@@ -1237,13 +1237,17 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+chart/ground");
         }
 
+        /// <summary>Why a departure cannot come under "To file" now, or null. The chart is a part of the HUD object, and without one nobody can say.</summary>
+        private string WhyNoAdd => GetComponent<TacSimHudController>() is { } hud && hud != null ? hud.WhyNotAdd(1) : null;
+
+        /// <summary>A press on `Add to the plan`: the departure goes under "To file", and nothing is sent.</summary>
         public void DispatchQueueDepart()
         {
-            if (IsShipDepartureBlocked(out _)) return;
+            if (IsShipDepartureBlocked(out _) || WhyNoAdd != null) return;
             var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/order depart", venue));
+                AddToPlan(TacSimPassages.Command(_tradeState, "+ship/order depart", venue), venue);
         }
 
         public void DispatchUndockToSite()
@@ -1693,7 +1697,7 @@ namespace TacSim.UI
                 if (_undockSiteLbl != null) _undockSiteLbl.text = departBlocked ? departBlockedLabel : "Undock to Site";
                 if (_undockSiteBg != null) _undockSiteBg.color = departBlocked ? new Color(0.42f, 0.16f, 0.16f) : UndockUncheckedColor;
                 if (_departSiteBtn != null) _departSiteBtn.interactable = false;
-                if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : "Queue Depart";
+                if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : TacSimRunWords.Add;
                 _dossierText.text = CurrentFrame != null && CurrentFrame.Lines.Count > 0
                     ? MushProtocol.EscapeUnityRichText(string.Join("\n", CurrentFrame.Lines))
                     : "Click <b>REFRESH GROUND</b> to pull the server's live planetary survey wash (`body.ground`).";
@@ -1744,8 +1748,10 @@ namespace TacSim.UI
             bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
             bool canUndockThisSite = !active.Here && !departBlocked;
             if (_undockSiteBtn != null) _undockSiteBtn.interactable = canUndockThisSite;
-            if (_departSiteBtn != null) _departSiteBtn.interactable = canUndockThisSite;
-            if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : (active.Here ? "At Site" : "Queue Depart");
+            string noAdd = canUndockThisSite ? WhyNoAdd : null;
+            if (_departSiteBtn != null) _departSiteBtn.interactable = canUndockThisSite && noAdd == null;
+            if (noAdd != null) sb.AppendLine($"{TacSimRunWords.Add}: {MushProtocol.EscapeUnityRichText(noAdd)}");
+            if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : (active.Here ? "At Site" : TacSimRunWords.Add);
             if (departBlocked)
             {
                 if (_undockSiteLbl != null) _undockSiteLbl.text = departBlockedLabel;
