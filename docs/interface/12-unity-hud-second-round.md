@@ -153,7 +153,7 @@ Nothing here holds up the next cuts.
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
 | 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
-| 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
+| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm is written (§13), the rest waits |
 
 ## 7. What cuts 2 to 8 leave for the later ones
 
@@ -161,8 +161,8 @@ Nothing here holds up the next cuts.
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
 - **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 8
   rebuilt, since it is wider.
-- **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
-  ground and in the arena. On foot the header and the map of the deck stand in their place.
+- **The left column at the controls.** The player's frame and the minimap keep their old measures and looks in a fight, on the
+  ground and in the arena. On foot and at the quiet helm the header stands in their place, with the map of the deck or the card of the ship.
 - **The log.** The words before a line of the server (Quest, Ledger, Clearance) need a topic from the server. The player's half
   of a page is found by its form, because a tag of its own would be dropped by the Discord bridge.
 - **People.** No feed says the role of the people of a quest, nor of those aboard, so the prompt says `Offers a quest` or
@@ -188,7 +188,7 @@ Nothing here holds up the next cuts.
   not count.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.
-- **The helm strip** has the new words and its old look, until the board of the helm.
+- **The helm strip** has its old look in an encounter, a belt, free flight and while the ship docks by hand, until their boards.
 - **The fight.** The small buttons of the lock card still break inside a word. The Combat board replaces that card.
 
 ## 8. Cut 5 as it is built
@@ -516,3 +516,57 @@ over midnight UTC, fills that need nothing, a price over the limit, a player ash
 
 **Still open:** a real client over a socket, Redis, a restart of the server in the night, other ports than these two, a fight on the way, and a flight of more than 14 h into
 stores that are full, where the price can fall by more than the 10% of the limit.
+
+## 13. The quiet helm (boards S1, 18 and 19) as it is built
+
+What it does is in [07](07-unity-client.md#the-helm). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| S1 | `helm-ops`, `helm-ops-berth`, `helm-ops-decouple`, `helm-ops-drift`, `helm-beside-panel`, `helm-log-open`, `helm-no-station`, `helm-damaged` |
+| 18-1, 18-2 | `helm-pad`, `helm-pad-works`, `helm-pad-recover`, `helm-pad-home`, `helm-pad-rig-out`, `helm-pad-no-rig` |
+| 18-3 | `helm-berth`, `helm-berth-armed`, `helm-berth-short`, `helm-berth-none`, `helm-berth-plan`, `helm-berth-sail` |
+| 19-1, 19-3 | `helm-voyage`, `helm-voyage-legs`, `helm-voyage-last`, `helm-voyage-due`, `helm-voyage-untold`, `helm-cleared` |
+| 19-2 | `helm-arrived`, `helm-berth-quest` |
+| 19-4 | `helm-held`, `helm-wreck` |
+| Without a board | `helm-voyage-tow`, `helm-voyage-collar` |
+| The parts alone | `kit-helm` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | A panel 220 high at 602 | Its lower edge is 14 over the bar, and each state has its own height | No button moves when the sentence of a second press comes |
+| All | The reason beside `Depart` | Under the row, in a place of two lines that is kept free | The server can have two lines, each whole |
+| S1 | `Holotank:` and its three choices in one line | Over them, with `Reset the view` beside it | 380 has no room for all |
+| S1, 19-2 | `1 Step ashore, in the bar` | Without the cap | The number belongs to the bar, and is dim beside a side panel |
+| 18-1 | `Hold: 86 t of room unreserved.` | Not there | The line at the upper right has the hold |
+| 18-2 | The figures of the way home beside `Depart` | The trip at the right as at a berth, and a gray line over the button | One form for both boards |
+| 18-3 | `Resupply ashore` | `Step ashore to restock` | One name in every window |
+| 18-3 | `On the fuel aboard the ship is there ...` | `With the fuel aboard: there about ...` | The first is the server's line, which can stand under the button too |
+| 18-3 | Only a trip | `Sail to Stickney Yards` while the quest wants that flight and nothing is picked | The card of the quest gave that act up. It picks the trip and sends nothing |
+| 19-1, 19-3 | A legend with the lengths of burn, coast and brake | The words under the parts that have room | One bar for both windows. With one leg and a long coast only `Coast` fits at 1600 by 900. The line of the drive says what runs now |
+| 19-1 | `Nothing here needs you until the brake.` | `The drive is off until the brake. The ship brakes and arrives by itself, also while you are logged off.` | It says what happens without the player |
+| 19-2 | `The flight took 8 h 00 min`, 9 t of fuel | Not there | No feed has it after the arrival |
+| 19-2 | `Cargo and bids` at the right of the goods | In the row at the foot | Every button has one place |
+| 19-3 | The panel in an encounter, and how much later the ship is there | The older helm | It comes with the boards of the fight. The server does not send the second |
+| 19-4 | Burn and brake in the bar of a wreck, and the mark of the ship | A plain piece for each leg, the passed ones light | Nobody says where the ship lies |
+
+### What the player had at the helm and finds elsewhere
+
+- **The sum of a sale** (`Sell ashore: ~N cr`, and on the line of an arrival) is on the page `In hold` of the Exchange, and on the quick act of the decks.
+- **`Recover rig` at a berth** is gone there. The pad and the vehicle bay have it.
+- **`Zoom +` and `Zoom -`** are the keys Z, `=` and `-` and the wheel, and `HOLO` is three choices in `Ops`.
+- **Throttle, guidance, `Scan` and the presets** were there on a passage and at a berth, where the server takes none of them. `+helm/dock` on a passage can be typed.
+- **`Plan`, `Depart` and `Depart / undock`** are gone from the older helm too. They were on its rows in free flight, where nothing can undock. `Sailing plan` stands there.
+- **The line `Space Helm | No route picked`** over the strip is gone in every mode: it named the port of a quest as if somebody had picked it.
+
+### Left
+
+- **Open for the owner:** whether a departure of the filed plan can go from here. Built: no, since a clearance by hand fulfills no step of the plan, and the filed one would still stand there.
+- **The boards of the encounter, the belt, free flight and docking**, with the radar and the contacts. The header there still says `Where she is: unknown`, in the words of all three clients.
+- **The sums in the line at the upper right** read `0/100 t` while nobody has said what the hold has.
+- **Not run against a real server:** the offer after `+helm/decouple`, a passenger in the ship of somebody else, a wreck on the line, a held clearance and the order of the two feeds at an arrival.
+  Their frames are made by hand.

@@ -77,6 +77,27 @@ namespace TacSim.Tests
             Assert.AreEqual(1, rig.QuestMarks, rig.Says);
         }
 
+        /// <summary>What a trip lacks stands in the panel, with its bars and the lines of the server. Without the trip there the card of the quest says it.</summary>
+        [Test]
+        public void TheCardOfTheQuest_LeavesTheFiguresOfTheTripToThePanel()
+        {
+            using var rig = new HelmBerthRig();
+            Holds(rig, "metals", 60);
+            rig.Short(19, 17, says: "The passage takes 36 t; the tank holds 19 t.");
+            rig.Sit();
+            rig.Quests(QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1));
+            string Ship() => rig.Hud.QuestJournal.ShownCard.Ship;
+            StringAssert.Contains("the tank holds 19 t", Ship());
+            rig.Hud.PickTripTo("luna");
+            rig.Draw();
+            StringAssert.Contains("the tank holds 19 t", Ship(), "the panel is about another trip");
+            rig.Hud.PickTripTo("stickney");
+            rig.Draw();
+            StringAssert.DoesNotContain("the tank holds", Ship());
+            StringAssert.Contains("the tank holds 19 t", rig.Says);
+            Assert.AreEqual(1, rig.QuestMarks);
+        }
+
         /// <summary>The goods of a refit stand in the way, and then the yard has it.</summary>
         [Test]
         public void ARefit_ClearsTheHoldFirst()

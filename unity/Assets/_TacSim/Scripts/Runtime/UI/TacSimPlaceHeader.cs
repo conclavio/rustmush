@@ -71,14 +71,15 @@ namespace TacSim.UI
 
         /// <param name="trade">Of the ship that the player is aboard, and of the clock of the game. Both can be missing.</param>
         /// <param name="helm">What stands at the helm, so that this line and the panel there say the same.</param>
-        internal void Refresh(TacSimTradeAndShipState trade, TacSimHelmState helm = default)
+        /// <param name="bound">The end of a passage that has stopped. The ship is on none then, so <paramref name="trade"/> does not name it.</param>
+        internal void Refresh(TacSimTradeAndShipState trade, TacSimHelmState helm = default, Func<string> bound = null)
         {
             float now = Time.unscaledTime;
             // A clock that went back is that of the next picture.
             if (now < _next && _next - now <= Every) return;
             _next = now + Every;
             bool aboard = helm.IsQuiet || trade != null && trade.IsAboard && trade.BerthState.Length > 0;
-            string where = aboard ? TacSimHelmWords.Where(helm, trade) : string.Empty;
+            string where = aboard ? TacSimHelmWords.Where(helm, trade, helm.Board == TacSimHelmBoard.Stopped ? bound?.Invoke() : null) : string.Empty;
             string arrival = aboard ? TacSimHelmWords.ArrivalOf(trade, now) : string.Empty;
             WriteKicker(_place.KickerWith(where).ToUpperInvariant());
             WriteTitle(_place.Title);

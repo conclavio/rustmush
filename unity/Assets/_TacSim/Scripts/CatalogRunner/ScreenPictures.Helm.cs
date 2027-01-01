@@ -80,6 +80,7 @@ namespace TacSim.Tests
             ship["hull_id"] = JsonNode.FromString("#200");
             stage.Server.Frames["port.trade"]["ship"].MergeObjectDelta(ship);
             Stows(stage);
+            WithoutAPlan(stage);
             stage.Server.Frames["space.cockpit"] = Cockpit("docked");
         }
 

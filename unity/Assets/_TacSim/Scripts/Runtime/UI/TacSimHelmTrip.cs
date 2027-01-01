@@ -21,7 +21,8 @@ namespace TacSim.UI
             var trade = hud.Trade;
             if (trade == null) return null;
             if (!string.IsNullOrEmpty(trade.PickedTrip) && trade.PickedTrip != trade.PlanningPort) return (trade.PickedTrip, From.Picked);
-            return DepartureOf(hud) is { } filed ? (filed.To, From.Plan) : ((string, From)?)null;
+            // A plan that was filed elsewhere can begin with the way to this berth, and that is no trip from here.
+            return DepartureOf(hud) is { } filed && filed.To != trade.PlanningPort ? (filed.To, From.Plan) : ((string, From)?)null;
         }
 
         /// <summary>The first departure on the filed plan that is not over, or null.</summary>

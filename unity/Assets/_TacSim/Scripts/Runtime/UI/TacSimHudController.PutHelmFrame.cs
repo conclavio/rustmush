@@ -49,7 +49,7 @@ namespace TacSim.UI
             if (isQuiet) UnitFrames?.ClearTarget();
             // On a pad the panel has a row for each rig that works.
             if (RigProgress != null) RigProgress.StepsBack = HelmState.Board == TacSimHelmBoard.Pad;
-            QuestJournal?.StandAtHelm(HelmState.Board, HelmHasFlight);
+            QuestJournal?.StandAtHelm(HelmState.Board, HelmHasFlight, port => TacSimHelmTrip.VenueOf(this) is { } trip && trip.Venue == port);
         }
 
         /// <summary>
@@ -113,7 +113,7 @@ namespace TacSim.UI
         {
             if (!HelmState.IsQuiet) return;
             // A pick tells nobody, and neither does a plan that somebody filed. The tracker gives its button up for a trip, or takes it back.
-            string trip = HelmState.Board == TacSimHelmBoard.Berth ? TacSimHelmTrip.VenueOf(this)?.Venue : null;
+            string trip = HelmState.Board is TacSimHelmBoard.Berth or TacSimHelmBoard.Pad ? TacSimHelmTrip.VenueOf(this)?.Venue : null;
             if (trip != _trackerTrip)
             {
                 _trackerTrip = trip;

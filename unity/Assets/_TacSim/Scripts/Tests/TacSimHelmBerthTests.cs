@@ -245,6 +245,14 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ADepartureOfThePlanForThisVeryPort_IsNoTrip() => With(rig =>
+        {
+            Plans(rig, to: "ceres");
+            StringAssert.Contains(TacSimHelmDepart.NoDestination, rig.Says);
+            StringAssert.DoesNotContain("Next trip", rig.Says);
+        });
+
+        [Test]
         public void AHeldPlan_SaysWhy_AndNotThatSomethingIsDue() => With(rig =>
         {
             Plans(rig, "held");

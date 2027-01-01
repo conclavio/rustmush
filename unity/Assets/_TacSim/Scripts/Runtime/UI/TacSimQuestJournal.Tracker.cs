@@ -136,17 +136,18 @@ namespace TacSim.UI
 
         private bool _isAtHelm;
         private TacSimHelmBoard _helmBoard;
-        private Func<string, bool> _helmHasFlight;
+        private Func<string, bool> _helmHasFlight, _helmHasTrip;
 
         /// <summary>
         /// The quiet helm stands with this board, or none of it. Its panel has the next act of the quest then, so the card keeps to the steps, and its
-        /// button opens the quest. It gives up a flight only where <paramref name="hasFlight"/> says that the panel leads there.
+        /// button opens the quest. It gives up a flight only where <paramref name="hasFlight"/> says that the panel leads there, and what the ship lacks
+        /// for it only where <paramref name="hasTrip"/> says that the panel has the figures of that very trip.
         /// </summary>
-        internal void StandAtHelm(TacSimHelmBoard board, Func<string, bool> hasFlight)
+        internal void StandAtHelm(TacSimHelmBoard board, Func<string, bool> hasFlight, Func<string, bool> hasTrip)
         {
             if (_helmBoard == board && _helmHasFlight != null) return;
             _helmBoard = board;
-            _helmHasFlight = hasFlight;
+            (_helmHasFlight, _helmHasTrip) = (hasFlight, hasTrip);
             _isAtHelm = board != TacSimHelmBoard.None && board != TacSimHelmBoard.Old;
             SyncStructuredTrackerCard();
         }
@@ -360,6 +361,8 @@ namespace TacSim.UI
             card.Steps = steps.Select(one => new TacSimTrackerStep { Number = one.Number, Title = one.Title, Count = one.Count, State = one.State }).ToList();
 
             var readiness = turnsIn ? null : ReadinessOf(quest);
+            if (_isAtHelm && readiness != null && TryGetFlight(quest, out _, out var trip) && trip.Words == readiness?.Words && TryGetDestinationPortForQuest(quest, out var bound) && _helmHasTrip(bound.PortId))
+                readiness = TryGetHold(quest, out _, out var goods) ? goods : (TacSimQuestReadiness?)null;
             card.Ship = onPad && pad.Line.Length > 0 ? pad.Line : readiness?.Words ?? string.Empty;
             card.IsShipShort = card.Ship == readiness?.Words && readiness is { IsShort: true };
 

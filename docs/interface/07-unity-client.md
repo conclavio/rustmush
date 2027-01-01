@@ -146,8 +146,8 @@ of the hull. The room of the player has a box and `You`. The room of the quest i
 a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. The open
 steps of the tracked quest stand on their rooms as numbers, the same as in the tracker. A license can be got anywhere and
 has none, and neither has a landing site. A press on a room walks there. Short names come from the exits that lead into a
-room. At the helm, on the ground and in the arena the strip at the top, the frame of the player and the minimap are there
-instead.
+room. At [the quiet helm](#the-helm) the place stands there too, with the card of the ship under it in place of the map. In a fight,
+on the ground and in the arena the strip at the top, the frame of the player and the minimap are there instead.
 
 **The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
 out. Without a ship it says `No charter · no ship`.
@@ -164,7 +164,7 @@ the side panel already. An amber key is a quest, a red one is blocked and says w
 
 **On foot the acts of the room stand on the keys 1 to 9** in one panel in the middle (`TacSimQuickBar`), in two rows at most,
 or three beside a side panel. An amber diamond marks what the quest asks for, red what is short of something, green what is
-ready. At the helm the older strip has the same words. Without a connection the acts that send something are off, and a line over the bar says why. With
+ready. At the quiet helm the same panel has the acts of the ship and begins beside the log. Without a connection the acts that send something are off, and a line over the bar says why. With
 the HUD hidden the keys 1 to 9 do nothing, E and F still work, and only the button that brings the HUD back is drawn. It says
 when the connection is lost.
 
@@ -426,9 +426,9 @@ The tab `Sailing plan` (`TacSimSailingDesk`) has three pages with a pill each, a
 it has over the Exchange (`TacSimCallBand` draws both). The window opens on `Runs from here`, and keeps its page while it stays open. A way in
 from elsewhere names its page: the port in a link leads to `Departure`, the row of the plan in the Journal to `Filed plan`.
 
-**No port is picked by the client.** Where a ship can clear for several places and the player has picked none, the page reads `Pick a place`. The
-helm and the quick bar then read `Depart` and `Plan`, and open the page `Departure`. Where there is one place alone, it is that one. The port of
-the quest stands there while the player has picked none.
+**No port is picked by the client.** Where a ship can clear for several places and the player has picked none, the page reads `Pick a place`.
+Where there is one place alone, it is that one. The port of the quest stands there while the player has picked none. Neither of the two counts as picked at the helm, where
+`Depart` leaves.
 
 **Every new order waits under "To file"** (ruled on 2026-12-31), also a single one. Runs, Spreads, both charts, the works, the page `Departure` and the
 form put it there with one press on `Add to the plan`, and nothing is sent. So does a line of a quest or a talk that would file one
@@ -498,6 +498,40 @@ ships. The form at the right makes a purchase, a sale, a wait for the rigs or a 
   moves when a state changes.
 - **What a second press does stands under its order.** Where the list has no room for that line, the foot says it in the place of its own words, since
   a scroll would move the button.
+
+## The helm
+
+`TacSimHelmState` says from `space.cockpit` and `port.trade` which helm stands while the player sits at the controls, and every part asks it, so that there is
+never more than one. **The quiet helm** stands at a berth, on a pad, on a passage and for a ship that has stopped. In an encounter, a belt, free flight and while the ship
+docks by hand the older one stands, with its radar, its frames and its rows of buttons. When the two feeds contradict each other, the board before stays for
+three seconds at most, and then the cockpit counts.
+
+**Around the panel:**
+- **The header** says over the name of the ship where it is (`docked at Ceres Freeport`, `under way for Stickney Yards · leg 1 of 2`), and under it when it arrives.
+- **The card of the ship** (`TacSimShipCard`) has the seat, the hull, the heat, the emissions and the decoys, and a line for what is damaged. A figure is there only when the
+  last frame had it.
+- **The bar** (`TacSimHelmBar`) has the acts of the board on 1 to 9. When the board changes them, the numbers rest for a second, and so they do when an encounter begins
+  or ends. The mouse and the letters work at once.
+- **`Ops`** (`TacSimOpsMenu`) at its end has the emissions (K), the seats, the view of the holotank and, on a passage, `Decouple`. The first U opens the list with it
+  waiting, and the second one sends. If the ship could stop at no port, the server's warning takes the place of the sentence, and one more press goes. Esc closes the list first.
+- **The card of the quest** shows its steps and leaves the next act to the panel. One act is amber over panel, bar and card.
+
+**The panel** (`TacSimHelmDesk`) stands on the bar and grows upward. It has one page for each board:
+
+| Board | What it says | Its acts |
+|---|---|---|
+| On the pad | Each rig with its work or its place, charge and hopper | The next step of the quest, `Recover rig`, `Depart` |
+| At a berth | The next trip, its bars for fuel and provisions, what the filed plan has due | What helps when something is short, `Sail to` for the quest, `Depart` |
+| Arrived | What is aboard, until the player steps ashore or picks a trip | `Cargo and bids` |
+| Cleared, held | When the ship is there, or why the server holds it, in its words | None |
+| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it | `Tow` and `Let go` for a wreck that hangs on the ship |
+| Stopped, a wreck | Why, in the server's words, and the legs that are passed | As under way |
+
+- **The trip is one that the player picked, or the next departure of the filed plan.** The client picks none. `Sail to` and `Fly home` pick it and send nothing.
+- **`Depart` is a clearance (`+ship/undock`) and no order of the plan.** It takes two presses, and it has the reasons, the sentence and the command of the page `Departure`.
+  A departure that stands on the filed plan alone does not go from here, and the panel leads to the plan.
+- **The time that is left stands still in an encounter**, in the header and on the panel.
+- **The bars of rigs at work** stand over the panel, and on a pad within it.
 
 ## The solar chart
 

@@ -67,12 +67,14 @@ namespace TacSim.UI
         {
             _place = place;
             _placeHeader.Show(place);
-            _placeHeader.Refresh(_boundTradeState, HelmState);
+            _placeHeader.Refresh(_boundTradeState, HelmState, StoppedOnTheWayTo);
         }
+
+        private string StoppedOnTheWayTo() => TacSimHelmVoyage.NowOf(this) is { Legs: { Count: > 0 } legs } ? legs[legs.Count - 1].Name : null;
 
         partial void FollowPlace()
         {
-            _placeHeader.Refresh(_boundTradeState, HelmState);
+            _placeHeader.Refresh(_boundTradeState, HelmState, StoppedOnTheWayTo);
             DeckMap.Follow();
             PanelBar.ShowShip(_boundTradeState);
         }

@@ -62,9 +62,10 @@ namespace TacSim.World
 
         /// <summary>Where the ship is, for the line over its name: `docked at Ceres Freeport`, `under way for Stickney Yards · leg 1 of 2`.</summary>
         /// <param name="helm">At the quiet helm its board counts, so that the line and the panel say the same. Without one the trade feed alone does.</param>
-        internal static string Where(TacSimHelmState helm, TacSimTradeAndShipState trade)
+        /// <param name="stoppedOnTheWayTo">The end of the passage that has stopped, when somebody has said it.</param>
+        internal static string Where(TacSimHelmState helm, TacSimTradeAndShipState trade, string stoppedOnTheWayTo = null)
         {
-            string port = trade?.ShipPortName ?? string.Empty, bound = trade?.VoyageDestination ?? string.Empty;
+            string port = trade?.ShipPortName ?? string.Empty, bound = stoppedOnTheWayTo ?? trade?.VoyageDestination ?? string.Empty;
             string At(string words) => port.Length == 0 ? words : $"{words} at {port}";
             string For(string words) => bound.Length == 0 ? words : $"{words} for {bound}";
             var board = helm.IsQuiet ? helm.Board : TacSimHelmState.Of(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null, trade, false, default, 0f).Board;

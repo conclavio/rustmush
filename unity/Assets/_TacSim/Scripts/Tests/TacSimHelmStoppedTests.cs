@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
@@ -44,6 +45,8 @@ namespace TacSim.Tests
                 "Leg 1 to Kirkwood: passed · Leg 2 to Stickney Yards: not reached", TacSimHelmStopped.NoAct,
             }, Lines(stage));
             Assert.AreEqual(TacSimPalette.Red, Kicker(stage, "WRECK").color);
+            stage.Hud.ShowPlace(TacSimPlaceLine.OnShip(new MushRoomView { TacSim = new TacSimRoomAmbient { HullName = "Salt Moth", ClassWord = "Dray", Mark = "FPC-D-0401" } }, "Bridge"));
+            StringAssert.Contains("A WRECK, ON THE WAY TO STICKNEY", stage.Hud.PlaceWords, "the trade feed names no port any more, and the header says it all the same");
             // Each leg is one plain piece by its share of the time: the one behind the ship is light, the other dark, and nothing marks the ship.
             var bar = ((TacSimHelmStopped)stage.Hud.Helm.PageOf(TacSimHelmBoard.Stopped)).Bar;
             var pieces = bar.Root.GetComponentsInChildren<Image>();
