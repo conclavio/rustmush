@@ -127,6 +127,11 @@ namespace TacSim.World
             /// <summary>Null when it asks nothing.</summary>
             public TacSimCoreAsk Ask;
             public TacSimCoreFind Find;
+            /// <summary>Its charge in percent and the field where it stands, or null while nobody has said. The map says both, and a `tv.status` only the field.</summary>
+            internal int? ChargePct;
+            internal (int X, int Y)? Cell;
+            /// <summary>What is in its hopper and what goes in, or null while nobody has said. Only the map says it.</summary>
+            internal (long Kg, long CapacityKg)? Hopper;
             /// <summary>The ship that it is of, or empty when nobody has said.</summary>
             internal string Hull = string.Empty;
 
@@ -207,6 +212,8 @@ namespace TacSim.World
             of.State = rig.Str("state");
             of.Hull = hull;
             of.UnloadsNext = false;
+            var pose = rig["pose"];
+            of.Cell = pose["x_cm"].IsNumber && pose["y_cm"].IsNumber ? ((int)Math.Floor(pose.Long("x_cm") / CellCm), (int)Math.Floor(pose.Long("y_cm") / CellCm)) : ((int, int)?)null;
             ReadDoing(of, rig);
         }
 
@@ -233,8 +240,22 @@ namespace TacSim.World
             {
                 if (!_rigs.TryGetValue(row.Int("slot", 0), out var rig)) continue;
                 rig.UnloadsNext = row.Str("queued", string.Empty).Length > 0;
+                rig.ChargePct = row["charge_pct"].IsNumber ? Math.Min(100, Math.Max(0, row.Int("charge_pct"))) : (int?)null;
+                var cell = row["cell"].AsArray();
+                rig.Cell = cell?.Count >= 2 ? (cell[0].AsInt(0), cell[1].AsInt(0)) : ((int, int)?)null;
+                rig.Hopper = row["hopper_kg"].IsNumber && row["hopper_capacity_kg"].IsNumber ? (Math.Max(0L, row.Long("hopper_kg")), row.Long("hopper_capacity_kg")) : ((long, long)?)null;
                 ReadDoing(rig, row, isMap: true);
             }
+        }
+
+        /// <summary>A field of the map is so wide, in centimeters.</summary>
+        private const double CellCm = 1_000.0;
+
+        /// <summary>The ship has left the site. What the map of it said of the rigs is over, and in the bay their charge changes.</summary>
+        internal void ForgetSite()
+        {
+            foreach (var rig in _rigs.Values) (rig.ChargePct, rig.Cell, rig.Hopper) = (null, null, null);
+            Changes++;
         }
 
         private void ReadDoing(Rig of, JsonNode rig, bool isMap = false)

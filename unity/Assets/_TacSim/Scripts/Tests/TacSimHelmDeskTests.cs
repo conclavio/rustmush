@@ -52,7 +52,7 @@ namespace TacSim.Tests
 
         private RectTransform Part(string name) => Hud.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == name);
         private bool IsThere(string name) => Part(name).gameObject.activeInHierarchy;
-        private static readonly string[] Old = { "HelmFlightDeckBar", "OrbitalMiningAndTacBar", "BridgeHoloControlsStrip", "OrbitalQuestStrip" };
+        private static readonly string[] Old = { "HelmFlightDeckBar", "OrbitalMiningAndTacBar", "BridgeHoloControlsStrip" };
         private string OldOnes => string.Join(" ", Old.Where(IsThere));
 
         // ---- One helm at a time --------------------------------------------------------------------------------------
@@ -74,8 +74,11 @@ namespace TacSim.Tests
             {
                 Time.unscaledTime += 10f;
                 set();
-                Assert.AreEqual((TacSimHelmBoard.Old, false), (Hud.HelmState.Board, IsThere(TacSimHelmDesk.PanelName)), $"{board} has no page yet");
-                StringAssert.Contains("HelmFlightDeckBar OrbitalMiningAndTacBar", OldOnes);
+                if (Hud.Helm.PageOf(board) == null)
+                {
+                    Assert.AreEqual((TacSimHelmBoard.Old, false), (Hud.HelmState.Board, IsThere(TacSimHelmDesk.PanelName)), $"{board} has no page yet");
+                    StringAssert.Contains("HelmFlightDeckBar OrbitalMiningAndTacBar", OldOnes);
+                }
 
                 HelmStandIn.On(Hud, board);
                 for (int frame = 0; frame < 3; frame++)

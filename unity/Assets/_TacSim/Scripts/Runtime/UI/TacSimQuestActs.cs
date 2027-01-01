@@ -306,6 +306,9 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>The title and the next step that the card of the tracker is about, also while it is put away. Empty without one.</summary>
+        internal (string Title, string Next) OnCard => (_card?.Title ?? string.Empty, _card?.Next ?? string.Empty);
+
         /// <summary>The next step is done in the room where the player stands, and it has no window: its instructions say how.</summary>
         private bool IsDoneHere(MushQuestCheckpoint step) =>
             step != null && TacSimStepPlace.Of(step).Is == TacSimStepPlace.Kind.Room && IsRoomOf(step, _shownRoomEntry) &&
