@@ -263,7 +263,8 @@ namespace TacSim.UI
             string port = _hud.PlanAhead.PortAt(at), ledger = it.Good == null ? "t" : TacSimOrderWords.Ledger(it.Good);
             string each = TacSimTradeWords.PerUnit(ledger), unit = ledger.Length == 0 || ledger == "each" ? null : TacSimTradeWords.Amount(2, ledger).Substring(2);
             var row = it.Good == null ? null : TacSimOrderGoods.Of(_hud, buys, port).SelectMany(group => group.Rows).FirstOrDefault(pick => pick.Id == it.Good);
-            string aside = row?.Figure ?? row?.Word;
+            // Of a sale the amount aboard comes before the price.
+            string aside = (buys ? null : row?.Aside) ?? row?.Figure ?? row?.Word;
             if (buys && row?.Figure != null && TacSimPlanFigures.RunsHere(_hud, at)) aside += " here";
             Box(Field("good", "Good", null), "good", new TacSimKitBoxLook { Words = it.Good == null ? null : TacSimOrderWords.NameOf(_hud.Trade, it.Good), Hint = "Pick a good", Aside = aside }, 0f, Wide,
                 () => OpenPicker(_goods, "good", TacSimOrderGoods.Of(_hud, buys, port), it.Good, good => PickGood(good)));
