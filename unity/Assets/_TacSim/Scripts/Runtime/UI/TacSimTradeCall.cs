@@ -102,15 +102,87 @@ namespace TacSim.UI
             if (trade == null || hud.QuestJournal == null) return null;
             var call = Of(hud, TacSimTradeView.ForSale) ?? GoesOn(hud);
             if (call == null) return null;
+            string id = LeadToTheBoard(hud, call);
+            if (id == "call:sail" && page == TacSimSailingPage.Departure && call.SailsTo == hud.SailTo) (call.Act, call.IsTheFlight) = (null, true);
+            return call;
+        }
+
+        /// <summary>Over another window than the Exchange: what is done on its board leads there, and what is done ashore leads out of the ship first.</summary>
+        /// <returns>The id of the act that the call had before.</returns>
+        private static string LeadToTheBoard(TacSimHudController hud, TacSimTradeCall call)
+        {
             string id = call.Act?.Id;
-            bool isAboard = trade.AboardDockedPortHint.Length > 0, isOfTheBoard = id == "call:lot" || id == "call:hold" || id == "call:shop";
+            bool isAboard = hud.Trade.AboardDockedPortHint.Length > 0, isOfTheBoard = id == "call:lot" || id == "call:hold" || id == "call:shop";
             // Goods that are still to be bought at this port. On the board the amount is at hand, and here it is not.
             bool buysHere = call.Act == null && call._isHere && call.Wants != null && hud.PortOfTheBoard.Length > 0;
             if (isOfTheBoard || buysHere)
                 call.Act = isAboard ? StepAshore(hud) : Local("exchange", "Open the Exchange", ToTheBoard(hud, id == "call:lot" ? null : call.Act?.Local));
             else if (call.Act == null && isAboard && call._isHere && call.IsDoneAshore) call.Act = StepAshore(hud);
-            else if (id == "call:sail" && page == TacSimSailingPage.Departure && call.SailsTo == hud.SailTo) (call.Act, call.IsTheFlight) = (null, true);
+            return id;
+        }
+
+        // ---- At the works -------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The same over the sections of the works. What the quest wants there is done with the act of the order itself, or opens the quote that it
+        /// wants, and books nothing. The refit has its button on its own card, so there is none here beside it.
+        /// </summary>
+        internal static TacSimTradeCall OnWorks(TacSimHudController hud, TacSimWorksSection section, List<TacSimWorksOrder> open)
+        {
+            if (hud.Trade == null || hud.QuestJournal == null) return null;
+            var call = Of(hud, TacSimTradeView.ForSale) ?? GoesOn(hud);
+            if (call == null) return null;
+            if (call.Case == TacSimTradeCallCase.Works) call.Act = ActAtTheWorks(hud, section, open, call);
+            else if (call.Case == TacSimTradeCallCase.Refit) call.Act = section == TacSimWorksSection.CoopYard ? null : call.Act;
+            else LeadToTheBoard(hud, call);
+            // It is done outside of the window.
+            if (call.Act?.Command == TacSimRecoverRig.Command) call.Act.After = hud.CloseTradeTerminal;
             return call;
+        }
+
+        private static TacSimAct ActAtTheWorks(TacSimHudController hud, TacSimWorksSection section, List<TacSimWorksOrder> open, TacSimTradeCall call)
+        {
+            var journal = hud.QuestJournal;
+            var step = journal.WorksStepNow;
+            // At another port it is the flight, and there is nothing to do while the works is busy.
+            if (call.SailsTo != null) return call.Act;
+            if (step == null || TacSimQuestProgress.IsWorksBusy(step) || journal.CollectsLater(step)) return null;
+            if (hud.Works.State.Place.Where == TacSimWorksWhere.Aboard) return StepAshore(hud);
+            if (step.Progress?.Stage == "order")
+            {
+                if (BooksForTheQuest(hud, section)) return null;
+                int runs = Math.Max(1, step.Progress.Left);
+                return Local("quote", $"Quote {runs} {(runs == 1 ? "run" : "runs")}", () => QuoteForTheQuest(hud, step));
+            }
+            bool collects = step.Progress?.Stage == "collect";
+            var order = TacSimWorksOrders.OfTheQuest(open, one => collects ? one.Collect : one.Deliver);
+            var act = collects ? order?.Collect : order?.Deliver;
+            // Why it cannot be done stands under the order.
+            if (act?.IsOn != true) return null;
+            if (!TacSimWorksWords.IsOfRecipes(section) && section != TacSimWorksSection.Orders) return Local("orders", "Show the order", () => hud.OpenWorks(TacSimWorksSection.Orders));
+            act = act.Copy();
+            act.Kind = TacSimKitKind.Quest;
+            if (!collects && order.Brings != null) act.Label = $"Deliver {order.Brings}";
+            return act;
+        }
+
+        /// <summary>The quote of what the quest wants, for the player: an order for an organization does not count for it.</summary>
+        private static void QuoteForTheQuest(TacSimHudController hud, MushQuestCheckpoint step)
+        {
+            hud.Works.State.For = null;
+            hud.OpenWorks(hud.Works.State.SectionOf(step.Objective.Recipe), step.Objective.Recipe);
+            if (hud.Works.State.Runs < step.Progress.Left) hud.Works.State.Ask(step.Objective.Recipe, step.Progress.Left);
+        }
+
+        /// <summary>
+        /// Whether the quote that stands in this section is the one that the quest waits for, with all its runs. Then `Book` is the next step of the quest,
+        /// and the band has no button beside it.
+        /// </summary>
+        internal static bool BooksForTheQuest(TacSimHudController hud, TacSimWorksSection section)
+        {
+            var (state, step) = (hud.Works.State, hud.QuestJournal?.WorksStepNow);
+            if (step?.Progress?.Stage != "order" || step.Objective.Market != hud.PortOfTheBoard || state.Asked != step.Objective.Recipe || state.For != null) return false;
+            return section == state.SectionOf(state.Asked) && state.Runs >= Math.Min(Math.Max(1, step.Progress.Left), state.MostRunsOf(state.Asked));
         }
 
         /// <summary>Opens the board, and there what the act would do on it. An amount is not picked: the player has not seen the board yet.</summary>
