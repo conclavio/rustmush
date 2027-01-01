@@ -158,5 +158,74 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { @"port.industry {""sections"":[""bay""]}" }, Asks(TacSimWorksSection.ShipBay));
             CollectionAssert.IsEmpty(stage.Server.Commands.Where(line => line.StartsWith("+works") || line.StartsWith("+bay") || line.StartsWith("@op")));
         }
+
+        /// <summary>Nobody confirms what they could not read: the sentence of the last order comes into the list, and the player can scroll away again.</summary>
+        [Test]
+        public void TheSentenceOfTheLastOrder_ComesIntoView()
+        {
+            using var works = new WorksOrdersStage(server => WorksHas(server, Enumerable.Range(160, 12).Select(id => Order(id)).Reverse().ToArray()));
+            works.Open();
+            var list = works.List.List;
+            list.Show(TacSimWorksOrdersView.RowName + 160);
+            float was = list.Down;
+            Assert.Greater(was, 0f);
+            works.Press("order:160:cancel");
+            Assert.Greater(list.Down, was);
+            list.ToTop();
+            works.Works.Draw();
+            Assert.AreEqual(0f, list.Down);
+        }
+
+        /// <summary>The same for a unit that is taken out of an operation, and for the last captive of a long list.</summary>
+        [TestCase("trade-operations", "op:1:out:#8")]
+        [TestCase("trade-captives", "release:#950")]
+        public void TheSentenceOfTheLastRow_ComesIntoView(string picture, string id)
+        {
+            using var stage = new ScreenStage(new ScreenPicture { Id = "last-row", Before = it =>
+            {
+                ScreenPictures.All.First(one => one.Id == picture).Before?.Invoke(it);
+                if (picture != "trade-captives") return;
+                var rows = it.Server.Frames["port.fleet"]["captives"]["rows"].AsArray();
+                for (int i = 931; i <= 950; i++)
+                {
+                    var one = rows[0].Clone();
+                    one["person_id"] = JsonNode.FromString($"#{i}");
+                    rows.Add(one);
+                }
+            } });
+            stage.Hud.BindWsClient(stage.Server.Client);
+            stage.Pass(ScreenStage.SettleMs);
+            stage.Hud.OpenWorks(picture == "trade-captives" ? TacSimWorksSection.Posture : TacSimWorksSection.Operations);
+            stage.Pass(ScreenStage.SettleMs);
+            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.List;
+            if (picture == "trade-operations")
+            {
+                WorksOrdersStage.Wait(1f);
+                list.Table.OpenOf("op:1").onClick.Invoke();
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            list.Show(id.Replace(":out:", ":unit:"));
+            float was = list.Down;
+            Assert.Greater(was, 0f);
+            CollectionAssert.IsEmpty(Press(stage, id));
+            Assert.Greater(list.Down, was);
+        }
+
+        /// <summary>The tracker counts the orders of the quest while the window is closed, and what the player did elsewhere can have changed what they bring.</summary>
+        [Test]
+        public void WithTheWindowClosed_TheOrdersOfTheQuestAreReadAgain()
+        {
+            using var works = new WorksOrdersStage(server =>
+            {
+                WorksHas(server, Short(Order(172, "metals", 5), Lack(Ore, OreLabel, 18, 50, why: "Mined.", brings: 32)));
+                server.Frames["tacsim.quests"] = Quest("supply", pending: 5);
+            });
+            works.Hud.CloseTradeTerminal();
+            works.Settle();
+            works.Server.Asked.Clear();
+            typeof(TacSimGameCoordinator).GetMethod("RequestPortTradeRefresh", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(works.Stage.Game, null);
+            works.Settle();
+            Assert.AreEqual(1, works.Server.Asked.Count(ask => ask.StartsWith("port.industry") && ask.Contains(@"""orders""")), string.Join("\n", works.Server.Asked));
+        }
     }
 }
