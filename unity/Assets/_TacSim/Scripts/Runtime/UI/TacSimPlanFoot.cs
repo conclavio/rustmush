@@ -98,14 +98,23 @@ namespace TacSim.UI
             return says.Length > 0 ? says : "The game takes these orders as they are.";
         }
 
-        private static string WhenTheyRun(TacSimPlanDraft draft, TacSimSailingPlan plan)
+        /// <summary>The same for new orders behind a stop that is under "To file" as well.</summary>
+        internal const string AfterAStop = "The plan pauses at the stop, and what follows it runs only after you press Resume.";
+
+        /// <summary>That the filed plan goes no further without the player, so that new orders behind it wait for a press on Resume. Null when it goes on by itself.</summary>
+        internal static string WaitsForResume(TacSimSailingPlan plan)
         {
             string Order(int? id) => id.HasValue ? $"Order {id}" : "An order before these";
             if (plan.StopStep is { } stop) return $"{Order(stop.Id)} is a stop. The plan pauses there, and {AfterResume}";
             if (plan.State == "held") return $"{Order(plan.Hold?.StepId)} is held, and {AfterResume}";
-            if (plan.State == "paused") return $"The plan is paused, and {AfterResume}";
+            return plan.State == "paused" ? $"The plan is paused, and {AfterResume}" : null;
+        }
+
+        private static string WhenTheyRun(TacSimPlanDraft draft, TacSimSailingPlan plan)
+        {
+            if (WaitsForResume(plan) is { } waits) return waits;
             int departs = draft.Orders.FindIndex(order => order.Kind == "depart"), stops = draft.Orders.FindIndex(order => order.Kind == "stop");
-            if (stops >= 0 && stops < draft.Orders.Count - 1 && (departs < 0 || stops < departs)) return "The plan pauses at the stop, and what follows it runs only after you press Resume.";
+            if (stops >= 0 && stops < draft.Orders.Count - 1 && (departs < 0 || stops < departs)) return AfterAStop;
             if (departs < 0) return null;
             string port = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(draft.Orders[departs].To);
             string name = draft.Answer.Leaves?.Name is { Length: > 0 } told ? told : TacSimReference.HasPort(port) ? TacSimReference.PortName(port) : null;

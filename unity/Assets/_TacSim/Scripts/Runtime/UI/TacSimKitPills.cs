@@ -157,7 +157,8 @@ namespace TacSim.UI
 
         /// <param name="shares">It gets a width (<see cref="LayOut(float, float, float, float)"/>), which its parts share. Else it is as wide as its words.</param>
         /// <param name="onRaised">It stands on a raised card.</param>
-        internal TacSimKitSegments(Transform parent, string name, Font font, Action<string> pick, bool shares = false, bool onRaised = false)
+        /// <param name="wordsAlone">Each part reads its words alone, also while it is off, so its owner says why. Parts that share a width always do.</param>
+        internal TacSimKitSegments(Transform parent, string name, Font font, Action<string> pick, bool shares = false, bool onRaised = false, bool wordsAlone = false)
         {
             (_shares, _onRaised) = (shares, onRaised);
             Root = TacSimKitChoices.Root(parent, name);
@@ -166,7 +167,7 @@ namespace TacSim.UI
             TacSimChrome.Put(frame, TacSimChrome.Kind.Button, TacSimPalette.PanelSolid, 5f).Wear(new TacSimSkin(new Color(0f, 0f, 0f, 0f), TacSimPalette.Track));
             frame.raycastTarget = false;
             _choices = new TacSimKitChoices(Root, name, font, TacSimLogButton.Look.Segment, 3f, pick);
-            if (shares) _choices.SayWordsAlone();
+            if (shares || wordsAlone) _choices.SayWordsAlone();
         }
 
         internal RectTransform Root { get; }
