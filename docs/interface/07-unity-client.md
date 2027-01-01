@@ -326,6 +326,8 @@ at another port, the head shows the locker here when it is open, and else says t
   in the log.
 - **On History, Jobs and Works the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
   tab, and scrolls from there. The lists have the rest. It never moves a row under the mouse.
+- **The works picks nothing for the player.** Its tab has the catalog, the quote, the orders and the desks, and no card that names
+  the best run, part, port or bid. The web has such cards still, as its advisors.
 
 **The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
 four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
@@ -721,7 +723,7 @@ of the two out by the server's rules. `spreads.json`, in the same folder as the 
 rule of the server is behind those, so there both clients can be wrong together. `studio_advice_parity.json` there holds the
 advice of the studio, for which the same is true.
 
-The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
+The trade windows take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
 too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the
 editor from the repository and in a player from the copy that the builder puts among the fallback packs. After a
 change to a pack or a constant that is in it, the test `client_reference` in `crates/tacsim` fails until the file

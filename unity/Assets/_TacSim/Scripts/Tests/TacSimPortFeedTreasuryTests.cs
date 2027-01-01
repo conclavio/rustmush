@@ -470,42 +470,6 @@ namespace TacSim.Tests
             CollectionAssert.Contains(_server.Asked, TreasuryAsk);
         }
 
-        [Test]
-        public void TheAdvisorTakesTheActOfTheDesk_WithTheSameSecondPress()
-        {
-            OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetProfitAdvisorOpen(true);
-            Follow();
-            var advice = Desk.LatestTreasuryLiquidity;
-            Assert.AreEqual("approval_waiting", advice.Status);
-            Assert.AreEqual(Section(Finance, "accounts")["rows"].AsArray().Sum(row => row.Long("posted_minor")), advice.PostedMinor);
-            _sent.Clear();
-            Assert.IsTrue(Desk.TriggerProfitAdvisorActionForTests("treasury_liq_priority", string.Empty));
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(Desk.TriggerProfitAdvisorActionForTests("treasury_liq_priority", string.Empty));
-            CollectionAssert.AreEqual(new[] { $"@econ/approve #{Row(Finance, "approvals", 0).Str("id")}" }, _sent);
-            Assert.IsTrue(Desk.TriggerProfitAdvisorActionForTests("treasury_liq_open", string.Empty));
-            Assert.IsTrue(Desk.IsTreasuryDeskOpen);
-        }
-
-        [Test]
-        public void AnActOfTheAdvisorThatTheGameRefused_CanGoOutAgain()
-        {
-            OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetProfitAdvisorOpen(true);
-            Follow();
-            _sent.Clear();
-            bool Press() => Desk.TriggerProfitAdvisorActionForTests("treasury_liq_priority", string.Empty);
-            Assert.IsTrue(Press() && Press());
-            Assert.IsFalse(Press(), "it waits for the treasury");
-            string approve = $"@econ/approve #{Row(Finance, "approvals", 0).Str("id")}";
-            CollectionAssert.AreEqual(new[] { approve }, _sent);
-            // The same treasury comes back.
-            Follow();
-            Assert.IsTrue(Press() && Press(), "the button is off for good");
-            CollectionAssert.AreEqual(new[] { approve, approve }, _sent);
-        }
-
         // ---- The lots -----------------------------------------------------------------------------------
 
         [Test]

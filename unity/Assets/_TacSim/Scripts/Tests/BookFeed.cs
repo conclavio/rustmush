@@ -9,8 +9,8 @@ using TacSim.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Gives the History tab and the advisor what `port.finance` would send, for tests of a window without a server. The shapes
-    /// are those of `web/src/lib/fixtures/port/port_finance.json`, which <see cref="TacSimPortFeedTests"/> holds the reader to.
+    /// Gives a window what `port.finance` would send, for tests without a server. The shapes are those of
+    /// `web/src/lib/fixtures/port/port_finance.json`, which <see cref="TacSimPortFeedTests"/> holds the reader to.
     /// </summary>
     internal static class BookFeed
     {
@@ -91,13 +91,5 @@ namespace TacSim.Tests
             return list;
         }
 
-        /// <summary>A button of the advisor has opened the History tab, turned to this good, and sent nothing. Then back.</summary>
-        public static void AssertShows(TacSimHudController hud, List<string> emitted, string good = null)
-        {
-            Assert.AreEqual(TradeTerminalTab.History, hud.ActiveTradeTab);
-            if (good != null) Assert.AreEqual(good, hud.EconomyPanels.SelectedHistoryGood);
-            CollectionAssert.IsEmpty(emitted.FindAll(cmd => cmd == "+debts" || cmd.StartsWith("+market/depth") || cmd.StartsWith("+market/history") || cmd == "+market/mine" || cmd == "+market/orders"));
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
-        }
     }
 }

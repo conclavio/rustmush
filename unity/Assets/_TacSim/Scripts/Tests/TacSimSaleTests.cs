@@ -139,7 +139,6 @@ namespace TacSim.Tests
             // Posted at the same price it pays 1 % for the listing, and 4 % when it is sold.
             Assert.IsTrue(trade.TryEvaluatePersonalPostPricing("industrial_parts", 600m, out var post));
             Assert.AreEqual(gets - 60_000, post.EstHoldProceedsMinor, "an offer of the player's own");
-            Assert.AreEqual(share > 0 ? share : 250, TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(trade, trade.Charter.Statement).CoopSharePermille);
         }
 
         /// <summary>The server goes by where the goods lie. With the ship elsewhere they come out of the locker, and no charter takes a share of that.</summary>

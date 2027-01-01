@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using TacSim.Core;
 using UnityEngine;
@@ -96,27 +95,6 @@ namespace TacSim.World
             /// <summary>A good, or the hull's own id for a hull.</summary>
             public string Output;
             public int OutputQty;
-
-            /// <summary>How much of `good` one batch takes: 0 when it takes none.</summary>
-            public int Takes(string good)
-            {
-                foreach (var input in Inputs)
-                    if (input.Good == good) return input.Qty;
-                return 0;
-            }
-
-            public int Alloys => Takes("structural_alloys");
-            public int Parts => Takes("industrial_parts");
-            public int Boards => Takes("instrument_boards");
-            public int CarbonOre => Takes("carbon_ore");
-            public int StrategicOre => Takes("strategic_ore");
-
-            // Of a recipe that makes a part.
-            public int PartMassKg => GoodMassKg(Output);
-            public int PartVolumeL => GoodVolumeL(Output);
-            public long PartPrice => GoodPrice(Output);
-            /// <summary>What a dockmaster posts for one, or 0 when none buys it. Ceres and Stickney post the same.</summary>
-            public long PartBuyback => PostedBid("ceres", Output)?.PriceMinor ?? 0L;
         }
 
         private static readonly Lazy<Dictionary<string, Recipe>> Recipes = new Lazy<Dictionary<string, Recipe>>(() =>
@@ -166,32 +144,13 @@ namespace TacSim.World
             }
         }
 
-        // ── Hulls ──
-
-        public static int Hull(string unit, string figure) => Int("units", unit, figure);
-        public static int HullTonnes(string unit, string figure = "dry_mass_kg") => Hull(unit, figure) / 1000;
-        /// <summary>A full magazine, in units of the good that fills it, or 0.</summary>
-        public static int Rounds(string unit, string good) => At("units", unit, "rounds")[good].AsInt();
-        /// <summary>The crew-days of stores that a hull's locker holds.</summary>
-        public static int LockerCrewDays(string unit) => Hull(unit, "provisions_kg") / GoodMassKg("provisions");
-        public static int Fit(string fit, string figure) => Int("space_fits", fit, figure);
-        /// <summary>The boxes that fill a fit's rotary magazines.</summary>
-        public static int PdBoxes(string fit)
-        {
-            int box = Int("goods", "pd_box", "rounds_per_unit");
-            return (Fit(fit, "pd_rounds") + box - 1) / box;
-        }
-
         // ── Ports ──
 
         public sealed class Bid
         {
-            public string Org;
-            public string Buyer;
             public string Good;
             public long PriceMinor;
             public int Cap;
-            public int PerIcDay;
             /// <summary>What `qty` units bring at this bid: no more of them than the house takes.</summary>
             public long Worth(int qty) => PriceMinor * Math.Min(qty, Cap);
         }
@@ -222,14 +181,6 @@ namespace TacSim.World
         public static string BodyOfPort(string id) => Text("ports", id, "body");
         /// <summary>Whether it is a mining site, and no port with a market.</summary>
         public static bool IsSite(string id) => HasPort(id) && Text("ports", id, "role") == "extraction";
-        /// <summary>A port's name with the world that it is at, where the name does not say it.</summary>
-        public static string PortWithBody(string id)
-        {
-            string name = PortName(id);
-            string body = Text("ports", id, "body");
-            string world = char.ToUpperInvariant(body[0]) + body.Substring(1);
-            return name.StartsWith(world, StringComparison.Ordinal) ? name : $"{name} ({world})";
-        }
 
         public static List<Bid> PostedBids(string port)
         {
@@ -237,12 +188,9 @@ namespace TacSim.World
             foreach (var bid in At("ports", port, "bids").AsArray())
                 bids.Add(new Bid
                 {
-                    Org = bid["org"].AsString(),
-                    Buyer = bid["buyer"].AsString(),
                     Good = bid["good"].AsString(),
                     PriceMinor = bid["price_minor"].AsLong(),
-                    Cap = bid["cap"].AsInt(),
-                    PerIcDay = bid["per_ic_day"].AsInt()
+                    Cap = bid["cap"].AsInt()
                 });
             return bids;
         }
@@ -272,42 +220,6 @@ namespace TacSim.World
             }
             return best;
         }
-
-        /// <summary>The posted ask for `good` at `port`, or 0 when nobody there sells it.</summary>
-        public static long PostedAsk(string port, string good) => At("ports", port, "asks")[good].AsLong();
-
-        /// <summary>The lowest posted ask for `good` at any port, or 0.</summary>
-        public static long BestPostedAsk(string good, out string port)
-        {
-            long best = 0L;
-            port = string.Empty;
-            foreach (string id in MarketPortIds)
-            {
-                long ask = PostedAsk(id, good);
-                if (ask <= 0L || (best > 0L && ask >= best)) continue;
-                best = ask;
-                port = id;
-            }
-            return best;
-        }
-
-        /// <summary>A figure of a port's workshop, works or yard, or 0 when the port has none.</summary>
-        public static int Shop(string port, string kind, string figure) =>
-            HasPort(port) ? At("ports", port, "facilities")[kind][figure].AsInt() : 0;
-
-        /// <summary>A workshop's rate as the desks write it: `1.20x`.</summary>
-        public static string WorkshopRate(string port) =>
-            (Shop(port, "workshop", "multiplier_permille") / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + "x";
-
-        public static JsonNode Lease(string word)
-        {
-            foreach (var lease in At("leases").AsArray())
-                if (lease["word"].AsString() == word) return lease;
-            throw new KeyNotFoundException($"{FileName} has no lease of a {word}.");
-        }
-
-        /// <summary>Whole credits, with a comma between the thousands: `1,500cr`.</summary>
-        public static string Credits(long minor) => (minor / 100L).ToString("N0", CultureInfo.InvariantCulture) + "cr";
 
         /// <summary>How far from the sun a body is, in AU: a moon as far as its planet.</summary>
         public static double SolarAu(string body)

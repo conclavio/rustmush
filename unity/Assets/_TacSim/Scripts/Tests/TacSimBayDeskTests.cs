@@ -64,42 +64,6 @@ namespace TacSim.Tests
             Assert.IsNull(Order("mend:drive"));
         }
 
-        [Test]
-        public void TheRepairBudget_PutsIntoOneOrderWhatTheBalancePaysFor_TheCheapestFirst()
-        {
-            const string refused = @"""can_order"":false,""order_blocked_text"":""The workshop has no radar, mark 1 in its stores.""";
-            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("rebuild:hull", 400), TacSimBayRows.Job("mend:drive", 300), TacSimBayRows.Job("rearm:cannon", 250),
-                TacSimBayRows.Job("replace:radar", 500, refused), TacSimBayRows.Job("mend:paint", 150));
-            var plan = TacSimBayDesk.Budget(bay, 80_000);
-            Assert.AreEqual("Fund 3/5 Now", plan.Label);
-            Assert.AreEqual("3 of the 5 jobs of Phoenix (#77) go into one order for 700cr, the cheapest first.", plan.Note);
-            Assert.AreEqual("+bay/order #77=mend:drive,rearm:cannon,mend:paint", plan.Order.Command);
-            Assert.AreEqual("Your balance does not pay for the cheapest job, 150cr.", TacSimBayDesk.Budget(bay, 10_000).Note);
-            Assert.AreEqual("Balance Unknown", TacSimBayDesk.Budget(bay, null).Label);
-            Assert.AreEqual("Nothing To Order", TacSimBayDesk.Budget(TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("replace:radar", 500, refused)), 80_000).Label);
-            Assert.AreEqual("No Quoted Repairs", TacSimBayDesk.Budget(TacSimBayRows.Of(), 80_000).Label);
-            Assert.AreEqual("No Quoted Repairs", TacSimBayDesk.Budget(TacSimBayRows.Of(@"""quote"":null"), 80_000).Label);
-            Assert.AreEqual("Work Unknown", TacSimBayDesk.Budget(null, 80_000).Label);
-            Assert.AreEqual("Work Unknown", TacSimBayDesk.Budget(TacSimBayDesk.FactsOf(JsonNode.NewObject()), 80_000).Label);
-            // Two parts from the stores are never one order.
-            var parts = TacSimBayDesk.Budget(TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("replace:radar", 400), TacSimBayRows.Job("replace:sight", 500)), 1_000_000);
-            Assert.AreEqual("+bay/order #77=replace:radar", parts.Order.Command);
-        }
-
-        [Test]
-        public void TheCards_AreToldWhatIsNotKnown()
-        {
-            Assert.IsNull(TacSimBayDesk.FactsOf(JsonNode.Null));
-            var nothing = TacSimBayDesk.FactsOf(JsonNode.NewObject());
-            Assert.IsNull(nothing.NeedsRepair);
-            Assert.IsNull(nothing.ShortOfRounds);
-            Assert.IsNull(nothing.HasOpenOrder);
-            Assert.IsNull(nothing.LaborMinor);
-            var sound = TacSimBayRows.Of();
-            Assert.AreEqual((false, false, false, 0L), (sound.NeedsRepair, sound.ShortOfRounds, sound.HasOpenOrder, sound.LaborMinor));
-            Assert.IsTrue(TacSimBayRows.Of(@"""magazines"":[{""rounds"":2,""rounds_max"":4}]").ShortOfRounds);
-            Assert.IsNull(TacSimBayRows.Of(@"""magazines"":null").ShortOfRounds);
-        }
     }
 
     /// <summary>Rows of `bay` for tests. The twins of `bayRow` and `bayJob` in `heldFeeds.ts`.</summary>
@@ -133,8 +97,5 @@ namespace TacSim.Tests
             foreach (var job in jobs) row["quote"]["jobs"].Add(job);
             return row;
         }
-
-        /// <summary>What the planner cards make of that row.</summary>
-        public static TacSimBayFacts Of(string over = "", params JsonNode[] jobs) => TacSimBayDesk.FactsOf(Row(over, jobs));
     }
 }

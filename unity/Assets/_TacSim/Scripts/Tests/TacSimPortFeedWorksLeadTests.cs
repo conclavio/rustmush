@@ -15,7 +15,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string BookFive = "+works/order metals 5";
-        /// <summary>How high the pane is at the least, with the strip of the margins and the banner of a quest above it.</summary>
+        /// <summary>How high the pane is at the least, with the banner of a quest above it.</summary>
         private const float LowestPane = 90f;
 
         /// <summary>The server's answer about so many runs of metal ore milling.</summary>
@@ -243,6 +243,25 @@ namespace TacSim.Tests
             OpenWorks();
             StringAssert.Contains("Metal ore milling (2 units of work, about 5 min)", Words("IndCat_metals"));
             StringAssert.DoesNotContain("WU", Words("IndustryCatalogPanel"));
+        }
+
+        // The rows are built with the HUD, before the server has said how fast the clock of the game runs.
+        [Test]
+        public void TheCatalog_HasTheTimesOfTheServersRate_AsSoonAsTheTabOpens()
+        {
+            try
+            {
+                foreach (var frame in _server.Frames.Values.Where(frame => frame["ic_rate"] != null))
+                    frame["ic_rate"] = JsonNode.FromLong(12);
+                OpenTrade(TradeTerminalTab.Exchange);
+                Assert.AreEqual(12.0, TacSimIcRate.Now);
+                _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry);
+                StringAssert.Contains("Metal ore milling (2 units of work, about 10 min)", Words("IndCat_metals"));
+            }
+            finally
+            {
+                TacSimIcRate.Clear();
+            }
         }
     }
 }

@@ -103,9 +103,9 @@ namespace TacSim.UI
         }
 
         /// <summary>Asks for the treasury and the lots while they are on the screen. It may run in every frame.</summary>
-        private void FollowTreasury(PortFeedStore feeds, bool history, bool advisor)
+        private void FollowTreasury(PortFeedStore feeds, bool history)
         {
-            _treasuryFeed.Follow((history && IsTreasuryDeskOpen) || advisor, feeds);
+            _treasuryFeed.Follow(history && IsTreasuryDeskOpen, feeds);
             if (!_treasuryFeed.IsShown) return;
             bool due = false;
             foreach (string list in TacSimTreasury.Lists) due |= _treasuryAgain[list].IsDue(_treasuryFeed.View(list));
@@ -158,59 +158,12 @@ namespace TacSim.UI
             yield return TacSimAct.Free("LINEAGE", TacSimEconomyParsers.FormatInvLotInspectCommand(lot));
         }
 
-        /// <summary>What the advisor takes from the treasury and from the charter, to know when it draws again.</summary>
-        private string TreasuryDigest()
-        {
-            if (!_treasuryFeed.IsShown) return null;
-            var charter = _resolveTradeState?.Invoke()?.Charter;
-            return string.Join("\n", TacSimTreasury.Lists.Select(list => _treasuryFeed.View(list).Data?.ToJson())) +
-                   charter?.Coop.Data?.ToJson() + charter?.License.Data?.ToJson() + _advised.IsOut(_treasuryFeed.View("accounts"));
-        }
-
-        private readonly TacSimSentWords _advised = new TacSimSentWords((_, _) => new List<string>());
-
-        /// <summary>An act that an advisor names. It is that of its own desk, with the same second press.</summary>
-        private Button CreateAdvisedButton(Transform card, TacSimAct act)
-        {
-            var view = _treasuryFeed.View("accounts");
-            bool isOut = _advised.IsOut(view);
-            Text label = null;
-            Button btn = null;
-            void Show(bool armed)
-            {
-                // The cards can be drawn anew without this act while it waits.
-                if (label != null) label.text = armed ? $"CONFIRM {act.Label}" : act.Label;
-                TacSimKitLook.Dress(btn, armed, false, () => _twice.TimeLeft);
-            }
-            btn = CreateButton(card, isOut ? "SENT" : act.Label, new Color(0.50f, 0.18f, 0.20f), () =>
-            {
-                if (!btn.interactable) return;
-                if (!_twice.Press(act.Command, act.Names, Show))
-                {
-                    NotifyIndustryConfirm($"Press again to send: {act.Names} {act.Command}");
-                    return;
-                }
-                SendTreasuryAct(act.Command);
-                _resolveTradeState?.Invoke()?.Charter.AskCharter();
-                _advised.Send(act.Command, _treasuryFeed.View("accounts"), () => { });
-                btn.interactable = false;
-                label.text = "SENT";
-                TacSimKitLook.Dress(btn, false, true, null);
-            });
-            label = btn.GetComponentInChildren<Text>();
-            btn.interactable = !isOut;
-            if (!isOut) _twice.Redrawn(act.Command, act.Names, Show);
-            else TacSimKitLook.Dress(btn, false, true, null);
-            return btn;
-        }
-
         /// <summary>Another character plays.</summary>
         private void ForgetTreasury()
         {
             foreach (var rows in _treasuryRows.Values) rows.Forget();
             _composerRows?.Forget();
             _lotRows?.Forget();
-            _advised.Forget();
             if (_lotPartInput != null) _lotPartInput.text = string.Empty;
         }
     }

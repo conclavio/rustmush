@@ -53,18 +53,17 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheCards_ReadTheTonnesOfAClaim_AndCountOneThatDoesNotRead()
+        public void TheGroundChart_ReadsTheTonnesOfAClaim_AndCountOneThatDoesNotRead()
         {
             var dark = ClaimsFeed.Own("ahuna", "Ahuna Flank", "D", 1, 2);
             dark["claim"].AsObject().Remove("worked_t");
             var facts = ClaimsFeed.Facts(ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), dark);
-            CollectionAssert.AreEqual(new[] { ("ahuna", "C", 100, true), ("kerwan", "A", 38, false) }, facts.Claims.Select(claim => (claim.Venue, claim.Block, claim.WorkedPct, claim.CanRenew)));
-            Assert.AreEqual((1, 3, 200_000L), (facts.Unread, facts.Held, facts.RenewFeeMinor));
+            CollectionAssert.AreEqual(new[] { ("ahuna", "C", 40, 40, true), ("kerwan", "A", 15, 40, false) }, facts.Claims.Select(claim => (claim.Venue, claim.Block, claim.WorkedT, claim.FloorT, claim.CanRenew)));
+            Assert.AreEqual((1, 200_000L), (facts.Unread, facts.RenewFeeMinor));
             var ofAnOrganization = ClaimsFeed.Own("ahuna", "Ahuna Flank", "E", 1, 2);
             ofAnOrganization["claim"]["player_held"] = JsonNode.FromBool(false);
             Assert.IsEmpty(ClaimsFeed.Facts(ofAnOrganization).Claims, "the player does not renew it");
             Assert.IsNull(TacSimFieldDesk.ClaimFacts(null));
-            Assert.IsNull(TacSimFieldDesk.RigFacts(null));
         }
     }
 }

@@ -37,31 +37,6 @@ namespace TacSim.UI
         public List<TacSimBayLine> Lines = new List<TacSimBayLine>();
     }
 
-    /// <summary>What the cash pays for, for the repair budget of the profit advisor.</summary>
-    internal sealed class TacSimRepairBudget
-    {
-        /// <summary>`ok` when it pays for all, `warn` for some or none, `neutral` when there is nothing to pay for.</summary>
-        public string Tone = "warn";
-        public string Label = string.Empty;
-        public string Note = string.Empty;
-        public TacSimBayAct Order;
-    }
-
-    /// <summary>What the planner cards read of a hull in the bay. Null in a field stands for "not known".</summary>
-    public sealed class TacSimBayFacts
-    {
-        public bool? NeedsRepair;
-        public bool? ShortOfRounds;
-        public bool? HasOpenOrder;
-        /// <summary>Her whole row.</summary>
-        internal JsonNode Row = JsonNode.Null;
-        internal List<JsonNode> Jobs = new List<JsonNode>();
-        /// <summary>The labor of the quote: parts and rounds cost the same at every port. Null when nothing is quoted.</summary>
-        public long? LaborMinor;
-        /// <summary>What all her work takes from the hold, by good.</summary>
-        internal List<(string Good, int Units)> FromHold = new List<(string Good, int Units)>();
-    }
-
     /// <summary>
     /// The bay desk (doc 53 unit CL.35): what `bay` of `port.industry` says of one hull, and what the player may have done to
     /// her, as `docs/interface/08-panel-feeds.md` describes it. The twins are `bayDesk.ts` on the web and `bay.rs` of the
@@ -404,68 +379,6 @@ namespace TacSim.UI
                 sum += job.Long("cost_minor") + job.Long("part_minor");
             }
             return (TacSimEconomyParsers.FormatMinorCreditsCompact(sum), sum, null);
-        }
-
-        // ---- For the cards of the profit advisor --------------------------------------------------------
-
-        /// <summary>The cheapest jobs first, as many as <paramref name="cashMinor"/> pays for in one order. Null while no balance was read.</summary>
-        public static TacSimRepairBudget Budget(TacSimBayFacts bay, long? cashMinor)
-        {
-            TacSimRepairBudget None(string label, string note, string tone = "warn") => new TacSimRepairBudget { Label = label, Note = note, Tone = tone };
-            if (bay == null || (!IsNullIn(bay.Row, "quote") && ListOf(bay.Row["quote"]["jobs"]) == null)) return None("Work Unknown", "What her work costs is unknown.", "neutral");
-            if (bay.Jobs.Count == 0) return None("No Quoted Repairs", "The bay quotes no work on her.", "neutral");
-            if (cashMinor == null) return None("Balance Unknown", "Your balance was not read, so what it pays for is unknown.");
-            bool away = IsAway(bay.Row);
-            long PriceOf(IReadOnlyList<JsonNode> jobs) => PriceTogether(jobs, away).Minor ?? long.MaxValue;
-            var open = bay.Jobs.Where(job => Is(job, "can_order", true)).OrderBy(job => PriceOf(new[] { job })).ToList();
-            if (open.Count == 0) return None("Nothing To Order", "The bay takes none of her jobs now. The bay desk says why.");
-            var picked = new List<JsonNode>();
-            foreach (var job in open)
-            {
-                picked.Add(job);
-                if (PriceOf(picked) > cashMinor.Value) picked.RemoveAt(picked.Count - 1);
-            }
-            if (picked.Count == 0)
-            {
-                var (cheapest, _, why) = PriceTogether(new[] { open[0] }, away);
-                return None("Short of Cash", why ?? $"Your balance does not pay for the cheapest job, {cheapest}.");
-            }
-            bool all = picked.Count == bay.Jobs.Count;
-            return new TacSimRepairBudget
-            {
-                Tone = all ? "ok" : "warn",
-                Label = all ? $"All {picked.Count} Funded" : $"Fund {picked.Count}/{bay.Jobs.Count} Now",
-                Note = $"{picked.Count} of the {bay.Jobs.Count} jobs of {Title(bay.Row)} go into one order for {PriceTogether(picked, away).Price}, the cheapest first.",
-                Order = OrderPicked(bay.Row, picked.ConvertAll(job => Said(job, "selector")))
-            };
-        }
-
-        public static TacSimBayFacts FactsOf(JsonNode row)
-        {
-            if (row == null || !row.IsObject) return null;
-            var jobs = ListOf(row["quote"]["jobs"]) ?? new List<JsonNode>();
-            var labor = jobs.ConvertAll(job => Number(job, "cost_minor"));
-            return new TacSimBayFacts
-            {
-                NeedsRepair = row["needs_repair"].Kind == JsonKind.Bool ? row.Bool("needs_repair") : (bool?)null,
-                ShortOfRounds = IsShortOfRounds(row),
-                HasOpenOrder = row.ContainsKey("last_order") ? row["last_order"].Str("status") == "open" : (bool?)null,
-                Row = row,
-                Jobs = jobs,
-                LaborMinor = row["quote"].IsObject && !labor.Contains(null) ? labor.Sum() : null,
-                FromHold = (ListOf(row["quote"]["draws"]) ?? new List<JsonNode>())
-                    .Where(draw => draw.Str("source") == "hold" && draw["good"].Kind == JsonKind.String && draw["units"].IsNumber)
-                    .Select(draw => (draw.Str("good"), draw.Int("units"))).ToList()
-            };
-        }
-
-        private static bool? IsShortOfRounds(JsonNode row)
-        {
-            var parts = ListOf(row["components"]);
-            var loads = ListOf(row["magazines"]);
-            bool isShort = (parts ?? new List<JsonNode>()).Concat(loads ?? new List<JsonNode>())
-                .Any(mount => mount["rounds"].IsNumber && mount["rounds_max"].IsNumber && mount.Long("rounds") < mount.Long("rounds_max"));
-            return isShort ? true : parts == null || loads == null ? (bool?)null : false;
         }
     }
 }

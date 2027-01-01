@@ -62,6 +62,22 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+tv/2/launch mind=filed:42 org=house_kestrel go" }, _sent);
         }
 
+        [Test]
+        public void TheRigsButtonOfThePosture_OpensTheWorldWindowOverTheTradeWindow_AndSendsNothing()
+        {
+            OpenPosture();
+            Transform PartOfTheHud(string name) => _coord.Hud.GetComponentsInChildren<Transform>(true).Single(part => part.name == name);
+            Transform trade = PartOfTheHud("TradeAndSailingTerminal"), world = PartOfTheHud("SceneAndSignalIntelModal");
+            Assert.IsFalse(_coord.Hud.SceneIntelModal.IsOpen);
+            Desk.IndustryTabBody.GetComponentsInChildren<Button>().Single(button => Label(button) == "Rigs & Cabs").onClick.Invoke();
+            Assert.IsTrue(_coord.Hud.SceneIntelModal.IsOpen);
+            Assert.AreEqual(SceneIntelTab.FieldRigs, _coord.Hud.SceneIntelModal.ActiveTab);
+            Assert.IsTrue(trade.gameObject.activeInHierarchy);
+            Assert.AreSame(trade.parent, world.parent);
+            Assert.Greater(world.GetSiblingIndex(), trade.GetSiblingIndex());
+            CollectionAssert.IsEmpty(_sent);
+        }
+
         // Where a captive is set down goes by where the ship lies, and only the hint of `hulls` tells of that.
         [Test]
         public void TheCaptivesAreAskedForAgain_WhenTheShipHasChanged()

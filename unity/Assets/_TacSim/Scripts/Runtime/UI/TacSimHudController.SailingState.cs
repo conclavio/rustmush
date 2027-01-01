@@ -35,7 +35,6 @@ namespace TacSim.UI
             _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
             _askHullsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
             if (!view.Old && leg > 0) _askHullsAt = Math.Min(_askHullsAt, Time.unscaledTime + (float)leg.Value);
-            if (EconomyPanels != null) EconomyPanels.SailingPlan = SailingPlan;
             CharacterSheet?.ShowSailingPlan(SailingPlan);
             OpsDirectory?.ShowSailingPlan(SailingPlan);
         }
