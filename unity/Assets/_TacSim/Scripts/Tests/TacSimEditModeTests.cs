@@ -23764,21 +23764,21 @@ namespace TacSim.Tests
                 hud.BugReportModal.HandleSubmitClicked();
                 Assert.IsFalse(hud.BugReportModal.IsOpen, "BugReportModal must auto-close once submission succeeds");
 
-                // 8. StatusStrip exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
+                // 8. StatusStrip exists, HelmFlightDeckBar sits cleanly above QuickActionStrip
                 UnityEngine.RectTransform clockPillRt = null;
-                UnityEngine.RectTransform focusStripRt = null;
+                UnityEngine.RectTransform actionStripRt = null;
                 UnityEngine.RectTransform helmBarRt = null;
                 foreach (var tr in rootGo.GetComponentsInChildren<UnityEngine.RectTransform>(true))
                 {
                     if (tr.name == "StatusStrip") clockPillRt = tr;
-                    else if (tr.name == "ContextFocusStrip") focusStripRt = tr;
+                    else if (tr.name == "QuickActionStrip") actionStripRt = tr;
                     else if (tr.name == "HelmFlightDeckBar") helmBarRt = tr;
                 }
                 Assert.IsNotNull(clockPillRt, "StatusStrip must be present in top-right HUD");
-                Assert.IsNotNull(focusStripRt);
+                Assert.IsNotNull(actionStripRt);
                 Assert.IsNotNull(helmBarRt);
-                Assert.GreaterOrEqual(helmBarRt.offsetMin.y, focusStripRt.offsetMax.y + 2f,
-                    "HelmFlightDeckBar must sit strictly above ContextFocusStrip so ACCEL BURN never overlaps");
+                Assert.GreaterOrEqual(helmBarRt.offsetMin.y, actionStripRt.offsetMax.y + 2f,
+                    "HelmFlightDeckBar must sit strictly above QuickActionStrip");
 
                 // 9. SpaceFlightController hides BowDockingRig when not docking (no phantom ship 90 deg starboard) and seals hull Animators
                 var spaceGo = new UnityEngine.GameObject("SpaceStageWave195");

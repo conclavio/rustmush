@@ -89,7 +89,6 @@ namespace TacSim.UI
 
         private void BuildHelmFlightDeckBar(Transform parent)
         {
-            // Anchored strictly above ContextFocusStrip (`y = 68..92`) so `ACCEL BURN ->` never overlaps the focus line below!
             _helmFlightBar = CreatePanel(parent, "HelmFlightDeckBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 96f), new Vector2(-16f, 144f), new Color(0.03f, 0.09f, 0.15f, 0.94f));
 
             // ---- CLEAN PRIMARY FLIGHT / TRANSIT MODE (default when Ops drawer is collapsed) ----

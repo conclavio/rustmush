@@ -128,16 +128,42 @@ namespace TacSim.UI
                 _isSmallByHand = null;
             }
             _tracker.SetSmall(IsTrackerCollapsed);
-            _tracker.StandAt(walks ? TrackerTopOnFoot : TrackerTopUnderMap, walks ? (float?)null : TrackerMostUnderMap);
+            // At the quiet helm the corner is free as on foot.
+            bool isFree = walks || _isAtHelm;
+            _tracker.StandAt(isFree ? TrackerTopOnFoot : TrackerTopUnderMap, isFree ? (float?)null : TrackerMostUnderMap);
             _tracker.SetShown(HasPinnedObjective && !rightCornerBusy && stage != TacSimActiveStage.SimulatorArena);
         }
+
+        private bool _isAtHelm;
+        private TacSimHelmBoard _helmBoard;
+        private Func<string, bool> _helmHasFlight;
+
+        /// <summary>
+        /// The quiet helm stands with this board, or none of it. Its panel has the next act of the quest then, so the card keeps to the steps, and its
+        /// button opens the quest. It gives up a flight only where <paramref name="hasFlight"/> says that the panel leads there.
+        /// </summary>
+        internal void StandAtHelm(TacSimHelmBoard board, Func<string, bool> hasFlight)
+        {
+            if (_helmBoard == board && _helmHasFlight != null) return;
+            _helmBoard = board;
+            _helmHasFlight = hasFlight;
+            _isAtHelm = board != TacSimHelmBoard.None && board != TacSimHelmBoard.Old;
+            SyncStructuredTrackerCard();
+        }
+
+        /// <summary>The trip of the panel is another one.</summary>
+        internal void RedrawAtHelm() => SyncStructuredTrackerCard();
+
+        /// <summary>What the button does at the quiet helm. Only handing in and verifying stay: the panel has neither.</summary>
+        private TacSimAct AtHelm(TacSimAct main, TacSimAct opens, bool isVerify) =>
+            !_isAtHelm || main == null || main.Kind == TacSimKitKind.Ready || isVerify || FlightOf(main) is { } port && !_helmHasFlight(port) ? main : opens;
 
         /// <summary>Another character plays.</summary>
         private void ForgetTracker()
         {
             _putAway = string.Empty;
             _isPutAway = false;
-            _card = null;
+            (_card, _flight) = (null, null);
             TrackedQuestKey = PinnedCategory = PinnedTitle = PinnedDetail = string.Empty;
             _trackerDesk?.Forget();
             _tracker?.SetShown(false);
@@ -267,6 +293,7 @@ namespace TacSim.UI
         private TacSimTrackerCard CardNow()
         {
             TacSimTrackerCard card;
+            _flight = null;
             var active = GetTrackedActiveQuest();
             var offer = active == null ? GetOfferToTrack() : null;
             if (active != null) card = CardOf(active);
@@ -342,7 +369,9 @@ namespace TacSim.UI
             PutWay(card, entry, RoomNameOf(quest, entry));
             if (anywhere) (card.Place, card.PlaceNote, card.Room, card.Far, card.Walk, card.IsElsewhere) = ("Anywhere", string.Empty, string.Empty, string.Empty, string.Empty, false);
 
-            card.Main = MainOf(quest, card, rigFirst, onPad, pad, entry);
+            var main = MainOf(quest, card, rigFirst, onPad, pad, entry);
+            _flight = FlightOf(main);
+            card.Main = AtHelm(main, OpensQuest(quest), isVerify: main.Id == VerifyId(quest));
             card.Aside = Aside("Unpin");
             return card;
         }
@@ -377,9 +406,11 @@ namespace TacSim.UI
             PutWay(card, next.GiverRoomEntry, next.GiverRoomName);
             QuestDestinationHint there = default;
             bool sails = CanSail && PortIdHere.Length > 0 && TryGetNextGuidedOfferDestination(PortIdHere, out there);
-            card.Main = sails && (!card.IsShipShort || !HasRoute) ? SailTo(there)
+            var main = sails && (!card.IsShipShort || !HasRoute) ? SailTo(there)
                 // On her way there is no plan to make, and from the room itself no way leads there.
                 : RouteAct() ?? (LeadsTo(next.GiverRoomEntry) ? RouteTo(next.GiverRoomEntry) : OpensJournal());
+            _flight = FlightOf(main);
+            card.Main = AtHelm(main, OpensJournal(), isVerify: false);
             return card;
         }
 
@@ -477,7 +508,10 @@ namespace TacSim.UI
         private const string Sails = "sail:";
 
         /// <summary>The port that the next step of the tracked quest is a flight to from this berth, by the card of the tracker, or null. It says so also while the card is put away.</summary>
-        internal string NextFlight => CanSail && _card?.Main?.Id is { } id && id.LastIndexOf(Sails, StringComparison.Ordinal) is >= 0 and var at ? id.Substring(at + Sails.Length) : null;
+        internal string NextFlight => CanSail && _card != null ? _flight : null;
+        private string _flight;
+
+        private static string FlightOf(TacSimAct act) => act?.Id is { } id && id.StartsWith(Sails, StringComparison.Ordinal) ? id.Substring(Sails.Length) : null;
 
         /// <summary>Picks the port and opens the desk where the departure is made. It never departs.</summary>
         private TacSimAct SailTo(QuestDestinationHint to) => new TacSimAct
@@ -489,10 +523,15 @@ namespace TacSim.UI
             },
         };
 
+        private static string VerifyId(MushActiveQuest quest) => $"q:{quest.Key}:verify";
+
+        private TacSimAct OpensQuest(MushActiveQuest quest) =>
+            new TacSimAct { Id = $"q:{quest.Key}:open", Label = "Open quest", Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+
         private TacSimAct MainOf(MushActiveQuest quest, TacSimTrackerCard card, bool rigFirst, bool onPad, TacSimPadAct pad, string entry)
         {
             string id = card.Subject;
-            var opens = new TacSimAct { Id = $"{id}:open", Label = "Open quest", Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+            var opens = OpensQuest(quest);
             bool verifies = VerifiesNow(quest);
             if (onPad && (rigFirst || !(quest.CanFinishNow || verifies)))
             {
@@ -506,7 +545,7 @@ namespace TacSim.UI
             if (quest.CanFinishNow)
                 return new TacSimAct { Id = $"{id}:turnin", Label = "Turn in", Kind = TacSimKitKind.Ready, Local = () => OpenPage(quest.TurnInId, quest.Key) };
             if (verifies)
-                return new TacSimAct { Id = $"{id}:verify", Label = "Verify", Kind = IsReadyToTurnIn(quest) ? TacSimKitKind.Ready : TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+                return new TacSimAct { Id = VerifyId(quest), Label = "Verify", Kind = IsReadyToTurnIn(quest) ? TacSimKitKind.Ready : TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
             if (DeskHere(quest, out string desk, out string command)) return Opens($"{id}:desk", desk, command, TacSimKitKind.Way);
             // Without the goods no counter is the next place. The page knows where they come from.
             if (LacksOre(quest) || !card.IsElsewhere && !RecordsNext(quest) && HasNoneToSell(NextStepOf(quest))) return WayOn(quest) ?? opens;

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace TacSim.World
 {
@@ -26,6 +28,12 @@ namespace TacSim.World
         /// <summary>The same as a part of a line, such as the one in the header: `arrives in 4 h 00 min`.</summary>
         internal static string Arrives(long? seconds) => !(seconds is { } left) ? UnknownTime : left <= 0L ? DueNow : $"arrives in {TimeLeft(left)}";
 
+        /// <summary>The same for the ship of the player, for the header. Nothing when it is on no passage, or when nobody has said: then the header says something else there.</summary>
+        internal static string ArrivalOf(TacSimTradeAndShipState trade, float now) =>
+            trade == null || !trade.IsOnPassage ? string.Empty
+            : trade.SecondsUntilArrival(now) is { } left ? Arrives(left)
+            : string.IsNullOrEmpty(trade.VoyageEtaIcDays) ? string.Empty : $"arrives in {trade.VoyageEtaIcDays} game days";
+
         /// <summary>`559.9 km/s`, or `3,047 m/s` under 10 km/s. Nothing for a ship that does not move.</summary>
         internal static string Speed(float mps)
         {
@@ -44,6 +52,34 @@ namespace TacSim.World
 
         /// <summary>How much the ship gives away of itself, by the word of `+helm/emcon`. Nothing when nobody has said.</summary>
         internal static string Emissions(string slug) => Word(slug) switch { "std" => "Standard", var other => Capital(Spaced(other)) };
+
+        /// <summary>`Damaged: radiator, drive`, with `Wreck.` before it for a wreck. Nothing for a ship without a fault.</summary>
+        internal static string Faults(bool isWreck, IReadOnlyList<string> slugs)
+        {
+            string damaged = slugs == null || slugs.Count == 0 ? string.Empty : $"Damaged: {string.Join(", ", slugs.Select(SystemName))}";
+            return !isWreck ? damaged : damaged.Length == 0 ? "Wreck." : $"Wreck. {damaged}";
+        }
+
+        /// <summary>Where the ship is, for the line over its name: `docked at Ceres Freeport`, `under way for Stickney Yards · leg 1 of 2`.</summary>
+        /// <param name="helm">At the quiet helm its board counts, so that the line and the panel say the same. Without one the trade feed alone does.</param>
+        internal static string Where(TacSimHelmState helm, TacSimTradeAndShipState trade)
+        {
+            string port = trade?.ShipPortName ?? string.Empty, bound = trade?.VoyageDestination ?? string.Empty;
+            string At(string words) => port.Length == 0 ? words : $"{words} at {port}";
+            string For(string words) => bound.Length == 0 ? words : $"{words} for {bound}";
+            var board = helm.IsQuiet ? helm.Board : TacSimHelmState.Of(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null, trade, false, default, 0f).Board;
+            switch (board)
+            {
+                case TacSimHelmBoard.Berth: case TacSimHelmBoard.Arrived: return At("docked");
+                case TacSimHelmBoard.Pad: return At("settled on the pad");
+                case TacSimHelmBoard.Held: return At("held");
+                case TacSimHelmBoard.Cleared: return bound.Length == 0 ? "cleared to leave" : For("cleared");
+                case TacSimHelmBoard.Voyage: return trade != null && trade.VoyageLeg > 0 && trade.VoyageTotalLegs > 1 ? $"{For("under way")} · leg {trade.VoyageLeg} of {trade.VoyageTotalLegs}" : For("under way");
+                case TacSimHelmBoard.Stopped: return !helm.IsWreck ? "stopped, at no port" : bound.Length == 0 ? "a wreck" : $"a wreck, on the way to {bound}";
+                case TacSimHelmBoard.Old: return "in free flight";
+                default: return "place of the ship: unknown";
+            }
+        }
 
         private static string Word(string slug) => (slug ?? string.Empty).Trim().ToLowerInvariant();
         /// <summary>A word that this client does not know stands as it came, but for its underscores.</summary>

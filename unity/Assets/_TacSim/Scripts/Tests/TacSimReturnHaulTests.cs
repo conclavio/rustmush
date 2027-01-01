@@ -391,16 +391,12 @@ namespace TacSim.Tests
                 ""hull_id"": ""#77"", ""hull_name"": ""Phoenix"", ""unit"": ""tacsim.unit.dray_p"", ""class"": ""Dray"", ""room"": ""{deck}"", ""docked"": true, ""port"": ""stickney"" }} }} }}")));
             ShipAt("stickney");
             Assert.IsFalse(_coord.Player.IsSeatedAtHelm);
-            var line = Hud.GetComponentsInChildren<Text>(true).Single(text => text.text == Hud.ActiveFocusSummarySnapshot);
-            StringAssert.Contains("ARRIVED", line.text);
-            Assert.IsTrue(line.supportRichText);
-            StringAssert.Contains("Stickney Yards", Hud.ActiveFocusSummarySnapshot);
+            Assert.AreEqual("Stickney Yards", Trade.RecentArrivalPort);
             int slot = Bar.IndexOf("Step ashore");
             Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
             Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
             Assert.AreEqual("+ship/leave", _sent.Last());
-            StringAssert.DoesNotContain("ARRIVED", line.text);
-            Assert.IsFalse(line.supportRichText);
+            Assert.AreEqual(string.Empty, Trade.RecentArrivalPort);
         }
 
         [Test]

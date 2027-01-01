@@ -363,6 +363,7 @@ namespace TacSim.UI
             {
                 _boundWs.OnRoomReceived += HandleWsRoomReceived;
                 _boundWs.OnFatalSessionEnded += HandleWsFatalSessionEnded;
+                _boundWs.OnCommandsOffered += HearOffer;
             }
         }
 
@@ -371,6 +372,7 @@ namespace TacSim.UI
             if (_boundWs == null) return;
             _boundWs.OnRoomReceived -= HandleWsRoomReceived;
             _boundWs.OnFatalSessionEnded -= HandleWsFatalSessionEnded;
+            _boundWs.OnCommandsOffered -= HearOffer;
             _boundWs = null;
         }
 
@@ -1093,7 +1095,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!LeavesFieldInFront() && !(Helm?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }
@@ -1248,7 +1250,7 @@ namespace TacSim.UI
                 case KeyCode.X:
                     return Overlays.ClickSpaceCutThrustForTests();
                 case KeyCode.U:
-                    return Overlays.ClickSpaceDecoupleForTests();
+                    return HelmState.IsQuiet ? Ops.PressDecouple() : Overlays.ClickSpaceDecoupleForTests();
                 case KeyCode.B:
                     return Overlays.ClickFlipRetrogradeForTests();
                 case KeyCode.H:

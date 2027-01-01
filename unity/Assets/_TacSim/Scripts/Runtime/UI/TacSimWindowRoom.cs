@@ -71,7 +71,7 @@ namespace TacSim.UI
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
+            "QuickActionStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",

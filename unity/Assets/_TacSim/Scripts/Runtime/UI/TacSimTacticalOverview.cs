@@ -326,6 +326,9 @@ namespace TacSim.UI
             SetRect(_rootRect, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xLeft, yBot), new Vector2(xRight, -172f));
         }
 
+        /// <summary>The quiet helm stands, and nothing is in sight.</summary>
+        internal bool StepsBack { get; set; }
+
         public void SyncOverview(TacSimActiveStage stage, bool hideForOverlay = false, bool forceImmediate = false)
         {
             _activeStage = stage;
@@ -336,7 +339,7 @@ namespace TacSim.UI
                 stage == TacSimActiveStage.PlanetarySurface ||
                 stage == TacSimActiveStage.SimulatorArena;
 
-            bool shouldShow = _userEnabled && stageEligible && !hideForOverlay;
+            bool shouldShow = _userEnabled && stageEligible && !hideForOverlay && !StepsBack;
             if (_root.activeSelf != shouldShow)
                 _root.SetActive(shouldShow);
             if (!shouldShow)

@@ -21,7 +21,7 @@ namespace TacSim.UI
         /// Where it stands: beside the chat, above what is at the bottom on each deck, at the helm and on the ground, and left of
         /// the card of the quarry. Three bars or more are lower, so that they stay below the list of what is in range.
         /// </summary>
-        private const float Left = 452f, Right = 800f, Foot = 232f, Head = 306f;
+        private const float Left = 452f, Right = 800f, Foot = 232f, Head = 306f, OverPanel = 8f;
         private const float RowHeight = 26f, Gap = 3f;
 
         private sealed class Row
@@ -64,6 +64,31 @@ namespace TacSim.UI
 
         /// <summary>The player has hidden the parts around the picture.</summary>
         public bool IsHidden { get; set; }
+        /// <summary>The panel of the helm has a row for each rig that works.</summary>
+        internal bool StepsBack { get; set; }
+
+        private float _foot = Foot, _high;
+
+        /// <summary>At the quiet helm it stands over the panel, which begins beside the log. Without one it is back in its place.</summary>
+        /// <param name="top">How far up from the lower edge of the screen the panel reaches, or null.</param>
+        internal void StandOver(float? top)
+        {
+            float foot = top is { } over ? over + OverPanel : Foot;
+            if (_root == null || _foot == foot) return;
+            bool isOther = _foot == Foot || foot == Foot;
+            _foot = foot;
+            if (isOther) Arrange(_shown, again: true);
+            else Stand();
+        }
+
+        private bool IsOverPanel => _foot != Foot;
+
+        private void Stand()
+        {
+            float left = IsOverPanel ? TacSimFrameLayout.RightAreaLeft : Left;
+            _root.offsetMin = new Vector2(left, _foot);
+            _root.offsetMax = new Vector2(left + Right - Left, _foot + _high);
+        }
 
         public void BindTradeState(TacSimTradeAndShipState trade) => _trade = trade;
 
@@ -131,7 +156,7 @@ namespace TacSim.UI
         public void Step()
         {
             int shown = 0;
-            if (_trade != null && _trade.IsAboard && !IsHidden)
+            if (_trade != null && _trade.IsAboard && !IsHidden && !StepsBack)
                 foreach (var rig in Rigs.Rigs)
                     // Without a start there is nothing to measure: an older server says only when the act ends.
                     if (rig.Doing?.StartedIc != null && rig.Doing.DueIc != null && shown < _rows.Count) Draw(_rows[shown++], rig);
@@ -150,18 +175,20 @@ namespace TacSim.UI
                 else if (one.Busy != null) Keep(one);
         }
 
-        private void Arrange(int shown)
+        private void Arrange(int shown, bool again = false)
         {
-            if (shown == _shown || _root == null) return;
+            if (shown == _shown && !again || _root == null) return;
             _shown = shown;
-            float height = Mathf.Min(RowHeight, (Head - Foot + Gap) / Mathf.Max(1, shown) - Gap);
+            // Over the panel of the helm nothing stands that they could reach.
+            float height = IsOverPanel ? RowHeight : Mathf.Min(RowHeight, (Head - Foot + Gap) / Mathf.Max(1, shown) - Gap);
             for (int i = 0; i < _rows.Count; i++)
             {
                 _rows[i].Root.SetActive(i < shown);
                 _rows[i].Place.offsetMin = new Vector2(0f, i * (height + Gap));
                 _rows[i].Place.offsetMax = new Vector2(0f, i * (height + Gap) + height);
             }
-            _root.offsetMax = new Vector2(Right, Foot + Mathf.Max(0f, shown * (height + Gap) - Gap));
+            _high = Mathf.Max(0f, shown * (height + Gap) - Gap);
+            Stand();
             _root.gameObject.SetActive(shown > 0);
         }
 

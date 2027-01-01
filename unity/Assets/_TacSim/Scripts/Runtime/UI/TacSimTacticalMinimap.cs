@@ -77,11 +77,22 @@ namespace TacSim.UI
             ShowOrHide();
         }
 
-        private bool _hiddenByPreset;
+        private bool _hiddenByPreset, _stepsBack;
+
+        /// <summary>The quiet helm stands, and there is nothing around the ship to look for.</summary>
+        internal bool StepsBack
+        {
+            set
+            {
+                if (_stepsBack == value) return;
+                _stepsBack = value;
+                ShowOrHide();
+            }
+        }
 
         private void ShowOrHide()
         {
-            bool shown = !_hiddenByPreset && ActiveStage != TacSimActiveStage.StationWalk && ActiveStage != TacSimActiveStage.ShipInteriorWalk;
+            bool shown = !_hiddenByPreset && !_stepsBack && ActiveStage != TacSimActiveStage.StationWalk && ActiveStage != TacSimActiveStage.ShipInteriorWalk;
             if (_root != null && _root.activeSelf != shown)
                 _root.SetActive(shown);
         }
@@ -281,7 +292,7 @@ namespace TacSim.UI
             ShowOrHide();
             SetDockMidLeft(rightCornerOccupied);
 
-            if (stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk) return;
+            if (_stepsBack || stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk) return;
             if (IsCollapsed || _mapTex == null) return;
             if (!forceRedraw && Application.isPlaying && Time.unscaledTime < _nextRedrawAt)
                 return;

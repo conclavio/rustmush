@@ -1461,9 +1461,8 @@ namespace TacSim.Core
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
             {
-                string nextFam = SurfaceStage.CycleOreFamily(dir);
+                SurfaceStage.CycleOreFamily(dir);
                 Hud?.Overlays?.RefreshSurfaceHud();
-                Hud?.RefreshUnifiedFocusAndStanceFeedback($"Scan Family: {nextFam.ToUpperInvariant()} [Tab]");
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
             {
@@ -1474,11 +1473,10 @@ namespace TacSim.Core
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
             {
                 if (ArenaStage.State.IsWreck) return;
-                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out int idx, out int total) &&
+                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out _, out _) &&
                     MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
                 {
                     HandleArenaCockpitVerb($"lock {safeDes}");
-                    Hud?.RefreshUnifiedFocusAndStanceFeedback($"Lock: {safeDes} ({idx}/{total})");
                 }
             }
             else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)

@@ -40,7 +40,8 @@ namespace TacSim.UI
     /// <summary>
     /// The acts of the room or the deck while the player walks (boards Main and Frame-place): one panel in the middle between the
     /// log and the tracker, as wide as its words, in two rows at most. A quest has an amber diamond behind its word. One that says
-    /// that something is missing is red, and one that is ready is green. At the helm the older strip stands there.
+    /// that something is missing is red, and one that is ready is green. At the quiet helm it begins beside the log and ends with
+    /// `Ops`, and in an encounter the older strip stands there.
     /// </summary>
     internal sealed class TacSimQuickBar
     {
@@ -101,6 +102,9 @@ namespace TacSim.UI
         internal float Top => TacSimFrameLayout.BottomMargin + _height;
         /// <summary>Why the acts are off that send something, in a line over them.</summary>
         internal string Why => _why.text;
+
+        /// <summary>The right end of the last entry, from the left edge of the bar. Its list stands over that.</summary>
+        internal float LastEnd => _last == null ? 0f : ((RectTransform)_last.Button.transform).offsetMax.x;
 
         private Place _mode;
         internal Place Mode

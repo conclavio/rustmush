@@ -84,6 +84,12 @@ namespace TacSim.Core
                 new Color(0.24f, 0.72f, 0.94f, 0.95f),
                 orbFooter);
 
+            // On a voyage and at a berth there is nothing to lock on to. What is in tow stands on the panel.
+            if (Hud.HelmState.IsQuiet)
+            {
+                Hud.UnitFrames.ClearTarget();
+                return;
+            }
             if (SpaceStage != null && SpaceStage.IsDockingActive && SpaceStage.ActiveDockingSession != null)
             {
                 var dock = SpaceStage.ActiveDockingSession;
@@ -222,6 +228,20 @@ namespace TacSim.Core
             bool wasQuiet = Hud.HelmState.IsQuiet;
             Hud.FollowHelmState();
             if (wasQuiet != Hud.HelmState.IsQuiet) RefreshBridgeHoloControlsStrip();
+            if (!Hud.HelmState.IsQuiet) return;
+            ShowPlaceAtHelm();
+            Hud.HoloTable = ShipInterior != null ? ShipInterior.ActiveHoloMode : BridgeHoloMode.Auto;
+            Hud.IsBridgeViewed = CameraRig != null && CameraRig.Mode == CameraRigMode.ShipBridgeHolo;
+        }
+
+        /// <summary>The header at the quiet helm. The seat is on the bridge, wherever the server has the player.</summary>
+        private void ShowPlaceAtHelm()
+        {
+            var place = (_lastRoomView, (object)ShipInterior?.Template, "bridge", string.Empty);
+            if (_placeIsShown && place.Equals(_shownPlace)) return;
+            (_placeIsShown, _shownPlace) = (true, place);
+            string bridge = CompartmentName("bridge");
+            Hud.ShowPlace(_lastRoomView == null ? default : TacSimPlaceLine.OnShip(_lastRoomView, bridge.Length > 0 ? bridge : "Bridge"));
         }
 
         /// <summary>What the holotank shows, by the three words of `Ops`. <c>ui:cycle_holo</c> steps through the same.</summary>
@@ -256,6 +276,7 @@ namespace TacSim.Core
                 ? "HOLO: SOLAR"
                 : (mode == BridgeHoloMode.LocalBubble ? "HOLO: LOCAL" : "HOLO: AUTO");
             Hud?.UpdateBridgeHoloModeLabel(shortLbl);
+            if (Hud != null) Hud.HoloTable = mode;
             Hud?.FloatingCallouts?.ShowCallout($"BRIDGE HOLO-TABLE: {shortLbl}", new Color(0.38f, 0.92f, 1f, 1f), 1.5f);
         }
 

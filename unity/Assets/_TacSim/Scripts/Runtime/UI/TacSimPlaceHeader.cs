@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Where the player is while they walk, at the upper left: the port and the deck, or the ship and her berth, over the name of the
+    /// Where the player is while they walk or sit at the quiet helm, at the upper left: the port and the deck, or the ship and her berth, over the name of the
     /// place, and the time under it. It has no panel, but a soft dark behind it, for a bright room. The clocks run on between two
     /// messages of the server.
     /// </summary>
@@ -70,14 +70,16 @@ namespace TacSim.UI
         }
 
         /// <param name="trade">Of the ship that the player is aboard, and of the clock of the game. Both can be missing.</param>
-        internal void Refresh(TacSimTradeAndShipState trade)
+        /// <param name="helm">What stands at the helm, so that this line and the panel there say the same.</param>
+        internal void Refresh(TacSimTradeAndShipState trade, TacSimHelmState helm = default)
         {
             float now = Time.unscaledTime;
             // A clock that went back is that of the next picture.
             if (now < _next && _next - now <= Every) return;
             _next = now + Every;
-            bool aboard = trade != null && trade.IsAboard && trade.BerthState.Length > 0;
-            var (where, arrival) = aboard ? TacSimVoyageStrip.Words(trade, now) : (string.Empty, string.Empty);
+            bool aboard = helm.IsQuiet || trade != null && trade.IsAboard && trade.BerthState.Length > 0;
+            string where = aboard ? TacSimHelmWords.Where(helm, trade) : string.Empty;
+            string arrival = aboard ? TacSimHelmWords.ArrivalOf(trade, now) : string.Empty;
             WriteKicker(_place.KickerWith(where).ToUpperInvariant());
             WriteTitle(_place.Title);
             var own = Time.Now;

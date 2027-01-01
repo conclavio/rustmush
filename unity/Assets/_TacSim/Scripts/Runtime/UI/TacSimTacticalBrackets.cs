@@ -592,11 +592,14 @@ namespace TacSim.UI
             anchoredPos = new Vector2(clampedX, clampedY);
         }
 
+        /// <summary>The quiet helm stands: the marks and the reticle are for a ship that somebody flies.</summary>
+        internal bool StepsBack { get; set; }
+
         public void SyncBrackets(TacSimActiveStage stage, Camera cam, bool hideForOverlay = false, int arenaOpticsZoomLevel = 0, bool arenaCupolaView = false)
         {
             if (_layerRect == null) return;
 
-            if (hideForOverlay || stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk)
+            if (hideForOverlay || StepsBack || stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk)
             {
                 HideAllBrackets();
                 if (_spaceReticleWidget != null) _spaceReticleWidget.SetActive(false);

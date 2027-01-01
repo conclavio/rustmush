@@ -4211,6 +4211,8 @@ namespace TacSim.Space
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
                 _wasSpaceVitalsCritical = vitalsCrit;
             }
+            // A frame that says nothing of the ship does not say how many are left.
+            else (HasDecoysRemaining, DecoysRemaining) = (false, 0);
             string siteId = cockpit.Str("site_id", string.Empty).Trim();
             if (!string.IsNullOrEmpty(siteId))
                 ActiveSiteId = siteId;

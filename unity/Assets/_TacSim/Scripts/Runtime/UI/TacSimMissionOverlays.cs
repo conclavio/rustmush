@@ -4421,7 +4421,7 @@ namespace TacSim.UI
             if (_spaceFireCard == null) return;
             RefreshSpaceFlightState();
             RefreshOrbitalOpsBarInteractivity();
-            bool show = _seatedAtHelm &&
+            bool show = _seatedAtHelm && !_isHelmQuiet &&
                         _space != null &&
                         !_space.IsDockingActive &&
                         (_surface == null || !_surface.IsExcursionActive) &&

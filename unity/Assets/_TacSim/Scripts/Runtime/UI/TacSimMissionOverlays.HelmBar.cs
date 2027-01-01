@@ -41,6 +41,7 @@ namespace TacSim.UI
             _isHelmQuiet = isQuiet;
             RefreshOrbitalOpsVisibility();
             RefreshOrbitalQuestStrip();
+            RefreshSpaceFireCard();
         }
 
         /// <summary>

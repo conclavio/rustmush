@@ -19,7 +19,7 @@ namespace TacSim.UI
         /// <summary>The trip of the panel at the helm, or null. Reading it asks the server for its figures.</summary>
         internal TacSimHelmTrip HelmTrip => TacSimHelmTrip.Of(this);
 
-        /// <summary>Until then 1 to 9 do nothing, since an encounter began or ended.</summary>
+        /// <summary>Until then 1 to 9 do nothing, since an encounter began or ended, or the board of the helm changed and its acts with it.</summary>
         internal float HelmKeysRestUntil { get; private set; } = float.MinValue;
 
         /// <summary>The panel of the quiet helm.</summary>
@@ -54,17 +54,31 @@ namespace TacSim.UI
             if (_helmFlightBar != null && _helmFlightBar.activeSelf != isOld) _helmFlightBar.SetActive(isOld);
             if (!isOld && _bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
             Overlays?.SetHelmQuiet(HelmState.IsQuiet);
+            if (Ops != null && HelmState.IsQuiet) DrawHelmBar();
+            else if (Ops != null) LeaveHelmBar();
+            if (!HelmState.IsQuiet) RigProgress?.StandOver(null);
+            StepOldPartsBack();
+            ShowQuickBar();
+            StandPlace();
+            DrawShipCard();
+            // The panel stands on the bar, so the bar comes first.
             Helm?.Show(HelmState.IsQuiet && !_isCinematicHudActive ? HelmState.Board : TacSimHelmBoard.None);
         }
 
         /// <summary>The ship, the plan or a quest has changed.</summary>
-        private void TouchHelm() => Helm?.Touch();
+        private void TouchHelm()
+        {
+            Helm?.Touch();
+            Ops?.Touch();
+            DrawShipCard();
+        }
 
         /// <summary>In each frame.</summary>
         internal void FollowHelm()
         {
             FollowHelmState();
             Helm?.Follow();
+            FollowHelmFrame();
         }
 
         /// <summary>Reads the feeds anew. It may run several times in a frame.</summary>
@@ -90,6 +104,7 @@ namespace TacSim.UI
             (_helmTold, HelmState) = (default, default);
             (_helmMode, HelmKeysRestUntil) = (string.Empty, float.MinValue);
             Helm?.Reset();
+            Ops?.Reset();
             ShowHelm();
         }
     }

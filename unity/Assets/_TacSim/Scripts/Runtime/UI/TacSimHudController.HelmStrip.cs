@@ -6,15 +6,13 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>The older strip at the helm, with the line of the focus over it.</summary>
+    /// <summary>The older strip at the helm.</summary>
     public sealed partial class TacSimHudController
     {
         // The strip at the helm
         private GameObject _quickActionsStripPanel;
         private Image _quickActionsContextBadgeBg;
         private Text _quickActionsContextBadgeText;
-        private GameObject _contextFocusStripPanel;
-        private Text _contextFocusStripText;
         private Transform _quickStripSlots;
 
         private void BuildHelmStrip()
@@ -37,11 +35,6 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             _quickStripSlots = slotsRow.transform;
-
-            // Wave 194: Unified 5-Stance Focus / Target Telemetry & Stance-Swap Readout Strip
-            _contextFocusStripPanel = CreatePanel(_hudRoot.transform, "ContextFocusStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 68f), new Vector2(-16f, 92f), new Color(0.05f, 0.11f, 0.17f, 0.88f));
-            _contextFocusStripText = CreateText(_contextFocusStripPanel.transform, "Station Walk | Ready", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
-            SetRect(_contextFocusStripText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
         }
 
         /// <summary>The acts of the older helm, for whoever sits there.</summary>

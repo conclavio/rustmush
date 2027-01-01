@@ -11,8 +11,8 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The acts on the keys 1 to 9 while the player walks (<see cref="TacSimQuickBar"/>) or sits at the helm (the older strip, with
-    /// the line of the focus over it). Only one of the two is on the screen, and both take their words from here.
+    /// The acts on the keys 1 to 9 while the player walks or sits at the quiet helm (<see cref="TacSimQuickBar"/>), or sits at the older
+    /// helm (its strip). Only one of the two is on the screen, and both take their words from here.
     /// </summary>
     public sealed partial class TacSimHudController
     {
@@ -21,6 +21,8 @@ namespace TacSim.UI
         /// <summary>The stage has a bar: the player walks or sits at the helm.</summary>
         private bool _stageHasQuickBar = true;
         private string _quickWhyOff;
+        /// <summary>The bar was emptied, so the next one is made also when nothing has changed since the last.</summary>
+        private bool _quickSlotsAreGone;
 
         private string _lastAnnouncedActionBarContext;
         private string _lastStanceTransitionNotice = string.Empty;
@@ -34,7 +36,7 @@ namespace TacSim.UI
         private readonly List<Button> _quickSlotButtons = new List<Button>();
 
         /// <summary>How far up from the lower edge of the screen the bar reaches, for what stands over it.</summary>
-        internal float QuickBarTop => _lastQuickActionSeated == true || _quickBar == null ? 88f : _quickBar.Top;
+        internal float QuickBarTop => IsOnHelmStrip || _quickBar == null ? 88f : _quickBar.Top;
 
         /// <summary>The color of an act that a quest asks for, in the action bar and in a talk window.</summary>
         private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
@@ -109,14 +111,12 @@ namespace TacSim.UI
         {
             if (_quickBar == null) return;
             bool on = _stageHasQuickBar && !_isCinematicHudActive;
-            bool seated = _lastQuickActionSeated == true;
             void Show(GameObject one, bool shown)
             {
                 if (one != null && one.activeSelf != shown) one.SetActive(shown);
             }
-            Show(_quickBar.Root.gameObject, on && !seated && _quickSlots.Count > 0);
-            Show(_quickActionsStripPanel, on && seated);
-            Show(_contextFocusStripPanel, on && seated);
+            Show(_quickBar.Root.gameObject, on && !IsOnHelmStrip && _quickSlots.Count > 0);
+            Show(_quickActionsStripPanel, on && IsOnHelmStrip);
         }
 
         partial void FollowQuickBar() => StepQuickBar();
@@ -126,6 +126,7 @@ namespace TacSim.UI
         {
             if (_quickBar == null || !_quickBar.Root.gameObject.activeSelf) return;
             if (_quickWhyOff != WhyNothingGoes) SwitchQuickSlots();
+            _quickBar.KeysAreTaken = HelmState.IsQuiet && HoldsControls;
             _quickBar.Follow(QuickBarScreen, SideWidth);
         }
 
@@ -156,6 +157,13 @@ namespace TacSim.UI
                 button.gameObject.SetActive(false);
                 DestroySafe(button.gameObject);
             }
+            if (_opsButton != null)
+            {
+                _opsButton.gameObject.SetActive(false);
+                DestroySafe(_opsButton.gameObject);
+                _opsButton = null;
+            }
+            (_helmEntries, _helmBarSays) = (null, null);
             _quickSlots.Clear();
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
@@ -179,6 +187,7 @@ namespace TacSim.UI
         {
             if (slotIndex < 0 || slotIndex >= _quickSlotActions.Count || !_quickSlotButtons[slotIndex].interactable)
                 return false;
+            if (HelmState.IsQuiet) Ops.Leave();
             _quickSlotActions[slotIndex]?.Invoke();
             return true;
         }
@@ -190,7 +199,7 @@ namespace TacSim.UI
         {
             if (slotIndex < 0 || slotIndex >= _quickSlotButtons.Count) return string.Empty;
             string says = _quickSlotButtons[slotIndex].GetComponentInChildren<Text>().text;
-            return _lastQuickActionSeated == true ? says : _quickSlots[slotIndex].Mark + says;
+            return IsOnHelmStrip ? says : _quickSlots[slotIndex].Mark + says;
         }
 
         private void ComputeDockedInteriorCommercialCues(
@@ -533,17 +542,13 @@ namespace TacSim.UI
         }
 
         public string WalkContextBadgeLabelSnapshot => _quickActionsContextBadgeText != null ? _quickActionsContextBadgeText.text : string.Empty;
-        public string ActiveFocusSummarySnapshot => _contextFocusStripText != null ? _contextFocusStripText.text : string.Empty;
         public string LastStanceTransitionNotice => _lastStanceTransitionNotice;
         public int LastTriggeredActionSlotIndex => _lastTriggeredActionSlotIndex;
         public string LastTriggeredActionSlotContext => _lastTriggeredActionSlotContext;
         public bool IsStancePulseActive => Time.unscaledTime <= _stancePulseUntilTime;
 
-        /// <summary>
-        /// Wave 194: Refreshes the unified 5-stance Focus/Target readout strip and triggers
-        /// stance-swap transition feedback whenever the active stance changes.
-        /// </summary>
-        public void RefreshUnifiedFocusAndStanceFeedback(string explicitFocusLabel = null)
+        /// <summary>Wave 194: tells once that the numbers belong to another bar now.</summary>
+        public void RefreshUnifiedFocusAndStanceFeedback()
         {
             string stance = ActiveActionBarContext;
             if (!string.IsNullOrEmpty(_lastAnnouncedActionBarContext) &&
@@ -553,58 +558,6 @@ namespace TacSim.UI
                 _stancePulseUntilTime = Time.unscaledTime + 0.60f;
             }
             _lastAnnouncedActionBarContext = stance;
-
-            string detail;
-            string arrival = string.Empty;
-            if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
-            {
-                detail = explicitFocusLabel.Trim();
-            }
-            else if (stance == "Ground Combat")
-            {
-                string lockLbl = Overlays != null ? Overlays.LockBestHostileButtonSnapshot : string.Empty;
-                detail = !string.IsNullOrWhiteSpace(lockLbl) ? $"Target: {lockLbl}" : "Scope Active · Press [3] Lock";
-            }
-            else if (stance == "Surface Rig")
-            {
-                string site = Overlays != null && Overlays.IsSurfaceReturnPortButtonVisible
-                    ? "Ore Stowed · Return Ready"
-                    : "Surface Prospector Rig Active";
-                detail = site;
-            }
-            else if (stance == "Space Helm")
-            {
-                string dest = _boundTradeState?.SelectedDestinationPort;
-                bool isPicked = !string.IsNullOrWhiteSpace(dest);
-                detail = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                    ? isPicked ? $"Voyage Active -> {dest}" : "Voyage Active"
-                    : isPicked ? $"Route -> {dest}" : "No route picked";
-            }
-            else if (stance == "Ship Deck")
-            {
-                string port = _boundTradeState != null && _boundTradeState.IsOnPad ? $"On the pad at {_boundTradeState.ShipPortName}"
-                    : !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
-                arrival = ArrivalMarkup(_boundTradeState);
-                detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
-                    ? "Ship Deck · Under Way"
-                    : arrival.Length > 0 ? arrival : $"Ship Deck · {port}";
-            }
-            else
-            {
-                string focusTitle = _interactBanner != null && _interactBanner.activeSelf && _interactTitleText != null
-                    ? _interactTitleText.text
-                    : string.Empty;
-                detail = !string.IsNullOrWhiteSpace(focusTitle)
-                    ? $"Focus: {focusTitle} [E]"
-                    : $"Room: {(_lastQuickActionKey ?? "Station")}";
-            }
-
-            if (_contextFocusStripText != null)
-            {
-                // Only the line of the arrival is markup. The others hold names as they come.
-                _contextFocusStripText.supportRichText = arrival.Length > 0;
-                _contextFocusStripText.text = $"{stance} | {detail}";
-            }
         }
 
         public void SetWalkQuickActionsVisible(bool visible)
@@ -664,7 +617,7 @@ namespace TacSim.UI
             bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
             bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
             bool canEnrollNow = CanEnrollShip;
-            if (_lastQuickActionKey == normalizedKey &&
+            if (!_quickSlotsAreGone && _lastQuickActionKey == normalizedKey &&
                 _lastQuickActionCanEnroll == canEnrollNow &&
                 _lastQuickActionQuestTrade == questWantsTrade &&
                 _lastQuickActionQuestWorks == questWantsWorks &&
@@ -720,8 +673,18 @@ namespace TacSim.UI
             _lastQuickActionInteriorFuelAdd = interiorFuelAddNow;
             _lastQuickActionInteriorStoresAdd = interiorStoresAddNow;
 
+            if (isSeatedAtHelm && HelmState.IsQuiet)
+            {
+                // The bar there has its own list, and is made again only when that changes.
+                ShowHelm();
+                Overlays?.SetHelmSeatedVisible(true);
+                RefreshUnifiedFocusAndStanceFeedback();
+                return;
+            }
             ClearQuickSlots();
+            _quickSlotsAreGone = false;
             _quickActionsContainer = isSeatedAtHelm ? _quickStripSlots : _quickBar.Root;
+            if (!isSeatedAtHelm) _quickBar.Mode = TacSimQuickBar.Place.Middle;
             ShowQuickBar();
 
             bool isShipDeck = normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase);
@@ -1085,7 +1048,7 @@ namespace TacSim.UI
             _quickSlotActions.Add(slot.Press);
             _quickSlotLabels.Add(slot.Word);
             if (slot.StandsOut) HighlightedQuestQuickActionCount++;
-            var button = _lastQuickActionSeated == true ? AddToHelmStrip(slot) : _quickBar.Add(slot);
+            var button = IsOnHelmStrip ? AddToHelmStrip(slot) : _quickBar.Add(slot);
             _quickSlotButtons.Add(button);
             if (slot.RigOrder != null) RigProgress.Watch(button, () => Overlays.SurfaceLine(slot.RigOrder) ?? slot.RigOrder);
         }

@@ -66,9 +66,8 @@ namespace TacSim.Tests
             var obj = JsonNode.NewObject();
 
             string location = CleanUiText(UiText(hud, "_locationText"));
-            string contextFocus = CleanUiText(UiText(hud, "_contextFocusStripText"));
-            (string stageLabel, string stripRoom) = ParseContextFocusStrip(contextFocus);
-            string roomId = ReadRoomId(hud) ?? stripRoom;
+            string stageLabel = hud.ActiveActionBarContext;
+            string roomId = ReadRoomId(hud);
 
             bool loginVisible = GoActive(hud, "_loginPanel");
             string loginSub = null;
@@ -84,7 +83,6 @@ namespace TacSim.Tests
             bool dockingVisible = GoActive(hud, "_dockingPanel");
 
             SetStr(obj, "locationText", location);
-            SetStr(obj, "contextFocusText", contextFocus);
             SetStr(obj, "stageLabel", stageLabel ?? stage.Game?.ActiveStage.ToString());
             SetStr(obj, "roomId", roomId);
             SetStr(obj, "shipAndClockText", CleanUiText(UiText(hud, "_shipAndClockText")));
@@ -533,20 +531,6 @@ namespace TacSim.Tests
             if (entry != null) return entry;
             object tacsim = Field(room, "TacSim");
             return NullIfBlank(FieldString(tacsim, "RoomTemplateId"));
-        }
-
-        private static (string StageLabel, string RoomId) ParseContextFocusStrip(string text)
-        {
-            if (string.IsNullOrWhiteSpace(text)) return (null, null);
-            string[] parts = text.Split('|').Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
-            string stage = parts.Length > 0 ? parts[0] : null;
-            string room = null;
-            foreach (string part in parts.Skip(1))
-            {
-                if (part.StartsWith("Room:", StringComparison.OrdinalIgnoreCase))
-                    room = part.Substring("Room:".Length).Trim();
-            }
-            return (stage, room);
         }
 
         private static JsonNode SerializeObject(object obj, int maxDepth, HashSet<string> skipFields = null, HashSet<object> seen = null)

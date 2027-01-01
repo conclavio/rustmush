@@ -158,13 +158,11 @@ namespace TacSim.Tests
             {
                 Assert.IsTrue(OnScreen(stage, TacSimQuickBar.Name));
                 Assert.IsFalse(OnScreen(stage, "QuickActionStrip"));
-                Assert.IsFalse(OnScreen(stage, "ContextFocusStrip"));
                 Assert.AreEqual(64f, stage.Hud.QuickBarTop, 0.01f);
                 stage.Press("Take helm");
                 stage.Pass(ScreenStage.SettleMs);
                 Assert.IsFalse(OnScreen(stage, TacSimQuickBar.Name));
                 Assert.IsTrue(OnScreen(stage, "QuickActionStrip"));
-                Assert.IsTrue(OnScreen(stage, "ContextFocusStrip"));
                 Assert.AreEqual(88f, stage.Hud.QuickBarTop, 0.01f);
                 CollectionAssert.Contains(stage.Hud.QuickSlots.Select(slot => slot.Word), "Stand up");
                 Assert.IsTrue(stage.Hud.TriggerQuickActionSlot(0));

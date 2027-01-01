@@ -138,17 +138,16 @@ namespace TacSim.Tests
                 hud.Overlays.BindControllers(surface, null, null);
                 hud.ShowLoginOverlay(false);
 
-                // 1. Station Walk focus strip updates cleanly with focused NPC label
+                // 1. The walk ashore
                 hud.SetWalkQuickActionsVisible(true);
                 hud.RefreshContextualQuickActions("room.c04_concourse", isSeatedAtHelm: false);
-                hud.RefreshUnifiedFocusAndStanceFeedback("Focus: Maren Vance [E]");
-                StringAssert.Contains("Station Walk | Focus: Maren Vance [E]", hud.ActiveFocusSummarySnapshot);
+                Assert.AreEqual("Station Walk", hud.ActiveActionBarContext);
 
-                // 2. Swapping to Ship Deck emits stance-swap notice and updates focus readout
+                // 2. Swapping to Ship Deck emits stance-swap notice
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
                 hud.RefreshUnifiedFocusAndStanceFeedback();
                 StringAssert.Contains("Stance -> Ship Deck", hud.LastStanceTransitionNotice);
-                StringAssert.Contains("Ship Deck |", hud.ActiveFocusSummarySnapshot);
+                Assert.AreEqual("Ship Deck", hud.ActiveActionBarContext);
 
                 // 3. Swapping to Space Helm & triggering slot [1] records active slot context & index
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
@@ -158,14 +157,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, hud.LastTriggeredActionSlotIndex);
                 Assert.AreEqual("Space Helm", hud.LastTriggeredActionSlotContext);
 
-                // 4. Surface Rig stance swap updates focus strip and records triggered slot
+                // 4. Surface Rig stance swap records triggered slot
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
                 surface.EnterSurfaceMode();
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsTrue(hud.TriggerContextActionSlot(0));
                 StringAssert.Contains("Stance -> Surface Rig", hud.LastStanceTransitionNotice);
                 Assert.AreEqual("Surface Rig", hud.LastTriggeredActionSlotContext);
-                StringAssert.Contains("Surface Rig |", hud.ActiveFocusSummarySnapshot);
+                Assert.AreEqual("Surface Rig", hud.ActiveActionBarContext);
                 surface.ExitSurfaceMode();
             }
             finally
