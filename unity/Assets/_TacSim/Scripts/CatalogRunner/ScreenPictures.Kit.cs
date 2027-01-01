@@ -44,6 +44,7 @@ namespace TacSim.Tests
                     stage.PressNamed("kit:undock");
                 }),
             },
+            new ScreenPicture { Id = "kit-helm", At = "StationWalk", Words = "Sim bay: Hull wrecked", Go = Ways(KitHelmBoard.Helm) },
             new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },
         };
     }

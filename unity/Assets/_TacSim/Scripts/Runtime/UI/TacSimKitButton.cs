@@ -28,6 +28,9 @@ namespace TacSim.UI
         private const float LineWidth = 220f;
         /// <summary>The square that an arrow is drawn in, of which it fills two thirds.</summary>
         private const float ShapeSize = 13f;
+        /// <summary>The diamond of a quest, and the air between what stands before the name.</summary>
+        private const float DiamondSize = 10f, LeadGap = 6f;
+        internal const string DiamondName = "QuestMark";
 
         private readonly TacSimKitDesk _desk;
         private readonly float _height;
@@ -38,6 +41,8 @@ namespace TacSim.UI
         private readonly Image _rule;
         private readonly TacSimKitLine _line;
         private Image _shape;
+        private TacSimKitCap _cap;
+        private Image _diamond;
         private TacSimAct _act;
         private float _width;
         private bool _over;
@@ -160,14 +165,15 @@ namespace TacSim.UI
         {
             if (act.Shape != null) return _height;
             string after = act.Names != null ? act.Asks : null, gone = act.GoesOnce || act.Names != null && act.Local == null ? act.OutWords : null;
-            string words = string.Join("\n", act.Label, act.Price, after, act.Total, gone);
+            string words = string.Join("\n", act.Label, act.Price, after, act.Total, gone, act.Cap, act.IsOfQuest ? DiamondName : null);
             float scale = _label.pixelsPerUnit;
             if (_widest.words == words && _widest.scale == scale) return _widest.width;
+            float lead = LeadOf(act);
             float Of(string name, string price)
             {
                 if (name == null) return 0f;
                 _price.text = price ?? string.Empty;
-                return 2f * _pad + WidthOf(name) + (string.IsNullOrEmpty(price) ? 0f : 2f * Gap + 1f + Mathf.Ceil(_price.preferredWidth));
+                return 2f * _pad + lead + WidthOf(name) + (string.IsNullOrEmpty(price) ? 0f : 2f * Gap + 1f + Mathf.Ceil(_price.preferredWidth));
             }
             float width = Mathf.Max(Of(act.Label, act.Price), Mathf.Max(Of(after, act.Total ?? act.Price), Of(gone, null)));
             _widest = (words, scale, width);
@@ -274,8 +280,45 @@ namespace TacSim.UI
             _chrome.Wear(skin, dashed, left, TacSimKitLook.Bar(skin), _focused);
             _label.color = words;
             if (_shape != null) _shape.color = words;
+            bool isLive = State == TacSimKitState.Rest || State == TacSimKitState.Armed;
+            _cap?.Dim(!isLive || _act.IsKeyOff);
+            // On a filled button amber would not be seen.
+            if (_diamond != null) _diamond.color = State == TacSimKitState.Rest && !IsFilled(_act.Kind) ? TacSimPalette.Amber : words;
             _price.color = _act.IsIncome && State == TacSimKitState.Rest && skin.Fill.a < 0.5f ? TacSimPalette.Green : words;
             _rule.color = TacSimKitLook.PriceRule(_act.Kind, State);
+        }
+
+        private static bool IsFilled(TacSimKitKind kind) => kind == TacSimKitKind.Quest || kind == TacSimKitKind.Ready;
+
+        /// <summary>What the key and the diamond of this act take before its name.</summary>
+        private float LeadOf(TacSimAct act)
+        {
+            float lead = act.IsOfQuest ? DiamondSize + LeadGap : 0f;
+            if (string.IsNullOrEmpty(act.Cap)) return lead;
+            if (_cap == null) _cap = new TacSimKitCap(Button.transform, _label.font, act.Cap);
+            else _cap.Say(act.Cap);
+            return lead + _cap.Width + LeadGap;
+        }
+
+        /// <summary>The key and then the diamond, from here on. They stand in the same place in every state.</summary>
+        private void LayLead(float x)
+        {
+            bool hasCap = !string.IsNullOrEmpty(_act.Cap), isOfQuest = _act.IsOfQuest;
+            if (_cap != null) TacSimKitWords.Switch(_cap.Root, hasCap);
+            if (_diamond != null) TacSimKitWords.Switch(_diamond, isOfQuest);
+            if (hasCap)
+            {
+                TacSimKitWords.Stand(_cap.Root, x, (_height - TacSimKitCap.Size) / 2f, _cap.Width, TacSimKitCap.Size);
+                x += _cap.Width + LeadGap;
+            }
+            if (!isOfQuest) return;
+            if (_diamond == null)
+            {
+                _diamond = TacSimBarParts.Box(Button.transform, DiamondName).gameObject.AddComponent<Image>();
+                _diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
+                _diamond.raycastTarget = false;
+            }
+            TacSimKitWords.Stand(_diamond.rectTransform, x, (_height - DiamondSize) / 2f, DiamondSize, DiamondSize);
         }
 
         private float Lay()
@@ -289,19 +332,24 @@ namespace TacSim.UI
             float after = priced ? Gap + 1f + Gap + figure : 0f;
 
             string name = (State == TacSimKitState.Armed ? _act.Asks : State == TacSimKitState.Sent ? _act.OutWords : _act.Label) ?? string.Empty;
-            PreferredWidth = 2f * _pad + WidthOf(name) + after;
+            float lead = LeadOf(_act);
+            PreferredWidth = 2f * _pad + lead + WidthOf(name) + after;
             float room = _width > 0f ? _width : PreferredWidth;
             if (KeepsName && priced && PreferredWidth > room) (priced, after) = (false, 0f);
             _price.gameObject.SetActive(priced);
             _rule.gameObject.SetActive(priced);
             Says = priced ? $"{name} {price}" : name;
             float width = Fills ? room : Mathf.Min(PreferredWidth, room);
-            float forName = width - 2f * _pad - after;
-            _label.text = TacSimKitWords.Cut(name, forName, WidthOf);
-            _label.alignment = Fills && !priced ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
+            float forName = width - 2f * _pad - after - lead;
+            bool isInMiddle = Fills && !priced;
+            // The key stays where it stands beside the name at rest, also when another word comes.
+            float from = _pad + (isInMiddle && lead > 0f ? Mathf.Floor(Mathf.Max(0f, forName - WidthOf(_act.Label ?? string.Empty)) / 2f) : 0f);
+            _label.text = TacSimKitWords.Cut(name, _pad + forName - from, WidthOf);
+            _label.alignment = isInMiddle && lead == 0f ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
 
             TacSimKitWords.Stand((RectTransform)Button.transform, 0f, 0f, width, _height);
-            TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(_pad, 0f), new Vector2(_pad + forName, 0f));
+            LayLead(from);
+            TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(from + lead, 0f), new Vector2(_pad + lead + forName, 0f));
             if (priced)
             {
                 float at = width - _pad - figure;
@@ -339,6 +387,8 @@ namespace TacSim.UI
             TacSimKitWords.Stand(_shape.rectTransform, at, at, ShapeSize, ShapeSize);
             TacSimKitWords.Switch(_price, false);
             TacSimKitWords.Switch(_rule, false);
+            if (_cap != null) TacSimKitWords.Switch(_cap.Root, false);
+            if (_diamond != null) TacSimKitWords.Switch(_diamond, false);
             _label.text = Says = _act.Label ?? string.Empty;
             PreferredWidth = _height;
             TacSimKitWords.Stand((RectTransform)Button.transform, 0f, 0f, _height, _height);

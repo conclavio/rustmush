@@ -14,7 +14,9 @@ namespace TacSim.UI
         /// <summary>It is all done and only has to be handed in: filled in green.</summary>
         Ready,
         /// <summary>A way to the quest or to its next step: a line and words in amber.</summary>
-        Way
+        Way,
+        /// <summary>What helps where the act beside it is off, or what a page is for: a thick bright line.</summary>
+        Leads
     }
 
     /// <summary>A button of a row, with the command that it sends.</summary>
@@ -43,6 +45,12 @@ namespace TacSim.UI
         /// <summary>What goes out in all, where that is more than the price. It stands there while the button waits for the second press.</summary>
         public string Total;
         public TacSimKitKind Kind;
+        /// <summary>The key that does the same, such as `U`. It stands before the name, and is dim while the button is off.</summary>
+        public string Cap;
+        /// <summary>The key does nothing now, such as while a window holds the keys. The button itself still works.</summary>
+        public bool IsKeyOff;
+        /// <summary>It is the next step of the quest and looks as any other act: an amber diamond stands before the name. On a button that is filled for the quest the diamond is dark.</summary>
+        public bool IsOfQuest;
         /// <summary>The button is a square with this shape and no words. <see cref="Label"/> still says what it is, for the tests and for the line under it.</summary>
         public TacSimPanelShape? Shape;
         /// <summary>The label while the button waits for the second press, and the one while the act is on its way.</summary>
@@ -71,7 +79,8 @@ namespace TacSim.UI
         internal bool ReadsAs(TacSimAct other) =>
             other != null && Label == other.Label && Offered == other.Offered && Reason == other.Reason && Command == other.Command && Names == other.Names &&
             (Local == null) == (other.Local == null) && Id == other.Id && Price == other.Price && Total == other.Total && Kind == other.Kind && Shape == other.Shape && Asks == other.Asks &&
-            OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome;
+            OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome &&
+            Cap == other.Cap && IsKeyOff == other.IsKeyOff && IsOfQuest == other.IsOfQuest;
 
         /// <summary>As it is now. Its owner can change the act and draw it again.</summary>
         internal TacSimAct Copy() => (TacSimAct)MemberwiseClone();

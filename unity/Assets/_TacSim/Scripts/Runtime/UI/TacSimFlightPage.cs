@@ -86,6 +86,13 @@ namespace TacSim.UI
             return secs.Select((one, i) => i == secs.Count - 1 ? 1f : (float)((at += one) / all)).ToList();
         }
 
+        /// <summary>How much of a flight that stopped lies behind it: the legs that are done. Null for none, and while nobody knows how long they are.</summary>
+        internal static float? PassedOf(TacSimPassageNow passage, IReadOnlyList<float> legs)
+        {
+            int done = passage.Legs.TakeWhile(leg => leg.IsDone == true).Count();
+            return done == 0 || legs == null || done > legs.Count ? (float?)null : legs[done - 1];
+        }
+
         private long Remaining => _hud.Trade.GetRemainingRealSeconds(Time.unscaledTime);
 
         /// <summary>In each frame: under an hour the seconds count down.</summary>
@@ -140,7 +147,7 @@ namespace TacSim.UI
             pen.Label("The flight", Right, Pad);
             var parts = isStopped ? null : trade.VoyageFlight?.Parts;
             var legs = parts != null ? TacSimKitFlightBar.LegsOf(parts) : RowOf(_hud) is { } row ? SharesOf(row["voyage"]["legs"]) : null;
-            _bar.Show(parts, legs, isStopped ? (float?)null : trade.GetVoyageProgress01(), wide);
+            _bar.Show(parts, legs, isStopped ? (float?)null : trade.GetVoyageProgress01(), wide, isStopped ? PassedOf(passage, legs) : null);
             TacSimKitChoices.Place(_bar.Root, Right, 54f, wide, _bar.Root.sizeDelta.y);
             float y = 111f;
             for (int i = 0; i < (passage?.Legs.Count ?? 0); i++)

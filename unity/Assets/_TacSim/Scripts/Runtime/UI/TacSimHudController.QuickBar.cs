@@ -136,8 +136,9 @@ namespace TacSim.UI
             {
                 if (!_quickSlots[i].NeedsConnection) continue;
                 any = true;
-                if (_quickSlots[i].RigOrder != null) RigProgress.SetOn(_quickSlotButtons[i], _quickWhyOff == null);
-                else _quickSlotButtons[i].interactable = _quickWhyOff == null;
+                bool isOn = _quickWhyOff == null && _quickSlots[i].WhyOff == null;
+                if (_quickSlots[i].RigOrder != null) RigProgress.SetOn(_quickSlotButtons[i], isOn);
+                else _quickSlotButtons[i].interactable = isOn;
             }
             _quickBar.ShowWhy(any ? _quickWhyOff : null);
         }

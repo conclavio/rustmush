@@ -102,7 +102,9 @@ namespace TacSim.Tests
             StringAssert.Contains(TacSimFlightPage.OpenThePlan, stage.Hud.Departure.Words);
             var bar = stage.Hud.Departure.Flight.Bar.Root;
             Assert.IsFalse(bar.GetComponentsInChildren<Image>(true).First(image => image.name == TacSimKitFlightBar.MarkName).gameObject.activeSelf);
-            Assert.AreEqual(2, bar.GetComponentsInChildren<Image>().Count(image => image.name.StartsWith(TacSimKitFlightBar.AheadName)));
+            // The leg that it has behind it is light, and the one that it did not reach is dark.
+            CollectionAssert.AreEqual(new[] { TacSimKitFlightBar.OverName + "0", TacSimKitFlightBar.AheadName + "1" },
+                bar.GetComponentsInChildren<Image>().Select(image => image.name).Where(name => name.StartsWith(TacSimKitFlightBar.OverName) || name.StartsWith(TacSimKitFlightBar.AheadName)));
         });
 
         [TestCase(true)]

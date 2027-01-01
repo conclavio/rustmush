@@ -11,6 +11,8 @@ namespace TacSim.UI
     internal static class TacSimKitLook
     {
         private static readonly Color Clear = new Color(0f, 0f, 0f, 0f);
+        /// <summary>The width of the line of one that leads, at 100%. Every other line is one pixel, and two from 175% on.</summary>
+        internal const float LeadsLine = 2f;
 
         /// <param name="onRaised">It stands on a raised card, where the fill of a button that is off would not be seen: it is as dark as the panel there.</param>
         internal static (TacSimSkin Skin, Color Words, bool Dashed) Of(TacSimKitKind kind, TacSimKitState state, bool over, bool held, bool onRaised = false)
@@ -31,6 +33,8 @@ namespace TacSim.UI
             if (kind == TacSimKitKind.Way)
                 return (new TacSimSkin(held ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.22f) : over ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.12f) : Clear, TacSimPalette.Amber),
                     TacSimPalette.Amber, false);
+            if (kind == TacSimKitKind.Leads)
+                return (new TacSimSkin(held ? TacSimPalette.Raised(0.22f) : over ? TacSimPalette.Raised(0.10f) : Clear, TacSimPalette.Text, LeadsLine), TacSimPalette.Text, false);
             var line = ends ? TacSimPalette.OnPanel(TacSimPalette.Red, 0.55f) : over || held ? TacSimPalette.Raised(0.60f) : TacSimPalette.ControlBorder;
             return (new TacSimSkin(held ? TacSimPalette.Raised(0.22f) : over ? TacSimPalette.Raised(0.10f) : Clear, line), ends ? TacSimPalette.Red : TacSimPalette.Text, false);
         }
