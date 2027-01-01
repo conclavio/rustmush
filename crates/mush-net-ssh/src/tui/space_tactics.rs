@@ -58,7 +58,6 @@ pub struct SpaceMountRow {
     pub rounds: Option<i64>,
     pub rounds_max: Option<i64>,
     pub damage: Option<i64>,
-    pub flight_ms: Option<i64>,
 }
 
 impl SpaceMountRow {
@@ -129,9 +128,6 @@ pub struct OrbitalContact {
     pub pitch_deg: f64,
     pub closing_mps: f64,
     pub dz_km: f64,
-    /// Where she is and how she moves, by your own ship, in km and km a second. `None` for a contact
-    /// that only the cockpit has.
-    pub track: Option<([f64; 3], [f64; 3])>,
     pub burn_g: f64,
     pub tti_s: Option<f64>,
 }
@@ -483,7 +479,6 @@ impl SpaceFireSnapshot {
                         rounds: m.get("rounds").and_then(Value::as_i64),
                         rounds_max: m.get("rounds_max").and_then(Value::as_i64),
                         damage: m.get("damage").and_then(Value::as_i64),
-                        flight_ms: m.get("flight_ms").and_then(Value::as_i64),
                     });
                 }
             }
@@ -567,36 +562,13 @@ pub fn course_order(snap: &SpaceFireSnapshot, against: bool) -> Option<String> {
     })
 }
 
-/// The order that points the ship at her lock, or at where a hostile one will be when a round that is
-/// fired now gets there.
+/// The order that points the ship at her lock.
 #[must_use]
 pub fn aim_order(snap: &SpaceFireSnapshot, contacts: &[OrbitalContact]) -> Option<String> {
     let lock = snap.lock_id.as_deref()?;
     let target = contacts
         .iter()
         .find(|c| c.id.eq_ignore_ascii_case(lock) && !c.is_rock() && !c.is_torpedo())?;
-    let flight_ms = |ready: bool| {
-        let mounts = snap.mounts.iter().filter(move |m| {
-            !m.is_down()
-                && m.state != "empty"
-                && m.rounds != Some(0)
-                && (!ready || m.state == "ready")
-        });
-        mounts
-            .filter_map(|m| m.flight_ms)
-            .filter(|ms| *ms > 0)
-            .min()
-    };
-    let flight = flight_ms(true).or_else(|| flight_ms(false));
-    if let (Some(ms), Some((at, moves)), true) = (flight, target.track, target.is_hostile_ship()) {
-        let flight_s = (ms as f64 / 1_000.0).clamp(0.1, 60.0);
-        let shift = moves.map(|axis| axis * flight_s);
-        if shift.iter().map(|axis| axis * axis).sum::<f64>().sqrt() >= 0.3 {
-            let ahead = [at[0] + shift[0], at[1] + shift[1], at[2] + shift[2]];
-            let (bearing, pitch) = bearing_pitch(ahead);
-            return Some(heading_order(bearing, pitch));
-        }
-    }
     Some(heading_order(target.bearing_deg, target.pitch_deg))
 }
 
@@ -686,7 +658,6 @@ pub fn extract_orbital_contacts(
                 pitch_deg,
                 closing_mps,
                 dz_km: dz,
-                track: Some(([dx, dy, dz], [rvx, rvy, rvz])),
                 burn_g,
                 tti_s: None,
             });
@@ -738,7 +709,6 @@ pub fn extract_orbital_contacts(
                 pitch_deg: c.get("pitch_deg").and_then(Value::as_f64).unwrap_or(0.0),
                 closing_mps: 0.0,
                 dz_km: 0.0,
-                track: None,
                 burn_g: 0.0,
                 tti_s: c.get("tti_s").and_then(Value::as_f64),
             });

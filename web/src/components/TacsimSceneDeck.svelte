@@ -60,7 +60,6 @@
     computeMountMagazinePct,
     bridgeKeyRock,
     computeOrbitalMiningCollarState,
-    computeOrbitalRadarPlot,
     describeSpaceStrikeBand,
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
@@ -1512,17 +1511,6 @@
   ]);
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const orbitalLeadFlightMs = $derived(pickBestBallisticFlightMs(app.tacsim.spaceFire.mounts));
-  const orbitalLeadPip = $derived.by(() => {
-    if (!orbitalLeadFlightMs || lockedOrbitalNonThreat) return null;
-    const plot = computeOrbitalRadarPlot(
-      app.picture?.spaceHolotankData,
-      app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
-      app.tacsim.spaceFire.yawDeg,
-      1,
-      orbitalLeadFlightMs,
-    );
-    return plot?.leadPip ?? null;
-  });
   const combinedTorpedoThreat = $derived(
     summarizeCombinedTorpedoThreat(
       orbitalHolotankSummary,
@@ -1634,14 +1622,6 @@
     if (!lockedOrbitalAim || yaw === null || pitch === null) return false;
     return (
       computeProgradeAngleDeg(yaw, pitch, lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg) <= 5
-    );
-  });
-  const isSpaceLeadBoreAligned = $derived.by(() => {
-    const yaw = app.tacsim.spaceFire.yawDeg;
-    const pitch = app.tacsim.spaceFire.pitchDeg;
-    if (!orbitalLeadPip || yaw === null || pitch === null) return false;
-    return (
-      computeProgradeAngleDeg(yaw, pitch, orbitalLeadPip.bearingDeg, orbitalLeadPip.pitchDeg) <= 5
     );
   });
   const spaceFireSolution = $derived(
@@ -2286,11 +2266,9 @@
       return;
     }
     if (showTacticalStrip && !ev.repeat) {
-      const aimCmd =
-        orbitalLeadPip?.command ??
-        (lockedOrbitalAim
-          ? buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)
-          : null);
+      const aimCmd = lockedOrbitalAim
+        ? buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)
+        : null;
       const rock = bridgeKeyRock(app.tacsim.spaceFire, app.picture.spaceHolotankData);
       const orders = resolveSpaceBridgeHotkey(ev.key, app.tacsim.spaceFire, {
         salvoCount: torpedoSalvoCount,
@@ -3515,13 +3493,6 @@
                 {#if lockedOrbitalAim}
                   {@render orderButton(buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg), `Aim Nose (${noseAngles(lockedOrbitalAim)})`, { pressed: isSpaceAimBoreAligned })}
                 {/if}
-                {#if orbitalLeadPip}
-                  {@render orderButton(orbitalLeadPip.command, `Lead Nose (${noseAngles(orbitalLeadPip)} · ${orbitalLeadPip.flightSec}s)`, {
-                    pressed: isSpaceLeadBoreAligned,
-                    aria: "slew nose to ballistic lead solution",
-                    title: `Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`,
-                  })}
-                {/if}
                 {#if orbitalHolotankSummary.contacts.length > 0}
                   {@const curOrbitalId =
                     app.tacsim.spaceFire.lock?.id ??
@@ -3556,7 +3527,7 @@
             {#if showSpaceKeys}
               <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
                 <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>Tab</kbd> Target · <kbd>Z</kbd> Holo Zoom · <kbd>=</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>A</kbd>/<kbd>D</kbd> Orbit · <kbd>Ctrl+K</kbd> Palette</span>
-                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach/Intercept</span>
+                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach/Intercept</span>
                 <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners · <kbd>Backspace</kbd> Abort</span>
               </div>
             {/if}

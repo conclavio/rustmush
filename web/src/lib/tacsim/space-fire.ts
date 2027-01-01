@@ -3169,7 +3169,7 @@ export function throttleStepOrder(atPermille: number | null, dir: 1 | -1): strin
 /** What the screen shows that a key of the bridge aims by. */
 export interface SpaceHotkeyAim {
   salvoCount?: number;
-  /** The slew of `J`: onto the lead of the lock, or onto the lock. */
+  /** The slew of `J`, onto the lock. */
   slew?: string | null;
   /** The rock of `H` and `Y` in a cluster (`bridgeKeyRock`). */
   rock?: string | null;

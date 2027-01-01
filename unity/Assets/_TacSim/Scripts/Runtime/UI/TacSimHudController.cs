@@ -1800,7 +1800,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Wave IF: Suppresses non-combat modal hotkeys that collide with live combat controls so
-        /// Space Helm pilots can fire Alpha Strike (G), Align Prograde (O), and Aim/Lead (J), and
+        /// Space Helm pilots can fire Alpha Strike (G), Align Prograde (O), and Aim Nose (J), and
         /// Ground Arena pilots can Volley (G), EMCON (M), Active Scan (N), and Auto-Lock (L) without
         /// popping modals over the viewport.
         /// </summary>
@@ -1881,7 +1881,7 @@ namespace TacSim.UI
                 case KeyCode.H:
                     return Overlays.GiveMatchByKey();
                 case KeyCode.J:
-                    return Overlays.ClickSpaceAimOrLeadForTests();
+                    return Overlays.TriggerSpaceAimNose();
                 case KeyCode.O:
                     return Overlays.ClickAlignProgradeForTests();
                 case KeyCode.Y:

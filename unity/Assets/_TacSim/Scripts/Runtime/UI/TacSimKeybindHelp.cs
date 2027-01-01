@@ -121,7 +121,7 @@ namespace TacSim.UI
                 "<b>[Tab]</b> Next Contact   <b>[R]</b> Scan   <b>[?]</b> These Keys\n" +
                 "<b>[Space/F1]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
                 "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[W / S]</b> Thrust Up / Down (By Hand)  <b>[X]</b> Cut\n" +
-                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach/Intercept\n" +
+                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim  <b>[H]</b> Match  <b>[Y]</b> Approach/Intercept\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
                 "<b>Docking:</b> [WASD] Trans  [Arrows] Nose  [R/F] Closure  [Q/E] Roll  [X] Damp  [Bksp] Abort";
             SpaceKeybindCardSnapshot = spaceCardBody;

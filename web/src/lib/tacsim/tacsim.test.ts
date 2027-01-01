@@ -10511,7 +10511,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const collarCta = collarHud.querySelector("button.oc-cta") as HTMLButtonElement;
     expect(collarCta.textContent).toBe("Extract Ore");
 
-    // Wave FR: Space torpedo salvo size buttons & Aim/Lead Nose buttons expose aria-pressed
+    // Wave FR: Space torpedo salvo size buttons & the Aim Nose button expose aria-pressed
     app.tacsim.orbitalCruiseView = false;
     app.picture.spaceHolotankData = {
       range_km: 100,
@@ -10549,9 +10549,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(x2Btn.getAttribute("aria-pressed")).toBe("true");
     expect(x1Btn.getAttribute("aria-pressed")).toBe("false");
     const aimNoseBtn = screen.getByRole("button", { name: /^Aim Nose/i }) as HTMLButtonElement;
-    const leadNoseBtn = screen.getByLabelText("slew nose to ballistic lead solution") as HTMLButtonElement;
     expect(aimNoseBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(leadNoseBtn.getAttribute("aria-pressed")).toBe("false");
 
     // Wave FS: Exterior 3D Orbital Transit HUD surfaces combat threat badge & 1-click Battle Stations switch
     app.tacsim.orbitalCruiseView = true;
@@ -12277,7 +12275,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave IC: Space Bridge suppresses ballistic Lead Nose on non-threat locks and disables Cut Burn at zero throttle", async () => {
+  it("Wave IC: Space Bridge keeps Aim Nose on every lock and disables Cut Burn at zero throttle", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -12329,14 +12327,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
-    // Moving hostile renders ballistic Lead Nose
-    expect(screen.getByLabelText("slew nose to ballistic lead solution")).toBeTruthy();
+    // The one aim button points at where the moving hostile is now.
+    expect(screen.getByRole("button", { name: "Aim Nose (000° +0°)" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /lead/i })).toBeNull();
 
     // Cut Burn disables at 0% throttle and enables when thrust > 0
     const cutBurnBtn = screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement;
     expect(cutBurnBtn.disabled).toBe(true);
 
-    // Switching lock to moving friendly suppresses ballistic Lead Nose while keeping Aim Nose, and thrust=500 enables Cut Burn
+    // Switching lock to a moving friendly keeps Aim Nose, and thrust=500 enables Cut Burn
     app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
@@ -12352,7 +12351,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     }));
     await tick();
-    expect(screen.queryByLabelText("slew nose to ballistic lead solution")).toBeNull();
     expect(screen.getByRole("button", { name: /Aim Nose/i })).toBeTruthy();
     expect(cutBurnBtn.disabled).toBe(false);
 
@@ -13131,7 +13129,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave JO: Space Bridge Visor guards EMCON, Guidance, Doctrine, Laser Posture, Aim/Lead Nose, Autopilot, and Run Picket on wrecked hull & active docking", async () => {
+  it("Wave JO: Space Bridge Visor guards EMCON, Guidance, Doctrine, Laser Posture, Aim Nose, Autopilot, and Run Picket on wrecked hull & active docking", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -13190,7 +13188,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
-    // 1. Wrecked hull disables bridge posture, guidance, aim/lead, doctrine, autopilot, and clears active/pressed flags
+    // 1. Wrecked hull disables bridge posture, guidance, aim, doctrine, autopilot, and clears active/pressed flags
     const tacStrip = screen.getByLabelText("space fire control and mounts");
     expect(within(tacStrip).queryByRole("button", { name: "cut thrust to cool ship" })).toBeNull();
     for (const label of [
@@ -13210,8 +13208,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
       expect([btn.disabled, btn.title], label).toEqual([true, WRECK]);
     }
-    const leadBtn = within(tacStrip).getByRole("button", { name: "slew nose to ballistic lead solution" }) as HTMLButtonElement;
-    expect(leadBtn.disabled).toBe(true);
+    const aimBtn = within(tacStrip).getByRole("button", { name: /^Aim Nose/ }) as HTMLButtonElement;
+    expect(aimBtn.disabled).toBe(true);
 
     deck.unmount();
   });
