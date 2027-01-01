@@ -126,12 +126,5 @@ namespace TacSim.UI
             .SelectMany(row => Rows(row["voyage"]["legs"]))
             .Select(leg => TacSimTravelFeeds.SecondsTo(leg["due_ic"], frame["now_ic"], TacSimIcRate.Now, 0))
             .Select(left => left.HasValue ? Math.Floor(left.Value) : (double?)null).Where(left => left > 0).Min() + MovedOnSeconds;
-
-        /// <summary>The same as cards, for the rows of the Sailing tab.</summary>
-        public static List<TacSimActCard> Cards(JsonNode hulls, JsonNode frame, double passed) => Of(hulls, frame, passed).ConvertAll(group =>
-            new TacSimActCard(string.Join("\n", group.Lines
-                .Select(line => line.Warn ? $"<color=#FFCC66>{Esc(line.Text)}</color>" : Esc(line.Text)).Prepend($"<b>{Esc(group.Title)}</b>"))));
-
-        private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text);
     }
 }

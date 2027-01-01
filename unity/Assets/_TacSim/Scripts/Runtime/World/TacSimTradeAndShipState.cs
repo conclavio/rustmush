@@ -4242,7 +4242,6 @@ namespace TacSim.World
             public bool ExceedsHold;
             public bool CapMismatch;
             public string CapMismatchNote;
-            public string SummaryText;
         }
 
         /// <summary>
@@ -4400,39 +4399,6 @@ namespace TacSim.World
                 long reqKg = isConsumable ? 0L : (long)effQty * unitMassKg;
                 long reqL = isConsumable ? 0L : (long)effQty * unitVolL;
 
-                var sb = new System.Text.StringBuilder(180);
-                string unit = isProvisions ? "d" : "t";
-                if (isConsumable)
-                {
-                    sb.Append(exceedsCap
-                        ? $"Over Cap ({effQty}/{maxFit}{unit} free)"
-                        : $"Fits ({effQty}/{maxFit}{unit} free)");
-                }
-                else
-                {
-                    sb.Append(exceedsCap
-                        ? string.Format(CultureInfo.InvariantCulture, "Over Hold ({0:0.#}t / {1:0.0}m³; max {2}t)", reqKg / 1000.0, reqL / 1000.0, maxFit)
-                        : string.Format(CultureInfo.InvariantCulture, "Hold +{0:0.#}t / {1:0.0}m³ (max {2}t)", reqKg / 1000.0, reqL / 1000.0, maxFit));
-                }
-                if (estSpendMinor > 0L)
-                {
-                    sb.Append(string.Format(CultureInfo.InvariantCulture, " · Est {0:0.00}cr", estSpendMinor / 100m));
-                    if (shortCredits)
-                        sb.Append(string.Format(CultureInfo.InvariantCulture, " (Short {0:0.00}cr)", (estSpendMinor - CreditsMinor) / 100m));
-                }
-                if (capMismatch)
-                    sb.Append($" · {capNote}");
-                if (!isConsumable && destBidMinor > 0L && unitBuyMinor > 0L && effQty > 0)
-                {
-                    sb.Append(string.Format(
-                        CultureInfo.InvariantCulture,
-                        " · {0} Bid {1:0.00}cr ({2:+0.00;-0.00;0.00}cr/t · Est {3:+0.00;-0.00;0.00}cr)",
-                        destName,
-                        destBidMinor / 100m,
-                        unitMargin / 100m,
-                        estProfit / 100m));
-                }
-
                 preview = new SailingOrderLegPreview
                 {
                     IsBuy = true,
@@ -4457,8 +4423,7 @@ namespace TacSim.World
                     ExceedsCapacity = exceedsCap,
                     ShortCredits = shortCredits,
                     CapMismatch = capMismatch,
-                    CapMismatchNote = capNote,
-                    SummaryText = sb.ToString()
+                    CapMismatchNote = capNote
                 };
                 return true;
             }
@@ -4482,25 +4447,6 @@ namespace TacSim.World
                     ? string.Format(CultureInfo.InvariantCulture, "Min {0}cr > bid {1:0.00}cr", priceLimitMajor, unitSellMinor / 100m)
                     : string.Empty;
 
-                string unit = isProvisions ? "d" : "t";
-                var sb = new System.Text.StringBuilder(180);
-                if (notHeld)
-                    sb.Append($"Not Held (0{unit} {goodLabel})");
-                else if (exceedsHold)
-                    sb.Append($"Exceeds Hold ({requestedQty}/{heldQty}{unit} held)");
-                else
-                    sb.Append($"Hold {heldQty}{unit} (selling {effQty}{unit})");
-                if (estProceeds > 0L)
-                    sb.Append(string.Format(CultureInfo.InvariantCulture, " · Est {0:0.00}cr @ {1}", estProceeds / 100m, sellPortLabel));
-                if (estProceeds > 0L && soldQty < effQty)
-                    sb.Append($" for {soldQty}{unit}");
-                if (hasCost && estProceeds > 0L)
-                    sb.Append(string.Format(CultureInfo.InvariantCulture, " (Net {0:+0.00;-0.00;0.00}cr)", estNetPnl / 100m));
-                else if (!notHeld && estProceeds > 0L)
-                    sb.Append(" (Cost unknown)");
-                if (capMismatch)
-                    sb.Append($" · {capNote}");
-
                 preview = new SailingOrderLegPreview
                 {
                     IsBuy = false,
@@ -4521,8 +4467,7 @@ namespace TacSim.World
                     NotHeld = notHeld,
                     ExceedsHold = exceedsHold,
                     CapMismatch = capMismatch,
-                    CapMismatchNote = capNote,
-                    SummaryText = sb.ToString()
+                    CapMismatchNote = capNote
                 };
                 return true;
             }

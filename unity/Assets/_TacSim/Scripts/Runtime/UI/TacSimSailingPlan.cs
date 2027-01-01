@@ -36,6 +36,8 @@ namespace TacSim.UI
         public string Where = string.Empty;
         /// <summary>Why it has not run yet.</summary>
         public string Why = string.Empty;
+        /// <summary>The same in the words of the tab Sailing plan, without the line of the server, which stands over the whole plan there.</summary>
+        internal string Waits = string.Empty;
         /// <summary>What a buy or a sale would do as things stand, or nothing.</summary>
         public string Forecast = string.Empty;
         /// <summary>Up, Down, Skip and Strike.</summary>
@@ -180,7 +182,7 @@ namespace TacSim.UI
 
         /// <summary>What a move does that puts <paramref name="row"/> first, or nothing when it is no departure.</summary>
         private static string LeavesFirst(JsonNode row) =>
-            row["what"].Str("kind") == "depart" ? $"puts \"{Said(row, "summary", Unknown)}\" first, and she leaves when it is due" : null;
+            row["what"].Str("kind") == "depart" ? $"puts \"{Said(row, "summary", Unknown)}\" first, and the ship leaves when it is due" : null;
 
         private static TacSimSailingStep ReadStep(JsonNode filed, List<JsonNode> rows, int at, JsonNode now)
         {
@@ -200,6 +202,7 @@ namespace TacSim.UI
                 State = isNext && state == "pending" ? "next" : state == "inflight" ? "at the counter" : state,
                 Where = row.ContainsKey("port_name") ? $"at {Said(row, "port_name", "a port that nobody can name yet")}" : "its port is unknown",
                 Why = isNext ? WhyNext(filed["hold"], next, now) : $"waits for order {(before != null ? Said(before, "id") : Said(next, "step_id", Unknown))}",
+                Waits = WaitsWords(filed, rows, at, isNext, now),
                 Forecast = ForecastWords(row),
                 What = row["what"],
                 Venue = row["venue"].IsNull ? null : row.Str("venue"),
@@ -212,6 +215,22 @@ namespace TacSim.UI
             step.Acts.Add(Act("Skip", PortGateButton.From(row, "can_skip"), $"+ship/order skip {id}"));
             step.Acts.Add(Act("Strike", PortGateButton.From(row, "can_strike"), $"+ship/order del {id}", $"strikes \"{summary}\""));
             return step;
+        }
+
+        private static string WaitsWords(JsonNode filed, List<JsonNode> rows, int at, bool isNext, JsonNode now)
+        {
+            var (next, what) = (filed["next_due"], rows[at]["what"]);
+            bool hasHour = what.Str("kind") == "depart" && (what.Str("when") == "at" || what.Str("when") == "daily");
+            if (!isNext)
+            {
+                if (at > 0 && rows[at - 1]["what"].Str("kind") == "stop") return "waits for Resume after the stop";
+                return $"waits for order {(at > 0 ? Said(rows[at - 1], "id") : Said(next, "step_id", Unknown))}{(hasHour ? ", and for its hour of departure" : string.Empty)}";
+            }
+            if (next.Str("state") == "held") return "held";
+            if (next.Str("state") != "paused" && next.Str("state") != "inflight" && filed["hold"].Bool("retry")) return "tries again by itself";
+            if (next.Str("state") == "waiting" && next.Str("waits_for") == "parking") return "waits until the rigs are parked";
+            if (next.Str("state") == "waiting" && next.Str("waits_for") == "docking") return $"waits until the ship docks{(next["due_utc"].IsNumber ? ", and for its hour of departure" : string.Empty)}";
+            return WhyNext(filed["hold"], next, now);
         }
 
         /// <summary>To the place of the step beside it. A finished step between the two is not on the list.</summary>
@@ -318,28 +337,8 @@ namespace TacSim.UI
         public IEnumerable<string> Lines(int steps) => new[] { Title.Length > 0 ? Title : NotRead }
             .Concat(Steps.Take(steps).Select(step => $"{step.Head} [{step.State}] {step.Where}"));
 
-        /// <summary>A card for the plan, with why any of its buttons is off, and one for each step. Rich text.</summary>
-        internal List<TacSimActCard> Cards(string profit)
-        {
-            string color = State == "running" ? "#66EEAA" : "#FFDF9E";
-            var words = new[] { $"<color={color}><b>{Esc(Title)}</b></color>", Esc(NextDue), string.IsNullOrEmpty(profit) ? string.Empty : $"<color=#66EECC>{Esc(profit)}</color>" };
-            var head = new TacSimActCard(string.Join("\n", words.Where(line => line.Length > 0)), Acts.ToArray());
-            head.Elsewhere.AddRange(Steps.SelectMany(step => step.Acts));
-            var cards = new List<TacSimActCard> { head };
-            foreach (var step in Steps)
-            {
-                string forecast = step.Forecast.Length > 0 ? $"\n<color=#9FB4C6>{Esc(step.Forecast)}</color>" : string.Empty;
-                cards.Add(new TacSimActCard(
-                    $"<b>{Esc(step.Head)}</b>  <color={(step.State == "held" ? "#FFDF9E" : "#88CCFF")}>[{Esc(step.State)}]</color>\n{Esc(step.Where)} · {Esc(step.Why)}{forecast}",
-                    step.Acts.Select(act => new TacSimAct { Label = act.Label, Offered = act.Offered, Command = act.Command, Names = act.Names }).ToArray()));
-            }
-            return cards;
-        }
-
         private static TacSimAct Act(string label, PortGateButton gate, string command, string names = null) =>
             new TacSimAct { Label = label, Offered = gate.Offered, Reason = gate.Reason, Command = gate.Interactable ? command : null, Names = names };
-
-        private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text);
 
         /// <summary>A value in words: <paramref name="none"/> for null and an empty text, and "unknown" for a field that is not there.</summary>
         private static string Said(JsonNode row, string key, string none = "")

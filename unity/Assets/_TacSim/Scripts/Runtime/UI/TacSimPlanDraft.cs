@@ -177,6 +177,8 @@ namespace TacSim.UI
         public TacSimDeparting Leaves;
         /// <summary>What the buys can cost and that she leaves, or why nothing can be filed.</summary>
         public string Summary = string.Empty;
+        /// <summary>What the buys can cost alone, or nothing.</summary>
+        internal string Spend = string.Empty;
         /// <summary>For each order what it is and what it would do now, or why it is refused.</summary>
         public readonly List<(string Head, string Note, bool Refused)> Rows = new List<(string, string, bool)>();
         public long? Rev;
@@ -217,8 +219,9 @@ namespace TacSim.UI
                 ForecastsInSecs = frame["forecasts_from_utc"].IsNumber ? Math.Max(1L, frame.Long("forecasts_from_utc") - now) : (long?)null
             };
             if (it.Leaves != null) it.Leaves.First = departs == 0;
+            if (it.Spends) it.Spend = SpendWords(frame);
             it.Summary = whole.Length > 0 ? whole
-                : it.Good ? it.DoesWords(frame)
+                : it.Good ? it.DoesWords()
                 : $"{refused?.ToString() ?? "Some"} of {orders.Count} orders are refused, so none is filed.";
             foreach (var row in orders)
             {
@@ -237,12 +240,12 @@ namespace TacSim.UI
             return it;
         }
 
-        private string DoesWords(JsonNode frame)
+        private string DoesWords()
         {
             if (Filed) return "Filed on the sailing plan.";
             if (!Spends && !Departs) return "It buys nothing.";
             string leaves = Departs ? $"She leaves{(Leaves != null ? $" for {Leaves.Name}" : string.Empty)} by herself when it is due, also while you are logged off." : string.Empty;
-            return $"{(Spends ? SpendWords(frame) : string.Empty)} {leaves}".Trim();
+            return $"{Spend} {leaves}".Trim();
         }
 
         private static string SpendWords(JsonNode frame)
@@ -614,51 +617,5 @@ namespace TacSim.UI
             State = Stage.Draft;
             Close();
         }
-
-        private readonly Dictionary<TacSimActCard, TacSimCardBox> _boxes = new Dictionary<TacSimActCard, TacSimCardBox>();
-        /// <summary>The price limit of an order's card, or null.</summary>
-        internal TacSimCardBox BoxOf(TacSimActCard card) => _boxes.TryGetValue(card, out var box) ? box : null;
-
-        /// <summary>The departure of a run that waits for its second press, or null.</summary>
-        internal TacSimDeparting Leaves => CanFile ? Answer.Leaves : null;
-
-        /// <summary>A card for the run, and one for each of its orders. Rich text.</summary>
-        /// <param name="figures">What <see cref="Leaves"/> takes, or nothing.</param>
-        internal List<TacSimActCard> Cards(string figures)
-        {
-            var cards = new List<TacSimActCard>();
-            _boxes.Clear();
-            if (State == Stage.Filed)
-                cards.Add(new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc(Words)}", new TacSimAct { Label = "Close", Local = Close }));
-            if (!IsOpen) return cards;
-            var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc(string.Join("\n", new[] { Words, Stops, figures }.Where(line => !string.IsNullOrEmpty(line))))}");
-            if (CanFile) head.Acts.Add(new TacSimAct { Label = Answer.Departs ? "Confirm Departure" : $"File All {Orders.Count}", Local = File });
-            else if (!IsBusy) head.Acts.Add(new TacSimAct { Label = "Check", Local = Check });
-            if (State != Stage.Filing) head.Acts.Add(new TacSimAct { Label = "Drop", Local = Close });
-            cards.Add(head);
-            for (int i = 0; i < Orders.Count; i++)
-            {
-                int at = i;
-                var order = Orders[i];
-                string not = order.Limit.Length > 0 && !TacSimDraftOrder.IsGoodLimit(order.Limit) ? null : WhyNot(i);
-                bool answered = Answer != null && i < Answer.Rows.Count;
-                string color = answered && Answer.Rows[i].Refused ? "#FF9A8A" : "#D8E8F4";
-                string note = answered && Answer.Rows[i].Note.Length > 0 ? $"\n<color=#9FB4C6>{Esc(Answer.Rows[i].Note)}</color>" : string.Empty;
-                var card = new TacSimActCard($"<color={color}>{Esc(answered ? Answer.Rows[i].Head : $"{i + 1}. {order.Typed}")}</color>{note}{(not == null ? string.Empty : $"\n<color=#FF9A8A>{Esc(not)}</color>")}");
-                if (order.LimitWord.Length > 0 && !IsBusy)
-                {
-                    _boxes[card] = new TacSimCardBox
-                    {
-                        Label = order.LimitWord == "max" ? "Pay at most (cr), empty for no limit" : "Take at least (cr), empty for no limit",
-                        Text = order.Limit,
-                        OnTyped = limit => SetLimit(at, limit)
-                    };
-                }
-                cards.Add(card);
-            }
-            return cards;
-        }
-
-        private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text);
     }
 }

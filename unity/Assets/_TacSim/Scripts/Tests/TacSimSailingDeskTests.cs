@@ -151,6 +151,8 @@ namespace TacSim.Tests
         {
             var hud = stage.Hud;
             hud.OpenSailing(TacSimSailingPage.Plan);
+            // A list that has just come holds the presses for a moment.
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds + 0.1f;
             var act = new TacSimAct { Id = "1:strike", Label = "Strike", Command = "+ship/order del 1", Names = "strikes it" };
             hud.PlanActs.Press(act);
             Assert.IsTrue(hud.PlanActs.IsArmed(act));

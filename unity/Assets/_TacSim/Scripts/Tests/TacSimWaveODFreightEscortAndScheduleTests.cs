@@ -92,20 +92,28 @@ namespace TacSim.Tests
                 // 3. Scheduled departure leg in Sailing Plan builder
                 hud.BindTradeState(new TacSim.World.TacSimTradeAndShipState());
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", arrive: "+8h", via: "kirkwood_depot");
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                CollectionAssert.AreEqual(new[] { "+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot arrive=+8h" }, PassageFeed.Added(hud));
+                hud.OpenSailing(TacSimSailingPage.Plan);
+                hud.Show(TacSimOrderForm.Depart);
+                hud.PickInForm(form => (form.Departure.To, form.Departure.Leaves, form.Departure.Arrives, form.Departure.Via) = ("stickney", "+1h", "+8h", string.Empty));
+                hud.PressPlan("plan:add");
+                CollectionAssert.AreEqual(new[] { "+ship/order depart stickney at=+1h arrive=+8h" }, PassageFeed.Added(hud));
+                hud.PlanDraft.Close();
 
                 // The hours are typed in the player's own time, and sent in UTC.
                 TacSim.World.TacSimOwnTime.ZoneMinutesForTests = -420;
-                hud.SetSailingDepartLegForTests("stickney", "daily 13:00", arrive: "+8h");
-                Assert.AreEqual("+ship/order depart stickney at=daily 20:00 arrive=+8h", hud.SailingLegPreviewCommandSnapshot);
-                hud.SetSailingDepartLegForTests("stickney", "13:00", arrive: "00:10");
-                Assert.AreEqual("+ship/order depart stickney at=20:00 arrive=07:10", hud.SailingLegPreviewCommandSnapshot);
-                StringAssert.Contains("In your own time: leaves at 13:00, there by 00:10", hud.SailingLegPreviewSummarySnapshot);
-                hud.SetSailingDepartLegForTests("stickney", "13:00", arrive: "soon:");
-                Assert.IsEmpty(hud.SailingLegPreviewCommandSnapshot);
-                StringAssert.Contains("Type the hour", hud.SailingLegPreviewSummarySnapshot);
+                TacSim.World.TacSimOwnTime.NowForTests = 1_800_000_000L;
+                hud.PickInForm(form => (form.Departure.To, form.Departure.Leaves, form.Departure.Arrives) = ("stickney", TacSimDepartFields.Daily, "+8h"));
+                hud.TypeInto("leaveHour", "13:00");
+                Assert.AreEqual("+ship/order depart stickney at=daily 20:00 arrive=+8h", hud.InForm().Line);
+                hud.PickInForm(form => (form.Departure.Leaves, form.Departure.Arrives, form.Departure.Day) = (TacSimDepartFields.AtHour, TacSimDepartFields.AtHour, 1));
+                Assert.AreEqual(TacSimDepartFields.NoHour, hud.InForm().Why, "no hour of arrival is typed yet");
+                hud.TypeInto("arriveHour", "00:10");
+                var order = hud.PlanPage.Form.Made().Order;
+                StringAssert.EndsWith("arrive=07:10", order.Typed);
+                Assert.AreEqual((11L * 3_600L + 600L, 0L), (order.ArrivesUtc - order.LeavesUtc, order.LeavesUtc % 86_400L - 20L * 3_600L));
+                StringAssert.Contains("depart for Stickney Yards at 13:00 (20:00 UTC)", TacSimOrderWords.SentenceOf(order, null, TacSim.World.TacSimOwnTime.Now));
+                hud.TypeInto("arriveHour", "soon:");
+                Assert.AreEqual(((string)null, TacSimDepartFields.NoHour), hud.InForm());
             }
             finally
             {

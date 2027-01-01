@@ -128,7 +128,6 @@ namespace TacSim.Tests
             _draft.Observe(AnswerTo(_sent[0], "ending"));
             Assert.AreEqual(1, _sent.Count);
             Assert.AreEqual((true, "She leaves by herself when it is due, also while you are logged off."), (_draft.CanFile, _draft.Words));
-            Assert.AreEqual("Confirm Departure", _draft.Cards(string.Empty)[0].Acts[0].Label);
             _draft.File();
             _draft.File();
             CollectionAssert.AreEqual(new[] { "+ship/order file rev=4 from=stickney depart ceres" }, _sent.Skip(1));
@@ -293,16 +292,15 @@ namespace TacSim.Tests
                 _sent.Clear();
                 hud.PlanDraft.Add("Metals", Run);
                 CollectionAssert.IsEmpty(_sent, "the player presses Check");
-                hud.SailingPlanRowsForTests.Buttons("Check").Single().onClick.Invoke();
+                hud.PressPlan("plan:check");
                 hud.PlanDraft.Observe(AnswerTo(_sent[0]));
-                var boxes = hud.SailingPlanRowsForTests.Boxes;
+                var boxes = new[] { "new0", "new2" }.Select(key => ((TacSimKitFieldPart)hud.PlanPage.List.Table.PartOf(key)).Input).ToList();
                 CollectionAssert.AreEqual(new[] { "210", "250" }, boxes.Select(box => box.text));
                 boxes[0].text = "190";
-                boxes[0].onEndEdit.Invoke("190");
-                hud.SailingPlanRowsForTests.Buttons("Check").Single().onClick.Invoke();
+                hud.PressPlan("plan:check");
                 StringAssert.Contains("max=190", _sent.Last());
                 hud.PlanDraft.Observe(AnswerTo(_sent.Last()));
-                hud.SailingPlanRowsForTests.Buttons("File All 3").Single().onClick.Invoke();
+                hud.PressPlan("plan:file");
                 StringAssert.StartsWith("+ship/order file rev=4 from=stickney buy metals 20 short=hold max=190;", _sent.Last());
             }
             finally
