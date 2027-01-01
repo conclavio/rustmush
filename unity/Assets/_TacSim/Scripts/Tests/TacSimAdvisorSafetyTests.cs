@@ -161,18 +161,6 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole() => WithRuns((hud, emitted, Sends) =>
-        {
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
-            StringAssert.Contains("BACKHAUL", hud.SailingBackhaulSummarySnapshot);
-            Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
-            Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
-            emitted.Clear();
-            Sends(hud.TriggerQueueDestinationBackhaulForTests());
-            Sends(hud.TriggerQueueTopBulletinLoopForTests());
-        });
-
         private static bool ButtonIsShown(GameObject root, string label)
         {
             foreach (var b in root.GetComponentsInChildren<Button>(true))

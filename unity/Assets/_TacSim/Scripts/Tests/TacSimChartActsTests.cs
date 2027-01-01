@@ -282,8 +282,8 @@ namespace TacSim.Tests
             _trade.PickTrip("stickney");
             _trade.SelectedDestinationPort = "stickney";
             (_trade.Passages.Arrive, _trade.PreferredVia, _trade.Passages.Throttle) = (arrive, via, throttle);
-            Assert.AreEqual(says, TacSimChartActs.PickedWords(_trade, "stickney"));
-            Assert.AreEqual(string.Empty, TacSimChartActs.PickedWords(_trade, "luna"));
+            Assert.AreEqual(says, TacSimTripActs.PickedWords(_trade, "stickney"));
+            Assert.AreEqual(string.Empty, TacSimTripActs.PickedWords(_trade, "luna"));
         }
 
         [Test]

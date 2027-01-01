@@ -11,7 +11,7 @@ namespace TacSim.UI
     /// buttons. Its owner writes all of it anew at each draw, between <see cref="Begin"/> and <see cref="End"/>, and only then is it laid out. The
     /// objects are kept and used again, a button by the id of its act, so that it stays the same one under the mouse.
     /// </summary>
-    internal sealed class TacSimChartCard
+    internal sealed class TacSimKitCard
     {
         /// <summary>
         /// The least height of the card, what is between it and the table over it, and the least that its middle keeps. With two reasons of two
@@ -126,7 +126,7 @@ namespace TacSim.UI
         private readonly Pool<Image> _boxes;
         private readonly Pool<TacSimKitLine> _lines, _footLines;
         private readonly Pool<Link> _links;
-        private readonly Pool<TacSimChartBar> _bars;
+        private readonly Pool<TacSimKitBar> _bars;
         private readonly Link _footLink;
         private readonly Dictionary<string, TacSimKitButton> _buttons = new Dictionary<string, TacSimKitButton>();
 
@@ -145,7 +145,7 @@ namespace TacSim.UI
         private Dictionary<string, Rect> _places = new Dictionary<string, Rect>(), _placesBefore = new Dictionary<string, Rect>();
 
         /// <param name="name">Its name in the scene. Each button has the id of its act there.</param>
-        internal TacSimChartCard(RectTransform into, string name, Font font, TacSimKitDesk desk)
+        internal TacSimKitCard(RectTransform into, string name, Font font, TacSimKitDesk desk)
         {
             _font = font;
             _desk = desk;
@@ -177,7 +177,7 @@ namespace TacSim.UI
             _lines = new Pool<TacSimKitLine>(() => new TacSimKitLine(_content, font), one => one.Root);
             _footLines = new Pool<TacSimKitLine>(() => new TacSimKitLine(_foot, font), one => one.Root);
             _links = new Pool<Link>(() => new Link(_content, font, desk), one => one.Root);
-            _bars = new Pool<TacSimChartBar>(() => new TacSimChartBar(_content, font), one => one.Root);
+            _bars = new Pool<TacSimKitBar>(() => new TacSimKitBar(_content, font), one => one.Root);
         }
 
         internal RectTransform Root { get; }

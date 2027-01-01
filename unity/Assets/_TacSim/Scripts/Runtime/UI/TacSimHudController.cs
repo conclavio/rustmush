@@ -228,84 +228,11 @@ namespace TacSim.UI
             if (IsTradePanelOpen) RefreshTradeTerminal();
             Panels.Redraw();
         }
-
-        private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimSailingPlan.Feed, "hulls");
         /// <summary>The windows that do not follow the state of the ship by themselves.</summary>
         internal void DrawPassages()
         {
             if (CharacterSheet != null && CharacterSheet.IsOpen) CharacterSheet.RefreshContents();
             CommandPalette?.Redraw();
-        }
-
-        private PortSectionView _hullsView = PortSectionView.Loading;
-        /// <summary>When a player who asked too often gets the forecasts of the plan again, or the end of a leg has passed.</summary>
-        private float _askHullsAt = float.MaxValue;
-        /// <summary>When the times of a passage read anew.</summary>
-        private float _drawLegsAt = float.MaxValue;
-        /// <summary>The filed sailing plan of the ship that the player commands.</summary>
-        public TacSimSailingPlan SailingPlan { get; private set; } = new TacSimSailingPlan();
-
-        internal void ReadHulls(PortSectionView view)
-        {
-            if (ReferenceEquals(view, _hullsView)) return;
-            _hullsView = view;
-            SailingPlan = TacSimSailingPlan.Read(view);
-            double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
-            double? leg = view.Data == null ? null : TacSimVoyageLegs.NextIn(view.Data, view.Frame) - since;
-            _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
-            _askHullsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
-            if (!view.Old && leg > 0) _askHullsAt = Math.Min(_askHullsAt, Time.unscaledTime + (float)leg.Value);
-            if (EconomyPanels != null) EconomyPanels.SailingPlan = SailingPlan;
-            CharacterSheet?.ShowSailingPlan(SailingPlan);
-            OpsDirectory?.ShowSailingPlan(SailingPlan);
-        }
-
-        /// <summary>Sends an order of the player about the plan, and reads the plan again.</summary>
-        private void ActOnPlan(string command)
-        {
-            _twice.Disarm();
-            OnCommandSubmitted?.Invoke(command);
-            if (_boundTradeState != null && command.StartsWith("+ship/order file ", StringComparison.Ordinal) && PlanDraft.Orders.Exists(order => order.Text.StartsWith("depart ", StringComparison.Ordinal)))
-                _boundTradeState.Passages.ForgetPick();
-            _hullsFeed.Refresh();
-        }
-
-        private TacSimPlanDraft _planDraft;
-        /// <summary>The run of sailing orders that the player is about to file whole.</summary>
-        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailingPlan);
-
-        /// <summary>Where she is bound: the quest's port, or the one picked, else the first that she can clear for. Null while nobody has said.</summary>
-        internal string BoundPort
-        {
-            get
-            {
-                string quest = QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var dest) ? dest.PortId : null;
-                return _boundTradeState?.Passages.Bound(quest);
-            }
-        }
-
-        /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, else the first. Null while nobody has said.</summary>
-        private string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
-        private string SailVia => _boundTradeState?.Passages.Via(SailTo);
-        /// <summary>The voyage as it is on the sailing desk.</summary>
-        private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
-
-        /// <summary>The text of the place over the figures of that voyage. Null for a place without one, and while she is under way.</summary>
-        private TacSimPlaceAbout SailAbout =>
-            _boundTradeState == null || _boundTradeState.HasPassage ? null : _boundTradeState.Passages.Ports?.Find(at => at.Venue == SailTo)?.About;
-
-        private List<(string Venue, string Name)> LegPorts =>
-            SailingPlan.DepartPorts(_boundTradeState?.HasActiveVoyage == true, _boundTradeState?.Passages.Ports);
-        /// <summary>Where the departure of the leg builder goes: the port of the desk, until the player picks another one.</summary>
-        private string LegDest => LegPorts.Exists(port => port.Venue == _sailingLegDest) ? _sailingLegDest : SailTo;
-
-        /// <summary>Files one more step, or says why it cannot be filed now.</summary>
-        private bool FileStep(string command)
-        {
-            string why = SailingPlan.WhyNotFiled(1);
-            if (why == null) ActOnPlan(command);
-            else ShowTradeNote($"Not filed. {why}");
-            return why == null;
         }
 
         private TacSimContentStudioModal ResolveActiveContentStudio()
@@ -2393,35 +2320,6 @@ namespace TacSim.UI
             InventoryModal?.BindSpaceStage(space);
             if (_lastQuickActionSeated.HasValue)
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
-        }
-
-        private bool IsSailingPlanBlocked(out string blockedLabel)
-        {
-            if (_boundSpaceStage != null && _boundSpaceStage.IsHullWrecked)
-            {
-                blockedLabel = "Hull Wrecked";
-                return true;
-            }
-            if (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive)
-            {
-                blockedLabel = "Docking Active";
-                return true;
-            }
-            blockedLabel = string.Empty;
-            return false;
-        }
-
-        private bool IsSailingUndockBlocked(out string blockedLabel)
-        {
-            if (IsSailingPlanBlocked(out blockedLabel))
-                return true;
-            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-            {
-                blockedLabel = "Under Way";
-                return true;
-            }
-            blockedLabel = string.Empty;
-            return false;
         }
 
         private void HandleBoundTradeDeltasDetected(IReadOnlyList<TradeStateDelta> deltas)

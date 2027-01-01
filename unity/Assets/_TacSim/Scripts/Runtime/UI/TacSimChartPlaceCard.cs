@@ -21,18 +21,18 @@ namespace TacSim.UI
 
         private readonly TacSimSolarSystemMap _map;
         private TacSimChartState _state;
-        private TacSimChartStand _stand;
+        private TacSimShipStand _stand;
         private TacSimChartQuest _quest;
         private TacSimSolarChartFrame Sky => _state.Frame;
 
         internal TacSimChartPlaceCard(TacSimSolarSystemMap map, RectTransform into, Font font)
         {
             _map = map;
-            Frame = new TacSimChartCard(into, "PlaceCard", font, map.Desk);
+            Frame = new TacSimKitCard(into, "PlaceCard", font, map.Desk);
         }
 
         /// <summary>Its frame, with the buttons and the words.</summary>
-        internal TacSimChartCard Frame { get; }
+        internal TacSimKitCard Frame { get; }
         internal bool IsShown => Frame.Root.gameObject.activeSelf;
         internal string Shown => IsShown ? Frame.Shown : string.Empty;
 
@@ -45,7 +45,7 @@ namespace TacSim.UI
 
         internal void Draw(TacSimChartState state, TacSimChartTrades trades, TacSimChartQuest quest, TacSimChartActs acts, float y, float width, float height)
         {
-            (_state, _stand, _quest) = (state, TacSimChartStand.Of(state), quest);
+            (_state, _stand, _quest) = (state, TacSimShipStand.Of(state), quest);
             (Fuel, Provisions, Cargo, IsFuelShort, AreProvisionsShort) = (string.Empty, string.Empty, string.Empty, false, false);
             var pick = state.Pick;
             var place = pick.Place;
@@ -75,7 +75,7 @@ namespace TacSim.UI
                 if (isPort) CargoOf(trade);
                 WindowOf(place);
                 // Behind the window, which decides more: with two reasons in the foot this line pushed `Slowest` out of sight.
-                if (hasNeeds) Frame.Small(TacSimChartActs.PickedWords(_state.Trade, place.Venue), underFigure: false);
+                if (hasNeeds) Frame.Small(TacSimTripActs.PickedWords(_state.Trade, place.Venue), underFigure: false);
                 if (isPort) GainsOf(place, trade);
             }
             if (isOfQuest) QuestLine();
@@ -207,7 +207,7 @@ namespace TacSim.UI
 
         private void MoreOf(SolarChartPlace place, TacSimPassage passage)
         {
-            Frame.Small(TacSimChartActs.Duty(passage), underFigure: false);
+            Frame.Small(TacSimTripActs.Duty(passage), underFigure: false);
             var legs = place.Route.Legs;
             if (legs.Count < 2) return;
             string by = TacSimChartWords.And(legs.Take(legs.Count - 1).Select(leg => Sky.NameOf(leg.To)));

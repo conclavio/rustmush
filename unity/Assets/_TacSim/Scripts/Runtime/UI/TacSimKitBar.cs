@@ -9,7 +9,7 @@ namespace TacSim.UI
     /// tank. It is as long as the larger of the need and the tank. The three figures are those of the server. Where its need is more than the two
     /// ways, the rest has a part and words of its own, and nothing here is added up into another figure.
     /// </summary>
-    internal sealed class TacSimChartBar
+    internal sealed class TacSimKitBar
     {
         internal const float BarHeight = 10f, LegendGap = 7f, LegendLine = 16f;
         private const float MarkWidth = 2f, MarkHeight = 20f, Point = 8f, SignGap = 5f, WordGap = 5f, Between = 14f;
@@ -25,7 +25,7 @@ namespace TacSim.UI
         private readonly List<Entry> _legend = new List<Entry>();
         private static Sprite _hatch, _down;
 
-        internal TacSimChartBar(Transform parent, Font font)
+        internal TacSimKitBar(Transform parent, Font font)
         {
             _font = font;
             Root = TacSimBarParts.Box(parent, "FuelBar");

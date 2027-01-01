@@ -10,13 +10,13 @@ namespace TacSim.Tests
 {
     /// <summary>The frame of a card of the solar chart: how it shares the room with the table, what stands and what scrolls, and its buttons.</summary>
     [TestFixture]
-    internal sealed class TacSimChartCardTests
+    internal sealed class TacSimKitCardTests
     {
         private const float Width = 482f;
         private GameObject _root;
         private readonly List<string> _sent = new List<string>();
         private TacSimKitDesk _desk;
-        private TacSimChartCard _card;
+        private TacSimKitCard _card;
 
         [SetUp]
         public void SetUp()
@@ -24,7 +24,7 @@ namespace TacSim.Tests
             _root = new GameObject("ChartCard", typeof(RectTransform));
             _sent.Clear();
             _desk = new TacSimKitDesk(_sent.Add, () => null);
-            _card = new TacSimChartCard((RectTransform)_root.transform, "PlaceCard", null, _desk);
+            _card = new TacSimKitCard((RectTransform)_root.transform, "PlaceCard", null, _desk);
         }
 
         [TearDown]
@@ -49,7 +49,7 @@ namespace TacSim.Tests
         [TestCase(630f, 700f, 249f, 371f)]
         [TestCase(300f, 700f, 0f, 290f)]
         public void TheTableGetsWhatItNeeds_AndAtMostWhatTheCardLeaves(float room, float needs, float table, float card) =>
-            Assert.AreEqual((table, card), TacSimChartCard.Share(room, needs));
+            Assert.AreEqual((table, card), TacSimKitCard.Share(room, needs));
 
         // ---- The foot ---------------------------------------------------------------------------------------
 
@@ -120,12 +120,12 @@ namespace TacSim.Tests
             string three = string.Join(" ", Enumerable.Repeat("reason", 18));
             Draw(Why(three), new[] { Depart() }, null);
             StringAssert.Contains("Row 2 5 of 50 t\n" + three + "\nQueue depart", _card.Shown);
-            Assert.GreaterOrEqual(_card.MiddleRoom, TacSimChartCard.LeastMiddle);
+            Assert.GreaterOrEqual(_card.MiddleRoom, TacSimKitCard.LeastMiddle);
             var button = PlaceOf("chart:depart");
             float high = _card.MiddleHeight;
             Draw(Why(three, three + " two", three + " three"), new[] { Depart() }, null);
             Assert.AreEqual(button, PlaceOf("chart:depart"));
-            Assert.Greater(_card.MiddleRoom, TacSimChartCard.LeastMiddle);
+            Assert.Greater(_card.MiddleRoom, TacSimKitCard.LeastMiddle);
             Assert.Greater(_card.MiddleHeight, high + 9 * 17f - 1f, "they scroll there");
             Assert.AreEqual(3, Part("CardContent").GetComponentsInChildren<RectTransform>().Count(one => one.name == "KitLine"));
         }
@@ -172,7 +172,7 @@ namespace TacSim.Tests
             // In the letters of the game, with the 1 that stands between two of them.
             var letters = new FontFile("IBMPlexSansCondensed-SemiBold");
             float Wide(string says) => letters.Width(says, 11) + says.Length;
-            Assert.AreEqual(hasRoom ? $"{words} · the quest's place" : words, TacSimChartCard.KickerOf(words, "the quest's place", 452f, Wide));
+            Assert.AreEqual(hasRoom ? $"{words} · the quest's place" : words, TacSimKitCard.KickerOf(words, "the quest's place", 452f, Wide));
             Assert.LessOrEqual(Wide(words.ToUpperInvariant()), 452f);
         }
 
@@ -228,7 +228,7 @@ namespace TacSim.Tests
         [TestCase(1, 1, 2, 0, 300f, "WayOut 0 150 | WayHome 150 150 | Tank 0 2")]
         public void TheBarIsAsLongAsTheLargerOfTheNeedAndTheTank(int way, int home, int need, int tank, float width, string says)
         {
-            var bar = new TacSimChartBar(_root.transform, null);
+            var bar = new TacSimKitBar(_root.transform, null);
             bar.Show(way, home, need, tank, width);
             Assert.AreEqual(says, string.Join(" | ", new[] { "WayOut", "WayHome", "More", "Tank" }.Select(name => bar.Root.Find(name)).Where(part => part.gameObject.activeSelf)
                 .Select(part => (RectTransform)part).Select(part => $"{part.name} {part.offsetMin.x} {part.sizeDelta.x}")));

@@ -291,11 +291,6 @@ namespace TacSim.UI
             "", "+15m", "+1h", "+4h", "daily 08:00", "daily 20:00"
         };
 
-        public static readonly string[] DepartUntilPresets =
-        {
-            "", "+1h", "+4h", "+12h", "+24h"
-        };
-
         public static readonly int[] DepartThrottlePresets =
         {
             MaxDepartThrottlePermille, 750, 500, MinDepartThrottlePermille

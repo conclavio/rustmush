@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>What a port or a mining site is, and why a pilot goes there: on the sailing desk and on both charts.</summary>
-    public sealed class TacSimPlaceAboutTests
+    public sealed partial class TacSimPlaceAboutTests
     {
         private static readonly string[] FromCeres = { "ahuna", "commons", "juling", "kerwan", "luna", "occator", "rheasilvia", "stickney", "urvara" };
         private GameObject _root;
@@ -90,11 +90,8 @@ namespace TacSim.Tests
             InOrder(_hud.SailingOutputSnapshot, "* Soonest: ", TacSimQuestJournal.DepartureMarkup(_trade, "stickney"));
         }
 
-        [TestCase(true, false, 2)]
-        [TestCase(true, true, 2)]
-        [TestCase(false, false, 1)]
-        [TestCase(false, true, 1)]
-        public void TheRowsOfTheDeskLieUnderThePorts(bool told, bool quest, int rows)
+        /// <summary>The desk with all the ports, and the quest of one of them.</summary>
+        private void OpenDeskWithAllPorts(bool told, bool quest)
         {
             if (told) PassageFeed.Tell(_places);
             if (quest)
@@ -104,6 +101,15 @@ namespace TacSim.Tests
             OpenDesk(FromCeres);
             _hud.RefreshTradeTerminal();
             Assert.AreEqual(quest, _hud.IsSailingQuestBannerVisible);
+        }
+
+        [TestCase(true, false, 2)]
+        [TestCase(true, true, 2)]
+        [TestCase(false, false, 1)]
+        [TestCase(false, true, 1)]
+        public void TheRowsOfTheDeskLieUnderThePorts(bool told, bool quest, int rows)
+        {
+            OpenDeskWithAllPorts(told, quest);
 
             var chips = Chips();
             Assert.AreEqual(FromCeres.Length, chips.Count);
@@ -121,13 +127,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, places.Count(other => other.Overlaps(at)), "it lies over another port");
             }
 
-            var below = new[] { "CorridorPortBar", "SailingQuestBanner", "OrderRow1", "OrderRow2", "OrderRow3", "OrderLegPreviewStrip" }
+            var below = new[] { "CorridorPortBar", "SailingQuestBanner", "OrderRow1", "OrderRow2" }
                 .Where(name => quest || name != "SailingQuestBanner").Select(Named).ToList();
             for (int i = 1; i < below.Count; i++) Assert.LessOrEqual(below[i].offsetMax.y, below[i - 1].offsetMin.y, below[i].name);
-            Assert.IsTrue(_hud.IsSailingLegPreviewVisible);
             var output = Named("SailingOutputViewport");
             Assert.LessOrEqual(output.offsetMax.y, below.Last().offsetMin.y);
-            if (!told) Assert.AreEqual(quest ? -250f : -218f, output.offsetMax.y, "an older server has the desk as it was");
             var answers = Named("SailingTextScrollViewport");
             float Room() => _hud.Terminal.BodyHeight + output.offsetMax.y + answers.offsetMax.y;
             Assert.GreaterOrEqual(Room(), 80f, "some lines of the answers show");
@@ -136,7 +140,6 @@ namespace TacSim.Tests
             // The text of Aitken takes three lines of 14, and the departure with its reason up to two of 16.
             chips.Single(chip => Words(chip).Contains("Aitken")).onClick.Invoke();
             Assert.GreaterOrEqual(Room(), told ? 3f * 14f + 2f * 16f + 16f : 80f, "the departure shows under the text of the port");
-            Assert.GreaterOrEqual(-Named("SailingOrdersCardsPanel").offsetMin.y, 55f, "a row of the plan shows with its buttons");
         }
 
         [Test]

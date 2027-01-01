@@ -7,36 +7,6 @@ using TacSim.World;
 
 namespace TacSim.UI
 {
-    /// <summary>How the player's ship stands to the solar chart: whether there is one, whether it lies at a berth, and what stops it.</summary>
-    internal readonly struct TacSimChartStand
-    {
-        internal readonly bool HasShip;
-        /// <summary>Cleared to leave and still at the berth.</summary>
-        internal readonly bool IsDeparting;
-        internal readonly bool IsUnderWay, IsInFreeFlight;
-        /// <summary>It lies at no berth and is on no passage: in free flight, or stopped at no port. No feed says where it is, no passage starts there, and the autopilot takes it on.</summary>
-        internal readonly bool IsAtNoBerth;
-        /// <summary>`Hull wrecked` or `Docking`, or null.</summary>
-        internal readonly string Stop;
-
-        internal TacSimChartStand(TacSimTradeAndShipState trade, SpaceFlightController space)
-        {
-            HasShip = trade != null && trade.ShipHullId.Length > 0;
-            IsDeparting = trade != null && trade.IsVoyageDeparting && trade.HasPassage;
-            IsUnderWay = trade != null && trade.HasPassage && !IsDeparting;
-            IsInFreeFlight = trade != null && trade.BerthState == "free_flight";
-            IsAtNoBerth = IsInFreeFlight || HasShip && !trade.AtBerth && !trade.HasPassage;
-            Stop = space == null ? null : space.IsHullWrecked ? "Hull wrecked" : space.IsDockingActive ? "Docking" : null;
-        }
-
-        internal static TacSimChartStand Of(TacSimChartState state) => new TacSimChartStand(state.Trade, state.Space);
-
-        /// <summary>The chart is of a port where the ship does not lie, so its flights start at the wrong port.</summary>
-        internal bool IsAway => IsUnderWay || IsAtNoBerth;
-        /// <summary>The fuel of the trip is out of the tank.</summary>
-        internal bool HasPassage => IsUnderWay || IsDeparting;
-    }
-
     internal enum TacSimChartTradeCase
     {
         /// <summary>Nobody can say, or it does not matter there.</summary>
@@ -92,7 +62,7 @@ namespace TacSim.UI
         internal TacSimChartTrades(TacSimChartState state)
         {
             _trade = state.Trade;
-            if (_trade == null || state.Frame == null || TacSimChartStand.Of(state).IsAway) return;
+            if (_trade == null || state.Frame == null || TacSimShipStand.Of(state).IsAway) return;
             // The sums start at the port where the ship lies, or the player without one. A chart of another port has other flights.
             string here = state.Frame.Places.FirstOrDefault(place => place.IsHere)?.Venue;
             if (string.IsNullOrEmpty(here) || here != TacSimSpreads.Here(_trade)) return;

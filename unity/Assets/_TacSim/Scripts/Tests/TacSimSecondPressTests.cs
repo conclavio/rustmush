@@ -212,89 +212,16 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void TradeFields_StartFreshForTheNextCharacter()
-        {
-            var root = new GameObject("TradeFieldsRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var fields = new List<InputField>();
-                var starts = new List<string>();
-                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody,
-                    Part(root, "SailingTabBody"), Part(root, "ExchangeTabBody") })
-                    foreach (var f in body.GetComponentsInChildren<InputField>(true))
-                    {
-                        fields.Add(f);
-                        starts.Add(f.text);
-                    }
-                Assert.Greater(fields.Count, 40);
-                string leg = hud.SailingLegPreviewCommandSnapshot;
-                foreach (var f in fields) f.text = "Old Name";
-                hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
-                Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
-                Click(root, "Cryst: Hold");
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                // The leg builder: a departure at the next preset hour and a later arrival, then a wait for the next rig.
-                Click(root, "Sched Depart");
-                Click(root, "At: Now");
-                Click(root, "There: Soonest");
-                Click(root, "LEG: DEPART");
-                Click(root, "Good: metals");
-                Click(root, "LEG: BUY");
-                Click(root, "Mode: Qty");
-                Click(root, "LEG: SELL");
-                Click(root, "All Rigs");
-                Assert.AreNotEqual(leg, hud.SailingLegPreviewCommandSnapshot);
-                hud.Exchange.Pick(TacSimTradeView.Wanted);
-                hud.SetExchangeSearchQuery("ore");
-                hud.SetExchangeSpreadsFromHereOnly(true);
-                hud.Spreads.Order = TacSimSpreadOrder.ByHour;
-
-                hud.ResetSessionState();
-
-                for (int i = 0; i < fields.Count; i++)
-                    Assert.AreEqual(starts[i], fields[i].text, fields[i].gameObject.name);
-                Assert.AreEqual("passage", hud.EconomyPanels.SelectedEscortMode);
-                Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
-                Assert.IsTrue(Shows(root, "Board: Here"));
-                Assert.IsTrue(Shows(root, "Cryst: Hold"));
-                Assert.AreEqual(leg, hud.SailingLegPreviewCommandSnapshot);
-                Click(root, "Sched Depart");
-                Assert.IsTrue(Shows(root, "There: Soonest"));
-                Click(root, "At: Now");
-                Assert.IsTrue(Shows(root, "At: +15m"));
-                Click(root, "LEG: DEPART");
-                Click(root, "LEG: BUY");
-                Click(root, "LEG: SELL");
-                Assert.IsTrue(Shows(root, "All Rigs"));
-                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
-                Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
-                Assert.AreEqual((false, TacSimSpreadOrder.ByGood), (hud.ExchangeSpreadsFromHereOnly, hud.Spreads.Order));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);
-                hud.EconomyPanels.SetJobsVenueForTests("stickney");
-                StringAssert.DoesNotContain("haul", hud.EconomyPanels.BoardAskedForTests);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
         private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
-        private static bool Shows(GameObject root, string label)
+        internal static bool Shows(GameObject root, string label)
         {
             foreach (var text in root.GetComponentsInChildren<Text>(true))
                 if (text.text == label) return true;
             return false;
         }
 
-        private static GameObject Part(GameObject root, string name)
+        internal static GameObject Part(GameObject root, string name)
         {
             foreach (var part in root.GetComponentsInChildren<Transform>(true))
                 if (part.gameObject.name == name) return part.gameObject;
@@ -302,7 +229,7 @@ namespace TacSim.Tests
             return null;
         }
 
-        private static void Click(GameObject root, string label)
+        internal static void Click(GameObject root, string label)
         {
             foreach (var button in root.GetComponentsInChildren<Button>(true))
             {
