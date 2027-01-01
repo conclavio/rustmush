@@ -32,55 +32,57 @@ namespace TacSim.Tests
 
     public sealed partial class TacSimPortFeedTests
     {
+        /// <summary>The ship is one that the player does not command. The one that they do has its flight on the page Departure.</summary>
+        private const string Other = @"""/hulls/rows/0/is_commanded"": false";
+
         private void Sails(long realSecondsLeft)
         {
             long now = Sample("port_fleet_under_way.json")["now_ic"].AsStrictLong();
-            Files("port_fleet_under_way", $@"{{ ""/hulls/rows/0/voyage/legs/0/due_ic"": {now + realSecondsLeft * 24} }}");
+            Files("port_fleet_under_way", $@"{{ {Other}, ""/hulls/rows/0/voyage/legs/0/due_ic"": {now + realSecondsLeft * 24} }}");
         }
 
         [Test]
         public void ThePassage_ShowsEachLegWithItsRealTime_AndSendsNoCommand()
         {
             var sample = Sample("port_fleet_under_way.json");
-            Files("port_fleet_under_way");
+            Files("port_fleet_under_way", $"{{ {Other} }}");
             OpenTrade(TacSimSailingPage.Plan);
             var ship = sample["hulls"]["rows"][0];
             var leg = ship["voyage"]["legs"][0];
-            StringAssert.Contains($"The passage of the {ship.Str("hull_name")} ({ship.Str("hull_id")})", PlanRows.Shown);
-            string left = TacSimTradeAndShipState.FormatRealCountdown((leg.Long("due_ic") - sample.Long("now_ic")) / 24);
-            StringAssert.Contains($"Leg 1 to {leg.Str("to_name")}: arrives in {left}", PlanRows.Shown);
+            long left = (leg.Long("due_ic") - sample.Long("now_ic")) / 24 / 60;
+            StringAssert.StartsWith($"{ship.Str("hull_name")} | Leg 1 to {leg.Str("to_name")}: arrives in {left / 60} h {left % 60:00} min", _coord.Hud.RowOf($"ship{ship.Str("hull_id")}"));
+            StringAssert.Contains("Your other ships", PlanPageWords);
             CollectionAssert.IsEmpty(_sent);
         }
 
         [Test]
         public void ThePassage_SaysWhyAShipStopped_AndIsNotThereAtABerth()
         {
-            Files("port_fleet_stopped");
+            Files("port_fleet_stopped", $"{{ {Other} }}");
             OpenTrade(TacSimSailingPage.Plan);
-            StringAssert.Contains(Sample("port_fleet_stopped.json")["hulls"]["rows"][0]["voyage"].Str("stopped_text"), PlanRows.Shown);
+            StringAssert.Contains("The passage stopped: " + Sample("port_fleet_stopped.json")["hulls"]["rows"][0]["voyage"].Str("stopped_text"), _coord.Hud.PlanWords());
             Files("port_fleet");
-            PressPlan("Refresh");
+            _coord.Hud.AskAgainFor(TacSimSailingPage.Plan);
             _server.Pass(AnsweredMs);
-            StringAssert.DoesNotContain("The passage of", PlanRows.Shown);
+            StringAssert.DoesNotContain("Your other ships", PlanPageWords);
         }
 
         [Test]
         public void ThePassage_CountsDown_AndLeavesALimitThatIsBeingTyped()
         {
-            Sails(100);
+            Sails(220);
             OpenTrade(TacSimSailingPage.Plan);
             var draft = _coord.Hud.PlanDraft;
             draft.Add("Metals", new[] { "+ship/order buy metals 20 max=210 short=hold" });
-            var box = PlanRows.Boxes.Single();
+            UnityEngine.UI.InputField Box() => ((TacSimKitFieldPart)_coord.Hud.PlanPage.List.Table.PartOf("new0")).Input;
+            var box = Box();
             box.ActivateInputField();
             box.text = "12";
             Time.unscaledTime += 50f;
             Follow();
-            StringAssert.Contains("arrives in 00:50", PlanRows.Shown);
-            Assert.AreEqual("12", box.text);
-            box.DeactivateInputField();
-            box.onEndEdit.Invoke("12");
-            Assert.AreEqual(("12", "12"), (draft.Orders[0].Limit, PlanRows.Boxes.Single().text));
+            StringAssert.Contains("arrives in 2 min", PlanPageWords);
+            Assert.AreEqual(("12", box), (box.text, Box()), "the same field goes on");
+            Assert.AreEqual("12", draft.Orders[0].Limit);
         }
 
         [Test]
@@ -88,13 +90,13 @@ namespace TacSim.Tests
         {
             Sails(100);
             OpenTrade(TacSimSailingPage.Plan);
-            StringAssert.Contains("arrives in 01:40", PlanRows.Shown);
+            StringAssert.Contains("arrives in 1 min", PlanPageWords);
             Time.unscaledTime += 50f;
             Follow();
-            StringAssert.Contains("arrives in 00:50", PlanRows.Shown);
+            StringAssert.Contains("arrives in 1 min", PlanPageWords);
             Time.unscaledTime += 55f;
             Follow();
-            StringAssert.Contains("due now", PlanRows.Shown);
+            StringAssert.Contains("due now", PlanPageWords);
             CollectionAssert.IsEmpty(_server.Asked);
             // The answer says the same of her: something may hold her, and her time is over by it.
             Sails(-1);
@@ -103,7 +105,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { Hulls }, _server.Asked);
             Time.unscaledTime += 300f;
             Follow();
-            StringAssert.Contains("due now", PlanRows.Shown);
+            StringAssert.Contains("due now", PlanPageWords);
             CollectionAssert.AreEqual(new[] { Hulls }, _server.Asked);
             CollectionAssert.IsEmpty(_sent);
         }

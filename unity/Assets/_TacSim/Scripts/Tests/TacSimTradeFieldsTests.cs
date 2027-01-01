@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.UI;
 using UnityEngine;
@@ -35,30 +36,29 @@ namespace TacSim.Tests
                 var starts = new List<string>();
                 foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody,
                     TacSimSecondPressTests.Part(root, "SailingTabBody"), TacSimSecondPressTests.Part(root, "ExchangeTabBody") })
-                    foreach (var f in body.GetComponentsInChildren<InputField>(true))
+                    // The limit of an order is that of its row, which writes it at each draw.
+                    foreach (var f in body.GetComponentsInChildren<InputField>(true).Where(field => field.name != "PlanLimit_Field"))
                     {
                         fields.Add(f);
                         starts.Add(f.text);
                     }
                 Assert.Greater(fields.Count, 40);
-                string leg = hud.SailingLegPreviewCommandSnapshot;
+                string order = hud.InForm().Line;
+                Assert.IsNull(order, "the form of an order picks nothing");
                 foreach (var f in fields) f.text = "Old Name";
                 hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
                 Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
                 TacSimSecondPressTests.Click(root, "Cryst: Hold");
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                // The leg builder: a departure at the next preset hour and a later arrival, then a wait for the next rig.
-                TacSimSecondPressTests.Click(root, "Sched Depart");
-                TacSimSecondPressTests.Click(root, "At: Now");
-                TacSimSecondPressTests.Click(root, "There: Soonest");
-                TacSimSecondPressTests.Click(root, "LEG: DEPART");
-                TacSimSecondPressTests.Click(root, "Good: metals");
-                TacSimSecondPressTests.Click(root, "LEG: BUY");
-                TacSimSecondPressTests.Click(root, "Mode: Qty");
-                TacSimSecondPressTests.Click(root, "LEG: SELL");
-                TacSimSecondPressTests.Click(root, "All Rigs");
-                Assert.AreNotEqual(leg, hud.SailingLegPreviewCommandSnapshot);
+                // The form of an order: all of its four kinds hold something.
+                var form = hud.PlanPage.Form;
+                (form.Trade.Good, form.Trade.Amount, form.Trade.Limit, form.Trade.Short) = ("metals", "20", "210", "hold");
+                form.Show(TacSimOrderForm.Sell);
+                form.PickGood("volatiles");
+                form.Show(TacSimOrderForm.Depart);
+                (form.Departure.To, form.Departure.Leaves, form.Departure.Arrives, form.Departure.Fuel) = ("stickney", "+1h", "+8h", "30");
+                Assert.AreEqual("+ship/order depart stickney at=+1h arrive=+8h fuel=30", hud.InForm().Line);
                 hud.Exchange.Pick(TacSimTradeView.Wanted);
                 hud.SetExchangeSearchQuery("ore");
                 hud.SetExchangeSpreadsFromHereOnly(true);
@@ -72,15 +72,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
                 Assert.IsTrue(TacSimSecondPressTests.Shows(root, "Board: Here"));
                 Assert.IsTrue(TacSimSecondPressTests.Shows(root, "Cryst: Hold"));
-                Assert.AreEqual(leg, hud.SailingLegPreviewCommandSnapshot);
-                TacSimSecondPressTests.Click(root, "Sched Depart");
-                Assert.IsTrue(TacSimSecondPressTests.Shows(root, "There: Soonest"));
-                TacSimSecondPressTests.Click(root, "At: Now");
-                Assert.IsTrue(TacSimSecondPressTests.Shows(root, "At: +15m"));
-                TacSimSecondPressTests.Click(root, "LEG: DEPART");
-                TacSimSecondPressTests.Click(root, "LEG: BUY");
-                TacSimSecondPressTests.Click(root, "LEG: SELL");
-                Assert.IsTrue(TacSimSecondPressTests.Shows(root, "All Rigs"));
+                Assert.AreEqual((TacSimOrderForm.Buy, order, "Pick a good."), (form.Kind, hud.InForm().Line, hud.InForm().Why));
+                form.Show(TacSimOrderForm.Sell);
+                Assert.AreEqual("Pick a good.", hud.InForm().Why);
+                form.Show(TacSimOrderForm.Depart);
+                Assert.AreEqual(((string)null, string.Empty, string.Empty, string.Empty), (form.Departure.To, form.Departure.Leaves, form.Departure.Arrives, form.Departure.Fuel));
                 Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual((false, TacSimSpreadOrder.ByGood), (hud.ExchangeSpreadsFromHereOnly, hud.Spreads.Order));

@@ -195,7 +195,7 @@ namespace TacSim.Tests
                 Frame(stage, screen);
                 RectTransform Part(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).First(part => part.name == name);
                 Assert.AreEqual(stage.Hud.Terminal.BodyHeight - 46f, stage.Hud.Sailing.Size.y);
-                Assert.Greater(stage.Hud.Sailing.Size.y + Part("SailingOutputViewport").offsetMax.y, 180f, $"the plan at {screen}");
+                Assert.Greater(Part("PlanOrders").sizeDelta.y, 180f, $"the plan at {screen}");
             }
         });
 
@@ -499,14 +499,16 @@ namespace TacSim.Tests
         {
             var hud = stage.Hud;
             int at = hud.PlanDraft.Orders.FindIndex(order => order.LimitWord.Length > 0);
-            Writes(stage, hud.SailingPlanRowsForTests.Boxes.First());
+            Writes(stage, LimitOf(hud));
             Esc(stage, "2");
             Assert.AreEqual("42", hud.PlanDraft.Orders[at].Limit);
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
             stage.Pass(ScreenStage.SettleMs);
-            Assert.AreEqual("42", hud.SailingPlanRowsForTests.Boxes.First().text);
+            Assert.AreEqual("42", LimitOf(hud).text);
         });
+
+        private static InputField LimitOf(TacSimHudController hud) => hud.PlanPage.List.Table.Standing.Select(row => hud.PlanPage.List.Table.PartOf(row.Key)).OfType<TacSimKitFieldPart>().First(part => part.Root.gameObject.activeSelf).Input;
 
         [Test]
         public void EscInAFieldDropsAFirstPress() => WithKeys("trade-listings-confirm", stage =>

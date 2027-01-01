@@ -50,7 +50,7 @@ namespace TacSim.Tests
                     HullsFeed.Step(2, "depart for stickney now", HullsFeed.Depart("stickney"), "ceres"),
                     HullsFeed.Step(3, "sell metals, 20 t", HullsFeed.Sell("metals", "20"), "stickney"))));
                 hud.OpenSailing(TacSimSailingPage.Plan);
-                StringAssert.Contains("The plan buys for about 4000cr and sells for about 6000cr, +2000cr before fuel, stores and duty.", hud.SailingPlanRowsForTests.Shown);
+                StringAssert.Contains("The plan buys for about 4,000 cr and sells for about 6,000 cr, +2,000 cr before fuel, stores and duty.", hud.PlanPage.Words);
             }
             finally
             {
@@ -106,38 +106,32 @@ namespace TacSim.Tests
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenSailing(TacSimSailingPage.Plan);
 
-                // 1. Buy 25t metals exceeds 20t hold AND 15t credit budget (3000cr / 200cr = 15t) -> warns & offers CLAMP 15
-                hud.SetSailingLegDraftForTests(isBuy: true, goodSlug: "metals", qty: 25, qtyMode: "count", priceLimitMajor: 210);
-                Assert.IsTrue(hud.IsSailingLegPreviewVisible);
-                StringAssert.Contains("[LEG CHECK]", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Over Hold", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Short 2000.00cr", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Stickney Yards Bid 280.00cr (+80.00cr/t · Est +2000.00cr)", hud.SailingLegPreviewSummarySnapshot);
-                Assert.IsTrue(hud.IsSailingLegClampVisible);
-                Assert.AreEqual(15, hud.SailingLegClampQtySnapshot);
-                Assert.AreEqual("CLAMP 15", hud.SailingLegClampLabelSnapshot);
+                // 1. 25 t of metals are more than the hold takes (20 t) and more than the money is good for (15 t): the form says both and offers what fits
+                hud.Trade(isBuy: true, "metals", "25", "210");
+                StringAssert.Contains("Over hold (25 t / 10.0 m³; max 20 t) · about 5,000 cr (short 2,000 cr)", hud.PlanPage.Words);
+                Assert.AreEqual("Cut to 15 t", hud.Act("plan:cut").Says);
+                Assert.IsTrue(hud.IsOn("plan:add"), "the server answers it, and there can be more room by then");
 
-                // 2. Clicking CLAMP 15 clamps quantity to 15t -> flips to [LEG FIT] and queues +ship/order buy metals 15 max=210 short=partial
-                Assert.IsTrue(hud.TriggerClampSailingLegQtyForTests());
-                StringAssert.Contains("[LEG FIT]", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Est 3000.00cr", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Est +1200.00cr", hud.SailingLegPreviewSummarySnapshot);
-                Assert.IsFalse(hud.IsSailingLegClampVisible);
-                Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", hud.SailingLegPreviewCommandSnapshot);
+                // 2. The cut fits, and the order comes under To file
+                hud.PressPlan("plan:cut");
+                StringAssert.Contains("Hold +15 t / 6.0 m³ (max 20 t) · about 3,000 cr", hud.PlanPage.Words);
+                Assert.IsNull(hud.PlanPage.ButtonOf("plan:cut"));
+                Assert.AreEqual(("+ship/order buy metals 15 short=partial max=210", (string)null), hud.InForm());
                 emitted.Clear();
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                hud.PressPlan("plan:add");
                 CollectionAssert.IsEmpty(emitted, "it stands under To file");
                 CollectionAssert.AreEqual(new[] { "+ship/order buy metals 15 short=partial max=210" }, PassageFeed.Added(hud));
 
-                // 3. Sell 20t volatiles exceeds 12t held -> offers CLAMP 12; clamping shows Stickney proceeds 1920.00cr (Net +720.00cr)
-                hud.SetSailingLegDraftForTests(isBuy: false, goodSlug: "volatiles", qty: 20, qtyMode: "count", priceLimitMajor: 150);
-                StringAssert.Contains("[LEG CHECK]", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Exceeds Hold (20/12t held)", hud.SailingLegPreviewSummarySnapshot);
-                Assert.AreEqual(12, hud.SailingLegClampQtySnapshot);
-                Assert.IsTrue(hud.TriggerClampSailingLegQtyForTests());
-                StringAssert.Contains("[LEG FIT]", hud.SailingLegPreviewSummarySnapshot);
-                StringAssert.Contains("Est 1920.00cr @ Stickney Yards (Net +720.00cr)", hud.SailingLegPreviewSummarySnapshot);
-                Assert.AreEqual("+ship/order sell volatiles 12 min=150 short=partial", hud.SailingLegPreviewCommandSnapshot);
+                // 3. 20 t of volatiles are more than the 12 t aboard
+                hud.Trade(isBuy: false, "volatiles", "20", "150");
+                StringAssert.Contains("Only 12 t are aboard. Nobody here buys it now.", hud.PlanPage.Words);
+                hud.TypeInto("amount", "12");
+                StringAssert.DoesNotContain("Only 12 t", hud.PlanPage.Words);
+                Assert.AreEqual("+ship/order sell volatiles 12 short=partial min=150", hud.InForm().Line);
+
+                // 4. Behind a departure the price is that of the port where it runs then
+                hud.PlanDraft.Add("Out", new[] { "+ship/order depart stickney" });
+                StringAssert.Contains("Runs after the departure, at Stickney Yards. By the bulletin the port pays 160 cr a tonne for up to 60 t.", hud.PlanPage.Words);
             }
             finally
             {
@@ -166,20 +160,19 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order await tv 2 until=24h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 2, awaitUntilIcHours: 24));
                 Assert.AreEqual("+ship/order await tv 1 until=288h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 1, awaitUntilIcHours: 999));
 
-                hud.SetSailingAwaitLegForTests(rigSlot: 2, untilIcHours: 24);
-                Assert.AreEqual("+ship/order await tv 2 until=24h", hud.SailingLegPreviewCommandSnapshot);
-                StringAssert.Contains("Await Rig #2 parked in bay (cap 24 IC h)", hud.SailingLegPreviewSummarySnapshot);
-                Assert.IsTrue(hud.IsSailingLegQueueInteractable);
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                hud.Show(TacSimOrderForm.Rigs);
+                Assert.AreEqual(("+ship/order await tv all until=288h", (string)null), hud.InForm());
+                foreach (string name in new[] { "Plan_rig_2", "Plan_hours_24" }) TacSimSecondPressTests.Part(rootGo, name).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                StringAssert.Contains("It writes: await rig 2, at most 24 IC h", hud.PlanPage.Words);
+                hud.PressPlan("plan:add");
                 CollectionAssert.IsEmpty(cmds, "it stands under To file");
                 CollectionAssert.AreEqual(new[] { "+ship/order await tv 2 until=24h" }, PassageFeed.Added(hud));
                 hud.PlanDraft.Close();
 
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.OpenSailing(TacSimSailingPage.Plan);
-                Assert.IsFalse(hud.IsSailingLegQueueInteractable);
-                StringAssert.Contains("[NOT NOW]</b></color> The sailing plan has room for 0 more, and this needs 1.", hud.SailingLegPreviewSummarySnapshot);
-                Assert.IsFalse(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.IsFalse(hud.IsOn("plan:add"));
+                StringAssert.Contains("The sailing plan has room for 0 more, and this needs 1.", hud.PlanPage.Words);
                 Assert.AreEqual(0, cmds.Count);
             }
             finally
@@ -209,27 +202,27 @@ namespace TacSim.Tests
                 hud.BindTradeState(st);
                 hud.OpenSailing(TacSimSailingPage.Plan);
 
-                // B-177: Cycling Buy -> Sell -> Await TV must NOT leak default "10" into until=10h, and back restores "10"
-                hud.SailingLegActionButtonForTests.onClick.Invoke(); // buy -> sell
-                hud.SailingLegActionButtonForTests.onClick.Invoke(); // sell -> await
-                Assert.AreEqual("+ship/order await tv all", hud.SailingLegPreviewCommandSnapshot,
-                    "B-177: Cycling to AWAIT TV must not leak default qty '10' into until=10h");
-                hud.SailingLegActionButtonForTests.onClick.Invoke(); // await -> buy
-                StringAssert.Contains("buy metals 10", hud.SailingLegPreviewCommandSnapshot,
-                    "B-177: Cycling back from AWAIT TV must restore buy qty '10'");
+                // B-177: an amount of a purchase does not come into the wait for the rigs, and each form keeps its own
+                hud.Trade(isBuy: true, "metals", "10");
+                hud.Show(TacSimOrderForm.Sell);
+                Assert.AreEqual("Pick a good.", hud.InForm().Why);
+                hud.Show(TacSimOrderForm.Rigs);
+                Assert.AreEqual("+ship/order await tv all until=288h", hud.InForm().Line);
+                hud.Show(TacSimOrderForm.Buy);
+                Assert.AreEqual("+ship/order buy metals 10 short=partial", hud.InForm().Line);
 
                 // B-159: the 12 finished steps of a full plan leave their places free
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 12, Enumerable.Range(13, 4).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.OpenSailing(TacSimSailingPage.Plan);
-                StringAssert.Contains("4 of 16 steps, 12 finished.", hud.SailingPlanRowsForTests.Shown);
-                Assert.AreEqual(4, hud.SailingPlanRowsForTests.Buttons("Skip").Count);
-                Assert.IsTrue(hud.IsSailingLegQueueInteractable);
+                StringAssert.Contains("4 of 16 steps, 12 finished.", hud.PlanPage.Words);
+                Assert.AreEqual(4, hud.PlanPage.Buttons.Count(button => button.Label == "Skip"));
+                Assert.IsTrue(hud.IsOn("plan:add"));
 
                 // B-181: another act on the plan drops the first press of Clear
-                hud.SailingPlanRowsForTests.Buttons("Clear").Single().onClick.Invoke();
-                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("CONFIRM Clear").Count);
-                hud.SailingPlanRowsForTests.Buttons("Pause").Single().onClick.Invoke();
-                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("Clear").Count);
+                hud.PressPlan("plan:clear");
+                Assert.AreEqual("Confirm", hud.Act("plan:clear").Says);
+                hud.PressPlan("plan:pause");
+                Assert.AreEqual("Clear the plan", hud.Act("plan:clear").Says);
             }
             finally
             {

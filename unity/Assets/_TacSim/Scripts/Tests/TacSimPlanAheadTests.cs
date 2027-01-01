@@ -163,15 +163,13 @@ namespace TacSim.Tests
 
         // ---- The client around it -----------------------------------------------------------------------------------
 
-        private static void Press(TradeCallStage stage, string label) => stage.Hud.SailingPlanRowsForTests.Buttons(label).Single().onClick.Invoke();
-
         [Test]
         public void TheOrdersStayThroughWindowsAndTabs_AndOnlyTheWordThatTheyAreFiledGoes() => With(stage =>
         {
             var hud = stage.Hud;
             hud.OpenSailing(TacSimSailingPage.Plan);
             Add(stage, "depart stickney");
-            Press(stage, "Check");
+            hud.PressPlan("plan:check");
             hud.PlanDraft.Observe(TacSimPlanDraftTests.AnswerTo(stage.Sent.Last(), ship: "#99"));
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
             hud.CloseTradeTerminal();
@@ -181,7 +179,7 @@ namespace TacSim.Tests
             hud.PlanDraft.File();
             Assert.AreEqual(((string)null, 1000), (stage.Trade.Passages.Arrive, stage.Trade.Passages.Throttle), "the next voyage begins with the soonest arrival");
             hud.PlanDraft.Observe(TacSimPlanDraftTests.AnswerTo(stage.Sent.Last(), rev: 5, ship: "#99"));
-            StringAssert.Contains("Filed on the sailing plan.", hud.SailingPlanRowsForTests.Shown);
+            StringAssert.Contains("Filed on the sailing plan.", hud.PlanPage.Words);
             Assert.AreEqual(TacSimPlanAhead.StillOut, hud.PlanAhead.WhyNot(1), "the plan was not read with them yet");
             Plan(stage, Steps("running", 5, HullsFeed.Step(1, "", HullsFeed.Depart("stickney"), "ceres")));
             Assert.AreEqual(((string)null, "stickney"), (hud.PlanAhead.WhyNot(1), hud.PlanAhead.EndsAt));

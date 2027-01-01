@@ -286,11 +286,6 @@ namespace TacSim.UI
 
         public static readonly string[] EscortFieldSites = new List<string>(Ref.SiteIds).ToArray();
 
-        public static readonly string[] DepartAtPresets =
-        {
-            "", "+15m", "+1h", "+4h", "daily 08:00", "daily 20:00"
-        };
-
         public static readonly int[] DepartThrottlePresets =
         {
             MaxDepartThrottlePermille, 750, 500, MinDepartThrottlePermille
