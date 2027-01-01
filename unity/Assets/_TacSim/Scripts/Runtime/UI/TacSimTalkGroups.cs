@@ -29,6 +29,8 @@ namespace TacSim.UI
         /// <summary>Acts that stand two in a row.</summary>
         public readonly List<TacSimAct> Pairs = new List<TacSimAct>();
         public TacSimPanelFeeds Feeds;
+        /// <summary>A rig can go down the ramp with a mind of the player, or null.</summary>
+        public TacSimMindLaunch Mind;
 
         /// <summary>The license and the lease, as Rosalind, the bay and the fit-out have them.</summary>
         /// <param name="rig">False where a lease makes no sense yet.</param>
@@ -58,6 +60,35 @@ namespace TacSim.UI
             var act = TacSimPortActs.Lease(rigs, "Lease a surface rig", termEnded);
             if (act.Price != null && TacSimPortActs.DepositOf(rigs) is { } deposit) act.Price = $"{act.Price} + {deposit} deposit";
             return act;
+        }
+    }
+
+    /// <summary>The launch of a rig that a mind drives: which rigs are in the bay, and the act for one of them.</summary>
+    internal sealed class TacSimMindLaunch
+    {
+        internal const string NameOne = "Name a mind: filed:12 or draft:name.", OneWord = "Write the organization in one word.";
+
+        /// <summary>The places of the rigs in the bay. Null while nobody has said which there are: then the player picks one of <see cref="Places"/>.</summary>
+        public IReadOnlyList<int> Slots;
+        /// <summary>Puts an order for a rig that does something else off. The line is that of this very rig.</summary>
+        public Func<TacSimAct, string, TacSimAct> UnlessBusy = (act, _) => act;
+        internal static readonly int[] Places = { 1, 2, 3, 4 };
+
+        internal static string IdOf(int slot) => $"bay:launch-mind:{slot}";
+
+        /// <summary>What goes out is made here alone: a mind that is named wrong never sends a launch without one.</summary>
+        internal TacSimAct ActFor(int slot, string mind, string organization)
+        {
+            string command = TacSimEconomyParsers.FormatTvLaunchMindCommand(slot, mind, organization, commit: true);
+            string org = (organization ?? string.Empty).Trim();
+            var act = new TacSimAct { Id = IdOf(slot), Label = $"Launch rig {slot} with this mind" };
+            if (command.Length == 0) act.Reason = TacSimEconomyParsers.FormatTvLaunchMindCommand(slot, mind, null, commit: true).Length == 0 ? NameOne : OneWord;
+            else
+            {
+                string named = command.Split(' ').First(word => word.StartsWith("mind=", StringComparison.Ordinal)).Substring(5);
+                (act.Command, act.Names) = (command, $"launches rig {slot} down the stern ramp with the mind {named}{(org.Length > 0 ? $", for {org}" : string.Empty)}.");
+            }
+            return UnlessBusy(act, $"+tv/{slot} launch");
         }
     }
 

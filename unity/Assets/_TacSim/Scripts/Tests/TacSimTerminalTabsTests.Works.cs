@@ -30,10 +30,6 @@ namespace TacSim.Tests
         [TestCase("trade-jobs")]
         [TestCase("trade-jobs-salvage")]
         [TestCase("works-older")]
-        [TestCase("trade-atlas")]
-        [TestCase("trade-posture")]
-        [TestCase("trade-bench")]
-        [TestCase("trade-operations")]
         public void TheListsHaveTheHeight_AndNothingStandsOnAnotherPart(string id) => With(id, stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })

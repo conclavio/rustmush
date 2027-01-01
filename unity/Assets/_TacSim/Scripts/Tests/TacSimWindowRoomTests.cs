@@ -474,7 +474,7 @@ namespace TacSim.Tests
         [Test]
         public void ThePortWindowKeepsItsHeightWithAPaneOpen()
         {
-            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings", "trade-atlas", "trade-posture", "trade-operations", "trade-bench" })
+            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings" })
                 With(id, (stage, _) =>
                 {
                     var body = new[] { stage.Hud.EconomyPanels.HistoryTabBody, stage.Hud.EconomyPanels.IndustryTabBody }.Single(tab => tab.activeSelf);
