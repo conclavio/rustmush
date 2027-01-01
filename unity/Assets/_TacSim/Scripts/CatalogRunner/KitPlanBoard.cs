@@ -248,7 +248,7 @@ namespace TacSim.Tests
                 place.Words("The Republic of Mars builds its ships here, in the rim of the largest crater on Phobos. Down is only a painted line: the moon holds almost nothing to the floor.");
                 place.Words("Kasei Metals buys water ice and metal concentrate and sells structural alloy. The yard sells fittings.");
                 place.FootOfPage("Ready to leave", Act("kit:undock", "Clear and undock", "takes her out now, and nobody can call her back."), null, Act("kit:add", "Add to the plan"), null,
-                    _ => "Stickney Yards: 8 h 00 min (8.0 game days), there about 11:29 (18:29 UTC) today. Takes 9 of 30 t of fuel and 8 of 60 crew-days of provisions.");
+                    _ => "Stickney Yards: 8 h 00 min (8.0 game days), there about 11:29 (18:29 UTC) today. Takes 9 of 30 t of fuel and 8 of 60 crew-days of provisions. 1 t of fuel stays aboard for maneuvers.");
                 place.End(32f, Top, Wide, 430f);
             }
             desk.OnChanged += DrawPlace;
@@ -268,7 +268,7 @@ namespace TacSim.Tests
             short_.Head(null, TacSimKitInk.Plain, "A port with a long name that wraps and is never cut", null, false);
             short_.FootOfPage(null, Off(Act("kit:undock3", "Clear and undock")), new[]
             {
-                ("To be at Stickney Yards by 18:29 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.", TacSimKitLine.Tone.Refused),
+                ("To be at Stickney Yards by 18:29 UTC today takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass. Nothing was burned.", TacSimKitLine.Tone.Refused),
                 ("The passage takes 10 crew-days; the locker holds 4. Buy 6 crew-days of provisions.", TacSimKitLine.Tone.Refused),
             }, Act("kit:ashore", "Step ashore to restock"), Act("kit:add3", "Add to the plan"));
             short_.End(456f, Top, Wide, 362f);
@@ -313,8 +313,8 @@ namespace TacSim.Tests
             (later.LeastHeight, later.Part) = (TacSimKitTable.Tall, new TacSimKitFieldWords { Id = "later", Words = "05:00", IsWrong = true });
             list.Draw(Data, new[]
             {
-                Row("soonest", "Soonest", "06:45 (13:45 UTC)", "36 t", "4", Figure("31 t", TacSimKitInk.Loss, "6 crew-days"), "13%"), Row("4", "4 h", "07:29 (14:29 UTC)", "21 t", "4", Figure("16 t", TacSimKitInk.Loss), "61%"),
-                Row("fits", "On the fuel aboard", "16:25 (23:25 UTC)", "5 t", "13", nothing, "97%"), hour, later,
+                Row("soonest", "Soonest", "06:45 (13:45 UTC)", "36 t", "4", Figure("32 t", TacSimKitInk.Loss, "6 crew-days"), "13%"), Row("4", "4 h", "07:29 (14:29 UTC)", "21 t", "4", Figure("17 t", TacSimKitInk.Loss), "61%"),
+                Row("fits", "On the fuel aboard", "19:35 (02:35 UTC)", "4 t", "17", nothing, "98%"), hour, later,
                 new TacSimKitTableRow { Key = "none", Radio = false, LeastHeight = TacSimKitTable.Tall, Cells = new[] { null, new TacSimKitCell { Words = "At an hour" }, new TacSimKitCell { Words = "an hour of your own time, 24 h ahead at most", Ink = TacSimKitInk.Quiet, Span = 6 }, null, null, null, null } },
             }, string.Empty);
         }
@@ -331,7 +331,7 @@ namespace TacSim.Tests
             Bar(x, top + 30f, 298f, new[] { new TacSimKitBarPart("takes", "9", 9f) }, ("aboard", "5", 5f), 9f);
             Bar(x + 333f, top + 30f, 298f, new[] { new TacSimKitBarPart("takes", "8", 8f) }, ("aboard", "60", 60f), 60f);
             var site = new TacSimKitBar(board, Letters);
-            site.Show(66, 40, 108, 80, 631f);
+            site.Show(66, 40, 1, 108, 80, 631f);
             site.Root.anchoredPosition = new Vector2(x, -top - 86f);
             Bar(x, top + 142f, 298f, new[] { new TacSimKitBarPart("takes", "9", 9f) }, null, 9f);
             // The four hatches, of which the bar of a flight takes the others.

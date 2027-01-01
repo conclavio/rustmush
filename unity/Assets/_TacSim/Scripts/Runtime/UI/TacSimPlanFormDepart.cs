@@ -63,7 +63,7 @@ namespace TacSim.UI
             span.Length > 2 && span[0] == '+' && long.TryParse(span.Substring(1, span.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number * (span.EndsWith("h", StringComparison.Ordinal) ? 3_600L : 60L) : 0L;
 
         /// <summary>What an hour of arrival can cost that the ship leaves too late for.</summary>
-        internal static string TooLateFor(long arrivesUtc) => $"If the ship leaves too late for {TacSimOwnTime.Clock(arrivesUtc).Substring(0, 5)}, it sails as soon as it can and may burn all its fuel.";
+        internal static string TooLateFor(long arrivesUtc) => $"If the ship leaves too late for {TacSimOwnTime.Clock(arrivesUtc).Substring(0, 5)}, it sails as soon as it can and may burn all the fuel that it can spare.";
 
         /// <summary>Why no order can be made of it, or null when one can.</summary>
         internal string WhyNot(long nowUtc)

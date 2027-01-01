@@ -48,7 +48,7 @@ namespace TacSim.Tests
             }, "LANDING SITES ON CERES", stage => stage.Hud.Departure.OpenPlaces()),
             // Both lines of the server, and provisions that lack too.
             Departure("sailing-arrivals-short", "stickney", stage => Voyage(stage, "+8h", 5, 4,
-                $"To be at Stickney Yards by {HourAt(stage, 691_200)} takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned."),
+                $"To be at Stickney Yards by {HourAt(stage, 691_200)} takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned."),
                 "4 of 8 crew-days · 4 short", Arrives("+8h")),
             Departure("sailing-hour", "stickney", stage =>
             {
@@ -89,7 +89,7 @@ namespace TacSim.Tests
             {
                 SailsA(stage, "dray_p");
                 Hold(stage, 86);
-                Site(stage, "ahuna", 5, 60, burn: 1, days: 1, needsFuel: 2, needsDays: 2, secs: 3_641, homeBurn: 1, homeDays: 1, laden: @"{""burn_t"":1,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}");
+                Site(stage, "ahuna", 5, 60, burn: 1, days: 1, needsFuel: 3, needsDays: 2, secs: 3_641, homeBurn: 1, homeDays: 1, laden: @"{""burn_t"":1,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}");
                 stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 0) });
             }, "One flight time: 3 min."),
             Departure("sailing-site-far", "rheasilvia", stage =>
@@ -97,13 +97,13 @@ namespace TacSim.Tests
                 Aboard(stage);
                 SailsA(stage, "dray_p");
                 Hold(stage, 86);
-                Site(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 108, needsDays: 14, secs: 480_000, homeBurn: 40, homeDays: 9, laden: @"{""burn_t"":46,""cargo_t"":86,""crew_days"":9,""throttle_permille"":521}", blocked: TooFar);
+                Site(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 109, needsDays: 14, secs: 480_000, homeBurn: 40, homeDays: 9, laden: @"{""burn_t"":46,""cargo_t"":86,""crew_days"":9,""throttle_permille"":521}", blocked: TooFar);
                 var row = stage.Server.Frames[PortFeedStore.PassageFeed]["passage"];
-                row["arrivals"] = JsonNode.Parse(@"[{""arrive"":null,""burn_t"":68,""coast_ic_secs"":9600,""crew_days"":5,""fits"":false,""stores_short_crew_days"":0,""tank_short_t"":28,""total_ic_secs"":480000},
-                    {""arrive"":""+8h"",""burn_t"":52,""coast_ic_secs"":302000,""crew_days"":8,""fits"":false,""stores_short_crew_days"":0,""tank_short_t"":12,""total_ic_secs"":691200}]");
+                row["arrivals"] = JsonNode.Parse(@"[{""arrive"":null,""burn_t"":68,""coast_ic_secs"":9600,""crew_days"":5,""fits"":false,""stores_short_crew_days"":0,""tank_short_t"":29,""total_ic_secs"":480000},
+                    {""arrive"":""+8h"",""burn_t"":52,""coast_ic_secs"":302000,""crew_days"":8,""fits"":false,""stores_short_crew_days"":0,""tank_short_t"":13,""total_ic_secs"":691200}]");
                 row["throttle_that_fits"] = JsonNode.Parse(@"{""throttle_permille"":520,""burn_t"":38,""crew_days"":9,""total_ic_secs"":900000}");
                 stage.Server.Frames["body.ground body"] = GroundOfVesta();
-            }, "80 of 108 t · 28 t short"),
+            }, "80 of 109 t · 29 t short"),
             new ScreenPicture { Id = "sailing-pad", Room = "bridge", At = "trade Sailing", Words = TacSimChartActs.NoMarket, Before = OnThePad, Go = Ways(StandOnThePad, Open(null)) },
             new ScreenPicture
             {
@@ -207,14 +207,15 @@ namespace TacSim.Tests
             var frame = RecordedPortServer.Sample("port_passage_coast.json");
             frame["now_utc"] = JsonNode.FromLong(stage.Server.StartedUtc);
             var row = frame["passage"];
+            long kept = row.Long("maneuver_t");
             foreach (var arrival in row["arrivals"].AsArray())
             {
-                arrival["tank_short_t"] = JsonNode.FromLong(Math.Max(0, arrival.Int("burn_t") - tank));
+                arrival["tank_short_t"] = JsonNode.FromLong(Math.Max(0, arrival.Long("burn_t") + kept - tank));
                 arrival["stores_short_crew_days"] = JsonNode.FromLong(Math.Max(0, arrival.Int("crew_days") - stores));
             }
             var picked = row["arrivals"].AsArray().First(arrival => arrive == null ? arrival["arrive"].IsNull : arrival.Str("arrive") == arrive);
             foreach (string figure in new[] { "burn_t", "crew_days", "total_ic_secs", "coast_ic_secs", "tank_short_t", "stores_short_crew_days" }) row[figure] = picked[figure].Clone();
-            (row["tank_t"], row["stores_crew_days"], row["tank_needed_t"], row["stores_needed_crew_days"]) = (JsonNode.FromLong(tank), JsonNode.FromLong(stores), picked["burn_t"].Clone(), picked["crew_days"].Clone());
+            (row["tank_t"], row["stores_crew_days"], row["tank_needed_t"], row["stores_needed_crew_days"]) = (JsonNode.FromLong(tank), JsonNode.FromLong(stores), JsonNode.FromLong(picked.Long("burn_t") + kept), picked["crew_days"].Clone());
             row["depart_blocked_text"] = blocked == null ? JsonNode.Null : JsonNode.FromString(blocked);
             row["can_depart"] = JsonNode.FromBool(blocked == null);
             more?.Invoke(row);

@@ -537,7 +537,7 @@ fn port_feed_samples_match_the_live_frames() {
     let passage = &to_site["passage"];
     assert_eq!(
         figure(passage, "tank_needed_t"),
-        figure(passage, "burn_t") + figure(home, "burn_t"),
+        figure(passage, "burn_t") + figure(home, "burn_t") + figure(passage, "maneuver_t"),
         "{passage}"
     );
 

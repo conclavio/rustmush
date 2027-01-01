@@ -421,12 +421,19 @@ pub(crate) fn ground_frame(
         // passage from" the very place it names.
         // The passage's seconds and tonnes, beside its words.
         let mut figures: Option<(i64, u64)> = None;
+        // The fuel that must be aboard of her own ship, where that is more than is.
+        let mut tank_needed_t: Option<u64> = None;
         let passage: Option<String> = match (vantage, &dests) {
             _ if here => None,
             (Some(v), Some(dests)) => Some(match dests.iter().find(|d| d.venue == mark.venue) {
                 None => GROUND_NO_PASSAGE.replace("{port}", &crate::port::coop::port_name(v.def)),
                 Some(dest) => match v.load().leaving(w, v, dest, now) {
                     Ok(leaving) => {
+                        tank_needed_t = v
+                            .aboard
+                            .as_ref()
+                            .is_some_and(|load| leaving.tank > load.basis.tank)
+                            .then_some(leaving.tank);
                         let plan = leaving.plan;
                         figures = Some((plan.total_s, plan.burn_t));
                         let form = if v.aboard.is_some() {
@@ -519,6 +526,7 @@ pub(crate) fn ground_frame(
                 "passage": passage,
                 "passage_ic_secs": figures.map(|(secs, _)| secs),
                 "passage_burn_t": figures.map(|(_, burn)| burn),
+                "passage_tank_needed_t": tank_needed_t,
                 "passage_loaded": figures.and(vantage).map(|v| v.aboard.is_some()),
                 "here": here,
                 "best": best,

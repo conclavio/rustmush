@@ -13,7 +13,7 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] SalePictures() => new[]
         {
-            Sale("trade-sale-armed", "Then 700 cr stay; fuel and stores for Stickney Yards cost 2,140 cr", stage => HasMoney(stage, 5_700), WholePort, Lot(25), PicksStickney, PressesRow(63)),
+            Sale("trade-sale-armed", "Then 700 cr stay; fuel and stores for Stickney Yards cost 2,180 cr", stage => HasMoney(stage, 5_700), WholePort, Lot(25), PicksStickney, PressesRow(63)),
             Sale("trade-sale-reasons", "Listing #68 is no longer available to buy right now.", ManyReasons, WholePort, Lot(25), Types(65, 12), IsRefused(68, "Listing #68 is no longer available to buy right now.")),
             Sale("trade-wanted", "21 more bids at the Registry & Co-op Desk", HasCargoToSell, WholePort, Lot(25), stage => stage.Hud.Exchange.Pick(TacSimTradeView.Wanted)),
             Sale("trade-shop", "Matthias Kalu · Registry & Co-op Desk", HasCargoToSell, stage => stage.Hud.OpenTerminal(TradeTerminalTab.Exchange, "assay")),

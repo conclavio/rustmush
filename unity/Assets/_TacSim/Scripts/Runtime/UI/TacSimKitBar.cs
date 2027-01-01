@@ -90,16 +90,21 @@ namespace TacSim.UI
 
         /// <summary>
         /// The fuel of a trip to a landing site: what the way out burns, what is held back for the way home, and a mark at what is in the tank. It is
-        /// as long as the larger of the need and the tank. Where the need of the server is more than the two ways, the rest has a part of its own.
+        /// as long as the larger of the need and the tank. Where the need of the server is more than these, the rest has a part of its own.
         /// </summary>
+        /// <param name="keptT">What stays aboard for maneuvers, which is in the need.</param>
         /// <returns>Its height with the legend.</returns>
-        internal float Show(int outT, int homeT, int needT, int tankT, float width)
+        internal float Show(int outT, int homeT, int keptT, int needT, int tankT, float width)
         {
             var parts = new List<TacSimKitBarPart> { new TacSimKitBarPart("out", $"{outT} t", outT), new TacSimKitBarPart("held back for home", $"{homeT} t", homeT, TacSimKitBarKind.Hatched) };
-            int rest = needT - outT - homeT;
+            if (keptT > 0) parts.Add(Kept($"{keptT} t", keptT));
+            int rest = needT - outT - homeT - keptT;
             if (rest > 0) parts.Add(new TacSimKitBarPart("also counted", $"{rest} t", rest, TacSimKitBarKind.Quiet));
             return Show(parts, ("in the tank", $"{tankT} t", tankT), Mathf.Max(needT, tankT), width);
         }
+
+        /// <summary>The part for the fuel that stays aboard for maneuvers.</summary>
+        internal static TacSimKitBarPart Kept(string figure, int keptT) => new TacSimKitBarPart("kept for maneuvers", figure, keptT, TacSimKitBarKind.Quiet);
 
         /// <param name="mark">Where the mark stands, with its words, or null for none.</param>
         /// <param name="whole">How much the whole bar is, such as the larger of the need and what is there.</param>

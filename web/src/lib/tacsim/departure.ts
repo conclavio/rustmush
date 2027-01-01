@@ -78,6 +78,7 @@ export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean, atOn
   return [
     `${atOnce ? "" : "At her load now: "}${it.toName}: ${it.time}${hasHour || !atOnce ? "" : `, there about ${ownClock(there)} ${ownDay(there, nowUtc)}`}.`,
     ...(takes.length > 0 ? [`Takes ${takes.join(" and ")}.`] : []),
+    ...(it.burnT !== null && it.tankT !== null && it.maneuverT ? [`${it.maneuverT} t of fuel stays aboard for maneuvers.`] : []),
     ...(it.dutyText ? [`Duty about ${it.dutyText}.`] : []),
   ].join(" ");
 }

@@ -174,7 +174,7 @@ fn the_arrivals_are_for_the_weight_that_she_leaves_with() {
     assert!(named.contains(&&json!("+8h")) && named.contains(&&json!("+10h")));
     let eight = arrival(&before, json!("+8h"));
     let short = figure(&eight, "tank_short_t");
-    assert_eq!(short, figure(&eight, "burn_t") - 5, "{eight}");
+    assert_eq!(short, figure(&eight, "burn_t") + 1 - 5, "{eight}");
     let ask = json!({ "to": "stickney", "arrive": "+8h" });
     let frame = feed_passage(&mut rig, pilot, ask);
     let one = frame["passage"].clone();
@@ -220,7 +220,7 @@ fn the_arrivals_are_for_the_weight_that_she_leaves_with() {
     let [fits] = fits[..] else {
         panic!("one that fits: {rows:?}");
     };
-    assert!(figure(fits, "burn_t") <= figure(&after, "tank_t"), "{fits}");
+    assert!(figure(fits, "burn_t") < figure(&after, "tank_t"), "{fits}");
     let ask = json!({ "to": "stickney", "arrive": fits["arrive"] });
     let taken = passage(&mut rig, pilot, ask);
     assert_eq!(taken["can_depart"], true, "{taken}");
@@ -272,7 +272,7 @@ fn an_hour_just_before_the_soonest_takes_what_it_says() {
     assert!(kept.len() >= 4, "{soonest}: {kept:?}");
     assert!(kept.is_sorted_by(|a, b| a.1 >= b.1), "{soonest}: {kept:?}");
     let (first, burn) = kept[0];
-    let more = u64::try_from(burn - 5).expect("more than is aboard");
+    let more = u64::try_from(burn + 1 - 5).expect("more than is aboard");
     seed_pool(&mut rig, hold, "propellant", more, LotId(960));
     let after = passage(&mut rig, pilot, ask(first));
     assert_eq!(figure(&after, "burn_t"), burn, "{kept:?}: {after}");
@@ -395,7 +395,7 @@ fn a_bare_plan_names_the_later_arrivals() {
 }
 
 /// The number before `unit` in what a refusal says to buy.
-fn to_buy(line: &str, unit: &str) -> Option<u64> {
+pub(super) fn to_buy(line: &str, unit: &str) -> Option<u64> {
     let (_, buy) = line.split_once(" Buy ")?;
     let (buy, _) = buy.split_once(". ")?;
     let part = buy.split(" and ").find(|part| part.ends_with(unit))?;
@@ -438,9 +438,10 @@ fn what_a_refusal_says_to_buy_is_enough() {
             line.expect("the time").to_owned()
         };
         let before = run(&mut rig.tw, pilot, &plan);
-        assert_eq!(burn(&before), tank + fuel, "{told}: {before}");
+        // The 1 t for maneuvers is bought with the burn.
+        assert_eq!(burn(&before) + 1, tank + fuel, "{told}: {before}");
         assert!(
-            before.contains(&format!("; {fuel} t short")),
+            before.contains(&format!("; {fuel} t short with 1 t for maneuvers")),
             "{told}: {before}"
         );
 
@@ -454,7 +455,7 @@ fn what_a_refusal_says_to_buy_is_enough() {
         let (out, _) = undock(&mut rig, pilot, &line);
         let filed = voyage(&rig.tw, hull).and_then(|v| v.pending);
         assert_eq!(
-            filed.expect(&told).plan.burn_t,
+            filed.expect(&told).plan.burn_t + 1,
             tank + fuel,
             "{told}: {out}"
         );
@@ -483,7 +484,7 @@ fn what_a_refusal_says_to_buy_is_enough() {
             panic!("{out}");
         };
         assert_eq!(hint, least, "{out}");
-        seed_pool(&mut rig, hold, "propellant", least, LotId(980));
+        seed_pool(&mut rig, hold, "propellant", least + 1, LotId(980));
         let line = format!("+ship/undock {way} fuel={least}");
         let (out, _) = undock(&mut rig, pilot, &line);
         if !out.contains("Clearance filed for ") {
@@ -618,7 +619,7 @@ fn the_soonest_is_for_the_weight_that_she_leaves_with() {
         &mut rig,
         hold,
         "propellant",
-        u64::try_from(burn).expect("a figure"),
+        u64::try_from(burn + 1).expect("a figure"),
         LotId(980),
     );
     let (out, _) = undock(&mut rig, pilot, "+ship/undock stickney");
@@ -701,8 +702,8 @@ fn a_ship_under_way_says_what_she_does_now() {
     assert!(said.contains("Burning; she turns to brake in "), "{said}");
 }
 
-/// A ship `hours` IC hours out on a passage of eight days to Stickney that took all her fuel. She had
-/// `locker` crew-days when she left.
+/// A ship `hours` IC hours out on a passage of eight days to Stickney that took all her fuel but 1 t. She
+/// had `locker` crew-days when she left.
 fn away_on_the_last_of_her_fuel(locker: u64, hours: i64) -> (Rig, ObjId, ObjId) {
     let (mut rig, pilot, row) = at_the_live_rate(0, locker);
     let hull = ObjId(row.hull);
@@ -714,7 +715,7 @@ fn away_on_the_last_of_her_fuel(locker: u64, hours: i64) -> (Rig, ObjId, ObjId) 
     let (out, queued) = undock(&mut rig, pilot, line);
     land_all(&mut rig, &queued);
     let filed = voyage(&rig.tw, hull).and_then(|v| v.pending).expect(&out);
-    assert_eq!(filed.plan.burn_t, fuel, "all of it: {out}");
+    assert_eq!(filed.plan.burn_t + 1, fuel, "all but the 1 t: {out}");
     let _ = fire_quietly(&mut rig);
     let _ = to_ic(&mut rig, filed.plan.depart_ic + hours * 3_600);
     (rig, pilot, hull)
@@ -747,7 +748,8 @@ fn a_decouple_in_mid_coast_leaves_a_way_in() {
         .and_then(|v| v.departed)
         .and_then(|departed| departed.plan)
         .expect("the plan");
-    assert!(flown.burn_t <= credit, "{credit}: {flown:?}");
+    // With the 1 t that she kept for maneuvers.
+    assert!(flown.burn_t <= credit + 1, "{credit}: {flown:?}");
     assert!(flown.legs[0].coast_s > 0, "{flown:?}");
 }
 
@@ -757,7 +759,24 @@ fn a_decouple_in_mid_coast_leaves_a_way_in() {
 fn a_decouple_that_strands_her_asks_first() {
     let cannot = "She cannot stop at any port from here: ";
     let (mut rig, pilot, _) = away_on_the_last_of_her_fuel(60, 24);
-    let asked = run(&mut rig.tw, pilot, "+helm/decouple");
+    // The credit and the 1 t for maneuvers still take her to a port, and each new flight takes more of both.
+    let mut asked = run(&mut rig.tw, pilot, "+helm/decouple");
+    for _ in 0..6 {
+        if asked.contains(cannot) {
+            break;
+        }
+        let mut ports = ["stickney", "deimos", "isidis", "ceres", "luna"].into_iter();
+        let found = ports.any(|port| {
+            let out = run(&mut rig.tw, pilot, &format!("+helm/autopilot {port}"));
+            out.contains("Autopilot engaged for")
+        });
+        assert!(found, "a port in reach: {asked}");
+        let burn = drain_space_and_industry(&mut rig.tw);
+        land_quietly(&mut rig, &burn);
+        let later = ic_now(&rig.tw) + 24 * 3_600;
+        let _ = to_ic(&mut rig, later);
+        asked = run(&mut rig.tw, pilot, "+helm/decouple");
+    }
     let fuel = format!("{cannot}the tank holds 0 t, and ");
     assert!(asked.contains(&fuel), "{asked}");
     assert!(!asked.contains("crew-days"), "{asked}");

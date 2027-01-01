@@ -19264,11 +19264,11 @@ mod tests {
         assert!(text2.contains("[ORE HOLD READY]"), "{text2}");
         assert!(!text2.contains("[RECOVER RIG FIRST]"), "{text2}");
         assert!(
-            text2.contains("[FUEL AND PROVISIONS SHORT] Fuel 0/1 t (1 t short)"),
+            text2.contains("[FUEL AND PROVISIONS SHORT] Fuel 0/2 t (2 t short)"),
             "expected the shortage when fuel/stores empty:\n{text2}"
         );
 
-        // 3. Fuel + provisions stocked -> [READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d
+        // 3. Fuel + provisions stocked -> [READY TO LEAVE] Fuel 10/2 t · Provisions 10/1 d
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19288,7 +19288,7 @@ mod tests {
         let text3 = dump(&buf3);
         assert!(text3.contains("[ORE HOLD READY]"), "{text3}");
         assert!(
-            text3.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
+            text3.contains("[READY TO LEAVE] Fuel 10/2 t · Provisions 10/1 d"),
             "expected [READY TO LEAVE] once fuel & stores ready:\n{text3}"
         );
     }
@@ -20709,7 +20709,7 @@ mod tests {
         // 1. Ashore at Ceres with 0d provisions -> Restock provisions at Co-op Chandlery (+market/list)
         let ashore_txt = dump(&painted(&mut app, 340, 28));
         assert!(
-            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)")
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d (1 d short)")
                 && ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
             "expected Step 3 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
         );
@@ -20763,7 +20763,7 @@ mod tests {
         assert_ready_to_leave(&ready_buf);
         let ready_txt = dump(&ready_buf);
         assert!(
-            ready_txt.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 10/1 d"),
+            ready_txt.contains("[READY TO LEAVE] Fuel 12/2 t · Provisions 10/1 d"),
             "expected [READY TO LEAVE] once restocked:\n{ready_txt}"
         );
     }
@@ -20837,7 +20837,7 @@ mod tests {
 
         let ashore_txt = dump(&painted(&mut app, 320, 28));
         assert!(
-            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d (1 d short)"),
             "expected Step 3 preflight on Sky Chart:\n{ashore_txt}"
         );
         assert!(

@@ -134,6 +134,13 @@ fn s2_ceres_to_stickney_opens_and_closes() {
             crew_days: Some(t.plan.crew_days),
             plan: Some(t.plan.clone()),
             from_km: None,
+            // Doc 55 repairs R2 and R3: the lane that she left on, and the stores that she paid for.
+            lane: Some(t.plan.route.clone()),
+            stores: Some(tacsim::port::voyage::PaidStores {
+                person_s: u64::from(t.plan.crew_days) * 86_400,
+                from_ic: departed_at,
+                people: 1,
+            }),
         }),
         "the launch records the departure (V5)"
     );

@@ -22,7 +22,7 @@ namespace TacSim.Tests
         public void EachRecordedArrival_SaysForHowMuchOfTheWayTheDriveIsOff()
         {
             var it = Passage("port_passage_coast");
-            CollectionAssert.AreEqual(new int?[] { 13, 61, 85, 92, 95, 97 }, it.Arrivals.Select(row => row.DriveOff));
+            CollectionAssert.AreEqual(new int?[] { 13, 61, 85, 92, 95, 98 }, it.Arrivals.Select(row => row.DriveOff));
             Assert.IsNotNull(it.CoastIcSecs);
             Assert.AreEqual(((int?)null, (int?)null, (int?)0), (TacSimArrival.DriveOffPercent(null, 5L), TacSimArrival.DriveOffPercent(3L, 0L), TacSimArrival.DriveOffPercent(0L, 5L)));
         }

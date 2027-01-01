@@ -347,7 +347,7 @@ describe("ChartScreen quest destination guidance", () => {
     const r1 = render(ChartScreen, { props: { app: app1 } });
     const pf = await screen.findByLabelText("chart sailing preflight");
     expect(pf.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(pf.textContent).toContain("Fuel 0/56 t (56 t short)");
+    expect(pf.textContent).toContain("Fuel 0/58 t (58 t short)");
     r1.unmount();
 
     // 2. Vantage now at Stickney Yards aboard ship -> [QUEST ARRIVED] + Step Ashore (+ship/leave)
@@ -897,7 +897,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const drawer = screen.getByLabelText("map route preflight drawer");
     expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
-    expect(drawer.textContent).toContain("Fuel 20/50 t (30 t short)");
+    expect(drawer.textContent).toContain("Fuel 20/51 t (31 t short)");
     expect(drawer.textContent).toContain("Provisions 2/5 d (3 d short)");
     // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
@@ -905,10 +905,10 @@ describe("ChartScreen quest destination guidance", () => {
     // The inline turnaround buys the exact route deficit from the map, on the second press
     const requestPortTrade = vi.fn();
     Object.assign(app.tacsim, { requestPortTrade });
-    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+30t/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+31t/ }));
     expect(press).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+30t · 360.00cr)" }));
-    expect(press).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+31t · 372.00cr)" }));
+    expect(press).toHaveBeenCalledWith("+market/buy #501=31 go max=37200");
     expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(screen.getByRole("button", { name: /^Top Up Stores \(\+3d/ }));

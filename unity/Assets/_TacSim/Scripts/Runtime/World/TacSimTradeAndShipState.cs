@@ -1184,6 +1184,8 @@ namespace TacSim.World
         private string _chartAskedFor = string.Empty;
         /// <summary>The ship that its passages with a full hold are of, as the server names it: hers while she lies here, else a hull that the server picks.</summary>
         internal string ChartHull { get; private set; } = string.Empty;
+        /// <summary>The fuel that a departure from its port keeps aboard for maneuvers, beside the burn.</summary>
+        internal int ChartManeuverT { get; private set; }
         /// <summary>When it was read, in unscaled seconds.</summary>
         internal float ChartReadAt { get; private set; }
         /// <summary>Whether the chart in view is of <see cref="PlanningPort"/>.</summary>
@@ -1223,7 +1225,7 @@ namespace TacSim.World
         public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
         {
             _chartPort = VenueNamed(chart.Vantage.Port, out _);
-            (ChartHull, ChartReadAt) = (chart.Vantage.Hull, Time.unscaledTime);
+            (ChartHull, ChartManeuverT, ChartReadAt) = (chart.Vantage.Hull, chart.Vantage.ManeuverT, Time.unscaledTime);
             _chartVenues.Clear();
             _chartPassages.Clear();
             foreach (var route in chart.Routes)

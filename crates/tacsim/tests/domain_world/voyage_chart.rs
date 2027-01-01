@@ -62,7 +62,8 @@ fn the_charts_have_the_passages_of_her_own_load() {
     let before = held(&mut rig);
     let stickney = route(&before, "stickney").clone();
     let burn = stickney["loaded"]["burn_t"].as_u64().expect("a burn");
-    seed_pool(&mut rig, hold, "propellant", burn, LotId(903));
+    // With the 1 t that every departure keeps for maneuvers.
+    seed_pool(&mut rig, hold, "propellant", burn + 1, LotId(903));
     let after = held(&mut rig);
     assert_eq!(
         route(&after, "stickney")["loaded"]["burn_t"],
@@ -189,12 +190,12 @@ fn no_passage_of_a_chart_takes_more_than_a_full_tank() {
         for row in chart["window"].as_array().expect("windows") {
             for key in ["now", "fastest", "cheapest", "worst"] {
                 let burn = row[key]["burn_t"].as_u64().expect("a burn");
-                assert!(burn <= 80, "{key}: {row}");
+                assert!(burn <= 79, "{key}: {row}");
             }
         }
     }
     let titan = route(&from_luna, "titan");
-    assert_eq!(titan["full"]["burn_t"], 80, "{titan}");
+    assert_eq!(titan["full"]["burn_t"], 79, "{titan}");
     let minutes = titan["full"]["total_s"].as_i64().expect("seconds") / 24 / 60;
     assert!((8 * 60..10 * 60).contains(&minutes), "{minutes}: {titan}");
     assert_eq!(titan["direct"], Value::Null, "{titan}");

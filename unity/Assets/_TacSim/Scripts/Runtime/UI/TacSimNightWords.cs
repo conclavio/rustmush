@@ -141,7 +141,7 @@ namespace TacSim.UI
             if (on == TacSimNight.Soonest || !look.CanArrive(on)) return says;
             string tight = look.IsTight(on) ? $"With a full hold the soonest takes {Span(look.FullSecs.Value)}." : null;
             if (on == TacSimNight.Back) says.Add((TacSimTripActs.Joined(tight, TacSimDepartFields.TooLateFor(look.BackUtc.Value)), Gray));
-            else if (tight != null) says.Add(($"{tight} If the ship cannot be there in time, it goes as fast as it can, and that can take all its fuel.", Gray));
+            else if (tight != null) says.Add(($"{tight} If the ship cannot be there in time, it goes as fast as it can, and that can take all the fuel that it can spare.", Gray));
             return says;
         }
 
@@ -194,7 +194,7 @@ namespace TacSim.UI
         /// <summary>That the ship leaves only with the player, and whether the purchases before that are made. Null aboard.</summary>
         internal static string WhenAshore(TacSimNightLook look) => look.Trade.IsAboard ? null : look.BuysComeFirst ? $"{Ashore} {BuysAshore}" : Ashore;
 
-        /// <summary>The way back to this port comes first, and no order buys for it. The ship can lie at the other port without fuel. Null when each has its orders.</summary>
+        /// <summary>The way back to this port comes first, and no order buys for it. The ship can lie at the other port with hardly any fuel. Null when each has its orders.</summary>
         internal static string WayBackLacks(TacSimNightLook look)
         {
             if (!(look.WayBackLacks is { } lacks)) return null;

@@ -59,7 +59,7 @@ namespace TacSim.Tests
         {
             var row = passage["arrivals"][at];
             foreach (string figure in new[] { "burn_t", "crew_days", "total_ic_secs", "coast_ic_secs", "tank_short_t", "stores_short_crew_days" }) passage[figure] = row[figure].Clone();
-            (passage["tank_needed_t"], passage["stores_needed_crew_days"]) = (row["burn_t"].Clone(), row["crew_days"].Clone());
+            (passage["tank_needed_t"], passage["stores_needed_crew_days"]) = (JsonNode.FromLong(row.Long("burn_t") + passage.Long("maneuver_t")), row["crew_days"].Clone());
         }
 
         internal void Ready()
@@ -200,13 +200,13 @@ namespace TacSim.Tests
             rig.Open();
             CollectionAssert.AreEqual(new[]
             {
-                "Soonest | 06:45 (13:45 UTC) | 36 t | 4 | 31 t | 13%", "4 h | 07:29 (14:29 UTC) | 21 t | 4 | 16 t | 61%", "6 h | 09:29 (16:29 UTC) | 12 t | 6 | 7 t | 85%",
-                "8 h | 11:29 (18:29 UTC) | 9 t | 8 | 4 t | 92%", "10 h | 13:29 (20:29 UTC) | 7 t | 10 | 2 t | 95%", "On the fuel aboard | 16:25 (23:25 UTC) | 5 t | 13 | nothing | 97%",
+                "Soonest | 06:45 (13:45 UTC) | 36 t | 4 | 32 t | 13%", "4 h | 07:29 (14:29 UTC) | 21 t | 4 | 17 t | 61%", "6 h | 09:29 (16:29 UTC) | 12 t | 6 | 8 t | 85%",
+                "8 h | 11:29 (18:29 UTC) | 9 t | 8 | 5 t | 92%", "10 h | 13:29 (20:29 UTC) | 7 t | 10 | 3 t | 95%", "On the fuel aboard | 19:35 (02:35 UTC) | 4 t | 17 | nothing | 98%",
                 $"At an hour | {TacSimArrivalsTable.HourHint}",
             }, rig.Rows);
             Assert.IsNull(rig.Trade.Passages.Arrive, "the server takes the soonest without a pick");
             StringAssert.Contains("\nAbout three hours more saves 24 t of fuel.\n", rig.Left);
-            foreach (var (arrive, saves) in new[] { ("+4h", "Two hours more saves 9 t of fuel."), ("+6h", "Two hours more saves 3 t of fuel."), ("+8h", "Two hours more saves 2 t of fuel."), ("+10h", null), ("+776m", null) })
+            foreach (var (arrive, saves) in new[] { ("+4h", "Two hours more saves 9 t of fuel."), ("+6h", "Two hours more saves 3 t of fuel."), ("+8h", "Two hours more saves 2 t of fuel."), ("+10h", null), ("+966m", null) })
             {
                 rig.PickRow(arrive);
                 Assert.AreEqual(arrive, rig.Trade.Passages.Arrive);
@@ -248,8 +248,8 @@ namespace TacSim.Tests
             foreach (var row in rig.Passage["arrivals"].AsArray()) row["stores_short_crew_days"] = JsonNode.FromLong(6);
             TacSimOwnTime.NowForTests = DepartureRig.Now + 16L * 3_600L;
             rig.Open();
-            Assert.AreEqual("8 h | 03:29 (10:29 UTC) tomorrow | 9 t | 8 | 4 t | 6 crew-days | 92%", rig.Rows[3]);
-            StringAssert.EndsWith("| 6 crew-days | 97%", rig.Rows[5], "provisions alone");
+            Assert.AreEqual("8 h | 03:29 (10:29 UTC) tomorrow | 9 t | 8 | 5 t | 6 crew-days | 92%", rig.Rows[3]);
+            StringAssert.EndsWith("| 6 crew-days | 98%", rig.Rows[5], "provisions alone");
             rig.Passage["arrivals"][0].AsObject().Remove("coast_ic_secs");
             rig.Draw();
             StringAssert.EndsWith("| unknown", rig.Rows[0]);
@@ -275,12 +275,12 @@ namespace TacSim.Tests
             Assert.IsFalse(rig.Hud.IsSailingUndockInteractable);
             rig.IsSilent = false;
             rig.Draw();
-            StringAssert.EndsWith("| 9 t | 8 | 4 t | 92%", rig.Rows[3]);
+            StringAssert.EndsWith("| 9 t | 8 | 5 t | 92%", rig.Rows[3]);
 
             // Another arrival of the same voyage: the figures of the rows are still true.
             rig.IsSilent = true;
             rig.PickRow("+4h");
-            StringAssert.EndsWith("| 9 t | 8 | 4 t | 92%", rig.Rows[3]);
+            StringAssert.EndsWith("| 9 t | 8 | 5 t | 92%", rig.Rows[3]);
             // Another place has nothing of this one.
             rig.Hud.PickTripTo("luna");
             Assert.IsFalse(rig.Page.Arrivals.IsShown);
@@ -359,7 +359,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("cannot be at", rig.Page.Card.Shown);
             StringAssert.Contains(TacSimDepartureActs.TypeAnother, rig.Page.Card.Shown);
             Assert.AreEqual((false, false), (rig.Hud.IsSailingUndockInteractable, rig.Page.Bars[0].Root.gameObject.activeSelf));
-            StringAssert.EndsWith("| 36 t | 4 | 31 t | 13%", rig.Rows[0], "the others stay");
+            StringAssert.EndsWith("| 36 t | 4 | 32 t | 13%", rig.Rows[0], "the others stay");
         });
 
         // ---- What it takes ------------------------------------------------------------------------------------------
@@ -371,16 +371,29 @@ namespace TacSim.Tests
             (rig.Passage["tank_needed_t"], rig.Passage["tank_short_t"]) = (JsonNode.FromLong(38), JsonNode.FromLong(33));
             (rig.Passage["stores_crew_days"], rig.Passage["stores_needed_crew_days"], rig.Passage["stores_short_crew_days"]) = (JsonNode.FromLong(4), JsonNode.FromLong(10), JsonNode.FromLong(6));
             rig.Open();
-            StringAssert.Contains("\nFuel 5 of 38 t · 33 t short\ntakes 38 | aboard 5\nProvisions 4 of 10 crew-days · 6 short\ntakes 10 | aboard 4", rig.Left);
-            // Each bar is as long as the larger of the two: 5 of 38, and 4 of 10.
+            StringAssert.Contains("\nFuel 5 of 38 t · 33 t short\ntakes 37 | kept for maneuvers 1 | aboard 5\nProvisions 4 of 10 crew-days · 6 short\ntakes 10 | aboard 4", rig.Left);
+            // Each bar is as long as the larger of the two: 5 of 38, of which the flight takes 37, and 4 of 10.
             float Part(int bar) => rig.Page.Bars[bar].Root.GetComponentsInChildren<Image>(true).First(image => image.name == "Part_0").rectTransform.sizeDelta.x;
-            Assert.AreEqual((298f, 298f), (Part(0), Part(1)));
+            Assert.AreEqual((290f, 298f), (Part(0), Part(1)));
             (rig.Passage["stores_crew_days"], rig.Passage["stores_short_crew_days"]) = (JsonNode.FromLong(20), JsonNode.FromLong(0));
             rig.Draw();
-            Assert.AreEqual((298f, 149f), (Part(0), Part(1)));
+            Assert.AreEqual((290f, 149f), (Part(0), Part(1)));
             rig.Passage["tank_t"] = JsonNode.Null;
             rig.Draw();
-            StringAssert.Contains("\nFuel ? of 38 t · 33 t short\ntakes 38\nProvisions ", rig.Left);
+            StringAssert.Contains("\nFuel ? of 38 t · 33 t short\ntakes 37 | kept for maneuvers 1\nProvisions ", rig.Left);
+        });
+
+        /// <summary>From a pad the ship leaves with the fuel of the trip alone, and no part of a bar names more.</summary>
+        [Test]
+        public void WhereNoFuelIsSold_NothingIsKeptForManeuvers() => With(rig =>
+        {
+            rig.Passage["maneuver_t"] = JsonNode.FromLong(0);
+            Site(rig, needs: 2);
+            rig.Open("ahuna");
+            StringAssert.Contains("\nFuel 5 of 2 t\nout 1 t | held back for home 1 t | in the tank 5 t\n", rig.Left);
+            (rig.Passage["home_leg"], rig.Passage["tank_needed_t"]) = (JsonNode.Null, JsonNode.FromLong(1));
+            rig.Draw();
+            StringAssert.Contains("\nFuel 5 of 1 t\ntakes 1 | aboard 5\n", rig.Left);
         });
 
         [Test]
@@ -407,7 +420,7 @@ namespace TacSim.Tests
 
         // ---- A landing site -----------------------------------------------------------------------------------------
 
-        private static void Site(DepartureRig rig, int burn = 1, int home = 1, int needs = 2, string laden = @"{""burn_t"":1,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}")
+        private static void Site(DepartureRig rig, int burn = 1, int home = 1, int needs = 3, string laden = @"{""burn_t"":1,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}")
         {
             var passage = rig.Passage;
             passage["to"] = JsonNode.Parse(@"{""venue"":""ahuna"",""port"":""ahuna_port"",""port_name"":""Ahuna Flank""}");
@@ -430,11 +443,11 @@ namespace TacSim.Tests
             rig.Open("ahuna");
             StringAssert.Contains($"\nOne flight time: 4 min.\nThere about 03:33 (10:33 UTC). {TacSimDepartureView.OneTime}\n", rig.Left);
             Assert.IsFalse(rig.Page.Arrivals.IsShown);
-            StringAssert.Contains("\nFuel 5 of 2 t\nout 1 t | held back for home 1 t | in the tank 5 t\n60 of 2 crew-days\n· 1 of them held back for the way home\n", rig.Left);
+            StringAssert.Contains("\nFuel 5 of 3 t\nout 1 t | held back for home 1 t | kept for maneuvers 1 t | in the tank 5 t\n60 of 2 crew-days\n· 1 of them held back for the way home\n", rig.Left);
             StringAssert.Contains("Held back is the way home with an empty hold. With 86 t of ore it burns 1 t.\n", rig.Left);
-            Site(rig, burn: 2, home: 1, needs: 4, laden: @"{""burn_t"":4,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}");
+            Site(rig, burn: 2, home: 1, needs: 5, laden: @"{""burn_t"":4,""cargo_t"":86,""crew_days"":1,""throttle_permille"":521}");
             rig.Draw();
-            StringAssert.Contains("out 2 t | held back for home 1 t | also counted 1 t | in the tank 5 t", rig.Left);
+            StringAssert.Contains("out 2 t | held back for home 1 t | kept for maneuvers 1 t | also counted 1 t | in the tank 5 t", rig.Left);
             StringAssert.Contains("With 86 t of ore it burns 4 t. That is 3 t more.", rig.Left);
             Site(rig, laden: @"{""burn_t"":null,""cargo_t"":86,""crew_days"":null,""throttle_permille"":null}");
             rig.Draw();
@@ -481,7 +494,7 @@ namespace TacSim.Tests
         {
             rig.Open();
             Assert.LessOrEqual(rig.Page.Left.High, rig.Page.Left.Room);
-            Site(rig, burn: 68, home: 40, needs: 108);
+            Site(rig, burn: 68, home: 40, needs: 109);
             rig.Passage["arrivals"] = rig.Picked["+8h"]["arrivals"].Clone();
             foreach (var row in rig.Passage["arrivals"].AsArray()) row["stores_short_crew_days"] = JsonNode.FromLong(6);
             rig.Passage["throttle_that_fits"] = JsonNode.Parse(@"{""throttle_permille"":520,""burn_t"":3,""crew_days"":1,""total_ic_secs"":9000}");

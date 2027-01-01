@@ -30,11 +30,26 @@ pub const NOT_IN_SPACE: &str = "arrive= and fuel= are for a passage to a port.";
 pub const TOO_SOON: &str = "The {name} cannot be at {port} by {hour}. The soonest is {soonest}, on {burn} t. Nothing was burned.";
 /// The hour takes more than `fuel=`: `{port}`, `{hour}`, `{burn}`, `{fuel}`.
 pub const OVER_FUEL: &str = "To be at {port} by {hour} takes {burn} t of reaction mass, more than fuel={fuel}. Nothing was burned.";
+/// What the refusals say of the fuel that is kept for maneuvers. The longer of two that end alike is first.
+const KEPT: [&str; 4] = [
+    " and keeps 1 t for maneuvers",
+    ", and 1 t is kept for maneuvers",
+    ", and 1 t kept for maneuvers",
+    " and 1 t kept for maneuvers",
+];
+
+/// `line` for a departure that keeps `maneuver_t`: where that is none, it says nothing of it.
+pub(crate) fn told_kept(line: &str, maneuver_t: u64) -> String {
+    if maneuver_t > 0 {
+        return line.to_owned();
+    }
+    let without = |line: String, kept: &&str| line.replace(*kept, "");
+    KEPT.iter().fold(line.to_owned(), without)
+}
 /// The hour takes more than is aboard: `{port}`, `{hour}`, `{burn}`, `{tank}`.
-pub const OVER_TANK: &str =
-    "To be at {port} by {hour} takes {burn} t; the tank holds {tank} t. Nothing was burned.";
+pub const OVER_TANK: &str = "To be at {port} by {hour} takes {burn} t and 1 t kept for maneuvers; the tank holds {tank} t. Nothing was burned.";
 /// No flight on so little: `{fuel}`, `{port}`, `{least}`.
-pub const FUEL_TOO_LITTLE: &str = "{fuel} t is too little for {port}: within 24 hours she needs at least {least} t. Nothing was burned.";
+pub const FUEL_TOO_LITTLE: &str = "{fuel} t is too little for {port}: within 24 hours she needs at least {least} t, and 1 t kept for maneuvers. Nothing was burned.";
 /// A hop on one body: `{port}`, `{span}`.
 pub const ONE_TIME: &str = "The hop to {port} has one time, {span}. Leave out arrive= and fuel=.";
 /// A queued departure that is not there by its hour: `{hour}`, `{port}`, `{burn}`, `{at}`.
@@ -50,7 +65,7 @@ pub const FAR_HOUR: &str = "That is {span} from now: she is there about {hour}, 
 /// A clock hour further off than this is asked about once more, real seconds.
 pub const FAR_HOUR_SECS: i64 = 12 * 3_600;
 /// Said when a departure with a clock hour and no `fuel=` is filed: `{hour}`.
-pub const HOUR_MAY_COST: &str = "If she leaves too late for {hour} UTC, she sails as soon as she can and may burn all her fuel. Add fuel=<tonnes> to limit it.";
+pub const HOUR_MAY_COST: &str = "If she leaves too late for {hour} UTC, she sails as soon as she can and may burn all the fuel that she can spare. Add fuel=<tonnes> to limit it.";
 
 /// **When she is to be there**: the wire of a queued depart's `arrive` (`{"utc": 1760000000}`,
 /// `{"after": 28800}`).
@@ -175,10 +190,11 @@ pub(crate) fn hour_text(w: &World, ic: i64) -> String {
     )
 }
 
-/// The sentence for a passage to `port` that no fuel or no stores allow, and which of the two is short.
-pub(crate) fn short_line(port: &str, error: &PlanError) -> Option<String> {
+/// The sentence for a passage to `port` that no fuel or no stores allow, and which of the two is short,
+/// where the departure keeps `maneuver_t`.
+pub(crate) fn short_line(port: &str, error: &PlanError, maneuver_t: u64) -> Option<String> {
     let line = match *error {
-        PlanError::FuelTooLittle { fuel_t, least_t } => FUEL_TOO_LITTLE
+        PlanError::FuelTooLittle { fuel_t, least_t } => told_kept(FUEL_TOO_LITTLE, maneuver_t)
             .replace("{fuel}", &fuel_t.to_string())
             .replace("{least}", &least_t.to_string()),
         PlanError::StoresTooFew { crew_days, have } => STORES_SHORT
@@ -191,9 +207,15 @@ pub(crate) fn short_line(port: &str, error: &PlanError) -> Option<String> {
 
 /// **The sentence for a passage that cannot keep what was asked**, for the ship `name` and the
 /// destination `port`; `None` for any other refusal of the planner.
-pub(crate) fn refused_line(w: &World, name: &str, port: &str, error: &PlanError) -> Option<String> {
+pub(crate) fn refused_line(
+    w: &World,
+    name: &str,
+    port: &str,
+    error: &PlanError,
+    maneuver_t: u64,
+) -> Option<String> {
     let hour = |ic: i64| hour_text(w, ic);
-    if let Some(line) = short_line(port, error) {
+    if let Some(line) = short_line(port, error, maneuver_t) {
         return Some(line);
     }
     let line = match *error {

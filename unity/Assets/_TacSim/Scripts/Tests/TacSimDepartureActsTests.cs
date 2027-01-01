@@ -37,7 +37,7 @@ namespace TacSim.Tests
             rig.Press(TacSimDepartureActs.UndockId);
             CollectionAssert.IsEmpty(rig.Sent);
             StringAssert.Contains("Press again to send: takes her out now, and nobody can call her back. Stickney Yards: 8 h 00 min (8.0 game days), there about 11:29 (18:29 UTC) today. " +
-                "Takes 9 of 80 t of fuel and 8 of 60 crew-days of provisions.\nConfirm\n", Foot(rig));
+                "Takes 9 of 80 t of fuel and 8 of 60 crew-days of provisions. 1 t of fuel stays aboard for maneuvers.\nConfirm\n", Foot(rig));
             rig.Act(TacSimDepartureActs.UndockId).Button.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+ship/undock stickney arrive=+8h" }, rig.Sent);
             Assert.IsTrue(TacSimSecondPress.MayGo(rig.Sent[0]), "the gate of the game does not ask once more");
@@ -105,9 +105,9 @@ namespace TacSim.Tests
         [Test]
         public void ShortAboard_EachLineOfTheServerIsWhole_AndTheWayLeadsAshore() => With(rig =>
         {
-            Blocked(rig, "To be at Stickney Yards by 13:45 UTC today takes 36 t; the tank holds 5 t. Buy 31 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned.");
+            Blocked(rig, "To be at Stickney Yards by 13:45 UTC today takes 36 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 32 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned.");
             rig.Open();
-            Assert.AreEqual("Clear and undock\nTo be at Stickney Yards by 06:45 (13:45 UTC) today takes 36 t; the tank holds 5 t. Buy 31 t of reaction mass. Nothing was burned.\n" +
+            Assert.AreEqual("Clear and undock\nTo be at Stickney Yards by 06:45 (13:45 UTC) today takes 36 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 32 t of reaction mass. Nothing was burned.\n" +
                 "The passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned.\nStep ashore to restock\nAdd to the plan", Foot(rig));
             Assert.AreEqual(TacSimKitState.Off, rig.Act(TacSimDepartureActs.UndockId).State);
             rig.Press(TacSimDepartureActs.AshoreId);

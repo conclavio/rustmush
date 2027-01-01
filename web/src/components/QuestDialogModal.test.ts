@@ -657,7 +657,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(logView.container.textContent).toContain("CARBON ORE: 2/1 t");
     const preflightLog = screen.getByLabelText("quest sailing preflight");
     expect(preflightLog.textContent).toContain("[PROVISIONS SHORT]");
-    expect(preflightLog.textContent).toContain("Fuel 12/1 t");
+    expect(preflightLog.textContent).toContain("Fuel 12/2 t");
     expect(preflightLog.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(preflightLog.textContent).toContain("→ Stickney Yards");
     logView.unmount();
@@ -1420,7 +1420,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     const pfLow = screen.getByLabelText("quest sailing preflight");
     expect(pfLow.classList.contains("ready")).toBe(false);
     expect(pfLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(pfLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfLow.textContent).toContain("Fuel 10/51 t (41 t short)");
     expect(pfLow.textContent).toContain("Provisions 2/5 d (3 d short)");
     expect(pfLow.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfLow.textContent).toContain("Cargo ~10400cr");
@@ -1433,7 +1433,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("Fuel 55/50 t");
+    expect(pfOk.textContent).toContain("Fuel 55/51 t");
     expect(pfOk.textContent).toContain("Provisions 10/5 d");
     expect(pfOk.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfOk.textContent).toContain("Cargo ~10400cr");

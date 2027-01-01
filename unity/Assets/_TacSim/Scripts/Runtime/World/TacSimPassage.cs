@@ -159,8 +159,15 @@ namespace TacSim.World
         public int? HomeBurnT, HomeCrewDays;
         /// <summary>The throttle that the plan goes by, or null. The server can choose a low one for a belt.</summary>
         public int? ThrottlePermille;
-        /// <summary>What is left in the tank on arrival when nothing more is burned, or null while the tank is short or nobody can say.</summary>
-        public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT;
+        /// <summary>
+        /// What is left in the tank on arrival when nothing more is burned, the fuel for maneuvers too, or null while the tank is
+        /// short or nobody can say.
+        /// </summary>
+        public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT + (ManeuverT ?? 0);
+        /// <summary>The fuel that stays aboard for maneuvers, beside the burn. It is in <see cref="TankNeededT"/>.</summary>
+        public int? ManeuverT;
+        /// <summary>`1 t of fuel stays aboard for maneuvers.`, which every sentence with the burn has behind it, or nothing where none is kept.</summary>
+        public string StaysAboard => BurnT.HasValue && TankT.HasValue && ManeuverT > 0 ? $"{ManeuverT} t of fuel stays aboard for maneuvers." : string.Empty;
         /// <summary>All that she carries now, the fuel too, and the most that the hull is rated for.</summary>
         public int? PayloadKg, MaxPayloadKg;
         /// <summary>The ship carries more than it is rated for, so the way out is the hold and not the tank. False while nobody can say.</summary>
@@ -182,7 +189,7 @@ namespace TacSim.World
         public bool IsShort => TankShortT > 0 || StoresShortDays > 0;
         /// <summary>
         /// The need is the burn at the load that she has now. The fuel that is still to be bought makes her heavier, so that much is
-        /// too little once it is aboard. A server that counts it gives a need above that burn.
+        /// too little once it is aboard. A server that counts it says how much is kept for maneuvers, which can be 0.
         /// </summary>
         public bool LeavesOutFuelToBuy { get; private set; }
         /// <summary>The reason and the advice in one line, or nothing.</summary>
@@ -212,6 +219,7 @@ namespace TacSim.World
             return $"{(atOnce ? string.Empty : "At her load now: ")}{ToName}: {Time}" +
                    (hasHour || !atOnce ? "." : $", there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, nowUtc)}.") +
                    (takes.Count > 0 ? $" Takes {string.Join(" and ", takes)}." : string.Empty) +
+                   (StaysAboard.Length > 0 ? $" {StaysAboard}" : string.Empty) +
                    (DutyText.Length > 0 ? $" Duty about {DutyText}." : string.Empty);
         }
 
@@ -247,6 +255,7 @@ namespace TacSim.World
                 StoresNeededDays = Number(row, "stores_needed_crew_days"),
                 StoresShortDays = Number(row, "stores_short_crew_days"),
                 BurnT = Number(row, "burn_t"),
+                ManeuverT = Number(row, "maneuver_t"),
                 PayloadKg = Number(row, "payload_kg"),
                 MaxPayloadKg = Number(row, "max_payload_kg"),
                 CoastIcSecs = row["coast_ic_secs"].IsNumber ? row.Long("coast_ic_secs") : (long?)null,
@@ -262,7 +271,7 @@ namespace TacSim.World
                 ToName = row["to"].Str("port_name") ?? string.Empty,
                 Arrivals = TacSimArrival.In(row)
             };
-            it.LeavesOutFuelToBuy = it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
+            it.LeavesOutFuelToBuy = it.ManeuverT == null && it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
             if (it.CanDepart != true) it.Reason = TacSimOwnTime.Said(Text(row, "plan_blocked_text") ?? Text(row, "depart_blocked_text"), now);
             it.Tag = TagOf(it);
             if (it.TankNeededT.HasValue || it.StoresNeededDays.HasValue)

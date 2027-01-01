@@ -48,7 +48,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - The ship: Salt Moth, class Dray; on a site the class is Dray-P (`ship.hull_name`, `ship.class`).
 - Hold: 3 of 100 t, metal concentrate (`ship.stowage.items[].total_mass_kg` 3000, `cargo_limit_kg` 100000).
 - Tank: 0 of 80 t. Provisions: 0 of 120 days (`tank_kg`, `tank_limit_kg`, `stores_days`, `stores_limit_days`).
-- The next trip, ready: Passenger Moth, Stickney Yards to Ceres Freeport, "Fuel 108/51 t · Provisions 146/10 d", 4.1 IC days, about 4h 03m real (`port.passage` `tank_t`, `burn_t`, `stores_crew_days`, `crew_days`, `total_ic_secs` 350778).
+- The next trip, ready: Passenger Moth, Stickney Yards to Ceres Freeport, "Fuel 108/52 t · Provisions 146/10 d", 4.1 IC days, about 4h 03m real (`port.passage` `tank_t`, `tank_needed_t`, `stores_crew_days`, `crew_days`, `total_ic_secs` 350778).
 - The next trip, not ready: Dry Heron to Ahuna Flank, tank 0 of 2 t needed, "2 t short", provisions "2 d short" (`tank_short_t`, `stores_short_crew_days`). A site counts the way home too (`home_leg`).
 - On a pad only: "Rig 1: (146, 178), charge 95 %, hopper empty." and "Hold: 86 t of room unreserved." (`site.map` `rigs[].line`, `hold.line`).
 - On a pad only: "ON A PAD: LOCK SEALED" and "You are on the pad at Ahuna Flank. The crew stays aboard. Work the rig from the vehicle bay."
@@ -150,7 +150,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - A hostile is locked and the mounts are ready.
 - Contacts, but no lock.
 - A seat that may not steer (recorded): the steering block is off with "Your bridge station (tactical) does not control the movement channel."
-- Everybody aboard lost the link: the drive is cut for five minutes, then a backup mind has the helm. It may submit to customs and pay the fine. The player comes back to a changed ship.
+- Everybody aboard lost the link: the drive is cut for five minutes, then a backup mind has the helm. On her way to a belt or a body, or at one, she waits there instead. It may submit to customs and pay the fine. The player comes back to a changed ship.
 - Damage and a patch in hand. Too hot. Magazine empty.
 - An interdictor hails: slow down under 10 m/s and she stands down, once. Fire on her afterwards and she is hostile for good.
 - The other ship is disabled: approach, then dock by hand.

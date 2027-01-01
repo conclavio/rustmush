@@ -33,7 +33,7 @@ use mush_economy::{EconomyConfig, EconomyStore, VaultId};
 use mush_inventory::{EndpointRef, Grade, InventoryHandles, LotId};
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, fold_module_ops_into};
-use serde_json::Value;
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 use tacsim::config::PackSource;
 use tacsim::definitions::content::{LANE_JSON, LANE_PACK, LANE_VERSION, SITE_SOURCES};
@@ -1867,7 +1867,8 @@ fn sm2_a_hop_settles_on_the_pad_and_lifts_home() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 1 t (tank 80 t; 79 t left). ")),
+            .any(|l| l
+                .starts_with("Burn 1 t (tank 80 t; 79 t left, 1 t of it kept for maneuvers). ")),
         "{plan}"
     );
     assert!(
@@ -2130,7 +2131,7 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
         lines.iter().any(|l| l.starts_with(
-            "Burn 1 t (tank 0 t; 2 t short with the leg home, the weight of that fuel counted). "
+            "Burn 1 t (tank 0 t; 3 t short with the leg home and 1 t for maneuvers, the weight of that fuel counted). "
         )),
         "{plan}"
     );
@@ -2138,7 +2139,7 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
         .replace("{port}", "Ahuna Flank")
         .replace("{burn}", "1")
         .replace("{days}", "1")
-        .replace("{throttle}", &floor_of("ahuna_ceres", 1_104).to_string());
+        .replace("{throttle}", &floor_of("ahuna_ceres", 2_104).to_string());
     assert!(
         lines.contains(&home.as_str()),
         "{home}
@@ -2162,13 +2163,13 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
         .replace("{tank}", "0")
         .replace(
             " Nothing",
-            " Buy 2 t of reaction mass and 1 crew-days of stores. Nothing",
+            " Buy 3 t of reaction mass and 1 crew-days of stores. Nothing",
         );
     assert_eq!(
         out,
         format!(
             "{short}\n{}",
-            missing(100, None, "2 t of reaction mass and 1 crew-days of stores")
+            missing(100, None, "3 t of reaction mass and 1 crew-days of stores")
         )
     );
     seed_pool(&mut rig, vault, "propellant", 1, LotId(9_200));
@@ -2180,7 +2181,7 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
         .replace("{tank}", "1")
         .replace(
             " Nothing",
-            " Buy 1 t of reaction mass and 1 crew-days of stores. Nothing",
+            " Buy 2 t of reaction mass and 1 crew-days of stores. Nothing",
         );
     assert_eq!(
         out,
@@ -2189,11 +2190,11 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
             missing(
                 1_100,
                 None,
-                "1 t of reaction mass and 1 crew-days of stores"
+                "2 t of reaction mass and 1 crew-days of stores"
             )
         )
     );
-    seed_pool(&mut rig, vault, "propellant", 1, LotId(9_201));
+    seed_pool(&mut rig, vault, "propellant", 2, LotId(9_201));
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
     let short = SITE_STORES_SHORT
@@ -2205,12 +2206,12 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
         out,
         format!(
             "{short}\n{}",
-            missing(2_100, Some(1_000), "1 crew-days of stores")
+            missing(3_100, Some(1_000), "1 crew-days of stores")
         )
     );
     seed_pool(&mut rig, vault, "provisions", 1, LotId(9_202));
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
-    let payload: u64 = 2_000 + 8 + 100;
+    let payload: u64 = 3_000 + 8 + 100;
     let home = SITE_HOME
         .replace("{port}", "Ahuna Flank")
         .replace("{burn}", "1")
@@ -2223,6 +2224,87 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(out.contains("Clearance filed for Ahuna Flank"), "{out}");
     assert_eq!(queued.len(), 1);
+}
+
+/// **A pad sells no fuel, so a ship may leave it with just the fuel for her trip** (doc 55 repair R1, the
+/// owner's exception of 2026-12-31). A tonne less is refused, and nothing there speaks of a tonne for
+/// maneuvers. A port that sells fuel still asks for it, for the trip to a site too.
+#[test]
+fn a_ship_leaves_a_pad_with_just_the_fuel_for_her_trip() {
+    let passage = |rig: &mut Rig, who: ObjId, asked: Value| {
+        let now = rig.tw.world().now();
+        rig.tw.set_now(now + 2);
+        let feed = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+        support::pull_feed(&mut rig.tw, who, feed, asked)["passage"].clone()
+    };
+    let (mut rig, pilot, row) = in_season(180, 80);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let out = json!({ "to": "rheasilvia", "throttle": 457 });
+    assert_eq!(passage(&mut rig, pilot, out)["maneuver_t"], 1);
+    let line = "+ship/undock rheasilvia throttle=457";
+    let (_, out) = file_and_launch(&mut rig, pilot, hull, line);
+    let _ = to_ic(&mut rig, arrival_of(&out));
+    set_rate(&mut rig.tw, 1);
+    let tank = pool(&mut rig.tw, hold, "propellant");
+
+    // Her hold is filled until the way home takes all that is in the tank, and then a tonne more.
+    let home = json!({ "to": "ceres", "throttle": 500 });
+    let mut lot = 9_600;
+    let mut laden_to = |rig: &mut Rig, burn: u64| loop {
+        let now = passage(rig, pilot, home.clone());
+        if now["burn_t"].as_u64() >= Some(burn) {
+            assert_eq!(now["burn_t"], burn, "{now}");
+            return now;
+        }
+        seed_pool(rig, hold, "metals", 1, LotId(lot));
+        lot += 1;
+    };
+    let now = laden_to(&mut rig, tank);
+    assert_eq!(now["maneuver_t"], 0, "{now}");
+    assert_eq!(now["tank_needed_t"], tank, "{now}");
+    assert_eq!(now["tank_short_t"], 0, "{now}");
+    let plan = run(&mut rig.tw, pilot, "+ship/plan ceres throttle=500");
+    let told = format!("Burn {tank} t (tank {tank} t; 0 t left). ");
+    assert!(plan.contains(&told), "{plan}");
+    let chart = tacsim::port::chart_frame(rig.tw.world(), pilot).expect("a chart");
+    assert_eq!(chart["chart"]["vantage"]["maneuver_t"], 0);
+    let _ = laden_to(&mut rig, tank + 1);
+    let (refused, queued) = command(&mut rig, pilot, "+ship/undock ceres throttle=500");
+    assert!(queued.is_empty(), "{refused}");
+    let told = format!(" t of reaction mass; the tank holds {tank} t. She is ");
+    assert!(refused.contains(&told), "{refused}");
+    assert!(!refused.contains("maneuvers"), "{refused}");
+    // One tonne more aboard weighs as well, and then it is what the burn takes.
+    let now = passage(&mut rig, pilot, json!({ "to": "ceres", "throttle": 500 }));
+    let short = now["tank_short_t"].as_u64().expect("what is short");
+    seed_pool(&mut rig, hold, "propellant", short, LotId(9_599));
+    let (_, back) = file_and_launch(&mut rig, pilot, hull, "+ship/undock ceres throttle=500");
+    assert_eq!(back.plan.burn_t, tank + short);
+    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 0);
+
+    // At Ceres fuel is sold: the burn alone is not enough. With an hour named no slower flight takes its
+    // place.
+    let (mut rig, pilot, row) = aboard(0, 0, 120);
+    set_rate(&mut rig.tw, 24);
+    let trip = passage(
+        &mut rig,
+        pilot,
+        json!({ "to": "stickney", "arrive": "+8h" }),
+    );
+    let burn = trip["burn_t"].as_u64().expect("a burn");
+    assert_eq!(trip["tank_short_t"], burn + 1, "{trip}");
+    let hold = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, hold, "propellant", burn, LotId(9_598));
+    let line = "+ship/undock stickney arrive=+8h";
+    let (refused, queued) = command(&mut rig, pilot, line);
+    assert!(queued.is_empty(), "{refused}");
+    let told =
+        format!("takes {burn} t and 1 t kept for maneuvers; the tank holds {burn} t. Buy 1 t ");
+    assert!(refused.contains(&told), "{refused}");
+    seed_pool(&mut rig, hold, "propellant", 1, LotId(9_597));
+    let (filed, queued) = command(&mut rig, pilot, line);
+    assert_eq!(queued.len(), 1, "{filed}");
 }
 
 /// A hull at Ceres with an empty hold, `tank` t and 120 crew-days, on a `day` when the far site fits.
@@ -2257,7 +2339,7 @@ fn the_fuel_short_for_a_site_is_enough_when_it_is_bought() {
                 .expect(&plan)
         };
         assert!(
-            plan.contains("t short with the leg home, the weight"),
+            plan.contains("t short with the leg home and 1 t for maneuvers, the weight"),
             "{plan}"
         );
         let (out, home) = (
@@ -2268,7 +2350,7 @@ fn the_fuel_short_for_a_site_is_enough_when_it_is_bought() {
         let short = figure(&format!("(tank {tank} t; "));
         assert_eq!(
             short,
-            out + home - tank,
+            out + home + 1 - tank,
             "the plan has the weight in it: {plan}"
         );
         let mut check = |bought: u64| {
@@ -2300,7 +2382,7 @@ fn a_full_tank_that_covers_both_legs_is_not_called_short() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let hint = throttle_line(&plan);
     let throttle = number_after(hint, "throttle=");
-    assert!(hint.contains("burn 45 t and 35 t held back"), "{hint}");
+    assert!(hint.contains("burn 44 t and 35 t held back"), "{hint}");
     let order = format!("depart rheasilvia throttle={throttle}");
     let said = run(&mut rig.tw, pilot, &format!("+ship/order check {order}"));
     assert!(said.contains("These can be filed"), "{said}");
@@ -2371,21 +2453,21 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("Burn 68 t (tank 80 t; 28 t short with the leg home, ")),
+        lines.iter().any(|l| l.starts_with(
+            "Burn 68 t (tank 80 t; 29 t short with the leg home and 1 t for maneuvers, "
+        )),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(40, 9, 400).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(40, 9, 402).as_str()), "{plan}");
     // The SM.2 fixer (the lead's item 2): a live refusal names the hint on its second line —
     // here, that no throttle from the floor fits today, and the first day of `+chart`'s year
-    // on which the floor does: 156 IC days on, inside the 180 below
+    // on which the floor does: 179 IC days on, inside the 180 below
     // (`sm2_the_throttle_hint_counts_the_leg_home`).
     let later = THROTTLE_LATER_SITE
         .replace("{min}", "457")
         .replace("{pools}", "full")
-        .replace("{date}", "0000-06-06")
-        .replace("{offset}", "156");
+        .replace("{date}", "0000-06-29")
+        .replace("{offset}", "179");
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
     assert!(queued.is_empty());
     assert_eq!(
@@ -2398,7 +2480,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
                 .replace("{tank}", "80")
                 .replace(
                     " Nothing",
-                    " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                    " She is 29 t of reaction mass short. Her tank takes 80 t at most. Nothing"
                 )
         )
     );
@@ -2414,7 +2496,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
                 .replace("{tank}", "80")
                 .replace(
                     " Nothing",
-                    " She is 4 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                    " She is 5 t of reaction mass short. Her tank takes 80 t at most. Nothing"
                 )
         )
     );
@@ -2428,7 +2510,8 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 42 t (tank 80 t; 38 t left). ")),
+            .any(|l| l
+                .starts_with("Burn 42 t (tank 80 t; 38 t left, 1 t of it kept for maneuvers). ")),
         "{plan}"
     );
     assert!(lines.contains(&home_line(37, 8, 397).as_str()), "{plan}");
@@ -2454,7 +2537,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     }
 
     // On the pad: 38 t aboard. The soonest lift overruns it; the hint names the fuel that is aboard,
-    // since nothing is sold there.
+    // all of it, since nothing is sold there.
     let vault = hold_vault(&rig.tw, &row);
     let tank = pool(&mut rig.tw, vault, "propellant");
     assert_eq!(tank, 38);
@@ -2553,8 +2636,8 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         THROTTLE_LATER_SITE
             .replace("{min}", "457")
             .replace("{pools}", "full")
-            .replace("{date}", "0000-06-06")
-            .replace("{offset}", "156")
+            .replace("{date}", "0000-06-29")
+            .replace("{offset}", "179")
     );
     let started = std::time::Instant::now();
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
@@ -2569,7 +2652,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         .replace("{tank}", "80")
         .replace(
             " Nothing",
-            " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing",
+            " She is 29 t of reaction mass short. Her tank takes 80 t at most. Nothing",
         );
     assert_eq!(out, format!("{short}\n{later}"));
     // The queue's dry run reads the filing's refusal (without its last sentence), never the
@@ -2587,7 +2670,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
     assert!(
         dry.ends_with(
             "; it would hold: The passage to Rheasilvia Commons and the leg home burn 108 t of \
-             reaction mass; the tank holds 80 t. She is 28 t of reaction mass short. Her \
+             reaction mass, and 1 t is kept for maneuvers; the tank holds 80 t. She is 29 t of reaction mass short. Her \
              tank takes 80 t at most."
         ),
         "{dry}"

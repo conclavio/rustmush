@@ -196,8 +196,8 @@ namespace TacSim.Tests
             string opened = null;
             _card.Begin("ahuna");
             _card.Head("Mining ground, ice volcano · the quest's place", TacSimKitInk.Plain, "Ahuna Flank", null, true);
-            _card.Figure("Fuel", "80 of 108 t · 28 t short", isShort: true, atRight: true);
-            _card.Bar(66, 40, 108, 80, isShort: true);
+            _card.Figure("Fuel", "80 of 107 t · 27 t short", isShort: true, atRight: true);
+            _card.Bar(66, 40, 1, 107, 80, isShort: true);
             _card.Figure("Provisions", "60 of 5 crew-days", right: ("Hold", "0/86 t"));
             _card.Small("9 of them held back for the way home");
             _card.Figure("Your cargo there", "about 21,400 cr", aside: "+5,300 cr", asideInk: TacSimKitInk.Gain);
@@ -207,14 +207,14 @@ namespace TacSim.Tests
             _card.Quest("The quest goes on here.");
             _card.Links(("Stickney Yards", "port", () => opened = "stickney"));
             _card.End(0f, 0f, Width, 575f);
-            Assert.AreEqual(string.Join("\n", "Mining ground, ice volcano · the quest's place", "◆ Ahuna Flank", "Fuel 80 of 108 t · 28 t short",
-                "out 66 t | held back for home 40 t | also counted 2 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
+            Assert.AreEqual(string.Join("\n", "Mining ground, ice volcano · the quest's place", "◆ Ahuna Flank", "Fuel 80 of 107 t · 27 t short",
+                "out 66 t | held back for home 40 t | kept for maneuvers 1 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
                 "Your cargo there about 21,400 cr +5,300 cr", "Launch window", "Now 5 h 21 min · 56 t", "Slowest today", "The lower slope of Ahuna Mons.", "◆ The quest goes on here.", "Stickney Yards port"), _card.Shown);
             Wait();
             _card.LinkOf("Stickney Yards").onClick.Invoke();
             Assert.AreEqual("stickney", opened);
             var texts = Part("CardContent").GetComponentsInChildren<Text>().ToDictionary(text => text.text);
-            Assert.AreEqual((TacSimPalette.Red, TacSimPalette.Green, TacSimPalette.Amber), (texts["80 of 108 t · 28 t short"].color, texts["+5,300 cr"].color, texts["The quest goes on here."].color));
+            Assert.AreEqual((TacSimPalette.Red, TacSimPalette.Green, TacSimPalette.Amber), (texts["80 of 107 t · 27 t short"].color, texts["+5,300 cr"].color, texts["The quest goes on here."].color));
             Assert.AreEqual(Width - 15f, texts["0/86 t"].rectTransform.offsetMax.x);
             // One red rule beside the fuel, its bar and its legend.
             var rule = Part("CardContent").GetComponentsInChildren<Image>().Single(image => image.color.Equals(TacSimPalette.Red)).rectTransform;
@@ -223,16 +223,19 @@ namespace TacSim.Tests
 
         // ---- The bar ----------------------------------------------------------------------------------------
 
-        [TestCase(66, 40, 108, 80, 300f, "Part_0 0 183 | Part_1 183 111 | Part_2 294 6 | Mark 221 2")]
-        [TestCase(1, 1, 2, 5, 300f, "Part_0 0 60 | Part_1 60 60 | Mark 298 2")]
-        [TestCase(1, 1, 2, 0, 300f, "Part_0 0 150 | Part_1 150 150 | Mark 0 2")]
-        public void TheBarIsAsLongAsTheLargerOfTheNeedAndTheTank(int way, int home, int need, int tank, float width, string says)
+        [TestCase(66, 40, 1, 108, 80, 300f, "Part_0 0 183 | Part_1 183 111 | Part_2 294 3 | Part_3 297 3 | Mark 221 2")]
+        [TestCase(66, 40, 0, 108, 80, 300f, "Part_0 0 183 | Part_1 183 111 | Part_2 294 6 | Mark 221 2")]
+        [TestCase(1, 1, 1, 3, 5, 300f, "Part_0 0 60 | Part_1 60 60 | Part_2 120 60 | Mark 298 2")]
+        [TestCase(1, 1, 0, 2, 5, 300f, "Part_0 0 60 | Part_1 60 60 | Mark 298 2")]
+        [TestCase(1, 1, 0, 2, 0, 300f, "Part_0 0 150 | Part_1 150 150 | Mark 0 2")]
+        public void TheBarIsAsLongAsTheLargerOfTheNeedAndTheTank(int way, int home, int kept, int need, int tank, float width, string says)
         {
             var bar = new TacSimKitBar(_root.transform, null);
-            bar.Show(way, home, need, tank, width);
-            Assert.AreEqual(says, string.Join(" | ", new[] { "Part_0", "Part_1", "Part_2", "Mark" }.Select(name => bar.Root.Find(name)).Where(part => part != null && part.gameObject.activeSelf)
+            bar.Show(way, home, kept, need, tank, width);
+            Assert.AreEqual(says, string.Join(" | ", new[] { "Part_0", "Part_1", "Part_2", "Part_3", "Mark" }.Select(name => bar.Root.Find(name)).Where(part => part != null && part.gameObject.activeSelf)
                 .Select(part => (RectTransform)part).Select(part => $"{part.name} {part.offsetMin.x} {part.sizeDelta.x}")));
-            Assert.AreEqual(need > way + home, bar.Shown.Contains("also counted"));
+            Assert.AreEqual(kept > 0, bar.Shown.Contains($"kept for maneuvers {kept} t"));
+            Assert.AreEqual(need > way + home + kept, bar.Shown.Contains("also counted"));
         }
     }
 }
