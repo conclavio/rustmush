@@ -161,7 +161,6 @@ namespace TacSim.Tests
             },
             new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Named("Nav_Social"), Press("CHANNELS")) },
             new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Named("Nav_Social")) },
-            new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
             new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds")) },
             new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("Pay Quote")) },
             new ScreenPicture
@@ -178,8 +177,6 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "mind-workshop-draft", At = "minds Workshop", Words = "Holds the line and falls back", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("RHAI WORKSHOP"), Press("night watch")) },
             new ScreenPicture { Id = "mind-trace", At = "minds LiveTrace", Words = "Enter a unit or ship #", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("LIVE MIND TRACE")) },
         };
-
-        private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.Fixture("site/site_map.json"));
 
         // ---- The trade window -------------------------------------------------------------------------------
 
@@ -369,7 +366,8 @@ namespace TacSim.Tests
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
             .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
             .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures())
-            .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures()).ToArray();
+            .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures())
+            .Concat(GroundPictures()).Concat(GroundFootPictures()).Concat(GroundRightPictures()).Concat(GroundCardPictures()).ToArray();
     }
 }
 #endif
