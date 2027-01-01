@@ -2400,9 +2400,14 @@ progress bar:
 - **Null means that the rig does nothing now**, or that it works for somebody else. Between a recover and the
   unload that follows it there is a moment of null.
 - **`home_ic`**, beside `doing`, is when the rig comes home by itself with no other order. It is 1 IC day after its
-  last act, and 28 after a core that left a question, and it moves with each act. Null while it does something,
-  has an unload queued or works a plan, when it is parked, and in the bay. Null too for a rig that never comes
-  home by itself: one that cannot drive, which lies there until it is towed, and one that a field crew works.
+  last act, and it moves with each act. It is 28 IC days after that act for as long as the drill's question is
+  open, also after a scan or a sounding at the hole, and after a core with ore left below it. Null while the rig
+  does something, has an unload queued or works a plan, when it is parked, and in the bay. Null too for a rig that
+  does not come home by itself as things stand:
+  - one that cannot drive, which lies there until it is towed, and one that a field crew works,
+  - one on a site with an open field, unless it has left the field at its ramp, and one that is in tow, tows, or
+    is at work on a tow. The server refuses the return until that is over,
+  - one whose charge does not cover the way to the ramp, and one whose operator is not aboard.
 - **At the trial site** `ask` has the question in `text`, and the same in three parts: `question`, `advice` (what
   only the first question says too, else null) and `full` (why there is no order in `yes`, else null). `depth_t`
   is what has been drilled out of that hole. `core` is what the last core told, until the next act: `addr`,

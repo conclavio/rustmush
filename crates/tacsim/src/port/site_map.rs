@@ -879,7 +879,7 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
         row.insert("doing".to_owned(), doing_now(record.as_ref(), operator));
         let home = record
             .as_ref()
-            .and_then(|record| home_ic(ctx.w, rec.tv, record));
+            .and_then(|record| home_ic(ctx.w, &*ctx, record));
         row.insert("home_ic".to_owned(), json!(home));
         if rec
             .site
@@ -909,23 +909,19 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
     );
 }
 
-/// **When a rig that waits comes home by itself**, by the game's clock ([`RigRecord::idle_due`]), and
-/// `None` while it acts, runs, has an unload queued, works a plan or is in the bay. One that is parked,
-/// that cannot drive, or that a field crew works never comes in by itself. It is the filter of `idle_at`
-/// in `surface::tick`, with [`returns_alone`](crate::surface::tick::returns_alone), which the tick asks.
-fn home_ic(w: &World, tv: ObjId, record: &RigRecord) -> Option<i64> {
-    let lessee = crate::port::yard::rig_lease(w, tv)?.pilot;
+/// **When a rig that waits comes home by itself**, by the game's clock: the tick's own rule
+/// ([`home_at`](crate::surface::tick::home_at)), so 28 IC days while the drill's question is open. `None`
+/// too for one that is parked, and while the server would not take the return
+/// ([`return_is_open`](crate::surface::tick::return_is_open)), such as in an open field or in a tow.
+fn home_ic(w: &World, reads: &dyn SurfaceReads, record: &RigRecord) -> Option<i64> {
     let parked = matches!(
-        w.module_state::<crate::store::TacsimStore>()?.tv_rec(tv),
+        w.module_state::<crate::store::TacsimStore>()?.tv_rec(record.tv),
         Some(crate::surface::excursion::TvRecState::Present(rec))
             if rec.state == crate::surface::excursion::TvState::Parked
     );
-    let rests = record.act.is_none() && record.run.is_none() && record.queued.is_none();
-    let holds = record.excursion.is_none() || record.live_plan_for(lessee).is_some();
-    if !rests || parked || holds || !crate::surface::tick::returns_alone(w, record) {
-        return None;
-    }
-    record.idle_due()
+    let due = crate::surface::tick::home_at(w, reads, record).filter(|_| !parked)?;
+    let handles = handles_of(w).ok()?;
+    crate::surface::tick::return_is_open(w, reads, handles, record).then_some(due)
 }
 
 /// **`ask`, `find` and `core`** of a rig at the trial site, for its operator: each a value or `null`.
@@ -2948,7 +2944,7 @@ fn rig_row(
         "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
         "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
         "doing": doing_now(record, actor),
-        "home_ic": record.and_then(|record| home_ic(w, lease.tv, record)),
+        "home_ic": record.and_then(|record| home_ic(w, reads, record)),
         "leg": leg,
         "line": line,
         "run": run,

@@ -911,9 +911,10 @@ pub const PLAN_PARKING: &str =
 pub const PLAN_ENDED: &str = "Rig {n}'s plan at {site} ended: {why} It mined {t} t of {ore} in {c} over {trips}; the {name}'s hold holds {held} t, {room} t of it unreserved.";
 /// A wait, told once a boot to a connected operator: `{n}`, `{why}`.
 pub const PLAN_WAITS: &str = "Rig {n}'s plan waits: {why}.";
-/// The idle return: `{n}`, `{site}`, `{name}`, `{then}` ([`IDLE_THEN`] or empty).
+/// The idle return, after an IC day or the 28 of a question: `{n}`, `{site}`, `{name}`, `{then}`
+/// ([`IDLE_THEN`] or empty).
 pub const IDLE_HOME: &str =
-    "Rig {n} stood a day idle on {site} and came home into the {name}'s bay{then}.";
+    "Rig {n} stood idle on {site} and came home into the {name}'s bay{then}.";
 /// The idle return's unload clause.
 pub const IDLE_THEN: &str = "; it unloads its hopper next";
 /// Parked where it stands: `{n}`, `{ramp}`, `{site}`.

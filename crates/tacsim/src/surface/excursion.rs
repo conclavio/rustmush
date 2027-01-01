@@ -1928,11 +1928,13 @@ impl RigRecord {
     }
 
     /// **The instant an idle rig out drives home by itself**: an IC day after [`Self::idle_since`],
-    /// or 28 IC days when its last act was a core of the lode test with ore left below it. The rig
-    /// then waits on its pilot's answer, and any wait on a player is at least 28 IC days.
+    /// or 28 IC days when a question of the lode test is open for its pilot (`asked`) or its last act
+    /// was a core with ore left below it. The rig then waits on its pilot's answer, and any wait on a
+    /// player is at least 28 IC days. The record alone does not know whether a question is open, since
+    /// a scan or a sounding at the hole leaves it standing: `surface::tick::home_at` works it out.
     #[must_use]
-    pub fn idle_due(&self) -> Option<i64> {
-        let asks = self
+    pub fn idle_due(&self, asked: bool) -> Option<i64> {
+        let cored = self
             .last
             .as_ref()
             .and_then(|last| last.mined.as_ref())
@@ -1940,7 +1942,7 @@ impl RigRecord {
                 mined.core_from_t.is_some()
                     && !matches!(mined.end, Some(RunEnd::WorkedOut | RunEnd::Refused))
             });
-        let wait = if asks {
+        let wait = if asked || cored {
             crate::surface::plan::CORE_WAIT_IC_SECS
         } else {
             crate::surface::plan::IDLE_PARK_IC_SECS
