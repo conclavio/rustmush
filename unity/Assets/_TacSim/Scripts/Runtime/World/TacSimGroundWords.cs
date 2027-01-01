@@ -47,7 +47,7 @@ namespace TacSim.World
 
             internal bool IsKnown => Row != null || _board != null;
             internal string State => _board?.State ?? string.Empty;
-            internal bool IsOut => _board?.IsOnSite == true || _board == null && Row?.Cell != null;
+            internal bool IsOut => _board?.IsOnSite == true || _board == null && Row != null && (Row.Cell != null || TacSimRigBoard.IsOnRamp(Row.Doing?.Kind, isOutHere: false));
             internal bool IsAway => !IsOut && (_place == "away" || State is "out" or "held" or "parked");
             internal bool IsInBay => !IsOut && !IsAway && (State == "bay" || _place == "bay");
             internal bool IsStuck => IsOut && State is "held" or "parked";
@@ -111,12 +111,12 @@ namespace TacSim.World
             return minutes < 60L ? $"{minutes} min" : minutes % 60L == 0L ? $"{minutes / 60L} h" : $"{minutes / 60L} h {minutes % 60L:00} min";
         }
 
-        /// <summary>`28 game days`, `1 game day`, `12 game hours`.</summary>
+        /// <summary>`28 game days`, `1 game day`, `12 game hours`, `10 game minutes`.</summary>
         internal static string Game(double icSecs)
         {
-            bool inDays = icSecs >= Day - 1_800.0;
-            long count = Math.Max(1L, (long)Math.Round(icSecs / (inDays ? Day : 3_600.0), MidpointRounding.AwayFromZero));
-            return $"{count} game {(inDays ? "day" : "hour")}{(count == 1L ? string.Empty : "s")}";
+            var (unit, secs) = icSecs >= Day - 1_800.0 ? ("day", Day) : icSecs >= 3_570.0 ? ("hour", 3_600L) : ("minute", 60L);
+            long count = Math.Max(1L, (long)Math.Round(icSecs / secs, MidpointRounding.AwayFromZero));
+            return $"{count} game {unit}{(count == 1L ? string.Empty : "s")}";
         }
 
         /// <summary>`1 h (1 game day)`.</summary>

@@ -70,6 +70,28 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimGroundKind.Away, Of(With(Rest, "cell", "null"), state: "bay", place: "away").Kind);
         }
 
+        /// <summary>The recorded pair of a launch, and the same for an act and for a plan that begin in the bay.</summary>
+        [Test]
+        public void ARigOnTheRamp_GoesOut_AndIsNotAway()
+        {
+            (TacSimGroundKind, string, string) Is(Action<JsonNode> with = null)
+            {
+                var (frame, status) = (TacSimGroundFrames.Site("ramp"), TacSimGroundFrames.Site("ramp_status")["rig"]);
+                foreach (var rig in new[] { frame.Rig(), status }) with?.Invoke(rig);
+                var it = Of(frame, "bay", then: board =>
+                {
+                    board.ReadStatus(status);
+                    board.ReadMap(frame["site"], 0);
+                });
+                return (it.Kind, it.Kicker, it.Title);
+            }
+            Assert.AreEqual((TacSimGroundKind.ComingIn, "Going out", "Going down the ramp"), Is());
+            Assert.AreEqual((TacSimGroundKind.Busy, "Out", "Scanning"), Is(rig => rig["doing"]["kind"] = JsonNode.FromString("scan")), "nobody says yet that it is down");
+            Assert.AreEqual((TacSimGroundKind.Plan, "The plan works the rig", "Plan 1: step 1 of 2, mine J45"), Is(rig => rig["plan"] = JsonNode.Parse(PlanOf("live", "Plan 1: step 1 of 2, mine J45"))));
+            // In the bay it unloads, and that is no way out.
+            Assert.AreEqual((TacSimGroundKind.ComingIn, "Coming home"), (Of(With(With(Rest, "doing", Doing("unload")), "cell", "null"), "bay").Kind, Of(With(With(Rest, "doing", Doing("unload")), "cell", "null"), "bay").Kicker));
+        }
+
         [Test]
         public void APlanThatWorks_SaysItsStepAndTheNext_AndUntilWhen()
         {
@@ -121,8 +143,9 @@ namespace TacSim.Tests
             Assert.AreEqual("The run drills metal ore. The step needs carbon ore.", wrong.Words);
             frame.Rig()["run"]["stop"] = JsonNode.FromBool(true);
             StringAssert.Contains("\nIt stops after this cycle.\n", All(Of(frame)));
+            Assert.AreEqual("Metal ore at M165 · cycle 1 of 4", Of(TacSimGroundFrames.Site("run"), now: 9_000).Title);
             // The server says what it does a moment before it says where.
-            Assert.AreEqual("Metal ore · cycle 1 of 4", Of(TacSimGroundFrames.Site("run"), now: 9_000).Title);
+            Assert.AreEqual("Metal ore · cycle 1 of 4", Of(With(TacSimGroundFrames.Site("run"), "run", "null"), now: 9_000).Title);
         }
 
         [TestCase("drive", "Driving")]

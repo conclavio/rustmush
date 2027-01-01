@@ -229,10 +229,10 @@ namespace TacSim.Core
             ReconcileSurfaceExcursionEnded();
         }
 
-        /// <summary>Opens the view of the ground while a rig is out.</summary>
+        /// <summary>Opens the view of the ground while the ship stands on a pad and a rig is out there.</summary>
         private void ShowTheRig()
         {
-            if (SurfaceStage == null || SurfaceStage.IsExcursionActive || !AnyRigOut) return;
+            if (SurfaceStage == null || SurfaceStage.IsExcursionActive || !AnyRigOut || TradeState.SiteOfShip.Length == 0) return;
             _walkedFromTheGround = false;
             // The rig that reported last can be in the bay.
             if (TradeState.Rigs.Rigs.FirstOrDefault(rig => rig.Slot == SurfaceStage.AddressedRigSlot)?.IsOnSite != true && TradeState.Rigs.Rigs.FirstOrDefault(rig => rig.IsOnSite) is { } isOut)

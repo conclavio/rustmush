@@ -910,8 +910,9 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
 }
 
 /// **When a rig that waits comes home by itself**, by the game's clock ([`RigRecord::idle_due`]), and
-/// `None` while it acts, runs, has an unload queued, works a plan or is in the bay. One that is parked
-/// cannot come in by itself. It is the filter of `idle_at` in `surface::tick`.
+/// `None` while it acts, runs, has an unload queued, works a plan or is in the bay. One that is parked,
+/// that cannot drive, or that a field crew works never comes in by itself. It is the filter of `idle_at`
+/// in `surface::tick`, with [`returns_alone`](crate::surface::tick::returns_alone), which the tick asks.
 fn home_ic(w: &World, tv: ObjId, record: &RigRecord) -> Option<i64> {
     let lessee = crate::port::yard::rig_lease(w, tv)?.pilot;
     let parked = matches!(
@@ -920,7 +921,8 @@ fn home_ic(w: &World, tv: ObjId, record: &RigRecord) -> Option<i64> {
             if rec.state == crate::surface::excursion::TvState::Parked
     );
     let rests = record.act.is_none() && record.run.is_none() && record.queued.is_none();
-    if !rests || parked || record.excursion.is_none() || record.live_plan_for(lessee).is_some() {
+    let holds = record.excursion.is_none() || record.live_plan_for(lessee).is_some();
+    if !rests || parked || holds || !crate::surface::tick::returns_alone(w, record) {
         return None;
     }
     record.idle_due()

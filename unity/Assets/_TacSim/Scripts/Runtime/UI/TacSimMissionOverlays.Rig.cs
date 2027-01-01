@@ -110,7 +110,8 @@ namespace TacSim.UI
         internal bool IsGroundQuiet { get; set; }
 
         /// <summary>The row of a rig in `port.operations`, by its mark, or null while nobody has said it.</summary>
-        internal JsonNode RigRowOf(string mark) => TacSimFeedWords.Rows(_rigsFeed.View("rigs").Data).Find(row => row.Str("mark") == mark);
+        internal JsonNode RigRows => _rigsFeed.View("rigs").Data;
+        internal JsonNode RigRowOf(string mark) => TacSimFeedWords.Rows(RigRows).Find(row => row.Str("mark") == mark);
         internal void AskForRigsAgain() => _rigsFeed.Refresh();
 
         private void ReadRigs()

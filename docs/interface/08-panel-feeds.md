@@ -2400,7 +2400,8 @@ progress bar:
   unload that follows it there is a moment of null.
 - **`home_ic`**, beside `doing`, is when the rig comes home by itself with no other order. It is 1 IC day after its
   last act, and 28 after a core that left a question, and it moves with each act. Null while it does something,
-  has an unload queued or works a plan, when it is parked, and in the bay.
+  has an unload queued or works a plan, when it is parked, and in the bay. Null too for a rig that never comes
+  home by itself: one that cannot drive, which lies there until it is towed, and one that a field crew works.
 - **At the trial site** `ask` has the question in `text`, and the same in three parts: `question`, `advice` (what
   only the first question says too, else null) and `full` (why there is no order in `yes`, else null). `depth_t`
   is what has been drilled out of that hole. `core` is what the last core told, until the next act: `addr`,

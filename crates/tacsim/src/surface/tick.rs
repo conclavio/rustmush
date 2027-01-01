@@ -2308,6 +2308,31 @@ fn plan_step(
     }
 }
 
+/// **Whether the idle return ever drives this rig home.** The tick asks it before it does, and the
+/// feeds before they say when (`home_ic`).
+pub(crate) fn returns_alone(w: &World, record: &RigRecord) -> bool {
+    // Carrier teleoperation's idle recall is not an instruction to pilot a
+    // physical detachment slot. Its operator (or actual NPC order driver)
+    // chooses recovery through the normal admitted action.
+    if record.field_crew.is_some() {
+        return false;
+    }
+    // Doc 36 cut GC.5 (Q-36-22): a rig that cannot drive under its own power — a casualty or a
+    // wreck — has no way home; it lies where it is until it is towed, or written off.
+    !mush_tactics::module::unit_of(w, record.tv)
+        .and_then(|cells| crate::field_ops::assess_tacsim_unit(cells, None).ok())
+        .is_some_and(|assessment| {
+            !assessment.can_move
+                || matches!(
+                    assessment.state,
+                    crate::field_ops::OperationalState::Immobile
+                        | crate::field_ops::OperationalState::Disabled
+                        | crate::field_ops::OperationalState::Wreck
+                        | crate::field_ops::OperationalState::Irrecoverable
+                )
+        })
+}
+
 /// **The idle return at the tick** (doc 20 cut SM.11; lead ruling 6): the recover's world plan as
 /// the open excursion's operator — its way home affordable: the recover submitted with `by: idle`
 /// keyed `tacsim.surface/{tv}/{ordinal}/idle` under the attempt rule; its leg short of the charge:
@@ -2323,30 +2348,10 @@ fn idle_step(
     stats: &mut SurfaceFireStats,
 ) -> Step {
     use crate::surface::act::Refusal;
-    // Carrier teleoperation's idle recall is not an instruction to pilot a
-    // physical detachment slot. Its operator (or actual NPC order driver)
-    // chooses recovery through the normal admitted action.
-    if record.field_crew.is_some() {
+    if !returns_alone(ctx.w, record) {
         return Step::Worked;
     }
     let tv = record.tv;
-    // Doc 36 cut GC.5 (Q-36-22): a rig that cannot drive under its own power — a casualty or a
-    // wreck — has no way home; it lies where it is until it is towed, or written off.
-    if mush_tactics::module::unit_of(ctx.w, tv)
-        .and_then(|cells| crate::field_ops::assess_tacsim_unit(cells, None).ok())
-        .is_some_and(|assessment| {
-            !assessment.can_move
-                || matches!(
-                    assessment.state,
-                    crate::field_ops::OperationalState::Immobile
-                        | crate::field_ops::OperationalState::Disabled
-                        | crate::field_ops::OperationalState::Wreck
-                        | crate::field_ops::OperationalState::Irrecoverable
-                )
-        })
-    {
-        return Step::Worked;
-    }
     let now = ctx.w.world_ic_now().at;
     let retry = now.saturating_add(crate::surface::plan::IDLE_PARK_IC_SECS);
     // Doc 20 cut SM.12b: the one lessee reader (`yard::rig_lease`), so a yard rig left idle on

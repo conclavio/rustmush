@@ -19,8 +19,8 @@ namespace TacSim.Tests
 
         private static string Act(string kind, long from = 10_000, long due = 12_400) => $@"{{ ""kind"": ""{kind}"", ""started_ic"": {from}, ""due_ic"": {due} }}";
 
-        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null") => JsonNode.Parse(
-            $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"", ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
+        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null", string site = "ahuna_port") => JsonNode.Parse(
+            $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"",{(state == "bay" ? "" : $@" ""site"": ""{site}"",")} ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
 
         /// <summary>A charge that nobody told is unknown: not 100, and not that of the rig before.</summary>
         [Test]

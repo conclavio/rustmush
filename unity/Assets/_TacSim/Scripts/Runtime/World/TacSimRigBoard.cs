@@ -133,8 +133,14 @@ namespace TacSim.World
             internal (int X, int Y)? Cell;
             /// <summary>What is in its hopper and what goes in, or null while nobody has said. Only the map says it.</summary>
             internal (long Kg, long CapacityKg)? Hopper;
-            /// <summary>It stands on the ground of the site of the ship, by the newest `tv.status` or map. The map says it of this site alone.</summary>
-            internal bool IsOnSite;
+            /// <summary>The site where the newest `tv.status` has it out, as `ahuna_port`, or null: in the bay, or nobody has said.</summary>
+            internal string OutAt;
+            /// <summary>What the map of the site of the ship says of it, while that is the newest word. It counts before <see cref="OutAt"/>.</summary>
+            internal bool? OnMap;
+            /// <summary>It is out on the site where the ship stands: on the ground there, or on the ramp. Of a rig that the ship left behind it is false.</summary>
+            internal bool IsOnSite => OnMap ?? IsOutHere;
+            internal bool IsOutHere => OutAt != null && OutAt == Board?.SiteHere;
+            internal TacSimRigBoard Board;
             /// <summary>What its last core told, or null, and when it comes home by itself, by the clock of the game, or null. Both come with each frame of it.</summary>
             internal TacSimCoreTold Core;
             internal long? HomeIc;
@@ -183,6 +189,9 @@ namespace TacSim.World
         /// <summary>One of the player's rigs is on the ground of this site, also one that no room and no status has named.</summary>
         internal bool AnyOnSite => _rigs.Values.Any(rig => rig.IsOnSite) || _onSiteByMap.Any(slot => !_rigs.ContainsKey(slot));
         private readonly HashSet<int> _onSiteByMap = new HashSet<int>();
+        /// <summary>The site where the ship stands on a pad, as `ahuna_port`. Nothing in flight, at a port, and while nobody has said.</summary>
+        internal Func<string> SiteOfShip;
+        private string SiteHere => SiteOfShip?.Invoke() is { Length: > 0 } site ? site : null;
         private static Rig First(IEnumerable<Rig> rigs) => rigs.FirstOrDefault(rig => rig.State == "out") ?? rigs.FirstOrDefault(rig => !rig.InBay);
 
         /// <summary>
@@ -210,7 +219,7 @@ namespace TacSim.World
                 var rig = Of(slot);
                 rig.State = state;
                 // A rig that is out can be on another site, where the ship left it.
-                if (rig.InBay) rig.IsOnSite = false;
+                if (rig.InBay) (rig.OutAt, rig.OnMap) = (null, false);
             }
         }
 
@@ -231,7 +240,11 @@ namespace TacSim.World
             IsKnown = true;
             var of = Of(rig.Int("slot", 0));
             of.State = rig.Str("state");
-            of.IsOnSite = of.State is "out" or "held" or "parked";
+            bool isOut = of.State is "out" or "held" or "parked";
+            of.OutAt = isOut && rig.Str("site", string.Empty) is { Length: > 0 } site ? site : null;
+            // Without the site of either, the map has the last word.
+            if (!isOut) of.OnMap = false;
+            else if (of.OutAt != null && SiteHere != null) of.OnMap = null;
             of.Hull = hull;
             of.UnloadsNext = false;
             var pose = rig["pose"];
@@ -261,9 +274,11 @@ namespace TacSim.World
             _onSiteByMap.Clear();
             foreach (var row in site["rigs"].AsArray() ?? new List<JsonNode>())
             {
-                if (row["cell"].IsArray) _onSiteByMap.Add(row.Int("slot", 0));
-                if (!_rigs.TryGetValue(row.Int("slot", 0), out var rig)) continue;
-                rig.IsOnSite = row["cell"].IsArray;
+                _rigs.TryGetValue(row.Int("slot", 0), out var rig);
+                bool isHere = row["cell"].IsArray || IsOnRamp(TacSimRigDoing.Read(row)?.Kind, rig?.IsOutHere == true);
+                if (isHere) _onSiteByMap.Add(row.Int("slot", 0));
+                if (rig == null) continue;
+                rig.OnMap = isHere;
                 rig.UnloadsNext = row.Str("queued", string.Empty).Length > 0;
                 rig.ChargePct = row["charge_pct"].IsNumber ? Math.Min(100, Math.Max(0, row.Int("charge_pct"))) : (int?)null;
                 var cell = row["cell"].AsArray();
@@ -273,13 +288,19 @@ namespace TacSim.World
             }
         }
 
+        /// <summary>
+        /// Whether a rig without a cell is on its way down the ramp or up it. The map has no cell for it until it is half down, in a scan that begins in the
+        /// bay too. Only a launch and a recover need the ship, so of another act the status has to say that it is on this site.
+        /// </summary>
+        internal static bool IsOnRamp(string act, bool isOutHere) => act is "launch" or "recover" || act != null && act != "unload" && isOutHere;
+
         /// <summary>A field of the map is so wide, in centimeters.</summary>
         private const double CellCm = 1_000.0;
 
         /// <summary>The ship has left the site. What the map of it said of the rigs is over, and in the bay their charge changes.</summary>
         internal void ForgetSite()
         {
-            foreach (var rig in _rigs.Values) (rig.ChargePct, rig.Cell, rig.Hopper, rig.IsOnSite) = (null, null, null, false);
+            foreach (var rig in _rigs.Values) (rig.ChargePct, rig.Cell, rig.Hopper, rig.OnMap) = (null, null, null, null);
             _onSiteByMap.Clear();
             Changes++;
         }
@@ -323,7 +344,7 @@ namespace TacSim.World
 
         private Rig Of(int slot)
         {
-            if (!_rigs.TryGetValue(slot, out var rig)) _rigs[slot] = rig = new Rig { Slot = slot, Clock = Clock };
+            if (!_rigs.TryGetValue(slot, out var rig)) _rigs[slot] = rig = new Rig { Slot = slot, Clock = Clock, Board = this };
             return rig;
         }
 

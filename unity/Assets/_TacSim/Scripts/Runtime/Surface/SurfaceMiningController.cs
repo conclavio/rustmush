@@ -290,7 +290,8 @@ namespace TacSim.Surface
         public TacSimSiteReadings QuestReadings()
         {
             if (_questReadings == null) return null;
-            var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && reading.Str("target", string.Empty).Length > 0).ToList();
+            // Nothing is left to mine in a pocket that is worked out, and the map offers no drive to it.
+            var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && !reading.Bool("worked_out") && reading.Str("target", string.Empty).Length > 0).ToList();
             TacSimSiteReading? First(IEnumerable<JsonNode> readings) =>
                 readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0), IsUnder(reading))).FirstOrDefault();
             // The step and the card of the rig go by the same rule, or one would say "drive" where the other says "here".
@@ -1093,6 +1094,9 @@ namespace TacSim.Surface
             return true;
         }
 
+        /// <summary>The keys drive from the cell where the picked rig stands. In the bay it has none, and before its own map the cell is that of the rig before.</summary>
+        internal bool TakesDriveKeys => RigOnGround && !(Ground.Site?.Addressed is { } of && of != AddressedRigSlot);
+
         /// <summary>The last cell that a rig can drive to: that of the site, and of the window where nobody has said how wide the site is.</summary>
         internal int LastCell(int endOfWindow) => (_siteSideCells ?? endOfWindow) - 1;
 
@@ -1639,7 +1643,7 @@ namespace TacSim.Surface
 
             // Route camera-relative keyboard WASD / Arrow driving through authoritative `+tv/<slot> drive <x>,<y> go`
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!KeyboardSuspended && Time.unscaledTime >= _nextKeyboardDriveCommandAt)
+            if (!KeyboardSuspended && TakesDriveKeys && Time.unscaledTime >= _nextKeyboardDriveCommandAt)
             {
                 float inFwd = 0f;
                 float inRight = 0f;

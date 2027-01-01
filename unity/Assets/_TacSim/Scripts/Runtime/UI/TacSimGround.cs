@@ -68,6 +68,8 @@ namespace TacSim.UI
         private readonly ScrollRect _scroll;
         private bool _isStale;
         private (int, int, int, string) _drawnFrom;
+        /// <summary>The rows of `port.operations` that the last draw had. Posture and place come from them.</summary>
+        private JsonNode _rigsDrawn;
         private (Vector2 Screen, float Log, float Side) _placed;
         private float _drawnAt;
         private long _minute;
@@ -270,7 +272,7 @@ namespace TacSim.UI
             var from = (Known?.Changes ?? 0, Board?.Changes ?? 0, Slot, Tab);
             // Times run by the second while a rig works, and hours by the minute.
             bool isTime = Time.unscaledTime - _drawnAt >= 1f && Board != null && Board.Rigs.Any(rig => rig.AtWork) || _minute != TacSimOwnTime.Now / 60L;
-            if (_isStale || isTime || !from.Equals(_drawnFrom) || !Size().Equals(_placed)) Draw();
+            if (_isStale || isTime || !from.Equals(_drawnFrom) || !ReferenceEquals(_rigsDrawn, _hud.Overlays?.RigRows) || !Size().Equals(_placed)) Draw();
             foreach (var part in _parts.Where(one => _shown[one.Key])) part.Value.Follow();
         }
 
@@ -302,6 +304,7 @@ namespace TacSim.UI
             _isStale = false;
             if (!IsShown) return;
             (_placed, _drawnFrom, _drawnAt, _minute) = (Size(), (Known?.Changes ?? 0, Board?.Changes ?? 0, Slot, Tab), Time.unscaledTime, TacSimOwnTime.Now / 60L);
+            _rigsDrawn = _hud.Overlays?.RigRows;
             State = TacSimGroundState.Of(new TacSimGroundState.Input
             {
                 Site = Site, Refused = Refused, Slot = Slot, Board = Board, Place = PlaceOf(Slot), Ship = ShipName, QuestFamily = NeedsOre, NowUtc = TacSimOwnTime.Now,

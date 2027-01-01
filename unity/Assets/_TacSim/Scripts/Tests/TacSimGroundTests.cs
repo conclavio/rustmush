@@ -426,6 +426,62 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>
+        /// The step, the row and slot 3 say the same of a pocket that is worked out: no step leads to it, and none stands on an act that is off.
+        /// </summary>
+        [Test]
+        public void TheStepOfTheQuest_PassesAPocketThatIsWorkedOut()
+        {
+            TheNewGround();
+            Quest(2);
+            JsonNode Ended(bool isBeside, bool isAllOut = false)
+            {
+                var frame = TacSimGroundFrames.Site("ended");
+                frame["site"]["family_word"] = JsonNode.FromString("carbon");
+                if (isBeside) frame.Rig()["cell"] = JsonNode.Parse("[30, 22]");
+                foreach (var row in frame["site"]["readings"].AsArray().Where(_ => isAllOut)) row["worked_out"] = JsonNode.FromBool(true);
+                return frame;
+            }
+            Stage.SetOreFamilyFilter("carbon");
+            foreach (bool isBeside in new[] { false, true })
+            {
+                Gets("site.map", Ended(isBeside));
+                Frame();
+                Assert.IsTrue(NewGround.Site.RowOf("M165").IsWorkedOut);
+                Assert.AreEqual(("+tv/1 drive M167 go", TacSimGround.DriveId + "M167"), (NewGround.Step.Value.Command, NewGround.StepId));
+                Assert.IsNotNull(NewGround.DriveTo(NewGround.Site.RowOf("M167")).Command, "the act with the diamond is on");
+            }
+            Gets("site.map", Ended(false, isAllOut: true));
+            Frame();
+            Assert.AreEqual(("Drive On and Sound", "+tv/1 drive ne 300 go"), (NewGround.Step.Value.Label, NewGround.StepAct.Command));
+        }
+
+        /// <summary>Posture and place come from a section of their own, and its answer draws the screen.</summary>
+        [Test]
+        public void ThePosture_IsDrawnWhenItsAnswerComes()
+        {
+            TheNewGround();
+            var card = _standIns[TacSimGroundPlace.RigCard];
+            (string, int) After(System.Action then)
+            {
+                int was = card.Draws;
+                then();
+                Follow();
+                Frame();
+                return (NewGround.PostureOf(1), card.Draws - was);
+            }
+            void Says(string posture)
+            {
+                _server.Frames["port.operations"]["rigs"] = ClaimsFeed.RigsAt(("OWP-TV-01", "ground"));
+                _server.Frames["port.operations"]["rigs"]["rows"][0]["posture"] = JsonNode.FromString(posture);
+                _coord.Hud.Overlays.AskForRigsAgain();
+            }
+            After(() => Says("return"));
+            Assert.AreEqual(("return", 0), After(() => { }));
+            Assert.AreEqual(("hold", 1), After(() => Says("hold")));
+            Assert.AreEqual(("hold", 0), After(() => { }), "once");
+        }
+
         [Test]
         public void AFindOnItsCard_HasNoBannerOverTheScreen()
         {

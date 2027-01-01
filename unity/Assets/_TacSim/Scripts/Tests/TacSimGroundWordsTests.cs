@@ -48,6 +48,31 @@ namespace TacSim.Tests
             Assert.AreEqual(("out", false), Chip(With(null, null)));
         }
 
+        /// <summary>
+        /// The pair that the server sends for a launch: the status has the rig out on this site, and the map has no cell for it until it is half down the ramp.
+        /// A scan that begins in the bay goes the same way.
+        /// </summary>
+        [TestCase("launch", "out, on the ramp")]
+        [TestCase("scan", "out, scanning")]
+        [TestCase("drive", "out, driving")]
+        public void ARigOnTheRamp_IsNotAway(string kind, string words)
+        {
+            var (frame, status) = (TacSimGroundFrames.Site("ramp"), TacSimGroundFrames.Site("ramp_status")["rig"]);
+            frame.Rig()["doing"]["kind"] = status["doing"]["kind"] = JsonNode.FromString(kind);
+            var board = TacSimGroundFrames.Board(null, 0, (1, "bay"));
+            string Says() => TacSimGroundWords.Chip(new TacSimGroundWords.RigNow(1, TacSimSiteView.Read(frame), board, "bay")).Words;
+            board.ReadStatus(status);
+            Assert.AreEqual((words, true), (Says(), board.AnyOnSite));
+            board.ReadMap(frame["site"], 0);
+            Assert.AreEqual((words, true), (Says(), board.AnyOnSite), "after the map too");
+            // The same act on the ground where the ship left the rig.
+            if (kind == "launch") return;
+            status["site"] = JsonNode.FromString("occator_port");
+            board.ReadStatus(status);
+            board.ReadMap(frame["site"], 0);
+            Assert.AreEqual(("away", false), (Says(), board.AnyOnSite));
+        }
+
         /// <summary>A rig that no room and no status has named is known by its row alone.</summary>
         [Test]
         public void ARigOfTheMapAlone_IsOutOnlyWithACell()
@@ -74,8 +99,11 @@ namespace TacSim.Tests
         [TestCase(11_999, "11")]
         public void ALoad_IsNeverMoreThanItIs_AndNotNothing(long kg, string words) => Assert.AreEqual(words, TacSimGroundWords.Tonnes(kg));
 
-        [TestCase(600, "25 s (1 game hour)")]
-        [TestCase(1_800, "75 s (1 game hour)")]
+        [TestCase(24, "1 s (1 game minute)")]
+        [TestCase(600, "25 s (10 game minutes)")]
+        [TestCase(1_800, "75 s (30 game minutes)")]
+        [TestCase(3_569, "2 min (59 game minutes)")]
+        [TestCase(3_570, "2 min (1 game hour)")]
         [TestCase(43_200, "30 min (12 game hours)")]
         [TestCase(86_400, "1 h (1 game day)")]
         [TestCase(2_416_320, "27 h 58 min (28 game days)")]

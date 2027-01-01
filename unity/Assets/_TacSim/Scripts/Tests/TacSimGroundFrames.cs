@@ -5,7 +5,7 @@ using TacSim.World;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The frames of the ground that the server wrote (`mining_lode.rs`), by their names: of an ordinary site `rest`, `whole`, `run`, `run_status`, `ended`
+    /// The frames of the ground that the server wrote (`mining_lode.rs`), by their names: of an ordinary site `ramp`, `ramp_status`, `rest`, `whole`, `run`, `run_status`, `ended`
     /// and `plan`, and of the trial site `ask` and `ask_status`. Each call gives a copy of its own. And those of a site of 512 cells.
     /// </summary>
     internal static class TacSimGroundFrames
@@ -20,7 +20,7 @@ namespace TacSim.Tests
         /// <summary>A rig board that has heard these rigs, and then this frame, at this second of the game.</summary>
         internal static TacSimRigBoard Board(JsonNode frame, double nowIc, params (int Slot, string State)[] rigs)
         {
-            var board = new TacSimRigBoard();
+            var board = new TacSimRigBoard { SiteOfShip = () => "ahuna_port" };
             board.ReadRoom(rigs, "#412");
             board.Clock.Read(nowIc, 0);
             if (frame != null) board.ReadMap(frame["site"], 0);

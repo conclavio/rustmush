@@ -163,7 +163,8 @@ namespace TacSim.World
             }
             if (rig.Doing != null)
             {
-                Says(TacSimGroundKind.Busy, onGround, TacSimGroundWords.Act(rig));
+                // Without a cell it can still be on the ramp.
+                Says(TacSimGroundKind.Busy, row?.Cell == null ? "Out" : onGround, TacSimGroundWords.Act(rig));
                 Aside = left;
                 Acts = new[] { PlanAct, DumpAct, MoreAct };
                 return;

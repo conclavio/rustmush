@@ -1370,8 +1370,30 @@ fn the_map_says_what_the_reader_of_a_site_may_do_there() {
         map_frame(rig, pilot, args)
     };
     let row_of = |frame: &Value, n: usize| frame["site"]["rigs"][n].clone();
+    let status = |rig: &mut Rig| {
+        crate::plans::disconnect(&mut rig.tw, pilot);
+        let events = rig.tw.connect(pilot);
+        let found = events.into_iter().find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == "tv.status" => Some(data),
+            _ => None,
+        });
+        found.expect("the rig's status at the login")
+    };
+    // On the ramp: the status has it out on this site, and the map has no cell for it yet.
+    let _ = act_go(&mut rig, pilot, "+tv/1 launch go");
+    let (_, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    let (ramp, ramp_status) = (drive(&mut rig), status(&mut rig));
+    assert_eq!(
+        (&ramp_status["rig"]["state"], &ramp_status["rig"]["site"]),
+        (&json!("out"), &json!(AHUNA))
+    );
+    for doing in [&row_of(&ramp, 0)["doing"], &ramp_status["rig"]["doing"]] {
+        assert_eq!(doing["kind"], json!("launch"));
+    }
+    assert_eq!(row_of(&ramp, 0)["cell"], Value::Null);
+    let _ = finish(&mut rig, tv, pilot);
     // Nothing read: no list, and no block for a plan.
-    launched(&mut rig, pilot, 1, tv);
     to_cell(&mut rig, tv, barren.stand);
     let frame = drive(&mut rig);
     assert_eq!(
@@ -1428,17 +1450,18 @@ fn the_map_says_what_the_reader_of_a_site_may_do_there() {
     assert_eq!(whole["site"]["read_blocks"], rest["site"]["read_blocks"]);
 
     let _ = act_go(&mut rig, pilot, "+tv/1 mine metals go");
+    // The next fire tells the run: its pocket, its ore, and whether it stops.
+    let (_, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
     let run = drive(&mut rig);
-    let status = |rig: &mut Rig| {
-        crate::plans::disconnect(&mut rig.tw, pilot);
-        let events = rig.tw.connect(pilot);
-        let found = events.into_iter().find_map(|(_, event)| match event {
-            OutputEvent::Panel { feed, data, .. } if feed.as_str() == "tv.status" => Some(data),
-            _ => None,
-        });
-        found.expect("the rig's status at the login")
-    };
     let run_status = status(&mut rig);
+    let told = &row_of(&run, 0)["run"];
+    assert_eq!(
+        (&told["addr"], &told["ore"], &told["stop"]),
+        (&json!(fair.addr), &json!("metal ore"), &json!(false)),
+        "{told}"
+    );
+    assert_eq!(run_status["rig"]["run"]["addr"], told["addr"]);
     for key in [&row_of(&run, 0)["home_ic"], &run_status["rig"]["home_ic"]] {
         assert_eq!(key, &Value::Null, "it works");
     }
@@ -1477,8 +1500,70 @@ fn the_map_says_what_the_reader_of_a_site_may_do_there() {
     );
     assert_eq!(row_of(&plan, 0)["home_ic"], Value::Null);
     let sample = json!({
-        "rest": rest, "whole": whole, "run": run, "run_status": run_status, "ended": ended, "plan": plan,
+        "ramp": ramp, "ramp_status": ramp_status, "rest": rest, "whole": whole, "run": run, "run_status": run_status, "ended": ended, "plan": plan,
     });
     let text = serde_json::to_string_pretty(&sample).expect("encodes") + "\n";
     bless("ground_site.json", &text);
+}
+
+/// **A rig that never comes home by itself has no hour for it**: one that cannot drive lies there until
+/// it is towed, and one that a field crew works waits for them. The tick asks the same function.
+#[test]
+fn a_rig_that_never_comes_home_by_itself_says_no_hour() {
+    use tacsim::detachment::sortie::{FlightKey, OperationId, SurfaceCrew};
+    let mut rig = stocked();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    for (slot, tv) in [(1, tvs[0]), (2, tvs[1])] {
+        launched(&mut rig, pilot, slot, tv);
+    }
+    let home = |rig: &mut Rig, n: usize| {
+        let args = json!({ "view": "drive", "rig": 1, "family": "metals" });
+        map_frame(rig, pilot, args)["site"]["rigs"][n]["home_ic"].clone()
+    };
+    assert!(home(&mut rig, 0).is_i64() && home(&mut rig, 1).is_i64());
+    let mut crewed = record_of(&mut rig.tw, tvs[1]).expect("its record");
+    // The flight of the crew has the epoch of the hull, and no sortie of this pilot.
+    crewed.sortie = None;
+    crewed.field_crew = Some(Box::new(SurfaceCrew {
+        operation: OperationId {
+            organizer: pilot,
+            draft: mush_tactics::detachment::planning::PlanId(1),
+            activation: 1,
+        },
+        flight: FlightKey {
+            unit: tvs[1],
+            ordinal: 1,
+        },
+        operator: pilot,
+        principal: pilot,
+    }));
+    put_record(&mut rig, crewed);
+    let condition = mush_tactics::UnitMutationPlan::new(
+        vec![mush_tactics::UnitMutationOp::SetComponentCondition {
+            component: mush_tactics::unit::ComponentId::new("power").expect("an id"),
+            condition: mush_tactics::ConditionId::new("destroyed").expect("a condition"),
+        }],
+        None,
+        Some(SmolStr::new_static("test:no-power")),
+    )
+    .expect("a plan");
+    {
+        let mut out = mush_core::Outbox::new();
+        let engine = rig.tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: GOD,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(SmolStr::new(tacsim::NS)),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        mush_tactics::module::apply_plan(&mut ctx, tvs[0], &condition).expect("applied");
+    }
+    assert_eq!(
+        (home(&mut rig, 0), home(&mut rig, 1)),
+        (Value::Null, Value::Null)
+    );
 }

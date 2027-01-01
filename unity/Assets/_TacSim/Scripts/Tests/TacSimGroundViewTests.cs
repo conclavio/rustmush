@@ -37,7 +37,7 @@ namespace TacSim.Tests
             _server.Client.PumpMainThread();
         }
 
-        private void Status(int slot, string state, string doing = "null", int hull = 411) => Gets("tv.status", TacSimRigProgressTests.Status(slot, state, doing, hull: hull));
+        private void Status(int slot, string state, string doing = "null", int hull = 411, string site = "ahuna_port") => Gets("tv.status", TacSimRigProgressTests.Status(slot, state, doing, hull: hull, site: site));
 
         /// <summary>A moment passes, and these are the questions for the ground since the last call: `drive 1 metals`.</summary>
         private string[] Asks(float seconds = TacSimSiteAsks.Again + 0.1f)
@@ -245,6 +245,88 @@ namespace TacSim.Tests
             Assert.IsNull(Stage.Ground.Site);
             // The rig is out, on a site where the ship is no longer.
             Assert.IsFalse(Trade.Rigs.AnyOnSite);
+        }
+
+        /// <summary>A rig that the ship left behind still reports, at each sign-in too. It opens no ground in flight, nor on the pad of another site.</summary>
+        [Test]
+        public void ARigLeftBehind_IsNotOnTheSiteOfTheShip()
+        {
+            OnSiteWithTwoRigs();
+            TheRoom("bridge", "way");
+            void Check(string when, string site = "ahuna_port")
+            {
+                Status(1, "out", site: site);
+                Assert.IsFalse(Trade.Rigs.AnyOnSite, when);
+                _coord.ExecutePlayerCommand("ui:show_rig");
+                Assert.IsFalse(Stage.IsExcursionActive, when);
+            }
+            Check("in flight");
+            TheRoom("bridge");
+            Assert.IsTrue(Trade.Rigs.AnyOnSite, "she came back to it");
+            TheRoom("bridge", "way");
+            TheRoom("bridge");
+            Check("on another pad", "occator_port");
+            // The map of this site names it too, without a cell, and it works there.
+            var frame = TacSimGroundFrames.Site("run");
+            frame.Rig()["cell"] = JsonNode.Null;
+            Status(1, "out", TacSimRigProgressTests.Cycle, site: "occator_port");
+            Gets("site.map", frame);
+            Assert.IsFalse(Trade.Rigs.AnyOnSite || Stage.IsExcursionActive);
+        }
+
+        /// <summary>The feed of the ship can say that she has left before the room does, and the last map still has the rig.</summary>
+        [Test]
+        public void AShipThatHasJustLeft_ShowsNoRig()
+        {
+            OnSiteWithTwoRigs();
+            _coord.ExecutePlayerCommand("ui:leave_ground");
+            ShipSays("on the first leg");
+            Trade.ApplyPortTradeFeed(_server.Frames["port.trade"]);
+            Assert.AreEqual(("under_way", string.Empty, true), (Trade.BerthState, Trade.SiteOfShip, Trade.Rigs.AnyOnSite));
+            _coord.ExecutePlayerCommand("ui:show_rig");
+            Assert.IsFalse(Stage.IsExcursionActive);
+        }
+
+        /// <summary>Down the ramp the view stays, also with the last rig.</summary>
+        [Test]
+        public void TheViewStays_WhileARigGoesDownTheRamp()
+        {
+            OnSiteWithTwoRigs();
+            var status = TacSimGroundFrames.Site("ramp_status");
+            status["rig"]["hull"] = JsonNode.FromLong(411);
+            Gets("tv.status", status);
+            Gets("site.map", TacSimGroundFrames.Site("ramp"));
+            Assert.IsTrue(Stage.IsExcursionActive && Trade.Rigs.AnyOnSite);
+        }
+
+        /// <summary>The keys drive on from where the picked rig stands. In the bay it stands nowhere, and the cell would be that of the rig before.</summary>
+        [Test]
+        public void TheKeys_DriveOnlyARigOnTheGround()
+        {
+            OnSiteWithTwoRigs();
+            string[] Drives()
+            {
+                _server.Commands.Clear();
+                Time.unscaledTime += 1f;
+                typeof(SurfaceMiningController).GetMethod("Update", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(Stage, null);
+                _server.Pass(0);
+                return _server.Commands.Where(line => line.Contains("drive")).ToArray();
+            }
+            Input.Held.Add(KeyCode.W);
+            try
+            {
+                CollectionAssert.AreEqual(new[] { "+tv/1 drive 18,25 go" }, Drives());
+                Stage.SelectRigSlot(2);
+                CollectionAssert.IsEmpty(Drives(), "its map is still to come");
+                Asks();
+                Gets("site.map", PickedRigTwo());
+                Assert.IsTrue(Stage.IsPickedInBay);
+                CollectionAssert.IsEmpty(Drives());
+            }
+            finally
+            {
+                Input.Held.Clear();
+            }
         }
 
         /// <summary>The distances of the whole site are from the pad. They must reach no row, no mesh and no step.</summary>
