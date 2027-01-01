@@ -3933,13 +3933,17 @@ namespace TacSim.Tests
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
 
                 // 1. Same-port guard: origin ceres -> destination ceres blocks Post Haul
-                trade.SelectedDestinationPort = "ceres";
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
                     ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
                         { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
                     ]}
                 }"));
+                // Nobody has picked where it goes, so nothing can be posted.
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                StringAssert.Contains("Pick the port where it goes under Sailing plan.", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
+                trade.SelectedDestinationPort = "ceres";
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
                 Assert.IsTrue(hud.EconomyPanels.IsHaulReadinessStripVisible);
                 Assert.AreEqual("same_port", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);

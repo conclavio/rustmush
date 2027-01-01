@@ -289,11 +289,11 @@ namespace TacSim.UI
 
         // ---- The rows ---------------------------------------------------------------------------------------------
 
-        /// <summary>How many orders the runs take: to buy, to sail and to sell for each way, and one more to come here first when the filed plan ends elsewhere.</summary>
+        /// <summary>How many orders the runs take: to buy, to sail and to sell for each way, and one more to come here first when the filed plan and the new orders end elsewhere.</summary>
         private int OrdersOf(int ways)
         {
             string here = TacSimSpreads.Here(_hud.Trade);
-            return 3 * ways + (TacSimEconomyParsers.DepartureToBuyPort(_hud.SailingPlan, here, here) == null ? 0 : 1);
+            return 3 * ways + (TacSimEconomyParsers.DepartureToBuyPort(_hud.PlanAhead, here, here) == null ? 0 : 1);
         }
 
         private List<TacSimKitTableRow> Rows(TacSimTradeAndShipState trade, bool wholeNames, bool isPlanShut)
@@ -318,7 +318,7 @@ namespace TacSim.UI
                 {
                     Key = run.Key, Dot = run.StartsHere, Cells = Cells(trade, run, Port(run.From, run.FromName), Port(run.To, run.ToName), To(run.From), To(run.To)),
                     Second = TacSimSpreads.Under(run, Port(run.To, run.ToName)), SecondSpan = 10,
-                    Acts = TacSimSpreads.CanBePlanned(trade, run) ? new[] { Plan(run.Key, isPlanShut, () => Load(run.To, $"{run.GoodName} → {run.ToName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, run))) } : null,
+                    Acts = TacSimSpreads.CanBePlanned(trade, run) ? new[] { Plan(run.Key, isPlanShut, () => Load(run.To, $"{run.GoodName} → {run.ToName}", TacSimSpreads.Orders(_hud.Trade, _hud.PlanAhead, run))) } : null,
                 });
             }
             if (_trips.Count == 0) return rows;
@@ -335,7 +335,7 @@ namespace TacSim.UI
                 Add(new TacSimKitTableRow
                 {
                     Key = trip.Key, Dot = true, Cells = cells,
-                    Acts = new[] { Plan(trip.Key, isPlanShut || why != null, () => Load(trip.Out.To, $"{trip.Out.FromName} → {trip.Out.ToName} → {trip.Out.FromName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, trip))) },
+                    Acts = new[] { Plan(trip.Key, isPlanShut || why != null, () => Load(trip.Out.To, $"{trip.Out.FromName} → {trip.Out.ToName} → {trip.Out.FromName}", TacSimSpreads.Orders(_hud.Trade, _hud.PlanAhead, trip))) },
                 });
             }
             return rows;

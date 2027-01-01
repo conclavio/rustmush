@@ -156,7 +156,8 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
                 // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
-                var run = PassageFeed.Checked(emitted);
+                var run = PassageFeed.Added(hud);
+                CollectionAssert.IsEmpty(emitted);
                 Assert.AreEqual("+ship/order depart ceres", run[0]);
                 StringAssert.StartsWith("+ship/order buy metals 25", run[1]);
                 Assert.AreEqual("+ship/order depart stickney", run[2]);
@@ -227,10 +228,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("Out with 25 t of metal concentrate, back with 18 t of yard fittings, crated: +2,500 and +2,700, 5,200 cr before fuel. The way back has no flight time yet.",
                     TacSimSpreads.TripWords(hud.Spreads.Trips.Single()));
 
-                // 2. The whole round trip goes to the sailing desk in one check
+                // 2. The whole round trip goes to the sailing desk, and nothing is sent
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
-                var run = PassageFeed.Checked(emitted);
-                Assert.AreEqual((1, 6), (emitted.Count, run.Count));
+                var run = PassageFeed.Added(hud);
+                Assert.AreEqual((0, 6), (emitted.Count, run.Count));
                 StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
                 Assert.AreEqual("+ship/order depart stickney", run[1]);
                 StringAssert.StartsWith("+ship/order sell metals 25 ", run[2]);
@@ -306,11 +307,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
                 Assert.AreEqual("Queue Backhaul (+12000cr, before fuel)", hud.SailingBackhaulButtonLabelSnapshot);
 
-                // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, in one check
+                // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, and sends nothing
                 submitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                var run = PassageFeed.Checked(submitted);
-                Assert.AreEqual((1, 4), (submitted.Count, run.Count));
+                var run = PassageFeed.Added(hud);
+                Assert.AreEqual((0, 4), (submitted.Count, run.Count));
                 Assert.AreEqual("+ship/order depart stickney", run[0]);
                 StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);
@@ -318,9 +319,9 @@ namespace TacSim.Tests
 
                 // She leaves for it as the desk has it.
                 (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);
-                submitted.Clear();
+                hud.PlanDraft.Close();
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                run = PassageFeed.Checked(submitted);
+                run = PassageFeed.Added(hud);
                 Assert.AreEqual(4, run.Count);
                 Assert.AreEqual("+ship/order depart stickney throttle=520 arrive=+8h", run[0]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);

@@ -174,6 +174,7 @@ namespace TacSim.Tests
             Section("port.trade", "ship")["stowage"]["stores_days"] = JsonNode.FromLong(30);
             HasFuel(30);
             HasQuests(QuestOf(Stock, $@"{{""id"":""buy_{good}"",""title"":""Buy at least 70 {good}"",""checked"":false,""live_ready"":false}}"));
+            Trade.PickTrip("isidis");
             Trade.Passages.Bound(null);
             Follow();
             Trade.Passages.To(Trade.Passages.Bound(null));

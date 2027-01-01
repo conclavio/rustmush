@@ -27,8 +27,15 @@ namespace TacSim.Tests
             _draft = new TacSimPlanDraft(_sent.Add, () => _now, () => { });
         }
 
+        private void AddAndCheck(string label, IReadOnlyList<string> commands)
+        {
+            _draft.Add(label, commands);
+            _draft.Check();
+        }
+
         /// <summary>What the server answers to the last command, with the orders that were sent.</summary>
-        internal static JsonNode AnswerTo(string line, string actKind = "spending", string from = "stickney", int refused = -1, long rev = 4)
+        /// <param name="ship">The ship that it is for, or null for an answer that does not say.</param>
+        internal static JsonNode AnswerTo(string line, string actKind = "spending", string from = "stickney", int refused = -1, long rev = 4, string ship = null)
         {
             var words = line.Split(' ').ToList();
             string act = words[1];
@@ -49,6 +56,7 @@ namespace TacSim.Tests
             frame["act_kind"] = JsonNode.FromString(actKind);
             frame["from"] = JsonNode.Parse(from == null ? @"{ ""venue"": null }" : $@"{{ ""venue"": ""{from}"" }}");
             frame["orders"] = orders;
+            frame["hull_id"] = ship == null ? JsonNode.Null : JsonNode.FromString(ship);
             return frame;
         }
 
@@ -88,7 +96,7 @@ namespace TacSim.Tests
         [Test]
         public void AsksFirstWhatAPlanWouldSpend_AndFilesAllOfItOnTheSecondPress()
         {
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 20 short=hold max=210; depart stickney; sell metals all min=250" }, _sent);
             _draft.File();
             Assert.AreEqual(1, _sent.Count);
@@ -104,17 +112,19 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void FilesAPlanThatNeitherBuysNorDeparts_AsSoonAsTheCheckIsGood()
+        public void FilesAPlanThatNeitherBuysNorDeparts_OnAPressAsWell()
         {
-            _draft.Start("Stop", new[] { "+ship/order stop" });
+            AddAndCheck("Stop", new[] { "+ship/order stop" });
             _draft.Observe(AnswerTo(_sent[0], "plain", null));
+            Assert.AreEqual((1, true), (_sent.Count, _draft.CanFile));
+            _draft.File();
             CollectionAssert.AreEqual(new[] { "+ship/order check stop", "+ship/order file rev=4 stop" }, _sent);
         }
 
         [Test]
         public void HoldsADepartureThatCostsNothing_UntilTheSecondPress()
         {
-            _draft.Start("Leave", new[] { "+ship/order depart ceres" });
+            AddAndCheck("Leave", new[] { "+ship/order depart ceres" });
             _draft.Observe(AnswerTo(_sent[0], "ending"));
             Assert.AreEqual(1, _sent.Count);
             Assert.AreEqual((true, "She leaves by herself when it is due, also while you are logged off."), (_draft.CanFile, _draft.Words));
@@ -127,7 +137,7 @@ namespace TacSim.Tests
         [Test]
         public void LeavesNothingBehindWhenTheTenthOrderIsRefused_AndSaysWhichItIs()
         {
-            _draft.Start("Ten", Enumerable.Range(1, 10).Select(n => n == 10 ? "+ship/order depart titan" : "+ship/order stop").ToList());
+            AddAndCheck("Ten", Enumerable.Range(1, 10).Select(n => n == 10 ? "+ship/order depart titan" : "+ship/order stop").ToList());
             _draft.Observe(AnswerTo(_sent[0], "plain", "stickney", refused: 9));
             Assert.AreEqual(1, _sent.Count);
             Assert.IsFalse(_draft.CanFile);
@@ -138,7 +148,7 @@ namespace TacSim.Tests
         [Test]
         public void SendsThePlayersOwnLimit_AndAsksAgainWhatThePlanSpendsWithIt()
         {
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             _draft.Observe(AnswerTo(_sent[0]));
             _draft.SetLimit(0, "180");
             Assert.AreEqual((false, "Nothing is filed yet."), (_draft.CanFile, _draft.Words));
@@ -159,11 +169,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void DoesNotFileAPlanAgainByItself_WhenTheAnswerToItWasLost()
+        public void SaysThatAPlanMayBeFiled_WhenTheAnswerToItWasLost()
         {
             string mayBeFiled = File.Str("may_be_filed");
-            _draft.Start("Loop", new[] { "+ship/order stop" });
+            AddAndCheck("Loop", new[] { "+ship/order stop" });
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            _draft.File();
             NoAnswerComes();
             for (int i = 0; i < 2; i++)
             {
@@ -179,25 +190,23 @@ namespace TacSim.Tests
         }
 
         [TestCase("the answer was lost")]
-        [TestCase("no answer came yet")]
         [TestCase("the run was dropped")]
         public void WarnsWhenARunIsPutThereAgain(string when)
         {
             const string spends = "The buys spend 1000.00cr at most.";
             void Again(long rev, string actKind = "spending")
             {
-                if (when != "no answer came yet") _now += TacSimPlanDraft.AnswerSecs;
+                _now += TacSimPlanDraft.AnswerSecs;
                 _draft.Tick();
                 if (when == "the run was dropped") _draft.Close();
-                _draft.Start("Again", Run);
+                AddAndCheck("Again", Run);
                 _draft.Observe(AnswerTo(_sent.Last(), actKind, rev: rev));
             }
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             _draft.Observe(AnswerTo(_sent.Last()));
             _draft.File();
             Again(5);
             Assert.AreEqual((true, File.Str("may_be_filed") + " " + spends), (_draft.CanFile, _draft.Words));
-            // One that buys nothing is not filed by itself then.
             Again(5, "plain");
             Assert.AreEqual(1, _sent.Count(line => line.Contains(" file ")));
             // The plan is still the one that it was filed for, so nothing was filed.
@@ -208,30 +217,33 @@ namespace TacSim.Tests
         [Test]
         public void HoldsNoLostAnswerAgainstAnotherCharacter()
         {
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             _draft.Observe(AnswerTo(_sent.Last()));
             _draft.File();
             _draft.Forget();
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             _draft.Observe(AnswerTo(_sent.Last(), rev: 5));
             Assert.AreEqual("The buys spend 1000.00cr at most.", _draft.Words);
         }
 
         [Test]
-        public void FilesItAfterAll_WhenThePlanIsStillTheOneThatItWasMadeFor()
+        public void FilesItOnTheNextPress_WhenThePlanIsStillTheOneThatItWasMadeFor()
         {
-            _draft.Start("Loop", new[] { "+ship/order stop" });
+            AddAndCheck("Loop", new[] { "+ship/order stop" });
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            _draft.File();
             NoAnswerComes();
             _draft.Check();
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            Assert.AreEqual((true, "It buys nothing."), (_draft.CanFile, _draft.Words));
+            _draft.File();
             Assert.AreEqual((TacSimPlanDraft.Stage.Filing, "+ship/order file rev=4 from=stickney stop"), (_draft.State, _sent.Last()));
         }
 
         [Test]
         public void TakesALateAnswerToAPlanThatWasFiled_AndNoneToACheck()
         {
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             NoAnswerComes();
             _draft.Observe(AnswerTo(_sent.Last()));
             Assert.AreEqual(TacSimPlanDraft.Stage.NoAnswer, _draft.State);
@@ -246,7 +258,7 @@ namespace TacSim.Tests
         [Test]
         public void TakesNoAnswerToAnotherPlan_AndSaysWhenNoneCame()
         {
-            _draft.Start("Metals", Run);
+            AddAndCheck("Metals", Run);
             _draft.Observe(RecordedPortServer.Sample("port_plan.json"));
             Assert.AreEqual(TacSimPlanDraft.Stage.Checking, _draft.State);
             _now = TacSimPlanDraft.AnswerSecs;
@@ -279,7 +291,9 @@ namespace TacSim.Tests
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("CERES", openSailingTab: true);
                 _sent.Clear();
-                hud.PlanDraft.Start("Metals", Run);
+                hud.PlanDraft.Add("Metals", Run);
+                CollectionAssert.IsEmpty(_sent, "the player presses Check");
+                hud.SailingPlanRowsForTests.Buttons("Check").Single().onClick.Invoke();
                 hud.PlanDraft.Observe(AnswerTo(_sent[0]));
                 var boxes = hud.SailingPlanRowsForTests.Boxes;
                 CollectionAssert.AreEqual(new[] { "210", "250" }, boxes.Select(box => box.text));

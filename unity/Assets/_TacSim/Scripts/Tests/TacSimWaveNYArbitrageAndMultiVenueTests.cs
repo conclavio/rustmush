@@ -142,7 +142,7 @@ namespace TacSim.Tests
             _hud.Exchange.Pick(TacSimTradeView.Spreads);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
-            Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);
+            Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Added(_hud)[0]);
         }
 
         private static TacSim.Space.TacSimSolarChartFrame ChartOf(params (string Venue, int Days)[] ports) =>

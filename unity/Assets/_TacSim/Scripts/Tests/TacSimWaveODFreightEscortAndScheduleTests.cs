@@ -75,6 +75,10 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmd => sent.Add(cmd);
                 hud.BuildHud();
 
+                var picked = new TacSim.World.TacSimTradeAndShipState();
+                picked.PickTrip("luna");
+                hud.BindTradeState(picked);
+
                 // 1. Haul with custom declared value & org vault posting (`as=` / `into=`)
                 hud.EconomyPanels.SetHaulOptionsForTests(4000, "house_kestrel", "freeport_guild");
                 Assert.IsTrue(hud.EconomyPanels.TriggerPostHaulWaveODForTests(commit: false));

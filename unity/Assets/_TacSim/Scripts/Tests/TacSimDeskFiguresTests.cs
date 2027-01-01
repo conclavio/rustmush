@@ -497,9 +497,13 @@ namespace TacSim.Tests
                 .Single(row => row.GoodSlug == "instrument_boards" && row.PortId == "deimos");
             Assert.AreEqual(TacSimTradeAndShipState.RoundHalfUp((100L + (sink.PerIcDay - 1) * 90000L) / (double)sink.PerIcDay), sink.CheapestAskMinor, "B-041");
 
-            FuelBunkeringPlan Fuel(string listings, string elsewhere = "") => TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Trade(
-                "stickney", listings: listings, bulletins: $@"""propellant"": [{elsewhere}]",
-                stowage: @"""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 120, ""stores_limit_days"": 120,"));
+            FuelBunkeringPlan Fuel(string listings, string elsewhere = "")
+            {
+                var trade = Trade("stickney", listings: listings, bulletins: $@"""propellant"": [{elsewhere}]",
+                    stowage: @"""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 120, ""stores_limit_days"": 120,");
+                trade.PickTrip("ceres");
+                return TacSimEconomyParsers.BuildFuelBunkeringAdvisor(trade);
+            }
             string plenty = Listing(1, "ask", "propellant", 500, 6000L);
             // The order takes the cheapest seller that has all of it, so the tonne at 1 cr is no part of the price.
             StringAssert.Contains("No one seller here has {amount} {name}", ShippedLane.Rust("mush-market/src/buy.rs"));

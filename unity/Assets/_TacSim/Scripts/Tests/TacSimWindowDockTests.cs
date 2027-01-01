@@ -215,8 +215,9 @@ namespace TacSim.Tests
         [Test]
         public void TheQuestionBeforeASecondPressIsSeenInTheLog_OnAnyTab() => With("sailing-route", (stage, room) =>
         {
+            stage.Hud.PlanTripTo("isidis");
             stage.Hud.SelectChatLogTab(ChatLogTab.Combat);
-            stage.Game.ExecutePlayerCommand("+ship/undock ceres");
+            stage.Game.ExecutePlayerCommand("+ship/undock isidis");
             room.Arrange(Smallest, false);
             Assert.IsTrue(Seen(room.Named("CommsDrawer")));
             Assert.AreEqual(ChatLogTab.All, stage.Hud.ActiveChatTab);

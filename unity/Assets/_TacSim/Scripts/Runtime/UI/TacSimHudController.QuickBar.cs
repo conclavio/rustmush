@@ -611,12 +611,11 @@ namespace TacSim.UI
             }
             else if (stance == "Space Helm")
             {
-                string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                    ? _boundTradeState.SelectedDestinationPort
-                    : "stickney";
+                string dest = _boundTradeState?.SelectedDestinationPort;
+                bool isPicked = !string.IsNullOrWhiteSpace(dest);
                 detail = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                    ? $"Voyage Active -> {dest}"
-                    : $"Route -> {dest}";
+                    ? isPicked ? $"Voyage Active -> {dest}" : "Voyage Active"
+                    : isPicked ? $"Route -> {dest}" : "No route picked";
             }
             else if (stance == "Ship Deck")
             {

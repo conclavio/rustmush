@@ -25,6 +25,11 @@ namespace TacSim.UI
             if (ReferenceEquals(view, _hullsView)) return;
             _hullsView = view;
             SailingPlan = TacSimSailingPlan.Read(view);
+            if (view.State == PortSectionState.Data)
+            {
+                PlanDraft.OfShip(SailingPlan.HullId);
+                PlanDraft.SeenRevision(SailingPlan.Rev);
+            }
             double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
             double? leg = view.Data == null ? null : TacSimVoyageLegs.NextIn(view.Data, view.Frame) - since;
             _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
@@ -46,10 +51,12 @@ namespace TacSim.UI
         }
 
         private TacSimPlanDraft _planDraft;
-        /// <summary>The run of sailing orders that the player is about to file whole.</summary>
-        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailingPlan);
+        /// <summary>The sailing orders under "To file".</summary>
+        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailingPlan, () => WhyNothingGoes ?? SailingPlan.WhyNotFiled(_planDraft.Orders.Count));
+        /// <summary>The filed plan with those orders behind it.</summary>
+        internal TacSimPlanAhead PlanAhead => TacSimPlanAhead.Of(this);
 
-        /// <summary>Where she is bound: the quest's port, or the one picked, else the first that she can clear for. Null while nobody has said.</summary>
+        /// <summary>Where she is bound: the quest's port, or the one picked, or the only one. Null while nobody has said, and while nobody has picked one of several.</summary>
         internal string BoundPort
         {
             get
@@ -59,7 +66,11 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, else the first. Null while nobody has said.</summary>
+        /// <summary>The port that a press on Depart leaves for, or null: then it opens the sailing desk. While nobody has said where she can go, the picked port stands.</summary>
+        internal string DepartsFor => _boundTradeState == null ? null
+            : BoundPort ?? (_boundTradeState.Passages.Ports == null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort) ? _boundTradeState.SelectedDestinationPort : null);
+
+        /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, or the only one. Null while nobody has said, and without a pick.</summary>
         private string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
         private string SailVia => _boundTradeState?.Passages.Via(SailTo);
         /// <summary>The voyage as it is on the sailing desk.</summary>

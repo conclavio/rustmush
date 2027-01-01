@@ -3491,8 +3491,8 @@ namespace TacSim.Core
             }
             if (cmd == "action:undock_selected")
             {
-                string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
-                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand(TradeState.Passages.Command("+ship/undock", dest));
+                // Nobody picked a port: nothing departs, and the player picks one on the sailing desk.
+                ExecutePlayerCommand(Hud?.DepartsFor is { } dest ? TradeState.Passages.Command("+ship/undock", dest) : "ui:open_sailing");
                 return;
             }
             if (cmd == "action:start_docking")
@@ -4572,7 +4572,7 @@ namespace TacSim.Core
         private void StopBatchQueues(string reason)
         {
             foreach (var queue in BatchQueues) queue.Stop(reason);
-            Hud?.PlanDraft.Close();
+            Hud?.PlanDraft.Stopped();
         }
 
         private void TickBatchQueues(float unscaledNow)

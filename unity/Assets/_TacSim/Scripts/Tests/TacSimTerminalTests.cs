@@ -733,6 +733,10 @@ namespace TacSim.Tests
             hud.OnCommandSubmitted += sent.Add;
             trade.ApplyPortTradeFeed(Port(Ship(stowage: @"{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":2,""stores_limit_days"":120,""items"":[]}")));
             hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
+            Assert.AreNotEqual("[!] Top up supplies", hud.GetQuickActionLabelForTests(0), "nobody picked a port");
+            trade.PickTrip("stickney");
+            hud.RefreshContextualQuickActions(string.Empty, isSeatedAtHelm: false);
+            hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
             Assert.AreEqual("[!] Top up supplies", hud.GetQuickActionLabelForTests(0));
             Assert.IsTrue(hud.TriggerQuickActionSlot(0));
             trade.SelectedDestinationPort = "luna";
@@ -773,13 +777,16 @@ namespace TacSim.Tests
         public void NoTripIsPickedByItself()
         {
             var trade = new TacSimTradeAndShipState();
-            Assert.AreEqual(("stickney", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
             trade.SelectedDestinationPort = "luna";
             Assert.IsNull(trade.PickedTrip);
             trade.PickTrip("deimos");
             Assert.AreEqual(("deimos", "deimos"), (trade.SelectedDestinationPort, trade.PickedTrip));
+            trade.PickTrip(null);
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
+            trade.PickTrip("deimos");
             trade.ResetSessionState();
-            Assert.IsNull(trade.PickedTrip);
+            Assert.AreEqual(("", (string)null), (trade.SelectedDestinationPort, trade.PickedTrip));
         }
     }
 

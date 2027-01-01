@@ -19371,7 +19371,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.ShowLoginOverlay(false);
                 var tradeState = new TacSimTradeAndShipState();
-                hud.BindTradeState(tradeState);
+                hud.BindTradeState(tradeState); tradeState.PickTrip("stickney");
                 hud.OpsDirectory.SetOpen(true);
 
                 // 1. Step 3 post-mine with 0t ore stowed -> [Step 4/8] + [RECOVER RIG FIRST], suppresses premature [READY TO LEAVE]
@@ -19486,7 +19486,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.BindTradeState(tradeState);
+                hud.BindTradeState(tradeState); tradeState.PickTrip("stickney");
                 hud.CharacterSheet.SetOpen(true);
 
                 // 1. Step 3 post-mine with 0t carbon_ore -> coral #FF7766 [RECOVER RIG FIRST] on BOTH Pilot and Ship & Cargo tabs, no premature [READY TO LEAVE]
@@ -23372,7 +23372,7 @@ namespace TacSim.Tests
                 coord.Hud.OnCommandSubmitted += emitted.Add;
 
                 // 2. The voyage takes 59 t and 5 d of this ship. The chart's 50 t is not what she needs, and no window here reads it.
-                PassageFeed.Need("stickney", 59, 5, 356_451);
+                PassageFeed.Need("stickney", 59, 5, 356_451); coord.TradeState.PickTrip("stickney");
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
                     ""chart"": {
@@ -24702,7 +24702,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Sell ashore: ~10,400 cr", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
-                emitted.Clear();
+                emitted.Clear(); coord.TradeState.PickTrip("stickney");
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"",
@@ -42151,7 +42151,7 @@ namespace TacSim.Tests
                 var palette = coord.Hud.CommandPalette;
                 var arena = coord.ArenaStage;
                 var space = coord.SpaceStage;
-                var trade = coord.TradeState;
+                var trade = coord.TradeState; trade.PickTrip("stickney");
                 var solar = coord.Hud.SolarMap;
 
                 var verbs = new System.Collections.Generic.List<string>();

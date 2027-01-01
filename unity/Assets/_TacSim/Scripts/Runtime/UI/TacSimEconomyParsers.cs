@@ -434,7 +434,8 @@ namespace TacSim.UI
             {
                 if (!int.TryParse(mRel.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return false;
                 string unit = mRel.Groups[2].Value;
-                if ((unit == "h" && n >= 1 && n <= 24) || (unit == "m" && n >= 1 && n <= 1440))
+                // The server takes a week.
+                if ((unit == "h" && n >= 1 && n <= 168) || (unit == "m" && n >= 1 && n <= 10_080))
                 {
                     normalized = $"+{n}{unit}";
                     return true;
@@ -485,9 +486,22 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>The most units of one order, and the most credits for a unit that a price limit can name (`crates/tacsim/src/port/orders.rs`).</summary>
+        internal const int MaxOrderAmount = 100_000, MaxOrderLimit = 1_000_000;
+
+        /// <summary>The whole number that a player typed, from 1 to <paramref name="most"/>, or null. The server takes no sign, no space and no zero before it.</summary>
+        internal static int? WholeOf(string typed, int most)
+        {
+            if (string.IsNullOrEmpty(typed) || typed.Length > 9 || typed[0] == '0') return null;
+            foreach (char sign in typed) if (sign < '0' || sign > '9') return null;
+            int number = int.Parse(typed, NumberStyles.None, CultureInfo.InvariantCulture);
+            return number <= most ? number : (int?)null;
+        }
+
         /// <summary>
         /// Wave I / NT / OD: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
-        /// (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`arrive=`, `stop`, and `await tv`).
+        /// (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`/`arrive=`/`fuel=`, `stop`, and `await tv`). Nothing for an order that
+        /// the server would not take.
         /// </summary>
         public static string FormatSailingOrderLegCommand(
             string action,
@@ -502,7 +516,9 @@ namespace TacSim.UI
             int awaitUntilIcHours = 0,
             string departAt = null,
             string departUntil = null,
-            string arrive = null)
+            string arrive = null,
+            int throttle = 1000,
+            int? fuelT = null)
         {
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
             if (act == "stop") return "+ship/order stop";
@@ -522,6 +538,7 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(port)) return string.Empty;
                 if (!TryNormalizeDepartAtToken(departAt, out string atTok)) return string.Empty;
                 if (!TryNormalizeDepartUntilToken(departUntil, out string untilTok)) return string.Empty;
+                if (throttle < MinDepartThrottlePermille || fuelT < 1) return string.Empty;
                 // A departure of every day has no one hour of arrival.
                 if (atTok.StartsWith("daily", StringComparison.Ordinal) && arrive?.IndexOf(':') > 0) return string.Empty;
                 var dsb = new System.Text.StringBuilder(72);
@@ -529,7 +546,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(atTok)) dsb.Append(" at=").Append(atTok);
                 if (!string.IsNullOrEmpty(untilTok)) dsb.Append(" until=").Append(untilTok);
                 if (!string.IsNullOrEmpty(via)) dsb.Append(" via=").Append(via);
+                if (throttle < MaxDepartThrottlePermille) dsb.Append(" throttle=").Append(throttle.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(arrive)) dsb.Append(" arrive=").Append(arrive);
+                if (fuelT.HasValue) dsb.Append(" fuel=").Append(fuelT.Value.ToString(CultureInfo.InvariantCulture));
                 return dsb.ToString();
             }
             if (act != "buy" && act != "sell") return string.Empty;
@@ -552,10 +571,11 @@ namespace TacSim.UI
             }
             else
             {
-                if (quantity <= 0) return string.Empty;
-                qtyTok = quantity.ToString();
+                if (quantity <= 0 || quantity > MaxOrderAmount) return string.Empty;
+                qtyTok = quantity.ToString(CultureInfo.InvariantCulture);
             }
 
+            if (priceLimitMajor > MaxOrderLimit) return string.Empty;
             var sb = new System.Text.StringBuilder(64);
             sb.Append("+ship/order ").Append(act).Append(' ').Append(good).Append(' ').Append(qtyTok);
             if (priceLimitMajor > 0)
@@ -606,6 +626,10 @@ namespace TacSim.UI
                 StringComparison.OrdinalIgnoreCase);
             return endsThere ? null : buyPort;
         }
+
+        /// <summary>The same behind the filed plan and the new orders together.</summary>
+        internal static string DepartureToBuyPort(TacSimPlanAhead ahead, string currentPort, string buyPort) =>
+            string.Equals(TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort), ahead.EndsAfter(currentPort), StringComparison.OrdinalIgnoreCase) ? null : buyPort;
 
         public static List<string> BuildArbitrageLoopCommands(
             string goodSlug,
@@ -5328,13 +5352,15 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(dep)) outCmds.Add(dep);
         }
 
-        public static LoopAutopilotSequencePlan BuildLoopAutopilotSequencer(
+        internal static LoopAutopilotSequencePlan BuildLoopAutopilotSequencer(
             TacSimTradeAndShipState trade,
             TacSimSailingPlan sailingPlan,
             IReadOnlyList<RoundTripCircuitRow> circuits,
             IReadOnlyList<TriangleTradeLoopRow> triangles,
-            bool includeConsumableFill = true)
+            bool includeConsumableFill = true,
+            TacSimPlanAhead ahead = null)
         {
+            ahead = ahead ?? new TacSimPlanAhead(sailingPlan ?? new TacSimSailingPlan());
             var plan = new LoopAutopilotSequencePlan();
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
             bool planHeld = sailingPlan != null && sailingPlan.State == "held";
@@ -5381,12 +5407,12 @@ namespace TacSim.UI
             }
 
             string origin = chooseTri ? topTri.OriginPortId : topCir?.OriginPortId;
-            string sailFirst = plan.Commands.Count > 0 ? DepartureToBuyPort(sailingPlan, origin, origin) : null;
+            string sailFirst = plan.Commands.Count > 0 ? DepartureToBuyPort(ahead, origin, origin) : null;
             if (!string.IsNullOrEmpty(sailFirst))
                 plan.Commands.Insert(0, FormatSailingOrderLegCommand("depart", destPortId: sailFirst));
 
             plan.OrderCount = plan.Commands.Count;
-            string notFiled = sailingPlan?.WhyNotFiled(plan.OrderCount);
+            string notFiled = sailingPlan == null ? null : ahead.WhyNot(plan.OrderCount);
             plan.CapitalGapMinor = Math.Max(0L, plan.Leg1CapitalNeededMinor - cashMinor);
             plan.CanQueueAll = plan.OrderCount > 0 && !planHeld && notFiled == null && plan.CapitalGapMinor == 0L;
             plan.ResumePlanCommand = planHeld ? "+ship/order resume" : string.Empty;

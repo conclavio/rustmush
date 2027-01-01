@@ -163,8 +163,8 @@ namespace TacSim.Tests
                 // The loop goes to the sailing desk, where it is checked and filed whole
                 int beforeQueue = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                Assert.AreEqual(beforeQueue + 1, emitted.Count);
-                Assert.AreEqual(8, PassageFeed.Checked(emitted).Count);
+                Assert.AreEqual(beforeQueue, emitted.Count);
+                Assert.AreEqual(8, PassageFeed.Added(hud).Count);
             }
             finally
             {

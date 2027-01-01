@@ -31,7 +31,11 @@ namespace TacSim.Tests
             Go = Ways(Press(Board), Named("TradeTab_Sailing"), stage =>
             {
                 var frame = RecordedPortServer.Sample(file);
-                stage.Hud.PlanDraft.Start("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());
+                stage.Hud.PlanDraft.Add("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());
+                stage.Hud.PlanDraft.Check();
+                // The sample is of another ship than the one of the stage, and of another revision of its plan.
+                frame["hull_id"] = JsonNode.FromString(stage.Hud.SailingPlan.HullId);
+                if (stage.Hud.SailingPlan.Rev is long rev) frame["rev"] = JsonNode.FromLong(rev);
                 frame["act"] = JsonNode.FromString("check");
                 frame["filed"] = JsonNode.FromBool(false);
                 stage.Push("port.plan", frame);

@@ -240,7 +240,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "ceres", "isidis" }, _trade.Passages.Ports.Select(port => port.Venue));
             Assert.AreEqual("Kirkwood Depot", _trade.Passages.Ports[0].Via[0].Label);
             Assert.AreEqual("isidis", _trade.Passages.Next(" Isidis"));
-            Assert.AreEqual("ceres", _trade.Passages.Next("stickney"));
+            Assert.IsNull(_trade.Passages.Next("stickney"), "nobody picked one of the two");
             Pass(5_000);
             Assert.AreEqual(2, Asked.Count);
         }

@@ -70,9 +70,7 @@ namespace TacSim.Tests
             Sails(100);
             OpenTrade(TradeTerminalTab.Sailing);
             var draft = _coord.Hud.PlanDraft;
-            draft.Start("Metals", new[] { "+ship/order buy metals 20 max=210 short=hold" });
-            Time.unscaledTime += TacSimPlanDraft.AnswerSecs;
-            Follow();
+            draft.Add("Metals", new[] { "+ship/order buy metals 20 max=210 short=hold" });
             var box = PlanRows.Boxes.Single();
             box.ActivateInputField();
             box.text = "12";

@@ -505,7 +505,7 @@ namespace TacSim.UI
             }
             else if (destCode == null)
             {
-                sb.AppendLine(_boundTradeState.Passages.Ports == null ? "The ports that she can clear for are unknown." : "She can clear for no port from here.");
+                sb.AppendLine(_boundTradeState.Passages.Ports == null ? "The ports that she can clear for are unknown." : _boundTradeState.Passages.Ports.Count == 0 ? "She can clear for no port from here." : "Pick a place to see its flights.");
             }
             else
             {

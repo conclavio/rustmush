@@ -252,12 +252,12 @@ namespace TacSim.UI
             return (isListed || trade.HasChartHere) && (!isListed || trade.Passages.CanClearFor(port)) && (!trade.HasChartHere || trade.ClearsFor(port));
         }
 
-        /// <summary>The orders of a run, with a limit on each price. They go behind the plan that is filed, so they begin with a departure when that ends at another port.</summary>
-        internal static List<string> Orders(TacSimTradeAndShipState trade, TacSimSailingPlan plan, TacSimSpreadRun run) =>
+        /// <summary>The orders of a run, with a limit on each price. They go behind the filed plan and the new orders, so they begin with a departure when those end at another port.</summary>
+        internal static List<string> Orders(TacSimTradeAndShipState trade, TacSimPlanAhead plan, TacSimSpreadRun run) =>
             TacSimEconomyParsers.BuildArbitrageLoopCommands(run.Good, run.Load ?? 0, run.AskMinor, run.To, run.BidMinor, preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(plan, Here(trade), run.From));
 
         /// <summary>Those of both ways, or none when one of them cannot be ordered.</summary>
-        internal static List<string> Orders(TacSimTradeAndShipState trade, TacSimSailingPlan plan, TacSimRoundTrip trip)
+        internal static List<string> Orders(TacSimTradeAndShipState trade, TacSimPlanAhead plan, TacSimRoundTrip trip)
         {
             var orders = Orders(trade, plan, trip.Out);
             var home = TacSimEconomyParsers.BuildArbitrageLoopCommands(trip.Back.Good, trip.BackLoad, trip.Back.AskMinor, trip.Back.To, trip.Back.BidMinor);

@@ -30,11 +30,11 @@ namespace TacSim.Tests
         {
             stage.Feed();
             stage.Open();
-            Assert.AreEqual(("stickney", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
+            Assert.AreEqual(("", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
             Assert.IsFalse(stage.Hud.IsExchangeRouteTopUpVisible);
-            // The desk is on a port by itself, and that is no pick.
+            // Nor is the desk on a port by itself.
             stage.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
-            Assert.IsNull(TacSimTradeTrip.Of(stage.Hud));
+            Assert.AreEqual(("", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
         });
 
         [Test]

@@ -10,16 +10,15 @@ namespace TacSim.UI
     public sealed partial class TacSimHudController
     {
         /// <summary>
-        /// Puts a run of sailing orders on the desk where it is checked and filed whole (Q-53-8): the player sees its price limits
-        /// there, and the second press is there too.
+        /// Puts a run of sailing orders behind those under "To file", where the player sees its price limits, and checks and files all of them whole
+        /// (Q-53-8). Nothing is sent.
         /// </summary>
         private bool DraftRun(string label, List<string> commands)
         {
             if (!HasRoomForRun(commands.Count)) return false;
             _twice.Disarm();
             if (ActiveTradeTab != TradeTerminalTab.Sailing) SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            PlanDraft.Start(label, commands);
-            return true;
+            return PlanDraft.Add(label, commands);
         }
 
         /// <summary>The player goes on about a trip to this port: opens the sailing desk on it. Nothing departs.</summary>
@@ -94,15 +93,9 @@ namespace TacSim.UI
         private bool HasRoomForRun(int orders)
         {
             if (orders == 0) return false;
-            // Orders on their way are not in the plan yet, so the port where it ends is not known.
-            if (BatchQueue.IsInFlight)
-            {
-                ShowTradeNote("Not filed: the orders before these are still on their way. Try again in a moment.");
-                return false;
-            }
-            // A plan that was never read is not an empty one: it can end at another port.
-            string why = SailingPlan.WhyNotFiled(orders);
-            if (why != null) ShowTradeNote($"Not filed. {why}");
+            // Orders on their way are not in the plan yet, and a plan that was never read is not an empty one: it can end at another port.
+            string why = WhyNoRun(orders);
+            if (why != null) ShowTradeNote($"Not added. {why}");
             return why == null;
         }
 

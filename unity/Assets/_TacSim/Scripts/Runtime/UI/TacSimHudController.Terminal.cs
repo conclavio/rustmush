@@ -48,6 +48,7 @@ namespace TacSim.UI
             _tradeHelp?.Close();
             EconomyPanels?.BatchQueue.Stop("The window closed.");
             BatchQueue.Stop("The window closed.");
+            PlanDraft.CloseVerdict();
         }
 
         /// <summary>Esc: what lies in the window goes first, and then the window. A field with the keys has let go of them before (<see cref="HandleEscape"/>).</summary>
@@ -278,11 +279,7 @@ namespace TacSim.UI
             else if (tab == TradeTerminalTab.Sailing)
             {
                 // What the player picked stays.
-                if (_boundTradeState?.PickedTrip == null && TryResolveSailingQuestDestination(out var sailingHint))
-                {
-                    if (_boundTradeState != null && _boundTradeState.Passages.CanClearFor(sailingHint.PortId))
-                        SelectDestinationPort(sailingHint.PortId);
-                }
+                FollowTrip();
                 RefreshSailingQuestGuidance();
                 RefreshSailingOutputBox();
             }
@@ -433,15 +430,14 @@ namespace TacSim.UI
                 {
                     if (!ShowMovedDesk(cmd)) OnCommandSubmitted?.Invoke(cmd);
                 },
-                () => _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort)
-                    ? _boundTradeState.SelectedDestinationPort
-                    : "stickney",
+                () => _boundTradeState?.SelectedDestinationPort ?? string.Empty,
                 () => _activeHullRef,
                 // `+escort/post` takes only `#<dbref>`; prefer structured `port.trade` ship.hull_id, falling back to HUD active hull ref.
                 () => _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId)
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
+            EconomyPanels.Ahead = () => PlanAhead;
             EconomyPanels.FillInputLine = line =>
             {
                 CloseTradeTerminal();

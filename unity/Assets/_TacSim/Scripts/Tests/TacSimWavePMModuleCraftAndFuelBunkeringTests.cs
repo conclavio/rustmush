@@ -60,6 +60,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
+            trade.PickTrip("ceres");
             return trade.Charted();
         }
 
@@ -111,6 +112,10 @@ namespace TacSim.Tests
             var enough = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(BuildWavePMTradeFixture());
             Assert.AreEqual(("buy_minimum_only", string.Empty), (enough.Verdict, enough.BuyFuelCommand));
             StringAssert.Contains("For Ceres Freeport she has enough.", enough.AdvisoryNote);
+
+            var noTrip = BuildWavePMTradeFixture();
+            noTrip.PickTrip(null);
+            StringAssert.Contains("the sailing plan says how much", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(noTrip).AdvisoryNote, "nobody picked a port");
         }
 
         [Test]

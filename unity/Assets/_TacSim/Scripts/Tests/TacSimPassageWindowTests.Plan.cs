@@ -32,12 +32,13 @@ namespace TacSim.Tests
         public void ALaterLegCanBeFiledBackToThePortWhereSheLies()
         {
             OpenTrade(TradeTerminalTab.Sailing);
+            Trade.PickTrip("isidis");
             Follow();
             var hud = _coord.Hud;
             // Without a departure on the plan the builder has only the ports that she can clear for.
             hud.ReadHulls(HullsFeed.With());
             hud.SetSailingDepartLegForTests("stickney");
-            Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot);
+            Assert.AreEqual("+ship/order depart isidis", hud.SailingLegPreviewCommandSnapshot);
             hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "", HullsFeed.Depart("ceres"), "stickney"))));
             hud.SetSailingDepartLegForTests("");
             for (int i = 0; i < 20 && !hud.SailingLegPreviewCommandSnapshot.EndsWith("depart stickney"); i++)

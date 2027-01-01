@@ -422,7 +422,7 @@ namespace TacSim.UI
                 s.SellPortId,
                 s.SellBidMinor,
                 includeConsumableFill: false,
-                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(SailingPlan, s.BuyPortId, s.BuyPortId));
+                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(PlanAhead, s.BuyPortId, s.BuyPortId));
             return DraftRun($"{s.GoodLabel} → {s.SellPortName}", cmds);
         }
 
@@ -437,7 +437,7 @@ namespace TacSim.UI
         }
 
         private bool BackhaulNeedsDeparture => TacSimEconomyParsers.DepartureToBuyPort(
-            SailingPlan, ResolveCurrentOriginPortForSailing(), _cachedDestBackhaul.DestPortId) != null;
+            PlanAhead, ResolveCurrentOriginPortForSailing(), _cachedDestBackhaul.DestPortId) != null;
 
         private List<string> BackhaulCommands()
         {
@@ -480,9 +480,9 @@ namespace TacSim.UI
                 }
             }
 
-            if (_sailingTopLoopBtn != null && _hasTopSailingLoop && SailingPlan.WhyNotFiled(3) != null)
+            if (_sailingTopLoopBtn != null && _hasTopSailingLoop && WhyNoRun(3) != null)
                 _sailingTopLoopBtn.interactable = false;
-            if (_sailingBackhaulBtn != null && _hasDestBackhaul && SailingPlan.WhyNotFiled(BackhaulNeedsDeparture ? 4 : 3) != null)
+            if (_sailingBackhaulBtn != null && _hasDestBackhaul && WhyNoRun(BackhaulNeedsDeparture ? 4 : 3) != null)
                 _sailingBackhaulBtn.interactable = false;
             DrawSailingPlan();
             RefreshSailingLegPreview();

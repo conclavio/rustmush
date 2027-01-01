@@ -353,7 +353,8 @@ namespace TacSim.World
 
         public int SelectedTradeQuantity { get; set; } = 1;
         public bool SelectedSellAll { get; set; }
-        private string _selectedDestinationPort = "stickney";
+        private string _selectedDestinationPort = string.Empty;
+        /// <summary>The port that the sailing desk is on, and nothing while nobody has picked one. The client picks none by itself.</summary>
         public string SelectedDestinationPort
         {
             get => _selectedDestinationPort;
@@ -364,31 +365,50 @@ namespace TacSim.World
             }
         }
         /// <summary>
-        /// The port of a trip that somebody picked, or null. <see cref="SelectedDestinationPort"/> is one of the ports from the start, and
-        /// some windows set it by themselves, so it does not say that.
+        /// The port of a trip that the player picked, or null. <see cref="SelectedDestinationPort"/> can also be the port of a quest, so it does not
+        /// say that.
         /// </summary>
         internal string PickedTrip { get; private set; }
         /// <summary>The last port that the quest named, for the pick that was made beside it.</summary>
         private string _questPort = string.Empty;
 
+        /// <summary>The port that a quest put on the sailing desk, while it is the one there, and nothing otherwise.</summary>
+        private string _pickedByQuest = string.Empty;
+
         /// <summary>The player goes on about a trip to this port, or to none for null.</summary>
         internal void PickTrip(string port)
         {
             PickedTrip = string.IsNullOrWhiteSpace(port) ? null : ResolveCanonicalVenuePortId(port);
-            if (PickedTrip != null) SelectedDestinationPort = PickedTrip;
+            // The way belongs to the trip that it was picked for.
+            if (PickedTrip == null) PreferredVia = null;
+            SelectedDestinationPort = PickedTrip ?? string.Empty;
+            _pickedByQuest = string.Empty;
+        }
+
+        /// <summary>The sailing desk is on the port of the quest, when the player has picked none. That is no pick of the player.</summary>
+        internal void PickForQuest(string port)
+        {
+            if (PickedTrip != null || string.IsNullOrEmpty(port)) return;
+            PreferredVia = null;
+            _pickedByQuest = SelectedDestinationPort = port;
         }
 
         /// <summary>
-        /// The pick is over when she lies at that port, and when the quest names another one than before. Call it when the ship or the quests
-        /// have changed.
+        /// The pick is over when she lies at that port, and when the quest names another one than before. The port that a quest put on the desk goes
+        /// with the quest: else a button that departs would go on for one that is over. Call it when the ship or the quests have changed.
         /// </summary>
-        /// <param name="questPort">Where the quest goes on, or null while it names no port. That alone ends nothing.</param>
-        internal void FollowTrip(string questPort)
+        /// <param name="questPort">Where the quest goes on, or null while it names no port. That alone ends no pick of the player.</param>
+        /// <param name="sailsTo">The port that the sailing desk would be on for the quests of now, or null.</param>
+        internal void FollowTrip(string questPort, string sailsTo)
         {
-            if (PickedTrip != null && AtBerth && PickedTrip == PlanningPort) PickedTrip = null;
-            if (string.IsNullOrEmpty(questPort) || questPort == _questPort) return;
-            if (_questPort.Length > 0) PickedTrip = null;
-            _questPort = questPort;
+            bool isOver = AtBerth && PlanningPort.Length > 0 && ResolveCanonicalVenuePortId(SelectedDestinationPort ?? string.Empty) == PlanningPort;
+            if (!string.IsNullOrEmpty(questPort) && questPort != _questPort)
+            {
+                isOver |= PickedTrip != null && _questPort.Length > 0;
+                _questPort = questPort;
+            }
+            isOver |= _pickedByQuest.Length > 0 && _pickedByQuest == SelectedDestinationPort && _pickedByQuest != sailsTo;
+            if (isOver) PickTrip(null);
         }
 
         /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
@@ -5007,7 +5027,7 @@ namespace TacSim.World
             NextAfterListingId = null;
             Shops = Array.Empty<TacSimShop>();
             OpenShopId = null;
-            PickedTrip = null;
+            PickTrip(null);
             _questPort = string.Empty;
             HasAuthoritativeStowage = false;
             HoldMassKg = 0L;

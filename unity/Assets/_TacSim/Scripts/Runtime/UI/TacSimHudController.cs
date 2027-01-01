@@ -879,11 +879,11 @@ namespace TacSim.UI
             phlg.childControlHeight = true;
             phlg.childForceExpandWidth = true;
 
-            _helmPlanPrimaryBtn = CreateButton(primaryBtnStrip.transform, "PLAN COURSE", new Color(0.16f, 0.40f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
+            _helmPlanPrimaryBtn = CreateButton(primaryBtnStrip.transform, "Plan", new Color(0.16f, 0.40f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
             _helmPlanPrimaryLbl = _helmPlanPrimaryBtn.GetComponentInChildren<Text>();
             ConfigureTopStripButtonLabel(_helmPlanPrimaryBtn);
 
-            _helmDepartPrimaryBtn = CreateButton(primaryBtnStrip.transform, "DEPART -> STICKNEY", new Color(0.14f, 0.58f, 0.34f), () => OnCommandSubmitted?.Invoke("action:undock_selected"));
+            _helmDepartPrimaryBtn = CreateButton(primaryBtnStrip.transform, "Depart", new Color(0.14f, 0.58f, 0.34f), () => OnCommandSubmitted?.Invoke("action:undock_selected"));
             _helmDepartPrimaryLbl = _helmDepartPrimaryBtn.GetComponentInChildren<Text>();
             ConfigureTopStripButtonLabel(_helmDepartPrimaryBtn);
 
@@ -1252,7 +1252,8 @@ namespace TacSim.UI
             {
                 bool hasRecentArrival = trade != null && !string.IsNullOrEmpty(trade.RecentArrivalPort);
                 string destCode = hasRecentArrival || trade == null || trade.HasActiveVoyage ? null : BoundPort;
-                string destShort = (destCode ?? trade?.SelectedDestinationPort ?? "a port").ToUpperInvariant();
+                // Without a port that somebody picked both buttons lead to the sailing desk, and none of them names a port.
+                string destShort = (destCode ?? DepartsFor)?.ToUpperInvariant();
                 var voyage = destCode != null ? trade.Passages.To(destCode) : new TacSimPassage();
                 IsHelmPreflightLowFuelWarning = voyage.IsShort;
                 bool refused = voyage.CanDepart == false;
@@ -1294,7 +1295,7 @@ namespace TacSim.UI
                 if (_helmTransitMarketBtn != null) _helmTransitMarketBtn.gameObject.SetActive(false);
                 if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(IsHelmPreflightLowFuelWarning && !trade.IsOnPad);
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
-                if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
+                if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = destShort == null ? "Plan" : $"PLAN: {destShort}";
                 if (_helmDepartPrimaryBtn != null)
                 {
                     _helmDepartPrimaryBtn.gameObject.SetActive(true);
@@ -1319,6 +1320,7 @@ namespace TacSim.UI
                             ? "DOCKING ACTIVE"
                             : (refused
                                 ? $"{voyage.Tag} -> {destShort}"
+                                : destShort == null ? "Depart"
                                 : $"Depart -> {destShort}".ToUpperInvariant()));
                 }
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);

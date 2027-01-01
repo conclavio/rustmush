@@ -32,12 +32,12 @@ namespace TacSim.UI
             Exchange.Put(Spreads, TacSimTradeView.Spreads);
         }
 
-        /// <summary>Why a run of so many orders cannot be put behind the filed plan now, or null.</summary>
+        /// <summary>Why a run of so many orders cannot be put behind the filed plan and the new orders now, or null.</summary>
         internal string WhyNoRun(int orders) =>
-            BatchQueue.IsInFlight || PlanDraft.State == TacSimPlanDraft.Stage.Filing ? "The orders before these are still on their way." : SailingPlan.WhyNotFiled(orders);
+            BatchQueue.IsInFlight ? TacSimPlanAhead.StillOut : PlanAhead.WhyNot(orders);
 
         /// <summary>
-        /// Puts a run on the sailing desk, where the server checks it and the second press files it. The desk opens then, so a second click finds nothing here.
+        /// Puts a run under "To file" on the sailing desk. The desk opens then, so a second click finds nothing here.
         /// The player has picked the trip with it: the desk and the supplies are for that flight.
         /// </summary>
         /// <param name="to">Where the first flight of the run goes.</param>

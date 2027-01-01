@@ -117,7 +117,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(on, panels.LatestLoopAutopilotSequence != null);
                     Assert.AreEqual(on, panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
                     Assert.AreEqual(on, hud.PlanDraft.IsOpen);
-                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
+                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ")), "nothing is checked or filed by itself");
                 }
                 finally
                 {
@@ -146,8 +146,8 @@ namespace TacSim.Tests
                 void Sends(bool pressed)
                 {
                     Assert.IsTrue(pressed);
-                    Assert.Greater(PassageFeed.Checked(emitted).Count, 2);
-                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
+                    Assert.Greater(PassageFeed.Added(hud).Count, 2);
+                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ")), "nothing is checked or filed by itself");
                     Assert.AreEqual(TradeTerminalTab.Sailing, hud.ActiveTradeTab);
                     hud.PlanDraft.Close();
                     emitted.Clear();

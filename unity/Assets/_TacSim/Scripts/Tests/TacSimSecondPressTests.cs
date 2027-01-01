@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
@@ -159,15 +160,21 @@ namespace TacSim.Tests
                 ReadEmptyPlan(hud);
 
                 LoadPlan();
-                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals 25 short=partial min=270" }, sent);
+                CollectionAssert.IsEmpty(sent, "nothing is checked by itself");
+                CollectionAssert.AreEqual(new[] { "+ship/order buy metals 25 short=hold max=210", "+ship/order depart stickney", "+ship/order sell metals 25 short=partial min=270" }, PassageFeed.Added(hud));
+
+                // A second run goes behind the first one, which ends at another port.
+                LoadPlan();
+                CollectionAssert.AreEqual(new[] { "buy", "depart", "sell", "depart", "buy", "depart", "sell" }, hud.PlanDraft.Orders.Select(order => order.Kind));
+                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Added(hud)[3], "B-133");
 
                 // A second run buys where the filed plan ends.
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
                     HullsFeed.Step(1, "", HullsFeed.Buy("metals", 25), "ceres"), HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, "", HullsFeed.Sell("metals"), "stickney"))));
                 hud.PlanDraft.Close();
                 LoadPlan();
-                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Checked(sent)[0], "B-133");
-                Assert.AreEqual("+ship/order buy metals 25 short=hold max=210", PassageFeed.Checked(sent)[1]);
+                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Added(hud)[0], "B-133");
+                Assert.AreEqual("+ship/order buy metals 25 short=hold max=210", PassageFeed.Added(hud)[1]);
             }
             finally
             {
