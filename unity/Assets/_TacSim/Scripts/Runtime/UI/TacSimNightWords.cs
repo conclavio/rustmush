@@ -11,13 +11,15 @@ namespace TacSim.UI
     internal static class TacSimNightWords
     {
         internal const string Title = "Tonight", About = "What the ship does while you are logged off. A long flight goes by while you are away.";
-        internal const string PickOne = "Pick a run to see its orders.", TypeOne = "Type an amount to see the orders.", NoLimit = "Fuel and provisions have no price limit.";
+        internal const string PickOne = "Pick a run to see its orders.", TypeOne = "Type an amount to see the orders.", NoLimit = "Fuel and provisions have no price limit. If the ship cannot get enough, it waits at the berth until you press Resume. Any cargo is paid by then.";
         internal const string UnderAdd = "You check and file the orders on the next page. Until then nothing runs, and orders that are not filed are lost when you log off.";
         internal const string Before = "These orders run after those that stand before them, so the hour of leaving is unknown.";
-        internal const string Ashore = "You are ashore. The ship leaves only with you aboard. The buys are made and paid all the same.";
-        internal const string HoldHint = "Then nothing is bought, and the ship waits at the berth until you press Resume.", PartHint = "Then the ship leaves with what it got, also with an empty hold.";
+        internal const string Ashore = "You are ashore. The ship leaves only with you aboard.", BuysAshore = "The buys are made and paid all the same.";
+        internal const string HoldHint = "Then nothing is bought, and the ship waits at the berth until you press Resume.", PartHint = "Then the plan goes on with what it got, also with an empty hold.";
         internal const string OneTime = "Both places are on one body, and that hop has one time.", UnknownLoad = "How much of it the ship can take is unknown.", UnknownFlight = "The flight time is unknown.";
-        internal const string AllTheMoney = "This takes all your money. If a price rises, only a part can be had.";
+        internal const string AllTheMoney = "This takes all your money. If a price rises, only a part can be had.", UnknownNeeds = "Whether the money is enough for fuel and provisions too is unknown.";
+        /// <summary>The load is that of the soonest arrival, and the server keeps back what the picked one needs.</summary>
+        internal const string MoreForLater = "For a later arrival the ship can need less fuel, so the money can buy more of it.";
         internal const string WhenBack = "When I am back", TypeTheHour = "For \"When I am back\" type the hour first.", OnlyNext = "\"When I am back\" is only for the next departure from this berth.", TooFar = "24 h after leaving is the latest arrival.";
 
         private const TacSimKitLine.Tone Gray = TacSimKitLine.Tone.Reason, Red = TacSimKitLine.Tone.Refused;
@@ -38,12 +40,9 @@ namespace TacSim.UI
 
         internal static string NameOf(TacSimSpreadRun run) => $"{run.ToName} · {run.GoodName}";
 
-        /// <summary>Under a run in the list, as on the page Runs.</summary>
-        internal static string PricesOf(TacSimSpreadRun run) => $"buy at {TacSimTradeWords.Number(run.AskMinor)}, sells at {TacSimTradeWords.Number(run.BidMinor)} · buyer takes {TacSimTradeWords.Amount(run.Takes, run.Unit)}";
-
         /// <summary>Why a run cannot be picked, in the words of the page Runs, or null when it can.</summary>
         internal static string WhyOff(TacSimSpreadRun run, TacSimTradeAndShipState trade, bool hasNoChart) =>
-            TacSimSpreads.CanBePlanned(trade, run) ? null : TacSimRunWords.WhyNotPlanned(trade, run) ?? TacSimSpreads.NoFlightWords(run, hasNoChart) ?? $"The ship cannot clear for {run.ToName} now.";
+            TacSimSpreads.CanBePlanned(trade, run) ? null : TacSimRunWords.WhyNotPlanned(trade, run) ?? TacSimSpreads.NoFlightWords(run, hasNoChart);
 
         /// <summary>The runs to pick from, in the order of the page Runs. None is marked.</summary>
         internal static List<TacSimKitPickGroup> Picks(TacSimNightLook look, bool hasNoChart) => new List<TacSimKitPickGroup>
@@ -57,7 +56,7 @@ namespace TacSim.UI
                     return new TacSimKitPick
                     {
                         // The reason is a sentence, so it has the second line, and a word stands at the right.
-                        Id = run.Key, Words = NameOf(run), Second = why ?? PricesOf(run), Figure = run.Seconds is double secs ? $"{TacSimSpreads.FlightWords(secs)} · {run.BurnT} t" : null,
+                        Id = run.Key, Words = NameOf(run), Second = why ?? TacSimRunWords.PricesOf(run), Figure = run.Seconds is double secs ? $"{TacSimSpreads.FlightWords(secs)} · {run.BurnT} t" : null,
                         WhyOff = why == null ? null : run.Seconds == null ? "no flight" : run.Load == null ? "load unknown" : run.Load == 0 ? "no load" : "not on a plan",
                     };
                 }).ToList(),
@@ -76,17 +75,31 @@ namespace TacSim.UI
             var run = look.Run;
             if (run.Load == null) says.Add((UnknownLoad, Gray));
             if (!look.RunsAtOnce || !(look.Count is int units)) return says;
-            string why = look.Trade.RoomAboard(run.Good) is int room && units > room ? $"The hold takes {Count(look, room)} now."
-                : units > run.Stock ? $"Only {Count(look, run.Stock)} {(run.Stock == 1 ? "is" : "are")} for sale here at that price."
-                : units > look.MoneyBuys ? $"The money buys about {Count(look, look.MoneyBuys.Value)}, after fuel and provisions." : null;
-            if (why != null) says.Add(($"{why} {(look.Night.Short == TacSimNight.Hold ? "The plan would hold here." : "The ship would take the part.")}", Red));
-            else if (run.Limit == TacSimLoadLimit.Cash && units >= run.Load) says.Add((AllTheMoney, Gray));
+            var (lack, gets) = look.Gets;
+            string why = lack switch
+            {
+                TacSimNightLack.Price => $"The price is {TacSimKitWords.Credits(run.AskMinor)} now, over your limit.",
+                TacSimNightLack.Hold => $"The hold takes {Count(look, gets)} now.",
+                TacSimNightLack.Stock => $"Only {Count(look, gets)} {(gets == 1 ? "is" : "are")} for sale here at that price.",
+                TacSimNightLack.Money => gets == 0 ? "The money buys none of it." : $"The money buys about {Count(look, gets)}{(look.KeepsForFlight ? ", after fuel and provisions" : string.Empty)}.",
+                _ => null,
+            };
+            if (why != null) says.Add(($"{why} {(look.Holds ? "The plan would hold here." : look.BuysNothing ? "None of it would be bought." : "The ship would take the part.")}", Red));
+            else if (run.Limit == TacSimLoadLimit.Cash && units >= run.Load)
+            {
+                if (!look.KnowsNeeds) says.Add((UnknownNeeds, Gray));
+                else if (look.KeepsForFlight || run.LacksMinor == 0L) says.Add((AllTheMoney, Gray));
+                else if (units == run.Load) says.Add((MoreForLater, Gray));
+            }
             return says;
         }
 
-        /// <summary>Under the sale: the buyer of the bulletin has no room for all of it. Another one can take the rest at a price within the limit.</summary>
-        internal static string OfSale(TacSimNightLook look) => look.Count is int units && units > look.Run.Takes
-            ? $"By the bulletin, {look.Run.ToName} takes {Count(look, look.Run.Takes)} at that price. {Count(look, units - look.Run.Takes)} of the load may stay aboard." : null;
+        /// <summary>
+        /// Under the sale: the buyer of the bulletin has no room for all that the ship brings. The order sells to one buyer, once. "May", since that one
+        /// can have room again when the ship docks.
+        /// </summary>
+        internal static string OfSale(TacSimNightLook look) => look.Brings is long brings && brings > look.Run.Takes
+            ? $"By the bulletin, {look.Run.ToName} takes {Count(look, look.Run.Takes)} at that price. {Count(look, brings - look.Run.Takes)} of the load may stay aboard." : null;
 
         internal static string SaleWords(TacSimNightLook look) => look.Count is int units ? $"Sell {Count(look, units)}," : "Sell it,";
 
@@ -106,8 +119,8 @@ namespace TacSim.UI
         internal static string ArrivalHint(TacSimNightLook look)
         {
             if (look.HasOneTime) return OneTime;
-            string burns = look.Run.BurnT is int fuel ? $" The soonest burns {fuel} t of fuel with a full hold." : string.Empty;
-            return $"Hours after leaving, 24 h at most.{burns} What another arrival takes in fuel and provisions is known only once the load is aboard.";
+            string burns = look.Run.BurnT is int fuel ? $" The soonest burns about {fuel} t of fuel with a full hold." : string.Empty;
+            return $"Hours after leaving, 24 h at most.{burns} What another arrival still needs of fuel and provisions stands at Check on the next page.";
         }
 
         /// <summary>Under the arrivals: why some are off, and what the picked one can come to.</summary>
@@ -152,12 +165,15 @@ namespace TacSim.UI
             if (look.Run == null || !(look.Count is int units)) return null;
             var run = look.Run;
             bool isPart = look.Night.Short == TacSimNight.Part, isAboard = look.Trade.IsAboard;
-            string ship = look.ShipName is { } name ? $"The {name}" : "The ship", per = TacSimTradeWords.PerUnit(run.Unit);
-            string sells = look.SaleLimit.Length == 0 ? $"sells the {run.GoodName} at what is bid then" : $"offers the {run.GoodName} at no less than {look.SaleLimit} cr{(per.Length > 0 ? $" {per}" : string.Empty)}";
-            string leaves = $"{ship} buys {(isPart ? "up to " : string.Empty)}{Count(look, units)} of {run.GoodName} and what fuel and provisions the flight still needs, and leaves for {run.ToName} once {(isAboard ? "they" : "you")} are aboard.";
+            string ship = look.ShipName ?? "ship", per = TacSimTradeWords.PerUnit(run.Unit);
+            if (look.Holds) return $"As things stand the plan holds at the purchase of the {run.GoodName}, and the {ship} stays at the berth until you press Resume.";
+            // Nothing is said of a sale with a limit that cannot be sent, and of none of the load.
+            string sells = look.BuysNothing || !TacSimDraftOrder.IsGoodLimit(look.SaleLimit) ? null : look.SaleLimit.Length == 0 ? $"sells the {run.GoodName} at what is bid then" : $"offers the {run.GoodName} at no less than {look.SaleLimit} cr{(per.Length > 0 ? $" {per}" : string.Empty)}";
+            string buys = look.BuysNothing ? $"none of the {run.GoodName}, only" : $"{(isPart ? "up to " : string.Empty)}{Count(look, units)} of {run.GoodName} and";
+            string leaves = $"The {ship} buys {buys} what fuel and provisions the flight still needs, and leaves for {run.ToName} once {(isAboard ? "they" : "you")} are aboard.";
             string there = look.DocksUtc is long docks
-                ? $"It docks there about {At(docks, look.Now)}, after {TacSimChartWords.Flight((docks - look.Now) * TacSimIcRate.Now)}{(look.Arrival == TacSimNight.Soonest ? ", the soonest with a full hold" : string.Empty)}, and {sells}."
-                : $"{(isAboard && look.RunsAtOnce ? $"{UnknownFlight} " : string.Empty)}There it {sells}.";
+                ? $"It docks there about {At(docks, look.Now)}, after {TacSimChartWords.Flight((docks - look.Now) * TacSimIcRate.Now)}{(look.Arrival == TacSimNight.Soonest ? $", the soonest with {(look.IsSoonestFull ? "a full hold" : "what is aboard now")}" : string.Empty)}{(sells == null ? "." : $", and {sells}.")}"
+                : TacSimTripActs.Joined(isAboard && look.RunsAtOnce ? UnknownFlight : null, sells == null ? null : $"There it {sells}.");
             string back = look.RunsAtOnce && look.BackUtc is long at ? $"You are back at {At(at, look.Now)}." : null;
             return TacSimTripActs.Joined(leaves, there, back);
         }
@@ -175,11 +191,22 @@ namespace TacSim.UI
         internal static (string Words, TacSimKitLine.Tone Tone)? StandBefore(TacSimNightLook look) =>
             look.WaitsForResume is { } waits ? (waits, Red) : look.HasBefore ? (Before, Gray) : ((string, TacSimKitLine.Tone)?)null;
 
+        /// <summary>That the ship leaves only with the player, and whether the purchases before that are made. Null aboard.</summary>
+        internal static string WhenAshore(TacSimNightLook look) => look.Trade.IsAboard ? null : look.BuysComeFirst ? $"{Ashore} {BuysAshore}" : Ashore;
+
+        /// <summary>The way back to this port comes first, and no order buys for it. The ship can lie at the other port without fuel. Null when each has its orders.</summary>
+        internal static string WayBackLacks(TacSimNightLook look)
+        {
+            if (!(look.WayBackLacks is { } lacks)) return null;
+            string what = lacks.Count > 1 ? "fuel and provisions" : lacks[0] == "propellant" ? "fuel" : "provisions";
+            return $"No order buys {what} for the flight back to {look.Here}.";
+        }
+
         /// <summary>What this port does not sell now of what the flight needs. Both orders stay: with enough aboard they buy nothing and the plan goes on.</summary>
         internal static IEnumerable<string> NotForSale(TacSimNightLook look)
         {
             var trade = look.Trade;
-            string Line(string what, string verb, bool knows, string aboard) => $"No {what} {verb} for sale at {look.Here} now. The ship leaves only if {(knows ? $"the {aboard} aboard are" : "what is aboard is")} enough.";
+            string Line(string what, string verb, bool knows, string aboard) => $"No {what} {verb} for sale at {look.Here} now. The ship leaves only if {(knows ? $"the {aboard} aboard are" : "what is aboard is")} enough for the arrival you picked.";
             if (look.IsSoldOut("propellant")) yield return Line("fuel", "is", trade.KnowsTank, $"{trade.TankTonnes} t");
             if (look.IsSoldOut("provisions")) yield return Line("provisions", "are", trade.KnowsStores, TacSimChartWords.CrewDays(trade.StoresCrewDays));
         }

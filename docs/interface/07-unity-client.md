@@ -467,7 +467,9 @@ whole set of orders, says what happens at which hour, and puts them under "To fi
 - **Every hour of docking is "about".** When the ship docks ten minutes or more before or after the player is back, a line compares the two. To come back before
   the ship docks is no fault, and no flight is marked or off for its length.
 - **No hour stands there** when other orders run first, when the plan waits for `Resume`, or when the player is ashore: the ship leaves only with its
-  captain aboard, and the purchases before that are made and paid all the same.
+  captain aboard. The purchases are made and paid all the same when nothing before them waits for the player (`BuysComeFirst`).
+- **A load that cannot be had** (`Gets`) for the limit, the hold, the stock or the money has a red line. With `Hold the plan` the sentence under the orders then says that the ship
+  stays at the berth, and with `Take the part` how much of it comes along. The money for the flight is taken off only for the soonest arrival. For another one nobody knows it here.
 - **The rows read as they will on `Filed plan`.** They come from a draft of the page's own, so the orders under "To file" are not touched.
 - **After the press the run is gone from the page**, so that the same night is not added twice. The hour stays.
 

@@ -87,6 +87,9 @@ namespace TacSim.UI
         private static string LimitWords(int credits) => credits > 0 ? credits.ToString(CultureInfo.InvariantCulture) : string.Empty;
     }
 
+    /// <summary>What keeps the purchase from all of the load.</summary>
+    internal enum TacSimNightLack { None, Price, Hold, Stock, Money }
+
     /// <summary>
     /// The night as it stands at one moment: the orders, which arrival the ship can keep, its hours, and what the button waits for. It is worked out
     /// anew at each draw. The words are those of <see cref="TacSimNightWords"/>.
@@ -178,6 +181,15 @@ namespace TacSim.UI
         /// <summary>Why they wait for a press of the player on Resume, or null.</summary>
         internal string WaitsForResume => TacSimPlanFoot.WaitsForResume(_plan) ?? (_draft.Orders.Exists(order => order.Kind == "stop") ? TacSimPlanFoot.AfterAStop : null);
 
+        /// <summary>
+        /// The purchases are made while the player is ashore: no departure and no stop stands before them, filed or new, and the plan goes on by itself.
+        /// False while nobody has said what is filed.
+        /// </summary>
+        internal bool BuysComeFirst => _plan.Free.HasValue && IsNextDeparture && WaitsForResume == null && !Holds;
+
+        /// <summary>The goods that no order buys for the way back to this port, which comes first then. Null without a way back, and when it has them.</summary>
+        internal IReadOnlyList<string> WayBackLacks => Orders.Count > 0 && Orders[0].Kind == "depart" && Ahead.Fills is { } fills && fills.At == _first ? fills.Lacks : null;
+
         /// <summary>How many more orders fit on the plan now, or null while nobody can say.</summary>
         internal int? Free => _hud.PlanAhead.Free;
 
@@ -206,7 +218,7 @@ namespace TacSim.UI
         /// <summary>The ship cannot fly so fast even with what is aboard now.</summary>
         internal bool IsTooSoon(string arrival) => RunsAtOnce && SecondsOf(arrival) < LoadedSecs;
         /// <summary>It cannot with a full hold.</summary>
-        internal bool IsTight(string arrival) => RunsAtOnce && !IsTooSoon(arrival) && SecondsOf(arrival) < FullSecs;
+        internal bool IsTight(string arrival) => RunsAtOnce && !IsTooSoon(arrival) && !BuysNothing && SecondsOf(arrival) < FullSecs;
         /// <summary>An order of arrival reaches no further. On the day that the clock goes back the next such hour can be an hour more away.</summary>
         internal bool IsTooFar(string arrival) => SecondsOf(arrival) > DaySecs;
 
@@ -217,21 +229,58 @@ namespace TacSim.UI
         /// <summary>A later arrival than the picked one can be picked.</summary>
         internal bool HasLaterArrival => !HasOneTime && DocksUtc is long docks && TacSimArrival.Later.Append(TacSimNight.Back).Any(arrival => CanArrive(arrival) && Now + SecondsOf(arrival) > docks + ApartSecs);
 
-        /// <summary>About when the ship docks there. Null where nobody can say: the flight is not known, orders run before these, or the ship waits for its captain.</summary>
+        /// <summary>About when the ship docks there. Null where nobody can say: the flight is not known, orders run before these, or the ship waits for its captain. And where it stays.</summary>
         internal long? DocksUtc
         {
             get
             {
-                if (Run == null || !RunsAtOnce || !Trade.IsAboard) return null;
-                double? takes = Arrival == TacSimNight.Soonest || IsTight(Arrival) ? FullSecs : SecondsOf(Arrival);
+                if (Run == null || !RunsAtOnce || !Trade.IsAboard || Holds) return null;
+                double? takes = Arrival == TacSimNight.Soonest || IsTight(Arrival) ? IsSoonestFull ? FullSecs : LoadedSecs : SecondsOf(Arrival);
                 return takes is double secs ? Now + (long)secs : (long?)null;
             }
         }
 
         // ---- The load -----------------------------------------------------------------------------------------------
 
-        /// <summary>The most that the money buys of it, after what the ship still lacks for the flight. Null while nobody knows the money.</summary>
-        internal long? MoneyBuys => Trade.KnownCreditsMinor is long credits ? Math.Max(0L, credits - Run.LacksMinor) / Run.AskMinor : (long?)null;
+        /// <summary>What the soonest flight still lacks is known: the flight, the tank and the provisions.</summary>
+        internal bool KnowsNeeds => Run.Seconds != null && Trade.KnowsTank && Trade.KnowsStores;
+        /// <summary>The money for it is taken off. For another arrival the server keeps back another sum, and nobody knows it here.</summary>
+        internal bool KeepsForFlight => Arrival == TacSimNight.Soonest && KnowsNeeds;
+
+        /// <summary>The most that the money buys of it, after what the soonest flight still lacks where that is the one. Null while nobody knows the money.</summary>
+        internal long? MoneyBuys => Trade.KnownCreditsMinor is long credits ? Math.Max(0L, credits - (KeepsForFlight ? Run.LacksMinor : 0L)) / Run.AskMinor : (long?)null;
+
+        /// <summary>
+        /// How much of the load can be had now, and the first thing that keeps the ship from all of it, in the order of the server: a price over the limit buys
+        /// nothing. Only for orders that run at once. Of others nobody knows it, and then it is all.
+        /// </summary>
+        internal (TacSimNightLack Lack, long Units) Gets
+        {
+            get
+            {
+                if (!(Count is int units)) return (TacSimNightLack.None, 0L);
+                if (!RunsAtOnce) return (TacSimNightLack.None, units);
+                if (TacSimEconomyParsers.WholeOf(BuyLimit, int.MaxValue) is int limit && limit * 100L < Run.AskMinor) return (TacSimNightLack.Price, 0L);
+                var gets = (Lack: TacSimNightLack.None, Units: (long)units);
+                void Cut(long? to, TacSimNightLack by)
+                {
+                    if (to < gets.Units) gets = (by, to.Value);
+                }
+                Cut(Trade.RoomAboard(Run.Good), TacSimNightLack.Hold);
+                Cut(Run.Stock, TacSimNightLack.Stock);
+                Cut(MoneyBuys, TacSimNightLack.Money);
+                return gets;
+            }
+        }
+
+        /// <summary>As things stand the plan holds at the purchase, and the ship stays at the berth.</summary>
+        internal bool Holds => Night.Short == TacSimNight.Hold && Gets.Lack != TacSimNightLack.None;
+        /// <summary>The ship leaves without any of the load.</summary>
+        internal bool BuysNothing => Night.Short == TacSimNight.Part && Gets.Lack != TacSimNightLack.None && Gets.Units == 0L;
+        /// <summary>The flight of a full hold counts as the soonest, and only without the load that with what is aboard now.</summary>
+        internal bool IsSoonestFull => !BuysNothing || LoadedSecs == null;
+        /// <summary>What the ship has of it at the other port, or null without an amount and when it stays.</summary>
+        internal long? Brings => Count == null || Holds ? (long?)null : Gets.Units;
 
         /// <summary>The port has none of this good to sell now. False while nobody has read that.</summary>
         internal bool IsSoldOut(string good) => TacSimOrderGoods.PriceAt(Trade, good, true, TacSimSpreads.Here(Trade)) is { IsKnown: true, Minor: null };

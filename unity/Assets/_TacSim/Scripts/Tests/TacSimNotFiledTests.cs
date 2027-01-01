@@ -326,6 +326,42 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "swap", "close" }, load.Order);
         });
 
+        /// <summary>The warning makes the player file the orders that it names. Those that come after them were named by no press.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OrdersInThePlaceOfThoseThatWereNamedHoldTheRestartToo(bool another) => With("main-log", stage =>
+        {
+            Adds(stage, 3);
+            var load = Starts(stage);
+            if (another) stage.Hud.ResetSessionState();
+            else stage.Hud.PlanDraft.Close();
+            stage.Pass(10);
+            Adds(stage, 1);
+            stage.Pass(10);
+            load.Done();
+            Frame(stage);
+            Assert.AreEqual(0, Quits(stage));
+            StringAssert.StartsWith(TacSimUpdateChip.Ready, stage.Hud.UpdateChip.Words);
+        });
+
+        /// <summary>A check that began during the download, and whose answer comes after its end.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnAnswerThatComesLateLeavesTheUpdateThatIsReady(bool isNewer) => With("main-log", stage =>
+        {
+            var load = Starts(stage);
+            var late = new TaskCompletionSource<ClientUpdateCheckResult>();
+            stage.Game.CheckForUpdate = _ => late.Task;
+            typeof(TacSimGameCoordinator).GetMethod("TriggerClientUpdateCheck", Hidden).Invoke(stage.Game, new object[] { "https://other.test" });
+            Adds(stage, 1);
+            load.Done();
+            Frame(stage);
+            late.SetResult(isNewer ? ScreenPictures.NewerClient() : new ClientUpdateCheckResult { CheckedOk = true });
+            Time.frameCount += (int)(9f / TacSim.Time.PictureFrame);
+            Frame(stage);
+            Assert.AreEqual((true, TacSimUpdateChip.Ready), (stage.Hud.UpdateChip.IsOn, stage.Hud.UpdateChip.Words));
+        });
+
         [Test]
         public void WhoLeavesWithAnUpdateThatWaitsIsNotRestarted() => With("main-log", stage =>
         {

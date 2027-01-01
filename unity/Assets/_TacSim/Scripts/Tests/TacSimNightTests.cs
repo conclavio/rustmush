@@ -14,6 +14,7 @@ namespace TacSim.Tests
     {
         private const long Hour = 3_600L;
         private const string IceToStickney = NightRig.IceToStickney;
+        private static string Fill(string good) => $@"""kind"": ""buy"", ""good"": ""{good}"", ""qty"": ""fill""";
 
         // ---- The orders ---------------------------------------------------------------------------------------------
 
@@ -63,6 +64,12 @@ namespace TacSim.Tests
             Assert.AreEqual(6, rig.Lines.Length);
             CollectionAssert.AreEqual(new[] { "depart ceres", "buy volatiles 85 short=hold max=105" }, rig.Lines.Take(2));
             Assert.IsTrue(rig.CanAdd);
+            // Nothing in them fuels the ship for it, and it can lie there with an empty tank.
+            StringAssert.Contains("No order buys fuel and provisions for the flight back to Ceres Freeport.", rig.Words);
+            rig.Files("running", HullsFeed.Step(1, "depart", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(2, "fill", Fill("propellant"), "stickney"));
+            StringAssert.Contains("No order buys provisions for the flight back", rig.Words);
+            rig.Files("running", HullsFeed.Step(1, "depart", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(2, "fill", Fill("propellant"), "stickney"), HullsFeed.Step(3, "fill", Fill("provisions"), "stickney"));
+            StringAssert.DoesNotContain("No order buys", rig.Words);
             // No passage leads back from Aitken Highport.
             rig.Files("running", HullsFeed.Step(1, "depart", HullsFeed.Depart("luna"), "ceres"));
             Assert.IsFalse(rig.CanAdd);
@@ -244,6 +251,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("docks there", unread.Words);
             StringAssert.DoesNotContain("The soonest burns", unread.Words);
             StringAssert.DoesNotMatch(@"\b0 (t|min|h)\b", unread.Words);
+            StringAssert.Contains("The soonest burns about 56 t of fuel with a full hold.", rig.Words);
             Assert.IsNull(TacSimNightWords.Comparison(unread.Look));
             Assert.IsTrue(unread.CanAdd, "the orders need no flight of the chart");
         }
@@ -266,7 +274,7 @@ namespace TacSim.Tests
         public void AshoreNothingSaysWhenTheShipDocks_AndTheBuysAreNamed()
         {
             using var rig = new NightRig(isAboard: false).Picks(hour: "11:40");
-            StringAssert.Contains(TacSimNightWords.Ashore, rig.Words);
+            StringAssert.Contains($"{TacSimNightWords.Ashore} {TacSimNightWords.BuysAshore}", rig.Words);
             StringAssert.Contains("and leaves for Stickney Yards once you are aboard. There it offers", rig.Words);
             StringAssert.DoesNotContain("docks there", rig.Words);
             rig.Arrives(TacSimNight.Back);
@@ -275,6 +283,41 @@ namespace TacSim.Tests
             Assert.IsTrue(rig.CanAdd);
             using var aboard = new NightRig().Picks(hour: "11:40");
             StringAssert.DoesNotContain("ashore", aboard.Words);
+        }
+
+        /// <summary>No ship leaves without the player, so what stands behind a departure, a stop or a held plan is not reached.</summary>
+        [Test]
+        public void AshoreTheBuysAreMadeOnlyWhereNothingBeforeThemWaitsForThePlayer()
+        {
+            using var rig = new NightRig(isAboard: false).Picks();
+            void Says(bool buys, string when)
+            {
+                StringAssert.Contains(TacSimNightWords.Ashore, rig.Words, when);
+                Assert.AreEqual(buys, rig.Words.Contains(TacSimNightWords.BuysAshore), when);
+            }
+            Says(true, "nothing before them");
+            rig.Files("running", HullsFeed.Step(1, "sell metals", HullsFeed.Sell("metals"), "ceres"));
+            Says(true, "a sale before them");
+            rig.Files("held", HullsFeed.Step(1, "sell metals", HullsFeed.Sell("metals"), "ceres"));
+            Says(false, "a held plan");
+            rig.Files("paused");
+            Says(false, "a paused plan");
+            rig.Files("running", HullsFeed.Step(1, "depart", HullsFeed.Depart("stickney"), "ceres"));
+            Assert.AreEqual((6, "depart ceres"), (rig.Lines.Length, rig.Lines[0]));
+            Says(false, "the way back before them");
+            rig.Files("running", HullsFeed.Step(1, "depart", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(2, "depart", HullsFeed.Depart("ceres"), "stickney"));
+            Assert.AreEqual(5, rig.Lines.Length);
+            Says(false, "filed departures before them");
+            rig.Files("running");
+            Says(true, "nothing again");
+            rig.Hud.PlanDraft.Add("Stop", new[] { "+ship/order stop" });
+            rig.Hud.DrawTerminal();
+            Says(false, "a stop under To file");
+            using var unread = new NightRig(isAboard: false, planned: false).Picks();
+            StringAssert.DoesNotContain(TacSimNightWords.BuysAshore, unread.Words, "nobody has said what is filed");
+            using var dear = new NightRig(isAboard: false).Picks();
+            NightRig.Type(dear.Page.BuyLimitField, "90");
+            StringAssert.DoesNotContain(TacSimNightWords.BuysAshore, dear.Words, "the plan holds at the first of them");
         }
 
         // ---- What stands before the night -------------------------------------------------------------------------------
@@ -330,21 +373,94 @@ namespace TacSim.Tests
 
         // ---- The load -----------------------------------------------------------------------------------------------------
 
-        [TestCase(2_500_000L, 900, "90", "The hold takes 85 t now.")]
-        [TestCase(2_500_000L, 40, "60", "Only 40 t are for sale here at that price.")]
-        [TestCase(500_000L, 900, "80", "The money buys about 50 t, after fuel and provisions.")]
-        public void ALoadThatCannotBeHadSaysWhatBecomesOfTheNight(long credits, int stock, string load, string why)
+        [TestCase(2_500_000L, 900, "90", "105", "The hold takes 85 t now.")]
+        [TestCase(2_500_000L, 40, "60", "105", "Only 40 t are for sale here at that price.")]
+        [TestCase(500_000L, 900, "80", "105", "The money buys about 50 t, after fuel and provisions.")]
+        [TestCase(2_500_000L, 40, "90", "99", "The price is 100 cr now, over your limit.")]
+        public void ALoadThatCannotBeHadSaysWhatBecomesOfTheNight(long credits, int stock, string load, string limit, string why)
         {
             string change = $@"{{""volatiles"":{{""ceres"":{{""ask"":[10000,{stock}]}}}}}}";
             using var rig = new NightRig(Frame(Ship(), venue: null, credits: credits, aboardAt: "ceres", change: JsonNode.Parse(change))).Picks();
             NightRig.Type(rig.Page.LoadField, load);
+            NightRig.Type(rig.Page.BuyLimitField, limit);
+            NightRig.Type(rig.Page.HourField, "11:40");
             StringAssert.Contains($"{why} The plan would hold here.", rig.Words);
+            // The words at the right are of the same press: no hour of docking for a ship that stays.
+            StringAssert.Contains("As things stand the plan holds at the purchase of the water ice, and the Starling stays at the berth until you press Resume.", rig.Words);
+            StringAssert.DoesNotContain("docks there", rig.Words);
+            StringAssert.DoesNotContain("The ship then waits", rig.Words);
+            StringAssert.DoesNotContain("may stay aboard", rig.Words);
             rig.Press("NightShort_partial");
-            StringAssert.Contains($"{why} The ship would take the part.", rig.Words);
+            StringAssert.Contains($"{why} {(limit == "99" ? "None of it would be bought." : "The ship would take the part.")}", rig.Words);
+            StringAssert.Contains(limit == "99" ? "The Starling buys none of the water ice, only what fuel and provisions the flight still needs, and leaves for Stickney Yards once they are aboard. " +
+                "It docks there about 07:38 (14:38 UTC) today, after 4 h 10 min (4.2 game days), the soonest with what is aboard now. You are back" : "the soonest with a full hold, and offers the water ice", rig.Words);
             Assert.IsTrue(rig.CanAdd, "the player can want it so");
             // Behind other orders nobody knows the hold and the money.
             rig.Files("running", HullsFeed.Step(1, "sell metals", HullsFeed.Sell("metals"), "ceres"));
             StringAssert.DoesNotContain(why, rig.Words);
+        }
+
+        [TestCase("100")]
+        [TestCase("")]
+        public void ALimitAtThePriceOrNoneKeepsNothingBack(string limit)
+        {
+            using var rig = new NightRig().Picks();
+            NightRig.Type(rig.Page.BuyLimitField, limit);
+            StringAssert.DoesNotContain("over your limit", rig.Words);
+            StringAssert.Contains("docks there", rig.Words);
+        }
+
+        /// <summary>The server keeps back what the picked arrival needs, and only that of the soonest is known here.</summary>
+        [Test]
+        public void TheMoneyForTheFlightIsTakenOffOnlyWhereItIsKnown()
+        {
+            JsonNode Poor() => Frame(Ship(hold: EmptyHold.Replace(@"""tank_kg"":60000", @"""tank_kg"":30000")), venue: null, credits: 500_000, aboardAt: "ceres");
+            using var rig = new NightRig(Poor()).Picks();
+            int load = rig.Look.Run.Load.Value;
+            StringAssert.Contains(TacSimNightWords.AllTheMoney, rig.Words);
+            NightRig.Type(rig.Page.LoadField, "50");
+            StringAssert.Contains($"The money buys about {load} t, after fuel and provisions. The plan would hold here.", rig.Words);
+            rig.Arrives("+8h");
+            StringAssert.DoesNotContain("The money buys about", rig.Words, "a later arrival can need less");
+            StringAssert.Contains("docks there", rig.Words);
+            NightRig.Type(rig.Page.LoadField, $"{load}");
+            StringAssert.Contains(TacSimNightWords.MoreForLater, rig.Words);
+            StringAssert.DoesNotContain(TacSimNightWords.AllTheMoney, rig.Words);
+            NightRig.Type(rig.Page.LoadField, "51");
+            StringAssert.Contains("The money buys about 50 t. The plan would hold here.", rig.Words);
+            using var unread = new NightRig(Poor(), charted: false).Picks();
+            Assert.AreEqual("50", unread.Look.Load);
+            StringAssert.Contains(TacSimNightWords.UnknownNeeds, unread.Words, "what nobody knows costs not nothing");
+            NightRig.Type(unread.Page.LoadField, "60");
+            StringAssert.Contains("The money buys about 50 t. The plan would hold here.", unread.Words);
+        }
+
+        [Test]
+        public void ThePageSaysThatMissingFuelHoldsTheShipAlsoWithAPart()
+        {
+            using var rig = new NightRig().Picks();
+            foreach (string choice in new[] { TacSimNight.Hold, TacSimNight.Part })
+            {
+                rig.Press($"NightShort_{choice}");
+                StringAssert.Contains("Fuel and provisions have no price limit. If the ship cannot get enough, it waits at the berth until you press Resume. Any cargo is paid by then.", rig.Words);
+            }
+            StringAssert.DoesNotContain("the ship leaves with what it got", rig.Words);
+            StringAssert.Contains("What another arrival still needs of fuel and provisions stands at Check on the next page.", rig.Words);
+        }
+
+        [TestCase("abc")]
+        [TestCase("0")]
+        [TestCase("1.5")]
+        public void ASaleLimitThatCannotBeSentIsNotRepeated(string limit)
+        {
+            using var rig = new NightRig().Picks();
+            NightRig.Type(rig.Page.SaleLimitField, limit);
+            string says = TacSimNightWords.Sentence(rig.Look);
+            StringAssert.EndsWith("the soonest with a full hold.", says);
+            StringAssert.DoesNotContain("offers", says);
+            using var unread = new NightRig(charted: false).Picks();
+            NightRig.Type(unread.Page.SaleLimitField, limit);
+            StringAssert.EndsWith(TacSimNightWords.UnknownFlight, TacSimNightWords.Sentence(unread.Look));
         }
 
         [Test]
@@ -355,6 +471,10 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain(TacSimNightWords.AllTheMoney, rig.Words);
             NightRig.Type(rig.Page.LoadField, "30");
             StringAssert.Contains("By the bulletin, Stickney Yards takes 20 t at that price. 10 t of the load may stay aboard.", rig.Words);
+            // Of 90 t the hold takes 85, and the money 50.
+            NightRig.Type(rig.Page.LoadField, "90");
+            rig.Press("NightShort_partial");
+            StringAssert.Contains("30 t of the load may stay aboard.", rig.Words);
             using var poor = new NightRig(Frame(Ship(), venue: null, credits: 500_000, aboardAt: "ceres")).Picks();
             StringAssert.Contains(TacSimNightWords.AllTheMoney, poor.Words);
             Assert.AreEqual((50L, 50), (poor.Look.MoneyBuys, poor.Look.Run.Load));
@@ -384,8 +504,8 @@ namespace TacSim.Tests
         {
             // A board with nothing on it.
             using var rig = new NightRig(isAboard: false).Picks();
-            StringAssert.Contains("No fuel is for sale at Ceres Freeport now. The ship leaves only if the 60 t aboard are enough.", rig.Words);
-            StringAssert.Contains("No provisions are for sale at Ceres Freeport now. The ship leaves only if the 40 crew-days aboard are enough.", rig.Words);
+            StringAssert.Contains("No fuel is for sale at Ceres Freeport now. The ship leaves only if the 60 t aboard are enough for the arrival you picked.", rig.Words);
+            StringAssert.Contains("No provisions are for sale at Ceres Freeport now. The ship leaves only if the 40 crew-days aboard are enough for the arrival you picked.", rig.Words);
             Assert.AreEqual(2, rig.Lines.Count(line => line.Contains(" fill ")), "with enough aboard both buy nothing, and the plan goes on");
             var more = Frame(Ship());
             more["next_after"] = JsonNode.FromLong(7);

@@ -23,7 +23,9 @@ namespace TacSim.UI
         private const float BarRoom = 12f;
         private const float HourWide = 104f, RunWide = 240f, LoadWide = 92f, SaleWide = 160f, SentenceLine = 18f, SmallLine = 16f, LinkAir = 3f;
         /// <summary>Over the words under the orders, over the button, and under it.</summary>
-        private const float OverWords = 12f, OverAdd = 10f, UnderAdd = 6f, LeastList = 2f * TacSimKitTable.Tall;
+        private const float OverWords = 12f, OverAdd = 10f, UnderAdd = 6f;
+        /// <summary>The head and one whole row, when the words need the rest. The list scrolls.</summary>
+        private const float LeastList = TacSimKitTable.GroupHeight + 50f;
 
         private readonly TacSimHudController _hud;
         private readonly Font _font;
@@ -177,7 +179,7 @@ namespace TacSim.UI
             if (look.Run != null)
             {
                 says.Add(string.Join("\n", TacSimNightWords.OfLoad(look).Concat(TacSimNightWords.OfArrival(look, hasNoChart)).Select(line => line.Words)));
-                says.AddRange(new[] { TacSimNightWords.BuyHint(look), TacSimNightWords.SaleHint(look), TacSimNightWords.OfSale(look), TacSimNightWords.ArrivalHint(look), TacSimNightWords.Sentence(look), TacSimNightWords.Comparison(look), TacSimNightWords.StandBefore(look)?.Words, TacSimNightWords.Places(look) });
+                says.AddRange(new[] { TacSimNightWords.BuyHint(look), TacSimNightWords.SaleHint(look), TacSimNightWords.OfSale(look), TacSimNightWords.ArrivalHint(look), TacSimNightWords.Sentence(look), TacSimNightWords.Comparison(look), TacSimNightWords.StandBefore(look)?.Words, TacSimNightWords.WhenAshore(look), TacSimNightWords.WayBackLacks(look), TacSimNightWords.Places(look) });
                 says.AddRange(TacSimNightWords.NotForSale(look));
                 says.AddRange(look.Orders.Select((_, at) => Row(look, at)).Select(row => $"{row.Cells[0]?.Words} {row.Cells[1].Words} {row.Cells[1].Second}"));
             }
@@ -533,10 +535,11 @@ namespace TacSim.UI
             var before = TacSimNightWords.StandBefore(look);
             Say(before?.Words, before?.Tone ?? TacSimKitLine.Tone.Reason);
             Link(_openPlan, before != null);
+            Say(TacSimNightWords.WayBackLacks(look), TacSimKitLine.Tone.Reason);
             foreach (string says in TacSimNightWords.NotForSale(look)) Say(says, TacSimKitLine.Tone.Refused);
-            bool isAshore = !look.Trade.IsAboard;
-            Say(isAshore ? TacSimNightWords.Ashore : null, TacSimKitLine.Tone.Refused);
-            var way = isAshore ? TacSimDepartureActs.WayToTheShip(_hud) : null;
+            string ashore = TacSimNightWords.WhenAshore(look);
+            Say(ashore, TacSimKitLine.Tone.Refused);
+            var way = ashore != null ? TacSimDepartureActs.WayToTheShip(_hud) : null;
             if (way != null) (_way.Says, _opensWay) = (way.Value.Words, way.Value.Open);
             Link(_way, way != null);
             y += Write(_quiet, TacSimNightWords.NoLimit, SmallLine);

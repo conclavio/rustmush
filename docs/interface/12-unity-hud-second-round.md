@@ -27,7 +27,7 @@ None of them changes a ruling. The owner can overrule each.
 |---|---|---|
 | 1 | Esc on a question from the game sends nothing. The question goes back to its waiting card, and a button "Do not answer" says no. A question always arrives as a card | Today Esc counts as an answer: in a scene it abstains for good. The facts file said that the server waits for an answer. It does not |
 | 2 | Reconnecting is not amber. A dashed ring and the word carry it, and every act that sends is off with the reason | Rule 6. The facts file was wrong |
-| 3 | On the plan and in "Tonight": Check is the first press, File the second, no Confirm and no countdown | The server already refuses a stale file |
+| 3 | On the page `Filed plan`: Check is the first press, File the second, no Confirm and no countdown. "Tonight" has one press, `Add to the plan`, which leads there (§12) | The server already refuses a stale file |
 | 4 | The runs list has a row for each trade run and one row for the mining grounds of a body | Ceres has six, all 4 minutes away |
 | 5 | A belt gets the warning that nothing is held back for the way home, with the fuel left on arrival. Nothing more for now | As the brief says |
 | 6 | The log search filters, as today. It does not jump from match to match | Nobody asked for jumping, and it costs more |
@@ -75,11 +75,11 @@ None of them changes a ruling. The owner can overrule each.
 |---|---|---|
 | Runs | Soonest flight beside the net of the 8 h arrival | All figures of a row belong to one arrival, and it is named |
 | Runs | The reason for the hour never changes | It follows the time that the player has, and goes when the player picks another |
-| Runs | "A night" leads to a plain draft | It opens Tonight |
+| Runs | "A night" leads to a plain draft | `Plan the night` on each run that can be planned opens Tonight, whatever time is picked. `A night` only sets the heads of the groups (§12) |
 | Runs | One gain in green, long runs faded | One color for all gains. Nothing fades |
 | Runs | "Sells here at 60" | That is the house's asking price. "Sells at" is the best bid, 50 |
 | Runs, Tonight | Net figures | Of three different skies. Never use them as test values |
-| Tonight | "9,085 cr at most" with "fill" | A fill without a price limit has no bound. Buy 4 t, not over 40 cr, and show the server's `most_text` |
+| Tonight | "9,085 cr at most" with "fill" | A fill without a price limit has no bound, so the page shows no sum. The fills stay without one all the same: a limit under the price of that hour keeps the ship at the berth all night. The server says at `Check` what the purchases can cost (§12) |
 | Tonight | Unsold cargo holds the plan | It is passed over today. Needs a new `short=` behavior |
 | Tonight | "The morning after" with amounts | The feed has sentences. Show them without a sum |
 | Plan | A draft or the filed plan | Both can stand: the filed orders, and "To file" under them. See §4 |
@@ -483,7 +483,7 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
 ## 12. The page Tonight (board E) as it is built
 
 What it does is in [07](07-unity-client.md#the-sailing-plan). The pictures to put beside E1: `sailing-night`, `sailing-night-early`, `sailing-night-late`,
-`sailing-night-short`, `sailing-night-ashore` and `sailing-night-crowded`. Without a board: `sailing-night-empty`, `sailing-night-list` and `sailing-night-under-way`.
+`sailing-night-short`, `sailing-night-limit`, `sailing-night-ashore` and `sailing-night-crowded`. Without a board: `sailing-night-empty`, `sailing-night-list` and `sailing-night-under-way`.
 
 | Drawn | Built | Why |
 |---|---|---|
@@ -497,14 +497,22 @@ What it does is in [07](07-unity-client.md#the-sailing-plan). The pictures to pu
 | One field less | `If only a part can be had`, with `Hold the plan` in force | It decides whether the ship leaves with an empty hold. A hold of that kind is never tried again by the server |
 | The strip with three hours | The sentence under the orders | It has the same three hours |
 | A later arrival `burns less` | `can take less fuel, and it takes more provisions` | The bodies move, so the fuel need not fall with each hour |
-| The unsold load `would stay aboard` | `may stay aboard` | The bulletin has the highest bid alone. Others can take the rest within the limit |
+| The unsold load `would stay aboard` | `may stay aboard` | The order sells to one buyer, once. The intake of that one can have filled again by the docking |
 | `A Dray takes 85 t of water ice, a Dray-P 73 t.` | The price of today, and where the limit comes from | The load is that of the own ship already |
 | No band of the quest | The band, and the page 54 lower | As on the other pages |
 
 **Orders that are not filed** go with the client. The menu on Esc, the two ways out in it and the update of the client say so (pictures `esc-orders`,
 `esc-orders-armed`, `update-orders-armed`, `update-orders-ready`). That holds for every draft, not only for one of this page.
 
-**What is not known there** is left out: the fuel of a picked arrival, the money that the night costs, and what is left after it. The server says at `Check` what the purchases
-can cost.
+**What is not known there** is left out: the fuel of a picked arrival, the money that the night costs, and what is left after it. The server says at `Check` what each purchase
+would buy and what all of them can cost. The money for fuel and provisions is taken off the load only for the soonest arrival, whose need the chart has.
 
-**Not run against a server yet:** the whole set with a far `arrive=`, and a fill that needs nothing behind a purchase of cargo.
+**Run against the verbs, the tick and the market of the server in memory** (45 stories, Ceres to Stickney Yards, the player logged off): arrivals up to 24 h ahead, also
+over midnight UTC, fills that need nothing, a price over the limit, a player ashore, little money, and a sale with little room. What came of it stands on the page:
+- **A purchase that cannot be had holds the plan until `Resume`**, also when the price falls again. The page then says that the ship stays, and names no hour of docking.
+- **Without enough fuel or provisions the ship stays too**, whatever is picked for a part, and the cargo is paid by then.
+- **Ashore the purchases are made only when no departure, no stop and no held plan stands before them.**
+- **The soonest flight can dock with an empty tank.** So the page says when no order buys fuel for the way back that a set of six begins with.
+
+**Still open:** a real client over a socket, Redis, a restart of the server in the night, other ports than these two, a fight on the way, and a flight of more than 14 h into
+stores that are full, where the price can fall by more than the 10% of the limit.

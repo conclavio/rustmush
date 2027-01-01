@@ -319,7 +319,7 @@ namespace TacSim.UI
             cells[0] = new TacSimKitCell
             {
                 IsStrong = true, Parts = new[] { (run.ToName, _hud.CanSailTo(run.To) ? () => _hud.OpenSailing(TacSimSailingPage.Departure, run.To) : (Action)null), ($" · {run.GoodName}", null) },
-                Second = $"buy at {TacSimTradeWords.Number(run.AskMinor)}, sells at {TacSimTradeWords.Number(run.BidMinor)} · buyer takes {TacSimTradeWords.Amount(run.Takes, run.Unit)}",
+                Second = TacSimRunWords.PricesOf(run),
             };
             if (trade.ShipHullId.Length > 0)
             {

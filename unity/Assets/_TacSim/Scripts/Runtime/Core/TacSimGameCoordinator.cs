@@ -1226,6 +1226,7 @@ namespace TacSim.Core
             }
             TickBatchQueues(Time.unscaledTime);
             TacSimSecondPress.Tick();
+            FollowOrdersNamed();
 
             bool textFocused = Hud != null && Hud.IsTextInputFocused;
             _stageDirector?.SyncFrame(_isAboardShip, textFocused);

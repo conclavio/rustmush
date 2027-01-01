@@ -31,7 +31,9 @@ namespace TacSim.Tests
             {
                 AboardAtCeres(stage);
                 foreach (var quote in stage.Server.Frames["port.trade"]["market_bulletins"]["by_good"]["volatiles"].AsArray().Where(quote => quote.Str("port_id") == "stickney")) quote["best_bid_qty"] = JsonNode.FromLong(40);
-            }, "may stay aboard.", ToNight(IceToStickney, 9 * 60 + 46), stage => stage.Hud.NightPage.LoadField.Input.text = "120"),
+            }, "may stay aboard.", ToNight(IceToStickney, 9 * 60 + 46), stage => stage.Hud.NightPage.LoadField.Input.text = "120", stage => stage.PressNamed("NightShort_partial")),
+            // The price is over the limit that was typed, so the ship stays.
+            Night("sailing-night-limit", AboardAtCeres, "over your limit.", ToNight(IceToStickney, 9 * 60 + 46), stage => stage.Hud.NightPage.BuyLimitField.Input.text = "90"),
             // Everything at once: the band of the quest, a held plan that ends elsewhere, six orders, and nobody aboard.
             Night("sailing-night-crowded", stage =>
             {

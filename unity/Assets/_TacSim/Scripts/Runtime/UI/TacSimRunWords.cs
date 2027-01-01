@@ -128,6 +128,9 @@ namespace TacSim.UI
 
         internal static string SitesWords(TacSimRunSites sites) => $"{sites.Count} landing {(sites.Count == 1 ? "site" : "sites")} on {sites.Body}";
 
+        /// <summary>Under a run, here and in the list of the page Tonight.</summary>
+        internal static string PricesOf(TacSimSpreadRun run) => $"buy at {TacSimTradeWords.Number(run.AskMinor)}, sells at {TacSimTradeWords.Number(run.BidMinor)} · buyer takes {TacSimTradeWords.Amount(run.Takes, run.Unit)}";
+
         // ---- The opened run -----------------------------------------------------------------------------------------
 
         private static string Price(TacSimSpreadRun run, long minor) => $"{TacSimKitWords.Credits(minor)} {TacSimTradeWords.PerUnit(run.Unit)}".Trim();
