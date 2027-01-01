@@ -101,8 +101,8 @@ namespace TacSim.Tests
             Show("ahuna");
             CollectionAssert.AreEqual(new[] { "You undock from aboard the Dry Heron." }, Reasons(Map));
             CollectionAssert.AreEqual(new[] { TacSimKitLine.Tone.Reason }, Tones(Map));
-            StringAssert.Contains("\nFuel 0 of 2 t · 2 t short\nout 1 t | held back for home 1 t | in the tank 0 t\nProvisions 0 of 2 crew-days · 2 short Hold 0/100 t\n1 of them held back for the way home\n", Card);
-            // The purchase counts what the fuel itself weighs, as in the terminal: 3 t at 40 cr, and 2 crew-days at 10 cr.
+            StringAssert.Contains("\nFuel 0 of 3 t · 3 t short\nout 1 t | held back for home 1 t | also counted 1 t | in the tank 0 t\nProvisions 0 of 2 crew-days · 2 short Hold 0/100 t\n1 of them held back for the way home\n", Card);
+            // The need has the 1 t for maneuvers in it, as in the terminal: 3 t at 40 cr, and 2 crew-days at 10 cr.
             Assert.AreEqual("Top up 140 cr", Says(TacSimChartActs.SuppliesId));
             Assert.IsTrue(Map.ButtonOf(TacSimChartActs.SuppliesId).Button.interactable);
         }
@@ -115,8 +115,8 @@ namespace TacSim.Tests
             Show("stickney");
             CollectionAssert.AreEqual(new[]
             {
-                "To be at Stickney Yards by 08:06 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.",
-                "Arrival: fuel=5 fits what is aboard: there in 12.9 IC days, about 13:01 UTC today, on 5 t and 13 crew-days.",
+                "To be at Stickney Yards by 08:06 UTC today takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass. Nothing was burned.",
+                "Arrival: fuel=4 fits what is aboard: there in 16.0 IC days, about 16:12 UTC today, on 4 t and 17 crew-days.",
             }, Reasons(Map));
             CollectionAssert.AreEqual(new[] { TacSimKitLine.Tone.Refused, TacSimKitLine.Tone.Refused }, Tones(Map));
             foreach (string line in Reasons(Map)) StringAssert.Contains(line, Card);
@@ -241,7 +241,7 @@ namespace TacSim.Tests
             var card = Map.Places.Card.Frame;
             var slowest = card.Root.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "SLOWEST").rectTransform;
             Assert.LessOrEqual(-slowest.offsetMin.y, card.MiddleRoom);
-            StringAssert.Contains("\nSlowest today\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
+            StringAssert.Contains("\nSlowest 5 h 21 min · 56 t in 1 h 00 min (1 game day)\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
         }
 
         [Test]

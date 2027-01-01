@@ -29,7 +29,7 @@ namespace TacSim.Tests
                 Passage(stage, "stickney", 80, 60, burn: 50, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: null);
             }, room: "bridge", words: "Open the departure"),
             // The recorded answer is for an arrival that the player picked on the sailing desk.
-            new ScreenPicture { Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Buy 4 t of reaction mass. Nothing was burned.", Before = ShortForTheArrival, Go = Ways(Named("Nav_Map"), PickAnArrival) },
+            new ScreenPicture { Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Buy 5 t of reaction mass. Nothing was burned.", Before = ShortForTheArrival, Go = Ways(Named("Nav_Map"), PickAnArrival) },
             new ScreenPicture
             {
                 Id = "chart-port-armed", Room = "bridge", At = "chart", Words = "Press again to send: puts a departure for Stickney Yards on the sailing plan", Before = ShortForTheArrival,
@@ -95,7 +95,7 @@ namespace TacSim.Tests
                 Tank(stage, 60, 60);
                 Hold(stage, 100, FullHoldFeed.Held("metals", 62, 27_500));
                 NoCharter(stage);
-                Passage(stage, "stickney", 60, 60, burn: 54, days: 6, needsFuel: 54, needsDays: 6, secs: 422_051, blocked: Ashore);
+                Passage(stage, "stickney", 60, 60, burn: 55, days: 6, needsFuel: 56, needsDays: 6, secs: 422_107, blocked: Ashore);
             }, words: "over cost, before fuel"),
             new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Named("Nav_Map"), Pick("ahuna"), OnePress(TacSimChartActs.GroundId)) },
             new ScreenPicture

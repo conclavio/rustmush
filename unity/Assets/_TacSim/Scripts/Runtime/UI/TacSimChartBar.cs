@@ -104,7 +104,7 @@ namespace TacSim.UI
             }
             Say("out", outT, 10f, 6f, TacSimPalette.TextSecondary, false);
             Say("held back for home", homeT, 10f, 6f, Color.white, true);
-            if (rest > 0) Say("more for the weight of the fuel", rest, 10f, 6f, TacSimPalette.QuietRule, false);
+            if (rest > 0) Say("also counted", rest, 10f, 6f, TacSimPalette.QuietRule, false);
             Say("in the tank", tankT, 2f, 10f, TacSimPalette.Cyan, false);
             for (int i = 0; i < _legend.Count; i++)
                 foreach (var part in new Component[] { _legend[i].Sign, _legend[i].Words, _legend[i].Figure }) TacSimKitWords.Switch(part, i < used);

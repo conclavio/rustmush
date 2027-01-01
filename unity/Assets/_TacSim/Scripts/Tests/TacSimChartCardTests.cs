@@ -208,7 +208,7 @@ namespace TacSim.Tests
             _card.Links(("Stickney Yards", "port", () => opened = "stickney"));
             _card.End(0f, 0f, Width, 575f);
             Assert.AreEqual(string.Join("\n", "Mining ground, ice volcano · the quest's place", "◆ Ahuna Flank", "Fuel 80 of 108 t · 28 t short",
-                "out 66 t | held back for home 40 t | more for the weight of the fuel 2 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
+                "out 66 t | held back for home 40 t | also counted 2 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
                 "Your cargo there about 21,400 cr +5,300 cr", "Launch window", "Now 5 h 21 min · 56 t", "Slowest today", "The lower slope of Ahuna Mons.", "◆ The quest goes on here.", "Stickney Yards port"), _card.Shown);
             Wait();
             _card.LinkOf("Stickney Yards").onClick.Invoke();
@@ -232,7 +232,7 @@ namespace TacSim.Tests
             bar.Show(way, home, need, tank, width);
             Assert.AreEqual(says, string.Join(" | ", new[] { "WayOut", "WayHome", "More", "Tank" }.Select(name => bar.Root.Find(name)).Where(part => part.gameObject.activeSelf)
                 .Select(part => (RectTransform)part).Select(part => $"{part.name} {part.offsetMin.x} {part.sizeDelta.x}")));
-            Assert.AreEqual(need > way + home, bar.Shown.Contains("more for the weight of the fuel"));
+            Assert.AreEqual(need > way + home, bar.Shown.Contains("also counted"));
         }
     }
 }
