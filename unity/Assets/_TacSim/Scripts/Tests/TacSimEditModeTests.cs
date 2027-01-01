@@ -1232,7 +1232,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.SurfaceStage.IsExcursionActive);
                 var refusedFrame = JsonNode.Parse(ReadRustFixtureJson("site_map_refused.json"));
                 onPanel.Invoke(coord, new object[] { "site.map", refusedFrame });
-                Assert.IsFalse(coord.SurfaceStage.RigOnGround);
+                Assert.IsTrue(coord.SurfaceStage.RigOnGround && coord.SurfaceStage.IsExcursionActive, "a frame without a map says nothing of where the rig is");
+                onPanel.Invoke(coord, new object[] { "site.map", recoveredFrame });
                 Assert.IsFalse(coord.SurfaceStage.IsExcursionActive);
                 Assert.AreEqual(TacSimActiveStage.ShipInteriorWalk, coord.ActiveStage);
             }

@@ -16,6 +16,10 @@ namespace TacSim.World
         public readonly bool IsStrong;
         /// <summary>Somebody has drilled there. The server still lists the pocket when nothing is left in it.</summary>
         public readonly bool IsDrilled;
+        /// <summary>`shallow`, `middle` or `deep`, or empty when nobody heard it.</summary>
+        internal readonly string Depth;
+        /// <summary>How much has been drilled out of it, in tonnes, or null when the server does not say.</summary>
+        internal readonly int? DrilledT;
 
         private TacSimEcho(JsonNode hint)
         {
@@ -24,6 +28,8 @@ namespace TacSim.World
             IsOdd = strength == "odd";
             IsStrong = strength == "strong";
             IsDrilled = hint.Int("drilled_t", 0) > 0;
+            Depth = hint.Str("depth", string.Empty);
+            DrilledT = hint["drilled_t"].IsNumber ? hint.Int("drilled_t") : (int?)null;
         }
 
         /// <summary>Null of a reading that says a grade.</summary>
@@ -31,6 +37,17 @@ namespace TacSim.World
 
         /// <summary>To drive to first. A hole that is drilled comes after every echo that is not.</summary>
         public int Rank => IsDrilled ? 0 : IsOdd ? 3 : IsStrong ? 2 : 1;
+
+        /// <summary>The strength first: `strong metallic, deep · drilled to 5 t`, `faint heavy`, `odd, no match`. A middle depth is not worth a word.</summary>
+        internal string Words
+        {
+            get
+            {
+                string heard = IsOdd ? "odd, no match" : $"{(IsStrong ? "strong" : "faint")}{(Group.Length > 0 ? $" {Group}" : string.Empty)}";
+                string deep = !IsOdd && (Depth == "shallow" || Depth == "deep") ? $", {Depth}" : string.Empty;
+                return $"{heard}{deep}{(DrilledT > 0 ? $" · drilled to {DrilledT} t" : string.Empty)}";
+            }
+        }
 
         public string Word => IsOdd ? "Odd" : IsStrong ? "Strong" : "Faint";
 
@@ -56,6 +73,8 @@ namespace TacSim.World
         public readonly long Worth;
         /// <summary>The best mineral of its kind of ground, as the server marks it.</summary>
         public readonly bool IsPrize;
+        /// <summary>A find, which is no ore.</summary>
+        internal readonly bool IsFind;
 
         private TacSimHopperRow(JsonNode row)
         {
@@ -63,6 +82,7 @@ namespace TacSim.World
             Quantity = row.Int("qty", 0);
             Worth = row.Long("worth_cr", 0);
             IsPrize = row.Bool("prize");
+            IsFind = row.Bool("is_find");
             string unit = row.Str("unit", string.Empty);
             string counted = unit is "" or "each" ? string.Empty : unit == "t" || Quantity == 1 ? $" {unit}" : unit == "box" ? " boxes" : $" {unit}s";
             Words = $"{Quantity}{counted} {row.Str("label", Good)}";
@@ -93,16 +113,53 @@ namespace TacSim.World
         /// crushes, so the number is the most it can be. The sentence of the server beside it speaks of full cores.
         /// </summary>
         public readonly string Label;
+        /// <summary>The hole, as `N241`, and the word of the server for the heat of the drill, as `hot`.</summary>
+        internal readonly string Addr, Heat;
+        /// <summary>
+        /// The parts of <see cref="Text"/>: what the drill says of the next core, what the first question of all says too, and why there is no order in
+        /// <see cref="Yes"/>. The last two are null when there is none. An older server has the text alone, which is the question then.
+        /// </summary>
+        internal readonly string Question, Advice, Full;
+        /// <summary>How much has been drilled out of the hole, in tonnes, or null.</summary>
+        internal readonly int? DepthT;
+        internal readonly int CrushPct;
+        /// <summary>There is no clear sign, so <see cref="CrushPct"/> is the most that it can be.</summary>
+        internal readonly bool IsUpTo;
 
         private TacSimCoreAsk(JsonNode ask)
         {
             Text = ask.Str("text", string.Empty);
             Yes = ask.Str("yes", string.Empty);
             int risk = ask.Int("crush_pct", 0);
-            Label = risk == 0 ? "GO DEEPER" : $"GO DEEPER · {(ask.Str("sign") == "none" ? "UP TO " : string.Empty)}{risk}%";
+            CrushPct = risk;
+            IsUpTo = ask.Str("sign") == "none";
+            Label = risk == 0 ? "GO DEEPER" : $"GO DEEPER · {(IsUpTo ? "UP TO " : string.Empty)}{risk}%";
+            Addr = ask.Str("addr", string.Empty);
+            Heat = ask.Str("heat", string.Empty);
+            string Part(string key) => ask.Str(key, string.Empty) is { Length: > 0 } words ? words : null;
+            Question = Part("question") ?? Text;
+            Advice = Part("advice");
+            Full = Part("full");
+            DepthT = ask["depth_t"].IsNumber ? ask.Int("depth_t") : (int?)null;
         }
 
         internal static TacSimCoreAsk Read(JsonNode ask) => ask.IsObject ? new TacSimCoreAsk(ask) : null;
+    }
+
+    /// <summary>What the last core told, in the words of the server. It stands until the next act of the rig.</summary>
+    internal sealed class TacSimCoreTold
+    {
+        /// <summary>The hole, and the line with what came up.</summary>
+        internal readonly string Addr, Line;
+        /// <summary>What made an odd echo, or null.</summary>
+        internal readonly string Echo;
+
+        private TacSimCoreTold(string addr, string line, string echo) => (Addr, Line, Echo) = (addr, line, echo);
+
+        internal static TacSimCoreTold Of(string addr, string line) => new TacSimCoreTold(addr, line, null);
+
+        internal static TacSimCoreTold Read(JsonNode core) => core.IsObject
+            ? new TacSimCoreTold(core.Str("addr", string.Empty), core.Str("line", string.Empty), core.Str("echo", string.Empty) is { Length: > 0 } echo ? echo : null) : null;
     }
 
     /// <summary>Something that is no ore came up with the last core. It stands until the next act of the rig.</summary>

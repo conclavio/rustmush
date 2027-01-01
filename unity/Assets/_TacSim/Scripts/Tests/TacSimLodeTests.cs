@@ -16,7 +16,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private static JsonNode Echoes() => ScreenStage.Fixture("site/site_map_echoes.json");
+        private static JsonNode Echoes() => ScreenStage.AroundTheRig("site/site_map_echoes.json");
 
         private static JsonNode Reading(JsonNode map, string target) => map["site"]["readings"].AsArray().Single(row => row.Str("target") == target);
 
@@ -165,7 +165,7 @@ namespace TacSim.Tests
                 map["site"]["echoes"] = JsonNode.FromBool(echoes);
                 map["site"]["family_word"] = JsonNode.FromString("carbon");
                 map["site"]["rigs"][0]["ask"] = JsonNode.Null;
-                map["site"]["readings"] = JsonNode.Parse($@"[{{ ""target"": ""C102"", ""cell"": [3, 2], ""m"": {metres}, ""dir"": """", ""family"": ""carbon"", ""grade"": null, ""text"": ""C102 carbon feedstock: faint dark echo"",
+                map["site"]["readings"] = JsonNode.Parse($@"[{{ ""target"": ""C102"", ""cell"": [{66 + metres / 10}, 2], ""m"": {metres}, ""dir"": """", ""family"": ""carbon"", ""grade"": null, ""text"": ""C102 carbon feedstock: faint dark echo"",
                     ""hint"": {{ ""group"": ""dark"", ""strength"": ""faint"", ""depth"": ""shallow"", ""drilled_t"": 0 }} }}]");
                 Maps(map);
                 _sent.Clear();
@@ -173,6 +173,8 @@ namespace TacSim.Tests
                 return _sent.Single();
             }
             Assert.AreEqual("+tv/1 mine carbon go", Sends(true, 4));
+            // The rig stands in the corner of that pocket, two cells from its own cell.
+            Assert.AreEqual("+tv/1 mine carbon go", Sends(true, 10));
             Assert.AreEqual("+tv/1 mine go", Sends(true, 60), "the pocket with it is somewhere else");
             Assert.AreEqual("+tv/1 mine carbon go", Sends(false, 4), "with no ore named, the server takes the one with the most tonnes left");
             Assert.AreEqual("+tv/1 mine go", Sends(false, 60));

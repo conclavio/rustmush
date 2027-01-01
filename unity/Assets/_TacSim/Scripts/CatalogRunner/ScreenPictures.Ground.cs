@@ -9,7 +9,7 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
         };
 
-        private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.Fixture("site/site_map.json"));
+        private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.AroundTheRig("site/site_map.json"));
     }
 }
 #endif

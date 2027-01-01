@@ -612,7 +612,7 @@ namespace TacSim.UI
                 ? "   [HOPPER FULL · LOW BATTERY]"
                 : (isHopperFull ? "   [HOPPER FULL]" : (isLowBattery ? "   [LOW BATTERY]" : string.Empty));
             _surfaceHeaderText.text = $"{_surface.ActiveSiteTitle.ToUpperInvariant()} — RIG {_surface.AddressedRigSlot} [{_surface.ActiveOreFamily.ToUpperInvariant()}]";
-            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.ChargeWords}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
+            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.ChargeWords}%   |   HOLD FREE: {(_surface.HoldUnreservedTonnes is { } holdRoom ? $"{holdRoom} t" : "unknown")}{gaugeAlertTag}";
             _surfaceGaugesText.color = isLowBattery
                 ? new Color(1.0f, 0.48f, 0.42f)
                 : (isHopperFull ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.55f, 0.95f, 0.78f));
@@ -1041,7 +1041,7 @@ namespace TacSim.UI
                 fleetCapT = Math.Max(0, _surface.HopperCapacityTonnes);
             }
             int freeHoldEstT = _surface.HoldUnreservedTonnes > 0
-                ? _surface.HoldUnreservedTonnes
+                ? _surface.HoldUnreservedTonnes.Value
                 : (_tradeState != null && _tradeState.HoldMassLimitTonnes > 0
                     ? Math.Max(0, _tradeState.HoldMassLimitTonnes - _tradeState.HoldMassTonnes)
                     : 0);
@@ -1223,7 +1223,7 @@ namespace TacSim.UI
             // Key 7 is the button for the port as long as there is one.
             _surfaceSlotChrome[6].Number.gameObject.SetActive(!IsSurfaceReturnPortButtonVisible);
             RefreshSurfacePipelineStrip(HasSurfaceQuestChecklist ? activeQuestMine : (QuestSurfaceMiningStatus?)null);
-            sb.AppendLine($"<color=#FFEE77>{MushProtocol.EscapeUnityRichText(_surface.StatusSummaryLine)}</color>");
+            if (_surface.StatusSummaryLine.Length > 0) sb.AppendLine($"<color=#FFEE77>{MushProtocol.EscapeUnityRichText(_surface.StatusSummaryLine)}</color>");
             if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
                 sb.AppendLine($"<color=#66FFAA>[RUN] {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}</color>");
             if (!string.IsNullOrEmpty(_surface.ActivePlanSummary))

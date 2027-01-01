@@ -130,22 +130,16 @@ namespace TacSim.Core
             return true;
         }
 
-        /// <summary>Shows on the stage what the rig has begun to do.</summary>
+        /// <summary>Shows on the ground what the rig has begun to do. The words for it stand on the screen of the rig.</summary>
         private void ShowRigAct(string kind)
         {
             if (!SurfaceStage.IsExcursionActive) return;
-            bool sounds = kind == "sound";
-            if (sounds || kind == "scan")
+            if (kind is "sound" or "scan")
             {
-                SurfaceStage.TriggerScanPulseVfx(seismicSounding: sounds);
+                SurfaceStage.TriggerScanPulseVfx(seismicSounding: kind == "sound");
                 if (Audio != null) Audio.PlayRadarScanPing();
-                Hud?.FloatingCallouts?.ShowCallout(sounds ? "SEISMIC SOUNDING PULSE" : "SURFACE RADAR SWEEP", sounds ? new Color(1f, 0.78f, 0.28f, 1f) : new Color(0.32f, 0.94f, 1f, 1f));
             }
-            else if (kind == "mine")
-            {
-                SurfaceStage.TriggerDrillVfx(3.0f);
-                Hud?.FloatingCallouts?.ShowCallout("CORE DRILL EXTRACTING ORE", new Color(0.35f, 1f, 0.62f, 1f));
-            }
+            else if (kind == "mine") SurfaceStage.TriggerDrillVfx(3.0f);
         }
 
         /// <summary>Asks what is read at this site of the ore of the quest, whichever ore the player looks at.</summary>
@@ -154,18 +148,97 @@ namespace TacSim.Core
             if (TradeState == null || !TradeState.IsOnPad || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
             // The map is of the ground around a rig, so without one there is none.
             var slots = TradeState.Rigs.Rigs.Select(rig => rig.Slot).ToList();
-            if (slots.Count > 0) SendSiteMapPull(SurfaceStage.QuestTargetFamily, slots.Contains(SurfaceStage.AddressedRigSlot) ? SurfaceStage.AddressedRigSlot : slots[0]);
+            if (slots.Count > 0) _siteAsks.Want(TacSimSiteAsks.Use.Quest, "drive", slots.Contains(SurfaceStage.AddressedRigSlot) ? SurfaceStage.AddressedRigSlot : slots[0], SurfaceStage.QuestTargetFamily);
         }
 
-        private void SendSiteMapPull(string family, int? rig = null)
+        private TacSimSiteAsks _siteAsksOfSession;
+        private TacSimSiteAsks _siteAsks => _siteAsksOfSession ??= new TacSimSiteAsks(SendSiteMapQuery);
+
+        private bool HasMaps => _ws != null && _ws.HasAdvertisedPanel("site.map");
+
+        private void SendSiteMapQuery(TacSimSiteAsks.Use use, string view, int rig, string family)
         {
-            if (_ws == null || !_ws.HasAdvertisedPanel("site.map")) return;
+            if (!HasMaps) return;
+            if (use == TacSimSiteAsks.Use.Near) SurfaceStage?.Ground.HasAsked();
             var q = JsonNode.NewObject();
-            q["view"] = JsonNode.FromString("drive");
-            q["rig"] = JsonNode.FromLong(rig ?? (SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1));
-            if (!string.IsNullOrEmpty(family))
+            q["view"] = JsonNode.FromString(view);
+            q["rig"] = JsonNode.FromLong(rig);
+            if (family.Length > 0)
                 q["family"] = JsonNode.FromString(family);
             _ws.SendPanelSubscribe("site.map", q);
+        }
+
+        /// <summary>Asks for the map around the picked rig, with what is read of this ore.</summary>
+        private void AskForTheGround(string family)
+        {
+            if (!HasMaps) return;
+            int rig = SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1;
+            SurfaceStage?.Ground.Wants(rig, family);
+            _groundAskedAt = Time.unscaledTime;
+            _siteAsks.Want(TacSimSiteAsks.Use.Near, "drive", rig, family);
+        }
+
+        /// <summary>
+        /// Asks for the map of the whole site. Its distances are from the pad and its cells are wide, so nothing but the picture of the whole site and the
+        /// place of the ship comes out of it.
+        /// </summary>
+        internal void AskForTheWholeSite()
+        {
+            if (SurfaceStage == null || !HasMaps) return;
+            SurfaceStage.Ground.AsksWhole();
+            _siteAsks.Want(TacSimSiteAsks.Use.Whole, "site", SurfaceStage.AddressedRigSlot, SurfaceStage.ActiveOreFamily);
+        }
+
+        private float _groundAskedAt;
+        /// <summary>So long after an answer without a map the client asks again, while the player looks at the ground.</summary>
+        internal const float AsksAgainAfter = 5f;
+        /// <summary>The compartment of the ship where the player stood when the view opened.</summary>
+        private string _groundSeenFrom;
+
+        /// <summary>In each frame.</summary>
+        internal void FollowGround()
+        {
+            if (SurfaceStage == null) return;
+            _siteAsks.Step();
+            if (!SurfaceStage.IsExcursionActive) return;
+            AimAtThePickedRig();
+            var ground = SurfaceStage.Ground;
+            if ((ground.Site == null || ground.Refused != null) && Time.unscaledTime - _groundAskedAt >= AsksAgainAfter) AskForTheGround(SurfaceStage.ActiveOreFamily);
+        }
+
+        /// <summary>The camera goes by the picked rig, and looks at the ship on its pad while that one is in the bay.</summary>
+        private void AimAtThePickedRig()
+        {
+            if (CameraRig == null || SurfaceStage.LooksAt is not { } at || CameraRig.GroundVehicleTarget == at) return;
+            CameraRig.GroundVehicleTarget = at;
+            // There is no cab in the ship.
+            if (SurfaceStage.IsPickedInBay) CameraRig.SetMode(CameraRigMode.GroundVehicleChase);
+        }
+
+        /// <summary>
+        /// A rig of the player is on the ground of this site. The view goes by it, and not by the rig that the player looks at: that one can be in the bay
+        /// while another one works.
+        /// </summary>
+        private bool AnyRigOut => TradeState != null && TradeState.Rigs.AnyOnSite;
+
+        /// <summary>Leaves the view of the ground. The rigs stay where they are and go on with what they do.</summary>
+        private void LeaveTheGround()
+        {
+            if (SurfaceStage == null || !SurfaceStage.IsExcursionActive) return;
+            _walkedFromTheGround = true;
+            ReconcileSurfaceExcursionEnded();
+        }
+
+        /// <summary>Opens the view of the ground while a rig is out.</summary>
+        private void ShowTheRig()
+        {
+            if (SurfaceStage == null || SurfaceStage.IsExcursionActive || !AnyRigOut) return;
+            _walkedFromTheGround = false;
+            // The rig that reported last can be in the bay.
+            if (TradeState.Rigs.Rigs.FirstOrDefault(rig => rig.Slot == SurfaceStage.AddressedRigSlot)?.IsOnSite != true && TradeState.Rigs.Rigs.FirstOrDefault(rig => rig.IsOnSite) is { } isOut)
+                SurfaceStage.SelectRigSlot(isOut.Slot);
+            EnterPlanetarySurfaceStage();
+            AskForTheGround(SurfaceStage.ActiveOreFamily);
         }
 
         /// <summary>
@@ -186,6 +259,9 @@ namespace TacSim.Core
                 ArenaStage.ExitArena();
 
             SurfaceStage.EnterSurfaceMode();
+            _groundSeenFrom = _serverShipCompartment;
+            // The map around a rig has the ship only while the pad is in its window.
+            AskForTheWholeSite();
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             CameraRig.GroundVehicleTarget = SurfaceStage.RoverTransform;
             CameraRig.GroundCupolaAnchor = SurfaceStage.RoverCupolaAnchor;
@@ -244,34 +320,44 @@ namespace TacSim.Core
             if (SurfaceStage != null)
             {
                 SurfaceStage.ApplyTvStatusFrame(data);
-                if (SurfaceStage.IsExcursionActive && !SurfaceStage.RigOnGround)
+                if (SurfaceStage.IsExcursionActive && !AnyRigOut)
                     ReconcileSurfaceExcursionEnded();
             }
-            if (_ws != null && _ws.IsConnected && data != null && data.IsObject && !data.Bool("cleared", false))
-            {
-                bool rigActiveOnGround = (SurfaceStage != null && SurfaceStage.RigOnGround) ||
-                                         (data.ContainsKey("seated") && data.Bool("seated", false));
-                if (rigActiveOnGround)
-                    SendSiteMapPull(SurfaceStage != null ? SurfaceStage.ActiveOreFamily : "volatiles");
-            }
-            if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
+            if (SurfaceStage == null || data == null || !data.IsObject) return;
+            // While the player looks at the ground each rig of the ship counts, also one in the bay: the chips and the hopper are all in that map.
+            bool isSeen = SurfaceStage.IsExcursionActive && TradeState != null && TradeState.Rigs.IsOfThisShip(data["rig"]);
+            bool asks = _ws != null && _ws.IsConnected && !data.Bool("cleared", false) && (isSeen || SurfaceStage.RigOnGround || data.Bool("seated", false));
+            if (asks) AskForTheGround(SurfaceStage.ActiveOreFamily);
+            if (isSeen && SurfaceStage.Ground.ShowsWhole) AskForTheWholeSite();
+            if (!asks || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily) AskQuestReadings();
         }
 
-        /// <summary>A `site.map` frame: the ground around a rig.</summary>
+        /// <summary>A `site.map` frame: the ground around a rig, or the whole site, or why there is none.</summary>
         private void TakeSiteMap(JsonNode data)
         {
-            if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data, _ws?.FrameSentMs ?? 0);
-            if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) return;
-            if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
+            if (data == null || !data.IsObject) return;
+            if (!data["site"].IsObject && data.Int("width") == 0)
             {
-                SurfaceStage.ApplySiteMapFrame(data);
-                var youArr = data["you"].AsArray();
-                if (!SurfaceStage.RigOnGround) _walkedFromTheGround = false;
-                if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && !_walkedFromTheGround && youArr != null && youArr.Count >= 2)
-                    EnterPlanetarySurfaceStage();
-                else if (SurfaceStage.IsExcursionActive && (!SurfaceStage.RigOnGround || youArr == null || youArr.Count < 2))
-                    ReconcileSurfaceExcursionEnded();
+                // No map is no news of where a rig is, so the view stays.
+                SurfaceStage?.Ground.TakeRefusal(data.Str("title", string.Empty));
+                return;
             }
+            Hud?.QuestJournal?.ObserveSiteRigs(data, _ws?.FrameSentMs ?? 0);
+            if (SurfaceStage == null) return;
+            if (data["site"].Str("view") == "site")
+            {
+                SurfaceStage.Ground.TakeWhole(data);
+                return;
+            }
+            if (SurfaceStage.TakeQuestReadings(data)) return;
+            if (!data["rows"].IsArray || !SurfaceStage.Ground.TakeNear(data)) return;
+            SurfaceStage.ApplySiteMapFrame(data);
+            var youArr = data["you"].AsArray();
+            if (!AnyRigOut) _walkedFromTheGround = false;
+            if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && !_walkedFromTheGround && youArr != null && youArr.Count >= 2)
+                EnterPlanetarySurfaceStage();
+            else if (SurfaceStage.IsExcursionActive && !AnyRigOut)
+                ReconcileSurfaceExcursionEnded();
         }
     }
 }

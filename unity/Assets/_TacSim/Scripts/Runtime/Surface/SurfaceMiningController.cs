@@ -133,8 +133,14 @@ namespace TacSim.Surface
         public int? ChargePct { get; private set; }
         /// <summary>`71`, or `?`.</summary>
         public string ChargeWords => ChargePct?.ToString() ?? "?";
-        public int HoldUnreservedTonnes { get; private set; } = 86;
-        public string StatusSummaryLine { get; private set; } = "Rig 1 cradled in Dray-P Vehicle Bay.";
+        private bool _isHopperTold;
+        /// <summary>`5 / 12 t` and `71%`, or `unknown` while nobody has said it, for the sheet and the directory.</summary>
+        internal string HopperSaid => _isHopperTold ? $"{HopperLoadedTonnes} / {HopperCapacityTonnes} t" : "unknown";
+        internal string ChargeSaid => ChargePct is { } charge ? $"{charge}%" : "unknown";
+        /// <summary>The room of the hold that is free for ore, in tonnes, or null while nobody has said it.</summary>
+        public int? HoldUnreservedTonnes { get; private set; }
+        /// <summary>The newest line of the log of the rig, or empty.</summary>
+        public string StatusSummaryLine { get; private set; } = string.Empty;
 
         public event Action<int, int> OnTerrainCellDriveClicked;
         public event Action<int> OnRigSlotSelected;
@@ -238,7 +244,21 @@ namespace TacSim.Surface
         public bool IsPadVisible => _padRoot != null && _padRoot.gameObject.activeSelf;
 
         /// <summary>What the last map with the ore of the quest said, nearest first, and which rig it was asked for.</summary>
-        private (int Slot, List<JsonNode> Readings)? _questReadings;
+        private (int Slot, List<JsonNode> Readings, (int X, int Y)? Rig)? _questReadings;
+
+        /// <summary>What the frames of the site have told, for the parts of the screen that stand on the ground.</summary>
+        internal TacSimGroundKnown Ground { get; } = new TacSimGroundKnown();
+
+        /// <summary>The view is open, and the rig that the player looks at is in the bay while another one is out.</summary>
+        internal bool IsPickedInBay => IsExcursionActive && !RigOnGround;
+        /// <summary>Where the picked rig is now, also between two frames while it drives, or null while it is not on the ground.</summary>
+        internal (int X, int Y)? RoverCellNow => RigOnGround ? (AuthoritativeSiteCellX, AuthoritativeSiteCellY) : ((int, int)?)null;
+        /// <summary>In degrees from north, clockwise.</summary>
+        internal float HeadingNow => _roverHeadingDeg;
+        /// <summary>What the camera looks at: the picked rig, and the ship on its pad while that rig is in the bay.</summary>
+        internal Transform LooksAt => IsPickedInBay && IsPadVisible ? _padRoot : RoverTransform;
+
+        private int? _siteSideCells;
 
         /// <summary>
         /// Reads the ore of the quest from a `site.map`. True when the frame is good for nothing else: the player looks at
@@ -249,7 +269,9 @@ namespace TacSim.Surface
             var site = frame["site"];
             string family = site.Str("family_word", string.Empty);
             if (family.Length == 0 || family != QuestTargetFamily) return false;
-            _questReadings = (site.Int("addressed", AddressedRigSlot), site["readings"].AsArray() ?? new List<JsonNode>());
+            int slot = site.Int("addressed", AddressedRigSlot);
+            var rig = site["rigs"].AsArray()?.Find(row => row.Int("slot") == slot)?["cell"].AsArray();
+            _questReadings = (slot, site["readings"].AsArray() ?? new List<JsonNode>(), rig?.Count >= 2 ? (rig[0].AsInt(), rig[1].AsInt()) : ((int, int)?)null);
             bool forTheStage = family == ActiveOreFamily && (IsExcursionActive || !frame["you"].IsNull);
             if (!forTheStage) OnSurfaceTelemetryChanged?.Invoke();
             return !forTheStage;
@@ -261,6 +283,7 @@ namespace TacSim.Surface
             _questReadings = null;
             _lastReadings = null;
             HasEchoes = false;
+            Ground.Forget();
         }
 
         /// <summary>What is read of the ore of the quest, seen from its rig, or null before the first map.</summary>
@@ -269,7 +292,11 @@ namespace TacSim.Surface
             if (_questReadings == null) return null;
             var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && reading.Str("target", string.Empty).Length > 0).ToList();
             TacSimSiteReading? First(IEnumerable<JsonNode> readings) =>
-                readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0))).FirstOrDefault();
+                readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0), IsUnder(reading))).FirstOrDefault();
+            // The step and the card of the rig go by the same rule, or one would say "drive" where the other says "here".
+            bool? IsUnder(JsonNode reading) =>
+                _questReadings.Value.Rig is { } rig && TacSimSiteReading.IsPocket(reading.Str("target")) && reading["cell"].AsArray() is { Count: >= 2 } cell
+                    ? TacSimSiteView.IsOn(rig, (cell[0].AsInt(), cell[1].AsInt())) : (bool?)null;
             return new TacSimSiteReadings(
                 _questReadings.Value.Slot,
                 First(ore.OrderByDescending(reading => GradeRank(reading.Str("grade"))).ThenByDescending(reading => GradeRank(reading.Str("grade_low"))).ThenBy(reading => reading.Int("m", 0))),
@@ -340,8 +367,12 @@ namespace TacSim.Surface
             PresenceLine = string.Empty;
             OtherRigsLine = string.Empty;
             HopperLoadedTonnes = 0;
+            _isHopperTold = false;
             ChargePct = null;
-            StatusSummaryLine = "Rig 1 cradled in Dray-P Vehicle Bay.";
+            StatusSummaryLine = string.Empty;
+            HoldUnreservedTonnes = null;
+            _siteSideCells = null;
+            Ground.Forget();
             if (_padRoot != null) _padRoot.gameObject.SetActive(false);
             if (_roverRouteLine != null)
             {
@@ -1062,6 +1093,9 @@ namespace TacSim.Surface
             return true;
         }
 
+        /// <summary>The last cell that a rig can drive to: that of the site, and of the window where nobody has said how wide the site is.</summary>
+        internal int LastCell(int endOfWindow) => (_siteSideCells ?? endOfWindow) - 1;
+
         private static int? ChargeOf(JsonNode rig) => rig["charge_pct"].IsNumber ? Mathf.Clamp(rig.Int("charge_pct"), 0, 100) : (int?)null;
 
         private void ApplyRigRowNode(JsonNode rig)
@@ -1074,6 +1108,7 @@ namespace TacSim.Surface
             {
                 HopperLoadedTonnes = loaded;
                 HopperCapacityTonnes = Mathf.Max(1, capacity);
+                _isHopperTold = true;
             }
 
             var cellArr = rig["cell"].AsArray();
@@ -1203,6 +1238,10 @@ namespace TacSim.Surface
         {
             if (frame == null || !frame.IsObject) return;
 
+            // In the view of the whole site the side is told in cells of that view.
+            if (frame["extent"].AsArray() is { Count: >= 2 } extent && extent[0].AsInt() > 0)
+                _siteSideCells = extent[0].AsInt() * (frame["site"].Str("view") == "site" ? Math.Max(1, frame["site"]["grid"].Int("span", 1)) : 1);
+
             // 1. Decode live RLE terrain & site.grid coordinate frame (`x0`, `y0`, `span`, `width`, `height`)
             var decoded = TacSimTerrainDecoder.DecodeSiteMapFrame(frame);
             if (decoded != null)
@@ -1242,8 +1281,7 @@ namespace TacSim.Surface
                 ActiveOreFamily = siteBlock.Str("family_word", siteBlock.Str("family", ActiveOreFamily));
                 AddressedRigSlot = Mathf.Max(1, siteBlock.Int("addressed", AddressedRigSlot));
                 var holdObj = siteBlock["hold"];
-                if (holdObj.IsObject)
-                    HoldUnreservedTonnes = holdObj.Int("room_t", HoldUnreservedTonnes);
+                HoldUnreservedTonnes = holdObj["room_t"].IsNumber ? holdObj.Int("room_t") : (int?)null;
 
                 var clockObj = siteBlock["clock"];
                 if (clockObj.IsObject && clockObj.ContainsKey("now_ic"))
@@ -1360,7 +1398,8 @@ namespace TacSim.Surface
                 var logArr = siteBlock["log"].AsArray();
                 if (logArr != null && logArr.Count > 0)
                 {
-                    string latest = logArr[logArr.Count - 1].AsString(StatusSummaryLine);
+                    var newest = logArr[logArr.Count - 1];
+                    string latest = newest.IsObject ? newest.Str("text", string.Empty) : newest.AsString(string.Empty);
                     if (!string.IsNullOrWhiteSpace(latest)) StatusSummaryLine = latest;
                 }
                 else if (_recentSiteLines.Count > 0)
@@ -1627,8 +1666,8 @@ namespace TacSim.Surface
                     }
 
                     int step = Mathf.Max(2, TerrainGrid.SpanCells * 3);
-                    int maxSiteX = Math.Max(255, TerrainGrid.OriginCellX + TerrainGrid.Width * Math.Max(1, TerrainGrid.SpanCells) - 1);
-                    int maxSiteY = Math.Max(255, TerrainGrid.OriginCellY + TerrainGrid.Height * Math.Max(1, TerrainGrid.SpanCells) - 1);
+                    int maxSiteX = LastCell(TerrainGrid.OriginCellX + TerrainGrid.Width * Math.Max(1, TerrainGrid.SpanCells));
+                    int maxSiteY = LastCell(TerrainGrid.OriginCellY + TerrainGrid.Height * Math.Max(1, TerrainGrid.SpanCells));
                     int nextSiteX = Mathf.Clamp(AuthoritativeSiteCellX + Mathf.RoundToInt(worldMove.x * step), 0, maxSiteX);
                     int nextSiteY = Mathf.Clamp(AuthoritativeSiteCellY + Mathf.RoundToInt(worldMove.z * step), 0, maxSiteY);
                     _nextKeyboardDriveCommandAt = Time.unscaledTime + 0.50f;

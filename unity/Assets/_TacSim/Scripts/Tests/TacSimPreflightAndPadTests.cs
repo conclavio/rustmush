@@ -635,6 +635,9 @@ namespace TacSim.Tests
             const string asked = @"site.map {""view"":""drive"",""rig"":1,""family"":""carbon""}";
             string[] Asked()
             {
+                // The same question goes out once in a second.
+                UnityEngine.Time.unscaledTime += TacSimSiteAsks.Again + 0.1f;
+                _coord.FollowGround();
                 _server.Pass(0);
                 var maps = _server.Asked.Where(ask => ask.StartsWith("site.map")).ToArray();
                 _server.Asked.Clear();
@@ -673,6 +676,8 @@ namespace TacSim.Tests
             string Next() => _coord.Hud.QuestJournal.TryGetPadAct(out var act) ? act.Label + act.Words : null;
             bool Asked()
             {
+                UnityEngine.Time.unscaledTime += TacSimSiteAsks.Again + 0.1f;
+                _coord.FollowGround();
                 _server.Pass(0);
                 bool asked = _server.Asked.Any(ask => ask.StartsWith("site.map"));
                 _server.Asked.Clear();

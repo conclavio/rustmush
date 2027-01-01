@@ -131,8 +131,13 @@ namespace TacSim.UI
             // At the quiet helm the corner is free as on foot.
             bool isFree = walks || _isAtHelm;
             _tracker.StandAt(isFree ? TrackerTopOnFoot : TrackerTopUnderMap, isFree ? (float?)null : TrackerMostUnderMap);
-            _tracker.SetShown(HasPinnedObjective && !rightCornerBusy && stage != TacSimActiveStage.SimulatorArena);
+            _tracker.SetShown(HasPinnedObjective && !rightCornerBusy && !_isOnGround && stage != TacSimActiveStage.SimulatorArena);
         }
+
+        private bool _isOnGround;
+
+        /// <summary>On the ground one line of the right column stands for the card, which stays away meanwhile. <see cref="ShownCard"/> is what that line says.</summary>
+        internal void StandOnGround(bool on) => _isOnGround = on;
 
         private bool _isAtHelm;
         private TacSimHelmBoard _helmBoard;

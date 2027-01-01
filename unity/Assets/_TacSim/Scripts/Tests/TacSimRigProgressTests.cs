@@ -696,6 +696,10 @@ namespace TacSim.Tests
             Assert.AreEqual((TacSimActiveStage.ShipHelmSeated, TacSimHelmBoard.Pad), (stage.Game.ActiveStage, stage.Hud.HelmState.Board));
             Assert.IsNull(Part(TacSimRigProgress.PanelName), "the panel of the helm has a row for each of them");
             for (int slot = 1; slot <= TacSimRigProgress.MostRigs; slot++) StringAssert.Contains($"Rig {slot}: ", stage.Hud.Helm.Words);
+            stage.OnSite(OnTheGround(), OnTheGround());
+            // The question for the map of the last rig that reported goes out.
+            ScreenStage.AMoment();
+            stage.Pass(ScreenStage.SettleMs);
             stage.Push("site.map", OnTheGround());
             Check("on the ground");
             Assert.AreEqual(TacSimActiveStage.PlanetarySurface, stage.Game.ActiveStage);
@@ -703,7 +707,7 @@ namespace TacSim.Tests
 
         private static JsonNode OnTheGround()
         {
-            var map = ScreenStage.Fixture("site/site_map.json");
+            var map = ScreenStage.AroundTheRig("site/site_map.json");
             map["site"]["rigs"][0]["doing"] = JsonNode.Parse(TacSimRigProgressTests.Cycle);
             return map;
         }

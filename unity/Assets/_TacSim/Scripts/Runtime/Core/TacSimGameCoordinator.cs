@@ -454,7 +454,7 @@ namespace TacSim.Core
             SurfaceStage.OnRigSlotSelected += _ =>
             {
                 if (_ws != null && _ws.IsConnected)
-                    SendSiteMapPull(SurfaceStage.ActiveOreFamily);
+                    AskForTheGround(SurfaceStage.ActiveOreFamily);
             };
             SurfaceStage.OnRigActBegun += ShowRigAct;
             TradeState.Rigs.OnTreasure += what =>
@@ -1250,6 +1250,7 @@ namespace TacSim.Core
 
             FollowPortFeeds();
             SendWhatWaited();
+            FollowGround();
 
             if (Hud != null && SpaceStage != null)
             {
@@ -2265,6 +2266,7 @@ namespace TacSim.Core
             TradeState?.ResetSessionState();
             if (ArenaStage != null) ArenaStage.ResetSessionState();
             if (SurfaceStage != null) SurfaceStage.ResetSessionState();
+            _siteAsks.Forget();
             if (SpaceStage != null) SpaceStage.ResetSessionState();
             if (ShipInterior != null) ShipInterior.ResetSessionState();
             if (StationWorld != null) StationWorld.ResetSessionState();
@@ -2969,6 +2971,18 @@ namespace TacSim.Core
                 RefreshBridgeHoloControlsStrip();
                 return;
             }
+            if (cmd == "ui:leave_ground")
+            {
+                Audio?.PlayUiClick();
+                LeaveTheGround();
+                return;
+            }
+            if (cmd == "ui:show_rig")
+            {
+                Audio?.PlayUiClick();
+                ShowTheRig();
+                return;
+            }
             if (cmd == "ui:sync_helm_bar")
             {
                 Hud?.SyncHelmBarMode();
@@ -3008,7 +3022,7 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayUiClick();
                     SurfaceStage?.SetOreFamilyFilter(fam);
                     if (_ws != null && _ws.IsConnected)
-                        SendSiteMapPull(fam);
+                        AskForTheGround(fam);
                     else
                         LogDisconnectedCommandNotice();
                     return;
@@ -3534,9 +3548,11 @@ namespace TacSim.Core
             {
                 if (ArenaStage != null && ArenaStage.IsArenaActive)
                     ArenaStage.ExitArena();
-                if (SurfaceStage != null && SurfaceStage.IsExcursionActive && (resolvedComp != "bay" || !SurfaceStage.RigOnGround))
+                // A ship that is off the pad has no ground under it, also with a rig that stays there.
+                bool isOffThePad = rv.TacSim != null && !rv.TacSim.Docked && !rv.TacSim.SettledPad;
+                if (SurfaceStage != null && SurfaceStage.IsExcursionActive && (resolvedComp != "bay" && resolvedComp != _groundSeenFrom || isOffThePad || !AnyRigOut))
                 {
-                    _walkedFromTheGround = SurfaceStage.RigOnGround;
+                    _walkedFromTheGround = AnyRigOut;
                     ReconcileSurfaceExcursionEnded();
                 }
 

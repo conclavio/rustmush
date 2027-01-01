@@ -1419,12 +1419,11 @@ namespace TacSim.UI
                 sb.AppendLine("• Orbital Helm: " + MushProtocol.EscapeUnityRichText(lockDesc));
             }
             if (_surface != null && _surface.IsExcursionActive)
-                sb.AppendFormat("• Surface Excursion: {0} — Rig #{1} ({2}/{3} t hopper, {4}% battery)\n",
+                sb.AppendFormat("• Surface Excursion: {0} — Rig #{1} (hopper {2}, battery {3})\n",
                     MushProtocol.EscapeUnityRichText(_surface.ActiveSiteTitle),
                     _surface.AddressedRigSlot,
-                    _surface.HopperLoadedTonnes,
-                    _surface.HopperCapacityTonnes,
-                    _surface.ChargeWords);
+                    _surface.HopperSaid,
+                    _surface.ChargeSaid);
             if (!inArena && _arena != null && _arena.IsSpectatorTheaterActive)
                 sb.AppendFormat("• Spectator Replay / Observer: Match #{0} active\n", _arena.ActiveSpectatorMatchId);
 
