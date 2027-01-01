@@ -59,12 +59,13 @@ namespace TacSim.UI
         internal string LegName(int index) => $"Leg {index + 1} to {Legs[index].Name ?? "an unknown place"}";
 
         /// <summary>`passed`, `arrives in 4 h 00 min`, `due now`, or `not reached` after the ship stopped.</summary>
-        internal string LegSays(int index)
+        /// <param name="isTimed">False while the clock of the game stands, and no end has an hour.</param>
+        internal string LegSays(int index, bool isTimed = true)
         {
             var leg = Legs[index];
             if (leg.IsDone == true) return "passed";
             if (IsStopped) return "not reached";
-            if (leg.IsDone == null || leg.SecondsLeft == null) return "arrival time unknown";
+            if (leg.IsDone == null || leg.SecondsLeft == null || !isTimed) return "arrival time unknown";
             if (leg.SecondsLeft < 1.0) return "due now";
             long minutes = Math.Max(1L, (long)Math.Floor(leg.SecondsLeft.Value / 60.0));
             return minutes < 60L ? $"arrives in {minutes} min" : minutes < 1_440L ? $"arrives in {minutes / 60L} h {minutes % 60L:00} min" : $"arrives in {minutes / 1_440L} d {minutes % 1_440L / 60L} h";
@@ -73,6 +74,34 @@ namespace TacSim.UI
         /// <summary>Why it stopped and what ends that, a line for each, or none while it goes on.</summary>
         internal IReadOnlyList<string> StoppedWords => !IsStopped ? Array.Empty<string>()
             : new[] { $"The passage stopped: {StoppedText}", "The ship goes no further until it is towed in or staff place it." };
+    }
+
+    /// <summary>The passage that a ship is cleared for and has not begun, from `voyage.pending` of its row of `hulls`. What the server did not say is null.</summary>
+    internal sealed class TacSimPassagePending
+    {
+        internal string ToName;
+        /// <summary>In seconds of the game: the whole way, and how long the drive is off on it.</summary>
+        internal long? TotalIcSecs, CoastIcSecs;
+        internal int? Legs;
+        /// <summary>The real seconds until it arrives: until it leaves, and then the whole way.</summary>
+        internal double? SecondsLeft;
+
+        /// <param name="hullsRow">The row of the ship.</param>
+        /// <param name="passed">The real seconds since the answer came.</param>
+        /// <returns>Null when no clearance is out.</returns>
+        internal static TacSimPassagePending Of(JsonNode hullsRow, JsonNode frame, double passed = 0.0)
+        {
+            var pending = hullsRow["voyage"]["pending"];
+            if (!pending.IsObject) return null;
+            var plan = pending["plan"];
+            long? Long(string key) => plan[key].IsNumber ? plan.Long(key) : (long?)null;
+            int? Whole(string key) => plan[key].IsNumber ? plan.Int(key) : (int?)null;
+            var it = new TacSimPassagePending { ToName = pending["to"].Str("port_name"), TotalIcSecs = Long("total_ic_secs"), CoastIcSecs = Long("coast_ic_secs"), Legs = Whole("leg_count") };
+            if (it.TotalIcSecs is { } whole && TacSimTravelFeeds.SecondsTo(plan["depart_ic"], frame["now_ic"], TacSimIcRate.Now, passed) is { } leaves)
+                // A clearance goes out with the next tick of the server, and its hour can have passed by then.
+                it.SecondsLeft = Math.Max(0.0, leaves) + whole / TacSimIcRate.Now;
+            return it;
+        }
     }
 
     /// <summary>When the legs of the passages in `hulls` of `port.fleet` are asked for again (doc 53 unit CL.53). The twins are the web's `voyageLegs.ts` and `voyage_legs.rs` of the terminal, and `fixtures/voyage_legs_words.json` holds the three to the same times.</summary>

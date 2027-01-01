@@ -68,10 +68,6 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>The port that a press on Depart leaves for, or null: then it opens the sailing desk. While nobody has said where she can go, the picked port stands.</summary>
-        internal string DepartsFor => _boundTradeState == null ? null
-            : BoundPort ?? (_boundTradeState.Passages.Ports == null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort) ? _boundTradeState.SelectedDestinationPort : null);
-
         /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, or the only one. Null while nobody has said, and without a pick.</summary>
         internal string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
         internal string SailVia => _boundTradeState?.Passages.Via(SailTo);

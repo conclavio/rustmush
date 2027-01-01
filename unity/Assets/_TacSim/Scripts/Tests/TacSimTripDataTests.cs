@@ -108,7 +108,7 @@ namespace TacSim.Tests
         public void AShipThatStopped_SaysWhyAndWhichLegsItDidNotReach()
         {
             var it = Now("port_fleet_stopped");
-            CollectionAssert.AreEqual(new[] { "passed", "not reached" }, Enumerable.Range(0, it.Legs.Count).Select(it.LegSays));
+            CollectionAssert.AreEqual(new[] { "passed", "not reached" }, Enumerable.Range(0, it.Legs.Count).Select((_, i) => it.LegSays(i)));
             CollectionAssert.AreEqual(new[] { "The passage stopped: carrier hull disabled into an open-epoch derelict", "The ship goes no further until it is towed in or staff place it." }, it.StoppedWords);
             Assert.AreEqual((52, 5), (it.DepartedBurnT, it.DepartedCrewDays));
         }

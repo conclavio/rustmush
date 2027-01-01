@@ -14,14 +14,17 @@ namespace TacSim.UI
         public readonly Color Fill;
         /// <summary>Without a line when its alpha is 0.</summary>
         public readonly Color Ring;
+        /// <summary>How wide the line is, in units of the board. Up to 1 it is the thinnest one that is sharp on this screen.</summary>
+        public readonly float Line;
 
-        public TacSimSkin(Color fill, Color ring)
+        public TacSimSkin(Color fill, Color ring, float line = 0f)
         {
             Fill = fill;
             Ring = ring;
+            Line = line;
         }
 
-        public bool Equals(TacSimSkin other) => Fill.Equals(other.Fill) && Ring.Equals(other.Ring);
+        public bool Equals(TacSimSkin other) => Fill.Equals(other.Fill) && Ring.Equals(other.Ring) && Line == other.Line;
 
         public static readonly TacSimSkin Panel = new TacSimSkin(TacSimPalette.PanelFill, TacSimPalette.Hairline);
         public static readonly TacSimSkin Card = new TacSimSkin(TacSimPalette.Raised(0.05f), TacSimPalette.Hairline);
@@ -98,7 +101,7 @@ namespace TacSim.UI
         public static TacSimSkin ForField(Color now) => (new Hsl(now).Red ? Bad : Field).At(now.a);
 
         /// <summary>With the pointer on it, or held down.</summary>
-        public TacSimSkin Touched(bool held) => new TacSimSkin(Lift(Fill, held ? 0.16f : 0.08f), Lift(Ring, held ? 0.40f : 0.28f));
+        public TacSimSkin Touched(bool held) => new TacSimSkin(Lift(Fill, held ? 0.16f : 0.08f), Lift(Ring, held ? 0.40f : 0.28f), Line);
 
         private static Color Lift(Color color, float by)
         {
@@ -118,7 +121,7 @@ namespace TacSim.UI
             var ring = Ring;
             fill.a = alpha;
             ring.a = alpha < 0.35f ? 0f : Mathf.Min(1f, alpha + 0.25f);
-            return new TacSimSkin(fill, ring);
+            return new TacSimSkin(fill, ring, Line);
         }
 
         private static bool Same(Color a, Color b) =>

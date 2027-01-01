@@ -555,8 +555,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(hud.QuestJournal.GetTrackedActiveQuest(), out string tracker, out bool stocked));
                 StringAssert.StartsWith(Says, tracker);
                 Assert.IsFalse(stocked);
-                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(trade, out var strip));
-                StringAssert.StartsWith(Says, strip.FormatInlineSummary());
                 StringAssert.Contains(Says, TacSimQuestJournal.DepartureMarkup(trade, hud.BoundPort));
 
                 hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: true);

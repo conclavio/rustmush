@@ -332,36 +332,7 @@ namespace TacSim.Tests
                     stage.Push("arena.map", ScreenStage.Fixture("cockpit/arena_map.json"));
                 }),
             },
-            new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take helm")) },
-            Approach("space-approach-site", "Ahuna Flank"),
-            Approach("space-approach-port", "Stickney Yards"),
-            new ScreenPicture
-            {
-                Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
-                Go = Ways(Press("Take helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
-            },
         };
-
-        /// <summary>The view from outside the ship, at the end of her passage from Ceres.</summary>
-        private static ScreenPicture Approach(string id, string port) => new ScreenPicture
-        {
-            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = $"FINAL APPROACH (95%)  ·  {port}", Go = Ways(Press("Take helm")),
-            Before = stage =>
-            {
-                OnTheFirstLeg(stage);
-                var voyage = stage.Server.Frames["port.trade"]["ship"]["voyage"];
-                voyage["destination"] = JsonNode.FromString(port);
-                voyage["leg"] = voyage["legs"] = JsonNode.FromLong(1);
-                voyage["progress_permille"] = JsonNode.FromLong(950);
-                // So long that she comes no nearer while the picture is taken.
-                voyage["eta_real_seconds"] = JsonNode.FromLong(3600);
-            },
-        };
-
-        private static void InSpace(ScreenStage stage)
-        {
-            foreach (string name in new[] { "cockpit", "holotank" }) stage.Server.Frames[$"space.{name}"] = ScreenStage.Fixture($"space/space_{name}.json");
-        }
 
         /// <summary>The player sits in a tank of the simulator.</summary>
         private static void Seat(ScreenStage stage)
@@ -398,7 +369,8 @@ namespace TacSim.Tests
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
             .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
-            .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures()).ToArray();
+            .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures())
+            .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures()).ToArray();
     }
 }
 #endif

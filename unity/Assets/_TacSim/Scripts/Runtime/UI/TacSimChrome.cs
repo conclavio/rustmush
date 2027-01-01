@@ -163,7 +163,7 @@ namespace TacSim.UI
             float shift = OffTheMiddle * pixel;
             var box = new Rect(rect.x + shift, rect.y + shift, rect.width, rect.height);
             if (skin.Fill.a > 0f) Fill(vh, box, skin.Fill, corner, pixel);
-            if (skin.Ring.a > 0f) Ring(vh, box, skin.Ring, corner, LineWidth(scale), pixel, _dashed ? scale : 0f);
+            if (skin.Ring.a > 0f) Line(vh, box, skin.Ring, corner, LineWidth(scale, skin.Line), pixel, _dashed ? scale : 0f);
             if (_barLeft > 0f) Bar(vh, box, _bar, corner, pixel, Mathf.Round(BarHeight * scale) * pixel, _barLeft);
             if (_focus) Focus(vh, box, corner, scale, pixel);
         }
@@ -184,6 +184,20 @@ namespace TacSim.UI
                 Ring(vh, new Rect(box.x - by, box.y - by, box.width + 2f * by, box.height + 2f * by), TacSimPalette.Cyan, Mathf.Max(radius - inside, 1), line, pixel, 0f);
             }
         }
+
+        /// <summary>A line inside the edge of the box. One that is wider than the texture has a corner for is drawn as more of them, each a pixel further in.</summary>
+        private static void Line(VertexHelper vh, Rect box, Color32 color, int corner, int width, float pixel, float dashes)
+        {
+            int one = Mathf.Min(width, TacSimChromeTexture.WidestLine);
+            for (int inside = 0; inside <= width - one; inside++)
+            {
+                float by = inside * pixel;
+                Ring(vh, new Rect(box.x + by, box.y + by, box.width - 2f * by, box.height - 2f * by), color, corner == 0 ? 0 : Mathf.Max(corner - inside, 1), one, pixel, dashes);
+            }
+        }
+
+        /// <summary>The same for a skin with a line of its own, which is wide on every screen: 2, 3 and 3 pixels at 100%, 125% and 150%.</summary>
+        internal static int LineWidth(float scale, float line) => line <= 1f ? LineWidth(scale) : Mathf.Max(LineWidth(scale), Mathf.FloorToInt(line * scale + 0.5f));
 
         /// <summary>
         /// Whole pixels, so that the line is as sharp and as bright on every side: one, and two from 175% on.

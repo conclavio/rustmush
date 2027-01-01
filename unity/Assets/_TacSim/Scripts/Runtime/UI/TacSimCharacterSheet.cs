@@ -1889,7 +1889,7 @@ namespace TacSim.UI
                     sb.AppendFormat("Hopper: <b>{0} / {1} t</b>  |  Battery: <b>{2}%</b>\n",
                         _surface.HopperLoadedTonnes,
                         _surface.HopperCapacityTonnes,
-                        _surface.BatteryPct);
+                        _surface.ChargeWords);
                     sb.AppendFormat("Ore Filter: <b>{0}</b>  |  Hold Free: <b>{1} t</b>\n\n",
                         MushProtocol.EscapeUnityRichText(_surface.ActiveOreFamily.ToUpperInvariant()),
                         _surface.HoldUnreservedTonnes);

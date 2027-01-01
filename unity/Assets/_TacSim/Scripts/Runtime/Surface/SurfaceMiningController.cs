@@ -24,7 +24,10 @@ namespace TacSim.Surface
         public int Slot;
         public string Mark = string.Empty;
         public string Line = string.Empty;
-        public int ChargePct = 100;
+        /// <summary>Null when the server did not say.</summary>
+        public int? ChargePct;
+        /// <summary>`71`, or `?`.</summary>
+        public string ChargeWords => ChargePct?.ToString() ?? "?";
         public int HopperLoadedTonnes;
         public int HopperCapacityTonnes;
         public bool OnGround;
@@ -126,7 +129,10 @@ namespace TacSim.Surface
         public int AuthoritativeSiteCellY { get; private set; } = 128;
         public int HopperLoadedTonnes { get; private set; }
         public int HopperCapacityTonnes { get; private set; } = 6;
-        public int BatteryPct { get; private set; } = 100;
+        /// <summary>The charge of the rig that the orders go to, or null while nobody has said it.</summary>
+        public int? ChargePct { get; private set; }
+        /// <summary>`71`, or `?`.</summary>
+        public string ChargeWords => ChargePct?.ToString() ?? "?";
         public int HoldUnreservedTonnes { get; private set; } = 86;
         public string StatusSummaryLine { get; private set; } = "Rig 1 cradled in Dray-P Vehicle Bay.";
 
@@ -334,7 +340,7 @@ namespace TacSim.Surface
             PresenceLine = string.Empty;
             OtherRigsLine = string.Empty;
             HopperLoadedTonnes = 0;
-            BatteryPct = 100;
+            ChargePct = null;
             StatusSummaryLine = "Rig 1 cradled in Dray-P Vehicle Bay.";
             if (_padRoot != null) _padRoot.gameObject.SetActive(false);
             if (_roverRouteLine != null)
@@ -1056,11 +1062,13 @@ namespace TacSim.Surface
             return true;
         }
 
+        private static int? ChargeOf(JsonNode rig) => rig["charge_pct"].IsNumber ? Mathf.Clamp(rig.Int("charge_pct"), 0, 100) : (int?)null;
+
         private void ApplyRigRowNode(JsonNode rig)
         {
             if (rig == null || !rig.IsObject) return;
-            if (rig.ContainsKey("charge_pct") && !rig["charge_pct"].IsNull)
-                BatteryPct = Mathf.Clamp(rig.Int("charge_pct", BatteryPct), 0, 100);
+            // The status of a rig has no such key at all, and then the map's word stands.
+            if (rig.ContainsKey("charge_pct")) ChargePct = ChargeOf(rig);
 
             if (TryReadHopper(rig, out int loaded, out int capacity))
             {
@@ -1281,7 +1289,7 @@ namespace TacSim.Surface
                             Slot = rSlot,
                             Mark = r.Str("mark", string.Empty),
                             Line = rigLine,
-                            ChargePct = r.ContainsKey("charge_pct") && !r["charge_pct"].IsNull ? Mathf.Clamp(r.Int("charge_pct", 100), 0, 100) : 100,
+                            ChargePct = ChargeOf(r),
                             HopperLoadedTonnes = hopLoaded,
                             HopperCapacityTonnes = hopCap,
                             OnGround = onGround,
@@ -1316,6 +1324,7 @@ namespace TacSim.Surface
                         ActivePlanSteps = mPlan.IsObject ? Math.Max(0, mPlan.Int("steps", 0)) : 0;
                         HasActivePlan = mPlan.IsObject && (!string.IsNullOrEmpty(ActivePlanSummary) || ActivePlanSteps > 0);
                         ActiveQueuedSummary = matchedRig.Str("queued", string.Empty).Trim();
+                        ChargePct = ChargeOf(matchedRig);
                         ApplyRigRowNode(matchedRig);
                         NoteRigAct(matchedRig);
                         if (matchedRig["cell"].IsArray && matchedRig["cell"].AsArray().Count >= 2)

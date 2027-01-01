@@ -226,6 +226,8 @@ namespace TacSim.Net
         public event Action<int> OnMailNoticeReceived;
         public event Action<TacSim.UI.TacSimLogLine, bool, bool> OnSystemLineWithMarkupReceived; // (the line with its type, another person wrote a part of it, it answers no command)
         public event Action<string> OnSystemLineReceived;
+        /// <summary>A line of the game that offers commands, such as one that asks whether the player really means it: the line, and the commands.</summary>
+        internal event Action<string, IReadOnlyList<string>> OnCommandsOffered;
         public event Action<string, JsonNode> OnPanelUpdated;
         /// <summary>The answer to `+ship/order check` or `+ship/order file`. It is pushed to the connection that sent the command.</summary>
         public event Action<JsonNode> OnPlanAnswered;
@@ -992,6 +994,7 @@ namespace TacSim.Net
                         OnSystemLineWithMarkupReceived?.Invoke(TacSim.UI.TacSimLogLine.OfServer(TagOf(d), sysPlain, sysRich, FrameSentMs),
                             MushProtocol.HasPlayerText(d), MushProtocol.IsArenaNotice(d));
                         OnSystemLineReceived?.Invoke(sysPlain);
+                        if (!MushProtocol.HasPlayerText(d) && MushProtocol.OfferedCommands(d) is { Count: > 0 } offered) OnCommandsOffered?.Invoke(sysPlain, offered);
                     }
                     break;
 

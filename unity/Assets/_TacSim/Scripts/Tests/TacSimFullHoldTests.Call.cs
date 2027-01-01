@@ -122,9 +122,9 @@ namespace TacSim.Tests
             // Nor do the lines about the ship, and what the board says of it.
             StringAssert.Contains("Metals 76 t aboard, the purchase is not recorded yet", Journal.TrackerDetailSnapshot);
             StringAssert.DoesNotContain("✓", Journal.TrackerDetailSnapshot);
-            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var sailing));
-            Assert.IsTrue(sailing.CargoRequired && sailing.CargoOk);
-            StringAssert.DoesNotContain("✓", sailing.FormatInlineSummary());
+            Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out string sailing, out _);
+            StringAssert.DoesNotContain("✓", sailing);
+            StringAssert.DoesNotContain("CARGO MISSING", sailing);
             StringAssert.Contains("60 t of metal concentrate aboard for Stickney Yards, the purchase is not recorded yet. Do not sell it here.", Band);
 
             Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);

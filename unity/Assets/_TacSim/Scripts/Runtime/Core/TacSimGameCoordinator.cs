@@ -1343,18 +1343,6 @@ namespace TacSim.Core
             return CameraRig != null ? CameraRig.BridgeHoloZoomFactor : 1f;
         }
 
-        private void CycleBridgeHoloTableMode()
-        {
-            if (ShipInterior == null) return;
-            if (Audio != null) Audio.PlayUiClick();
-            var mode = ShipInterior.CycleHoloDisplayMode();
-            string shortLbl = mode == BridgeHoloMode.SolarSystem
-                ? "HOLO: SOLAR"
-                : (mode == BridgeHoloMode.LocalBubble ? "HOLO: LOCAL" : "HOLO: AUTO");
-            Hud?.UpdateBridgeHoloModeLabel(shortLbl);
-            Hud?.FloatingCallouts?.ShowCallout($"BRIDGE HOLO-TABLE: {shortLbl}", new Color(0.38f, 0.92f, 1f, 1f), 1.5f);
-        }
-
         public void SyncStageDirectorForTests(bool isAboardShip = false) => _stageDirector?.SyncFrame(isAboardShip, isTextInputFocused: false);
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey) => HandleSpaceCombatHotkey(actionKey);
@@ -1473,9 +1461,8 @@ namespace TacSim.Core
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
             {
-                string nextFam = SurfaceStage.CycleOreFamily(dir);
+                SurfaceStage.CycleOreFamily(dir);
                 Hud?.Overlays?.RefreshSurfaceHud();
-                Hud?.RefreshUnifiedFocusAndStanceFeedback($"Scan Family: {nextFam.ToUpperInvariant()} [Tab]");
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
             {
@@ -1486,11 +1473,10 @@ namespace TacSim.Core
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
             {
                 if (ArenaStage.State.IsWreck) return;
-                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out int idx, out int total) &&
+                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out _, out _) &&
                     MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
                 {
                     HandleArenaCockpitVerb($"lock {safeDes}");
-                    Hud?.RefreshUnifiedFocusAndStanceFeedback($"Lock: {safeDes} ({idx}/{total})");
                 }
             }
             else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
@@ -1597,6 +1583,7 @@ namespace TacSim.Core
             if (Hud == null) return;
             TacSimActiveStage stage = overrideStage ?? ActiveStage;
             Hud.Stage = stage;
+            FollowHelm();
 
             // Update corner tactical minimap (self-throttled inside SyncMinimap)
             if (Hud.Minimap != null)
@@ -1752,208 +1739,12 @@ namespace TacSim.Core
                 }
                 case TacSimActiveStage.ShipHelmSeated:
                 {
-                    bool ownSpaceWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-                    bool ownSpaceDocking = !ownSpaceWrecked && SpaceStage != null && SpaceStage.IsDockingActive;
-                    float throttleFrac = (!ownSpaceWrecked && !ownSpaceDocking && SpaceStage != null) ? Mathf.Clamp01(SpaceStage.ThrottlePermille / 1000f) : 0f;
-                    int tank = TradeState != null ? TradeState.TankTonnes : 0;
-                    int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
-                    string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
-                    bool hasVoyage = TradeState != null && TradeState.HasPassage;
-                    bool tellsWhere = TradeState != null && TradeState.IsAwayOrCleared;
-                    var where = TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime) : (Place: string.Empty, Arrival: string.Empty);
-                    string vitalsTag = (!hasVoyage && SpaceStage != null && SpaceStage.HasHullVitals)
-                        ? $" | HULL {SpaceStage.HullIntegrityPct}%{(SpaceStage.HasDeltaV ? $" · dV {SpaceStage.DeltaVMps}" : string.Empty)}"
-                        : string.Empty;
-                    string orbSub = ownSpaceWrecked
-                        ? "HULL WRECKED | SYSTEMS OFFLINE"
-                        : (ownSpaceDocking
-                            ? $"6-DOF DOCKING{vitalsTag}"
-                            : (tellsWhere
-                                ? where.Place
-                                : $"EMCON {emcon}{vitalsTag}"));
-                    int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
-                    string contacts = $"CONTACTS: {contactsCount} | [M] CHART";
-                    string orbFooter = ownSpaceWrecked
-                        ? "HULL WRECKED | SENSORS OFFLINE"
-                        : where.Arrival.Length == 0 ? contacts
-                        : contactsCount > 0 ? $"{where.Arrival} | TGT:{contactsCount}"
-                        : where.Arrival;
-                    bool isOrbitalCam = CameraRig != null &&
-                        (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
-                    Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime, SpaceStage);
-                    Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                    ShipInterior?.ApplyVoyageTransitToHolotank(
-                        hasVoyage,
-                        TradeState?.VoyageOrigin,
-                        TradeState?.VoyageDestination,
-                        hasVoyage ? TradeState.GetVoyageProgress01() : 0f,
-                        TradeState?.VoyageFlight);
-                    if (hasVoyage && TradeState.IsOnPassage && SpaceStage != null)
-                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin, TradeState.VoyageFlight);
-                    // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
-                    else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
-                        SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
-                    string orbBaseTitle = !string.IsNullOrEmpty(HullBadge)
-                        ? HullBadge
-                        : "HELM ACTIVE";
-                    float displayDriveFrac = throttleFrac;
-                    string displayDriveLabel = $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%";
-                    if (TradeState != null && TradeState.IsOnPassage && !ownSpaceWrecked && !ownSpaceDocking)
-                    {
-                        SpaceFlightController.ComputeFlipBurnTelemetry(
-                            false,
-                            TradeState.GetVoyageProgress01(),
-                            out var hudBurnPhase,
-                            out _,
-                            out float hudPlumeMul,
-                            TradeState.VoyageFlight);
-                        displayDriveFrac = Mathf.Clamp01(hudPlumeMul);
-                        displayDriveLabel = SpaceFlightController.FormatOrbitalBurnPhaseTag(hudBurnPhase);
-                    }
-                    Hud.UnitFrames.UpdatePlayerFrame(
-                        ownSpaceWrecked ? "WRECK" : (ownSpaceDocking ? "DOCK" : "ORB"),
-                        ownSpaceWrecked ? new Color(0.66f, 0.14f, 0.12f, 0.96f) : new Color(0.18f, 0.34f, 0.64f, 0.96f),
-                        ownSpaceWrecked ? $"{orbBaseTitle} [WRECK]" : orbBaseTitle,
-                        orbSub,
-                        ownSpaceWrecked ? 0f : displayDriveFrac,
-                        ownSpaceWrecked ? "DRIVE OFFLINE" : (ownSpaceDocking ? "RCS DOCKING" : displayDriveLabel),
-                        ownSpaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.92f, 0.48f, 0.16f, 0.95f),
-                        tank / (float)tankCap,
-                        $"REACTION {tank}/{tankCap} t",
-                        new Color(0.24f, 0.72f, 0.94f, 0.95f),
-                        orbFooter);
-
-                    if (SpaceStage != null && SpaceStage.IsDockingActive && SpaceStage.ActiveDockingSession != null)
-                    {
-                        var dock = SpaceStage.ActiveDockingSession;
-                        var gates = dock.EvaluateGates();
-                        bool closureDanger = dock.VzMmps > DockingClientSession.GateClosureMaxMmps;
-                        string dockTitle = !string.IsNullOrEmpty(dock.TargetLabel) ? dock.TargetLabel : "DOCKING PORT";
-                        string dockSub = ownSpaceWrecked
-                            ? $"Z {dock.DzMm}mm · RCS OFFLINE"
-                            : $"Z {dock.DzMm}mm · Clos {dock.VzMmps}mm/s{(closureDanger ? " · OVER-SPEED!" : string.Empty)}";
-                        string dockBar = ownSpaceWrecked
-                            ? "HULL WRECKED · RCS OFFLINE"
-                            : (gates.AllGreen ? "5/5 CAPTURE READY" : $"{gates.GreenCount}/5 GATES");
-                        Color dockBadgeCol = (ownSpaceWrecked || closureDanger)
-                            ? new Color(0.76f, 0.20f, 0.18f, 0.96f)
-                            : (gates.AllGreen ? new Color(0.14f, 0.56f, 0.36f, 0.96f) : new Color(0.16f, 0.44f, 0.64f, 0.96f));
-                        Color dockBarCol = (ownSpaceWrecked || closureDanger)
-                            ? new Color(0.92f, 0.28f, 0.24f, 0.95f)
-                            : (gates.AllGreen ? new Color(0.22f, 0.88f, 0.52f, 0.95f) : new Color(0.28f, 0.78f, 0.96f, 0.95f));
-                        Hud.UnitFrames.SetTarget(
-                            "DOCK",
-                            dockBadgeCol,
-                            dockTitle,
-                            dockSub,
-                            ownSpaceWrecked ? 0f : gates.GreenCount / 5f,
-                            dockBar,
-                            dockBarCol,
-                            "BRAKE",
-                            () => SpaceStage.TriggerDockingBrakePulse(),
-                            ownSpaceWrecked ? "RCS OFF" : (dock.DampenersOn ? "DAMP ON" : "DAMP OFF"),
-                            () => SpaceStage.TriggerDockingDampenerToggle(),
-                            "ABORT",
-                            () => SpaceStage.TriggerDockingAbort());
-                        var session = SpaceStage.OrderGate("+helm/dock abort");
-                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
-                            (session, dock.VzMmps > 0), (session, true), (session, !SpaceStage.IsDockingTapeWithServer));
-                    }
-                    else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
-                    {
-                        var lk = SpaceStage.ActiveLock;
-                        double rangeKm = lk.RangeM / 1000.0;
-                        bool spaceWrecked = ownSpaceWrecked;
-                        bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
-                        bool lockedIsNeutral = lockedNonThreat && !lockedIsDerelict && SpaceStage.IsLockedContactNeutral();
-                        bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict && !lockedIsNeutral;
-                        bool inPdc = !spaceWrecked && !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
-                        string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
-                        string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
-                            ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
-                            : string.Empty;
-                        bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
-                        bool lockedIsTowed = lockedIsDerelict && SpaceStage.IsTowedContact(lk.ShipId);
-                        string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
-                        Color tgtCrestCol = lockedIsDerelict
-                            ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
-                            : (lockedIsFriendly
-                                ? new Color(0.16f, 0.48f, 0.72f, 0.96f)
-                                : (lockedIsNeutral
-                                    ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
-                                    : new Color(0.72f, 0.22f, 0.18f, 0.96f)));
-                        string tgtSubRole = spaceWrecked
-                            ? "OFFLINE"
-                            : (lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : (lockedIsNeutral ? "NEUTRAL" : lk.Facet.ToUpperInvariant())));
-                        string tgtBarTxt = spaceWrecked
-                            ? "HULL WRECKED"
-                            : (lockedIsDerelict
-                                ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
-                                : (lockedIsFriendly ? "FRIENDLY SHIP" : (lockedIsNeutral ? "NEUTRAL SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})")));
-                        Color tgtBarCol = spaceWrecked
-                            ? new Color(0.76f, 0.18f, 0.16f, 0.95f)
-                            : (lockedIsDerelict
-                                ? new Color(0.22f, 0.86f, 0.62f, 0.95f)
-                                : (lockedIsFriendly
-                                    ? new Color(0.24f, 0.72f, 0.94f, 0.95f)
-                                    : (lockedIsNeutral
-                                        ? new Color(0.56f, 0.72f, 0.84f, 0.95f)
-                                        : new Color(0.88f, 0.32f, 0.24f, 0.95f))));
-                        string act1Label = lockedIsDerelict
-                            ? (lockedIsTowed ? "RELEASE" : "TOW")
-                            : ((lockedIsFriendly || lockedIsNeutral) ? "HAIL" : "BEAM");
-                        string safeLock = safeMatchToken ? " " + safeMatchId : string.Empty;
-                        string act1 = lockedIsDerelict
-                            ? (lockedIsTowed ? "+helm/tow release" : "+helm/tow" + safeLock)
-                            : ((lockedIsFriendly || lockedIsNeutral) ? "+tac/hail" : "+tac/beam") + safeLock;
-                        string act3 = (lockedIsDerelict ? "+helm/approach" : "+tac/hail") + safeLock;
-                        Hud.UnitFrames.SetTarget(
-                            tgtCrest,
-                            tgtCrestCol,
-                            string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
-                            $"{rangeKm:0.0} km | {tgtSubRole}{pdcPart}{closePart}",
-                            spaceWrecked ? 0f : 1.0f,
-                            tgtBarTxt,
-                            tgtBarCol,
-                            act1Label,
-                            () => GivePanelCommand(act1),
-                            "SCAN",
-                            () => GivePanelCommand("+tac/scan"),
-                            lockedIsDerelict ? "APPROACH" : "HAIL",
-                            () => GivePanelCommand(act3));
-                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
-                            (lockedIsDerelict && !lockedIsTowed ? SpaceStage.TowGate(lk.ShipId) : SpaceStage.OrderGate(act1), true),
-                            (SpaceStage.OrderGate("+tac/scan"), true),
-                            (SpaceStage.OrderGate(act3), true));
-                    }
-                    else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
-                    {
-                        string rk = SpaceStage.SelectedRockId;
-                        bool spaceWrecked = ownSpaceWrecked;
-                        Hud.UnitFrames.SetTarget(
-                            "ROCK",
-                            new Color(0.56f, 0.42f, 0.14f, 0.96f),
-                            $"ASTEROID {rk}",
-                            "Zero-G Ore Pocket",
-                            spaceWrecked ? 0f : 1f,
-                            spaceWrecked ? "HULL WRECKED" : "MINING TARGET",
-                            spaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.86f, 0.66f, 0.22f, 0.95f),
-                            "MATCH VEL",
-                            () => GivePanelCommand($"+helm/match {rk}"),
-                            "LASER",
-                            () => ExecutePlayerCommand("space:mine_laser"));
-                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
-                            (SpaceStage.OrderGate("+helm/match"), true), (SpaceStage.OrderGate("+mine/laser"), true));
-                    }
-                    else
-                    {
-                        Hud.UnitFrames.ClearTarget();
-                    }
+                    SyncHelmFrames();
                     break;
                 }
                 case TacSimActiveStage.PlanetarySurface:
                 {
-                    int batt = SurfaceStage != null ? SurfaceStage.BatteryPct : 100;
+                    int? batt = SurfaceStage != null ? SurfaceStage.ChargePct : null;
                     int hop = SurfaceStage != null ? SurfaceStage.HopperLoadedTonnes : 0;
                     int hopCap = SurfaceStage != null ? Mathf.Max(1, SurfaceStage.HopperCapacityTonnes) : 6;
                     Hud.UnitFrames.UpdatePlayerFrame(
@@ -1961,9 +1752,9 @@ namespace TacSim.Core
                         new Color(0.48f, 0.34f, 0.14f, 0.96f),
                         $"ROVER RIG {SurfaceStage?.AddressedRigSlot ?? 1}",
                         SurfaceStage?.ActiveSiteTitle ?? "Planetary Surface",
-                        batt / 100f,
-                        $"BATTERY {batt}%",
-                        batt > 30 ? new Color(0.24f, 0.78f, 0.44f, 0.95f) : new Color(0.92f, 0.32f, 0.22f, 0.95f),
+                        (batt ?? 0) / 100f,
+                        $"BATTERY {batt?.ToString() ?? "?"}%",
+                        batt == null ? new Color(0.5f, 0.56f, 0.62f, 0.95f) : batt > 30 ? new Color(0.24f, 0.78f, 0.44f, 0.95f) : new Color(0.92f, 0.32f, 0.22f, 0.95f),
                         hop / (float)hopCap,
                         $"HOPPER {hop}/{hopCap} t",
                         new Color(0.24f, 0.74f, 0.92f, 0.95f),
@@ -3269,6 +3060,7 @@ namespace TacSim.Core
                 RefreshBridgeHoloControlsStrip();
                 return;
             }
+            if (TurnsBridgeHoloTable(cmd)) return;
             if (cmd == "ui:holo_zoom_in")
             {
                 Audio?.PlayUiClick();
@@ -3519,12 +3311,6 @@ namespace TacSim.Core
                 PlotShipWayfinderRoute(cmd == "action:goto_bay" ? "bay" : "bridge", autoWalk: true);
                 return;
             }
-            if (cmd == "action:undock_selected")
-            {
-                // Nobody picked a port, or the hour that was typed for it cannot be read: nothing departs, and the player sees it on the sailing desk.
-                ExecutePlayerCommand(Hud?.UndockLine ?? "ui:open_sailing");
-                return;
-            }
             if (cmd == "action:start_docking")
             {
                 // When underway in space, prefer the active space site or the player's selected
@@ -3609,65 +3395,6 @@ namespace TacSim.Core
             if (cmd.TrimStart().StartsWith("sim ", StringComparison.OrdinalIgnoreCase)) _simulatorFeed.Refresh();
         }
 
-        private void SitAtBridgeHelm()
-        {
-            Player.IsSeatedAtHelm = true;
-            Hud?.SetFocusedInteractable(null);
-            _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-            if (ShipInterior.HelmSeatStandSpot != null)
-                Player.TeleportTo(ShipInterior.HelmSeatStandSpot.position, 0f);
-
-            bool underWay = !_hullIsDocked;
-            CameraRigMode targetCam = (underWay && !_playerChoseBridgeInteriorForCurrentVoyage)
-                ? CameraRigMode.OrbitalExterior
-                : CameraRigMode.ShipBridgeHolo;
-            if (TradeState != null && TradeState.IsOnPassage && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
-            {
-                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin, TradeState.VoyageFlight);
-            }
-            if (CameraRig != null)
-            {
-                CameraRig.AmbientOrbitalDriftEnabled = underWay && targetCam == CameraRigMode.OrbitalExterior;
-                CameraRig.SetMode(targetCam);
-            }
-            _stageDirector?.ApplySoundscapeForCamera(targetCam, isAboardShip: true);
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Hud.UpdateVoyageTransitBar(TradeState, targetCam == CameraRigMode.OrbitalExterior || targetCam == CameraRigMode.OrbitalTacticalHigh, Time.unscaledTime, SpaceStage);
-            Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
-
-            // Whoever may not assign the stations keeps the one they hold.
-            const string takeCommand = "+helm/station command";
-            if (_ws != null && _ws.IsConnected && (!SpaceStage.HasOrderFrame || SpaceStage.OrderGate(takeCommand).Interactable))
-                _ws.SendLine(takeCommand);
-        }
-
-        private void StandFromHelm()
-        {
-            SpaceStage.StopDockingSession();
-            Player.IsSeatedAtHelm = false;
-            string activeComp = !string.IsNullOrEmpty(_serverShipCompartment)
-                ? _serverShipCompartment
-                : (ShipInterior != null && !string.IsNullOrEmpty(ShipInterior.ActiveCompartmentId)
-                    ? ShipInterior.ActiveCompartmentId
-                    : "bridge");
-            if (string.Equals(activeComp, "bridge", StringComparison.OrdinalIgnoreCase))
-            {
-                if (ShipInterior != null && ShipInterior.HelmDismountSpot != null)
-                    Player.TeleportTo(ShipInterior.HelmDismountSpot.position, -30f);
-            }
-            else if (ShipInterior != null && Player != null)
-            {
-                string physComp = ShipInterior.TryFindContainingCompartment(Player.transform.position, activeComp, hysteresisM: 0.35f);
-                if (!string.Equals(physComp, activeComp, StringComparison.OrdinalIgnoreCase))
-                    Player.TeleportTo(ShipInterior.GetCompartmentSpawnWorldPos(activeComp), 180f);
-            }
-            if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
-            _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-            CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
-            _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ThirdPersonWalk, isAboardShip: true);
-            Hud.RefreshContextualQuickActions($"interior:{activeComp}", isSeatedAtHelm: false);
-        }
-
         private void SetCameraMode(CameraRigMode mode)
         {
             bool underWay = !_hullIsDocked;
@@ -3694,18 +3421,6 @@ namespace TacSim.Core
             RefreshBridgeHoloControlsStrip();
         }
 
-        private void RefreshBridgeHoloControlsStrip()
-        {
-            if (Hud == null) return;
-            bool showHoloStrip = Player != null &&
-                                 Player.IsSeatedAtHelm &&
-                                 CameraRig != null &&
-                                 CameraRig.Mode == CameraRigMode.ShipBridgeHolo;
-            float zoomFactor = CameraRig != null ? CameraRig.BridgeHoloZoomFactor : 1.0f;
-            string modeLbl = ShipInterior != null ? $"Holo: {ShipInterior.ActiveHoloMode}" : "Holo: Auto";
-            Hud.UpdateBridgeHoloControlsStrip(showHoloStrip, zoomFactor, modeLbl, TradeState);
-        }
-
         /// <summary>The room can tell that she has left before the feed tells when she arrives.</summary>
         private bool _arrivalTimeUntold;
 
@@ -3728,7 +3443,11 @@ namespace TacSim.Core
             if (!_isAboardShip) return;
             bool launched = allowCinematic && wasDocked && !_hullIsDocked && TradeState?.BerthState != "elsewhere";
             bool arrived = !wasDocked && _hullIsDocked;
-            if (wasDocked && !_hullIsDocked) SurfaceStage?.ForgetSite();
+            if (wasDocked && !_hullIsDocked)
+            {
+                SurfaceStage?.ForgetSite();
+                TradeState?.Rigs.ForgetSite();
+            }
 
             if (launched)
             {

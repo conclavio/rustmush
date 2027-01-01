@@ -128,18 +128,6 @@ namespace TacSim.Tests
 
         // ---- At the port of sale ----
 
-        [Test]
-        public void DockedInTheHelmsSeat_TheWayOutIsOnTheBar()
-        {
-            Trade.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
-            ShipAt("", 0, ToStickney, "under_way");
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsFalse(Bar.Exists(label => label.IndexOf("ashore", System.StringComparison.OrdinalIgnoreCase) >= 0), string.Join("|", Bar));
-            // No quest asks for it.
-            ShipAt("stickney", 0);
-            Assert.IsTrue(Bar.Contains("Step ashore"), string.Join("|", Bar));
-        }
-
         [TestCase(76)]
         [TestCase(20)]
         public void WhereTheGoodsAreSold_TheQuestLeadsOutOfTheShipToTheStepsOwnRoom(int aboard)
@@ -153,8 +141,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Journal.TryGetMinimapObjective(out string room, out _, out _));
             Assert.AreEqual("room.p07_receiving", room);
             Assert.AreEqual("room.p07_receiving", Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsTrue(Bar.Contains("[Q] Step ashore"), string.Join("|", Bar));
+            Assert.IsNotNull(TacSimHelmAshore.Of(Hud), "then the panel at the helm says it, and `Step ashore` has the diamond");
         }
 
         [Test]
@@ -254,8 +241,8 @@ namespace TacSim.Tests
             ShipAt("ceres");
             HasQuests(fittings, completed: string.Join(",", new[] { "01_coop_enroll", "05_refit_prospector", "08_preflight", "06_surface_mining", "07_sell_mined_ore", "02_provisions_fuel", "03_metals_delivery" }
                 .Select(step => Done($"tacsim.quests.guided_onboarding/quest.guide_{step}"))));
-            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var readiness));
-            Assert.IsFalse(readiness.CargoRequired);
+            Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
+            foreach (string word in new[] { "fittings", "aboard", "buy" }) StringAssert.DoesNotContain(word, Hud.SailingQuestBannerText.ToLowerInvariant());
 
             // Until the player picks that quest.
             Journal.CycleTrackedQuest();
@@ -391,16 +378,12 @@ namespace TacSim.Tests
                 ""hull_id"": ""#77"", ""hull_name"": ""Phoenix"", ""unit"": ""tacsim.unit.dray_p"", ""class"": ""Dray"", ""room"": ""{deck}"", ""docked"": true, ""port"": ""stickney"" }} }} }}")));
             ShipAt("stickney");
             Assert.IsFalse(_coord.Player.IsSeatedAtHelm);
-            var line = Hud.GetComponentsInChildren<Text>(true).Single(text => text.text == Hud.ActiveFocusSummarySnapshot);
-            StringAssert.Contains("ARRIVED", line.text);
-            Assert.IsTrue(line.supportRichText);
-            StringAssert.Contains("Stickney Yards", Hud.ActiveFocusSummarySnapshot);
+            Assert.AreEqual("Stickney Yards", Trade.RecentArrivalPort);
             int slot = Bar.IndexOf("Step ashore");
             Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
             Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
             Assert.AreEqual("+ship/leave", _sent.Last());
-            StringAssert.DoesNotContain("ARRIVED", line.text);
-            Assert.IsFalse(line.supportRichText);
+            Assert.AreEqual(string.Empty, Trade.RecentArrivalPort);
         }
 
         [Test]

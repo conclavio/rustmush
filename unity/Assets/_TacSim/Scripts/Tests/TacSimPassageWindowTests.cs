@@ -66,9 +66,9 @@ namespace TacSim.Tests
             _coord.Hud.TriggerSailingArrivalForTests();
             Follow();
 
-            // The bar at the helm and the hot bar send the voyage that the desk shows.
+            // The clearance from anywhere is for the voyage that the desk shows.
             int before = _sent.Count;
-            _coord.ExecutePlayerCommand("action:undock_selected");
+            _coord.ExecutePlayerCommand(Trade.Passages.Command("+ship/undock", "isidis"));
             Assert.AreEqual(before, _sent.Count);
             var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
             string takes = $"Takes {passage.Int("burn_t")} of {passage.Int("tank_t")} t of fuel";
@@ -77,7 +77,7 @@ namespace TacSim.Tests
                 .GetComponentInChildren<UnityEngine.UI.Text>(true).text;
             StringAssert.Contains(takes, strip);
             StringAssert.Contains("nobody can call her back", strip);
-            _coord.ExecutePlayerCommand("action:undock_selected");
+            _coord.ExecutePlayerCommand(Trade.Passages.Command("+ship/undock", "isidis"));
             Assert.AreEqual("+ship/undock isidis arrive=+4h", _sent.Last());
 
             string prefilled = null;

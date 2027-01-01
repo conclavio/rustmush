@@ -22,7 +22,7 @@ namespace TacSim.UI
     ///   `sim mode`, `sim start`, `board`, `sim status`, `sim leave`, `+ic`) &amp; Pooled 3D Cockpit HUD.
     /// Zero standalone/offline bypass buttons.
     /// </summary>
-    public sealed class TacSimMissionOverlays : MonoBehaviour
+    public sealed partial class TacSimMissionOverlays : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
         public event Action OnExitSurfaceExcursionRequested;
@@ -242,9 +242,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId));
             return true;
         }
-        public bool IsOrbitalQuestStripVisible => _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
-        public string OrbitalQuestBannerSnapshot => _orbitalQuestText != null ? _orbitalQuestText.text : string.Empty;
-        public string OrbitalQuestButtonLabel => _orbitalQuestBtnLbl != null ? _orbitalQuestBtnLbl.text : string.Empty;
 
         // Wave D (P4): Surface Prospecting Pipeline Strip & Orbital Mining Collar Reticle telemetry
         public int SurfacePipelineStageIndex { get; private set; }
@@ -438,49 +435,32 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"space:rock:{_spaceNextRockId}");
             return true;
         }
-        public Color OrbitalQuestAccentColorSnapshot => _orbitalQuestAccentImg != null ? _orbitalQuestAccentImg.color : Color.clear;
-        public Color OrbitalQuestButtonColorSnapshot =>
-            _orbitalQuestBtn != null && _orbitalQuestBtn.GetComponent<Image>() != null
-                ? _orbitalQuestBtn.GetComponent<Image>().color
-                : Color.clear;
-
-        public bool TriggerOrbitalQuestActionForTests()
-        {
-            if (!IsOrbitalQuestStripVisible) return false;
-            return TriggerOrbitalQuestAction();
-        }
 
         public void BindQuestJournal(TacSimQuestJournal journal)
         {
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated -= RefreshOrbitalQuestStrip;
             }
             _questJournal = journal;
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated += RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated += RefreshOrbitalQuestStrip;
             }
             RefreshSurfaceHud();
-            RefreshOrbitalQuestStrip();
         }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged -= RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged -= RefreshSurfaceHud;
             }
             _tradeState = trade;
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged += RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged += RefreshSurfaceHud;
             }
-            RefreshOrbitalQuestStrip();
             RefreshSurfaceHud();
         }
 
@@ -494,14 +474,6 @@ namespace TacSim.UI
         public bool IsZeroGMiningRowVisible => _zeroGMiningRow != null && _zeroGMiningRow.activeSelf;
         public bool IsNavalTacticalRowVisible => _navalTacticalRow != null && _navalTacticalRow.activeSelf;
         public event Action<bool> OnOpsDrawerToggled;
-        private GameObject _orbitalQuestStrip;
-        private Image _orbitalQuestStripImg;
-        private Image _orbitalQuestAccentImg;
-        private Text _orbitalQuestText;
-        private Button _orbitalQuestBtn;
-        private Text _orbitalQuestBtnLbl;
-        private string _orbitalQuestCommand = string.Empty;
-        private bool _orbitalQuestOpenGround;
         private Text _orbitalTargetLabel;
         private GameObject _orbitalCollarBar;
         private RectTransform _orbitalCollarBarRt;
@@ -1629,35 +1601,14 @@ namespace TacSim.UI
             public string LastStatusBadge = string.Empty;
             public float LastCooldownFrac;
         }
-
-        // Wave 191: Unified WoW-style Context-Swapping Bottom Numbered Action Bar (`[1]`–`[8]`) slot tables
-        private readonly List<Action> _spaceHelmSlotActions = new List<Action>(8);
-        private readonly List<string> _spaceHelmSlotLabels = new List<string>(8);
-        private readonly List<OverlaySlotChrome> _spaceHelmSlotChrome = new List<OverlaySlotChrome>(8);
         private readonly List<Action> _surfaceSlotActions = new List<Action>(8);
         private readonly List<string> _surfaceSlotLabels = new List<string>(8);
         private readonly List<OverlaySlotChrome> _surfaceSlotChrome = new List<OverlaySlotChrome>(8);
         private readonly List<Action> _arenaSlotActions = new List<Action>(8);
         private readonly List<string> _arenaSlotLabels = new List<string>(8);
         private readonly List<OverlaySlotChrome> _arenaSlotChrome = new List<OverlaySlotChrome>(8);
-
-        public bool IsSpaceHelmActionBarActive => _seatedAtHelm && _orbitalOpsBar != null && _orbitalOpsBar.activeSelf;
         public bool IsSurfaceActionBarActive => _surfaceHudRoot != null && _surfaceHudRoot.activeSelf;
         public bool IsArenaActionBarActive => _arenaBattleHudRoot != null && _arenaBattleHudRoot.activeSelf;
-
-        public bool TriggerSpaceHelmActionSlot(int slotIndex)
-        {
-            if (slotIndex < 0 || slotIndex >= _spaceHelmSlotActions.Count) return false;
-            var button = slotIndex < _spaceHelmSlotChrome.Count ? _spaceHelmSlotChrome[slotIndex].Button : null;
-            if (button != null && !button.interactable)
-            {
-                var order = button.GetComponent<TacSimOrderButton>();
-                if (order != null) order.Tell();
-                return false;
-            }
-            _spaceHelmSlotActions[slotIndex]?.Invoke();
-            return true;
-        }
 
         public bool TriggerSurfaceActionSlot(int slotIndex)
         {
@@ -2486,11 +2437,9 @@ namespace TacSim.UI
             if (_questJournal != null)
             {
                 _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-                _questJournal.OnQuestsPanelUpdated -= RefreshOrbitalQuestStrip;
             }
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged -= RefreshOrbitalQuestStrip;
                 _tradeState.OnStateChanged -= RefreshSurfaceHud;
             }
             _surface = null;
@@ -2525,14 +2474,11 @@ namespace TacSim.UI
             _dismissedDebriefNoMatch = false;
             _lastDebriefCopyMatchId = 0;
             LastCopiedDebriefSummary = string.Empty;
-            _orbitalQuestCommand = string.Empty;
-            _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
             _rigsRead = null;
             RefreshSurfacePostureLabel();
             HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
-            if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
@@ -2735,63 +2681,7 @@ namespace TacSim.UI
             if (!seatedAtHelm)
                 IsOpsDrawerExpanded = false;
             RefreshOrbitalOpsVisibility();
-            RefreshOrbitalQuestStrip();
             RefreshSpaceFireCard();
-        }
-
-        /// <summary>
-        /// Declutters the Bridge HUD for commercial/new-player flight by hiding the 8-button Zero-G
-        /// Mining row and 9-button Naval Combat row when no rocks, weapons, or hostile contacts are
-        /// active unless the pilot explicitly opens the OPS / TAC drawer.
-        /// </summary>
-        public void RefreshOrbitalOpsVisibility()
-        {
-            bool showHelm = _seatedAtHelm &&
-                            (_surface == null || !_surface.IsExcursionActive) &&
-                            (_arena == null || !_arena.IsArenaActive);
-            if (_orbitalOpsBar == null) return;
-            _orbitalOpsBar.SetActive(showHelm);
-            if (!showHelm) return;
-
-            bool hasRock = false;
-            bool hasHostile = false;
-            if (_space != null)
-            {
-                if (_space.HasClusterMiningTelemetry || !string.IsNullOrEmpty(_space.SelectedRockId))
-                    hasRock = true;
-                var blips = _space.RadarBlips;
-                if (blips != null)
-                {
-                    for (int i = 0; i < blips.Count; i++)
-                    {
-                        if (blips[i].IsRock) hasRock = true;
-                        if (blips[i].IsHostile || blips[i].IsTorpedo) hasHostile = true;
-                    }
-                }
-            }
-            bool hasWeaponsOrLock = _space != null &&
-                                    ((_space.FireMounts != null && _space.FireMounts.Count > 0) ||
-                                     (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)) ||
-                                     hasHostile);
-
-            bool showMining = IsOpsDrawerExpanded || hasRock;
-            bool showTac = IsOpsDrawerExpanded || hasWeaponsOrLock;
-
-            if (_zeroGMiningRow != null) _zeroGMiningRow.SetActive(showMining);
-            if (_navalTacticalRow != null) _navalTacticalRow.SetActive(showTac);
-
-            bool anyOpsRow = showMining || showTac;
-            if (_orbitalOpsBarBg != null)
-                _orbitalOpsBarBg.color = anyOpsRow ? new Color(0.03f, 0.08f, 0.14f, 0.92f) : Color.clear;
-            if (_orbitalOpsBarRt != null)
-            {
-                // Keep exact horizontal anchor (`452..-16`) cleanly above HelmFlightDeckBar (`96..144`)
-                // and collapse vertical height cleanly when docked/unarmed so `_orbitalQuestStrip` docks cleanly above.
-                float topY = anyOpsRow ? 228f : 148f;
-                _orbitalOpsBarRt.offsetMin = new Vector2(452f, 148f);
-                _orbitalOpsBarRt.offsetMax = new Vector2(-16f, topY);
-            }
-            RefreshOrbitalOpsBarInteractivity();
         }
 
         private void RefreshOrbitalLicenseReadiness(out string collarLicenseTag)
@@ -3081,7 +2971,6 @@ namespace TacSim.UI
             if (_orbitalOreReturnBarRt != null)
             {
                 float yMin = 4f;
-                if (_orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf) yMin += 32f;
                 if (_orbitalCollarBar != null && _orbitalCollarBar.activeSelf) yMin += 36f;
                 _orbitalOreReturnBarRt.offsetMin = new Vector2(0f, yMin);
                 _orbitalOreReturnBarRt.offsetMax = new Vector2(0f, yMin + 30f);
@@ -3657,8 +3546,7 @@ namespace TacSim.UI
 
             if (_orbitalCollarBarRt != null)
             {
-                bool questVisible = _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
-                float yMin = questVisible ? 36f : 4f;
+                const float yMin = 4f;
                 _orbitalCollarBarRt.offsetMin = new Vector2(0f, yMin);
                 _orbitalCollarBarRt.offsetMax = new Vector2(0f, yMin + 32f);
             }
@@ -3829,43 +3717,6 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+helm/run");
             });
 
-            // Compact quest navigation & Step 3 surface-mining strip docked right above Orbital Ops Bar
-            _orbitalQuestStrip = CreatePanel(
-                _orbitalOpsBar.transform,
-                "OrbitalQuestStrip",
-                new Vector2(0f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(0f, 4f),
-                new Vector2(0f, 32f),
-                new Color(0.08f, 0.11f, 0.17f, 0.94f));
-            _orbitalQuestStripImg = _orbitalQuestStrip.GetComponent<Image>();
-            _orbitalQuestAccentImg = CreatePanel(
-                _orbitalQuestStrip.transform,
-                "QuestAccent",
-                new Vector2(0f, 0f),
-                new Vector2(0f, 1f),
-                Vector2.zero,
-                new Vector2(3f, 0f),
-                new Color(1.0f, 0.80f, 0.28f, 0.96f)).GetComponent<Image>();
-            _orbitalQuestText = CreateTxt(
-                _orbitalQuestStrip.transform,
-                string.Empty,
-                11,
-                FontStyle.Bold,
-                TextAnchor.MiddleLeft,
-                new Color(1.0f, 0.88f, 0.52f));
-            _orbitalQuestText.supportRichText = false;
-            SetRect(_orbitalQuestText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
-            _orbitalQuestBtn = CreateBtn(
-                _orbitalQuestStrip.transform,
-                string.Empty,
-                new Color(0.56f, 0.40f, 0.10f),
-                () => TriggerOrbitalQuestAction());
-            _orbitalQuestBtnLbl = _orbitalQuestBtn.GetComponentInChildren<Text>();
-            if (_orbitalQuestBtnLbl != null) _orbitalQuestBtnLbl.fontSize = 11;
-            SetRect(_orbitalQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 3f), new Vector2(-6f, -3f));
-            _orbitalQuestStrip.SetActive(false);
-
             // Wave D (P4): Orbital Mining Approach & Match Velocity Collar Reticle Strip
             _orbitalCollarBar = CreatePanel(
                 _orbitalOpsBar.transform,
@@ -4004,312 +3855,6 @@ namespace TacSim.UI
             _orbitalOreReturnBar.SetActive(false);
 
             _orbitalOpsBar.SetActive(false);
-        }
-
-        private bool TryResolvePostMineReturnPort(QuestSurfaceMiningStatus qm, out string portId, out string portLabel)
-        {
-            portId = string.Empty;
-            portLabel = string.Empty;
-            if (!qm.MineDone || _questJournal == null) return false;
-            if (_questJournal.TryGetActiveDestinationPort(out var retDest))
-            {
-                portId = retDest.PortId;
-                portLabel = retDest.PortLabel;
-                return !string.IsNullOrEmpty(portId);
-            }
-            var tracked = _questJournal.GetTrackedActiveQuest();
-            string inferred = TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry);
-            if (string.IsNullOrEmpty(inferred)) inferred = "ceres";
-            portId = inferred;
-            portLabel = inferred switch
-            {
-                "stickney" => "Stickney Yards",
-                "luna" => "Aitken Basin",
-                "deimos" => "Voltaire Base",
-                "titan" => "Ligeia Dock",
-                _ => "Ceres Freeport"
-            };
-            return true;
-        }
-
-        private static bool MatchesOrbitalPort(string rawPort, string portId, string portLabel)
-        {
-            if (string.IsNullOrWhiteSpace(rawPort)) return false;
-            string low = rawPort.Trim().ToLowerInvariant();
-            string pid = (portId ?? string.Empty).Trim().ToLowerInvariant();
-            string plbl = (portLabel ?? string.Empty).Trim().ToLowerInvariant();
-            return (!string.IsNullOrEmpty(pid) && (low == pid || low.Contains(pid, StringComparison.Ordinal))) ||
-                   (!string.IsNullOrEmpty(plbl) && (low == plbl || low.Contains(plbl, StringComparison.Ordinal)));
-        }
-
-        private void SetOrbitalQuestTheme(Color panelBg, Color accentCol, Color textCol, Color buttonCol)
-        {
-            if (_orbitalQuestStripImg != null) _orbitalQuestStripImg.color = panelBg;
-            if (_orbitalQuestAccentImg != null) _orbitalQuestAccentImg.color = accentCol;
-            if (_orbitalQuestText != null) _orbitalQuestText.color = textCol;
-            if (_orbitalQuestBtn != null)
-            {
-                var img = _orbitalQuestBtn.GetComponent<Image>();
-                if (img != null) img.color = buttonCol;
-            }
-        }
-
-        private void RefreshOrbitalQuestStrip()
-        {
-            if (_orbitalQuestStrip == null) return;
-            string curPort = !string.IsNullOrEmpty(_tradeState?.ActiveVenue)
-                ? _tradeState.ActiveVenue
-                : _tradeState?.AboardDockedPortHint;
-            string dockedPort = _tradeState?.AboardDockedPortHint ?? string.Empty;
-            bool hasLiveStowage = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
-
-            QuestDestinationHint hint = default;
-            bool hasDest = _questJournal != null &&
-                (_questJournal.TryGetActiveDestinationPort(out hint) ||
-                 _questJournal.TryGetNextGuidedOfferDestination(curPort, out hint));
-            QuestSurfaceMiningStatus activeQm = default;
-            bool hasAnyMining = _questJournal != null &&
-                _questJournal.TryGetActiveSurfaceMiningStatus(out activeQm);
-            bool hasMiningStatus = !hasDest && hasAnyMining;
-
-            var tracked = _questJournal?.GetTrackedActiveQuest();
-            string stepSuffix = string.Empty;
-            if (_questJournal != null)
-            {
-                int step = tracked != null ? TacSimQuestJournal.GuidedStepNumber(tracked.Key) : 0;
-                if (step <= 0 && _questJournal.TryGetNextGuidedOffer(out var nextOffer))
-                    step = nextOffer.Step;
-                if (step > 0)
-                    stepSuffix = $" {TacSimQuestJournal.StepTag(step)}";
-            }
-
-            int heldOre = hasLiveStowage && hasAnyMining && activeQm.MineDone
-                ? _tradeState.GetHoldCommodityQuantity(activeQm.TargetOreSlug)
-                : -1;
-            bool recoverRigFirst = hasAnyMining && activeQm.RecoverRig && heldOre == 0;
-            bool oreHoldReady = hasAnyMining && activeQm.MineDone && heldOre > 0;
-
-            Color goldPanel = new Color(0.08f, 0.11f, 0.17f, 0.94f);
-            Color goldAccent = new Color(1.0f, 0.80f, 0.28f, 0.96f);
-            Color goldText = new Color(1.0f, 0.88f, 0.52f);
-            Color goldBtn = new Color(0.56f, 0.40f, 0.12f);
-
-            Color greenPanel = new Color(0.05f, 0.18f, 0.13f, 0.95f);
-            Color greenAccent = new Color(0.33f, 0.93f, 0.60f, 1.0f);
-            Color greenText = new Color(0.72f, 0.98f, 0.84f);
-            Color greenBtn = new Color(0.14f, 0.52f, 0.34f);
-
-            Color warnPanel = new Color(0.16f, 0.11f, 0.06f, 0.95f);
-            Color warnAccent = new Color(1.0f, 0.68f, 0.24f, 1.0f);
-            Color warnText = new Color(1.0f, 0.86f, 0.52f);
-            Color warnBtn = new Color(0.64f, 0.28f, 0.12f);
-
-            Color recoverPanel = new Color(0.24f, 0.08f, 0.09f, 0.96f);
-            Color recoverAccent = new Color(1.0f, 0.47f, 0.40f, 1.0f);
-            Color recoverText = new Color(1.0f, 0.72f, 0.68f);
-            Color recoverBtn = new Color(0.68f, 0.22f, 0.20f);
-
-            if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
-            {
-                bool recover = padAct.Step == TacSimPadStep.Recover;
-                _orbitalQuestCommand = padAct.Command;
-                _orbitalQuestOpenGround = padAct.Command.Length == 0;
-                if (_orbitalQuestText != null)
-                    _orbitalQuestText.text = $"[QUEST] {activeQm.QuestTitle}{stepSuffix}{(padAct.Words.Length > 0 ? $" — {padAct.Words}" : string.Empty)}";
-                if (_orbitalQuestBtnLbl != null)
-                    _orbitalQuestBtnLbl.text = padAct.Command.Length == 0 ? "GROUND [G]" : padAct.Label.ToUpperInvariant();
-                SetOrbitalQuestTheme(recover ? recoverPanel : goldPanel, recover ? recoverAccent : goldAccent, recover ? recoverText : goldText, recover ? recoverBtn : goldBtn);
-                _orbitalQuestStrip.SetActive(true);
-            }
-            else if (recoverRigFirst)
-            {
-                _orbitalQuestCommand = TacSimRecoverRig.Command;
-                _orbitalQuestOpenGround = false;
-                string oreName = string.IsNullOrEmpty(activeQm.TargetOreSlug)
-                    ? "ore"
-                    : activeQm.TargetOreSlug.Replace('_', ' ');
-                if (_orbitalQuestText != null)
-                    _orbitalQuestText.text = $"[RECOVER RIG FIRST] Hold 0t {oreName} — {activeQm.QuestTitle}{stepSuffix}";
-                if (_orbitalQuestBtnLbl != null)
-                    _orbitalQuestBtnLbl.text = "RECOVER RIG";
-                SetOrbitalQuestTheme(recoverPanel, recoverAccent, recoverText, recoverBtn);
-                _orbitalQuestStrip.SetActive(true);
-            }
-            else if (hasDest)
-            {
-                bool arrivedAtDest = !string.IsNullOrEmpty(dockedPort) &&
-                    MatchesOrbitalPort(dockedPort, hint.PortId, hint.PortLabel) &&
-                    (!hasAnyMining || oreHoldReady || (tracked != null && (tracked.CanFinishNow || tracked.ReadyToFinish)));
-                _orbitalQuestOpenGround = false;
-                if (arrivedAtDest)
-                {
-                    _orbitalQuestCommand = "+ship/leave";
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST ARRIVED] At {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = "LEAVE SHIP";
-                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
-                }
-                else if (oreHoldReady)
-                {
-                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", hint.PortId);
-                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
-                    QuestSailingPreflightReadiness orePf = default;
-                    bool orePfBlocked = hasLiveStowage &&
-                        _questJournal != null &&
-                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out orePf) &&
-                        !orePf.Stocked;
-                    string padWarn = orePfBlocked && isSurfacePad
-                        ? $" · [CHECK HOLD] — Surface pad (no market); restock at {hint.PortLabel}"
-                        : string.Empty;
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{padWarn}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
-                    SetOrbitalQuestTheme(orePfBlocked && isSurfacePad ? warnPanel : greenPanel,
-                        orePfBlocked && isSurfacePad ? warnAccent : greenAccent,
-                        orePfBlocked && isSurfacePad ? warnText : greenText,
-                        orePfBlocked && isSurfacePad ? warnBtn : greenBtn);
-                }
-                else
-                {
-                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", hint.PortId);
-                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
-                    string pfTag = string.Empty;
-                    bool pfWarn = false;
-                    QuestSailingPreflightReadiness pf = default;
-                    bool hasPf = hasLiveStowage && _questJournal != null &&
-                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out pf);
-                    if (hasPf)
-                    {
-                        pfTag = $" · {pf.Tag}";
-                        pfWarn = !pf.Stocked;
-                    }
-                    QuestTradeNeed originRestock = default;
-                    bool hasOriginRestock = pfWarn &&
-                        !string.IsNullOrEmpty(dockedPort) &&
-                        _questJournal != null &&
-                        _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
-                    bool originBuyCargo = pfWarn &&
-                        !hasOriginRestock &&
-                        !string.IsNullOrEmpty(dockedPort) &&
-                        !isSurfacePad &&
-                        hasPf &&
-                        !pf.CargoOk &&
-                        pf.CargoNeedsBuy;
-                    bool missingMinedOreOnly = pfWarn &&
-                        !hasOriginRestock &&
-                        !originBuyCargo &&
-                        hasPf &&
-                        !pf.CargoOk &&
-                        !pf.CargoNeedsBuy;
-                    string restockSuffix = hasOriginRestock
-                        ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
-                        : (originBuyCargo
-                            ? $" — Buy {pf.CargoLabel} at Exchange (+ship/leave)"
-                            : (missingMinedOreOnly
-                                ? $" — Stow/mine {pf.CargoLabel} ({TacSimRecoverRig.Command} | +chart/ground)"
-                                : (pfWarn && isSurfacePad
-                                    ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
-                                    : string.Empty)));
-                    if (hasOriginRestock || originBuyCargo)
-                        _orbitalQuestCommand = "+ship/leave";
-                    else if (missingMinedOreOnly)
-                        _orbitalQuestCommand = TacSimRecoverRig.Command;
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = (hasOriginRestock || originBuyCargo)
-                            ? "STEP ASHORE"
-                            : (missingMinedOreOnly ? "RECOVER RIG" : $"PLAN: {hint.PortId.ToUpperInvariant()}");
-                    if (pfWarn)
-                        SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
-                    else
-                        SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
-                }
-                _orbitalQuestStrip.SetActive(true);
-            }
-            else if (hasMiningStatus && !activeQm.MineDone)
-            {
-                QuestTradeNeed preRestock = default;
-                bool hasPreRestock = hasLiveStowage &&
-                    !string.IsNullOrEmpty(dockedPort) &&
-                    _questJournal != null &&
-                    tracked != null &&
-                    _questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock, dockedPort);
-                if (hasPreRestock)
-                {
-                    _orbitalQuestCommand = "+ship/leave";
-                    _orbitalQuestOpenGround = false;
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix} · [CHECK HOLD] — Restock {preRestock.CommoditySlug} at {preRestock.RoomName} (+ship/leave)";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = "STEP ASHORE";
-                    SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
-                }
-                else
-                {
-                    _orbitalQuestCommand = string.Empty;
-                    _orbitalQuestOpenGround = true;
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
-                    SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
-                }
-                _orbitalQuestStrip.SetActive(true);
-            }
-            else if (hasMiningStatus && TryResolvePostMineReturnPort(activeQm, out string retPortId, out string retPortLabel))
-            {
-                bool arrivedReturn = !string.IsNullOrEmpty(dockedPort) &&
-                    MatchesOrbitalPort(dockedPort, retPortId, retPortLabel) &&
-                    (oreHoldReady || (tracked != null && (tracked.CanFinishNow || tracked.ReadyToFinish)));
-                _orbitalQuestOpenGround = false;
-                if (arrivedReturn)
-                {
-                    _orbitalQuestCommand = "+ship/leave";
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST ARRIVED] At {retPortLabel.ToUpperInvariant()} — {activeQm.QuestTitle}{stepSuffix}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = "LEAVE SHIP";
-                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
-                }
-                else
-                {
-                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", retPortId);
-                    string tag = oreHoldReady ? "[ORE HOLD READY]" : "[QUEST]";
-                    if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"{tag} Return: {retPortLabel.ToUpperInvariant()} — {activeQm.QuestTitle}{stepSuffix}";
-                    if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = $"PLAN: {retPortId.ToUpperInvariant()}";
-                    if (oreHoldReady)
-                        SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
-                    else
-                        SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
-                }
-                _orbitalQuestStrip.SetActive(true);
-            }
-            else
-            {
-                _orbitalQuestCommand = string.Empty;
-                _orbitalQuestOpenGround = false;
-                _orbitalQuestStrip.SetActive(false);
-            }
-        }
-
-        private bool TriggerOrbitalQuestAction()
-        {
-            if (_orbitalQuestOpenGround)
-            {
-                OnOpenGroundChartRequested?.Invoke();
-                return true;
-            }
-            if (!string.IsNullOrEmpty(_orbitalQuestCommand))
-            {
-                OnCommandRequested?.Invoke(_orbitalQuestCommand);
-                return true;
-            }
-            return false;
         }
 
         private void CycleSpaceTorpedoSalvo()
@@ -4803,7 +4348,7 @@ namespace TacSim.UI
             if (_spaceFireCard == null) return;
             RefreshSpaceFlightState();
             RefreshOrbitalOpsBarInteractivity();
-            bool show = _seatedAtHelm &&
+            bool show = _seatedAtHelm && !_isHelmQuiet &&
                         _space != null &&
                         !_space.IsDockingActive &&
                         (_surface == null || !_surface.IsExcursionActive) &&
@@ -6057,12 +5602,12 @@ namespace TacSim.UI
             RefreshSurfacePostureLabel();
 
             bool isHopperFull = _surface.HopperCapacityTonnes > 0 && _surface.HopperLoadedTonnes >= _surface.HopperCapacityTonnes;
-            bool isLowBattery = _surface.BatteryPct <= 25;
+            bool isLowBattery = _surface.ChargePct <= 25;
             string gaugeAlertTag = isLowBattery && isHopperFull
                 ? "   [HOPPER FULL · LOW BATTERY]"
                 : (isHopperFull ? "   [HOPPER FULL]" : (isLowBattery ? "   [LOW BATTERY]" : string.Empty));
             _surfaceHeaderText.text = $"{_surface.ActiveSiteTitle.ToUpperInvariant()} — RIG {_surface.AddressedRigSlot} [{_surface.ActiveOreFamily.ToUpperInvariant()}]";
-            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.BatteryPct}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
+            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.ChargeWords}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
             _surfaceGaugesText.color = isLowBattery
                 ? new Color(1.0f, 0.48f, 0.42f)
                 : (isHopperFull ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.55f, 0.95f, 0.78f));
@@ -6089,7 +5634,7 @@ namespace TacSim.UI
             bool isRigAway = _surface.AddressedRigIsAway;
             bool isRigInBay = _surface.AddressedRigIsInBay;
             bool isRigElsewhere = !_surface.RigOnGround && _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0;
-            bool isBatteryDead = _surface.BatteryPct <= 0;
+            bool isBatteryDead = _surface.ChargePct <= 0;
             SurfaceBayStatusSnapshot = isRigAway
                 ? $"AWAY — RIG {_surface.AddressedRigSlot} ON ANOTHER SITE"
                 : isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}"
@@ -6144,7 +5689,7 @@ namespace TacSim.UI
                     _surfAutoPlanBtnLbl.text = isBatteryDead
                         ? "0% BAT — PLAN"
                         : (isLowBattery
-                            ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
+                            ? $"LOW BAT ({_surface.ChargeWords}%) — PLAN"
                             : _surface.HasEchoes ? "PLAN (PLAIN ORE)" : $"AUTO-FILL ({targetsCsv})");
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = !autoPlanInteractable
@@ -6239,7 +5784,7 @@ namespace TacSim.UI
                     _surfFleetTriageSlot = lowBatPick.Slot;
                     _surfFleetTriageCmd = $"+tv/{lowBatPick.Slot} recover go";
                     if (_surfFleetTriageBtnLbl != null)
-                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{lowBatPick.Slot} ({lowBatPick.ChargePct}%)";
+                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{lowBatPick.Slot} ({lowBatPick.ChargeWords}%)";
                     if (_surfFleetTriageBtnImg != null)
                         _surfFleetTriageBtnImg.color = new Color(0.70f, 0.18f, 0.16f);
                 }
@@ -6340,7 +5885,7 @@ namespace TacSim.UI
             float hopperFrac = _surface.HopperCapacityTonnes > 0
                 ? Mathf.Clamp01(_surface.HopperLoadedTonnes / (float)_surface.HopperCapacityTonnes)
                 : 0f;
-            SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.BatteryPct}%", 1f - Mathf.Clamp01(_surface.BatteryPct / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
+            SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.ChargeWords}%", 1f - Mathf.Clamp01((_surface.ChargePct ?? 100) / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
             SetOverlaySlotStatus("Surface Rig", 4, _surface.HopperLoadedTonnes > 0 ? $"{_surface.HopperLoadedTonnes}t" : "Empty", hopperFrac, new Color(0.55f, 0.90f, 1f, 0.95f));
 
             SurfaceRigButtonLabelsSnapshot = string.Empty;
@@ -6379,7 +5924,7 @@ namespace TacSim.UI
                                 ? " FULL/LOW"
                                 : (r.IsHopperFull ? " FULL" : (r.IsLowBattery ? " LOW" : string.Empty));
                             string bayTag = r.IsAway ? " AWAY" : r.IsInBay ? " BAY" : string.Empty;
-                            string btnTxt = $"RIG {r.Slot} ({r.ChargePct}%{hopSuffix}{alertTag}{bayTag})";
+                            string btnTxt = $"RIG {r.Slot} ({r.ChargeWords}%{hopSuffix}{alertTag}{bayTag})";
                             if (_surfaceRigBtnLabels[i] != null)
                                 _surfaceRigBtnLabels[i].text = btnTxt;
                             if (rigBtnSb.Length > 0) rigBtnSb.Append(" | ");
@@ -6391,7 +5936,7 @@ namespace TacSim.UI
                                 InactiveRigAlertCountForTests++;
                                 string reason = r.IsHopperFull && r.IsLowBattery
                                     ? "HOPPER FULL · LOW BATTERY"
-                                    : (r.IsHopperFull ? "HOPPER FULL" : $"LOW BATTERY ({r.ChargePct}%)");
+                                    : (r.IsHopperFull ? "HOPPER FULL" : $"LOW BATTERY ({r.ChargeWords}%)");
                                 inactiveRigAlerts.Add($"<color=#FFAA44><b>[RIG {r.Slot} ALERT: {reason}]</b></color> Switch to Rig {r.Slot} to unload or recover.");
                             }
                         }
@@ -6430,7 +5975,7 @@ namespace TacSim.UI
             if (isHopperFull)
                 sb.AppendLine($"<color=#FFCC55><b>[HOPPER FULL — UNLOAD/RECOVER]</b></color> Hopper at {_surface.HopperLoadedTonnes}/{_surface.HopperCapacityTonnes}t — unload at pad or recover rig.");
             if (isLowBattery)
-                sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.BatteryPct}% — recover rig to recharge.");
+                sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.ChargeWords}% — recover rig to recharge.");
             for (int a = 0; a < inactiveRigAlerts.Count; a++)
                 sb.AppendLine(inactiveRigAlerts[a]);
             if (!string.IsNullOrEmpty(SurfaceFleetTriageSnapshot))
@@ -6725,6 +6270,32 @@ namespace TacSim.UI
             }
             sb.Append("<color=#88CCFF>[WASD / LMB Terrain] Drive   [RMB + Scroll] Orbit   [G] Ground Chart</color>");
             _surfaceReadingsText.text = sb.ToString();
+        }
+
+        private bool TryResolvePostMineReturnPort(QuestSurfaceMiningStatus qm, out string portId, out string portLabel)
+        {
+            portId = string.Empty;
+            portLabel = string.Empty;
+            if (!qm.MineDone || _questJournal == null) return false;
+            if (_questJournal.TryGetActiveDestinationPort(out var retDest))
+            {
+                portId = retDest.PortId;
+                portLabel = retDest.PortLabel;
+                return !string.IsNullOrEmpty(portId);
+            }
+            var tracked = _questJournal.GetTrackedActiveQuest();
+            string inferred = TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry);
+            if (string.IsNullOrEmpty(inferred)) inferred = "ceres";
+            portId = inferred;
+            portLabel = inferred switch
+            {
+                "stickney" => "Stickney Yards",
+                "luna" => "Aitken Basin",
+                "deimos" => "Voltaire Base",
+                "titan" => "Ligeia Dock",
+                _ => "Ceres Freeport"
+            };
+            return true;
         }
 
         public bool TriggerSurfacePipelineNextStage()

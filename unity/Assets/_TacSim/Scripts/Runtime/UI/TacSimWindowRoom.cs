@@ -61,6 +61,9 @@ namespace TacSim.UI
         /// <summary>It names a key that does nothing while a window is open.</summary>
         private const string KeyPrompt = "InteractBanner";
 
+        /// <summary>The seat and the state of the ship at the quiet helm, in the left column.</summary>
+        internal const string ShipCard = "ShipCard";
+
         internal const string AnswerStrip = "WindowAnswer";
         /// <summary>How far up the strip with the answer reaches.</summary>
         internal const float AnswerTop = 64f;
@@ -68,10 +71,10 @@ namespace TacSim.UI
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
+            "QuickActionStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
-            "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
+            "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
             "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip", "SurfaceRoverActions",
         };
 
@@ -89,7 +92,7 @@ namespace TacSim.UI
         private static readonly string[] CardNames =
         {
             "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
-            "QuarryCard", "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+            "QuarryCard", "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
         };
 
         /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>

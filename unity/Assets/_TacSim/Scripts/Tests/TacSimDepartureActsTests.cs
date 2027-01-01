@@ -277,11 +277,11 @@ namespace TacSim.Tests
             rig.Hud.GroundChart.OnCommandRequested += fromGround.Add;
             rig.Hud.GroundChart.SelectSite("stickney", string.Empty);
             rig.Hud.GroundChart.DispatchUndockToSite();
-            Assert.AreEqual(((string)null, 0), (rig.Hud.UndockLine, fromGround.Count), "nor do the helm, the quick bar and the ground chart leave");
+            Assert.AreEqual((true, 0), (rig.Hud.IsNoHourTyped("stickney"), fromGround.Count), "nor does the ground chart leave");
             Assert.AreEqual((0, 0), (rig.Sent.Count, rig.Hud.PlanDraft.Orders.Count));
             rig.Page.Arrivals.Type("07:30");
             rig.Hud.GroundChart.DispatchUndockToSite();
-            Assert.AreEqual(Leaves(rig), rig.Hud.UndockLine);
+            Assert.IsFalse(rig.Hud.IsNoHourTyped("stickney"));
             CollectionAssert.AreEqual(new[] { Leaves(rig) }, fromGround);
             Assert.AreNotEqual(TacSimKitState.Off, rig.Act(TacSimDepartureActs.AddId).State);
         });

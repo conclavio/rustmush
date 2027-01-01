@@ -869,7 +869,7 @@ namespace TacSim.UI
             return up;
         }
 
-        private static string Joined(string deed, string then) =>
+        internal static string Joined(string deed, string then) =>
             string.IsNullOrEmpty(then) ? deed : deed.EndsWith(".", StringComparison.Ordinal) ? $"{deed} {then}" : $"{deed}. {then}";
 
         private static string IdOf(TacSimAct act) => act.Id ?? act.Label;

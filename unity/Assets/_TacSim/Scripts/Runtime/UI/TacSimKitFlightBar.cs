@@ -56,9 +56,10 @@ namespace TacSim.UI
 
         /// <param name="parts">In order, each from and until which share of the flight. Null or none: nobody knows what the drive does, and each leg is one plain piece without words.</param>
         /// <param name="legs">Where each leg ends, as shares. Null for one leg.</param>
-        /// <param name="progress">How much is over, or null for no mark, as for a ship that goes no further: then all of it is dark.</param>
+        /// <param name="progress">How much is over, or null for no mark, as for a ship that goes no further.</param>
+        /// <param name="passed">Without a mark: how much of it is light all the same, such as the legs that a wreck has behind it. Null for none.</param>
         /// <returns>Its height, with the words under it when there are parts.</returns>
-        internal float Show(IReadOnlyList<(TacSimFlight.Part Kind, float From, float Until)> parts, IReadOnlyList<float> legs, float? progress, float width)
+        internal float Show(IReadOnlyList<(TacSimFlight.Part Kind, float From, float Until)> parts, IReadOnlyList<float> legs, float? progress, float width, float? passed = null)
         {
             legs = legs == null || legs.Count == 0 ? new[] { 1f } : legs;
             bool isPlain = parts == null || parts.Count == 0;
@@ -66,7 +67,7 @@ namespace TacSim.UI
                 ? legs.Select((end, at) => ((TacSimFlight.Part?)null, From: at == 0 ? 0f : legs[at - 1], Until: end)).ToList()
                 : parts.Select(part => ((TacSimFlight.Part?)part.Kind, part.From, part.Until)).ToList();
             float X(float share) => Mathf.Round(width * Mathf.Clamp01(share));
-            float mark = progress is { } at01 ? X(at01) : 0f;
+            float mark = (progress ?? passed) is { } at01 ? X(at01) : 0f;
             for (int i = 0; i < Mathf.Max(pieces.Count, _over.Count); i++)
             {
                 if (i == _over.Count)
@@ -87,7 +88,7 @@ namespace TacSim.UI
                 float left = X(from), right = X(until);
                 // The gap is taken from the end of a leg, and not from the last one.
                 if (until < 1f && legs.Any(end => Mathf.Approximately(end, until))) right = Mathf.Max(left, right - LegGap);
-                float split = progress == null ? left : Mathf.Clamp(mark, left, right);
+                float split = Mathf.Clamp(mark, left, right);
                 Put(_over[i], kind, isDark: false, left, split);
                 Put(_ahead[i], kind, isDark: true, split, right);
                 string says = kind == TacSimFlight.Part.Burn ? "Burn" : kind == TacSimFlight.Part.Coast ? "Coast" : kind == TacSimFlight.Part.Brake ? "Brake" : string.Empty;

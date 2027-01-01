@@ -1424,7 +1424,7 @@ namespace TacSim.UI
                     _surface.AddressedRigSlot,
                     _surface.HopperLoadedTonnes,
                     _surface.HopperCapacityTonnes,
-                    _surface.BatteryPct);
+                    _surface.ChargeWords);
             if (!inArena && _arena != null && _arena.IsSpectatorTheaterActive)
                 sb.AppendFormat("• Spectator Replay / Observer: Match #{0} active\n", _arena.ActiveSpectatorMatchId);
 

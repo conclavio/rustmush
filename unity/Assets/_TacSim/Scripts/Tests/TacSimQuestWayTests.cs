@@ -345,9 +345,11 @@ namespace TacSim.Tests
             Frame.Invoke(stage.Game, null);
             page = Open(stage, journal, QuestFrames.KeyOf(QuestFrames.Tour, QuestFrames.Mining));
             CollectionAssert.AreEqual(new[] { "Board ship", "Abandon quest" }, Foot(page));
+            Assert.IsNull(TacSimHelmTrip.QuestFlight(stage.Hud), "first the ship, and then the flight");
 
             page = Reads(stage, Stands.AtAnotherPort, QuestFrames.Tour, Haul, 1, phase: "sell goods");
             CollectionAssert.AreEqual(new[] { "Sail to Stickney Yards", "Abandon quest" }, Foot(page));
+            Assert.AreEqual("stickney", TacSimHelmTrip.QuestFlight(stage.Hud));
             Assert.IsTrue(page.Press("Sail to Stickney Yards"));
             Assert.AreEqual(("stickney", true), (stage.Game.TradeState.SelectedDestinationPort, stage.Open.StartsWith("trade Sailing", StringComparison.Ordinal)));
         });
@@ -498,6 +500,19 @@ namespace TacSim.Tests
             Assert.AreEqual("Recover rig", Act(1, true, Stands.OnThePadWithTheRigOut));
             Assert.AreEqual("Fly home", Act(1, true, Stands.OnThePad));
             Assert.AreEqual("Fly home for a rig", Act(0, false, Stands.OnThePadWithoutARig));
+            // The panel of the helm has the same step, and the port that it flies home to.
+            (bool, string, string) Step() => journal.TryGetPadStep(out var step, out string home) ? (true, step.Said, home) : (false, null, null);
+            Assert.AreEqual((true, "Fly home for a rig", "ceres"), Step());
+            Assert.IsFalse(journal.TryGetPadAct(out _), "the other windows have only the quests that mine");
+            Act(0, false, Stands.OnThePad);
+            Assert.AreEqual((true, "Launch and scan", "ceres"), Step());
+            // No step names a room, so nobody knows where home is.
+            foreach (var step in journal.LatestPanel.Active[0].Checkpoints) step.RoomEntry = string.Empty;
+            Assert.AreEqual((true, "Launch and scan", (string)null), Step());
+            Act(1, true, Stands.OnThePad);
+            Assert.AreEqual((true, "Fly home", "ceres"), Step());
+            foreach (var step in journal.LatestPanel.Active[0].Checkpoints) step.RoomEntry = string.Empty;
+            Assert.IsFalse(Step().Item1, "no port is made up for it");
             // While the rig works nobody can press anything, and the page says for how long.
             Reads(stage, Stands.OnThePad, QuestFrames.First, Readings, 0);
             stage.Push("tv.status", RecordedPortServer.RigProgressStatus(1, "bay", @"{""kind"":""unload"",""started_ic"":10300,""due_ic"":10900}", hull: 200));
