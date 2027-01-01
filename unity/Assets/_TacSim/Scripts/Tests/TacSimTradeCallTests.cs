@@ -1042,8 +1042,8 @@ namespace TacSim.Tests
             Assert.AreEqual((leads, leads ? "Sell here" : null), (journal.TrackerActionLabelSnapshot == "Sell here", journal.RowsOf(journal.GetTrackedActiveQuest())[0].Act?.Label));
             Assert.AreEqual(leads, journal.TryGetNpcQuestQuickAction(journal.GetTrackedActiveQuest(), out var kind, out _, out _) && kind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell);
             stage.Hud.OpenSailing(TacSimSailingPage.Departure);
-            StringAssert.StartsWith("[QUEST ARRIVED]", stage.Hud.SailingQuestBannerText);
-            Assert.AreEqual(leads, stage.Hud.SailingQuestBannerText.Contains("Sell 60 × METALS at Exchange"));
+            Assert.AreEqual(leads, stage.Hud.SailingQuestBannerText.Contains("sell 60 t of metal concentrate here"), stage.Hud.SailingQuestBannerText);
+            Assert.AreEqual(leads ? "Open the Exchange" : string.Empty, stage.Hud.SailingQuestActionLabelSnapshot);
         });
 
         /// <summary>A purchase from a person counts for no quest either, whatever it costs.</summary>

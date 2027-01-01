@@ -10764,9 +10764,9 @@ namespace TacSim.Tests
                 // 3. Sailing Plan tab shows golden destination banner, highlights Stickney button, and 1-click selects port
                 tradeState.SelectedDestinationPort = "ceres";
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.IsTrue(hud.IsSailingQuestBannerVisible, "Sailing Plan must show golden Quest Destination banner");
-                StringAssert.Contains("STICKNEY YARDS", hud.SailingQuestBannerText);
-                Assert.AreEqual(hud.SailingPortIndex("stickney"), hud.HighlightedQuestPortIndex);
+                Assert.IsTrue(hud.IsSailingQuestBannerVisible, "the band of the quest stands over the page");
+                StringAssert.Contains("Deliver Metals to Stickney · sell 5 t of metal concentrate · 0 of 5 t aboard", hud.SailingQuestBannerText);
+                Assert.AreEqual("stickney", TacSim.UI.TacSimDepartureView.QuestPlace(hud));
                 Assert.IsTrue(hud.ApplyQuestDestinationPort());
                 Assert.AreEqual("stickney", tradeState.SelectedDestinationPort);
 
@@ -11930,7 +11930,7 @@ namespace TacSim.Tests
                 }");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(questJson));
 
-                // Missing fuel, stores, and only 2/5 metals -> [CARGO MISSING] + EXCHANGE button visible
+                // Only 2 of 5 t are aboard -> the band leads to the board, and the page says what the flight lacks
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -11947,16 +11947,15 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[CARGO MISSING]", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("[CARGO MISSING] ✗ metals 2/5 · +1 t fuel, +1 d provisions", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("[CARGO MISSING]", hud.SailingQuestBannerText);
+                StringAssert.Contains("2 of 5 t aboard", hud.SailingQuestBannerText);
+                StringAssert.Contains("Fuel 0 of 1 t · 1 t short", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 0 of 1 crew-days · 1 short", hud.SailingOutputSnapshot);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
 
-                // Clicking Exchange jump switches to Exchange tab
-                hud.JumpFromSailingToExchange();
+                Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
 
-                // Top up fuel, stores, and 5/5 metals -> [READY TO LEAVE] and hides EXCHANGE jump button
+                // With all of it aboard the ship can leave, and that is the one amber act
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -11972,11 +11971,11 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Fuel 14/1 t", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Provisions 12/1 d", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains(" · metals 5/5", hud.SailingPreflightSummarySnapshot);
+                Assert.AreEqual(string.Empty, hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 14 of 1 t", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 12 of 1 crew-days", hud.SailingOutputSnapshot);
+                StringAssert.Contains("5 t of metal concentrate aboard for Stickney Yards", hud.SailingQuestBannerText);
             }
             finally
             {
@@ -12733,8 +12732,8 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.AreEqual("stickney", trade.SelectedDestinationPort);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("STICKNEY YARDS", hud.SailingQuestBannerText);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingPreflightSummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
 
                 // Once already at Stickney Yards -> off-station Next Guided sailing banner clears
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -15216,7 +15215,7 @@ namespace TacSim.Tests
                     ""listings"": []
                 }"));
 
-                // 1. Step 6 Stickney haul -> Stickney port button shows [Q], Ceres button shows [HERE]
+                // 1. Step 6 Stickney haul -> the box with the picked place has the diamond of the quest
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -15233,10 +15232,9 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                StringAssert.StartsWith("[Q] ", hud.QuestHighlightedPortLabelSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.QuestHighlightedPortLabelSnapshot);
+                StringAssert.Contains("To ◆ Stickney Yards", hud.SailingOutputSnapshot.Replace('\n', ' '));
 
-                // 2. Step 3 surface extraction -> Freeport Commons gets [Q] highlight & banner
+                // 2. Step 3 surface extraction -> the quest goes on at Freeport Commons
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -15251,9 +15249,8 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("FREEPORT COMMONS", hud.SailingQuestBannerText);
-                StringAssert.StartsWith("[Q] ", hud.QuestHighlightedPortLabelSnapshot);
-                StringAssert.Contains("Freeport Commons", hud.QuestHighlightedPortLabelSnapshot);
+                StringAssert.Contains("Freeport Commons", hud.SailingQuestBannerText);
+                Assert.AreEqual("commons", TacSim.UI.TacSimDepartureView.QuestPlace(hud));
             }
             finally
             {
@@ -15890,7 +15887,7 @@ namespace TacSim.Tests
 
                 hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[Step 7/8]", hud.SailingQuestBannerText);
+                StringAssert.Contains("buy 5 t of metal concentrate", hud.SailingQuestBannerText);
 
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
                 StringAssert.Contains("[Step 7/8]", hud.EconomyPanels.HistoryQuestBannerTextForTests);
@@ -17278,27 +17275,22 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
 
-                // 1. Aboard ship docked at Stickney Yards -> [QUEST ARRIVED] + STEP ASHORE (+ship/leave) & suppresses pre-flight
+                // 1. Aboard ship docked at Stickney Yards -> the band leads ashore (+ship/leave)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":"""",""aboard_docked_port"":""stickney"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""cargo_limit_kg"":100000,""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 hud.OpenTradeAndSailingModal("STICKNEY SAILING", openSailingTab: true);
 
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[QUEST ARRIVED]", hud.SailingQuestBannerText);
-                StringAssert.Contains("DOCKED AT STICKNEY YARDS", hud.SailingQuestBannerText);
-                Assert.AreEqual(string.Empty, hud.SailingPreflightSummarySnapshot);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("STEP ASHORE", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("sell 5 t of metal concentrate here", hud.SailingQuestBannerText);
+                Assert.AreEqual("Step ashore", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, submitted);
 
-                // 2. Ashore at Stickney Yards -> OPEN EXCHANGE switches straight to Exchange tab
+                // 2. Ashore at Stickney Yards -> the band opens the Exchange
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""stickney"",""aboard_docked_port"":"""",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""cargo_limit_kg"":100000,""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 hud.OpenTradeAndSailingModal("STICKNEY SAILING", openSailingTab: true);
 
-                StringAssert.Contains("[QUEST ARRIVED]", hud.SailingQuestBannerText);
-                StringAssert.Contains("AT STICKNEY YARDS", hud.SailingQuestBannerText);
-                StringAssert.Contains("Sell 5 × METALS at Exchange", hud.SailingQuestBannerText);
-                Assert.AreEqual("OPEN EXCHANGE", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("sell 5 t of metal concentrate here", hud.SailingQuestBannerText);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
             }
@@ -18534,17 +18526,13 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.SailingQuestBannerText);
-                StringAssert.Contains("[Step 4/8]", hud.SailingQuestBannerText);
-                Assert.AreEqual("RECOVER RIG", hud.SailingQuestActionLabelSnapshot);
-                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.r, 0.90f, "Recover Rig sailing banner accent should be coral/crimson");
-                Assert.Less(hud.SailingQuestBannerAccentColorSnapshot.g, 0.60f, "Recover Rig sailing banner accent should not be gold/green");
-                Assert.Greater(hud.SailingQuestActionColorSnapshot.r, 0.60f, "Recover Rig sailing button should be crimson");
+                StringAssert.Contains("is still with the rig", hud.SailingQuestBannerText);
+                Assert.AreEqual("Recover rig", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
-                Assert.IsFalse(hud.IsModalOpen, "Triggering RECOVER RIG should close the Sailing modal");
+                Assert.IsFalse(hud.IsModalOpen, "the window closes for the rig");
 
-                // 2. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] Return: CERES FREEPORT + SELECT QUEST PORT
+                // 2. Rig recovered (1t carbon_ore stowed) -> the quest goes on at Ceres Freeport
                 sentCmd = string.Empty;
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: true);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -18560,12 +18548,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[ORE HOLD READY] Return: CERES FREEPORT", hud.SailingQuestBannerText);
-                StringAssert.Contains("[Step 4/8]", hud.SailingQuestBannerText);
-                Assert.AreEqual("SELECT QUEST PORT", hud.SailingQuestActionLabelSnapshot);
-                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.g, 0.80f, "Ore Hold Ready sailing banner accent should be emerald");
-                Assert.Greater(hud.SailingQuestActionColorSnapshot.g, 0.45f, "Ore Hold Ready sailing button should be emerald");
-                Assert.IsTrue(hud.TriggerSailingQuestAction());
+                StringAssert.Contains("the quest goes on at Ceres Freeport", hud.SailingQuestBannerText);
                 Assert.AreEqual("ceres", tradeState.SelectedDestinationPort);
             }
             finally
@@ -20633,9 +20616,8 @@ namespace TacSim.Tests
                 }")));
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("Provisions 0 of 1 crew-days · 1 short", hud.SailingOutputSnapshot);
+                StringAssert.Contains("The flight lacks 1 crew-day of provisions", hud.SailingQuestBannerText);
                 hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard ship docked at Ceres -> Sailing jump flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
@@ -20652,9 +20634,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("Step ashore to restock", hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
+                Assert.IsTrue(hud.TriggerSailingQuickTopUpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
@@ -20941,9 +20922,8 @@ namespace TacSim.Tests
                 }")));
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("of voyage provisions before the flight", hud.SailingQuestBannerText);
                 hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard Dray-P docked at Ceres -> Sailing Plan flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
@@ -20960,9 +20940,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("Step ashore", hud.SailingQuestActionLabelSnapshot);
+                Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
@@ -20981,8 +20960,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("provisions", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
@@ -21476,12 +21455,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Recover Rig", sugLbl);
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("RECOVER RIG", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Stow/mine carbon ore (+tv/1 recover go or +chart/ground)", hud.SailingQuestBannerText);
-                StringAssert.DoesNotContain("buy carbon ore", hud.SailingQuestBannerText.ToLowerInvariant());
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
-                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+                StringAssert.Contains("0 of 1 t aboard", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("buy ", hud.SailingQuestBannerText.ToLowerInvariant());
 
                 hud.SolarMap.FocusPort("stickney"); StringAssert.Contains("carbon ore", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
                 StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
@@ -21505,8 +21480,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out _, out string readyCmd));
                 Assert.AreEqual("+ship/plan stickney", readyCmd);
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("provisions", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
@@ -21577,9 +21552,8 @@ namespace TacSim.Tests
 
                 // 2. Sailing Plan hides phantom EXCHANGE button and shows surface pad no-market note
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "must hide phantom EXCHANGE button on surface pad");
-                StringAssert.Contains("[PROVISIONS SHORT]", hud.SailingQuestBannerText);
-                StringAssert.Contains("Surface pad (no market) — return to Ceres Freeport to restock", hud.SailingQuestBannerText);
+                Assert.AreNotEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot, "a pad has no market");
+                StringAssert.DoesNotContain("buy ", hud.SailingQuestBannerText);
 
                 // 3. The solar chart sends nobody to a market from a pad
                 StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
@@ -23411,9 +23385,9 @@ namespace TacSim.Tests
 
                 // 3. The verdict, the figures and the reason are the server's, and she cannot leave
                 Assert.IsTrue(coord.Hud.IsSailingViaToggleVisible, "Ceres -> Stickney must show the ways of the server");
-                Assert.AreEqual("Route: The fastest", coord.Hud.SailingViaToggleLabelSnapshot);
-                StringAssert.Contains("[FUEL AND PROVISIONS SHORT] Fuel 20/59 t (39 t short) · Provisions 3/5 d (2 d short)", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("~4h 08m real", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("✓ The fastest · Via Kirkwood Depot", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 20 of 59 t · 39 t short", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 3 of 5 crew-days · 2 short", coord.Hud.SailingOutputSnapshot);
                 StringAssert.Contains("The tank is short.", coord.Hud.SailingOutputSnapshot);
                 Assert.IsFalse(coord.Hud.IsSailingUndockInteractable);
                 coord.Hud.TriggerSailingUndockForTests();
@@ -23421,11 +23395,11 @@ namespace TacSim.Tests
 
                 // 4. With enough aboard she can, by the way that was picked, with the arrival that was picked
                 PassageFeed.Need("stickney", 15, 2, 356_451);
-                coord.Hud.ToggleSailingViaModeForTests();
-                Assert.AreEqual("Route: Kirkwood Depot", coord.Hud.SailingViaToggleLabelSnapshot);
-                coord.Hud.TriggerSailingUndockForTests();
-                coord.Hud.TriggerSailingArrivalForTests();
-                coord.Hud.TriggerSailingUndockForTests();
+                System.Linq.Enumerable.First(coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true), one => one.name == "SailingRoute_kirkwood_depot").onClick.Invoke(); Time.unscaledTime += 1f;
+                StringAssert.Contains("The fastest · ✓ Via Kirkwood Depot", coord.Hud.SailingOutputSnapshot);
+                coord.Hud.TriggerSailingUndockForTests(); CollectionAssert.IsEmpty(emitted); coord.Hud.TriggerSailingUndockForTests();
+                coord.Hud.TriggerSailingArrivalForTests(); Time.unscaledTime += 6f; coord.Hud.Departure.Desk.Tick();
+                coord.Hud.TriggerSailingUndockForTests(); coord.Hud.TriggerSailingUndockForTests();
                 CollectionAssert.AreEqual(new[] { "+ship/undock stickney via=kirkwood_depot", "+ship/undock stickney via=kirkwood_depot arrive=+6h" }, emitted);
             }
             finally
@@ -23579,8 +23553,7 @@ namespace TacSim.Tests
 
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Your cargo there about 10,400 cr before fuel", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24247,7 +24220,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Ashore with low fuel (10/50t) & low stores (2/5d) and live asks ->
-                //    Sailing Tab guards Undock in amber and surfaces 1-click Top Up All (1630.00cr)
+                //    the page shuts the button that leaves, and offers all that lacks for one price
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""balance_text"": ""5000.00cr"", ""credits_minor"": 500000,
@@ -24263,12 +24236,9 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
 
-                Assert.AreEqual("[FUEL AND PROVISIONS SHORT] Undock", coord.Hud.SailingUndockLabelSnapshot);
-                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.r, coord.Hud.SailingUndockColorSnapshot.g,
-                    "Low-fuel Undock button must tint warm amber");
+                Assert.AreEqual(("Clear and undock", false), (coord.Hud.SailingUndockLabelSnapshot, coord.Hud.IsSailingUndockInteractable));
                 Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
-                StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.SailingQuickTopUpLabelSnapshot);
-                StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
+                Assert.AreEqual("Top up 1,630 cr", coord.Hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
 
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.IsEmpty(emitted);
@@ -24289,7 +24259,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
-                Assert.AreEqual("Step Ashore (Refuel)", coord.Hud.SailingQuickTopUpLabelSnapshot);
+                Assert.AreEqual("Step ashore to restock", coord.Hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
@@ -24302,8 +24272,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.AreEqual("Clear & Undock", coord.Hud.SailingUndockLabelSnapshot);
-                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.g, coord.Hud.SailingUndockColorSnapshot.r);
+                StringAssert.Contains("Ready to leave", coord.Hud.SailingOutputSnapshot);
                 Assert.IsFalse(coord.Hud.IsSailingQuickTopUpVisible);
             }
             finally
@@ -39809,11 +39778,11 @@ namespace TacSim.Tests
                 var hudCmds = new List<string>();
                 hud.OnCommandSubmitted += hudCmds.Add;
 
-                // 1. Wrecked hull disables Sailing Plan Clear & Undock
+                // 1. Wrecked hull disables Sailing Plan Clear & Undock: the word of the wreck stands on the button
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
-                hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+                trade.PickTrip("stickney"); hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Hull Wrecked", hud.SailingUndockLabelSnapshot);
+                Assert.AreEqual("Hull wrecked", hud.SailingUndockLabelSnapshot);
                 hud.TriggerSailingUndockForTests();
                 Assert.AreEqual(0, hudCmds.Count, "Wrecked hull must block Sailing Plan +ship/undock");
 
@@ -39825,7 +39794,7 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Docking Active", hud.SailingUndockLabelSnapshot);
+                Assert.AreEqual("Docking", hud.SailingUndockLabelSnapshot);
                 space.StopDockingSession();
 
                 // 3. Under way disables it
@@ -39833,7 +39802,7 @@ namespace TacSim.Tests
                     ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Under Way", hud.SailingUndockLabelSnapshot);
+                StringAssert.Contains("The flight", hud.SailingOutputSnapshot);
             }
             finally
             {
@@ -42502,7 +42471,7 @@ namespace TacSim.Tests
                 hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Wrecked hull must disable + Queue Depart");
                 Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Wrecked hull must hide Step Ashore (Refuel)");
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "Wrecked hull must hide quest STEP ASHORE jump");
+                Assert.AreNotEqual("Step ashore", hud.SailingQuestActionLabelSnapshot, "nobody steps out of a wreck");
                 StringAssert.DoesNotContain("+ship/leave", hud.SailingOutputSnapshot);
                 StringAssert.DoesNotContain("+ship/leave", hud.SailingQuestBannerText);
                 sent.Clear();
@@ -42523,7 +42492,7 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Active docking must disable + Queue Depart");
-                StringAssert.DoesNotContain("[QUEST ARRIVED]", hud.SailingQuestBannerText, "Active docking must suppress aboard [QUEST ARRIVED]");
+                Assert.AreNotEqual("Step ashore", hud.SailingQuestActionLabelSnapshot, "nobody steps ashore while the ship docks");
 
                 // 4. Departing voyage (status='departing') blocks Undock, Queue Depart, and Step Ashore while keeping Preview Route
                 space.StopDockingSession();

@@ -32,7 +32,9 @@ namespace TacSim.UI
         Works,
         /// <summary>All of its steps are met, and the server has yet to record them, which can need the room of the quest.</summary>
         Record,
-        TurnIn
+        TurnIn,
+        /// <summary>It goes on at a port, and nothing else is to be said. Only over the sailing plan.</summary>
+        GoesOn
     }
 
     /// <summary>
@@ -52,6 +54,10 @@ namespace TacSim.UI
         public TacSimAct Act;
         /// <summary>The goods that it wants bought here now, or null. The line of the ship is marked for them.</summary>
         public QuestTradeNeed? Wants;
+        /// <summary>The port that <see cref="Act"/> sails to, or that it would sail to if the ship could. Null when it goes on here.</summary>
+        internal string SailsTo;
+        /// <summary>That flight is what the quest wants now, and it is picked on the page that is open.</summary>
+        internal bool IsTheFlight;
         /// <summary>The words say how long something still takes.</summary>
         public bool CountsDown;
         /// <summary>It is done at the port of the board, and "here" in the words is that port.</summary>
@@ -70,6 +76,9 @@ namespace TacSim.UI
         /// <summary>The list of the runs has none of these goods, so there it would say nothing.</summary>
         private bool IsAboutTheBoard => Case == TacSimTradeCallCase.Buy || Case == TacSimTradeCallCase.AnotherShop || Case == TacSimTradeCallCase.Sell || Case == TacSimTradeCallCase.Restock;
 
+        /// <summary>A person, a desk or the works of this port is where it goes on.</summary>
+        private bool IsDoneAshore => Case == TacSimTradeCallCase.TurnIn || Case == TacSimTradeCallCase.Record || Case == TacSimTradeCallCase.Works || Case == TacSimTradeCallCase.GoesOn;
+
         /// <returns>Null when no quest has anything to say here.</returns>
         internal static TacSimTradeCall Of(TacSimHudController hud, TacSimTradeView view)
         {
@@ -79,6 +88,57 @@ namespace TacSim.UI
             var call = hud.TryResolveShopNeed(out var need, out var all) ? OfNeed(hud, need, all, view)
                 : OfTracked(hud, journal.GetTrackedActiveQuest(), view) ?? TurnIn(hud, journal.FindSecondaryReadyTurnInQuest());
             return call != null && view == TacSimTradeView.Spreads && call.IsAboutTheBoard ? null : call;
+        }
+
+        // ---- On the sailing plan ------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The same over the pages of the sailing plan. What can be done only on the board of the Exchange leads there, and from aboard it leads
+        /// ashore first. Where the flight that the quest wants is picked already, the button that leaves is the one to press, so there is none here.
+        /// </summary>
+        internal static TacSimTradeCall OnSailing(TacSimHudController hud, TacSimSailingPage page)
+        {
+            var trade = hud.Trade;
+            if (trade == null || hud.QuestJournal == null) return null;
+            var call = Of(hud, TacSimTradeView.ForSale) ?? GoesOn(hud);
+            if (call == null) return null;
+            string id = call.Act?.Id;
+            bool isAboard = trade.AboardDockedPortHint.Length > 0, isOfTheBoard = id == "call:lot" || id == "call:hold" || id == "call:shop";
+            // Goods that are still to be bought at this port. On the board the amount is at hand, and here it is not.
+            bool buysHere = call.Act == null && call._isHere && call.Wants != null && hud.PortOfTheBoard.Length > 0;
+            if (isOfTheBoard || buysHere)
+                call.Act = isAboard ? StepAshore(hud) : Local("exchange", "Open the Exchange", ToTheBoard(hud, id == "call:lot" ? null : call.Act?.Local));
+            else if (call.Act == null && isAboard && call._isHere && call.IsDoneAshore) call.Act = StepAshore(hud);
+            else if (id == "call:sail" && page == TacSimSailingPage.Departure && call.SailsTo == hud.SailTo) (call.Act, call.IsTheFlight) = (null, true);
+            return call;
+        }
+
+        /// <summary>Opens the board, and there what the act would do on it. An amount is not picked: the player has not seen the board yet.</summary>
+        private static Action ToTheBoard(TacSimHudController hud, Action then) => () =>
+        {
+            hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
+            if (then != null) then();
+            else hud.ShowFor(TacSimTradeView.ForSale);
+        };
+
+        /// <summary>None where nobody can step ashore now.</summary>
+        private static TacSimAct StepAshore(TacSimHudController hud) =>
+            hud.NoWayAshore != null ? null : new TacSimAct { Id = "call:ashore", Label = "Step ashore", Kind = TacSimKitKind.Way, Command = "+ship/leave" };
+
+        /// <summary>A quest that trades nothing, and only goes on at a port or a landing site.</summary>
+        private static TacSimTradeCall GoesOn(TacSimHudController hud)
+        {
+            if (!hud.TryResolveSailingQuestDestination(out var to)) return null;
+            var journal = hud.QuestJournal;
+            bool isHere = to.PortId == hud.PortOfTheBoard;
+            string entry = journal.GetTrackedActiveQuest()?.NextRoomEntry;
+            string prep = !isHere && journal.TryGetActiveSurfaceMiningStatus(out var mining) && !mining.MineDone ? journal.PrepLine(mining) : string.Empty;
+            return new TacSimTradeCall
+            {
+                Case = TacSimTradeCallCase.GoesOn, Title = to.QuestTitle ?? string.Empty, _isHere = isHere, SailsTo = isHere ? null : to.PortId,
+                Words = isHere ? "the quest goes on here" : $"the quest goes on at {to.PortLabel}{(string.IsNullOrEmpty(prep) ? string.Empty : Between + prep)}",
+                Act = isHere ? ShowTheWay(hud, entry) : SailTo(hud, to.PortId),
+            };
         }
 
         // ---- What it trades -----------------------------------------------------------------------------------
@@ -206,7 +266,7 @@ namespace TacSim.UI
             {
                 Case = TacSimTradeCallCase.AnotherPort, Title = need.QuestTitle, _isHere = isHere,
                 Words = $"{Goods(trade, need.CommoditySlug, buys ? need.StillNeeded(trade) : need.TargetQuantity)}, {(buys ? "bought" : "sold")} {where}{Between}{(buys ? CountOf(need, trade) : AboardOf(need, trade))}",
-                Act = !isHere && (buys || Aboard(need, trade) > 0) ? SailTo(hud, port) : null,
+                Act = !isHere && (buys || Aboard(need, trade) > 0) ? SailTo(hud, port) : null, SailsTo = isHere ? null : port,
             };
         }
 
@@ -222,7 +282,7 @@ namespace TacSim.UI
             {
                 Case = TacSimTradeCallCase.Haul, Title = need.QuestTitle,
                 Words = $"{aboard}{(isMarket ? " Do not sell it here." : string.Empty)}{flight}", _wordsElsewhere = aboard + flight,
-                Act = SailTo(hud, to.PortId), Wants = supplies.Count > 0 ? supplies[0] : (QuestTradeNeed?)null,
+                Act = SailTo(hud, to.PortId), SailsTo = to.PortId, Wants = supplies.Count > 0 ? supplies[0] : (QuestTradeNeed?)null,
             };
         }
 
@@ -268,7 +328,7 @@ namespace TacSim.UI
             if (isAway) words = isBusy ? words.Replace("the works", $"the works at {PortName(port)}") : $"{words} at {PortName(port)}";
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.Works, Title = quest.Title, Words = $"{words}{Between}{TacSimQuestProgress.Count(step)}", CountsDown = isBusy,
+                Case = TacSimTradeCallCase.Works, Title = quest.Title, Words = $"{words}{Between}{TacSimQuestProgress.Count(step)}", CountsDown = isBusy, SailsTo = isAway ? port : null,
                 // The rule of the tracker for its button.
                 Act = isBusy || journal.CollectsLater(step) ? null : isAway ? SailTo(hud, port) : journal.IsAtTheWorks ? Local("works", "Open works", hud.ShowTheWorks) : ShowTheWay(hud, step.RoomEntry),
             };
@@ -287,7 +347,7 @@ namespace TacSim.UI
             string where = isHere ? " here" : string.IsNullOrEmpty(quest.NextRoomName) ? string.Empty : $" at the {quest.NextRoomName}{(isAway ? $", {PortName(port)}" : string.Empty)}";
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.Record, Title = quest.Title, _isHere = isHere, Words = $"done, and still to be recorded{where}",
+                Case = TacSimTradeCallCase.Record, Title = quest.Title, _isHere = isHere, SailsTo = isAway ? port : null, Words = $"done, and still to be recorded{where}",
                 // The page of the quest has the press that does it.
                 Act = isHere ? Local("verify", "Verify", () => hud.OpenQuestPage(quest)) : isAway ? SailTo(hud, port) : ShowTheWay(hud, quest.NextRoomEntry),
             };
@@ -325,7 +385,7 @@ namespace TacSim.UI
                 : $" to {quest.TurnInName}{(room.Length > 0 ? $", {room}" : isHere ? " here" : string.Empty)}";
             return new TacSimTradeCall
             {
-                Case = TacSimTradeCallCase.TurnIn, Title = quest.Title, _isHere = isHere, Words = $"ready to turn in{where}{(isAway ? $", {PortName(port)}" : string.Empty)}",
+                Case = TacSimTradeCallCase.TurnIn, Title = quest.Title, _isHere = isHere, SailsTo = isAway ? port : null, Words = $"ready to turn in{where}{(isAway ? $", {PortName(port)}" : string.Empty)}",
                 // It opens the page of the quest, where the closing words and the last press are.
                 Act = isHere ? new TacSimAct { Id = "call:turn-in", Label = "Turn in", Kind = TacSimKitKind.Quest, Local = () => hud.OpenQuestPage(quest) }
                     : isAway ? SailTo(hud, port)
