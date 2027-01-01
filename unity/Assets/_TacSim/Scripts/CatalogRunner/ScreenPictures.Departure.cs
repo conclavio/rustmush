@@ -50,12 +50,20 @@ namespace TacSim.Tests
             Departure("sailing-arrivals-short", "stickney", stage => Voyage(stage, "+8h", 5, 4,
                 $"To be at Stickney Yards by {HourAt(stage, 691_200)} takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned."),
                 "4 of 8 crew-days · 4 short", Arrives("+8h")),
-            Departure("sailing-hour", "stickney", stage => Voyage(stage, null, 80, 60), TacSimArrivalsTable.TypeIt, AnHour(null)),
+            Departure("sailing-hour", "stickney", stage =>
+            {
+                Voyage(stage, null, 80, 60);
+                WithoutAPlan(stage);
+            }, TacSimArrivalsTable.TypeIt, AnHour(null)),
             // The hour is typed when the arrivals are there, in a step of its own.
             new ScreenPicture
             {
                 Id = "sailing-hour-too-soon", Room = "bridge", At = "trade Sailing", Words = TacSimDepartureActs.TypeAnother,
-                Before = stage => Voyage(stage, null, 30, 60),
+                Before = stage =>
+                {
+                    Voyage(stage, null, 30, 60);
+                    WithoutAPlan(stage);
+                },
                 Go = Ways(Open("stickney"), stage =>
                 {
                     TooSoon(stage);
@@ -65,12 +73,16 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 Id = "sailing-hour-armed", Room = "bridge", At = "trade Sailing", Words = "from now.",
-                Before = stage => Voyage(stage, "+10h", 30, 60, more: row =>
+                Before = stage =>
                 {
-                    row["total_ic_secs"] = JsonNode.FromLong(GameRate * (14L * 3_600L + 31L * 60L));
-                    row["duty_estimate_text"] = JsonNode.FromString("120.00cr");
-                    row["asked"] = JsonNode.Parse(@"{""arrive_ic"":1,""fuel_t"":null,""is_met"":true}");
-                }),
+                    Voyage(stage, "+10h", 30, 60, more: row =>
+                    {
+                        row["total_ic_secs"] = JsonNode.FromLong(GameRate * (14L * 3_600L + 31L * 60L));
+                        row["duty_estimate_text"] = JsonNode.FromString("120.00cr");
+                        row["asked"] = JsonNode.Parse(@"{""arrive_ic"":1,""fuel_t"":null,""is_met"":true}");
+                    });
+                    WithoutAPlan(stage);
+                },
                 Go = Ways(Open("stickney"), AnHour(_ => TacSimOwnTime.Now + 14L * 3_600L + 31L * 60L), OneAct(TacSimDepartureActs.UndockId)),
             },
             Departure("sailing-site", "ahuna", stage =>
@@ -208,6 +220,9 @@ namespace TacSim.Tests
             more?.Invoke(row);
             stage.Server.Frames[PortFeedStore.PassageFeed] = frame;
         }
+
+        /// <summary>The recorded ship has a departure on its plan, and behind one no hour of arrival can be added.</summary>
+        private static void WithoutAPlan(ScreenStage stage) => Hulls(stage, Commanded());
 
         /// <summary>The server answers for an hour that the ship cannot keep: no figures, and the soonest one in words.</summary>
         private static void TooSoon(ScreenStage stage)
