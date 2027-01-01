@@ -111,7 +111,7 @@ namespace TacSim.UI
                 .Where(row => row != null && row.IsWantedBid && row.IsFunded && row.Quantity > 0 && row.UnitPriceMinor > 0L && TacSimOrderWords.IdOf(row.GoodCode) == good)
                 .OrderByDescending(row => row.UnitPriceMinor).ToList();
             string buyer = bids.Count == 0 ? "Nobody here buys it now."
-                : $"{(string.IsNullOrEmpty(bids[0].VendorName) ? "The best buyer" : bids[0].VendorName)} pays {TacSimKitWords.Credits(bids[0].UnitPriceMinor)} {TacSimTradeWords.PerUnit(unit)} for up to {TacSimTradeWords.Amount(bids[0].Quantity, unit)}.";
+                : $"{(string.IsNullOrEmpty(bids[0].VendorName) ? "The highest bidder" : bids[0].VendorName)} pays {TacSimKitWords.Credits(bids[0].UnitPriceMinor)} {TacSimTradeWords.PerUnit(unit)} for up to {TacSimTradeWords.Amount(bids[0].Quantity, unit)}.";
             if (it.NotHeld) return new Figure($"None of it is aboard now. {buyer}");
             if (it.ExceedsHold) return new Figure($"Only {TacSimTradeWords.Amount(it.HeldQty, unit)} {(it.HeldQty == 1 ? "is" : "are")} aboard. {buyer}", isWrong: true, aboard: it.HeldQty);
             long brings = PricedUnits.PriceFromBook(bids.ConvertAll(row => new PricedUnits(row.UnitPriceMinor, row.Quantity)), it.EffectiveQty, out int sold);
