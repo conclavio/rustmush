@@ -171,7 +171,8 @@ namespace TacSim.UI
         {
             hud.Works.State.For = null;
             hud.OpenWorks(hud.Works.State.SectionOf(step.Objective.Recipe), step.Objective.Recipe);
-            if (hud.Works.State.Runs < step.Progress.Left) hud.Works.State.Ask(step.Objective.Recipe, step.Progress.Left);
+            // The button names the runs, and the player can have picked others before.
+            if (hud.Works.State.Runs != step.Progress.Left) hud.Works.State.Ask(step.Objective.Recipe, step.Progress.Left);
         }
 
         /// <summary>

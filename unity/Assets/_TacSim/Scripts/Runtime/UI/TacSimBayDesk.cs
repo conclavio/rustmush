@@ -43,7 +43,8 @@ namespace TacSim.UI
         public const string Feed = "port.industry";
         public const string Section = "bay";
         private const string Unknown = TacSimFeedWords.Unknown;
-        private const string NotSaidHowMuch = "The server did not say how much it is.";
+        /// <summary>Why an act is off whose price was not sent.</summary>
+        internal const string NotSaidHowMuch = "The server did not say how much it is.";
 
         /// <summary>The parameters that ask for the whole row of one hull. The list has it only for its first.</summary>
         public static JsonNode OfHull(string hullId)

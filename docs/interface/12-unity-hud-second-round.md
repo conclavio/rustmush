@@ -589,7 +589,7 @@ What it does is in [07](07-unity-client.md#the-works). The pictures to put besid
 | 9a-3 | `trade-works-quote`, `works-org`, `works-refused`, `works-asking`, `works-heavy-away` |
 | 9a-4 | `trade-refit`, `refit-cargo`, `refit-dray-p`, `refit-away` |
 | 9b, 34, 35 (tables until their own slice) | `trade-bay`, `trade-bay-workshop`, `bay-whole`, `bay-elsewhere`, `bay-none`, `trade-cores`, `cores-away`, `trade-operations`, `operations-notice`, `operations-drop`, `operations-terms`, `operations-declare`, `trade-posture`, `trade-captives` |
-| Without a board | `works-aboard`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
+| Without a board | `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
 | The parts alone | `kit-desk` |
 
 ### What differs from the boards
@@ -626,6 +626,9 @@ The owner can overrule each.
 
 - **The boards of the bay, the core shop and the operations** (9b, 34, 35), with the sections of the hull beside the work.
 - **Accounts and people in the terms of an operation** are typed still. They should be picked from a list.
-- **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, and that a made good does not fit into
-  the hold. The client works out the last one and says what it knows of the others.
+- **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, in which room the Co-op yard signs a
+  refit, and that a made good does not fit into the hold. The client works out the last one, has the yard and the room as constants that tests hold to the lane,
+  and says what it knows of the others.
+- **The web and the terminal** still say `A colleague booked it.` of an order that the yard agent of an organization booked with the money of its treasury. Here it reads
+  `Booked for Meridiani.`
 - **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character and an organization. Their frames are made by hand.

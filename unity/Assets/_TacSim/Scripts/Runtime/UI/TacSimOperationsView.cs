@@ -26,6 +26,7 @@ namespace TacSim.UI
         private readonly TacSimKitDesk _desk;
         private readonly Func<PortFeedStore> _feeds;
         private readonly Func<string, string> _refusalOf;
+        private readonly Action<string[]> _turned;
         private readonly TacSimKitList _list;
         private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private readonly TacSimPagePen _pen, _footPen;
@@ -42,7 +43,7 @@ namespace TacSim.UI
         private readonly TacSimSentWords _declaring = new TacSimSentWords(TacSimOperationsDesk.DeclaredAs);
 
         private string _open, _term, _objectiveWords = string.Empty, _valueWords = string.Empty, _unitWords = string.Empty, _scrollTo;
-        private bool _isReal, _isShown, _moved;
+        private bool _isReal = true, _isShown, _moved;
         private JsonNode _readFrame;
         private float _readAt;
         private long _drawnIn;
@@ -50,9 +51,10 @@ namespace TacSim.UI
         /// <param name="into">What the page stands in.</param>
         /// <param name="lists">Lies over it at the same place, for the lists that open from a box.</param>
         /// <param name="refusalOf">What the server said against an act, by its id, or null.</param>
-        internal TacSimOperationsView(RectTransform into, RectTransform lists, Font font, TacSimKitDesk desk, Func<PortFeedStore> feeds, Func<string, string> refusalOf)
+        /// <param name="turned">The acts with these ids would do another thing now, so that what was said against them goes.</param>
+        internal TacSimOperationsView(RectTransform into, RectTransform lists, Font font, TacSimKitDesk desk, Func<PortFeedStore> feeds, Func<string, string> refusalOf, Action<string[]> turned)
         {
-            (_desk, _feeds, _refusalOf) = (desk, feeds, refusalOf);
+            (_desk, _feeds, _refusalOf, _turned) = (desk, feeds, refusalOf, turned);
             _root = TacSimKitChoices.Root(into, "OperationsPage");
             _pen = new TacSimPagePen(_root, font);
             _tableBox = TacSimKitChoices.Root(_root, "OperationsTable");
@@ -69,12 +71,14 @@ namespace TacSim.UI
             _hours = new TacSimKitSegments(_foot, HoursName, font, id =>
             {
                 _isReal = id == Real;
+                _turned(OfTerm);
                 Changed();
             });
             _terms = new TacSimKitPicker(lists, TermList, font, PickTerm);
             _ships = new TacSimKitPicker(lists, ShipList, font, id =>
             {
                 _unitWords = id;
+                _turned(OfUnit);
                 Changed();
             });
             foreach (var list in new[] { _terms, _ships }) list.OnLeft += Changed;
@@ -147,7 +151,7 @@ namespace TacSim.UI
             Leaves();
             (_open, _term, _scrollTo) = (null, null, null);
             _objectiveWords = _valueWords = _unitWords = string.Empty;
-            (_isReal, _moved) = (false, false);
+            (_isReal, _moved) = (true, false);
             _declaring.Forget();
             foreach (var field in new[] { _objective, _value, _unit }) field.Empty();
         }
@@ -157,6 +161,8 @@ namespace TacSim.UI
 
         // ---- The picks --------------------------------------------------------------------------------------------------
 
+        private static readonly string[] OfTerm = { TacSimOperationsDesk.TermId }, OfUnit = { TacSimOperationsDesk.AddId, TacSimOperationsDesk.TakeId };
+
         /// <summary>Opens the row of an operation, or closes it. What was typed for another one does not go to this one.</summary>
         internal void Turn(string id)
         {
@@ -164,13 +170,19 @@ namespace TacSim.UI
             (_term, _valueWords, _unitWords, _scrollTo) = (null, string.Empty, string.Empty, _open == null ? null : $"op:{_open}");
             _desk.Disarm();
             _desk.RowsMoved();
+            _turned(OfTerm);
+            _turned(OfUnit);
             Changed();
         }
 
         internal void PickTerm(string field)
         {
             // The words for one term do not go to another.
-            if (_term != field) _valueWords = string.Empty;
+            if (_term != field)
+            {
+                _valueWords = string.Empty;
+                _turned(OfTerm);
+            }
             _term = field;
             // Its row is marked, and the terms are longer than the table is high.
             _scrollTo = TacSimOperationsDesk.KeyOfField(_open, field);
@@ -262,7 +274,7 @@ namespace TacSim.UI
             };
             float wide = WidthOf(_declare, act), room = width - LabelWide - Gap - wide;
             _pen.Label("New", 0f, 11f);
-            _objective.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = "what the operation is for, in words", Words = _objectiveWords, Most = TacSimOperationsDesk.MostLetters, OnEdit = words => Typed(ref _objectiveWords, words) }, room);
+            _objective.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = "what the operation is for, in words", Words = _objectiveWords, Most = TacSimOperationsDesk.MostLetters, OnEdit = words => Typed(ref _objectiveWords, words, TacSimOperationsDesk.DeclareId) }, room);
             _objective.Root.anchoredPosition = new Vector2(LabelWide, 0f);
             Stand(_declare, act, width - wide, 0f, wide);
             float y = TacSimKitBox.Height + UnderRow;
@@ -273,9 +285,12 @@ namespace TacSim.UI
             return y + Mathf.Max(LinePlace, high + UnderRow);
         }
 
-        private void Typed(ref string into, string words)
+        /// <param name="acts">Those that send it.</param>
+        private void Typed(ref string into, string words, params string[] acts)
         {
-            into = words ?? string.Empty;
+            words ??= string.Empty;
+            if (words != into) _turned(acts);
+            into = words;
             Changed();
         }
 
@@ -340,7 +355,7 @@ namespace TacSim.UI
             TacSimKitWords.Switch(_value.Root, takes != null);
             if (takes != null)
             {
-                _value.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = isTime ? "how long" : "what it is to be", Words = _valueWords, Most = TacSimOperationsDesk.MostLetters, OnEdit = words => Typed(ref _valueWords, words) }, field);
+                _value.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = isTime ? "how long" : "what it is to be", Words = _valueWords, Most = TacSimOperationsDesk.MostLetters, OnEdit = words => Typed(ref _valueWords, words, OfTerm) }, field);
                 _value.Root.anchoredPosition = new Vector2(x, -y);
             }
             Stand(_set, act, width - buttonWide, y, buttonWide);
@@ -367,7 +382,7 @@ namespace TacSim.UI
             _shipBox.Show(new TacSimKitBoxLook { Words = ship == null ? null : TacSimTreasury.Plain(ship, "hull_name"), Aside = ship?.Str("hull_id"), Hint = "Your ships", WhyOff = none ? "none" : null, IsOpen = _ships.IsOpen });
             _shipBox.LayOut(LabelWide, y, BoxWide);
             float x = LabelWide + BoxWide + Gap;
-            _unit.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = "or its number", Words = _unitWords, Most = 20, OnEdit = words => Typed(ref _unitWords, words) }, UnitWide);
+            _unit.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitBox.Height, Hint = "or its number", Words = _unitWords, Most = 20, OnEdit = words => Typed(ref _unitWords, words, OfUnit) }, UnitWide);
             _unit.Root.anchoredPosition = new Vector2(x, -y);
             Stand(_take, take, width - takeWide, y, takeWide);
             Stand(_add, add, width - takeWide - (takeWide > 0f ? Gap : 0f) - addWide, y, addWide);

@@ -41,7 +41,7 @@ namespace TacSim.UI
         internal const string NameAll = "Name the core, the buyer and a price.";
         internal const string WhereTheBuyerIs = "To take it, the buyer has to be at the same port or in the same room as you.", WhereTheShipLies = "A ship with its core passes where it lies.";
         internal const string WhoPays = "The buyer pays it. The venue's cut and the levy are taken from it.";
-        private const string Unknown = TacSimFeedWords.Unknown, NotSaidHowMuch = "The server did not say how much it is.";
+        private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly TacSimKitColumn[] Columns = { new TacSimKitColumn { Least = 230f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn() };
         /// <summary>An offer: who and what, the time that is left, and its act.</summary>

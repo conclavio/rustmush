@@ -16,7 +16,7 @@ namespace TacSim.Tests
         private static ScreenPicture[] OperationsPictures() => new[]
         {
             // The number 1 is the one of the sample that the player declared and did not activate.
-            OfSection("trade-operations", TacSimWorksSection.Operations, "1 d 6 h (30 game days). 28 to 84 game days", null, stage => stage.Hud.OperationsPage.Turn("1"),
+            OfSection("trade-operations", TacSimWorksSection.Operations, "1 d 6 h (30 game days). 1 d 4 h to 3 d 12 h (28 to 84 game days)", null, stage => stage.Hud.OperationsPage.Turn("1"),
                 stage => { stage.Hud.OperationsPage.PickTerm("notice"); stage.Type("how long", "30"); }),
             OfSection("operations-notice", TacSimWorksSection.Operations, "You read its notice alone", null, stage => stage.Hud.OperationsPage.Turn("5")),
             OfSection("operations-drop", TacSimWorksSection.Operations, "Press again to send: drops", null, stage => stage.Hud.OperationsPage.Turn("1"), OneAct("op:1:drop")),

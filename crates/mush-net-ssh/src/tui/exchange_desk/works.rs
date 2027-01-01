@@ -381,8 +381,19 @@ fn order_lines(order: &Value) -> Vec<BayLine> {
         price(order, "booking", false)
     )));
     if order["fee_risen"] == true {
+        // With all of its materials there, the works cancels it at its next step.
+        let when = if order["phase"] == "supplied" {
+            ""
+        } else {
+            " once it has its materials"
+        };
+        let back = if order["booking_minor"] == 0 {
+            "the materials"
+        } else {
+            "the booking fee and the materials"
+        };
         lines.push(line(format!(
-            "The fee is {} now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back.",
+            "The fee is {} now. For that the order will be canceled{when}, and {back} come back.",
             price(order, "live_fee", false)
         )));
     }

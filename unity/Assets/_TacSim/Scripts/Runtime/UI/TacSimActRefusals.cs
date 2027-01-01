@@ -20,7 +20,7 @@ namespace TacSim.UI
         private Func<string, string> _keyOf;
         private string _actId, _lines, _words;
         private int _pressesThen;
-        private bool _listens;
+        private bool _listens, _isTurned;
 
         /// <param name="isOut">Whether the act with this id is still on its way: `acts.IsOut`.</param>
         /// <param name="changed">A row has something to say now.</param>
@@ -28,7 +28,7 @@ namespace TacSim.UI
 
         /// <summary>An act goes out now. It is called before its lines are sent, since an answer can come in the same moment. Of two that are out the last one is meant.</summary>
         /// <param name="lines">What it sends. With them another line of the client ends the wait, since the next refusal can be about that one.</param>
-        internal void Went(string actId, string lines = null) => (_actId, _lines, _words, _pressesThen, _listens) = (actId ?? string.Empty, lines, null, TacSimKitDesk.Presses, true);
+        internal void Went(string actId, string lines = null) => (_actId, _lines, _words, _pressesThen, _listens, _isTurned) = (actId ?? string.Empty, lines, null, TacSimKitDesk.Presses, true, false);
 
         /// <summary>A line of the client went to the server.</summary>
         internal void Sent(string line)
@@ -38,21 +38,35 @@ namespace TacSim.UI
             if (!Array.Exists(_lines.Split('\n'), one => one.Trim() == line)) _listens = false;
         }
 
-        internal void Hear(in TacSimLogLine line)
+        /// <returns>The id of the act that this line refuses at once, or null.</returns>
+        internal string Hear(in TacSimLogLine line)
         {
-            if (line.Source != LogSource.System) return;
+            if (line.Source != LogSource.System) return null;
             string key = _keyOf?.Invoke(line.Plain);
             if (key != null)
             {
                 _late[key] = line.Plain;
                 _changed();
-                return;
+                return null;
             }
-            if (!_listens || line.Topic != ErrorTag) return;
+            if (!_listens || line.Topic != ErrorTag) return null;
             _listens = false;
-            if (!_isOut(_actId)) return;
+            if (!_isOut(_actId)) return null;
+            if (_isTurned) return _actId;
             _words = line.Plain;
             _changed();
+            return _actId;
+        }
+
+        /// <summary>
+        /// The player turned to something else, and these acts would do another thing now: another hull, another amount, another operation. What was said
+        /// against the last one is not about this, and neither is what comes still. The log has both.
+        /// </summary>
+        /// <param name="acts">Their ids. One that ends with a colon is the beginning of several.</param>
+        internal void Turned(params string[] acts)
+        {
+            if (_actId == null || !Array.Exists(acts, act => act.EndsWith(":", StringComparison.Ordinal) ? _actId.StartsWith(act, StringComparison.Ordinal) : _actId == act)) return;
+            (_words, _isTurned) = (null, true);
         }
 
         /// <summary>The words for the row of this act, or null.</summary>

@@ -65,7 +65,7 @@ namespace TacSim.UI
         internal const string TickFirst = "Tick the work to order.", NothingToDo = "Nothing needs doing.", TakesFirst = "The next armor work takes from it first.";
         internal const string PaysNothing = "The workshop pays by the whole tonne. It takes this material and pays nothing.";
         internal const string AtRisk = "At your risk: the claim on this ship is open, and a failed claim repays nothing.", NoRight = "You hold no right to have this hull worked on.";
-        private const string Unknown = TacSimFeedWords.Unknown, NotSaidHowMuch = "The server did not say how much it is.";
+        private const string Unknown = TacSimFeedWords.Unknown;
 
         /// <summary>The work has a tick and two figures. All else has a name, words and its acts.</summary>
         internal static readonly TacSimKitColumn[] WorkColumns =

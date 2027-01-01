@@ -61,7 +61,7 @@ namespace TacSim.UI
         private const double GameDay = 86_400.0;
 
         /// <summary>The seconds of the game that one unit of work takes.</summary>
-        private static double UnitSecs => GameDay / TacSimReference.Constant("work_units_per_day");
+        internal static double UnitSecs => GameDay / TacSimReference.Constant("work_units_per_day");
 
         /// <summary>`23 min (9.0 game hours)` for so many units of work, and `unknown` while nobody has said how many.</summary>
         internal static string Time(long? units) => units is { } some ? TacSimChartWords.Flight(some * UnitSecs) : TacSimFeedWords.Unknown;

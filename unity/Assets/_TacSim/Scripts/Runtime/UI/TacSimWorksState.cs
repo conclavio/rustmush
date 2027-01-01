@@ -84,7 +84,11 @@ namespace TacSim.UI
         private JsonNode _ordersFrame;
         private float _ordersAt, _askAt = float.MaxValue, _againAt = float.MaxValue;
         private bool _picksRuns;
-        private (string Recipe, List<string> Before, string By, float Until)? _booking;
+        /// <summary>House is the name of the organization whose treasury pays, or null: then the player books it.</summary>
+        private (string Recipe, List<string> Before, string By, string House, float Until)? _booking;
+        /// <summary>How many runs the quest still wanted when the last booking went out.</summary>
+        private int? _leftThen;
+        private readonly Action _changed;
         private string _for;
         private Dictionary<TacSimWorksSection, List<TacSimWorksRecipe>> _bySection;
 
@@ -94,7 +98,7 @@ namespace TacSim.UI
         /// <param name="changed">A row has to say something else now, such as what the server has against an act.</param>
         internal TacSimWorksState(Func<TacSimTradeAndShipState> trade, Func<MushQuestCheckpoint> step, Func<string, bool> isOut, Action changed)
         {
-            (_trade, _step) = (trade, step);
+            (_trade, _step, _changed) = (trade, step, changed);
             // The desk takes a booking for over with the first list of the orders, and its refusal can come after that.
             Refusals = new TacSimActRefusals(id => isOut(id) || IsBooking(id), changed);
             Refusals.Later(TacSimWorksWords.OrderOfLine);
@@ -269,9 +273,6 @@ namespace TacSim.UI
         /// <summary>How much game time has passed since the server sent the orders.</summary>
         internal double PassedIcSecs => Math.Max(0d, Time.unscaledTime - _ordersAt) * TacSimIcRate.Now;
 
-        /// <summary>The order that the step of the tracked quest waits for, by its number, or null.</summary>
-        internal string OrderOfTheQuest => _step() is { } step && TacSimQuestProgress.OrdersFor(step, Orders)?.FirstOrDefault() is { } order ? Said(order, "id") : null;
-
         /// <summary>What the works said late about this order, or null. It stands until the next press on the order, or until its state is another one.</summary>
         internal string LateRefusal(string order) => Refusals.LateOf(order);
 
@@ -279,9 +280,11 @@ namespace TacSim.UI
         internal void Hear(in TacSimLogLine line)
         {
             if (line.Source == LogSource.System && TacSimWorksWords.OrderOfLine(line.Plain) is { } order) _phaseThen[order] = PhaseOf(order);
-            Refusals.Hear(line);
-            // A refusal goes with the next press anywhere, and the booking is over all the same.
-            if (_booking is { } booking && Refusals.Of(booking.By) != null) _booking = null;
+            string refused = Refusals.Hear(line);
+            // The words go with the next press anywhere, and the booking is over all the same.
+            if (refused == null || _booking?.By != refused) return;
+            _booking = null;
+            _changed();
         }
 
         private string PhaseOf(string order) => TacSimFeedWords.Rows(Orders.Data).Find(row => Said(row, "id") == order)?.Str("phase", null);
@@ -324,11 +327,27 @@ namespace TacSim.UI
         internal string For
         {
             get => _for;
-            set => _for = string.IsNullOrEmpty(value) ? null : value;
+            set
+            {
+                string to = string.IsNullOrEmpty(value) ? null : value;
+                // An order out of a treasury has the organization in its id.
+                if (to != _for) Refusals.Turned(BookId);
+                _for = to;
+            }
         }
 
         /// <summary>The order that the last `Book` made, by its number, until the player asks for another quote.</summary>
         internal string BookedOrder { get; private set; }
+
+        /// <summary>
+        /// The organization whose treasury was asked for the order, by its name, until the player asks for another quote or the order is there
+        /// (<see cref="BookedOrder"/>). The server takes the money at once, and the agent of the organization books the order later. Null while it is on its
+        /// way, while the card is for somebody else, and for an order that the player books.
+        /// </summary>
+        internal string FundedBy => _booking is { House: { } house } booking && booking.By == FundId + _for && !IsBooking(booking.By) ? house : null;
+
+        /// <summary>The quote was ordered, so the card has no button for a second one.</summary>
+        internal bool IsOrdered => BookedOrder != null || FundedBy != null;
 
         /// <summary>The most runs that one order of this recipe takes: what the port says, and else what the reference knows of a hull. 1 while nobody has said it.</summary>
         internal int MostRunsOf(string recipe) => Math.Max(1, RecipeOf(recipe)?.MostRuns ?? 1);
@@ -340,8 +359,9 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(recipe)) return;
             if (recipe != Asked) _lastQuote = null;
             if (runs != null) _picksRuns = true;
-            (Asked, BookedOrder, _booking) = (recipe, null, null);
-            Runs = Mathf.Clamp(runs ?? (_picksRuns ? Runs : WantedOf(recipe)), 1, MostRunsOf(recipe));
+            int asks = Mathf.Clamp(runs ?? (_picksRuns ? Runs : WantedOf(recipe)), 1, MostRunsOf(recipe));
+            if (recipe != Asked || asks != Runs) Refusals.Turned(BookId, FundId);
+            (Asked, Runs, BookedOrder, _booking) = (recipe, asks, null, null);
             AskNow();
         }
 
@@ -350,7 +370,9 @@ namespace TacSim.UI
         {
             if (Asked == null) return;
             _picksRuns = true;
-            Runs = Mathf.Clamp(runs, 1, MostRunsOf(Asked));
+            runs = Mathf.Clamp(runs, 1, MostRunsOf(Asked));
+            if (runs != Runs) Refusals.Turned(BookId);
+            Runs = runs;
             _askAt = Time.unscaledTime + TypedWait;
         }
 
@@ -386,8 +408,12 @@ namespace TacSim.UI
 
         /// <summary>The order is being booked: called right after its line went out. When the orders are read again, the new one of this recipe is the one that was made.</summary>
         /// <param name="by">The id of the act.</param>
-        internal void NoteBooking(string by = BookId) =>
-            _booking = Asked == null ? ((string, List<string>, string, float)?)null : (Asked, Open.Select(order => Said(order, "id")).ToList(), by, Time.unscaledTime + BookingWait);
+        /// <param name="house">The name of the organization whose treasury pays, for an order out of one.</param>
+        internal void NoteBooking(string by = BookId, string house = null)
+        {
+            _booking = Asked == null ? ((string, List<string>, string, string, float)?)null : (Asked, Open.Select(order => Said(order, "id")).ToList(), by, house, Time.unscaledTime + BookingWait);
+            _leftThen = _step()?.Progress?.Left;
+        }
 
         /// <summary>
         /// Whether a booking is on its way: neither its order nor a refusal has come. The list of the orders that is read first can be older than the
@@ -404,18 +430,21 @@ namespace TacSim.UI
 
         /// <summary>
         /// The quote that stands there is the order that the quest wants next: its recipe, with runs enough or as many as one order takes, for the player.
-        /// Then the button that books it is that of the quest, and no other one on the screen is. It holds on after the booking until the quest goes on.
+        /// Then the button that books it is that of the quest, and no other one on the screen is. It holds on after the booking until the quest has counted
+        /// that order. When it wants more runs then, they need another quote.
         /// </summary>
         internal bool IsQuoteOfTheQuest => Asked != null && _for == null && StepHere is { Progress: { Stage: "order" } } step && step.Objective.Recipe == Asked &&
-            Runs >= Math.Min(Math.Max(1, step.Progress.Left), MostRunsOf(Asked));
+            (BookedOrder != null ? step.Progress.Left == _leftThen : Runs >= Math.Min(Math.Max(1, step.Progress.Left), MostRunsOf(Asked)));
 
         private void SettleBooking()
         {
             if (!(_booking is { } booking) || Orders.Data == null) return;
-            var made = Open.FirstOrDefault(order => order.Str("recipe") == booking.Recipe && Is(order, "is_requester", true) && !booking.Before.Contains(Said(order, "id")));
+            // An order out of a treasury is booked by the agent of the organization, and not by the player.
+            bool IsOfIt(JsonNode order) => booking.House == null ? Is(order, "is_requester", true) : order["beneficiary"].Str("kind") == "organization" && FundId + Said(order["beneficiary"], "id") == booking.By;
+            var made = Open.FirstOrDefault(order => order.Str("recipe") == booking.Recipe && IsOfIt(order) && !booking.Before.Contains(Said(order, "id")));
             if (made == null) return;
             _booking = null;
-            if (Asked == booking.Recipe) BookedOrder = Said(made, "id");
+            if (Asked == booking.Recipe && (booking.House == null || booking.By == FundId + _for)) BookedOrder = Said(made, "id");
         }
 
         // ---- Whom an order is for -----------------------------------------------------------------------------------------
@@ -434,7 +463,7 @@ namespace TacSim.UI
         private void KeepTheHouse()
         {
             if (_for == null || Place.Where != TacSimWorksWhere.Here) return;
-            if (HouseAt(TacSimWorksWords.WorksFront) == null && HouseAt(TacSimWorksWords.YardFront) == null) _for = null;
+            if (HouseAt(TacSimWorksWords.WorksFront) == null && HouseAt(TacSimWorksWords.YardFront) == null) For = null;
         }
 
         // ---- The hold ---------------------------------------------------------------------------------------------------

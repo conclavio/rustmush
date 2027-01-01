@@ -106,6 +106,33 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(Amber());
         }
 
+        /// <summary>With a part of the runs booked, the band is silent until the quest has counted them, and then asks for the quote of the rest.</summary>
+        [Test]
+        public void AfterAPartOfTheRuns_TheBandQuotesTheRest()
+        {
+            using var works = new WorksOrdersStage(server => server.Frames["tacsim.quests"] = Quest("order"));
+            ScreenPictures.QuoteOf(works.Stage, "metals", 3, 26_500);
+            string[] Amber() => works.KitButtons.Where(button => button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way).Select(button => button.Says).ToArray();
+            works.Open(TacSimWorksSection.Refining);
+            works.Works.State.Ask("metals", 3);
+            works.Settle();
+            works.Press("book");
+            works.Press("book");
+            CollectionAssert.AreEqual(new[] { "+works/order metals 3" }, works.Sent);
+            works.Now(Order(177, "metals", 3));
+            works.Settle(4_000d);
+            Assert.AreEqual("177", works.Works.State.BookedOrder);
+            CollectionAssert.IsEmpty(Amber());
+            works.Quest(Quest("order", pending: 3));
+            CollectionAssert.AreEqual(new[] { "Quote 2 runs" }, Amber());
+            StringAssert.Contains("Order 177 is booked.", works.Hud.WorksCatalog.Words);
+            ScreenPictures.QuoteOf(works.Stage, "metals", 2, 17_700);
+            works.Press("call:quote");
+            works.Settle();
+            Assert.AreEqual((2, (string)null), (works.Works.State.Runs, works.Works.State.BookedOrder), "as many as the button says");
+            CollectionAssert.AreEqual(new[] { "Book 2 runs 847 cr" }, Amber());
+        }
+
         /// <summary>A line of the game, a second of a clock and an answer draw the page again. The list stays where it was, and a tick stays too.</summary>
         [Test]
         public void ThePageStays_WhileItIsDrawnAgain()

@@ -10,7 +10,7 @@ namespace TacSim.UI
         {
             PosturePage = new TacSimPostureView(Works.Host.Into, _uiFont, Works.Acts, () => Works.Feeds, id => Works.State.Refusals.Of(id));
             Works.Put(TacSimWorksSection.Posture, PosturePage);
-            OperationsPage = new TacSimOperationsView(Works.Host.Into, Works.Host.Lists, _uiFont, Works.Acts, () => Works.Feeds, id => Works.State.Refusals.Of(id));
+            OperationsPage = new TacSimOperationsView(Works.Host.Into, Works.Host.Lists, _uiFont, Works.Acts, () => Works.Feeds, id => Works.State.Refusals.Of(id), Works.State.Refusals.Turned);
             OperationsPage.OnChanged += Works.Draw;
             Works.Put(TacSimWorksSection.Operations, OperationsPage);
         }

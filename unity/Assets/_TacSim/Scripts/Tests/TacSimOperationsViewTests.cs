@@ -308,6 +308,44 @@ namespace TacSim.Tests
             Press(stage, TacSimOperationsDesk.DeclareId);
             stage.Hud.Works.Hear(TacSimLogLine.OfServer("error", "Wait before you declare another.", "Wait before you declare another."));
             StringAssert.Contains("Wait before you declare another.", Page(stage).Words);
+            Page(stage).Objective.Input.text = "Secure the yard";
+            StringAssert.DoesNotContain("Wait before you declare another.", Page(stage).Words, "it was said of other words");
+        });
+
+        /// <summary>What the server has against a change of one operation is not about the next one, nor about another term or another unit.</summary>
+        [Test]
+        public void ARefusedChange_IsNotSaidOfAnotherOne() => With(stage =>
+        {
+            const string why = "Those terms are frozen.";
+            var page = Page(stage);
+            var own = Own(stage);
+            void Refused(string act, string words, TacSimKitField field)
+            {
+                field.Input.text = words;
+                Press(stage, act);
+                stage.Hud.Works.Hear(TacSimLogLine.OfServer("error", why, why));
+                StringAssert.Contains(why, page.Words);
+            }
+            Open(stage, own);
+            page.PickTerm("bond");
+            Refused(TacSimOperationsDesk.TermId, "1:500", page.Value);
+            page.PickTerm("bond");
+            StringAssert.Contains(why, page.Words, "the same one");
+            page.PickTerm("notice");
+            StringAssert.DoesNotContain(why, page.Words);
+            stage.Pass(ScreenStage.SettleMs);
+            Refused(TacSimOperationsDesk.TermId, "30", page.Value);
+            stage.PressNamed($"{TacSimOperationsView.HoursName}_game");
+            StringAssert.DoesNotContain(why, page.Words);
+            stage.Pass(ScreenStage.SettleMs);
+            Refused(TacSimOperationsDesk.AddId, "77", page.Unit);
+            page.Unit.Input.text = "78";
+            StringAssert.DoesNotContain(why, page.Words);
+            stage.Pass(ScreenStage.SettleMs);
+            Refused(TacSimOperationsDesk.AddId, "77", page.Unit);
+            page.Turn(Id(own));
+            page.Turn(Id(own));
+            StringAssert.DoesNotContain(why, page.Words);
         });
 
         [Test]
@@ -349,13 +387,13 @@ namespace TacSim.Tests
             var own = Own(stage);
             Open(stage, own);
             page.PickTerm("notice");
-            StringAssert.Contains("28 to 84 game days (1 d 4 h to 3 d 12 h)", page.Words);
+            StringAssert.Contains("1 d 4 h to 3 d 12 h (28 to 84 game days)", page.Words);
             page.Value.Input.text = "30";
-            StringAssert.Contains("1 d 6 h (30 game days). 28 to 84 game days", page.Words);
+            StringAssert.Contains("1 d 6 h (30 game days). 1 d 4 h to 3 d 12 h (28 to 84 game days)", page.Words, "real hours, until the player picks game days");
             Press(stage, TacSimOperationsDesk.TermId);
             stage.Pass(ScreenStage.SettleMs);
             page.PickTerm("window");
-            stage.PressNamed($"{TacSimOperationsView.HoursName}_real");
+            stage.PressNamed($"{TacSimOperationsView.HoursName}_game");
             page.Value.Input.text = "1.5";
             StringAssert.Contains("1 h 30 min (36 game hours).", page.Words);
             Press(stage, TacSimOperationsDesk.TermId);

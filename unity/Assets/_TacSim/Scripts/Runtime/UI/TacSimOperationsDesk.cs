@@ -38,7 +38,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// What `@op/terms` sets: the term that it changes, its words in the list, and what it takes. A field that only clears
-        /// takes nothing.
+        /// takes nothing, and what a time takes is in <see cref="TakesOf"/>.
         /// </summary>
         private static readonly (string Field, string Term, string Label, string Takes)[] Fields =
         {
@@ -56,8 +56,8 @@ namespace TacSim.UI
             ("defender", "defenders", "Add a defender", "#<number> or org:<number>"),
             ("defenders", "defenders", "Clear the defenders", null),
             ("visibility", "readers", "Who reads the notice", "public, parties, covert, audience or announce"),
-            ("notice", "notice", "Notice", "a number of IC hours"),
-            ("window", "window", "Window", "a number of IC hours")
+            ("notice", "notice", "Notice", null),
+            ("window", "window", "Window", null)
         };
 
         private static string TitleOf(string term) => Terms.First(one => one.Term == term).Title;

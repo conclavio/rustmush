@@ -75,6 +75,7 @@ namespace TacSim.UI
 
         internal void Pick(string id)
         {
+            if (id != _picked) _works.State.Refusals.Turned(TacSimCoreTable.OfferId);
             _picked = id;
             Redraw();
         }
@@ -209,7 +210,11 @@ namespace TacSim.UI
                 return 0f;
             }
             // It was sold, or is no longer in hand.
-            if (_picked != null && !_targets.Exists(one => one.Id == _picked)) _picked = null;
+            if (_picked != null && !_targets.Exists(one => one.Id == _picked))
+            {
+                _picked = null;
+                _works.State.Refusals.Turned(TacSimCoreTable.OfferId);
+            }
             TacSimCoreTarget? target = _picked == null ? (TacSimCoreTarget?)null : _targets.Find(one => one.Id == _picked);
 
             float y = OverForm;
@@ -246,6 +251,7 @@ namespace TacSim.UI
 
         private void Typed(ref string field, string typed)
         {
+            if (typed != field) _works.State.Refusals.Turned(TacSimCoreTable.OfferId);
             field = typed;
             Redraw();
         }

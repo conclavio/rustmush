@@ -266,6 +266,20 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(Sent(stage));
             Press(stage, TacSimCoreTable.OfferId);
             CollectionAssert.AreEqual(new[] { "+core/offer #902=Vex price=9600" }, Sent(stage));
+            // What the server has against it is not said of another price, another buyer or another core.
+            const string why = "Vex is not here.";
+            foreach (var turns in new Action[] { () => view.Price.Input.text = "97", () => view.Buyer.Input.text = "Ann", () => view.Pick(null) })
+            {
+                stage.Pass(ScreenStage.SettleMs);
+                view.Pick("#902");
+                (view.Buyer.Input.text, view.Price.Input.text) = ("Vex", "95");
+                Press(stage, TacSimCoreTable.OfferId);
+                Press(stage, TacSimCoreTable.OfferId);
+                stage.Hud.Works.Hear(TacSimLogLine.OfServer("error", why, why));
+                StringAssert.Contains(why, view.Foot.Words);
+                turns();
+                StringAssert.DoesNotContain(why, view.Foot.Words);
+            }
             stage.Hud.Works.Reset();
             stage.Hud.OpenWorks(TacSimWorksSection.CoreShop);
             stage.Pass(ScreenStage.SettleMs);

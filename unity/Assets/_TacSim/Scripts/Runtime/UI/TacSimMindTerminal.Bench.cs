@@ -43,7 +43,6 @@ namespace TacSim.UI
         /// <summary>Each row of the bench as it reads, with its buttons.</summary>
         internal IReadOnlyList<string> BenchRowsForTests => _benchRows.Where(row => row.Root.activeSelf)
             .Select(row => string.Join(" | ", new[] { row.Label }.Concat(new[] { (row.BtnA, row.BtnALabel), (row.BtnB, row.BtnBLabel), (row.BtnC, row.BtnCLabel) }.Where(one => one.Item1.gameObject.activeSelf).Select(one => one.Item2)).Select(text => text.text))).ToList();
-        internal string BenchSummaryForTests => _benchSummaryText.text;
         internal void PressBenchForTests(int row, string label) => _benchRows[row].Root.GetComponentsInChildren<Button>().Single(button => button.GetComponentInChildren<Text>().text == label).onClick.Invoke();
 
         /// <summary>How many matches, and how many on each side. The window has no boxes for these two, and a test can ask for others.</summary>

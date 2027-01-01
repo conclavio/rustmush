@@ -271,7 +271,7 @@ namespace TacSim.UI
         internal static string KeyOfField(string operation, string field) => TermOfField(field) is { } term ? $"op:{operation}:{term}" : null;
         internal static bool IsTime(string field) => field == "notice" || field == "window";
         /// <summary>What the box of a term takes, in the words of a hint. Null for one that only clears.</summary>
-        internal static string TakesOf(string field) => field == "notice" ? $"{LeastNoticeHours / 24} to {MostNoticeHours / 24} game days ({TacSimChartWords.Span(LeastNoticeHours * Hour)} to {TacSimChartWords.Span(MostNoticeHours * Hour)})"
+        internal static string TakesOf(string field) => field == "notice" ? $"{TacSimChartWords.Span(LeastNoticeHours * Hour)} to {TacSimChartWords.Span(MostNoticeHours * Hour)} ({LeastNoticeHours / 24} to {MostNoticeHours / 24} game days)"
             : IsTime(field) ? "how long the window stays open" : Fields.FirstOrDefault(one => one.Field == field).Takes is { } takes ? $"It takes: {takes}." : null;
 
         /// <summary>The hours of the game in what the player typed, as real hours or as days of the game. Null when it is no time, or no whole hour of the game.</summary>

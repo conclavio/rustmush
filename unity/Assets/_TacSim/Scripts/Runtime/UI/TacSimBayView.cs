@@ -37,6 +37,8 @@ namespace TacSim.UI
         private JsonNode _asks, _readFrom, _hold;
         /// <summary>The number of the hull that the player picked, or null for the first of the list.</summary>
         private string _hull;
+        /// <summary>The hull that was drawn last.</summary>
+        private string _openThen;
         private bool _isShown, _counts;
         private float _readAt, _looksAt;
         private int _linesUsed;
@@ -102,6 +104,7 @@ namespace TacSim.UI
         private void Tick(string selector)
         {
             if (!_ticks.Remove(selector)) _ticks.Add(selector);
+            _works.State.Refusals.Turned(TacSimBayTable.OrderId);
             _works.Draw();
         }
 
@@ -148,7 +151,7 @@ namespace TacSim.UI
 
         public void Reset()
         {
-            (_hull, _asks, _readFrom, _hold, Sheet) = (null, null, null, null, null);
+            (_hull, _openThen, _asks, _readFrom, _hold, Sheet) = (null, null, null, null, null, null);
             _ticks.Clear();
             _list.ToTop();
         }
@@ -171,6 +174,10 @@ namespace TacSim.UI
                 _hull = null;
                 _ticks.Clear();
             }
+            string open = _hull ?? hulls.FirstOrDefault()?.Str("hull_id");
+            // What the server has against the work of one hull does not stand under that of another.
+            if (open != null && open != _openThen) _works.State.Refusals.Turned("bay:");
+            _openThen = open ?? _openThen;
             var view = View;
             var row = TacSimFeedWords.Rows(view.Data).FirstOrDefault();
             if (row != null && !ReferenceEquals(view.Data, _readFrom)) (_readFrom, _readAt) = (view.Data, Time.unscaledTime);

@@ -94,7 +94,17 @@ namespace TacSim.Tests
                 stage.Server.Frames["port.industry"]["open_contract_count"] = JsonNode.FromLong(1);
                 Books(stage);
             }),
+            // Nobody refused it, and its yard agent has not booked it yet. A second goes by with each step of a picture.
+            Catalog("works-funded", "Sent to the treasury of Meridiani", stage =>
+            {
+                WorksAtStickney(stage);
+                ForOrganizations(stage);
+                stage.Server.Frames["port.industry recipe"] = RecordedPortServer.Sample("port_industry_recipe.json");
+            }, TacSimWorksSection.LightYard, new Action<ScreenStage>[] { AsksFor("dray"), stage => stage.PressNamed(TacSimWorksQuoteCard.ForName), stage => stage.PressNamed($"{TacSimWorksQuoteCard.ForName}List_30"), Funds, Funds }
+                .Concat(Enumerable.Repeat<Action<ScreenStage>>(_ => ScreenStage.AMoment(), (int)TacSimWorksState.BookingWait)).Append(stage => stage.Hud.Works.Draw()).ToArray()),
         };
+
+        private static void Funds(ScreenStage stage) => PressTheAct(stage, $"{TacSimWorksState.FundId}30");
 
         /// <summary>The tab on a section.</summary>
         internal static Action<ScreenStage> OpensCatalog(TacSimWorksSection? section) => stage => stage.Hud.OpenWorks(section);

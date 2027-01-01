@@ -73,7 +73,7 @@ namespace TacSim.UI
         internal const string AllId = "orders:all";
         /// <summary>The most finished orders that the list shows.</summary>
         internal const int FinishedShown = 8;
-        internal const string Settling = "The counter is still settling its last step.", Aboard = "You are aboard. Deliver and collect from the port.", NoPrice = "The server did not say how much it is.";
+        internal const string Settling = "The counter is still settling its last step.", Aboard = "You are aboard. Deliver and collect from the port.";
         internal const string FullHold = "No room in the hold", OfferOver = "the offer is over";
 
         private readonly TacSimWorksState _works;
@@ -90,7 +90,8 @@ namespace TacSim.UI
 
         /// <summary>The open orders in the order of the server: those of the player first, and then the newest.</summary>
         internal List<TacSimWorksOrder> Open => Rows(isOpen: true);
-        internal List<TacSimWorksOrder> Finished => Rows(isOpen: false);
+        /// <summary>The finished ones, the newest first. The server has those of the player before those of the organizations.</summary>
+        internal List<TacSimWorksOrder> Finished => Rows(isOpen: false).OrderByDescending(order => order.Row.Long("booked_ic")).ThenByDescending(order => order.Row.Long("id")).ToList();
 
         private List<TacSimWorksOrder> Rows(bool isOpen)
         {
@@ -147,16 +148,34 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(says)) order.Notes.Add(says);
             }
             Add(order.State.Line);
-            if (!isOpen) return;
-            // It counts while the order waits for its materials or a place, and no longer.
+            if (!isOpen)
+            {
+                if (!TacSimWorksWords.IsOpen(row)) Add(WhoseWas(order, row));
+                return;
+            }
+            // It counts while the order waits for its materials or a place, and no longer. With all of them there the works cancels it at its next step.
             if (Is(row, "fee_risen", true) && !order.IsToCollect)
-                Add($"The fee is {(Number(row, "live_fee_minor") is { } fee ? TacSimKitWords.Credits(fee) : TacSimFeedWords.Unknown)} now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back.");
+                Add($"The fee is {(Number(row, "live_fee_minor") is { } fee ? TacSimKitWords.Credits(fee) : TacSimFeedWords.Unknown)} now. For that the order will be canceled{(row.Str("phase") == "supplied" ? null : " once it has its materials")}, and {(Number(row, "booking_minor") == 0 ? null : "the booking fee and ")}the materials come back.");
             if (Is(row, "settling", true)) Add(Settling);
-            if (!order.IsMine) Add($"{(row["requester"].IsObject ? Said(row["requester"], "name") : "A colleague")} booked it.");
-            else if (row["beneficiary"].Str("kind") == "organization") Add($"What it makes goes to {Said(row["beneficiary"], "name")}.");
+            if (!order.IsMine) Add(WhoseWas(order, row));
+            else if (HouseOf(row) is { } house) Add($"What it makes goes to {house}.");
             if (order.IsHere) return;
             var place = _works.Place;
             Add(place.Where == TacSimWorksWhere.Aboard && place.Name == row.Str("port_name", null) ? Aboard : $"It is at {PortOf(row)}, and what you do with it is done there.");
+        }
+
+        /// <summary>The organization that an order is for, or null.</summary>
+        private static string HouseOf(JsonNode row) => row["beneficiary"].Str("kind") == "organization" ? Said(row["beneficiary"], "name") : null;
+
+        /// <summary>
+        /// Who booked an order, and for whom. Null for one of the player for themself. Only staff are told a name. Without one an order for an organization can
+        /// be that of a colleague or of its yard agent, whom the player can have paid for it, so it says neither.
+        /// </summary>
+        private static string WhoseWas(TacSimWorksOrder order, JsonNode row)
+        {
+            string house = HouseOf(row);
+            if (!order.IsMine && row["requester"].IsObject) return $"{Said(row["requester"], "name")} booked it{(house == null ? null : $" for {house}")}.";
+            return house != null ? $"Booked for {house}." : order.IsMine ? null : "A colleague booked it.";
         }
 
         /// <summary>
@@ -166,7 +185,7 @@ namespace TacSim.UI
         private double PassedOf(JsonNode row, string id)
         {
             if (!(Number(row, "total_units") is { } total) || !(Number(row, "progress_units") is { } done)) return 0d;
-            double rate = TacSimIcRate.Now, unit = 86_400.0 / TacSimReference.Constant("work_units_per_day"), whole = (total - done) * unit;
+            double rate = TacSimIcRate.Now, unit = TacSimWorksWords.UnitSecs, whole = (total - done) * unit;
             float read = Time.unscaledTime - (float)(_works.PassedIcSecs / rate), ends = read + (float)(whole / rate);
             if (!_doneAt.TryGetValue(id, out float before) || ends < before || ends - before > unit / rate + 1f) _doneAt[id] = ends;
             return whole - (_doneAt[id] - Time.unscaledTime) * rate;
@@ -201,7 +220,7 @@ namespace TacSim.UI
             long? total = Number(next, "total_minor"), each = Number(next, "unit_minor"), units = Number(next, "quantity");
             string offer = next.Str("offer", null), seller = Said(next, "seller_name", TacSimFeedWords.Unknown), amount = units is { } some ? TacSimWorksWords.Amount(lack.Good, some) : TacSimFeedWords.Unknown;
             string price = total is { } all ? TacSimKitWords.Credits(all) : null, one = each is { } unit ? $"{TacSimKitWords.Credits(unit)} each" : null;
-            if (gate.Interactable && (price == null || one == null || units == null)) gate = gate.Off(NoPrice);
+            if (gate.Interactable && (price == null || one == null || units == null)) gate = gate.Off(NotSaidHowMuch);
             bool isListed = offer != "unlisted", isOver = false;
             if (next.IsObject)
             {
@@ -254,12 +273,20 @@ namespace TacSim.UI
             var gate = PortGateButton.From(row, "can_cancel");
             long? booking = Number(row, "booking_minor"), forfeit = Number(row, "cancel_forfeit_minor");
             // The work that is lost is not said while it cannot be canceled, and then the server says why.
-            if (gate.Interactable && (booking == null || forfeit == null)) gate = gate.Off(NoPrice);
-            string names = gate.Interactable ? $"cancels order {id}. The booking fee of {TacSimKitWords.Credits(booking.Value)}{(forfeit == 0 ? " is lost." : $" and {TacSimKitWords.Credits(forfeit.Value)} for the work done are lost.")}" : null;
+            if (gate.Interactable && (booking == null || forfeit == null)) gate = gate.Off(NotSaidHowMuch);
+            string names = gate.Interactable ? $"cancels order {id}.{Loses(booking.Value, forfeit.Value)}" : null;
             var act = TacSimAct.From("Cancel", gate, command, names);
             (act.Id, act.Kind, act.Asks) = (IdOf(id, "cancel"), TacSimKitKind.Destructive, "Confirm cancel");
             Wait(act);
             return act;
+        }
+
+        /// <summary>A house at its own works paid no booking fee, and loses none.</summary>
+        private static string Loses(long booking, long forfeit)
+        {
+            string work = $"{TacSimKitWords.Credits(forfeit)} for the work done";
+            if (booking == 0) return forfeit == 0 ? string.Empty : $" {TacSimFeedWords.Capital(work)} are lost.";
+            return $" The booking fee of {TacSimKitWords.Credits(booking)}{(forfeit == 0 ? " is lost." : $" and {work} are lost.")}";
         }
 
         /// <summary>Beside a run nothing goes out. The list says so once.</summary>

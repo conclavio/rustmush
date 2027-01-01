@@ -18,7 +18,7 @@ namespace TacSim.UI
         /// <summary>The server takes no such order. <see cref="TacSimWorksQuote.Says"/> is its reason, whole.</summary>
         Refused,
         Here,
-        /// <summary>It was booked, and <see cref="TacSimWorksQuote.Says"/> has the number of the order.</summary>
+        /// <summary>It was ordered, and <see cref="TacSimWorksQuote.Says"/> has the number of the order, or the treasury that was asked for it.</summary>
         Booked
     }
 
@@ -30,7 +30,7 @@ namespace TacSim.UI
     internal sealed class TacSimWorksQuote
     {
         internal const string Pick = "Pick a recipe to see what it takes and what it costs.", Asks = "Asking what it takes and what it costs...", NotMade = "This port does not make it.";
-        internal const string NotSaidHowMuch = "The server did not say how much it is.", NotSaidWhat = "The server did not say what it takes.", AskAgainId = "quote:again";
+        internal const string NotSaidWhat = "The server did not say what it takes.", AskAgainId = "quote:again";
 
         internal TacSimWorksQuoteStage Stage { get; private set; }
         /// <summary>The figures are those of other runs, and the ones for these are on their way.</summary>
@@ -69,9 +69,10 @@ namespace TacSim.UI
                 Title = recipe?.Name ?? TacSimWorksWords.NameOf(state.Asked), IsHull = front == TacSimWorksWords.YardFront, Makes = recipe?.Outputs?.Select(good => good.Good).FirstOrDefault(),
                 MostRuns = front == TacSimWorksWords.WorksFront && recipe?.MostRuns is > 1 and var most ? most : (int?)null,
             };
-            if (state.BookedOrder != null)
+            if (state.IsOrdered)
             {
-                (quote.Stage, quote.Says) = (TacSimWorksQuoteStage.Booked, $"Order {state.BookedOrder} is booked.");
+                (quote.Stage, quote.Says) = (TacSimWorksQuoteStage.Booked, state.BookedOrder != null ? $"Order {state.BookedOrder} is booked."
+                    : $"Sent to the treasury of {state.FundedBy}. Its yard agent books the order, and then it stands in the list.");
                 return quote;
             }
             quote.Read(state, recipe, front, credits);
@@ -124,7 +125,7 @@ namespace TacSim.UI
                 new TacSimKitValue("Fee of the work", fee is { } costs ? $"{TacSimKitWords.Credits(costs)} when the work starts" : TacSimFeedWords.Unknown, isWords: true),
                 new TacSimKitValue("Booking fee", TacSimWorksWords.HeldNow(held), isWords: true),
             };
-            if (credits is { } has && fee is { } f && held is { } h && has < f + h) Because($"The account must cover the fee too when the work starts. Else the {worker} cancels the order and keeps the booking fee.");
+            if (credits is { } has && fee is { } f && held is { } h && has < f + h) Because($"The account must cover the fee too when the work starts. Else the {worker} cancels the order{(h == 0 ? "." : " and keeps the booking fee.")}");
 
             string refused = house is { } by ? by.Refused : WhyNot(state.Front(front));
             if (now.Trouble != null) refused ??= now.Notice;
@@ -207,7 +208,7 @@ namespace TacSim.UI
             string why = gate.Interactable ? price == null ? NotSaidHowMuch : null : gate.Reason ?? TacSimWorksState.DidNotSayWhether;
             Fund = why != null ? TacSimAct.Off("Fund", why) : new TacSimAct
             {
-                Label = "Fund", Price = cost, Command = $"+yard/fund {state.Asked}=org:{house.Id}", Names = $"orders one {Title} for {house.Name} from its treasury for {cost}, {when}.", After = () => state.NoteBooking(id),
+                Label = "Fund", Price = cost, Command = $"+yard/fund {state.Asked}=org:{house.Id}", Names = $"orders one {Title} for {house.Name} from its treasury for {cost}, {when}.", After = () => state.NoteBooking(id, house.Name),
             };
             Fund.Id = id;
         }

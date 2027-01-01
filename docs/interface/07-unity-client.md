@@ -434,7 +434,7 @@ the frame: the sidebar, the title, the band of the quest, the strip and the open
 
 **The six sections with recipes** (`TacSimWorksCatalogView`) show what goes in and what comes out, the time, how far the hold reaches and who buys the product.
 `Quote` opens the card beside the list, with the runs and, for who acts for an organization, whom the order is for. Nothing is booked before the second
-press. A section that this port does not have says where it is and lists its recipes without a button. Aboard and at no port the page says so.
+press. `Fund` pays out of a treasury at once, and the yard agent of the organization books the order later: until then the card says that it was sent. A section that this port does not have says where it is and lists its recipes without a button. Aboard and at no port the page says so.
 
 **The strip** over the recipes has up to two orders that lack goods or can be collected, that of the quest first. **`Your orders`** (`TacSimWorksOrders`) has all of them in
 groups, by whom they are for: the state as a word, the words of the server, a row for each good that is missing with its seller and price, and the
@@ -446,7 +446,11 @@ they are the next step, and then the band has none.
 **The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Ship bay` has the work in the order of the workshop with boxes to tick,
 and one order for all that is ticked. `Core shop` has the cores, the registration and the private offers. `Posture and captives` has on what a mind flies the ship while the
 crew has no link, and whom the player holds. `Operations` has the declared operations, and a press on a row opens its terms, its units and its acts. `Walk to ...` beside an act
-that is off leads to the room where it can be done, by the entry of the room that the server sends.
+that is off leads to the room where it can be done. The bay and the core shop go by the entry of the room that the server sends. The server sends none for the
+Co-op yard: its room is a constant of the client (`TacSimCoopYard.OfficeEntry`), and a test holds it to the lane.
+
+**A refusal is about what was asked for.** It goes with the next press, and also when the player turns to another hull, quote, offer or operation or types another amount
+(`TacSimActRefusals.Turned`). The log keeps it.
 
 **Elsewhere:** a mind is sealed in the window of the minds, which has the proving bench as its fifth tab. Nothing tells when a run of the bench is over, so
 `Refresh Runs` asks. A rig goes down the ramp with a mind from the vehicle bay, on a pad: name the mind (`filed:12`, `draft:name`) and press the button of the rig. The corridor atlas, the

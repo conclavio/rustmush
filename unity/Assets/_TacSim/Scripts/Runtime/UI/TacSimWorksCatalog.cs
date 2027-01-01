@@ -121,7 +121,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Its quote stands beside the list. After a booking it does not: the row asks for the next one.</summary>
-        internal static bool IsOpen(TacSimWorksState state, string recipe) => state.Asked == recipe && state.BookedOrder == null;
+        internal static bool IsOpen(TacSimWorksState state, string recipe) => state.Asked == recipe && !state.IsOrdered;
 
         private static TacSimKitCell FeeOf(TacSimWorksRecipe recipe) => recipe.Row == null ? null
             : recipe.FeeMinor is { } fee ? new TacSimKitCell { Words = TacSimKitWords.Credits(fee), IsFigure = true, Unit = "a run", UnitIsWords = true }

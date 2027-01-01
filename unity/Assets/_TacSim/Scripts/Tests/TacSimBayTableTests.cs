@@ -483,7 +483,33 @@ namespace TacSim.Tests
             StringAssert.Contains("The hold cannot give that up now.", view.Foot.Words);
             stage.Pass(ScreenStage.SettleMs);
             CollectionAssert.AreEqual(new[] { "unjam:cannon" }, view.Ticks);
+            ScreenPictures.TickRow(stage, "unjam:cannon");
+            StringAssert.DoesNotContain("The hold cannot give that up now.", view.Foot.Words, "it was said of that job");
         }, Rig());
+
+        [Test]
+        public void ARefusedOrder_IsNotSaidOfAnotherHull()
+        {
+            const string why = "Your account cannot cover that work.";
+            With((stage, view) =>
+            {
+                ScreenPictures.TickRow(stage, "unjam:cannon");
+                Press(stage, TacSimBayTable.OrderId);
+                Press(stage, TacSimBayTable.OrderId);
+                stage.Hud.Works.Hear(TacSimLogLine.OfServer("error", why, why));
+                StringAssert.Contains(why, view.Foot.Words);
+                stage.Pass(ScreenStage.SettleMs);
+                StringAssert.Contains(why, view.Foot.Words);
+                ScreenStage.AMoment();
+                stage.PressNamed("BayHull0_#200");
+                stage.Pass(ScreenStage.SettleMs);
+                StringAssert.DoesNotContain(why, view.Words);
+                ScreenStage.AMoment();
+                stage.PressNamed("BayHull0_#588");
+                stage.Pass(ScreenStage.SettleMs);
+                StringAssert.DoesNotContain(why, view.Words);
+            }, Rig(), ScreenPictures.WholeShip());
+        }
 
         [Test]
         public void AnotherHull_IsAskedForByItsNumber_AndStartsWithoutTicks()

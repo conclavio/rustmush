@@ -60,12 +60,14 @@ namespace TacSim.Tests
         [Test]
         public void AFeeThatHasRisen_IsALineUnderTheState() => With(stage =>
         {
-            const string risen = "The fee is 300 cr now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back.";
-            StringAssert.Contains($"| waits | supplied, waiting for a slot | {risen} | Cancel", stage.Row(170));
-            StringAssert.Contains($"| needs goods | booked, short 32 of metal ore, run-of-mine | {risen} | Deliver | Cancel", stage.Row(169));
+            StringAssert.Contains("| waits | supplied, waiting for a slot | The fee is 300 cr now. For that the order will be canceled, and the booking fee and the materials come back. | Cancel", stage.Row(170));
+            StringAssert.Contains("| needs goods | booked, short 32 of metal ore, run-of-mine | The fee is 300 cr now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back. | Deliver | Cancel",
+                stage.Row(169));
+            // A house at its own works paid no booking fee.
+            StringAssert.Contains("For that the order will be canceled, and the materials come back. |", stage.Row(167));
             StringAssert.DoesNotContain("The fee is", stage.Row(168));
             CollectionAssert.AreEqual(new[] { "collect" }, ActsOf(stage, 168));
-        }, Risen(Order(170)), Risen(Short(Order(169, "metals", 5), Lack(Ore, OreLabel, 18, 50, why: Mined, brings: 32))), Risen(Ready(Order(168), 27)));
+        }, Risen(Order(170)), Risen(Short(Order(169, "metals", 5), Lack(Ore, OreLabel, 18, 50, why: Mined, brings: 32))), Risen(Ready(Order(168), 27)), Put(Risen(Order(167)), ("booking_minor", JsonNode.FromLong(0))));
 
         private static JsonNode Risen(JsonNode order) => Put(order, ("fee_risen", JsonNode.FromBool(true)), ("live_fee_minor", JsonNode.FromLong(30_000)));
 
@@ -102,10 +104,10 @@ namespace TacSim.Tests
         {
             string[] rows = stage.List.List.Table.Shown.ToArray();
             Assert.AreEqual(("Yours | 2 open", "Larkline | an organization you act for · 2 open, not counted in your 16"), (rows[0], rows[3]));
-            StringAssert.Contains("| booked, short 5 of carbon ore, run-of-mine | A colleague booked it. | Deliver", stage.Row(171));
+            StringAssert.Contains("| booked, short 5 of carbon ore, run-of-mine | Booked for Larkline. | Deliver", stage.Row(171), "it can be that of the yard agent, whom the player paid for it");
             CollectionAssert.AreEqual(new[] { "deliver" }, ActsOf(stage, 171));
             Assert.AreEqual("carbon ore, run-of-mine | 0 of 5 delivered | 5 t of it in your hold", stage.Row(171, Carbon));
-            StringAssert.Contains(" Ann booked it. |", stage.Row(169), "staff are told the name");
+            StringAssert.Contains(" Ann booked it for Larkline. |", stage.Row(169), "staff are told the name");
             CollectionAssert.AreEqual(new[] { "collect" }, ActsOf(stage, 169));
             // What the player booked for it is one of their own, and counts.
             StringAssert.Contains("| What it makes goes to Larkline. | Cancel", stage.Row(173));
@@ -170,8 +172,8 @@ namespace TacSim.Tests
         public void APriceThatWasNotSent_IsNotPaid() => With(stage =>
         {
             CollectionAssert.AreEqual(new[] { "deliver off", "cancel off", $"buy:{Carbon} off" }, ActsOf(stage, 172));
-            StringAssert.Contains(TacSimWorksOrders.NoPrice, stage.Row(172));
-            StringAssert.Contains(TacSimWorksOrders.NoPrice, stage.Row(172, Carbon));
+            StringAssert.Contains(TacSimBayDesk.NotSaidHowMuch, stage.Row(172));
+            StringAssert.Contains(TacSimBayDesk.NotSaidHowMuch, stage.Row(172, Carbon));
         }, Put(WithoutPrice(Short(Order(172), Lack(Carbon, CarbonLabel, 0, 10, "open"))), ("booking_minor", JsonNode.Null)));
 
         private static JsonNode WithoutPrice(JsonNode order)
@@ -204,16 +206,18 @@ namespace TacSim.Tests
 
         // ---- Cancel -----------------------------------------------------------------------------------------------------
 
-        [TestCase(0, "cancels order 175. The booking fee of 847 cr is lost.")]
-        [TestCase(12_000, "cancels order 175. The booking fee of 847 cr and 120 cr for the work done are lost.")]
-        public void ACancellation_SaysWhatIsLost(int forfeit, string says) => With(stage =>
+        [TestCase(84_700, 0, "cancels order 175. The booking fee of 847 cr is lost.")]
+        [TestCase(84_700, 12_000, "cancels order 175. The booking fee of 847 cr and 120 cr for the work done are lost.")]
+        [TestCase(0, 0, "cancels order 175.")]
+        [TestCase(0, 12_000, "cancels order 175. 120 cr for the work done are lost.")]
+        public void ACancellation_SaysWhatIsLost(int booking, int forfeit, string says) => With(stage =>
         {
             stage.Press("order:175:cancel");
-            StringAssert.Contains($"| Confirm cancel | Press again to send: {says}", stage.Row(175));
+            StringAssert.EndsWith($"| Confirm cancel | Press again to send: {says}", stage.Row(175));
             CollectionAssert.IsEmpty(stage.Sent);
             stage.Press("order:175:cancel");
             CollectionAssert.AreEqual(new[] { "+works/cancel 175" }, stage.Sent);
-        }, Running(Order(175), 2, 12, forfeit));
+        }, Put(Running(Order(175), 2, 12, forfeit), ("booking_minor", JsonNode.FromLong(booking))));
 
         // ---- Collecting -------------------------------------------------------------------------------------------------
 
@@ -412,6 +416,30 @@ namespace TacSim.Tests
                 stage.Press(TacSimWorksOrdersView.FinishedId);
                 Assert.IsNull(stage.Row(150));
             }, new[] { Order(176) }.Concat(closed).ToArray());
+        }
+
+        /// <summary>The server has those of the player first, whatever their age. An order that somebody else booked says whose it was.</summary>
+        [Test]
+        public void TheFinishedOrders_OfAnOrganization_StandByTheirAge_AndSayWhoseTheyWere()
+        {
+            JsonNode Of(int id, long booked, JsonNode order) => Put(Closed(order, "collected"), ("booked_ic", JsonNode.FromLong(booked)));
+            var own = Enumerable.Range(0, 8).Select(i => Of(150 - i, 5_000 - i, Order(150 - i)));
+            var ofHouse = new[]
+            {
+                Of(160, 9_000, OfLarkline(Order(160))), Of(139, 8_000, Put(OfLarkline(Order(139)), ("requester", JsonNode.Parse(@"{""kind"":""object"",""id"":""#7"",""name"":""Ann""}")))), Of(138, 7_000, OfLarkline(Order(138), byThePlayer: true)),
+                Of(137, 10, OfLarkline(Order(137))),
+            };
+            With(stage =>
+            {
+                stage.Press(TacSimWorksOrdersView.FinishedId);
+                CollectionAssert.AreEqual(new[] { 160, 139, 138, 150, 149, 148, 147, 146 }.Select(id => TacSimWorksOrdersView.RowName + id),
+                    stage.List.List.Table.Standing.Select(row => row.Key).Where(key => key.StartsWith(TacSimWorksOrdersView.RowName)));
+                StringAssert.EndsWith("| collected | collected | Booked for Larkline.", stage.Row(160));
+                StringAssert.EndsWith("| collected | collected | Ann booked it for Larkline.", stage.Row(139));
+                StringAssert.EndsWith("| collected | collected | Booked for Larkline.", stage.Row(138));
+                StringAssert.EndsWith("| collected | collected", stage.Row(150));
+                Assert.AreEqual("4 more not shown.", stage.Shown("FinishedMore"));
+            }, own.Concat(ofHouse).ToArray());
         }
 
         [Test]
