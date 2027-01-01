@@ -15,8 +15,8 @@ namespace TacSim.Surface
     {
         /// <summary>For tests, whose camera sees nothing: where a name stands, from the middle of the screen.</summary>
         internal Func<string, Rect> PlaceOfNameForTests;
-        /// <summary>A name that came back needs this much room more than one that is there, so that none blinks at the edge of a card.</summary>
-        private const float BackFrom = 6f;
+        /// <summary>The way from a name to a card. One that came back needs more of it than one that is there, so that none blinks at the edge of a card.</summary>
+        private const float Away = 4f, BackFrom = 10f;
 
         /// <summary>All the names in the view: first that of the step of the quest and that of the picked rig, and then the nearest.</summary>
         private IEnumerable<TextMeshPro> NamesInView(Vector3 eye)
@@ -42,7 +42,7 @@ namespace TacSim.Surface
             foreach (var name in NamesInView(camera == null ? Vector3.zero : camera.transform.position))
             {
                 if (PlaceOf(name) is not { } at) continue;
-                float more = name.enabled ? 0f : BackFrom;
+                float more = name.enabled ? Away : BackFrom;
                 var wide = new Rect(at.x - more, at.y - more, at.width + 2f * more, at.height + 2f * more);
                 name.enabled = !taken.Exists(one => one.Overlaps(wide));
                 if (name.enabled) taken.Add(at);
@@ -55,7 +55,10 @@ namespace TacSim.Surface
                 var middle = On(name.transform.position);
                 if (middle.z <= 0.1f) return null;
                 var size = name.transform.lossyScale;
-                float wide = Mathf.Max(0.01f, name.preferredWidth), half = Mathf.Abs(On(name.transform.position + camera.transform.right * (wide * size.x * 0.5f)).x - middle.x);
+                float wide = Mathf.Max(0.01f, name.preferredWidth);
+                // At the side of a wide view the outer half of a name is longer than the inner one.
+                var end = camera.transform.right * (wide * size.x * 0.5f);
+                float half = Mathf.Max(Mathf.Abs(On(name.transform.position + end).x - middle.x), Mathf.Abs(On(name.transform.position - end).x - middle.x));
                 // It is one line. In the world ten of its size are one meter.
                 float high = half * name.fontSize * 0.12f / wide;
                 return new Rect(middle.x - half, middle.y - high, 2f * half, 2f * high);
