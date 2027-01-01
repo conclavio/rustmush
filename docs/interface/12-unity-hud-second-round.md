@@ -153,7 +153,7 @@ Nothing here holds up the next cuts.
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
 | 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
-| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm is written (§13), the rest waits |
+| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm is written (§13), and the advisors of the works are gone. The rest waits |
 
 ## 7. What cuts 2 to 8 leave for the later ones
 
@@ -179,7 +179,9 @@ Nothing here holds up the next cuts.
   share. The cargo window has its own board in a later batch.
 - **The three other tabs of the terminal** (history, jobs, works) have their old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
-- **The advisors of the works** still pick for the player, and reckon a way home with the whole price of the first sale.
+- **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
+  or port. Until the works has its board, no row of the catalog says how many runs the hold covers nor where the product sells. The
+  web and the terminal keep what they have, and the web's advisors still reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
   the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
   three: the sale of the whole hold leaves aboard parts, munitions, kits, what a quest wants elsewhere and what it sells here while a
