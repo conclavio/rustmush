@@ -59,6 +59,11 @@ namespace TacSim.UI
         private void RefreshOrbitalQuestStrip()
         {
             if (_orbitalQuestStrip == null) return;
+            if (_isHelmQuiet)
+            {
+                _orbitalQuestStrip.SetActive(false);
+                return;
+            }
             string curPort = !string.IsNullOrEmpty(_tradeState?.ActiveVenue)
                 ? _tradeState.ActiveVenue
                 : _tradeState?.AboardDockedPortHint;

@@ -22,8 +22,50 @@ namespace TacSim.UI
         /// <summary>Until then 1 to 9 do nothing, since an encounter began or ended.</summary>
         internal float HelmKeysRestUntil { get; private set; } = float.MinValue;
 
+        /// <summary>The panel of the quiet helm.</summary>
+        internal TacSimHelmDesk Helm { get; private set; }
+
+        /// <summary>The width of that panel: beside the log up to the tracker, or up to a side panel. It grows on a wider screen.</summary>
+        internal float HelmWidth => TacSimFrameLayout.RoomBeside(Mathf.Max(QuickBarScreen, 1600f), SideWidth);
+
+        // Each part of the quiet helm puts itself in, from a file of its own, with the pages for its boards (`Helm.Put`).
+        partial void PutHelmFrame();
+        partial void PutHelmBerth();
+        partial void PutHelmVoyage();
+
+        private void BuildHelm()
+        {
+            Helm = new TacSimHelmDesk(this, _hudRoot.transform, _uiFont);
+            PutHelmFrame();
+            PutHelmBerth();
+            PutHelmVoyage();
+        }
+
         /// <summary>A board without a page shows the older helm.</summary>
-        private bool HasHelmPage(TacSimHelmBoard board) => false;
+        private bool HasHelmPage(TacSimHelmBoard board) => Helm?.PageOf(board) != null;
+
+        /// <summary>
+        /// Puts the older helm or the quiet one on the screen, and never both: every place that seats the player, or draws a part of the helm, ends
+        /// here. The quiet one goes with the clean view, as the bar under it.
+        /// </summary>
+        internal void ShowHelm()
+        {
+            bool isOld = _lastQuickActionSeated == true && !HelmState.IsQuiet;
+            if (_helmFlightBar != null && _helmFlightBar.activeSelf != isOld) _helmFlightBar.SetActive(isOld);
+            if (!isOld && _bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
+            Overlays?.SetHelmQuiet(HelmState.IsQuiet);
+            Helm?.Show(HelmState.IsQuiet && !_isCinematicHudActive ? HelmState.Board : TacSimHelmBoard.None);
+        }
+
+        /// <summary>The ship, the plan or a quest has changed.</summary>
+        private void TouchHelm() => Helm?.Touch();
+
+        /// <summary>In each frame.</summary>
+        internal void FollowHelm()
+        {
+            FollowHelmState();
+            Helm?.Follow();
+        }
 
         /// <summary>Reads the feeds anew. It may run several times in a frame.</summary>
         internal void FollowHelmState()
@@ -32,7 +74,9 @@ namespace TacSim.UI
             bool hasTrip = _boundTradeState != null && _boundTradeState.RecentArrivalPort.Length > 0 && TacSimHelmTrip.VenueOf(this) != null;
             _helmTold = TacSimHelmState.Of(Stage, _boundSpaceStage, _boundTradeState, hasTrip, was, Time.unscaledTime);
             if (was.IsQuiet && _helmTold.Board == TacSimHelmBoard.Old || was.Board == TacSimHelmBoard.Old && _helmTold.IsQuiet) HelmKeysRestUntil = Time.unscaledTime + HelmKeysRest;
+            var stood = HelmState;
             HelmState = _helmTold.IsQuiet && !HasHelmPage(_helmTold.Board) ? _helmTold.AsOld() : _helmTold;
+            if (stood.Board != HelmState.Board) ShowHelm();
 
             string mode = _boundSpaceStage == null ? string.Empty : _boundSpaceStage.FlightMode;
             if (mode == _helmMode) return;
@@ -45,6 +89,8 @@ namespace TacSim.UI
         {
             (_helmTold, HelmState) = (default, default);
             (_helmMode, HelmKeysRestUntil) = (string.Empty, float.MinValue);
+            Helm?.Reset();
+            ShowHelm();
         }
     }
 }

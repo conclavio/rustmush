@@ -311,7 +311,7 @@ namespace TacSim.UI
         public void UpdateBridgeHoloControlsStrip(bool visible, float zoomFactor, string modeLabel, TacSimTradeAndShipState trade)
         {
             if (_bridgeHoloCtrlStrip == null) return;
-            _bridgeHoloCtrlStrip.SetActive(visible);
+            _bridgeHoloCtrlStrip.SetActive(visible && !HelmState.IsQuiet);
             if (!visible) return;
             float clampedZoom = Mathf.Clamp(zoomFactor, 1f, 6.5f);
             if (_bridgeHoloZoomOutBtn != null)

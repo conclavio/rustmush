@@ -231,6 +231,7 @@ namespace TacSim.UI
             BookedPassenger.Read();
             FollowCharterOnQuickBar();
             if (IsTradePanelOpen) RefreshTradeTerminal();
+            TouchHelm();
             Panels.Redraw();
         }
         /// <summary>The windows that do not follow the state of the ship by themselves.</summary>
@@ -612,6 +613,7 @@ namespace TacSim.UI
                 }
                 if (_tradePanel != null && _tradePanel.activeSelf)
                     RefreshTradeTerminal();
+                TouchHelm();
                 Panels.Redraw();
             };
 
@@ -762,6 +764,7 @@ namespace TacSim.UI
             BuildQuickBar();
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
+            BuildHelm();
 
             BuildLog();
 
@@ -1010,7 +1013,8 @@ namespace TacSim.UI
             {
                 LayOutChat();
                 WindowStack.Follow();
-                Panels.Follow(OnFoot);
+                // The line with the hold and the tank stays in sight over a panel, on foot and at the quiet helm.
+                Panels.Follow(OnFoot || HelmState.IsQuiet);
                 FollowTerminal();
                 SolarMap?.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
@@ -1025,6 +1029,7 @@ namespace TacSim.UI
                 FollowOffers();
                 FollowPeople();
                 FollowQuickBar();
+                FollowHelm();
                 FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
                 PanelBar.Refresh();
@@ -1088,7 +1093,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!LeavesFieldInFront() && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !(Helm?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }
@@ -1617,6 +1622,8 @@ namespace TacSim.UI
         {
             RefreshTradeTerminal();
             RefreshJournalBadge();
+            FollowHelmState();
+            TouchHelm();
             if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
             {
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
@@ -1651,7 +1658,9 @@ namespace TacSim.UI
 
         public void BindSpaceStage(SpaceFlightController space)
         {
+            if (_boundSpaceStage != null) _boundSpaceStage.OnSpaceTelemetryChanged -= TouchHelm;
             _boundSpaceStage = space;
+            if (space != null) space.OnSpaceTelemetryChanged += TouchHelm;
             SolarMap?.BindSpaceStage(space);
             GroundChart?.BindSpaceStage(space);
             QuestJournal?.BindSpaceStage(space);

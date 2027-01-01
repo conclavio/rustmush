@@ -219,7 +219,9 @@ namespace TacSim.Core
         private void FollowHelm()
         {
             TradeState?.HoldVoyageClock(SpaceStage != null && SpaceStage.FlightMode == "bubble");
+            bool wasQuiet = Hud.HelmState.IsQuiet;
             Hud.FollowHelmState();
+            if (wasQuiet != Hud.HelmState.IsQuiet) RefreshBridgeHoloControlsStrip();
         }
 
         /// <summary>What the holotank shows, by the three words of `Ops`. <c>ui:cycle_holo</c> steps through the same.</summary>

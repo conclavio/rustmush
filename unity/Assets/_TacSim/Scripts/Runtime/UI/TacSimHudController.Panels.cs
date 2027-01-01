@@ -27,6 +27,12 @@ namespace TacSim.UI
         /// </summary>
         internal bool HoldsControls => IsModalOpen && !(OnFoot && Panels.Shown is { } panel && IsOnlyWindow(panel));
 
+        /// <summary>
+        /// The line with the hold and the tank is in sight. Beside a panel the player walks on, and buys, so it stays there. At the quiet helm it does
+        /// too, though the panel holds the keys.
+        /// </summary>
+        internal bool HasRoomForFigures => !HoldsControls || HelmState.IsQuiet && Panels.Shown is { } panel && IsOnlyWindow(panel);
+
         private bool IsOnlyWindow(TacSimSidePanel panel)
         {
             if (Room == null || DisplayOptions != null && DisplayOptions.IsOpen || BugReportModal != null && BugReportModal.IsOpen) return false;
@@ -37,7 +43,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The width of what stands at the right edge, for what stands in the middle of the view beside it: a side panel, or the tracker.</summary>
-        internal float SideWidth => OnFoot && Panels.Shown != null ? TacSimFrameLayout.PanelWidth : TacSimFrameLayout.TrackerWidth;
+        internal float SideWidth => (OnFoot || HelmState.IsQuiet) && Panels.Shown != null ? TacSimFrameLayout.PanelWidth : TacSimFrameLayout.TrackerWidth;
 
         /// <summary>Whether this panel stands there with a page about this person.</summary>
         internal bool IsPanelOpenWith(string panelName, string personId) =>

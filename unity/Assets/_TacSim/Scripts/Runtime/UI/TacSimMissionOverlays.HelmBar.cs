@@ -32,6 +32,17 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The quiet helm stands, so nothing of the older one does. Each frame of the cockpit asks for the bar of an encounter again.</summary>
+        private bool _isHelmQuiet;
+
+        internal void SetHelmQuiet(bool isQuiet)
+        {
+            if (_isHelmQuiet == isQuiet) return;
+            _isHelmQuiet = isQuiet;
+            RefreshOrbitalOpsVisibility();
+            RefreshOrbitalQuestStrip();
+        }
+
         /// <summary>
         /// Declutters the Bridge HUD for commercial/new-player flight by hiding the 8-button Zero-G
         /// Mining row and 9-button Naval Combat row when no rocks, weapons, or hostile contacts are
@@ -39,7 +50,7 @@ namespace TacSim.UI
         /// </summary>
         public void RefreshOrbitalOpsVisibility()
         {
-            bool showHelm = _seatedAtHelm &&
+            bool showHelm = _seatedAtHelm && !_isHelmQuiet &&
                             (_surface == null || !_surface.IsExcursionActive) &&
                             (_arena == null || !_arena.IsArenaActive);
             if (_orbitalOpsBar == null) return;

@@ -98,7 +98,11 @@ namespace TacSim.UI
             ShowQuickBar();
         }
 
-        partial void HideQuickBar(bool h) => ShowQuickBar();
+        partial void HideQuickBar(bool h)
+        {
+            ShowQuickBar();
+            ShowHelm();
+        }
 
         /// <summary>The bar of the walk or the strip of the helm, and neither in the clean view or where the stage has bars of its own.</summary>
         private void ShowQuickBar()
@@ -686,10 +690,7 @@ namespace TacSim.UI
                 _lastQuickActionInteriorStoresAdd == interiorStoresAddNow &&
                 string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
             {
-                if (_helmFlightBar != null)
-                    _helmFlightBar.SetActive(isSeatedAtHelm);
-                if (!isSeatedAtHelm && _bridgeHoloCtrlStrip != null)
-                    _bridgeHoloCtrlStrip.SetActive(false);
+                ShowHelm();
                 Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
                 return;
             }
@@ -731,8 +732,7 @@ namespace TacSim.UI
                     ? new Color(0.60f, 0.40f, 0.08f, 0.96f)
                     : new Color(0.10f, 0.42f, 0.58f, 0.96f);
 
-            if (_helmFlightBar != null)
-                _helmFlightBar.SetActive(isSeatedAtHelm);
+            ShowHelm();
             Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
             RefreshUnifiedFocusAndStanceFeedback();
 
