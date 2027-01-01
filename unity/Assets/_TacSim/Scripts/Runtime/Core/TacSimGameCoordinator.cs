@@ -2708,7 +2708,8 @@ namespace TacSim.Core
             FollowPortFeeds();
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
-            Hud?.EconomyPanels?.RefreshIndustryDesks();
+            // The tracker counts the orders of the quest also while the works is closed.
+            _ws?.PortFeeds.Refresh(TacSimBayDesk.Feed, "orders");
             Hud?.Works?.AskAgain();
             Hud?.EconomyPanels?.RefreshJobs();
         }

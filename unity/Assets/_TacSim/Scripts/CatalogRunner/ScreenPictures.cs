@@ -189,9 +189,6 @@ namespace TacSim.Tests
             Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one.StartsWith(TacSimSailingDesk.ViewsName) || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
         };
 
-        private static ScreenPicture Works(string id, string words, string top, Action<ScreenStage> before, params string[] presses) =>
-            Trade(id, "Industry", words, top, before, new[] { "TradeTab_Industry" }.Concat(presses).ToArray());
-
         private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "TradeTab_Jobs");
 
         private static Action<ScreenStage> Take(string feed, string file, params string[] sections) => stage => stage.Take(feed, file, sections);

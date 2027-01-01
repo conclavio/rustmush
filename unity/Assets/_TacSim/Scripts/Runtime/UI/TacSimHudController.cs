@@ -184,8 +184,7 @@ namespace TacSim.UI
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
-            // While the desk with the sidebar stands, the older one asks for nothing.
-            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !(isWorks && WorksStands) ? ActiveTradeTab : (TradeTerminalTab?)null);
+            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             Works?.FollowFeeds(isWorks, feeds);
             CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);

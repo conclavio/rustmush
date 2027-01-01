@@ -33,17 +33,6 @@ namespace TacSim.UI
             return row;
         }
 
-        /// <summary>The desk. <paramref name="license"/> and <paramref name="organization"/> are what the player typed.</summary>
-        public static TacSimBayGroup Of(JsonNode hulls, JsonNode frame, string license, string organization)
-        {
-            var row = Commanded(hulls, frame, out string none);
-            if (row == null) return new TacSimBayGroup { Title = "Mind aboard", Lines = { TacSimBayDesk.Line(none) } };
-            var group = new TacSimBayGroup { Title = $"Mind aboard the {TacSimBayDesk.Title(row)}", Lines = Told(row) };
-            group.Lines.Add(TacSimBayDesk.Line("Unsealing closes the claim.", act: Unseal(row)));
-            group.Lines.Add(TacSimBayDesk.Line("The number of a license names the mind to seal.", act: Seal(row, license, organization)));
-            return group;
-        }
-
         /// <summary>What `+ship/mind` tells of her, in its words.</summary>
         public static List<TacSimBayLine> Told(JsonNode row)
         {

@@ -428,6 +428,27 @@ namespace TacSim.Tests
         }
 
         /// <summary>A late line of one order does not take the refusal of the act that is out.</summary>
+        /// <summary>What was said against one subject does not stand under the next one, and neither does what comes after the turn. Other acts keep theirs.</summary>
+        [Test]
+        public void ARefusal_GoesWhenThePlayerTurnsToSomethingElse()
+        {
+            var (desk, refusals, changes) = Refusals();
+            desk.Press(new TacSimAct { Id = "bay:order", Label = "Order", Command = "+bay/order 1=all", GoesOnce = true });
+            refusals.Went("bay:order");
+            refusals.Turned("bay:orders", "book", "order:");
+            Assert.AreEqual("bay:order", refusals.Hear(Says("error", "Your hold is empty.")));
+            Assert.AreEqual(("Your hold is empty.", 1), (refusals.Of("bay:order"), changes()));
+            refusals.Turned("bay:");
+            Assert.IsNull(refusals.Of("bay:order"));
+            refusals.Went("bay:order");
+            refusals.Turned("bay:order");
+            Assert.AreEqual("bay:order", refusals.Hear(Says("error", "It comes late.")), "the act is over all the same");
+            Assert.AreEqual(((string)null, 1), (refusals.Of("bay:order"), changes()));
+            refusals.Went("bay:order");
+            refusals.Hear(Says("error", "Of this one."));
+            Assert.AreEqual("Of this one.", refusals.Of("bay:order"));
+        }
+
         [Test]
         public void ALateLine_TakesNoRefusalAway()
         {

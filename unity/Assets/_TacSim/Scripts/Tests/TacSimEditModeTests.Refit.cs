@@ -103,7 +103,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Show the Co-op yard", hud.ExchangeSailJumpLabelSnapshot);
                 hud.JumpFromExchangeToRefitYard();
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Industry, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSim.UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
+                Assert.AreEqual("CoopYard", hud.Works.OpenSection);
             }
             finally
             {
@@ -128,7 +128,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("CERES", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
 
-                // 1. Step 2 Refit with cargo & stores aboard -> [CLEAR HOLD FIRST] + CLEAR HOLD AT EXCHANGE switches to Exchange tab & emits +market/list
+                // 1. Step 2 Refit with cargo & stores aboard -> the band says what is aboard, and its button shows the hold on the Exchange
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -157,11 +157,9 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
-                StringAssert.Contains("[CLEAR HOLD FIRST]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                StringAssert.Contains("[Step 2/8]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("CLEAR HOLD AT EXCHANGE", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
+                StringAssert.Contains("empty the hold first · 2 t left", WorksBand(hud));
+                PressWorksBand(hud, "Open the Exchange");
+                Assert.AreEqual(TacSim.UI.TacSimTradeView.InHold, hud.Exchange.View, "what is aboard, which has to go first");
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
                 Assert.IsFalse(emitted.Contains("+market/list"), "the board asks its feed");
                 Assert.IsFalse(emitted.Contains("+coop/refit prospector"), "Must not emit refit while hold has cargo/stores");
@@ -179,7 +177,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hasClearQ, "Registry quick actions should badge [Q] Clear Hold (Exchange) while hold is non-empty");
                 Assert.IsFalse(hasRefitQ, "Registry quick actions should not badge [Q] Refit Dray-P while hold is non-empty");
 
-                // 2. Empty hold & stores (12t propellant OK) -> [HOLD CLEAR] + the way to the yard & [Q] Refit Dray-P
+                // 2. Empty hold & stores (12t propellant OK) -> the way to the yard & [Q] Refit Dray-P
                 emitted.Clear();
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -195,9 +193,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[HOLD CLEAR]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("SHOW THE CO-OP YARD", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
+                StringAssert.Contains("the hold is empty.", WorksBand(hud));
+                PressWorksBand(hud, "Show the Co-op yard");
                 Assert.IsFalse(emitted.Contains("+coop/refit prospector"));
 
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);

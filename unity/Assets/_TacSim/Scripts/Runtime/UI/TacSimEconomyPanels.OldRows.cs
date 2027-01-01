@@ -18,7 +18,7 @@ namespace TacSim.UI
             public Action Refresh;
             /// <summary>An act that went out, until the section has been read again. No other goes out meanwhile.</summary>
             public TacSimSentWords Sent;
-            /// <summary>Where it is drawn, null for the Industry tab.</summary>
+            /// <summary>Where it is drawn.</summary>
             public DeskSheet On;
         }
 
@@ -33,18 +33,8 @@ namespace TacSim.UI
 
         private void DrawBayLine(TacSimBayLine line, ActDesk of)
         {
-            float buttons = (line.Act != null ? 100f : 0f) + (line.Pick != null ? 60f : 0f);
-            var row = BayRow(line.Text, new Color(0.06f, 0.14f, 0.22f, 0.92f), buttons, warn: line.Warn, on: of.On);
+            var row = BayRow(line.Text, new Color(0.06f, 0.14f, 0.22f, 0.92f), of.On, line.Act != null ? 100f : 0f, warn: line.Warn);
             if (line.Act != null) DrawBayAct(row, line.Text, line.Act, -94f, -6f, of);
-            if (line.Pick == null) return;
-            bool picks = _bayPicks.Contains(line.Pick);
-            var pick = CreateButton(row.transform, picks ? "PICKED" : "PICK", picks ? new Color(0.14f, 0.50f, 0.38f) : new Color(0.20f, 0.32f, 0.44f), () =>
-            {
-                if (!_bayPicks.Remove(line.Pick)) _bayPicks.Add(line.Pick);
-                RebuildIndustryOrderCards();
-            });
-            PlaceBayButton(pick, -154f, -98f);
-            _bayPickBtns[line.Pick] = pick;
         }
 
         /// <summary>
@@ -80,19 +70,17 @@ namespace TacSim.UI
                 _emitCommand?.Invoke(act.Command);
                 of.Refresh();
                 of.Sent.Send(act.Command, of.View(), () => { });
-                _bayPicks.Clear();
-                (of.On ?? IndustrySheet).Redraw();
+                of.On.Redraw();
             });
             button.interactable = act.Gate.Interactable && !waits;
             PlaceBayButton(button, left, right);
             Show(false);
             if (act.Twice) _twice.Redrawn(act.Command, act.Names, Show);
-            (of.On ?? IndustrySheet).Acts[act.Command] = button;
+            of.On.Acts[act.Command] = button;
         }
 
-        private GameObject BayRow(string words, Color bg, float buttons = 0f, FontStyle style = FontStyle.Normal, bool warn = false, DeskSheet on = null)
+        private GameObject BayRow(string words, Color bg, DeskSheet on, float buttons = 0f, FontStyle style = FontStyle.Normal, bool warn = false)
         {
-            on ??= IndustrySheet;
             var row = CreateCardRow(on.Root(), "BayRow", bg, 24f);
             var label = CreateText(row.transform, string.Empty, 10, style, TextAnchor.MiddleLeft, warn ? new Color(1f, 0.86f, 0.62f) : Color.white);
             label.supportRichText = true;
@@ -114,16 +102,16 @@ namespace TacSim.UI
         private static void PlaceBayButton(Button button, float left, float right) =>
             SetRect(button.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(left, 2f), new Vector2(right, -2f));
 
-        private GameObject DeskHead(string title, Action refresh, DeskSheet on = null)
+        private GameObject DeskHead(string title, Action refresh, DeskSheet on)
         {
-            var head = BayRow(title, new Color(0.10f, 0.22f, 0.34f, 0.96f), 92f, FontStyle.Bold, on: on);
+            var head = BayRow(title, new Color(0.10f, 0.22f, 0.34f, 0.96f), on, 92f, FontStyle.Bold);
             PlaceBayButton(CreateButton(head.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), refresh), -86f, -6f);
             return head;
         }
 
         private void DrawGroup(TacSimBayGroup group, ActDesk of)
         {
-            BayRow(group.Title, new Color(0.10f, 0.20f, 0.30f, 0.95f), style: FontStyle.Bold, on: of.On);
+            BayRow(group.Title, new Color(0.10f, 0.20f, 0.30f, 0.95f), of.On, style: FontStyle.Bold);
             foreach (var line in group.Lines) DrawBayLine(line, of);
         }
     }

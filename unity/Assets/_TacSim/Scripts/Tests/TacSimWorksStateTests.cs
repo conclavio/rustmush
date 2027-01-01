@@ -178,18 +178,18 @@ namespace TacSim.Tests
             Objective = new MushQuestObjective { Kind = TacSimQuestProgress.WorksStep, Recipe = recipe, Market = port, Runs = need }, Progress = new MushQuestProgress { Need = need, Pending = pending, Stage = stage },
         };
 
+        private string OrderOfTheQuest => _step == null ? null : TacSimQuestProgress.OrdersFor(_step, _works.Orders)?.FirstOrDefault()?.Long("id").ToString();
+
         [Test]
         public void TheOrderOfTheQuest_IsTheOneOfItsRecipeAtItsPort()
         {
             _step = Step("fittings", "stickney", 1, pending: 1, stage: "supply");
             Follow();
-            Assert.AreEqual("170", _works.OrderOfTheQuest);
+            Assert.AreEqual("170", OrderOfTheQuest);
             _step = Step("fittings", "ceres", 1, pending: 1, stage: "supply");
-            Assert.IsNull(_works.OrderOfTheQuest, "an order of the same recipe at another port");
+            Assert.IsNull(OrderOfTheQuest, "an order of the same recipe at another port");
             _step = Step("metals", "stickney", 1, pending: 1, stage: "supply");
-            Assert.IsNull(_works.OrderOfTheQuest);
-            _step = null;
-            Assert.IsNull(_works.OrderOfTheQuest);
+            Assert.IsNull(OrderOfTheQuest);
         }
 
         /// <summary>From another port the order says itself where it is, so how many runs it has does not matter.</summary>
@@ -200,18 +200,18 @@ namespace TacSim.Tests
             At("ceres", "Ceres Freeport");
             _step = Step("fittings", "stickney", 5, pending: 5, stage: "supply");
             Follow();
-            Assert.AreEqual("170", _works.OrderOfTheQuest);
+            Assert.AreEqual("170", OrderOfTheQuest);
             Order["venue"] = JsonNode.FromString("ceres");
             _works.AskAgain();
             Follow();
-            Assert.IsNull(_works.OrderOfTheQuest, "it is at a third place");
+            Assert.IsNull(OrderOfTheQuest, "it is at a third place");
             // A server that does not say it leaves only the number of runs to go by.
             Order.RemoveKey("venue");
             _works.AskAgain();
             Follow();
-            Assert.IsNull(_works.OrderOfTheQuest);
+            Assert.IsNull(OrderOfTheQuest);
             _step = Step("fittings", "stickney", 1, pending: 1, stage: "supply");
-            Assert.AreEqual("170", _works.OrderOfTheQuest);
+            Assert.AreEqual("170", OrderOfTheQuest);
         }
 
         private const string GivenUp = "Order 170: the goods could not be moved; nothing moved.";

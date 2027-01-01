@@ -7,9 +7,9 @@ using TacSim.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The words of the posture, the captives, the pilot's condition, the claims, the loans of a rig and the grades (doc 53 unit
+    /// The words of the pilot's condition, the claims, the loans of a rig and the grades (doc 53 unit
     /// CL.38b). `field_desk_words.json` is read by the tests of the web, of Unity and, for the loans and the grades, of the
-    /// terminal. The twin of `fieldDesk.test.ts`.
+    /// terminal. The posture and the captives have words of their own here (<see cref="TacSimPostureViewTests"/>). The twin of `fieldDesk.test.ts`.
     /// </summary>
     [TestFixture]
     public sealed class TacSimFieldDeskTests
@@ -24,8 +24,6 @@ namespace TacSim.Tests
             switch (of.Str("desk"))
             {
                 case "condition": return Words(TacSimFieldDesk.Condition(frame["crew_status"], now).ToArray());
-                case "posture": return Words(TacSimFieldDesk.Posture(frame["hulls"], frame));
-                case "captives": return Words(TacSimFieldDesk.Captives(frame["captives"], now).ToArray());
                 case "claims": return Words(TacSimFieldDesk.Claims(frame["claims"], now).ToArray());
                 case "registry": return Words(TacSimFieldDesk.Registry(frame["claims"], now).ToArray());
                 case "loans": return TacSimFeedWords.Rows(frame["rigs"]).Select(TacSimSquadFeeds.LoansLine);
@@ -36,8 +34,8 @@ namespace TacSim.Tests
         [Test]
         public void TheDesks_SayTheSameAsTheOtherClients()
         {
-            var cases = RecordedPortServer.Sample("../field_desk_words.json")["cases"].AsArray();
-            Assert.AreEqual(7, cases.Select(of => of.Str("desk")).Distinct().Count());
+            var cases = RecordedPortServer.Sample("../field_desk_words.json")["cases"].AsArray().FindAll(of => of.Str("desk") != "posture" && of.Str("desk") != "captives");
+            Assert.AreEqual(5, cases.Select(of => of.Str("desk")).Distinct().Count());
             foreach (var of in cases) CollectionAssert.AreEqual(of["words"].AsArray().ConvertAll(text => text.AsString()), Said(of).ToList(), of.Str("name"));
         }
 

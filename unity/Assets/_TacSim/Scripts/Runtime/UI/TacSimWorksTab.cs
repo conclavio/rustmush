@@ -16,7 +16,6 @@ namespace TacSim.UI
         internal const string Minds = "Minds";
         internal const string BodyName = "WorksTabBody";
         private const TacSimWorksSection First = TacSimWorksSection.Refining;
-        private static readonly TacSimWorksSection[] Sections = (TacSimWorksSection[])Enum.GetValues(typeof(TacSimWorksSection));
 
         private readonly TacSimHudController _hud;
 
@@ -45,12 +44,8 @@ namespace TacSim.UI
         public string OpenSection { get; private set; } = string.Empty;
         internal TacSimWorksSection Section => (TacSimWorksSection)Enum.Parse(typeof(TacSimWorksSection), OpenSection);
 
-        /// <summary>
-        /// Whether each section has its page. Until then the older tab stands in its place, whole, so that no old row ever stands beside the sidebar.
-        /// </summary>
-        internal bool Stands => Sections.All(section => Host.PageOf(IdOf(section)) != null);
         /// <summary>It is the open tab of an open window, and the help does not stand in its place. A first press does not live on elsewhere.</summary>
-        private bool IsSeen => Stands && _hud.Terminal.IsSeen && _hud.ActiveTradeTab == TradeTerminalTab.Industry && Body.gameObject.activeSelf;
+        private bool IsSeen => _hud.Terminal.IsSeen && _hud.ActiveTradeTab == TradeTerminalTab.Industry && Body.gameObject.activeSelf;
 
         internal static string IdOf(TacSimWorksSection section) => section.ToString();
         internal static string NameOf(TacSimWorksSection section)
@@ -114,38 +109,30 @@ namespace TacSim.UI
 
         // ---- The frame --------------------------------------------------------------------------------------------------
 
-        /// <summary>In every frame. It asks for nothing while it does not stand, or is not the open tab.</summary>
+        /// <summary>In every frame. It asks for nothing while it is not the open tab.</summary>
         internal void FollowFeeds(bool isOpen, PortFeedStore feeds)
         {
             Feeds = feeds;
-            bool on = isOpen && Stands;
-            Host.SetSeen(on);
-            State.Follow(on, feeds);
+            Host.SetSeen(isOpen);
+            State.Follow(isOpen, feeds);
         }
 
         /// <summary>Takes in what the feeds brought. The window draws the open tab right after.</summary>
         internal void Read() => State.Read();
 
-        internal void Draw()
-        {
-            if (Stands) Host.Draw();
-        }
+        internal void Draw() => Host.Draw();
 
         /// <summary>In each frame while the tab is open.</summary>
-        internal void Follow()
-        {
-            if (Stands) Host.Follow();
-        }
+        internal void Follow() => Host.Follow();
 
         /// <summary>Asks again for all that the open section shows: `Refresh`, and after something changed the hold or the place of the player.</summary>
         internal void AskAgain()
         {
-            if (!Stands) return;
             State.AskAgain();
             Host.Ask();
         }
 
-        internal bool Leaves() => Stands && Host.Leaves();
+        internal bool Leaves() => Host.Leaves();
 
         /// <summary>Another character plays.</summary>
         internal void Reset()

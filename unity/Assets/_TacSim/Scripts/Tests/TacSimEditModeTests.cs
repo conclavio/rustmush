@@ -19501,8 +19501,8 @@ namespace TacSim.Tests
                 void ShowsTheYard()
                 {
                     CollectionAssert.DoesNotContain(sent, "+coop/refit prospector");
-                    Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, coord.Hud.EconomyPanels.SelectedIndustryCategory);
-                    coord.Hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(UI.TacSimEconomyParsers.IndustryCatalogCategory.Refining);
+                    Assert.AreEqual("CoopYard", coord.Hud.Works.OpenSection);
+                    coord.Hud.Works.Host.Show("Refining");
                 }
                 Assert.IsTrue(frame.Press("Refit"));
                 ShowsTheYard();

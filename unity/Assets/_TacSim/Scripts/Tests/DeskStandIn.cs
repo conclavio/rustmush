@@ -1,4 +1,3 @@
-#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
 using System.Collections.Generic;
 using TacSim.UI;
@@ -7,17 +6,14 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>
-    /// A section of a desk with a sidebar that a test fills itself, in place of one that is not built yet. No player ever sees it: the desk stands only
-    /// while each section has its page.
-    /// </summary>
+    /// <summary>A section of a desk with a sidebar that a test of the frame fills itself, in place of the real one. No player ever sees it.</summary>
     internal sealed class DeskStandIn : ITacSimDeskPage
     {
         internal const string Name = "DeskStandIn";
         private readonly RectTransform _root;
         private readonly Text _says;
         internal string Title = "A sample", Line = "A quiet line beside the title";
-        internal string Says = "A page that is not built yet.";
+        internal string Says = "A page of a test.";
         internal bool IsOpen, IsShown;
         internal int Draws, Follows, Asks, Resets;
         internal Vector2 Size;
@@ -30,13 +26,12 @@ namespace TacSim.Tests
             _root.gameObject.SetActive(false);
         }
 
-        /// <summary>Puts one into each section of the works that has no page, so that the desk stands.</summary>
+        /// <summary>Puts one into each section of the works.</summary>
         internal static Dictionary<TacSimWorksSection, DeskStandIn> Fill(TacSimHudController hud)
         {
             var made = new Dictionary<TacSimWorksSection, DeskStandIn>();
             foreach (TacSimWorksSection section in Enum.GetValues(typeof(TacSimWorksSection)))
             {
-                if (hud.Works.Host.PageOf(TacSimWorksTab.IdOf(section)) != null) continue;
                 var page = new DeskStandIn(hud.Works.Host) { Title = TacSimWorksTab.NameOf(section) };
                 made.Add(section, page);
                 hud.Works.Put(section, page);
@@ -97,4 +92,3 @@ namespace TacSim.Tests
         }
     }
 }
-#endif

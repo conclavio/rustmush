@@ -8,88 +8,12 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The posture, the captives, the pilot's condition, the claims and the rigs on their windows against the recorded server
+    /// The pilot's condition, the claims and the rigs on their windows against the recorded server
     /// (doc 53 unit CL.38b). What the lines say is in <see cref="TacSimFieldDeskTests"/>, and here is what is asked for and what
-    /// a press does. The twin of `TacsimFieldDesk.test.ts`.
+    /// a press does. The posture and the captives are held by <see cref="TacSimPostureViewTests"/>. The twin of `TacsimFieldDesk.test.ts`.
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private void OpenPosture()
-        {
-            OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetPostureOpen(true);
-            Follow();
-            _sent.Clear();
-        }
-
-        [Test]
-        public void ThePostureIsReadFromTheFeed_AndAnOrderGoesOutOnOnePress_AndOnce()
-        {
-            _server.Frames["port.fleet"]["hulls"]["rows"][0]["posture"] = JsonNode.FromString("guard");
-            OpenPosture();
-            StringAssert.Contains("a mind flies her on GUARD.", Desk.BayDeskTextForTests);
-            StringAssert.Contains("You hold nobody aboard.", Desk.BayDeskTextForTests);
-            PressBay("+ship/posture hold");
-            PressBay("+ship/posture return");
-            CollectionAssert.AreEqual(new[] { "+ship/posture hold" }, _sent);
-            Follow();
-            PressBay("+ship/posture return");
-            Assert.AreEqual(2, _sent.Count);
-        }
-
-        [Test]
-        public void ACaptiveIsReleasedOnTheSecondPress_WhichSaysWhereTheyAreLeft()
-        {
-            var held = Sample("port_fleet_captives.json");
-            _server.Frames["port.fleet"]["captives"] = held["captives"];
-            string id = held["captives"]["rows"][0].Str("person_id"), release = $"+ship/release {id}";
-            OpenPosture();
-            PressBay(release);
-            CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains("Confirm: Release ", Desk.BayDeskTextForTests);
-            PressBay(release);
-            CollectionAssert.AreEqual(new[] { release }, _sent);
-        }
-
-        [Test]
-        public void ARigIsLaunchedWithAMindOnTheSecondPress()
-        {
-            OpenPosture();
-            Desk.SetAutonomyInputsForTests(rigSlot: 2, launchMind: "42", launchOrg: "house_kestrel");
-            Assert.IsTrue(Desk.TriggerMindLaunchForTests());
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(Desk.TriggerMindLaunchForTests());
-            CollectionAssert.AreEqual(new[] { "+tv/2/launch mind=filed:42 org=house_kestrel go" }, _sent);
-        }
-
-        [Test]
-        public void TheRigsButtonOfThePosture_OpensTheWorldWindowOverTheTradeWindow_AndSendsNothing()
-        {
-            OpenPosture();
-            Transform PartOfTheHud(string name) => _coord.Hud.GetComponentsInChildren<Transform>(true).Single(part => part.name == name);
-            Transform trade = PartOfTheHud("TradeAndSailingTerminal"), world = PartOfTheHud("SceneAndSignalIntelModal");
-            Assert.IsFalse(_coord.Hud.SceneIntelModal.IsOpen);
-            Desk.IndustryTabBody.GetComponentsInChildren<Button>().Single(button => Label(button) == "Rigs & Cabs").onClick.Invoke();
-            Assert.IsTrue(_coord.Hud.SceneIntelModal.IsOpen);
-            Assert.AreEqual(SceneIntelTab.FieldRigs, _coord.Hud.SceneIntelModal.ActiveTab);
-            Assert.IsTrue(trade.gameObject.activeInHierarchy);
-            Assert.AreSame(trade.parent, world.parent);
-            Assert.Greater(world.GetSiblingIndex(), trade.GetSiblingIndex());
-            CollectionAssert.IsEmpty(_sent);
-        }
-
-        // Where a captive is set down goes by where the ship lies, and only the hint of `hulls` tells of that.
-        [Test]
-        public void TheCaptivesAreAskedForAgain_WhenTheShipHasChanged()
-        {
-            OpenPosture();
-            _server.Asked.Clear();
-            _server.Change("port.fleet/hulls");
-            Follow();
-            Follow();
-            Assert.AreEqual(1, _server.Asked.Count(asked => asked.Contains(@"""captives""")));
-        }
-
         private void IsHeld(long extractFromIc)
         {
             long now = _server.Frames["port.fleet"].Long("now_ic");
