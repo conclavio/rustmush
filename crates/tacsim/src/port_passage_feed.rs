@@ -27,7 +27,7 @@ use crate::port::chart::{CHART_RATE_LIMITED, ChartRateLimiter, PLAN_WINDOW_DAYS}
 use crate::port::coop::name_of;
 use crate::port::def::PortDef;
 use crate::port::gauges::Reading;
-use crate::port::passage::{HomeReserve, MANEUVER_T};
+use crate::port::passage::HomeReserve;
 use crate::port::places::text_of_venue;
 use crate::port::ship::{
     Berth, HullView, Sails, berth_of, command_refusal, hull_view, no_charter, readings_of,
@@ -307,10 +307,11 @@ impl<'a> Voyage<'a> {
         let (w, hull) = (self.world(), self.view.hull());
         let refused = |error| {
             let name = name_of(w, hull);
-            voyage::plan_refusal(w, &name, &self.bound.dest.port, error).map_or_else(
-                |_| self.dark(),
-                |refused| refused.line.replace(NOTHING_BURNED, ""),
-            )
+            voyage::plan_refusal(w, &name, &self.bound.dest.port, error, basis.maneuver_t)
+                .map_or_else(
+                    |_| self.dark(),
+                    |refused| refused.line.replace(NOTHING_BURNED, ""),
+                )
         };
         let from = &self.def.venue;
         let leaving = voyage::bound_leaving(w, hull, basis, readings, self.def, &self.bound, site)
@@ -510,7 +511,7 @@ impl<'a> Voyage<'a> {
             if leaving.tank > basis.tank {
                 leaving.tank
             } else {
-                tank.saturating_add(basis.held).saturating_add(MANEUVER_T)
+                tank.saturating_add(basis.kept())
             }
         });
         let asked = basis.asked.map(|asked| {
@@ -541,7 +542,7 @@ impl<'a> Voyage<'a> {
             "throttle_permille": plan.map(|plan| plan.throttle_permille),
             "plan_blocked_text": plan_blocked,
             "burn_t": burn,
-            "maneuver_t": burn.map(|_| MANEUVER_T),
+            "maneuver_t": burn.map(|_| basis.maneuver_t),
             "crew_days": days,
             "total_ic_secs": plan.map(|plan| plan.total_s),
             "arrival_ic": plan.map(|plan| plan.depart_ic.saturating_add(plan.total_s)),

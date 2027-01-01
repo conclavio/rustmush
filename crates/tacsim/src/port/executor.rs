@@ -74,7 +74,7 @@ pub const FILL_ITERATIONS: u32 = 6;
 /// each tonne aboard takes much of the coast away, so the need climbs a tonne or two at a time.
 const AIMED_FILL_ITERATIONS: u32 = 40;
 /// Two arrivals this near to each other, IC seconds, are equally soon: a minute at the live rate.
-const AS_SOON_S: i64 = 24 * 60;
+pub(crate) const AS_SOON_S: i64 = 24 * 60;
 /// The first re-stage of a market leg (lead ruling L6): since doc 18 cut IC14 row 6
 /// (lead ruling L21) one market sweep and a half — `mush_market::SWEEP_PERIOD_SECS` +
 /// 30 = 90 s, asserted by a test — not the sweep period itself. At 60 s it equalled the
@@ -634,15 +634,23 @@ pub(crate) fn passage_targets(
     goods: &GoodsTable,
     readings: &[Reading],
     load: (&BTreeMap<CanonicalId, u64>, u64),
-    (bought, held): (Pools, u64),
+    (bought, held, maneuver_t): (Pools, u64, u64),
     souls: (u32, u32),
     plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
     home: Option<&LegHome<'_>>,
 ) -> Result<FillTargets, FillError> {
-    let targets = needed_targets(goods, readings, load, (bought, held), souls, plan, home)?;
+    let targets = needed_targets(
+        goods,
+        readings,
+        load,
+        (bought, held, maneuver_t),
+        souls,
+        plan,
+        home,
+    )?;
     let stores = stores(goods, readings).map_err(FillError::Core)?;
     let (tank, locker) = aboard_in(readings, &stores);
-    let kept = held.min(tank).saturating_add(MANEUVER_T);
+    let kept = held.min(tank).saturating_add(maneuver_t);
     let out = (
         targets.plan.burn_t.saturating_add(kept),
         u64::from(targets.plan.crew_days),
@@ -671,7 +679,7 @@ fn aboard_in(readings: &[Reading], stores: &Stores) -> Pools {
 /// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
 /// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
 /// over the payload left after the passage out, to a fixed point (the reserve aboard raises the burn
-/// out). [`MANEUVER_T`] is kept beside both. It can be more than she can hold. `+ship/plan` and
+/// out). `maneuver_t` is kept beside both. It can be more than she can hold. `+ship/plan` and
 /// `port.passage` ask it.
 ///
 /// The orders before the passage buy `bought` of the propellant and the provisions ([`project_cargo`]).
@@ -685,14 +693,14 @@ pub(crate) fn needed_targets(
     goods: &GoodsTable,
     readings: &[Reading],
     load: (&BTreeMap<CanonicalId, u64>, u64),
-    (bought, held): (Pools, u64),
+    (bought, held, maneuver_t): (Pools, u64, u64),
     souls: (u32, u32),
     plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
     home: Option<&LegHome<'_>>,
 ) -> Result<FillTargets, FillError> {
     let stores = stores(goods, readings).map_err(FillError::Core)?;
     let (tank, locker) = aboard_in(readings, &stores);
-    let held = held.min(tank).saturating_add(MANEUVER_T);
+    let held = held.min(tank).saturating_add(maneuver_t);
     let pools = (
         tank.saturating_add(bought.0),
         locker.saturating_add(bought.1),
@@ -729,29 +737,27 @@ pub(crate) fn needed_targets(
 /// tonnes, on which she is there as soon as on any load that she can take aboard. More than that is only
 /// weight. `None` when no load flies.
 ///
-/// She weighs `payload_kg` with `tank` tonnes of fuel, of which `held` is not hers to burn and
-/// [`MANEUVER_T`] is kept, and may weigh
+/// She weighs `payload_kg` with `tank` tonnes of fuel, of which no burn may take `kept`, and may weigh
 /// `ceiling_kg`. `needs_t` is what the flight under thrust all the way burns, where that is known.
 /// `flight_s` is how long she takes at a payload with so much fuel to burn.
 pub(crate) fn fuel_to_be_soonest(
     goods: &GoodsTable,
     readings: &[Reading],
     (payload_kg, ceiling_kg): (u64, u64),
-    (tank, held): (u64, u64),
+    (tank, kept): (u64, u64),
     needs_t: Option<u64>,
     flight_s: impl Fn(u64, u64) -> Option<i64>,
 ) -> Option<u64> {
     let propellant = consumable_good(goods, Consumable::Propellant)?;
     let kg = mass_of(goods, &propellant).ok()?;
     let room = ceiling_kg.checked_sub(payload_kg)?.checked_div(kg)?;
-    let held = held.saturating_add(MANEUVER_T);
     let most = limit_of(goods, readings, &propellant)
         .min(tank.saturating_add(room))
-        .saturating_sub(held)
+        .saturating_sub(kept)
         .min(needs_t.unwrap_or(u64::MAX));
-    let aboard = tank.saturating_sub(held);
+    let aboard = tank.saturating_sub(kept);
     least_as_soon(aboard, most, |fuel_t| {
-        let bought = fuel_t.saturating_add(held).saturating_sub(tank);
+        let bought = fuel_t.saturating_add(kept).saturating_sub(tank);
         flight_s(payload_kg.checked_add(bought.checked_mul(kg)?)?, fuel_t)
     })
 }
@@ -1376,6 +1382,8 @@ pub(crate) fn next_depart_targets(
     let depart_ic = plan_instant(w, due);
     // Doc 50b item 7: reaction mass held for a haul aboard weighs but never burns.
     let held = held_for_hauls(w, orders.hull, &stores.propellant);
+    let maneuver_t = def.maneuver_t(planner.goods);
+    let kept = held.saturating_add(maneuver_t);
     // Doc 54 unit DP.2: where the hour gives way she may spend what she will have then: a full tank or
     // locker when a `fill` stands before the departure, else what is aboard and what the orders buy.
     let asked = aim.asked(w, due.max(w.now()));
@@ -1385,8 +1393,7 @@ pub(crate) fn next_depart_targets(
                 Cover::Units(_) if !filled => aboard_good(readings, good).saturating_add(bought),
                 Cover::Fill | Cover::Units(_) => limit_of(planner.goods, readings, good),
             };
-        let tank = will_have(&stores.propellant, bought.0, tank)
-            .saturating_sub(held.saturating_add(MANEUVER_T));
+        let tank = will_have(&stores.propellant, bought.0, tank).saturating_sub(kept);
         let spend = Spend {
             burn_t: asked.fuel_t.map_or(tank, |fuel| fuel.min(tank)),
             crew_days: will_have(&stores.provisions, bought.1, locker),
@@ -1429,7 +1436,7 @@ pub(crate) fn next_depart_targets(
             planner.goods,
             readings,
             (&cargo, 0),
-            (bought, held),
+            (bought, held, maneuver_t),
             (occupants.max(1), planner.spec.allowance_kg),
             |payload| {
                 planner.plan(
@@ -1488,7 +1495,7 @@ pub(crate) fn next_depart_targets(
             planner.goods,
             readings,
             (payload_kg, ceiling_kg.saturating_sub(planner.carried_kg)),
-            (will_have.0, held),
+            (will_have.0, kept),
             targets.as_ref().ok().map(|targets| targets.plan.burn_t),
             |payload_kg, fuel_t| {
                 let aimed = aimed(fuel_t);
@@ -1880,7 +1887,12 @@ impl<'w> DryRun<'w> {
             (Qty::Fill, Some(_), Ok(None)) => return held(HELD_NO_DEPART),
             (Qty::Fill, Some(_), Err(TargetError::NoRoute(line))) => return held(&line),
             (Qty::Fill, Some(_), Err(TargetError::Fill(error, port))) => {
-                return held(&fill_reason(goods, &error, &port));
+                return held(&fill_reason(
+                    goods,
+                    &error,
+                    &port,
+                    self.def.maneuver_t(goods),
+                ));
             }
             (Qty::Fill | Qty::All, ..) => (0, None),
         };
@@ -2060,7 +2072,7 @@ pub(crate) fn first_departure_short(
         sold_here,
     };
     let never = |error: &FillError, port: String| {
-        let why = fill_reason(goods, error, &port);
+        let why = fill_reason(goods, error, &port, def.maneuver_t(goods));
         Some(short(port, Err(why), false))
     };
     let next = next_depart_targets(
@@ -2602,7 +2614,12 @@ fn sale_net(
 }
 
 /// The sentence a fill that cannot be met holds with.
-pub(crate) fn fill_reason(goods: &GoodsTable, error: &FillError, port: &str) -> String {
+pub(crate) fn fill_reason(
+    goods: &GoodsTable,
+    error: &FillError,
+    port: &str,
+    maneuver_t: u64,
+) -> String {
     let (comp, need, good) = match error {
         FillError::TankTooSmall { need, .. } => (
             "tank",
@@ -2616,7 +2633,7 @@ pub(crate) fn fill_reason(goods: &GoodsTable, error: &FillError, port: &str) -> 
         ),
         // Doc 54 unit DP.2: no flight on what she may spend. What is short is said as the departure says it.
         FillError::Plan(error) => {
-            return crate::port::aim::short_line(port, error).map_or_else(
+            return crate::port::aim::short_line(port, error, maneuver_t).map_or_else(
                 || HELD_FILL_PLAN.replace("{port}", port),
                 |line| line.replace(NOTHING_BURNED, ""),
             );
@@ -3885,7 +3902,8 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                                 "tacsim: fill found no fixed point; the order holds"
                             );
                         }
-                        hold_with(w, &mut out, id, &fill_reason(goods, &error, &port));
+                        let why = fill_reason(goods, &error, &port, def.maneuver_t(goods));
+                        hold_with(w, &mut out, id, &why);
                         return Plan::Write(Box::new(out));
                     }
                 },
@@ -5243,7 +5261,8 @@ mod tests {
             fill_reason(
                 &goods,
                 &FillError::TankTooSmall { need: 90, room: 80 },
-                port
+                port,
+                MANEUVER_T
             ),
             held("tank", "90", "t")
         );
@@ -5254,14 +5273,23 @@ mod tests {
                     need: 200,
                     room: 120
                 },
-                port
+                port,
+                MANEUVER_T
             ),
             held("locker", "200", "crew-days")
         );
         let plan = HELD_FILL_PLAN.replace("{port}", port);
-        assert_eq!(fill_reason(&goods, &FillError::NoFixedPoint, port), plan);
         assert_eq!(
-            fill_reason(&goods, &FillError::Plan(PlanError::Overflow), port),
+            fill_reason(&goods, &FillError::NoFixedPoint, port, MANEUVER_T),
+            plan
+        );
+        assert_eq!(
+            fill_reason(
+                &goods,
+                &FillError::Plan(PlanError::Overflow),
+                port,
+                MANEUVER_T
+            ),
             plan
         );
         assert_eq!(

@@ -373,19 +373,19 @@
         "The window for Ahuna Flank from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Freeport Commons from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Juling Shadow from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Kerwan Floor from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Aitken Highport from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 110 h 16 min, burn 49 t, 5 crew-days.",
         "  Cabeus Works bids metal concentrate: list 270, posts 270 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
@@ -399,7 +399,7 @@
         "The window for Occator Rim from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Rheasilvia Commons from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 147 h 33 min, burn 75 t, 7 crew-days.",
         "  fastest: 0001-01-01 (in 365 IC days): 124 h 44 min, burn 64 t (-22 h 49 min and -11 t against now).",
@@ -426,11 +426,11 @@
         "  Stickney Yards bids hauler power plant: list 18000, posts 18000 (no port supplies it).",
         "  emergency bids (at 1500 permille of the median): none due; reach is 1066 permille of the median.",
         "  fastest: 0000-09-28 (in 270 IC days): 78 h 27 min, burn 36 t (-49 h 58 min and -21 t against now).",
-        "  worst: 0000-01-02 (in 1 IC days): 128 h 25 min, burn 56 t (+under a minute and -1 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 128 h 25 min, burn 57 t (+under a minute and +0 t against now).",
         "The window for Urvara Reach from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
-        "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now)."
+        "  worst: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now)."
       ]
     },
     "model": "kepler",
@@ -792,6 +792,7 @@
       "body": "ceres",
       "hull": "Dray-class bulk hauler",
       "load": "full",
+      "maneuver_t": 1,
       "occupants": 1,
       "payload_kg": 100100,
       "port": "Ceres Freeport"
@@ -816,7 +817,7 @@
         "to": "Ahuna Flank",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       },
@@ -839,7 +840,7 @@
         "to": "Freeport Commons",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       },
@@ -862,7 +863,7 @@
         "to": "Juling Shadow",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       },
@@ -885,7 +886,7 @@
         "to": "Kerwan Floor",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       },
@@ -931,7 +932,7 @@
         "to": "Occator Rim",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       },
@@ -976,9 +977,9 @@
         },
         "to": "Stickney Yards",
         "worst": {
-          "burn_t": 56,
-          "offset_days": 1,
-          "total_s": 462355
+          "burn_t": 57,
+          "offset_days": 0,
+          "total_s": 462349
         }
       },
       {
@@ -1000,7 +1001,7 @@
         "to": "Urvara Reach",
         "worst": {
           "burn_t": 1,
-          "offset_days": 365,
+          "offset_days": 0,
           "total_s": 5630
         }
       }

@@ -35,6 +35,7 @@ use crate::port::capacity::{self, Compartment};
 use crate::port::commission::design_label;
 use crate::port::coop::{helm_of, port_name};
 use crate::port::def::PortDef;
+use crate::port::executor::AS_SOON_S;
 use crate::port::gauges::Reading;
 use crate::port::passage::{
     HullDrive, PassagePlan, PlanError, choose_route_with_rev, leg_distance_km, leg_seconds,
@@ -189,6 +190,25 @@ fn window_day(offset: i64, plan: &PassagePlan) -> WindowDay {
     }
 }
 
+impl WindowSummary {
+    /// The same, with `today` for the fastest and for the worst where it is as soon or as late to
+    /// [`AS_SOON_S`]: the fuel of a flight is no finer than that, so no day is named for less.
+    pub(crate) fn or_today(self, today: WindowDay) -> WindowSummary {
+        let nearer = |day: WindowDay| {
+            if day.total_s.abs_diff(today.total_s) <= AS_SOON_S.unsigned_abs() {
+                today
+            } else {
+                day
+            }
+        };
+        WindowSummary {
+            fastest: nearer(self.fastest),
+            worst: nearer(self.worst),
+            ..self
+        }
+    }
+}
+
 pub(crate) fn summarize_window_days(days: &[WindowDay]) -> Option<WindowSummary> {
     let fastest = *days.iter().min_by_key(|d| (d.total_s, d.offset))?;
     let cheapest = days
@@ -286,7 +306,8 @@ pub(crate) fn cached_window_summary(
         }
     };
     match future_summary {
-        Some(f) => summarize_window_days(&[today_day, f.fastest, f.cheapest, f.worst]),
+        Some(f) => summarize_window_days(&[today_day, f.fastest, f.cheapest, f.worst])
+            .map(|summary| summary.or_today(today_day)),
         None => Some(WindowSummary {
             fastest: today_day,
             cheapest: today_day,
@@ -618,11 +639,14 @@ pub(crate) fn vantage_reading<'w>(
         .filter(|helm| docked_at(helm.hull).is_some())
         .and_then(|helm| hull_view(w, helm.hull));
     let dray = CanonicalId::new(crate::definitions::content::DRAY).ok();
-    let (unit, (full, hold_t)) = [own.map(|view| view.unit.clone()), dray]
+    let (unit, (mut full, hold_t)) = [own.map(|view| view.unit.clone()), dray]
         .into_iter()
         .flatten()
         .find_map(|unit| full_load(w, &unit).map(|load| (unit, load)))
         .ok_or_else(|| CHART_NOWHERE.to_owned())?;
+    if let Some(goods) = store.goods() {
+        full.basis.maneuver_t = def.maneuver_t(goods);
+    }
     let aboard = reads.and_then(|reads| own_load(w, reads, actor));
     let kind = design_label(w, &unit);
     let hull = match aboard.as_ref().and_then(|load| load.ship) {

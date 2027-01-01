@@ -78,10 +78,12 @@ port is cheap one month and dear another. Every tonne aboard — cargo, the tank
 itself, the stores — counts; the stores are crew-days for the souls aboard.
 `+ship/plan` reads it all: plan it, do not assume it.
 
-Every departure keeps 1 t of reaction mass aboard for maneuvers, beside the burn:
+A departure keeps 1 t of reaction mass aboard for maneuvers, beside the burn:
 the burn takes the tank down to it and no further. It is what she slows down with
 when customs or an interdictor stops her. What you do not use is still aboard when
-she arrives, and counts for the next departure.
+she arrives, and counts for the next departure. Only a place that sells no reaction
+mass, as a pad or Isidis, does not ask for it: a ship takes off there with the burn
+of her trip and nothing more.
 
   +ship/plan <port> throttle=<permille>   fly slower and cheaper: 500 is half
                                           thrust, 41 % longer, 29 % less burn
@@ -167,9 +169,9 @@ one on a full tank: she coasts on the way.
 
 `+ship/undock` files a clearance: the port checks the plan, the tank and the
 locker, and on its next tick the burn is committed and the ship launches. If the
-plan cannot go — the tank short of the burn, the locker short of the stores, the
-hold over its limits, goods you bought not yet aboard — it says why and nothing
-is burned. A clearance that cannot launch is held, you are told, and staff are
+plan cannot go — the tank short of the burn and the 1 t for maneuvers, the locker
+short of the stores, the hold over its limits, goods you bought not yet aboard —
+it says why and nothing is burned. A clearance that cannot launch is held, you are told, and staff are
 told; staff can stand it down, and nothing burned is returned. To leave at a
 later hour, or while you are off watch, file a sailing plan (`help orders`).
 The buttons of the clients ask for a second press before she leaves. A line that
