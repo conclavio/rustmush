@@ -171,6 +171,7 @@ namespace TacSim.Tests
             hud.EconomyPanels.SetBenchOpen(true);
             hud.EconomyPanels.ShowWorks();
             Assert.IsTrue(catalog.gameObject.activeSelf && panel.gameObject.activeSelf);
+            Assert.AreEqual((1f, 1f), (panel.anchorMin.y, panel.anchorMax.y), "the desks hang from the top");
             Assert.Greater(panel.offsetMin.y, catalog.offsetMax.y, "the desks stand over the catalog");
             TheLowerListHasTheHeight();
             hud.EconomyPanels.SetBenchOpen(false);
