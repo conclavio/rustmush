@@ -170,7 +170,7 @@ namespace TacSim.UI
             if (ways.Count > 0)
                 Segments(Field("via", "Route", null), "via", ways.Select(way => new TacSimKitChoice(way.Id, $"Via {way.Label}")).Prepend(new TacSimKitChoice(string.Empty, "The fastest")).ToList(), _depart.Via, 0f, Wide, id => _depart.Via = id);
             string burns = _depart.Fuel.Length == 0 && _depart.ArrivesUtc(now) is long there
-                ? $"If the ship leaves too late for {TacSimOwnTime.Clock(there).Substring(0, 5)}, it sails as soon as it can and may burn all its fuel. A limit prevents that." : null;
+                ? $"If the ship leaves too late for {TacSimOwnTime.Clock(there).Substring(0, 5)}, it sails as soon as it can and may burn all the fuel that it can spare. A limit prevents that." : null;
             Typed(Field("fuel", "Most fuel to burn", burns), "fuel", new TacSimKitFieldLook { Hint = "no limit", Unit = "t", Words = _depart.Fuel, IsWrong = _depart.Fuel.Length > 0 && TacSimEconomyParsers.WholeOf(_depart.Fuel, TacSimEconomyParsers.MaxOrderAmount) == null }, 0f, Wide, words => _depart.Fuel = words);
         }
     }

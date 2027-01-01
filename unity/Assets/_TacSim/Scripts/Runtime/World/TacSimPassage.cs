@@ -189,7 +189,7 @@ namespace TacSim.World
         public bool IsShort => TankShortT > 0 || StoresShortDays > 0;
         /// <summary>
         /// The need is the burn at the load that she has now. The fuel that is still to be bought makes her heavier, so that much is
-        /// too little once it is aboard. A server that counts it gives a need above that burn.
+        /// too little once it is aboard. A server that counts it says how much is kept for maneuvers, which can be 0.
         /// </summary>
         public bool LeavesOutFuelToBuy { get; private set; }
         /// <summary>The reason and the advice in one line, or nothing.</summary>
@@ -271,7 +271,7 @@ namespace TacSim.World
                 ToName = row["to"].Str("port_name") ?? string.Empty,
                 Arrivals = TacSimArrival.In(row)
             };
-            it.LeavesOutFuelToBuy = it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
+            it.LeavesOutFuelToBuy = it.ManeuverT == null && it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
             if (it.CanDepart != true) it.Reason = TacSimOwnTime.Said(Text(row, "plan_blocked_text") ?? Text(row, "depart_blocked_text"), now);
             it.Tag = TagOf(it);
             if (it.TankNeededT.HasValue || it.StoresNeededDays.HasValue)
