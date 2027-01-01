@@ -27,6 +27,9 @@ public sealed class MemoryExtractionResult
 public static partial class TacSimStateExtractor
 {
     // The words of the client's enums, by value. tests/ClientSourceTests.cs compares them with the client's source.
+    internal static readonly string[] StageNames = ["StationWalk", "ShipInteriorWalk", "ShipHelmSeated", "PlanetarySurface", "SimulatorArena"];
+    /// <summary>The same stages in the words that name a picture (`ActiveActionBarContext` of the client).</summary>
+    private static readonly string[] StageWords = ["Station Walk", "Ship Deck", "Space Helm", "Surface Rig", "Ground Combat"];
     internal static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
     internal static readonly string[] LogSourceNames =
         ["Note", "Command", "Room", "Way", "QuestWay", "Speech", "Weather", "Page", "Ooc", "Channel", "Mail", "System", "Notice", "Fight", "Cockpit"];
@@ -226,8 +229,7 @@ public static partial class TacSimStateExtractor
         List<string> warnings)
     {
         string? location = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_locationText"));
-        string? contextFocus = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_contextFocusStripText"));
-        (string? stageLabel, string? stripRoom) = ParseContextFocusStrip(contextFocus);
+        string? stageLabel = EnumName(StageWords, reader.ReadInt32Field(hudInst, "<Stage>k__BackingField"));
 
         bool loginVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_loginPanel");
         string? loginSub = null;
@@ -252,9 +254,8 @@ public static partial class TacSimStateExtractor
         var hud = new HudChunk
         {
             LocationText = location,
-            ContextFocusText = contextFocus,
             StageLabel = stageLabel,
-            RoomId = ReadRoomId(reader, hudInst) ?? stripRoom,
+            RoomId = ReadRoomId(reader, hudInst),
             ShipAndClockText = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_shipAndClockText")),
             NetBadgeText = CleanUiText(reader.ReadUnityUiTextField(bar, "_state")),
             ActiveHullRef = NullIfBlank(reader.ReadStringField(hudInst, "_activeHullRef")),

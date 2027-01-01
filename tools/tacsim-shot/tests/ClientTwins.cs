@@ -142,7 +142,7 @@ namespace TacSim.UI
         public int ActiveTradeTab { get; set; }
         public TacSimEconomyPanels? EconomyPanels { get; set; }
         public TacSimOpsDirectory? OpsDirectory { get; set; }
-        public UnityEngine.UI.Text? _contextFocusStripText;
+        public int Stage { get; set; }
         public TacSimDisplayOptions? DisplayOptions { get; set; }
         public TacSimSocialAndMailModal? SocialModal { get; set; }
         public TacSimPlanDraft? _planDraft;

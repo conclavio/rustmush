@@ -70,14 +70,15 @@ public sealed class MemoryWalkTests
         Assert.That(ScreenshotNamer.Infer(1, read, null).ToString(), Does.Contain(slug));
     }
 
-    [TestCase("room.c07_exchange", null, "Station Walk | Focus: Vendor [E]", "room.c07_exchange")]
-    [TestCase("", "bridge", "Space Helm | Route -> stickney", "bridge")]
-    [TestCase(null, null, "Station Walk | Room: room.c03_arrivals", "room.c03_arrivals")]
-    public void TheRoom_ComesFromTheLastViewOfIt(string? entry, string? compartment, string strip, string expected)
+    [TestCase("room.c07_exchange", null, 0, "room.c07_exchange", "Station Walk")]
+    [TestCase("", "bridge", 1, "bridge", "Ship Deck")]
+    [TestCase("", "bridge", 2, "bridge", "Space Helm")]
+    [TestCase(null, null, 4, null, "Ground Combat")]
+    public void TheRoomComesFromTheLastViewOfIt_AndTheStageFromTheHud(string? entry, string? compartment, int stage, string? expected, string label)
     {
         var hud = new TacSimHudController
         {
-            _contextFocusStripText = new UnityEngine.UI.Text { m_Text = strip },
+            Stage = stage,
             OpsDirectory = new TacSimOpsDirectory
             {
                 _lastRoomView = new MushRoomView
@@ -87,7 +88,8 @@ public sealed class MemoryWalkTests
                 }
             }
         };
-        Assert.That(Read(new FakeMonoHeap(), hud).Hud!.RoomId, Is.EqualTo(expected));
+        var read = Read(new FakeMonoHeap(), hud).Hud!;
+        Assert.That((read.RoomId, read.StageLabel), Is.EqualTo((expected, label)));
     }
 
     [Test]
