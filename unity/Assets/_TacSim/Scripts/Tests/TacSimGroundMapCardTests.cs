@@ -208,6 +208,7 @@ namespace TacSim.Tests
         public void WhatTheStepNames_IsTheOnlyAmberOne()
         {
             TheNewGround();
+            Assert.IsFalse(MapCard.Map.Marks.Any(mark => mark.HasDiamond), "without a step nothing is marked, and a rich one is none");
             Quest(1);
             var frame = JsonNode.Parse(TacSimGroundFrames.Site("rest").ToJson().Replace("metals", "carbon"));
             Stage.SetOreFamilyFilter("carbon");

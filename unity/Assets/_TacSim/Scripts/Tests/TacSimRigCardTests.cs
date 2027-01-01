@@ -39,6 +39,14 @@ namespace TacSim.Tests
             Assert.AreEqual(("ROVER RIG · OWP-TV-01 · AHUNA FLANK, CERES", "Rig 1"), (Header[0], Header[1]));
             StringAssert.IsMatch(@"^\d\d:\d\d your time · square \(18, 22\)( · .+ on the pad)?$", Header[2]);
             StringAssert.DoesNotContain("station time", Header[2]);
+            // Another rig is picked, and the newest map is still that around the first one.
+            var both = TacSimGroundFrames.Site("rest");
+            both.Rig(2)["cell"] = JsonNode.Parse("[30, 31]");
+            Gets("site.map", both);
+            Status(2, "out");
+            Stage.SelectRigSlot(2);
+            StringAssert.Contains("square (30, 31)", Header[2]);
+            Status(2, "bay");
             // The second rig is in the bay. The view stays, and the header goes by what was picked.
             Gets("site.map", Picked(2));
             Frame();
