@@ -138,7 +138,7 @@ namespace TacSim.Tests
             JsonNode tradeExtra = null;
             if (tradeOpen && hud.EconomyPanels != null)
             {
-                var subs = OpenTradeSubPanels(hud.EconomyPanels, tradeTab);
+                var subs = OpenTradeSubPanels(hud, tradeTab);
                 if (subs.Count > 0)
                 {
                     tradeExtra = JsonNode.NewObject();
@@ -283,8 +283,9 @@ namespace TacSim.Tests
             return arr;
         }
 
-        private static List<string> OpenTradeSubPanels(object econ, string tab)
+        private static List<string> OpenTradeSubPanels(TacSimHudController hud, string tab)
         {
+            object econ = hud.EconomyPanels;
             var open = new List<string>();
             void AddIfActive(string name, string fieldName)
             {
@@ -307,12 +308,7 @@ namespace TacSim.Tests
                 AddIfActive("PostBid", "_postBidPanel");
             }
             else if (tab == "Industry")
-            {
-                AddIfActive("Operations", "_operationsPanel");
-                AddIfActive("Posture", "_posturePanel");
-                AddIfActive("CorridorAtlas", "_corridorAtlasPanel");
-                AddIfActive("Bench", "_benchPanel");
-            }
+                open.Add(hud.Works.OpenSection);
             return open;
         }
 

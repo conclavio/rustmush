@@ -35,7 +35,7 @@ namespace TacSim.UI
         internal void OpenWorks(TacSimWorksSection? section = null, string recipe = null)
         {
             if (Terminal == null) return;
-            if (Works.Stands) Works.Turn(section, recipe);
+            Works.Turn(section, recipe);
             if (IsTradePanelOpen)
             {
                 // It can lie behind the window that the press was in.
@@ -43,9 +43,6 @@ namespace TacSim.UI
                 SwitchTradeTerminalTab(TradeTerminalTab.Industry);
             }
             else OpenTerminal(TradeTerminalTab.Industry);
-            if (Works.Stands) return;
-            EconomyPanels?.ShowWorks();
-            if (section == TacSimWorksSection.CoopYard) EconomyPanels?.ShowYard();
         }
     }
 }

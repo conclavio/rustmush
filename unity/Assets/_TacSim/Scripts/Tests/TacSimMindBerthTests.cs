@@ -10,7 +10,7 @@ namespace TacSim.Tests
 {
     /// <summary>
     /// The berth for a mind (doc 53 unit CL.36b): its words, which `mind_berth_words.json` holds to those of the web, and what a
-    /// press does in the trade window and in the mind terminal. The twins are `mindBerth.test.ts` and `TacsimMindBerth.test.ts`.
+    /// press does in the window of the minds. The twins are `mindBerth.test.ts` and `TacsimMindBerth.test.ts`.
     /// </summary>
     [TestFixture]
     public sealed class TacSimMindBerthTests
@@ -21,9 +21,15 @@ namespace TacSim.Tests
             foreach (var of in RecordedPortServer.Sample("../mind_berth_words.json")["cases"].AsArray())
             {
                 var frame = of["sample"].IsNull ? of["frame"] : RecordedPortServer.Sample(of.Str("sample"));
-                var group = TacSimMindBerth.Of(frame["hulls"], frame, of.Str("license"), of.Str("organization"));
-                var words = new List<string> { $"== {group.Title}" };
-                words.AddRange(group.Lines.SelectMany(line => TacSimBayDeskTests.WordsOf(line.Text, line.Act)));
+                var ship = TacSimMindBerth.Commanded(frame["hulls"], frame, out string none);
+                var words = new List<string> { ship == null ? "== Mind aboard" : $"== Mind aboard the {ship.Str("hull_name")} ({ship.Str("hull_id")})" };
+                if (ship == null) words.Add(none);
+                else
+                {
+                    words.AddRange(TacSimMindBerth.Told(ship).SelectMany(line => TacSimBayDeskTests.WordsOf(line.Text, line.Act)));
+                    foreach (var (says, act) in new[] { ("Unsealing closes the claim.", TacSimMindBerth.Unseal(ship)), ("The number of a license names the mind to seal.", TacSimMindBerth.Seal(ship, of.Str("license"), of.Str("organization"))) })
+                        words.AddRange(TacSimBayDeskTests.WordsOf(says, act.Gate.Offered ? act : null));
+                }
                 CollectionAssert.AreEqual(of["words"].AsArray().ConvertAll(text => text.AsString()), words, of.Str("name"));
             }
         }
@@ -39,37 +45,6 @@ namespace TacSim.Tests
         {
             FleetShip[gate] = JsonNode.FromBool(true);
             FleetShip[gate.Substring(4) + "_blocked_text"] = JsonNode.Null;
-        }
-
-        [Test]
-        public void TheMindBerthOfTheTradeWindow_AsksForTheShips_AndSealsOnTheSecondPress()
-        {
-            Allow("can_seal");
-            OpenTrade(TradeTerminalTab.Industry);
-            _server.Asked.Clear();
-            Press("Ship Mind");
-            Follow();
-            CollectionAssert.AreEqual(new[] { HullsAsk }, _server.Asked);
-            CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains($"No mind is sealed aboard the {FleetShip.Str("hull_name")}.", Desk.BayDeskTextForTests);
-            StringAssert.Contains("Type the number of a license.", Desk.BayDeskTextForTests);
-
-            Desk.WriteMindToSealForTests("21", "house_kestrel");
-            const string seal = "+ship/mind filed:21 org=house_kestrel go";
-            PressBay(seal);
-            CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains($"Confirm: Seal license 21 aboard the {FleetShip.Str("hull_name")} for house_kestrel", Desk.BayDeskTextForTests);
-            PressBay(seal);
-            PressBay(seal);
-            CollectionAssert.AreEqual(new[] { seal }, _sent);
-            Assert.AreEqual("SENT", BayLabel(seal));
-
-            // The game refused it, and the ships come back as they were.
-            Follow();
-            Assert.AreNotEqual("SENT", BayLabel(seal));
-            PressBay(seal);
-            PressBay(seal);
-            CollectionAssert.AreEqual(new[] { seal, seal }, _sent);
         }
 
         [Test]
@@ -99,6 +74,14 @@ namespace TacSim.Tests
                 Say("License 21 is not yours.");
                 CollectionAssert.AreEqual(new[] { "+ship/mind filed:21 go" }, _server.Commands);
                 Assert.AreEqual("License 21 is not yours.", terminal.StatusBanner);
+
+                // The box for an organization goes with it, and is named before anything goes out.
+                root.GetComponentsInChildren<InputField>(true).Single(box => box.gameObject.name == "Input_Organization (opt)" && box.transform.parent.name == "ShipMindSealBar").text = "house_kestrel";
+                seal.onClick.Invoke();
+                StringAssert.Contains("for house_kestrel", terminal.StatusBanner);
+                seal.onClick.Invoke();
+                _server.Pass(AnsweredMs);
+                Assert.AreEqual("+ship/mind filed:21 org=house_kestrel go", _server.Commands.Last());
             }
             finally
             {

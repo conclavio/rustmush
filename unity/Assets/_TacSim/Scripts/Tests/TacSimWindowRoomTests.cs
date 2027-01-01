@@ -474,15 +474,15 @@ namespace TacSim.Tests
         [Test]
         public void ThePortWindowKeepsItsHeightWithAPaneOpen()
         {
-            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings", "trade-atlas", "trade-posture", "trade-operations", "trade-bench" })
+            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings" })
                 With(id, (stage, _) =>
                 {
-                    var body = new[] { stage.Hud.EconomyPanels.HistoryTabBody, stage.Hud.EconomyPanels.IndustryTabBody }.Single(tab => tab.activeSelf);
+                    var body = stage.Hud.EconomyPanels.HistoryTabBody;
                     var panes = body.transform.Cast<Transform>().Select(pane => (RectTransform)pane).Where(Seen).ToList();
                     foreach (var pane in panes.Where(pane => pane.anchorMin.y == 1f))
                         Assert.GreaterOrEqual(pane.offsetMin.y, -stage.Hud.Terminal.BodyHeight - 0.01f, $"{id}: {pane.name}");
                     // What the server answers to a button of the pane stands below it.
-                    var log = panes.Single(pane => pane.name == "HistoryViewport" || pane.name == "IndustryViewport");
+                    var log = panes.Single(pane => pane.name == "HistoryViewport");
                     float height = (log.anchorMax.y - log.anchorMin.y) * stage.Hud.Terminal.BodyHeight + log.offsetMax.y - log.offsetMin.y;
                     Assert.GreaterOrEqual(height, 40f, id);
                 });
@@ -593,7 +593,7 @@ namespace TacSim.Tests
         [Test]
         public void TheWorksNameTheGoods() => With("trade-works", (stage, _) =>
         {
-            StringAssert.Contains("5 carbon ore, run-of-mine -> 4 carbon billet, pressed", stage.Words);
+            StringAssert.Contains("5 carbon ore, run-of-mine → 4 carbon billet, pressed", stage.Words);
             StringAssert.DoesNotContain("5 carbon_ore", stage.Words);
         });
 

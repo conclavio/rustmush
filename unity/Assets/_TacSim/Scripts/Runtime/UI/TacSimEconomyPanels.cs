@@ -131,7 +131,7 @@ namespace TacSim.UI
     /// Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) diegetic uGUI sub-panels inside the Port Terminal:
     /// 1. 24-Week Price History Sparklines, Public Depth, Debts, Listings &amp; Orders (`port.finance`)
     /// 2. Open Jobs, Haulage, Escort, Survey, Retrieval &amp; Crew Terms (`port.jobs`, `port.fleet`, `port.operations`)
-    /// 3. Port Works, Shipyard Commissioning, Bay Rearm/Repair &amp; Core Shop (`+works`, `+yard`, `+bay`, `+core`)
+    /// The works, the yard and the bay have a desk of their own (<see cref="TacSimWorksTab"/>).
     /// </summary>
     public sealed partial class TacSimEconomyPanels
     {
@@ -177,7 +177,6 @@ namespace TacSim.UI
 
         public GameObject HistoryTabBody { get; private set; }
         public GameObject JobsTabBody { get; private set; }
-        public GameObject IndustryTabBody { get; private set; }
 
         public string SelectedHistoryGood { get; private set; } = "volatiles";
         public string SelectedHaulGood { get; private set; } = "volatiles";
@@ -289,7 +288,6 @@ namespace TacSim.UI
         private InputField _treasuryAssetOrForInput;
         private InputField _treasuryReasonInput;
         public bool IsTreasuryDeskOpen => _treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf;
-        public bool IsMindAboardOpen { get; private set; }
         private ParsedPersonalMarketDesk _lastPersonalMarketDesk;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -343,8 +341,9 @@ namespace TacSim.UI
         private InputField _salvageFeeInput;
         public int RenderedChartBarCount { get; private set; }
         public event Action<string, bool> OnJumpToExchangeRequested;
-        /// <summary>A button of the works opens a tab of the World window.</summary>
-        public event Action<SceneIntelTab> OnWorldTabRequested;
+        /// <summary>The button of the quest over the jobs leads to the next room of the tracked quest.</summary>
+        public event Action OnQuestWayfinderRequested;
+        public event Action OnQuestTurnInDispatched;
         /// <summary>The pilot's condition has its desk in the character sheet.</summary>
         public event Action OnConditionRequested;
         /// <summary>The player changed what is on the board. Its rows have no number, so no hint tells of it.</summary>
@@ -567,9 +566,7 @@ namespace TacSim.UI
         /// <summary>Writes to the output box of the tab the player looks at.</summary>
         private void ShowConfirmText(string text)
         {
-            Text output = IsShown(HistoryTabBody) ? _historyOutputText
-                : IsShown(JobsTabBody) ? _jobsOutputText
-                : _industryOutputText;
+            Text output = IsShown(HistoryTabBody) ? _historyOutputText : _jobsOutputText;
             if (output != null)
                 output.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
         }
@@ -725,21 +722,6 @@ namespace TacSim.UI
             desk.SetActive(open);
             if (open) _frontDesk = desk;
             UpdateHistoryVerticalLayout();
-        }
-
-        public void SetMindAboardOpen(bool open)
-        {
-            IsMindAboardOpen = open;
-            BringUp(IndustryDesk.Mind, open);
-            FollowMind(_bayFeed.IsShown, _feedsHere);
-            RefreshIndustryCards();
-        }
-
-        public bool TriggerMindLaunchForTests()
-        {
-            if (_autonomyLaunchMindBtn == null || !_autonomyLaunchMindBtn.interactable) return false;
-            _autonomyLaunchMindBtn.onClick.Invoke();
-            return true;
         }
 
         public void SetTreasuryComposerInputsForTests(
@@ -914,14 +896,14 @@ namespace TacSim.UI
             if (!IsJobsQuestBannerVisible) return false;
             if (_jobsQuestIsWayfinder)
             {
-                OnIndustryQuestWayfinderRequested?.Invoke();
+                OnQuestWayfinderRequested?.Invoke();
                 return true;
             }
             if (!string.IsNullOrEmpty(_jobsQuestReadyCommand))
             {
                 _emitCommand?.Invoke(_jobsQuestReadyCommand);
                 if (_jobsQuestClosesTradeModal)
-                    OnIndustryQuestTurnInDispatched?.Invoke();
+                    OnQuestTurnInDispatched?.Invoke();
                 return true;
             }
             if (string.IsNullOrEmpty(_jobsQuestFilterKind)) return false;
@@ -1000,10 +982,6 @@ namespace TacSim.UI
         public void ApplyQuestGuidance(
             string tradeCommoditySlug,
             string tradeQuestTitle,
-            string coopActionLabel,
-            string coopActionCommand,
-            string refitReadinessSummary,
-            bool refitReady,
             string questDestPortLabel = null,
             bool hasSurfaceMiningQuest = false,
             string questStepTag = null,
@@ -1034,70 +1012,6 @@ namespace TacSim.UI
             }
             UpdateHistoryVerticalLayout();
             HighlightGoodButtons(FindHistoryGoodIndex(SelectedHistoryGood));
-
-            bool showRefit = !string.IsNullOrEmpty(coopActionCommand) &&
-                             coopActionCommand.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
-            bool showRecoverRig = !showRefit && !string.IsNullOrWhiteSpace(recoverRigSummary);
-            bool showReadyTurnIn = !showRefit && !showRecoverRig && !string.IsNullOrWhiteSpace(readyTurnInSummary);
-            bool showInd = showRefit || showRecoverRig || showReadyTurnIn;
-            _industryQuestCommand = string.Empty;
-            _industryQuestIsWayfinder = false;
-            _industryQuestIsClearHold = false;
-            _industryQuestIsYard = false;
-            _industryQuestClosesTradeModal = false;
-            if (_industryQuestBanner != null)
-            {
-                _industryQuestBanner.SetActive(showInd);
-                if (showRefit)
-                {
-                    bool hasStowageSummary = !string.IsNullOrEmpty(refitReadinessSummary);
-                    bool refitBlocked = hasStowageSummary && !refitReady;
-                    _industryQuestIsClearHold = refitBlocked;
-                    _industryQuestIsYard = !refitBlocked;
-                    if (_industryQuestLabel != null)
-                    {
-                        string hdr = string.IsNullOrEmpty(coopActionLabel) ? "REFIT DRAY-P" : coopActionLabel.ToUpperInvariant();
-                        string detail = hasStowageSummary ? refitReadinessSummary : coopActionCommand.Trim();
-                        string prefix = refitBlocked
-                            ? "[CLEAR HOLD FIRST]"
-                            : (hasStowageSummary ? "[HOLD CLEAR]" : "[QUEST]");
-                        _industryQuestLabel.text = $"{prefix} {hdr} — {detail}{stepSuffix}";
-                    }
-                    if (_industryQuestBtnLabel != null)
-                        _industryQuestBtnLabel.text = refitBlocked ? "CLEAR HOLD AT EXCHANGE" : "SHOW THE CO-OP YARD";
-                    if (_industryQuestBannerBg != null)
-                        _industryQuestBannerBg.color = refitReady
-                            ? new Color(0.08f, 0.34f, 0.22f, 0.94f)
-                            : new Color(0.32f, 0.24f, 0.08f, 0.94f);
-                }
-                else if (showRecoverRig)
-                {
-                    _industryQuestCommand = TacSimRecoverRig.Command;
-                    _industryQuestClosesTradeModal = true;
-                    if (_industryQuestLabel != null)
-                        _industryQuestLabel.text = $"{recoverRigSummary.Trim()}{stepSuffix}";
-                    if (_industryQuestBtnLabel != null)
-                        _industryQuestBtnLabel.text = "RECOVER RIG";
-                    if (_industryQuestBannerBg != null)
-                        _industryQuestBannerBg.color = new Color(0.34f, 0.10f, 0.10f, 0.96f);
-                }
-                else if (showReadyTurnIn)
-                {
-                    bool canFinishHere = !string.IsNullOrWhiteSpace(readyTurnInCommand);
-                    _industryQuestCommand = canFinishHere ? readyTurnInCommand.Trim() : string.Empty;
-                    _industryQuestIsWayfinder = !canFinishHere && readyTurnInWayfinder;
-                    _industryQuestClosesTradeModal = true;
-                    if (_industryQuestLabel != null)
-                        _industryQuestLabel.text = $"{readyTurnInSummary.Trim()}{readyStepSuffix}";
-                    if (_industryQuestBtnLabel != null)
-                        _industryQuestBtnLabel.text = canFinishHere ? "TURN IN (?)" : "WAYFINDER";
-                    if (_industryQuestBannerBg != null)
-                        _industryQuestBannerBg.color = canFinishHere
-                            ? new Color(0.08f, 0.34f, 0.22f, 0.94f)
-                            : new Color(0.32f, 0.24f, 0.08f, 0.94f);
-                }
-            }
-            UpdateIndustryVerticalLayout();
 
             bool jobsRecoverRig = !string.IsNullOrWhiteSpace(recoverRigSummary);
             bool jobsCanFinishHere = !jobsRecoverRig &&
@@ -1262,18 +1176,13 @@ namespace TacSim.UI
             if (_bidGoodBtnLbl != null) _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[0].label}";
             SelectedHistoryGood = "volatiles";
             SetSelectedHaulGood("volatiles");
-            ApplyQuestGuidance(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, false);
+            ApplyQuestGuidance(string.Empty, string.Empty);
             LatestHistory = new ParsedPriceHistorySummary();
             if (_historySparkText != null) _historySparkText.text = "Select a commodity above to view 24 IC-week house ask & bid price trends.";
             RebuildHistoryChartBars(null);
             _debts = new List<ParsedDebtCard>();
             _drawnViews.Clear();
-            _reportOf = null;
             _sentBook.Forget();
-            ForgetBay();
-            ForgetWorks();
-            ForgetMind();
-            _sentRefit.Forget();
             ForgetJobs();
             ClearCardsContainer(_bookCardsRoot, _bookCardsPanel);
             ForgetTreasury();
@@ -1282,38 +1191,13 @@ namespace TacSim.UI
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
-            if (_posturePanel != null) _posturePanel.SetActive(false);
-            ForgetField();
-            if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
-            if (_benchPanel != null) _benchPanel.SetActive(false);
-            ForgetOperations();
             _lastPersonalMarketDesk = null;
-            _mindProveScenarioIndex = 1;
-            _mindProveGames = 30;
-            _mindProveTeamSize = 1;
-            _mindDoctrineIndex = 0;
-            if (_mindProveScenarioBtnLbl != null) _mindProveScenarioBtnLbl.text = "MUSTER 1v1";
-            if (_mindDoctrineBtnLbl != null) _mindDoctrineBtnLbl.text = "Doc: Line";
-            if (_mindDraftInput != null) _mindDraftInput.text = string.Empty;
-            if (_mindOpponentInput != null) _mindOpponentInput.text = "Standard/Line";
-            _mindProvingReportNextBtn = null;
-            _mindProvingCancelBtns.Clear();
-            _mindProvingForgetBtns.Clear();
-            _corridorPresetIndex = 0;
-            if (_corridorRouteInput != null) _corridorRouteInput.text = "ceres_stickney";
-            if (_rulesPackRefInput != null) _rulesPackRefInput.text = string.Empty;
-            _autonomyRigSlot = 1;
-            if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = "Rig 1";
-            if (_autonomyLaunchMindInput != null) _autonomyLaunchMindInput.text = string.Empty;
-            if (_autonomyLaunchOrgInput != null) _autonomyLaunchOrgInput.text = string.Empty;
             if (_treasuryFromInput != null) _treasuryFromInput.text = string.Empty;
             if (_treasuryToInput != null) _treasuryToInput.text = string.Empty;
             if (_treasuryAmountInput != null) _treasuryAmountInput.text = "100";
             if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = string.Empty;
             if (_treasuryReasonInput != null) _treasuryReasonInput.text = string.Empty;
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
-            ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
-            _drawnIndustryData = null;
             ParsedDebtCount = 0;
             ParsedPersonalListingCount = 0;
             ParsedOpenQuoteCount = 0;
@@ -1329,14 +1213,11 @@ namespace TacSim.UI
             _openQuotesTotalMinor = 0L;
             _jobsTakeableOnly = false;
             RefreshJobsTakeableFilterVisuals();
-            UpdateIndustryVerticalLayout();
             if (_historyOutputText != null) _historyOutputText.text = "Ready.";
             if (_jobsOutputText != null) _jobsOutputText.text = "Ready.";
-            if (_industryOutputText != null) _industryOutputText.text = "Ready.";
             if (_jobIdInput != null) _jobIdInput.text = string.Empty;
             if (_haulQtyInput != null) _haulQtyInput.text = "10";
             if (_haulFeeInput != null) _haulFeeInput.text = "250";
-            if (_bayHullInput != null) _bayHullInput.text = string.Empty;
             if (_postAskPanel != null) _postAskPanel.SetActive(false);
             if (_postPriceInput != null) _postPriceInput.text = "250";
             if (_postDaysInput != null) _postDaysInput.text = "7";
@@ -1376,7 +1257,7 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
-            _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody) || IsShown(IndustryTabBody));
+            _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody));
         }
 
         private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
@@ -1391,7 +1272,6 @@ namespace TacSim.UI
             (_bodyWidth, BodyHeight) = (width, height);
             UpdateHistoryVerticalLayout();
             UpdateJobsVerticalLayout();
-            UpdateIndustryVerticalLayout();
         }
 
         /// <summary>
@@ -1805,7 +1685,6 @@ namespace TacSim.UI
         {
             BuildHistoryTab(tradePanelTransform);
             BuildJobsTab(tradePanelTransform);
-            BuildIndustryTab(tradePanelTransform);
         }
 
         /// <summary>
@@ -1889,13 +1768,6 @@ namespace TacSim.UI
                 UpdateJobsVerticalLayout();
                 ShowPreviewOfCard(_jobsOutputText, _jobsViewportRect);
             }
-            else if (tab == TradeTerminalTab.Industry)
-            {
-                RebuildIndustryOrderCards(onlyIfChanged: true);
-                if (_industryOutputText != null) _industryOutputText.text = joined;
-                UpdateIndustryVerticalLayout();
-                ShowPreviewOfCard(_industryOutputText, _industryViewportRect);
-            }
         }
 
         private string ResolveEscortHullDbref()
@@ -1935,8 +1807,7 @@ namespace TacSim.UI
             string Names() => names != null ? names() : label;
             Text lblRef = null;
             Button btn = null;
-            bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
-                          (_industryOrderCardsRoot != null && parent.IsChildOf(_industryOrderCardsRoot));
+            bool onCard = _jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot);
             void Show(bool armed)
             {
                 if (lblRef != null) lblRef.text = armed ? confirmLabel : label;
@@ -2328,10 +2199,6 @@ namespace TacSim.UI
 
         private static readonly Regex GoodId = new Regex("[a-z][a-z0-9_]+", RegexOptions.Compiled);
 
-        /// <summary>The same words with the catalog's name of a good where they have its id.</summary>
-        internal static string GoodsByName(string words) =>
-            GoodId.Replace(words, id => TacSimReference.HasGood(id.Value) ? TacSimReference.Text("goods", id.Value, "label") : id.Value);
-
         private static string ShortName((string code, string label)[] goods, string code) =>
             goods.FirstOrDefault(good => good.code == code).label ?? code;
 
@@ -2464,7 +2331,6 @@ namespace TacSim.UI
             FollowTreasury(feeds, tab == TradeTerminalTab.History);
             FollowVaults(feeds, tab == TradeTerminalTab.History);
             FollowAssets(feeds, tab == TradeTerminalTab.History);
-            FollowOperations(feeds, tab == TradeTerminalTab.Industry);
             foreach (string section in BookSections)
             {
                 if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
@@ -2477,14 +2343,6 @@ namespace TacSim.UI
                 _pricesOf["good"] = JsonNode.FromString(SelectedHistoryGood);
             }
             _pricesFeed.Follow(books, feeds, _pricesOf);
-            bool bench = tab == TradeTerminalTab.Industry && IsBenchOpen;
-            _provingFeed.Follow(bench, feeds);
-            _reportFeed.Follow(bench && _reportOf != null, feeds, _reportOf);
-            FollowBay(tab == TradeTerminalTab.Industry, feeds);
-            FollowWorks(tab == TradeTerminalTab.Industry, feeds);
-            FollowMind(tab == TradeTerminalTab.Industry, feeds);
-            FollowYard(tab == TradeTerminalTab.Industry, feeds);
-            FollowField(tab == TradeTerminalTab.Industry, feeds);
             FollowJobs(tab == TradeTerminalTab.Jobs, feeds);
         }
 
@@ -2510,8 +2368,6 @@ namespace TacSim.UI
             if (lots | Fresh(_vaultsFeed, "vaults", "vaults") | titles) DrawVaults();
             if (titles) DrawAssets();
             if (Fresh(_grantsFeed, "unit_grants", "unit_grants") | Fresh(_hullsFeed, "hulls", "hulls")) DrawGrants();
-            if (Fresh(_operationsFeed, "operations", "operations") | Fresh(_operationHullsFeed, "hulls", "operations/hulls")) DrawOperations();
-            bool bench = Fresh(_provingFeed, PortFeedStore.WholeFrame, "proving") | Fresh(_reportFeed, PortFeedStore.WholeFrame, "report");
             if (prices)
             {
                 var history = _pricesFeed.View("market_history");
@@ -2553,25 +2409,6 @@ namespace TacSim.UI
             // The cards weigh the player's money and the board, which `port.trade` brings.
             if (books || trade) RebuildBookCards();
             if (trade && !prices) DrawDepth();
-            // An answer to the list can name the hull that the desk is on, and so the row that it asks for.
-            bool bay = Fresh(_bayFeed, TacSimBayDesk.Section, "bay") | Fresh(_bayHullFeed, TacSimBayDesk.Section, "bay of a hull");
-            if (bay) _sentBay.Settle(BayView);
-            bool mind = Fresh(_mindHullsFeed, TacSimMindBerth.Section, "mind hulls");
-            if (mind) _sentMind.Settle(_mindHullsFeed.View(TacSimMindBerth.Section));
-            bool works = Fresh(_frontsFeed, "facilities", "facilities") | Fresh(_ordersFeed, "orders", "orders") | Fresh(_recipeFeed, "recipes", "recipes");
-            bool shop = Fresh(_coreFeed, "core_shop", "core_shop") | Fresh(_registerFeed, "end_user", "end_user");
-            if (works && !IsCollecting) _sentOrder.Settle(_ordersFeed.View("orders"));
-            if (shop) _sentCore.Settle(_coreFeed.View("core_shop"));
-            if (shop) _sentRegister.Settle(_registerFeed.View("end_user"));
-            bool yard = Fresh(_yardFeed, TacSimMindBerth.Section, "yard");
-            if (yard) _sentRefit.Settle(_yardFeed.View(TacSimMindBerth.Section));
-            bool field = Fresh(_postureFeed, TacSimMindBerth.Section, "posture") | Fresh(_postureFeed, "captives", "captives");
-            if (field)
-            {
-                _sentPosture.Settle(PostureView);
-                _sentCaptive.Settle(CaptivesView);
-            }
-            if (bench || bay || mind || works || shop || yard || field) RefreshIndustryCards();
             bool jobs = false;
             foreach (var (feed, section, sent) in JobSections)
             {

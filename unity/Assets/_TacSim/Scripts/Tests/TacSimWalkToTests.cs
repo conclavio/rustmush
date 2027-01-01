@@ -48,7 +48,7 @@ namespace TacSim.Tests
         {
             StandIn("neighborhood.ceres_freeport", Exchange);
             var act = _game.Hud.WalkTo(CeresGallery, "Visiting Berth Gallery");
-            Assert.AreEqual(("Walk to Visiting Berth Gallery", (string)null, true), (act?.Label, act?.Names, act?.IsOn));
+            Assert.AreEqual(("Walk to Visiting Berth Gallery", (string)null, true, TacSimKitKind.Leads), (act?.Label, act?.Names, act?.IsOn, act?.Kind));
             _game.Hud.OpenTerminal(TradeTerminalTab.Industry);
             _sent.Clear();
             act.Local();

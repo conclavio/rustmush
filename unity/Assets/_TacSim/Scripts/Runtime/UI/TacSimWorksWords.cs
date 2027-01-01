@@ -61,7 +61,7 @@ namespace TacSim.UI
         private const double GameDay = 86_400.0;
 
         /// <summary>The seconds of the game that one unit of work takes.</summary>
-        private static double UnitSecs => GameDay / TacSimReference.Constant("work_units_per_day");
+        internal static double UnitSecs => GameDay / TacSimReference.Constant("work_units_per_day");
 
         /// <summary>`23 min (9.0 game hours)` for so many units of work, and `unknown` while nobody has said how many.</summary>
         internal static string Time(long? units) => units is { } some ? TacSimChartWords.Flight(some * UnitSecs) : TacSimFeedWords.Unknown;
@@ -75,8 +75,8 @@ namespace TacSim.UI
 
         // ---- Goods ------------------------------------------------------------------------------------------------------
 
-        /// <summary>`5 t` or `120 each`, by the unit of the reference.</summary>
-        internal static string Amount(string good, long units) => TacSimFeedWords.Amount(units, TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null);
+        /// <summary>`5 t`, and `1` for a part, by the unit of the reference. A hull is no good of it, and is counted by itself.</summary>
+        internal static string Amount(string good, long units) => TacSimTradeWords.Amount(units, TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null);
 
         /// <summary>`5 carbon ore, run-of-mine` and, of several, ` + ` between them. `unknown` while nobody has said what it is.</summary>
         internal static string Goods(IReadOnlyList<TacSimWorksGood> goods) => goods == null || goods.Count == 0 ? TacSimFeedWords.Unknown : string.Join(" + ", goods.Select(good => $"{TacSimTradeWords.Count(good.Units)} {good.Label}"));
@@ -136,15 +136,13 @@ namespace TacSim.UI
         /// <param name="other">For a hull, which is no good of the reference.</param>
         private static string LabelOf(string good, string other = null) => TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "label") : other ?? TacSimFeedWords.Unknown;
 
-        /// <summary>The ports where a section can be ordered, in the words of a sentence: `The heavy yard is at Stickney Yards.` Null for a section without recipes.</summary>
-        internal static string WhereIs(TacSimWorksSection section)
-        {
-            if (!(FrontOf(section) is { } front)) return null;
-            bool isHeavy = section == TacSimWorksSection.HeavyYard;
-            var ports = (isHeavy ? new List<string> { HeavyYardPort } : TacSimReference.PortsWith(front)).ConvertAll(TacSimReference.PortName);
-            string names = ports.Count < 2 ? string.Concat(ports) : $"{string.Join(", ", ports.Take(ports.Count - 1))} and {ports[ports.Count - 1]}";
-            return $"The {(isHeavy ? "heavy yard" : front)} {(front == WorksFront ? "are" : "is")} at {names}.";
-        }
+        /// <summary>The names of the ports where a section can be ordered. Empty for a section without recipes.</summary>
+        internal static List<string> PortsOf(TacSimWorksSection section) =>
+            (!(FrontOf(section) is { } front) ? new List<string>() : section == TacSimWorksSection.HeavyYard ? new List<string> { HeavyYardPort } : TacSimReference.PortsWith(front)).ConvertAll(TacSimReference.PortName);
+
+        /// <summary>The same in the words of a sentence: `The heavy yard is at Stickney Yards.` Null for a section without recipes.</summary>
+        internal static string WhereIs(TacSimWorksSection section) =>
+            FrontOf(section) is { } front ? $"The {(section == TacSimWorksSection.HeavyYard ? "heavy yard" : front)} {(front == WorksFront ? "are" : "is")} at {TacSimChartWords.And(PortsOf(section))}." : null;
 
         // ---- An order ---------------------------------------------------------------------------------------------------
 

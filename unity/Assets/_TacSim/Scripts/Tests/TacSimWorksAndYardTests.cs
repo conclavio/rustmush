@@ -17,14 +17,6 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWorksAndYardTests
     {
-        private GameObject _root;
-
-        [TearDown]
-        public void TearDown()
-        {
-            if (_root != null) Object.DestroyImmediate(_root);
-        }
-
         private static string Rust(string path) => File.ReadAllText(TacSimDeadControlTests.RepoPath("crates/" + path));
 
         private static string One(string source, string pattern)
@@ -33,27 +25,6 @@ namespace TacSim.Tests
             Assert.IsTrue(found.Success, $"the server no longer says {pattern}");
             return found.Groups[1].Value;
         }
-
-        private TacSimHudController Hud()
-        {
-            if (_root != null) Object.DestroyImmediate(_root);
-            _root = new GameObject("WorksAndYardRoot");
-            var hud = _root.AddComponent<TacSimHudController>();
-            hud.BuildHud();
-            return hud;
-        }
-
-        /// <summary>The industry tab with the lines in its log, and the commands that its buttons send.</summary>
-        private GameObject Desk(List<string> sent, params string[] lines)
-        {
-            var hud = Hud();
-            hud.OnCommandSubmitted += sent.Add;
-            hud.EconomyPanels.ShowTabLog(TradeTerminalTab.Industry, lines);
-            return hud.EconomyPanels.IndustryTabBody;
-        }
-
-        private static Button Find(GameObject root, string label) =>
-            root.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.GetComponentInChildren<Text>(true)?.text == label);
 
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
         {
@@ -89,5 +60,8 @@ namespace TacSim.Tests
                     StringAssert.IsMatch($@"\n    ""{m.Groups[2].Value}"": \{{", has[m.Groups[1].Value], $"B-064 {Path.GetFileName(file)}: {m.Value}");
         }
 
+        [Test]
+        public void ACanister_HasTheIconOfTheMunitions() =>
+            Assert.AreEqual("munitions", TacSimUiTheme.NormalizeCommodityIconFamily("decoy_canister", out _));
     }
 }

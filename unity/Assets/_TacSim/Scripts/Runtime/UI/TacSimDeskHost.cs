@@ -113,6 +113,8 @@ namespace TacSim.UI
         }
 
         internal void PutBand(ITacSimDeskBand band) => _band = band;
+        internal ITacSimDeskBand Band => _band;
+        internal ITacSimDeskBand Strip => _strip;
         internal void PutStrip(ITacSimDeskBand strip) => _strip = strip;
 
         private void Pick(string id)
@@ -218,8 +220,9 @@ namespace TacSim.UI
         /// <param name="section">Where it begins again.</param>
         internal void Reset(string section)
         {
-            foreach (var page in _pages.Values.Distinct()) page.Reset();
+            // The open page goes first: one that is drawn while the others forget would read the last character's answers again.
             Turn(section);
+            foreach (var page in _pages.Values.Distinct()) page.Reset();
         }
 
         /// <summary>The title, the band, the strip and the open page as they read.</summary>

@@ -13,7 +13,8 @@ namespace TacSim.UI
         Market = 0,
         HoldingsAndSealing = 1,
         Workshop = 2,
-        LiveTrace = 3
+        LiveTrace = 3,
+        Bench = 4
     }
 
     public sealed class MindMarketRowView
@@ -356,7 +357,9 @@ namespace TacSim.UI
                 _ws.OnPanelUpdated += HandlePanelUpdated;
                 _ws.OnInvokeResultReceived += HandleInvokeResult;
                 _ws.PortFeeds.OnViewsChanged += ShowBerth;
+                _ws.PortFeeds.OnViewsChanged += ShowBench;
                 _ws.OnSystemLineReceived += ShowBerthAnswer;
+                _ws.OnSystemLineReceived += HearBench;
                 _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             }
         }
@@ -367,8 +370,11 @@ namespace TacSim.UI
             _ws.OnPanelUpdated -= HandlePanelUpdated;
             _ws.OnInvokeResultReceived -= HandleInvokeResult;
             _hullsFeed.Close();
+            CloseBench();
             _ws.PortFeeds.OnViewsChanged -= ShowBerth;
+            _ws.PortFeeds.OnViewsChanged -= ShowBench;
             _ws.OnSystemLineReceived -= ShowBerthAnswer;
+            _ws.OnSystemLineReceived -= HearBench;
             _ws.OnFatalSessionEnded -= HandleFatalSessionEnded;
             _ws = null;
         }
@@ -402,6 +408,7 @@ namespace TacSim.UI
 
             if (_windowRoot != null) _windowRoot.SetActive(false);
             FollowBerth();
+            ForgetBench();
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
 
             if (_rhaiSourceInput != null)
@@ -412,6 +419,7 @@ namespace TacSim.UI
                 _rhaiSourceInput.interactable = false;
             }
             if (_sealLicenseInput != null) _sealLicenseInput.text = string.Empty;
+            if (_sealOrganizationInput != null) _sealOrganizationInput.text = string.Empty;
             _sentBerth.Forget();
             if (_newMindNameInput != null) _newMindNameInput.text = "escort_v1";
             if (_newMindFromInput != null) _newMindFromInput.text = "Standard";
@@ -1591,7 +1599,8 @@ namespace TacSim.UI
                 (MindTerminalTab.Market, "MIND MARKET"),
                 (MindTerminalTab.HoldingsAndSealing, "HOLDINGS & SHIP SEAL"),
                 (MindTerminalTab.Workshop, "RHAI WORKSHOP"),
-                (MindTerminalTab.LiveTrace, "LIVE MIND TRACE")
+                (MindTerminalTab.LiveTrace, "LIVE MIND TRACE"),
+                (MindTerminalTab.Bench, "PROVING BENCH")
             };
             for (int i = 0; i < tabs.Length; i++)
             {
@@ -1607,6 +1616,7 @@ namespace TacSim.UI
             BuildHoldingsAndSealingPane(_windowRoot.transform);
             BuildWorkshopPane(_windowRoot.transform);
             BuildTracePane(_windowRoot.transform);
+            BuildBenchPane(_windowRoot.transform);
 
             SwitchTab(MindTerminalTab.Market, autoRefresh: false);
             _windowRoot.SetActive(false);
@@ -1630,7 +1640,10 @@ namespace TacSim.UI
             if (open)
                 SwitchTab(ActiveTab, autoRefresh: true);
             else
+            {
                 FollowBerth();
+                FollowBench();
+            }
         }
 
         private bool IsHudCanvasModalOpen()
@@ -1692,6 +1705,7 @@ namespace TacSim.UI
             if (_holdingsPane != null) _holdingsPane.SetActive(tab == MindTerminalTab.HoldingsAndSealing);
             if (_workshopPane != null) _workshopPane.SetActive(tab == MindTerminalTab.Workshop);
             if (_tracePane != null) _tracePane.SetActive(tab == MindTerminalTab.LiveTrace);
+            if (_benchPane != null) _benchPane.SetActive(tab == MindTerminalTab.Bench);
 
             for (int i = 0; i < _tabBtnImages.Count; i++)
             {
@@ -1703,6 +1717,8 @@ namespace TacSim.UI
 
             FollowBerth();
             ShowBerth();
+            FollowBench();
+            ShowBench();
             if (autoRefresh && _ws != null)
             {
                 if (tab == MindTerminalTab.Market) RequestMarketListings();

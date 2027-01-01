@@ -39,7 +39,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
     internal static readonly string[] SceneIntelTabNames = ["RpScene", "SignalContacts", "FactionsClocks", "TerritoryChronicle", "RecordTickets", "NpcIntel", "FieldRigs", "SiteBuilder"];
     internal static readonly string[] DisplayOptionsTabNames = ["Display", "Audio", "CameraAndHud"];
-    internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace"];
+    internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace", "Bench"];
     internal static readonly string[] ContentStudioTabNames = ["Stations", "Npcs", "Quests", "Units", "Looks", "Components", "Corridor", "Workspace"];
     internal static readonly string[] ConnectionStateNames = ["Disconnected", "Connecting", "Online", "Reconnecting", "SessionEnded"];
     internal static readonly string[] InventoryFilterNames = ["All", "Cargo", "Supplies", "Ores", "PartsAmmo"];
@@ -353,7 +353,7 @@ public static partial class TacSimStateExtractor
         ulong econ = reader.ReadObjectFieldPtr(hudInst, "<EconomyPanels>k__BackingField");
         if (open && MonoMemoryReader.IsValidPtr(econ))
         {
-            var openSubs = OpenSubPanels(reader, econ, tab);
+            var openSubs = OpenSubPanels(reader, hudInst, econ, tab);
             if (openSubs.Count > 0)
                 extra = new Dictionary<string, object?> { ["openSubPanels"] = openSubs };
         }
@@ -370,10 +370,10 @@ public static partial class TacSimStateExtractor
     }
 
     /// <summary>
-    /// The desks that are open on this tab of the trade terminal, the one in front first. A desk stays open when the
+    /// The desks that are open on this tab of the trade terminal, the one in front first, and at the works its open section. A desk stays open when the
     /// player turns to another tab, where nobody sees it. Of the History desks only one shows, and the others wait behind it.
     /// </summary>
-    private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong econ, string? tab)
+    private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong hudInst, ulong econ, string? tab)
     {
         var open = new List<string>();
         void Add(string name, ulong panel)
@@ -397,10 +397,9 @@ public static partial class TacSimStateExtractor
         }
         else if (tab == "Industry")
         {
-            Add("Operations", reader.ReadObjectFieldPtr(econ, "_operationsPanel"));
-            Add("Posture", reader.ReadObjectFieldPtr(econ, "_posturePanel"));
-            Add("CorridorAtlas", reader.ReadObjectFieldPtr(econ, "_corridorAtlasPanel"));
-            Add("Bench", reader.ReadObjectFieldPtr(econ, "_benchPanel"));
+            // The works has one section open at a time, by the name that the client gives it.
+            ulong works = reader.ReadObjectFieldPtr(hudInst, "<Works>k__BackingField");
+            if (MonoMemoryReader.IsValidPtr(works) && reader.ReadStringField(works, "<OpenSection>k__BackingField") is { Length: > 0 } section) open.Add(section);
         }
         return open;
     }
