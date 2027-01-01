@@ -889,8 +889,9 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     );
     assert!(
         lines.iter().any(|l| {
-            l.starts_with("Burn 52 t (tank 53 t; 1 t left). Flip and burn at ")
-                && l.contains("(1000 milli-g rated, throttle 1000‰):")
+            l.starts_with(
+                "Burn 52 t (tank 53 t; 1 t left, 1 t of it kept for maneuvers). Flip and burn at ",
+            ) && l.contains("(1000 milli-g rated, throttle 1000‰):")
                 && l.contains("exhaust 26833 km/s; a farther port costs more.")
         }),
         "line 5: {plan}"
@@ -1265,9 +1266,11 @@ fn ic9_undock_refusals_move_nothing() {
     );
     // B-575: 40 t is short, and the `Arrival:` line is of what is aboard.
     let (burn, _) = plan_numbers(&out, "Burn ", "(tank ").expect(&out);
-    let short = burn - 40;
+    let short = burn + 1 - 40;
     assert!(
-        out.contains(&format!("(tank 40 t; {short} t short, ")),
+        out.contains(&format!(
+            "(tank 40 t; {short} t short with 1 t for maneuvers, "
+        )),
         "{out}"
     );
     let hint = hint_lines(&out);
@@ -1276,7 +1279,7 @@ fn ic9_undock_refusals_move_nothing() {
     };
     let hint = hint.to_owned();
     assert!(
-        hint.starts_with("Arrival: fuel=40 fits what is aboard: there in "),
+        hint.starts_with("Arrival: fuel=39 fits what is aboard: there in "),
         "{hint}"
     );
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney throttle=100");
@@ -3194,7 +3197,7 @@ fn the_soonest_flight_to_titan_is_one_on_a_full_tank() {
     assert!(
         hint.starts_with(&format!(
             "Arrival: fuel={} fits what is aboard: ",
-            holds / 2
+            holds / 2 - 1
         )),
         "{plan}"
     );
@@ -11764,7 +11767,7 @@ fn lane_with_sfr23_cluster() -> &'static str {
 ///    without jamming the clerk.
 /// 5. Disconnecting `pilot_2` (`Inbound::ConnDown` with `DisconnectKind::Lost`) while `hull_2` is in
 ///    the `kirkwood_gap_3_1` cluster session queues `linkdead_hulls[&hull_2]` and, once the 120s
-///    wall grace window expires on `space_tick`, executes the queued return journey back to Ceres.
+///    wall grace window expires on `space_tick`, leaves her there to wait (doc 55 repair R4).
 /// 6. Staking Block B (`+mine/stake B strategic_elements`) does NOT exempt `strategic_ore` mined from
 ///    an unleased Block C (`+mine/laser C strategic_elements`) when `hull_1` submits at the Kirkwood
 ///    Customs Picket (`inspect_hull_manifest` checks per-block tenure on `mined_strategic_blocks`).
@@ -12056,8 +12059,8 @@ fn sfr23_mining_and_sensing_remainders() {
     }
 
     // 5. Disconnect `pilot_2` (`Inbound::ConnDown` with `DisconnectKind::Lost`) while `hull_2` is in
-    //    `kirkwood_gap_3_1` and verify `execute_linkdead_return_journey` launches `hull_2` back to
-    //    Ceres Freeport once the linkdead grace window expires:
+    //    `kirkwood_gap_3_1` and verify that `hull_2` waits there once the linkdead grace window
+    //    expires:
     let pilot_2_conns: Vec<u64> = (1..=64)
         .filter(|conn| rig.tw.engine().actor_of(*conn) == Some(pilot_2))
         .collect();
@@ -12099,20 +12102,17 @@ fn sfr23_mining_and_sensing_remainders() {
     one_more_second(&mut rig.tw);
     set_rate(&mut rig.tw, story_rate);
     assert!(
-        !rig.tw
+        rig.tw
             .world()
             .module_state::<tacsim::space::SpaceBubbleBook>()
             .unwrap()
             .cluster_sessions
             .contains_key(&hull_2),
-        "expired linkdead grace window must remove hull_2 from cluster_sessions"
+        "hull_2 stays at her cluster"
     );
-    assert!(
-        matches!(
-            journey(&rig.tw, hull_2).map(|j| j.state().clone()),
-            Some(mush_sim::JourneyState::Cruising)
-        ),
-        "expired linkdead grace window must execute the queued return CarrierJourney for hull_2"
+    assert_eq!(
+        linkdead_of(&rig.tw, hull_2).map(|ld| ld.backup_act),
+        Some(tacsim::space::BackupAct::Waiting)
     );
 
     // 6. Per-block customs manifest inspection (`D-35-10`, `35b` §5 #15):
@@ -12736,6 +12736,33 @@ fn arrive_at_cluster(rig: &mut Rig, hull: ObjId) {
     );
 }
 
+/// Stay at the cluster with the crew linked and nothing to do until the visit closes, seven idle IC days on, and
+/// burn for a second by hand: she is adrift in free flight then, where the backup mind may take her home. Without
+/// the burn she would be held where she is (doc 55 repair R4).
+fn adrift_from_cluster(rig: &mut Rig, pilot: ObjId, hull: ObjId) {
+    let closes = ic_now(&rig.tw) + tacsim::space::mining::CLUSTER_SESSION_IDLE_TIMEOUT_IC_SECS;
+    for at in [closes, closes + 3_600] {
+        let _ = to_ic(rig, at);
+    }
+    assert!(!is_adrift(&rig.tw, hull), "she is held at the body near it");
+    let burned = run(&mut rig.tw, pilot, "+helm/burn 1,ahead 1 force");
+    assert!(burned.contains("Timed burn engaged"), "{burned}");
+    let burn = drain_space_and_industry(&mut rig.tw);
+    land_quietly(rig, &burn);
+    assert!(is_adrift(&rig.tw, hull), "{burned}");
+}
+
+/// Whether `hull` is in free flight, at no cluster and at no body.
+fn is_adrift(tw: &TestWorld, hull: ObjId) -> bool {
+    tw.world()
+        .module_state::<tacsim::space::SpaceBubbleBook>()
+        .is_some_and(|book| {
+            let flight = book.free_flight_for_hull(hull);
+            flight.is_some_and(|flight| !flight.is_at_body)
+                && !book.cluster_sessions.contains_key(&hull)
+        })
+}
+
 /// The whole tonnes a refusal or an engagement line names after `word` ("burn 27 t", "requires 29 t").
 fn tonnes_after(line: &str, word: &str) -> u64 {
     line.split_once(word)
@@ -12748,14 +12775,15 @@ fn tonnes_after(line: &str, word: &str) -> u64 {
 /// code doc 35d reviewed.
 ///
 /// A. **Customs.** A Dray-P with unlicensed `strategic_ore` leaves Ceres by `+ship/undock
-///    ceres_halo`, then types `+helm/autopilot stickney` from the cluster. The recoupled route
+///    ceres_halo`, then types `+helm/autopilot deimos` from the cluster, where no free lane goes from
+///    Ceres (to Stickney one does: doc 55 repair R2). The recoupled route
 ///    carries the lane's interdicted Kirkwood leg, the picket opens on her, and `+helm/submit`
 ///    finds the ore.
 /// B. **The prepaid burn.** A Pallas run prepays its whole burn. Nine tenths of the way out the
 ///    credit is a tenth of it, so a divert home is charged, and refused on the tank she has.
-/// C. **The linkdead return.** A hull that reached Pallas on the last of her tank drops her link: past
-///    the grace she is still at the cluster, her journey still parked, her tank untouched. A hull
-///    at Ceres Halo with a full tank drops hers: the return plan is the planner's passage to the
+/// C. **The linkdead return.** A hull adrift off Pallas on the last of her tank drops her link: past
+///    the grace she is still adrift, her journey still parked, her tank untouched. A hull
+///    adrift off Ceres Halo with a full tank drops hers: the return plan is the planner's passage to the
 ///    nearest port, Ceres, and she is under way.
 /// D. **A released tow.** Clamp, tow, release: the custody row is gone and the claim's contract
 ///    cancelled, and past the claim's window the Belt Raider's title is still her leader's.
@@ -12770,9 +12798,9 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     // --- A. Customs: the cluster departure owes the lane's interdicted leg -----------------
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Runner", 75, 5);
     arrive_at_cluster(&mut rig, hull);
-    let auto = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
+    let auto = run(&mut rig.tw, pilot, "+helm/autopilot deimos");
     assert!(
-        auto.contains("Autopilot engaged for Stickney Yards"),
+        auto.contains("Autopilot engaged for Voltaire Anchorage"),
         "{auto}"
     );
     let auto_burn = drain_space_and_industry(&mut rig.tw);
@@ -12781,7 +12809,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     assert_eq!(
         recoupled.route().legs().len(),
         2,
-        "a hull that left Ceres for a cluster owes the Kirkwood leg on her way to Stickney"
+        "a hull that left Ceres for a cluster owes the Kirkwood leg on her way to Deimos"
     );
     assert!(recoupled.route().legs()[0].is_interdicted());
     let leg1_due = recoupled.leg_due_at(0).expect("the first leg's end");
@@ -12851,6 +12879,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     // A hull that reached Pallas on the last of her tank cannot reach a port.
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Stranded", 52, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let row_hold = tacsim::port::live_charter(rig.tw.world(), pilot).expect("her charter");
     let vault = port_map(&rig.tw, "ceres_port")
         .hulls
@@ -12860,7 +12889,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
         .expect("her hold");
     let tank_before = pool(&mut rig.tw, vault, "propellant");
     drop_link(&mut rig, pilot);
-    // Waited out at a play rate: at 3,600 the five minutes outlast the session's idle timeout.
+    // Waited out at a play rate: at 3,600 the five minutes are thirteen IC days.
     set_rate(&mut rig.tw, 24);
     let past_grace = rig
         .tw
@@ -12873,12 +12902,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     let stray = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &stray);
     assert!(
-        rig.tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .expect("SpaceBubbleBook")
-            .cluster_sessions
-            .contains_key(&hull),
+        is_adrift(&rig.tw, hull),
         "a hull no port's passage is within reach of stays where she is"
     );
     assert!(
@@ -12894,9 +12918,10 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
         "and burns nothing"
     );
 
-    // A hull at Ceres Halo with a full tank flies the planner's passage to the port she left.
+    // A hull adrift off Ceres Halo with a full tank flies the planner's passage to the port she left.
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Sleeper", 75, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     assert_eq!(
         rig.tw
@@ -14725,8 +14750,8 @@ const HOLDING_DOCTRINE: &str = "// Holding Doctrine: a house backup mind edited 
 /// minutes a mind has the helm until a crew member comes back or she docks. Each part fails on
 /// the code before the cut.
 ///
-/// A. **She stops for customs.** A Dray-P with unlicensed `strategic_ore` files for Stickney,
-///    decouples, and her pilot's link drops. The mind engages the return to the port she filed,
+/// A. **She stops for customs.** A Dray-P with unlicensed `strategic_ore` files for Stickney by way of
+///    Kirkwood, decouples, and her pilot's link drops. The mind engages the return to the port she filed,
 ///    and the Kirkwood picket opens on her. She brakes; the code before left her drive cut.
 /// B. **A crew member takes the helm back at once.** While she brakes her pilot reconnects: on
 ///    that step, before any tick, the record is gone and the mind's burn is cut. The burn the
@@ -14734,27 +14759,19 @@ const HOLDING_DOCTRINE: &str = "// Holding Doctrine: a house backup mind edited 
 ///    grace the mind brakes her to rest and submits her, and customs find the ore and fine her.
 ///    She is never recorded as having run the picket.
 /// C. **Out of reach, the nearest she can afford; none in reach, she holds.** A hull who filed
-///    Stickney and went back to Ceres Halo has too little in her tank for Stickney: the mind
-///    takes her to Ceres, the nearest. A hull who reached Pallas on the last of her tank can
+///    Stickney and went back to Ceres Halo has too little in her tank for Stickney: adrift there, the
+///    mind takes her to Ceres, the nearest. A hull adrift off Pallas on the last of her tank can
 ///    afford no port: the mind holds her, says so once, and asks the planner again only after
 ///    [`tacsim::space::BACKUP_RETURN_RETRY_WALL_S`].
 /// D. **The house default is read from the store.** With the store's `tacsim:doctrine:` pointer
-///    naming a doctrine that holds, a hull with a full tank at Ceres Halo stays where she is.
+///    naming a doctrine that holds, a hull with a full tank adrift off Ceres Halo stays where she is.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_down() {
     use tacsim::space::{BackupAct, PicketInspectionOutcome, PicketInspectionStatus};
 
     // --- A. She stops for customs ----------------------------------------------------------
-    let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Sleeper", 75, 5);
-    arrive_at_cluster(&mut rig, hull);
-    let auto = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
-    assert!(
-        auto.contains("Autopilot engaged for Stickney Yards"),
-        "{auto}"
-    );
-    let filed_burn = drain_space_and_industry(&mut rig.tw);
-    land_quietly(&mut rig, &filed_burn);
+    let (mut rig, pilot, hull) = prospector_bound_for("stickney via=kirkwood", "Sleeper", 75, 5);
     let six_hours_on = ic_now(&rig.tw) + 21_600;
     let _ = to_ic(&mut rig, six_hours_on);
     let decoupled = run(&mut rig.tw, pilot, "+helm/decouple");
@@ -14932,6 +14949,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     let back_burn = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &back_burn);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let row_hold = tacsim::port::live_charter(rig.tw.world(), pilot).expect("her charter");
     let vault = port_map(&rig.tw, "ceres_port")
         .hulls
@@ -14974,6 +14992,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     // No port in reach: she holds, and is told so once.
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Stranded", 52, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     set_rate(&mut rig.tw, 24);
     let past = rig
@@ -15022,15 +15041,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
         stranded_later.return_retry_at_wall_s > stranded.return_retry_at_wall_s,
         "past the wait the seat asked the planner again"
     );
-    assert!(
-        rig.tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .expect("SpaceBubbleBook")
-            .cluster_sessions
-            .contains_key(&hull),
-        "and she is still at her cluster"
-    );
+    assert!(is_adrift(&rig.tw, hull), "and she is still adrift there");
 
     // --- D. The house default is read from the store ----------------------------------------
     let rig = reboot_editing(
@@ -15056,6 +15067,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     );
     let (mut rig, pilot, hull) = prospector_bound_for_in(rig, "ceres_halo", "Keeper", 75, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     wait_out_the_grace(&mut rig);
     let kept = linkdead_of(&rig.tw, hull).expect("her record");
@@ -15067,13 +15079,8 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     );
     assert_eq!(kept.backup_act, BackupAct::Holding);
     assert!(
-        rig.tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .expect("SpaceBubbleBook")
-            .cluster_sessions
-            .contains_key(&hull),
-        "a hull the shipped default would have flown to Ceres stays at her cluster"
+        is_adrift(&rig.tw, hull),
+        "a hull the shipped default would have flown to Ceres stays where she is"
     );
     assert!(
         matches!(
@@ -15114,7 +15121,7 @@ fn fire_at(rig: &mut Rig, at: i64) {
 ///    the pilot drops. When the gunner's own session ends a minute after that, the hull's window
 ///    is not ended with it, as it used to be: the mind takes the helm five minutes after the
 ///    pilot's loss and not a second before.
-/// C. **A restart resumes the mind.** A hull the mind is holding at Pallas has the same record
+/// C. **A restart resumes the mind.** A hull the mind is holding adrift off Pallas has the same record
 ///    after a reboot, and past the wait the mind has asked the planner again.
 #[test]
 #[allow(clippy::too_many_lines)]
@@ -15125,6 +15132,7 @@ fn sfr32b_only_helm_crew_keep_her_crewed_the_window_runs_from_the_last_and_a_res
     // --- A. A passenger does neither ---------------------------------------------------------
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Owner", 75, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let passenger = rig.tw.spawn_player("Fare");
     let aboard = rig
         .tw
@@ -15212,6 +15220,7 @@ fn sfr32b_only_helm_crew_keep_her_crewed_the_window_runs_from_the_last_and_a_res
     // --- C. A restart resumes the mind -------------------------------------------------------
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Marooned", 52, 0);
     arrive_at_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     set_rate(&mut rig.tw, 24);
     let handed = rig.tw.world().now() + grace + 10;
@@ -18791,8 +18800,9 @@ fn p2_tsw5_org_hull_unpaid_duty_quarantines_and_restricts_and_shows_in_record() 
 
 /// **P2-TSW-6**: departing a Ceres surface extraction site (`commons_port` at `freeport_commons`,
 /// audit-exempt with only a non-interdicted route back to `ceres`), executing `+helm/decouple`,
-/// and engaging `+helm/autopilot stickney|isidis|deimos` must STILL owe the interdicted Kirkwood
-/// picket leg (while returning to `ceres` or routing via `luna` remains clean).
+/// and engaging `+helm/autopilot isidis|deimos` must STILL owe the interdicted Kirkwood
+/// picket leg (while returning to `ceres` or routing via `luna` remains clean). To `stickney` the free
+/// direct lane goes from Ceres, so she owes none (doc 55 repair R2).
 #[test]
 #[allow(clippy::too_many_lines)]
 fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
@@ -18871,7 +18881,7 @@ fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
         journey(&rig.tw, hull).expect("recoupled journey")
     };
 
-    for (idx, dest) in ["stickney", "isidis", "deimos"].into_iter().enumerate() {
+    for (idx, dest) in ["isidis", "deimos"].into_iter().enumerate() {
         let recoupled = fly_site_decouple(&format!("SiteHop{idx}"), 10 + idx as i64, dest);
         assert!(
             recoupled.route().legs().len() == 2 && recoupled.route().legs()[0].is_interdicted(),
@@ -18880,7 +18890,7 @@ fn p2_tsw6_site_hop_from_commons_port_still_owes_kirkwood_picket_leg() {
         );
     }
 
-    for (idx, clean_dest) in ["ceres", "luna"].into_iter().enumerate() {
+    for (idx, clean_dest) in ["ceres", "luna", "stickney"].into_iter().enumerate() {
         let recoupled = fly_site_decouple(&format!("SiteClean{idx}"), 20 + idx as i64, clean_dest);
         assert!(
             !recoupled
@@ -19557,3 +19567,9 @@ mod charts;
 
 #[path = "voyage_throttle.rs"]
 mod throttle;
+
+#[path = "voyage_repairs.rs"]
+mod repairs;
+
+#[path = "voyage_waits.rs"]
+mod waits;

@@ -176,6 +176,8 @@ export interface GroundSite {
   /** Null when no passage is planned. */
   passage_ic_secs: number | null;
   passage_burn_t: number | null;
+  /** The fuel that must be aboard for it, with the way home and what is kept for maneuvers, when her tank is short of it. */
+  passage_tank_needed_t: number | null;
   /** The ore and the grades of the viewer's best reading, or null when they have none. */
   best_family: string | null;
   best_grade: string | null;
@@ -409,6 +411,7 @@ export function parseGroundFrame(raw: unknown): GroundFrame | null {
         best_line: str(s.best_line),
         passage_ic_secs: numOrNull(s.passage_ic_secs),
         passage_burn_t: numOrNull(s.passage_burn_t),
+        passage_tank_needed_t: numOrNull(s.passage_tank_needed_t),
         best_family: strOrNull(s.best_family),
         best_grade: strOrNull(s.best_grade),
         best_grade_low: strOrNull(s.best_grade_low),

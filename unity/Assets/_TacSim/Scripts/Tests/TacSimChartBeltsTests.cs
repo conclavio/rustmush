@@ -308,11 +308,11 @@ namespace TacSim.Tests
         {
             Open();
             Act(TacSimChartBelts.UndockId).Button.onClick.Invoke();
-            _passage = Passage(Ready, @"{""burn_t"":2,""tank_needed_t"":2,""total_ic_secs"":9000}");
+            _passage = Passage(Ready, @"{""burn_t"":2,""maneuver_t"":1,""tank_needed_t"":3,""total_ic_secs"":9000}");
             _trade.ApplyPortTradeFeed(Feed());
             _map.Belts.Draw(StateOf(), new Vector2(482f, 657f));
             Assert.AreEqual(TacSimKitState.Armed, Act(TacSimChartBelts.UndockId).State);
-            StringAssert.Contains("Takes 2 of 60 t of fuel, and 58 t are left on arrival.", Card);
+            StringAssert.Contains("Takes 2 of 60 t of fuel, and 58 t are left on arrival. 1 t of fuel stays aboard for maneuvers.", Card);
             _map.SelectOrbitalCluster("kirkwood_gap_3_1");
             Assert.AreEqual(TacSimKitState.Rest, Act(TacSimChartBelts.UndockId).State);
             StringAssert.DoesNotContain("Press again", Card);

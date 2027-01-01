@@ -58,6 +58,8 @@ pub struct Passage {
     /// The name of the port, and what the leg itself takes: for the line under the question before she leaves.
     pub name: String,
     pub burn: Option<i64>,
+    /// The fuel that stays aboard for maneuvers, beside the burn. It is in `tank_needed`.
+    pub maneuver: Option<i64>,
     pub tank: Option<i64>,
     pub crew_days: Option<i64>,
     pub stores: Option<i64>,
@@ -95,6 +97,7 @@ impl Passage {
             stores_needed: None,
             name: String::new(),
             burn: None,
+            maneuver: None,
             tank: None,
             crew_days: None,
             stores: None,
@@ -185,6 +188,7 @@ impl Passage {
             stores_needed,
             name: words(&row["to"], "port_name").unwrap_or_default(),
             burn: number("burn_t"),
+            maneuver: number("maneuver_t"),
             tank,
             crew_days: number("crew_days"),
             stores,
@@ -231,6 +235,12 @@ impl Passage {
         let mut line = format!("{load}{}: {}{there}.", self.name, self.time);
         if !takes.is_empty() {
             line = format!("{line} Takes {}.", takes.join(" and "));
+        }
+        if let Some(maneuver) = self.maneuver.filter(|tonnes| *tonnes > 0)
+            && self.burn.is_some()
+            && self.tank.is_some()
+        {
+            line = format!("{line} {maneuver} t of fuel stays aboard for maneuvers.");
         }
         if !self.duty.is_empty() {
             line = format!("{line} Duty about {}.", self.duty);

@@ -104,13 +104,13 @@ namespace TacSim.Tests
         {
             rig.Passage["duty_estimate_text"] = JsonNode.FromString("120.00cr");
             Picks(rig);
-            Assert.AreEqual("At a berth\nDocked at Ceres Freeport\nNext trip\nStickney Yards\n3 h 16 min (3.3 game days)\nFuel 80 of 36 t\ntakes 36 | aboard 80\nProvisions 60 of 4 crew-days\ntakes 4 | aboard 60\n" +
+            Assert.AreEqual("At a berth\nDocked at Ceres Freeport\nNext trip\nStickney Yards\n3 h 17 min (3.3 game days)\nFuel 80 of 37 t\ntakes 36 | kept for maneuvers 1 | aboard 80\nProvisions 60 of 4 crew-days\ntakes 4 | aboard 60\n" +
                 "Duty about 120.00cr.\nDepart for Stickney Yards", rig.Says);
             float foot = rig.Panel.sizeDelta.y + rig.Act(Undock).Root.anchoredPosition.y;
             rig.Press(Undock);
             CollectionAssert.IsEmpty(rig.Sent);
-            StringAssert.Contains("Press again to send: takes her out now, and nobody can call her back. Stickney Yards: 3 h 16 min (3.3 game days), there about 06:45 (13:45 UTC) today. " +
-                "Takes 36 of 80 t of fuel and 4 of 60 crew-days of provisions. Duty about 120.00cr.", rig.Says);
+            StringAssert.Contains("Press again to send: takes her out now, and nobody can call her back. Stickney Yards: 3 h 17 min (3.3 game days), there about 06:45 (13:45 UTC) today. " +
+                "Takes 36 of 80 t of fuel and 4 of 60 crew-days of provisions. 1 t of fuel stays aboard for maneuvers. Duty about 120.00cr.", rig.Says);
             Assert.AreEqual(foot, rig.Panel.sizeDelta.y + rig.Act(Undock).Root.anchoredPosition.y, 0.01f, "the button stays where it was");
             rig.Press(Undock);
             CollectionAssert.AreEqual(new[] { "+ship/undock stickney" }, rig.Sent);
@@ -145,15 +145,15 @@ namespace TacSim.Tests
         [Test]
         public void Short_EachLineOfTheServerIsWhole_AndTheWayLeadsAshore() => With(rig =>
         {
-            const string first = "To be at Stickney Yards takes 36 t; the tank holds 19 t. Nothing was burned.", second = "The passage needs 4 crew-days of stores; the locker holds 2. Nothing was burned.";
+            const string first = "The plan for Stickney Yards burns 36 t of reaction mass and keeps 1 t for maneuvers; the tank holds 19 t. Nothing was burned.", second = "The passage needs 4 crew-days of stores; the locker holds 2. Nothing was burned.";
             (rig.Tank, rig.Stores) = (19, 2);
             rig.Sit();
-            rig.Short(19, 17, 2, $"{first}\n{second}");
+            rig.Short(19, 18, 2, $"{first}\n{second}");
             rig.Passage["arrivals"][5]["fits"] = JsonNode.FromBool(true);
             Picks(rig);
-            StringAssert.Contains("Fuel 19 of 36 t · 17 t short", rig.Says);
+            StringAssert.Contains("Fuel 19 of 37 t · 18 t short", rig.Says);
             StringAssert.Contains(" · 2 short", rig.Says);
-            StringAssert.Contains("With the fuel aboard: there about 16:25 (23:25 UTC) today, on 5 t. It takes 13 crew-days of provisions.", rig.Says);
+            StringAssert.Contains("With the fuel aboard: there about 19:35 (02:35 UTC) today, on 4 t. It takes 17 crew-days of provisions.", rig.Says);
             StringAssert.EndsWith($"Step ashore to restock\nDepart for Stickney Yards\n{first}\n{second}", rig.Says);
             Assert.AreEqual((TacSimKitState.Off, TacSimKitKind.Leads), (rig.Act(Undock).State, rig.Act(TacSimDepartureActs.AshoreId).Kind));
             Assert.Less(rig.Act(TacSimDepartureActs.AshoreId).Root.anchoredPosition.x, rig.Act(Undock).Root.anchoredPosition.x);
@@ -171,7 +171,7 @@ namespace TacSim.Tests
             rig.Passage["arrivals"][5]["fits"] = JsonNode.FromBool(true);
             Picks(rig);
             StringAssert.DoesNotContain("With the fuel aboard", rig.Says);
-            StringAssert.Contains("Fuel 80 of 36 t\n", rig.Says);
+            StringAssert.Contains("Fuel 80 of 37 t\n", rig.Says);
             Assert.IsNotNull(rig.Act(TacSimDepartureActs.AshoreId));
         });
 
@@ -404,7 +404,7 @@ namespace TacSim.Tests
             if (hasPanel) rig.Hud.QuestionPanel.Show(() => new TacSimPanelPage { Key = "a", Head = new TacSimPanelHead { Title = "A question" } });
             (rig.Tank, rig.Stores) = (19, 2);
             rig.Sit();
-            rig.Short(19, 17, 2, "To be at Stickney Yards takes 36 t; the tank holds 19 t. Buy 17 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 4 crew-days of stores; the locker holds 2.");
+            rig.Short(19, 18, 2, "The plan for Stickney Yards burns 36 t of reaction mass and keeps 1 t for maneuvers; the tank holds 19 t. Buy 18 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 4 crew-days of stores; the locker holds 2.");
             Picks(rig);
             float wide = rig.Panel.sizeDelta.x, high = rig.Panel.sizeDelta.y;
             foreach (var button in new[] { rig.Act(TacSimDepartureActs.AshoreId), rig.Act(Undock) })

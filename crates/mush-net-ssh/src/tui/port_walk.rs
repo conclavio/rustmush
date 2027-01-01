@@ -13662,7 +13662,7 @@ mod tests {
             .collect();
         assert!(
             rendered_blocked.contains(
-                "[CARGO MISSING] ✗ metals 2/5 · Fuel 0/1 t (1 t short) · Provisions 0/1 d"
+                "[CARGO MISSING] ✗ metals 2/5 · Fuel 0/2 t (2 t short) · Provisions 0/1 d"
             ),
             "expected blocked pre-flight strip in Sailing drawer: {rendered_blocked}"
         );
@@ -13693,7 +13693,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_ready.contains("[READY TO LEAVE] Fuel 14/1 t · Provisions 12/1 d"),
+            rendered_ready.contains("[READY TO LEAVE] Fuel 14/2 t · Provisions 12/1 d"),
             "expected ready pre-flight strip in Sailing drawer: {rendered_ready}"
         );
     }
@@ -15739,7 +15739,7 @@ mod tests {
             "ore hold ready banner should render in Green"
         );
         assert!(
-            ready_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
+            ready_txt.contains("[READY TO LEAVE] Fuel 10/2 t · Provisions 10/1 d"),
             "{ready_txt}"
         );
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
@@ -15754,7 +15754,7 @@ mod tests {
             "{fallback_txt}"
         );
         assert!(
-            fallback_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
+            fallback_txt.contains("[READY TO LEAVE] Fuel 10/2 t · Provisions 10/1 d"),
             "{fallback_txt}"
         );
     }
@@ -16767,7 +16767,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            sail_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
+            sail_txt.contains("[PROVISIONS SHORT] Fuel 12/2 t · Provisions 0/1 d (1 d short)"),
             "expected Step 3 Sailing Drawer pre-flight check:\n{sail_txt}"
         );
         assert!(

@@ -56,7 +56,7 @@ namespace TacSim.Tests
 
         /// <summary>The chart of a port with a full hold. A flight without figures is one that nobody can plan.</summary>
         internal static TacSim.Space.TacSimSolarChartFrame Chart(string port, string hull, params (string Venue, string Full)[] routes) => TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(
-            $@"{{""chart"":{{""vantage"":{{""port"":""{TacSimReference.PortName(port)}"",""hull"":""{hull}""}},""routes"":[{string.Join(",", routes.Select(route => $@"{{""to"":""{route.Venue}"",""venue"":""{route.Venue}"",""full"":{route.Full}}}"))}]}}}}"));
+            $@"{{""chart"":{{""vantage"":{{""port"":""{TacSimReference.PortName(port)}"",""hull"":""{hull}"",""maneuver_t"":{Fixture.Long("maneuver_t")}}},""routes"":[{string.Join(",", routes.Select(route => $@"{{""to"":""{route.Venue}"",""venue"":""{route.Venue}"",""full"":{route.Full}}}"))}]}}}}"));
 
         internal static TacSim.Space.TacSimSolarChartFrame ChartOfCeres(string hull = "Dray-class bulk hauler") =>
             Chart("ceres", hull, FlightsOf(null));
@@ -237,11 +237,11 @@ namespace TacSim.Tests
         public void TheMoneyForWhatTheFlightLacksBuysNoCargo_AndTheRowSaysSo()
         {
             string Low(int fuel, int days) => EmptyHold.Replace(@"""tank_kg"":60000", $@"""tank_kg"":{fuel}000").Replace(@"""stores_days"":40", $@"""stores_days"":{days}");
-            // The flight takes 56 t at 40 cr and 6 crew-days at 10 cr. 46 t and 4 days are missing: 1,880 cr of the 15,800 cr, and 69 t at 200 cr for the rest.
+            // The flight takes 56 t at 40 cr and 6 crew-days at 10 cr, and 1 t more stays aboard. 47 t and 4 days are missing: 1,920 cr of the 15,800 cr, and 69 t at 200 cr for the rest.
             var trade = Trade(Frame(Ship(hold: Low(10, 2)), credits: 1_580_000));
             var run = Run(trade, "metals", "ceres", "stickney");
-            Assert.AreEqual((69, TacSimLoadLimit.Cash, 188_000L), (run.Load, run.Limit, run.LacksMinor));
-            const string kept = "Keeps 1,880 cr for the fuel and stores still to buy.";
+            Assert.AreEqual((69, TacSimLoadLimit.Cash, 192_000L), (run.Load, run.Limit, run.LacksMinor));
+            const string kept = "Keeps 1,920 cr for the fuel and stores still to buy.";
             Assert.AreEqual($"{kept} {TacSimSpreads.RefinedWords(run, "Stickney")}", TacSimSpreads.Under(run, "Stickney"));
             // The hold, and not the money, limits it: nothing to say.
             var rich = Trade(Frame(Ship(hold: Low(10, 2))));

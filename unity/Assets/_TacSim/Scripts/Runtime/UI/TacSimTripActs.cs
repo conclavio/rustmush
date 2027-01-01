@@ -57,14 +57,14 @@ namespace TacSim.UI
             return passage.Reason.Split('\n').Append(passage.Advice).Select(line => line.Trim()).Where(line => line.Length > 0).Select(line => (line, tone)).ToList();
         }
 
-        /// <summary>`3 h 05 min (3.1 game days), there about 14:05 (21:05 UTC) today. Takes 31 of 60 t of fuel and 6 of 60 crew-days. Duty about 20 cr.`</summary>
+        /// <summary>`3 h 05 min (3.1 game days), there about 14:05 (21:05 UTC) today. Takes 31 of 60 t of fuel and 6 of 60 crew-days. 1 t of fuel stays aboard for maneuvers. Duty about 20 cr.`</summary>
         internal static string Flight(TacSimPassage passage)
         {
             if (!(passage?.IcSecs is { } secs)) return string.Empty;
             var takes = new List<string>(2);
             if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
             if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days");
-            return Joined(There(TacSimChartWords.Flight(secs), passage), takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, Duty(passage));
+            return Joined(There(TacSimChartWords.Flight(secs), passage), takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, passage.StaysAboard, Duty(passage));
         }
 
         /// <summary>`1 min, there about 14:05 (21:05 UTC) today.` Of a passage with a time.</summary>
@@ -74,13 +74,13 @@ namespace TacSim.UI
             return $"{span}, there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, now)}.";
         }
 
-        /// <summary>`Takes 9 of 30 t of fuel and 8 of 60 crew-days of provisions.`, or null while nobody has said it.</summary>
+        /// <summary>`Takes 9 of 30 t of fuel and 8 of 60 crew-days of provisions. 1 t of fuel stays aboard for maneuvers.`, or null while nobody has said it.</summary>
         internal static string Takes(TacSimPassage passage)
         {
             var takes = new List<string>(2);
             if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
             if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days of provisions");
-            return takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null;
+            return takes.Count > 0 ? Joined($"Takes {string.Join(" and ", takes)}.", passage.StaysAboard) : null;
         }
 
         internal static string Duty(TacSimPassage passage) => string.IsNullOrEmpty(passage?.DutyText) ? string.Empty : $"Duty about {passage.DutyText}.";

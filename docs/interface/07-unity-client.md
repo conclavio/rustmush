@@ -476,7 +476,7 @@ form put it there with one press on `Add to the plan`, and nothing is sent. So d
 - **An hour is kept as a moment.** A departure at an hour is written anew at each sending, as `HH:MM` up to 23 hours ahead and as `+Nm` beyond, so that
   check and file mean the same minute. When the game has read another hour, the row says so and `File` is off.
 - **An hour of arrival goes only with the next departure from this berth**, in every window (`WhyNotAddDeparture`). For a later one the server would take the
-  next such hour after the filing, and the ship could burn all its fuel for it.
+  next such hour after the filing, and the ship could burn all the fuel that it can spare for it.
 
 **Runs from here** (`TacSimRunsView`) lists each run of the free bulletin that starts where the ship lies, by flight time, then by port and good.
 Nothing is marked or opened for the player, and a run that loses money after its fuel stands there too, in red with its sign.
@@ -499,7 +499,7 @@ whole set of orders, says what happens at which hour, and puts them under "To fi
 - **The hour is a moment** from when it was typed, also when it comes from the page Runs, and over midnight. `When I am back` puts that moment on the
   departure. It is there only for the next departure from this berth.
 - **Two flights are known:** with what is aboard now, and with a full hold. Nothing that is bought makes the first shorter, so an arrival before it is off. Between the two
-  it is on, and a line says that the ship then goes as fast as it can and may take all its fuel. Both hold only when nothing stands before these orders.
+  it is on, and a line says that the ship then goes as fast as it can and may take all the fuel that it can spare. Both hold only when nothing stands before these orders.
 - **Every hour of docking is "about".** When the ship docks ten minutes or more before or after the player is back, a line compares the two. To come back before
   the ship docks is no fault, and no flight is marked or off for its length.
 - **No hour stands there** when other orders run first, when the plan waits for `Resume`, or when the player is ashore: the ship leaves only with its

@@ -244,7 +244,7 @@ namespace TacSim.Tests
             OwnChart(stage);
             Tank(stage, 5, 60);
             Hulls(stage, Commanded());
-            Passage(stage, "stickney", 5, 60, burn: 36, days: 4, needsFuel: 36, needsDays: 4, secs: 284_400, blocked: Ashore);
+            Passage(stage, "stickney", 5, 60, burn: 36, days: 4, needsFuel: 37, needsDays: 4, secs: 284_400, blocked: Ashore);
         }
     }
 }

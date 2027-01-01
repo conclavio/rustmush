@@ -1217,7 +1217,8 @@ async fn play(rig: &mut Rig, restart_mid_run: bool) -> PostImage {
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
         let (home_burn, home_days) = leg_home_full(&plan).expect(&plan);
-        let (want_tank, want_locker) = (burn + home_burn, days + home_days);
+        // With the 1 t that every departure keeps for maneuvers.
+        let (want_tank, want_locker) = (burn + home_burn + 1, days + home_days);
         if tank >= want_tank && locker >= want_locker {
             break;
         }
@@ -1691,7 +1692,8 @@ async fn first_fuel_bought_by_name_then_launch() {
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
         let (home_burn, home_days) = leg_home_full(&plan).expect(&plan);
-        let (want_tank, want_locker) = (burn + home_burn, days + home_days);
+        // With the 1 t that every departure keeps for maneuvers.
+        let (want_tank, want_locker) = (burn + home_burn + 1, days + home_days);
         if tank >= want_tank && locker >= want_locker {
             break;
         }

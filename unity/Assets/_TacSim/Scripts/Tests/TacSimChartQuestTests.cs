@@ -55,7 +55,7 @@ namespace TacSim.Tests
         // ---- The pictures -----------------------------------------------------------------------------------
 
         /// <summary>Row, card, line and room of a picture are of one ship at one load. By a picture whose parts differ nobody can check that.</summary>
-        [TestCase("chart-cargo", "stickney", "54 t", "\nFuel 60 of 54 t\n", null)]
+        [TestCase("chart-cargo", "stickney", "55 t", "\nFuel 60 of 56 t\n", null)]
         [TestCase("chart-site-far", "rheasilvia", "68 t", "\nout 68 t | ", "DRAY-P")]
         [TestCase("chart-belts", null, null, "for 86 t of metal ore", "DRAY-P")]
         [TestCase("chart-belts-no-ore", null, null, "This hull takes no ore.", "DRAY")]

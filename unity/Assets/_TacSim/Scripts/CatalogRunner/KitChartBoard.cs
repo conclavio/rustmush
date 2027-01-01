@@ -85,8 +85,8 @@ namespace TacSim.Tests
             var site = new TacSimKitCard(two, "KitSiteCard", font, desk);
             site.Begin("rheasilvia");
             site.Head("Mining ground, Vesta", TacSimKitInk.Plain, "Rheasilvia Commons", "4.72 AU · signal 1 min 38 s one way (39 min 15 s of game time)", false);
-            site.Figure("Fuel", "80 of 108 t · 28 t short", isShort: true, atRight: true);
-            site.Bar(66, 40, 108, 80, isShort: true);
+            site.Figure("Fuel", "80 of 109 t · 29 t short", isShort: true, atRight: true);
+            site.Bar(66, 40, 1, 109, 80, isShort: true);
             site.Figure("Provisions", "120 of 14 crew-days", right: ("Hold", "0/86 t"));
             site.Small("7 of them held back for the way home");
             site.Label("Launch window, with a full hold");
@@ -102,8 +102,8 @@ namespace TacSim.Tests
             var near = new TacSimKitCard(two, "KitQuestCard", font, desk);
             near.Begin("ahuna");
             near.Head("Mining ground, ice volcano · the quest's place", TacSimKitInk.Plain, "Ahuna Flank", null, true);
-            near.Figure("Fuel", "5 of 2 t", atRight: true);
-            near.Bar(1, 1, 2, 5, isShort: false);
+            near.Figure("Fuel", "5 of 3 t", atRight: true);
+            near.Bar(1, 1, 1, 3, 5, isShort: false);
             near.Quest("The quest goes on here.");
             near.Foot(null, null, new[] { Act("kit:way", "Open the departure", kind: TacSimKitKind.Way) }, null, "A pad has no market.", ("Open the plan", Nowhere));
             near.End(0f, 532f, Wide, 236f);

@@ -307,10 +307,11 @@ impl<'a> Voyage<'a> {
         let (w, hull) = (self.world(), self.view.hull());
         let refused = |error| {
             let name = name_of(w, hull);
-            voyage::plan_refusal(w, &name, &self.bound.dest.port, error).map_or_else(
-                |_| self.dark(),
-                |refused| refused.line.replace(NOTHING_BURNED, ""),
-            )
+            voyage::plan_refusal(w, &name, &self.bound.dest.port, error, basis.maneuver_t)
+                .map_or_else(
+                    |_| self.dark(),
+                    |refused| refused.line.replace(NOTHING_BURNED, ""),
+                )
         };
         let from = &self.def.venue;
         let leaving = voyage::bound_leaving(w, hull, basis, readings, self.def, &self.bound, site)
@@ -510,7 +511,7 @@ impl<'a> Voyage<'a> {
             if leaving.tank > basis.tank {
                 leaving.tank
             } else {
-                tank.saturating_add(basis.held)
+                tank.saturating_add(basis.kept())
             }
         });
         let asked = basis.asked.map(|asked| {
@@ -541,6 +542,7 @@ impl<'a> Voyage<'a> {
             "throttle_permille": plan.map(|plan| plan.throttle_permille),
             "plan_blocked_text": plan_blocked,
             "burn_t": burn,
+            "maneuver_t": burn.map(|_| basis.maneuver_t),
             "crew_days": days,
             "total_ic_secs": plan.map(|plan| plan.total_s),
             "arrival_ic": plan.map(|plan| plan.depart_ic.saturating_add(plan.total_s)),

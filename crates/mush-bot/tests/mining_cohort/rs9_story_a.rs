@@ -140,17 +140,20 @@ async fn bunker_lean(client: &mut arena::Client, port: &str) {
             "rs9a: the plan for {port}: tank {} t for a burn of {} t, locker {} for {} crew-days",
             plan.tank_t, plan.burn_t, plan.locker, plan.crew_days
         );
-        if plan.tank_t >= plan.burn_t && plan.locker >= plan.crew_days {
+        // A departure keeps 1 t for maneuvers, and for a mining site what the leg home takes.
+        let want_tank = plan.burn_t + plan.home_burn_t.unwrap_or(0) + 1;
+        let want_locker = plan.crew_days + plan.home_days.unwrap_or(0);
+        if plan.tank_t >= want_tank && plan.locker >= want_locker {
             return;
         }
         let rows = crate::board_rows(client).await;
-        if plan.tank_t < plan.burn_t {
+        if plan.tank_t < want_tank {
             let fuel = lines::ask_for(&rows, "reaction mass").expect("a reaction mass ask");
-            crate::buy(client, fuel, plan.burn_t - plan.tank_t + 1).await;
+            crate::buy(client, fuel, want_tank - plan.tank_t).await;
         }
-        if plan.locker < plan.crew_days {
+        if plan.locker < want_locker {
             let food = lines::ask_for(&rows, "provisions").expect("a provisions ask");
-            crate::buy(client, food, plan.crew_days - plan.locker + 1).await;
+            crate::buy(client, food, want_locker - plan.locker).await;
         }
         client.idle(Duration::from_secs(5)).await;
     }

@@ -14,6 +14,8 @@ namespace TacSim.Space
         /// <summary>`loaded` is for the player's own ship, which lies at this port. Otherwise it is for a full hold, as `full` is.</summary>
         public bool IsAboard;
         public double PayloadKg;
+        /// <summary>The fuel that a departure from here keeps aboard for maneuvers, beside the burn: 0 where none is sold.</summary>
+        public int ManeuverT;
         /// <summary>What the port is where the ship lies, or null.</summary>
         public TacSimPlaceAbout About;
     }
@@ -163,6 +165,7 @@ namespace TacSim.Space
                     Hull = v.Str("hull", string.Empty),
                     IsAboard = v.Str("load", string.Empty) == "aboard",
                     PayloadKg = v.Double("payload_kg", 0.0),
+                    ManeuverT = v.Int("maneuver_t", 0),
                     About = TacSimPlaceAbout.Of(v)
                 };
             }

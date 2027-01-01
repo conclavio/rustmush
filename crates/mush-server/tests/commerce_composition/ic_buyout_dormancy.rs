@@ -1059,12 +1059,12 @@ async fn outfit(rig: &mut Rig, pilot: ObjId) -> Outfit {
         let plan = run(rig, pilot, "+ship/plan stickney").await;
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-        if tank >= burn && locker >= days {
+        if tank > burn && locker >= days {
             break;
         }
-        if tank < burn {
-            costs += buy(rig, pilot, fuel_ask, burn - tank).await;
-            fuel += burn - tank;
+        if tank <= burn {
+            costs += buy(rig, pilot, fuel_ask, burn + 1 - tank).await;
+            fuel += burn + 1 - tank;
         }
         if locker < days {
             costs += buy(rig, pilot, food_ask, days - locker).await;

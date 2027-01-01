@@ -1056,7 +1056,7 @@ async fn dp2_a_departure_burns_no_fuel_that_a_haul_has_aboard() {
         "{refused}"
     );
     assert!(
-        refused.contains("Arrival: fuel=20 fits what is aboard: "),
+        refused.contains("Arrival: fuel=19 fits what is aboard: "),
         "{refused}"
     );
     let feed = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
@@ -1066,8 +1066,8 @@ async fn dp2_a_departure_burns_no_fuel_that_a_haul_has_aboard() {
     let bare = ask(serde_json::json!({ "to": "stickney" }));
     assert_eq!(bare["tank_t"], 20 + ARM_HAUL, "{bare}");
     let burn = bare["burn_t"].as_u64().expect("a figure");
-    assert_eq!(bare["tank_short_t"], burn - 20, "{bare}");
-    let late = ask(serde_json::json!({ "to": "stickney", "fuel": 20 }));
+    assert_eq!(bare["tank_short_t"], burn + 1 - 20, "{bare}");
+    let late = ask(serde_json::json!({ "to": "stickney", "fuel": 19 }));
     assert_eq!(late["can_depart"], true, "{late}");
     // For a place in open space the server chooses the throttle, by what she may burn: with 28 t of her
     // own not the full one, which takes more, and less than the 58 t in the tank.

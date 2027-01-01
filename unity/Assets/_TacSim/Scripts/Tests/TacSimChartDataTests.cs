@@ -136,7 +136,7 @@ namespace TacSim.Tests
         public void TheWayHomeOfASiteStandsByItself()
         {
             var ahuna = AtCeres(RecordedPortServer.Sample("port_passage_site.json")).Passages.To("ahuna");
-            Assert.AreEqual((1, 1, 2, 1, 1000), (ahuna.BurnT, ahuna.HomeBurnT, ahuna.TankNeededT, ahuna.HomeCrewDays, ahuna.ThrottlePermille));
+            Assert.AreEqual((1, 1, 3, 1, 1000), (ahuna.BurnT, ahuna.HomeBurnT, ahuna.TankNeededT, ahuna.HomeCrewDays, ahuna.ThrottlePermille));
             Assert.IsNull(ahuna.TankLeftT, "she is short of it");
             var port = AtCeres(RecordedPortServer.Sample("port_passage.json")).Passages.To("stickney");
             Assert.IsNull(port.HomeBurnT ?? port.HomeCrewDays);

@@ -42,7 +42,9 @@ use crate::definitions::goods::Consumable;
 use crate::definitions::{Catalog, GoodsTable};
 use crate::port::coop::helm_of;
 use crate::port::families::{Manifest, Ticket, TicketId};
-use crate::port::passage::{HullDrive, PlanError, carried_kg, crew_days, passage_burn, payload_kg};
+use crate::port::passage::{
+    HullDrive, MANEUVER_T, PlanError, carried_kg, crew_days, passage_burn, payload_kg,
+};
 use crate::port::ship::{Berth, berth_of};
 use crate::port::voyage::{PendingVoyage, VoyageState, aboard};
 use crate::port_tick::port_error;
@@ -328,6 +330,13 @@ struct FixedVoyage {
     pending: PendingVoyage,
     #[serde(default)]
     departure_site: Option<DepartureSite>,
+    /// The fuel that stays aboard for maneuvers, by the place that she leaves.
+    #[serde(default = "maneuver_t")]
+    maneuver_t: u64,
+}
+
+fn maneuver_t() -> u64 {
+    MANEUVER_T
 }
 
 /// **Doc 35 cut SF.R4 (`D-35-6`)** — a server-authenticated in-flight reaction-mass debit
@@ -545,6 +554,10 @@ impl ActionProvider for BurnProvider {
         let (choices, fixed_parameters) =
             if let Some((hull, pending)) = burnable(&engine.world, query.actor()) {
                 let departure_site = departure_site_of(&engine.world, hull, pending.route_version)?;
+                let maneuver_t = match berth_of(&engine.world, hull) {
+                    Berth::Docked { def, .. } => def.maneuver_t(&self.table.goods),
+                    _ => MANEUVER_T,
+                };
                 let filed = serde_json::to_value(&pending)
                     .map_err(|_| integrity("the filed passage does not encode"))?;
                 (
@@ -555,6 +568,7 @@ impl ActionProvider for BurnProvider {
                             "hull": hull.0,
                             "pending": filed,
                             "departure_site": departure_site,
+                            "maneuver_t": maneuver_t,
                         },
                     }),
                 )
@@ -762,6 +776,7 @@ impl ActionProvider for BurnProvider {
             hull,
             pending,
             departure_site,
+            maneuver_t,
         } = fixed;
         if pending.seq != seq {
             return Err(port_error(
@@ -897,10 +912,10 @@ impl ActionProvider for BurnProvider {
         let reading = |good: &CanonicalId| contents.get(good).copied().unwrap_or((0, 0));
         let (tank, tank_free) = reading(&propellant);
         let (locker, locker_free) = reading(&provisions);
-        if tank_free < plan.burn_t {
+        if tank_free < plan.burn_t.saturating_add(maneuver_t) {
             return Err(port_error(
                 ActionErrorCode::ProviderRejected,
-                "the tank holds less reaction mass than the passage burns",
+                "the tank holds less reaction mass than the passage burns and keeps for maneuvers",
             ));
         }
         let crew = u64::from(plan.crew_days);

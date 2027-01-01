@@ -165,7 +165,7 @@ namespace TacSim.Tests
             Assert.AreEqual(("4 h", "When I am back"), (rig.ArrivalWord("+4h"), rig.ArrivalWord(TacSimNight.Back)));
             StringAssert.Contains("4 h is too short: with what is aboard now the flight takes 4 h 10 min.", rig.Words);
             rig.Arrives(TacSimNight.Back);
-            StringAssert.Contains("With a full hold the soonest takes 5 h 21 min. If the ship leaves too late for 08:20, it sails as soon as it can and may burn all its fuel.", rig.Words);
+            StringAssert.Contains("With a full hold the soonest takes 5 h 21 min. If the ship leaves too late for 08:20, it sails as soon as it can and may burn all the fuel that it can spare.", rig.Words);
             Assert.IsTrue(rig.CanAdd);
             rig.Arrives("+6h");
             StringAssert.DoesNotContain("With a full hold the soonest", rig.Words);
@@ -186,7 +186,7 @@ namespace TacSim.Tests
             rig.Hud.DrawTerminal();
             rig.Arrives("+4h");
             Assert.IsTrue(rig.CanAdd);
-            StringAssert.Contains("With a full hold the soonest takes 5 h 21 min. If the ship cannot be there in time, it goes as fast as it can, and that can take all its fuel.", rig.Words);
+            StringAssert.Contains("With a full hold the soonest takes 5 h 21 min. If the ship cannot be there in time, it goes as fast as it can, and that can take all the fuel that it can spare.", rig.Words);
             StringAssert.Contains("It docks there about 08:50 (15:50 UTC) today, after 5 h 21 min", rig.Words, "with this load it cannot be there in 4 h");
         }
 

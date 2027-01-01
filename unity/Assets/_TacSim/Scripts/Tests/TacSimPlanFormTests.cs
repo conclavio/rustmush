@@ -282,7 +282,7 @@ namespace TacSim.Tests
             StringAssert.Contains("1 rare field", hud.PlanPage.Words);
             Depart(stage, it => (it.To, it.Leaves, it.LeaveHour, it.Arrives, it.ArriveHour, it.IsMoreOpen) = ("stickney", TacSimDepartFields.AtHour, "09:10", TacSimDepartFields.AtHour, "15:10", true));
             StringAssert.Contains("3 rare fields", hud.PlanPage.Words);
-            StringAssert.Contains("If the ship leaves too late for 15:10, it sails as soon as it can and may burn all its fuel. A limit prevents that.", hud.PlanWords());
+            StringAssert.Contains("If the ship leaves too late for 15:10, it sails as soon as it can and may burn all the fuel that it can spare. A limit prevents that.", hud.PlanWords());
             StringAssert.Contains("No limit", hud.PlanPage.Words);
             hud.TypeInto("fuel", "30");
             StringAssert.DoesNotContain("A limit prevents that.", hud.PlanWords());

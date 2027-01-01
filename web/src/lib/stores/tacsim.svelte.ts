@@ -703,7 +703,7 @@ export class TacsimPortStore {
   }
 
   /** The sky chart as last read: the port it is of, and the ports that one clears for. */
-  #chart: { port: string; venues: readonly string[]; to: Record<string, PassageHere> } | null = null;
+  #chart: { port: string; venues: readonly string[]; to: Record<string, PassageHere>; maneuverT: number } | null = null;
   /** The port and the room that the chart was last asked for, so that each asks once. */
   #chartAskedFor: string | null = null;
 
@@ -717,7 +717,7 @@ export class TacsimPortStore {
     for (const { venue, full } of routes) {
       if (full) to[venue] = { secs: full.total_s, soloDays: full.crew_days, burnT: full.burn_t };
     }
-    this.#chart = { port: venueNamed(vantage.port)?.id ?? "", venues: routes.map((route) => route.venue), to };
+    this.#chart = { port: venueNamed(vantage.port)?.id ?? "", venues: routes.map((route) => route.venue), to, maneuverT: vantage.maneuver_t };
     this.trade = this.#withClearedVenues(this.trade);
   }
 

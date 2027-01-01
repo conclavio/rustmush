@@ -104,8 +104,8 @@ namespace TacSim.Tests
             Show("ahuna");
             CollectionAssert.AreEqual(new[] { "You undock from aboard the Dry Heron." }, Reasons(Map));
             CollectionAssert.AreEqual(new[] { TacSimKitLine.Tone.Reason }, Tones(Map));
-            StringAssert.Contains("\nFuel 0 of 2 t · 2 t short\nout 1 t | held back for home 1 t | in the tank 0 t\nProvisions 0 of 2 crew-days · 2 short Hold 0/100 t\n1 of them held back for the way home\n", Card);
-            // The purchase counts what the fuel itself weighs, as in the terminal: 3 t at 40 cr, and 2 crew-days at 10 cr.
+            StringAssert.Contains("\nFuel 0 of 3 t · 3 t short\nout 1 t | held back for home 1 t | kept for maneuvers 1 t | in the tank 0 t\nProvisions 0 of 2 crew-days · 2 short Hold 0/100 t\n1 of them held back for the way home\n", Card);
+            // The need has the 1 t for maneuvers in it, as in the terminal: 3 t at 40 cr, and 2 crew-days at 10 cr.
             Assert.AreEqual("Top up 140 cr", Says(TacSimChartActs.SuppliesId));
             Assert.IsTrue(Map.ButtonOf(TacSimChartActs.SuppliesId).Button.interactable);
         }
@@ -118,8 +118,8 @@ namespace TacSim.Tests
             Show("stickney");
             CollectionAssert.AreEqual(new[]
             {
-                "To be at Stickney Yards by 08:06 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.",
-                "Arrival: fuel=5 fits what is aboard: there in 12.9 IC days, about 13:01 UTC today, on 5 t and 13 crew-days.",
+                "To be at Stickney Yards by 08:06 UTC today takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass. Nothing was burned.",
+                "Arrival: fuel=4 fits what is aboard: there in 16.0 IC days, about 16:12 UTC today, on 4 t and 17 crew-days.",
             }, Reasons(Map));
             CollectionAssert.AreEqual(new[] { TacSimKitLine.Tone.Refused, TacSimKitLine.Tone.Refused }, Tones(Map));
             foreach (string line in Reasons(Map)) StringAssert.Contains(line, Card);
@@ -133,14 +133,14 @@ namespace TacSim.Tests
         [Test]
         public void AFullTankThatIsTooSmallHasNothingToBuy()
         {
-            Answers("port_passage_site", @"{""tank_t"":80,""tank_needed_t"":108,""tank_short_t"":28,""stores_crew_days"":120,""stores_needed_crew_days"":14,""stores_short_crew_days"":0,""burn_t"":68,""home_leg"":{""burn_t"":40,""crew_days"":9}}");
+            Answers("port_passage_site", @"{""tank_t"":80,""tank_needed_t"":109,""tank_short_t"":29,""stores_crew_days"":120,""stores_needed_crew_days"":14,""stores_short_crew_days"":0,""burn_t"":68,""home_leg"":{""burn_t"":40,""crew_days"":9}}");
             Ship(80, 120);
             Show("rheasilvia");
-            StringAssert.Contains("\nFuel 80 of 108 t · 28 t short\nout 68 t | held back for home 40 t | in the tank 80 t\n", Card);
+            StringAssert.Contains("\nFuel 80 of 109 t · 29 t short\nout 68 t | held back for home 40 t | kept for maneuvers 1 t | in the tank 80 t\n", Card);
             Assert.IsNull(Map.Places.Acts.Supplies);
             CollectionAssert.AreEqual(new[] { "Open the departure", TacSimRunWords.Add, "Ground chart" }, Map.Places.Acts.Left.Concat(Map.Places.Acts.Right).Select(act => act.Label));
             // With provisions short as well there is something to buy.
-            Answers("port_passage_site", @"{""tank_t"":80,""tank_needed_t"":108,""tank_short_t"":28,""stores_crew_days"":10,""stores_needed_crew_days"":14,""stores_short_crew_days"":4}");
+            Answers("port_passage_site", @"{""tank_t"":80,""tank_needed_t"":109,""tank_short_t"":29,""stores_crew_days"":10,""stores_needed_crew_days"":14,""stores_short_crew_days"":4}");
             Ship(80, 10);
             Map.AskToDraw();
             Assert.AreEqual("Top up 40 cr", Says(TacSimChartActs.SuppliesId));
@@ -149,12 +149,12 @@ namespace TacSim.Tests
         [Test]
         public void ATankThatGetsFullSaysWhatIsStillMissing()
         {
-            Answers("port_passage_site", @"{""tank_t"":50,""tank_needed_t"":108,""tank_short_t"":58,""stores_crew_days"":120,""stores_needed_crew_days"":14,""stores_short_crew_days"":0,""burn_t"":68,""home_leg"":{""burn_t"":40,""crew_days"":9}}");
+            Answers("port_passage_site", @"{""tank_t"":50,""tank_needed_t"":109,""tank_short_t"":59,""stores_crew_days"":120,""stores_needed_crew_days"":14,""stores_short_crew_days"":0,""burn_t"":68,""home_leg"":{""burn_t"":40,""crew_days"":9}}");
             Ship(50, 120);
             Show("rheasilvia");
             Assert.AreEqual("Top up 1,200 cr", Says(TacSimChartActs.SuppliesId));
             ChartRig.Press(Map, TacSimChartActs.SuppliesId);
-            StringAssert.Contains("Press again to send: buys 30 t of reaction mass for 1,200 cr. The tank is full then, and 28 t are still missing.", Card);
+            StringAssert.Contains("Press again to send: buys 30 t of reaction mass for 1,200 cr. The tank is full then, and 29 t are still missing.", Card);
             CollectionAssert.IsEmpty(_bought);
             // Without the money for a full tank the sentence would not be true.
             TacSimSecondPress.DropWaiting();
@@ -311,6 +311,14 @@ namespace TacSim.Tests
             Assert.IsTrue(Map.IsDepartButtonInteractable);
         }
 
+        [TestCase(1, " Takes 31 of 60 t of fuel and 6 of 60 crew-days. 1 t of fuel stays aboard for maneuvers.")]
+        [TestCase(0, " Takes 31 of 60 t of fuel and 6 of 60 crew-days.")]
+        public void TheFlightSaysWhatStaysAboardForManeuvers_AndNothingOfItFromAPad(int kept, string says)
+        {
+            var passage = new TacSimPassage { IcSecs = 266_400, BurnT = 31, TankT = 60, CrewDays = 6, StoresDays = 60, ManeuverT = kept };
+            StringAssert.EndsWith(says, TacSimTripActs.Flight(passage));
+        }
+
         [TestCase("null")]
         [TestCase("false")]
         public void AShipThatCannotLeaveNowGetsItsOrderAllTheSame(string canDepart)
@@ -436,7 +444,7 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitState.Unknown, Map.ButtonOf(TacSimChartActs.DepartureId).State);
             // The order can be filed all the same: the server answers it.
             Assert.IsTrue(Map.IsDepartButtonInteractable);
-            StringAssert.Contains("\nFuel 60 of 50 t\n", Card, "the chart has the flight at the load now");
+            StringAssert.Contains("\nFuel 60 of 51 t\n", Card, "the chart has the flight at the load now");
         }
 
         [Test]

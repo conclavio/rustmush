@@ -34,7 +34,7 @@ function atBerth(hulls: unknown): RecordedServer {
   render(SecondPressAsk, { props: { app: server.app } });
   return server;
 }
-const FIGURES = "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 14:30 UTC today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions.";
+const FIGURES = "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 14:30 UTC today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions. 1 t of fuel stays aboard for maneuvers.";
 
 it("asks before she undocks, says what the voyage takes when the server has said it, and lets her out once", async () => {
   const server = atBerth(shipWith());

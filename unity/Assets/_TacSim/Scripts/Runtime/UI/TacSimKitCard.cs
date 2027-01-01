@@ -406,7 +406,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The fuel of a landing site, under its figure. The words of a short one have the same red rule.</summary>
-        internal void Bar(int outT, int homeT, int needT, int tankT, bool isShort)
+        internal void Bar(int outT, int homeT, int keptT, int needT, int tankT, bool isShort)
         {
             int at = _says.Count;
             _says.Add(string.Empty);
@@ -414,7 +414,7 @@ namespace TacSim.UI
             {
                 var bar = _bars.Next();
                 var from = _short;
-                float high = bar.Show(outT, homeT, needT, tankT, _wide - 2f * Pad - Inset);
+                float high = bar.Show(outT, homeT, keptT, needT, tankT, _wide - 2f * Pad - Inset);
                 TacSimKitWords.Stand(bar.Root, Pad + Inset, y, _wide - 2f * Pad - Inset, high);
                 _says[at] = bar.Shown;
                 if (isShort)

@@ -93,6 +93,17 @@ namespace TacSim.Tests
             Assert.AreEqual((25_000 - 12_600) / 450, Load("structural_alloys"));
         }
 
+        /// <summary>47 t at 40 cr, of which 1 t stays aboard, and 4 crew-days at 10 cr are bought before the way out: 1,920 cr of the 24,400 cr. Without that tonne the rest would buy 50 t.</summary>
+        [Test]
+        public void TheWayOutKeepsTheMoneyForItsFuel_WithTheTonneThatStaysAboard()
+        {
+            string low = EmptyHold.Replace(@"""tank_kg"":60000", @"""tank_kg"":10000").Replace(@"""stores_days"":40", @"""stores_days"":2");
+            Lies(Frame(Ship(hold: low), credits: 2_440_000));
+            Assert.AreEqual(192_000L, TacSimSpreads.LacksFor(_trade, "ceres", "stickney"));
+            _trade.PickTrip("stickney");
+            StringAssert.StartsWith("+ship/order buy structural_alloys 49 ", Rows[0].Orders[1]);
+        }
+
         [Test]
         public void GoodsAboardThatThePlanSellsMakeRoom()
         {

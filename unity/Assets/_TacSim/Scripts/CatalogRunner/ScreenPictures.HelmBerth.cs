@@ -34,7 +34,7 @@ namespace TacSim.Tests
             }),
             AtTheBerthHelm("helm-berth-short", "With the fuel aboard", stage =>
             {
-                Voyage(stage, null, 19, 2, "The passage to Stickney Yards takes 36 t; the tank holds 19 t. Buy 17 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 4 crew-days of stores; the locker holds 2. Nothing was burned.",
+                Voyage(stage, null, 19, 2, "The plan for Stickney Yards burns 36 t of reaction mass and keeps 1 t for maneuvers; the tank holds 19 t. Buy 18 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 4 crew-days of stores; the locker holds 2. Nothing was burned.",
                     row =>
                     {
                         row["duty_estimate_text"] = JsonNode.FromString("120.00cr");
@@ -55,7 +55,7 @@ namespace TacSim.Tests
             }),
             AtTheBerthHelm("helm-berth-quest", "Depart for Stickney Yards", stage =>
             {
-                Voyage(stage, null, 19, 0, "The passage to Stickney Yards takes 36 t; the tank holds 19 t. Buy 17 t of reaction mass. Nothing was burned.");
+                Voyage(stage, null, 19, 0, "The plan for Stickney Yards burns 36 t of reaction mass and keeps 1 t for maneuvers; the tank holds 19 t. Buy 18 t of reaction mass. Nothing was burned.");
                 MetalsOf(stage, 1);
             }, Picks("stickney", null)),
             AtTheBerthHelm("helm-berth-sail", TacSimHelmDepart.NoDestination, stage =>

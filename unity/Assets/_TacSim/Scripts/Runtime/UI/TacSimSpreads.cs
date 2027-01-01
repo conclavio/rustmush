@@ -188,9 +188,9 @@ namespace TacSim.UI
             return passage;
         }
 
-        /// <summary>What nobody has said is not missing.</summary>
+        /// <summary>The fuel for maneuvers has to be aboard beside the burn. What nobody has said is not missing.</summary>
         private static long LacksOf(TacSimTradeAndShipState trade, int burnT, int soloDays, long fuel, long stores) =>
-            (trade.KnowsTank ? Math.Max(0, burnT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, soloDays - trade.StoresCrewDays) * stores : 0L);
+            (trade.KnowsTank ? Math.Max(0, burnT + trade.ChartManeuverT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, soloDays - trade.StoresCrewDays) * stores : 0L);
 
         /// <summary>What the fuel and the stores cost that the ship lacks for the flight from here to this port, or 0 while nobody knows the flight.</summary>
         internal static long LacksFor(TacSimTradeAndShipState trade, string from, string to) =>

@@ -30,7 +30,7 @@ function told(row: Row): BayLine[] {
   const mind = asRow(row["mind"]);
   if (mind["record_unreadable"] === true) return [line(`The record of the mind aboard the ${ship} cannot be read.`, true)];
   const [name, license] = [said(mind["name"]), said(mind["license_id"])];
-  const none = line(`No mind is sealed aboard the ${ship}. If you lose your link, the house default takes her home.`);
+  const none = line(`No mind is sealed aboard the ${ship}. If you lose your link, the house default has her helm.`);
   const words: Record<string, BayLine[]> = {
     none: [none],
     refused: [line(`The Registry did not admit the last mind you asked to seal aboard the ${ship}.`, true), none],
