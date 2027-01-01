@@ -119,13 +119,14 @@ namespace TacSim.UI
             var part = flight != null && progress is { } at ? flight.Now(at).Kind : (TacSimFlight.Part?)null;
             // A frame of the cockpit can be from before the coast.
             int? thrust = part == null || part == TacSimFlight.Part.Coast ? null : space?.ToldThrustPermille;
-            Drive(part == null ? null : flight.NowWords(progress.Value), space?.ToldSpeedMps is { } mps ? TacSimHelmWords.Speed(mps) : null,
+            // Without a real time for the arrival the clock of the game stands, so no other part of the panel can have one.
+            Drive(part == null ? null : flight.NowWords(progress.Value, isTimed: left != null), space?.ToldSpeedMps is { } mps ? TacSimHelmWords.Speed(mps) : null,
                 thrust > 0 ? $"{(thrust.Value / 10f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%" : null);
 
             if (NowOf(_hud) is { } passage && passage.Legs.Count > 1)
             {
                 _pen.Space(4f);
-                _pen.Say(string.Join(" · ", passage.Legs.Select((_, i) => $"{passage.LegName(i)}: {passage.LegSays(i)}")), TacSimPalette.TextSecondary);
+                _pen.Say(string.Join(" · ", passage.Legs.Select((_, i) => $"{passage.LegName(i)}: {passage.LegSays(i, isTimed: left != null)}")), TacSimPalette.TextSecondary);
             }
             var parts = flight?.Parts;
             ShowBar(parts, parts != null ? TacSimKitFlightBar.LegsOf(parts) : RowOf(_hud) is { } row ? TacSimFlightPage.SharesOf(row["voyage"]["legs"]) : null, progress);

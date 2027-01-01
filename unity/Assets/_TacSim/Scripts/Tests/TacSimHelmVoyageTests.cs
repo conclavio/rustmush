@@ -138,19 +138,21 @@ namespace TacSim.Tests
             CollectionAssert.Contains(whole, says);
             CollectionAssert.DoesNotContain(less, says);
             if (instead != null) CollectionAssert.Contains(less, instead);
-            // What goes with the field: the hour and the days stand on the time, and what a coast means on the drive.
-            var with = gone == "hour" ? whole.Where(line => line.StartsWith("about ")) : gone == "drive" ? new[] { TacSimHelmVoyage.DriveIsOff } : Enumerable.Empty<string>();
-            if (gone == "hour") CollectionAssert.Contains(less, TacSimHelmWords.UnknownTime);
+            // What goes with the field: the hour, the days and the time up to the brake stand on the time, and what a coast means on the drive.
+            var with = gone == "hour" ? whole.Where(line => line.StartsWith("about ") || line.StartsWith("Coast, brakes in ")) : gone == "drive" ? new[] { TacSimHelmVoyage.DriveIsOff } : Enumerable.Empty<string>();
+            if (gone == "hour") CollectionAssert.IsSubsetOf(new[] { TacSimHelmWords.UnknownTime, "Coast" }, less);
             CollectionAssert.IsSubsetOf(whole.Except(with).Where(line => line != says), less);
         }
 
         /// <summary>The clock of the game stands, so the server sends the game days and no real time. Header and panel say the same.</summary>
         [Test]
-        public void WhileTheClockOfTheGameStands_TheGameDaysStandThere_InThePanelAsInTheHeader() => With("helm-voyage", stage =>
+        public void WhileTheClockOfTheGameStands_TheGameDaysStandThere_InThePanelAsInTheHeader() => With("helm-voyage-legs", stage =>
         {
             CollectionAssert.AreEqual(new[] { "Arrives in", "3.2 game days", TacSimHelmWords.UnknownHour }, Lines(stage).Skip(2).Take(3));
             Assert.AreEqual("arrives in 3.2 game days", TacSimHelmWords.ArrivalOf(stage.Hud.Trade, TacSim.Time.unscaledTime), "the header");
-            StringAssert.DoesNotContain("arrival time unknown", stage.Words);
+            CollectionAssert.Contains(Lines(stage), "Coast", "nobody knows when it brakes");
+            CollectionAssert.Contains(Lines(stage), "Leg 1 to Kirkwood: passed · Leg 2 to Stickney Yards: arrival time unknown");
+            Assert.IsFalse(Lines(stage).Any(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"\d (h|min)\b")), stage.Hud.Helm.Words);
         }, stage => (Voyage(stage)["eta_real_seconds"], Voyage(stage)["eta_ic_days"]) = (JsonNode.Null, JsonNode.FromString("3.2")));
 
         [Test]

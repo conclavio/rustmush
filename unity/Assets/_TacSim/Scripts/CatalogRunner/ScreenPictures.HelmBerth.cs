@@ -110,7 +110,7 @@ namespace TacSim.Tests
                 // What stops the ship has the locker empty, so the figures have to say that too.
                 if (blocked != null)
                 {
-                    Tank(stage, 71, 0);
+                    Tank(stage, 22, 0);
                     (passage["stores_crew_days"], passage["stores_short_crew_days"]) = (JsonNode.FromLong(0), passage["stores_needed_crew_days"].Clone());
                 }
                 stage.Server.Frames["tacsim.quests"] = quest == null ? QuestFrames.Frame() : QuestFrames.Frame(new[] { quest }, null, QuestFrames.TourUpTo(3), "#201");

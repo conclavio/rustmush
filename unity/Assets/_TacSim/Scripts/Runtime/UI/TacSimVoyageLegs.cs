@@ -59,12 +59,13 @@ namespace TacSim.UI
         internal string LegName(int index) => $"Leg {index + 1} to {Legs[index].Name ?? "an unknown place"}";
 
         /// <summary>`passed`, `arrives in 4 h 00 min`, `due now`, or `not reached` after the ship stopped.</summary>
-        internal string LegSays(int index)
+        /// <param name="isTimed">False while the clock of the game stands, and no end has an hour.</param>
+        internal string LegSays(int index, bool isTimed = true)
         {
             var leg = Legs[index];
             if (leg.IsDone == true) return "passed";
             if (IsStopped) return "not reached";
-            if (leg.IsDone == null || leg.SecondsLeft == null) return "arrival time unknown";
+            if (leg.IsDone == null || leg.SecondsLeft == null || !isTimed) return "arrival time unknown";
             if (leg.SecondsLeft < 1.0) return "due now";
             long minutes = Math.Max(1L, (long)Math.Floor(leg.SecondsLeft.Value / 60.0));
             return minutes < 60L ? $"arrives in {minutes} min" : minutes < 1_440L ? $"arrives in {minutes / 60L} h {minutes % 60L:00} min" : $"arrives in {minutes / 1_440L} d {minutes % 1_440L / 60L} h";

@@ -526,7 +526,7 @@ has not said yet where the ship lies. A frame of an older server has no `mode`: 
 | At a berth | The next trip, its bars for fuel and provisions, what the filed plan has due | What helps when something is short, `Sail to` for the quest, `Depart` |
 | Arrived | What is aboard, until the player steps ashore, picks a trip, or the filed plan has a departure from here | `Sail to` for the quest, `Cargo and bids` |
 | Cleared, held | When the ship is there, or why the server holds it, in its words | None |
-| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it. While the clock of the game stands, the game days that are left | `Tow` and `Let go` for a wreck that hangs on the ship |
+| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it. While the clock of the game stands, the game days that are left, and no other time | `Tow` and `Let go` for a wreck that hangs on the ship |
 | Stopped, a wreck | Why, in the server's words, and the legs that are passed | As under way |
 
 - **The trip is one that the player picked, or the next departure of the filed plan.** The client picks none. `Sail to` and `Fly home` pick it and send nothing.
