@@ -342,9 +342,10 @@ IC10 `7435f954`, IC13 `94679739`, IC14 `2f268ee3`):
     (`economy.account.approve` on the scope + the role for `Threshold.from_role`; set membership,
     necessary and sufficient, for `NamedSet`; the approver must be live); the requester never
     counts, so `Threshold{1}` means one other person; `OneAuthorizedActor` is refused at set time
-    and fails closed if stored; requests expire (24 h), are capped per requester (4) and per account
-    (16), and GC at 7×TTL. An approval **reserves nothing** (holds are E4) and authorizes an
-    intent, not a state (expected revisions are outside the hash). There is no asset-value
+    and fails closed if stored; requests expire (28 h, 28 IC days at the live rate; 24 h until
+    2027-01-01), are capped per requester (4) and per account (16), and GC 7 days
+    later. An approval **reserves nothing** (holds are E4) and authorizes an intent, not a state
+    (expected revisions are outside the hash). There is no asset-value
     escalation — two-party consent (E4) is that control.
 17. **Title needs authority on both sides** (D-E3-12): source (owner / `asset.title.transfer` on the
     asset's scope / staff) **and** destination (an org → the capability on `to_scope`; another
@@ -373,7 +374,8 @@ IC10 `7435f954`, IC13 `94679739`, IC14 `2f268ee3`):
     `FactionModule` loads after `OrgModule` so faction boot can validate every `Faction.org` link
     against loaded org state — a missing org or a two-factions-one-org conflict is reported loudly
     at boot and never unbound; `backing_org` stays the at-use enforcement. The 24 h approval TTL
-    and staff-only character-to-character title transfer were confirmed at the same time.)*
+    (raised to 28 h on 2027-01-01) and staff-only character-to-character title transfer were
+    confirmed at the same time.)*
 20. **The E1c membership adapter is struck** (D-E3-11). Role templates need real `OrgMembership`;
     a faction-backed org authorizes through direct grants and `FactionStandingProvider` predicates;
     `@account/approval` refuses `from_role` for a role the org does not have. A faction officer with

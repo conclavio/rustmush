@@ -72,8 +72,9 @@ pub const MAX_ENCUMBRANCES_PER_ASSET: usize = 16;
 pub const MAX_REASON_BYTES: usize = 512;
 /// Maximum approvers counted on one request (G1).
 pub const MAX_APPROVERS_PER_REQUEST: usize = 8;
-/// How long an approval request stays live (real seconds).
-pub const APPROVAL_TTL_SECS: i64 = 86_400;
+/// How long an approval request stays live (real seconds): 28 IC days at the live rate of 24 to 1,
+/// the owner's floor for a wait on a player. It waits for a second signer, who may be away.
+pub const APPROVAL_TTL_SECS: i64 = 28 * 3_600;
 /// Maximum LIVE (pending, unexpired) approval requests one requester may hold
 /// open at once (E3b2 §4.6, G1).
 pub const MAX_PENDING_PER_REQUESTER: usize = 4;
@@ -82,7 +83,7 @@ pub const MAX_PENDING_PER_ACCOUNT: usize = 16;
 /// How long past `expires_at` a dead (`Expired`/`Cancelled`) request doc is kept
 /// before boot garbage-collects it — long enough to be an audit trail, bounded
 /// enough not to be a landfill.
-pub const APPROVAL_GC_AFTER_SECS: i64 = 7 * APPROVAL_TTL_SECS;
+pub const APPROVAL_GC_AFTER_SECS: i64 = 7 * 86_400;
 /// Maximum hold ops in one plan (§9). Also caps `expected_hold_revisions`.
 pub const MAX_HOLD_OPS_PER_PLAN: usize = 32;
 /// Maximum `Held` holds one account may carry at once (§9, invariant 26). Every

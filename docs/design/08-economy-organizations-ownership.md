@@ -507,8 +507,9 @@ live at consumption** (`economy.account.approve` on the account's scope, plus th
 `Threshold { from_role }`; `NamedSet` membership is necessary and sufficient; a destroyed approver
 stops counting) — there is no stored "satisfied" state; the requester never counts, so
 `Threshold { approvals: 1 }` means one *other* person; `OneAuthorizedActor` is refused at set time
-(it can gate nothing); requests expire after 24 h, are capped per requester and per account, and are
-garbage-collected. The org-side `GrantLimit` stays the per-operation ceiling; the rule is the
+(it can gate nothing); requests expire after 28 h (28 IC days at the live rate;
+24 h until 2027-01-01), are capped per requester and per account, and are garbage-collected.
+The org-side `GrantLimit` stays the per-operation ceiling; the rule is the
 per-operation escalation; **neither is a budget** (ten payments of 1 000 pass a 10 000 threshold —
 holds are E4). Approve/deny decisions are recorded on the request doc; routing them into the org
 audit ledger (§12.3) is an E4 item.
