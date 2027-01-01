@@ -54,13 +54,16 @@ namespace TacSim.Tests
 
         private static string KeeperId(string name) => "#9" + name.Length + name.Count(c => c == 'a') + (int)name[0];
 
+        /// <summary>The posted ask for the good at the port, or 0 when nobody there sells it.</summary>
+        private static long PostedAsk(string port, string good) => TacSimReference.At("ports", port, "asks")[good].AsLong();
+
         private static JsonNode Frame(string port, string hold = "", int tank = 20, int stores = 100, bool withShops = true)
         {
             string Text(string s) => JsonNode.FromString(s).ToJson();
             int id = 0;
             var rows = TacSimShops.PostedRows(port).Select(row =>
             {
-                long price = row.IsWantedBid ? TacSimReference.PostedBid(port, row.GoodCode).PriceMinor : TacSimReference.PostedAsk(port, row.GoodCode);
+                long price = row.IsWantedBid ? TacSimReference.PostedBid(port, row.GoodCode).PriceMinor : PostedAsk(port, row.GoodCode);
                 return $@"{{""id"":{++id},""side"":""{(row.IsWantedBid ? "bid" : "ask")}"",""good"":{Text(row.GoodCode)},""good_label"":{Text(row.ItemName)},""available_qty"":500,""funded"":true,
                     ""unit_price_minor"":{price},""net_unit_minor"":{price},""price_text"":""{price / 100}.00cr"",""vendor_name"":""A house"",""shop"":{(withShops ? Text(row.Shop) : "null")}}}";
             });

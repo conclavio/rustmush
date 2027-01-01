@@ -170,7 +170,7 @@
   { "id": "trade-bench", "title": "The proving bench of the minds, with a report", "group": "Trade", "clients": { "web": true, "terminal": "the terminal has no proving bench, and @mind/prove is typed", "unity": true } },
   { "id": "trade-contacts", "title": "Sensor contacts, orders and reports", "group": "Trade", "clients": { "web": true, "terminal": "part of unit-sections here", "unity": true } },
   { "id": "trade-operations", "title": "Declared operations", "group": "Trade", "clients": { "web": true, "terminal": "part of squad-muster here", "unity": true } },
-  { "id": "trade-advisors", "title": "The profit advisors", "group": "Trade", "clients": { "web": true, "terminal": "the terminal has no advisors window", "unity": true } },
+  { "id": "trade-advisors", "title": "The profit advisors", "group": "Trade", "clients": { "web": true, "terminal": "the terminal has no advisors window", "unity": "Unity has no advisors: nothing there picks a run, a part or a port for the player" } },
   { "id": "sailing-route", "title": "Choosing a passage", "group": "Sailing", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "sailing-plan", "title": "A filed sailing plan", "group": "Sailing", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "sailing-plan-held", "title": "A sailing plan that is held, with a step of each kind", "group": "Sailing", "clients": { "web": true, "terminal": true, "unity": true } },

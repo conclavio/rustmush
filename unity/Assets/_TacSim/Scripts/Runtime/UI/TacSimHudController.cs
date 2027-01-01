@@ -188,21 +188,20 @@ namespace TacSim.UI
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
-            bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
             // What a sale from a chartered hold brings goes by the share in the papers, in the trade window as at the counter of a talk.
             bool sells = _boundTradeState != null && _boundTradeState.ShipHoldCharterLocked && (Panels.Wants(TacSimPanelFeeds.Board) ||
                 IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing) || SolarMap != null && SolarMap.IsOpen);
-            _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter || sells,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
+            _boundTradeState?.Charter.Follow(feeds, sheet || charter || sells,
+                sheet || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             QuestJournal?.FollowFeeds(feeds);
             if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
-            // The loops of the other tabs go behind the filed plan too.
-            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
+            // The runs of the Exchange go behind the filed plan too.
+            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange);
             PlanDraft.Tick();
             FollowHelmState();
             // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.

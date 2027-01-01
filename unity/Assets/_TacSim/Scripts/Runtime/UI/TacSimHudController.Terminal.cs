@@ -281,36 +281,10 @@ namespace TacSim.UI
                 else if (tab == TradeTerminalTab.Jobs)
                     EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
                 else if (tab == TradeTerminalTab.Industry)
-                    EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+                    EconomyPanels?.RebuildIndustryCatalogCards();
             }
             // It draws the open tab, once.
             RefreshTradeTerminal();
-        }
-
-        /// <summary>
-        /// The advisor names these commands on its buttons. Their desks read the feeds now, so the button opens the desk and sends
-        /// nothing.
-        /// </summary>
-        private bool ShowMovedDesk(string command)
-        {
-            var words = (command ?? string.Empty).Split(' ');
-            switch (words[0])
-            {
-                case "+debts":
-                case "+market/mine":
-                case "+market/orders":
-                    break;
-                case "+market/history":
-                case "+market/depth":
-                    if (words.Length < 2) return false;
-                    EconomyPanels.SelectDepthVenue(words.Length > 2 && words[2].StartsWith("market=", StringComparison.Ordinal) ? words[2].Substring(7) : string.Empty);
-                    EconomyPanels.ShowGood(words[1].StartsWith("tacsim:", StringComparison.Ordinal) ? words[1].Substring(7) : words[1]);
-                    break;
-                default:
-                    return false;
-            }
-            SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-            return true;
         }
 
         public void JumpFromHistoryToExchange(string goodCode, bool preferSellBids = false)
@@ -333,11 +307,7 @@ namespace TacSim.UI
             // The strips of a tab are drawn while it is the open one. Another tab draws its own when it opens (`SwitchTradeTerminalTab`).
             if (ActiveTradeTab == TradeTerminalTab.History) EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             if (ActiveTradeTab == TradeTerminalTab.Jobs) EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
-            if (ActiveTradeTab == TradeTerminalTab.Industry)
-            {
-                EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
-                EconomyPanels?.RefreshIndustryCards();
-            }
+            if (ActiveTradeTab == TradeTerminalTab.Industry) EconomyPanels?.RefreshIndustryCards();
             if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
@@ -422,10 +392,7 @@ namespace TacSim.UI
 
             EconomyPanels = new TacSimEconomyPanels(
                 _uiFont,
-                cmd =>
-                {
-                    if (!ShowMovedDesk(cmd)) OnCommandSubmitted?.Invoke(cmd);
-                },
+                cmd => OnCommandSubmitted?.Invoke(cmd),
                 () => _boundTradeState?.SelectedDestinationPort ?? string.Empty,
                 () => _activeHullRef,
                 // `+escort/post` takes only `#<dbref>`; prefer structured `port.trade` ship.hull_id, falling back to HUD active hull ref.
@@ -433,7 +400,6 @@ namespace TacSim.UI
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
-            EconomyPanels.Ahead = () => PlanAhead;
             EconomyPanels.FillInputLine = line =>
             {
                 CloseTradeTerminal();
@@ -459,27 +425,17 @@ namespace TacSim.UI
                     _boundTradeState?.CargoLots.FirstOrDefault(lot => TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == code)?.Label;
                 JumpFromHistoryToExchange(TacSimTradeWords.NameOf(_boundTradeState, goodCode, label, isAsset: false), preferSellBids);
             };
-            EconomyPanels.OnPassageRequested += port => PlanTripTo(port);
-            EconomyPanels.OnDraftRequested += (label, commands) => AddToPlan(label, commands);
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
-            EconomyPanels.OnTreasuryRequested += () =>
-            {
-                SwitchTradeTerminalTab(TradeTerminalTab.History);
-                EconomyPanels.SetTreasuryDeskOpen(true);
-            };
-            EconomyPanels.OnTabRequested += tab => SwitchTradeTerminalTab(tab);
             EconomyPanels.OnWorldTabRequested += tab =>
             {
                 SceneIntelModal.SetOpen(true);
                 SceneIntelModal.SelectTab(tab);
             };
-            EconomyPanels.OnClaimsRequested += OpenClaims;
             EconomyPanels.OnConditionRequested += () =>
             {
                 CharacterSheet.SetOpen(true);
                 CharacterSheet.SelectTab(CharacterSheetTab.Pilot);
             };
-            EconomyPanels.OnLawReceiptsRequested += () => SocialModal.SetOpen(true, SocialModalTab.LogAndLaw);
 
             foreach (var body in new[] { EconomyPanels.HistoryTabBody, EconomyPanels.JobsTabBody, EconomyPanels.IndustryTabBody })
                 Terminal.Seat(body.GetComponent<RectTransform>());

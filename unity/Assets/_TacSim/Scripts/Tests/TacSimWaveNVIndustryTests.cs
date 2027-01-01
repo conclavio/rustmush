@@ -89,7 +89,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNV_IndustryWorkbenchSupportsCatalogCategoriesAndChains_AndAQuoteOpensTheDesk()
+        public void WaveNV_IndustryWorkbenchSupportsCatalogCategories_AndAQuoteOpensTheDesk()
         {
             var rootGo = new GameObject("WaveNV_UnityIndustryTest");
             try
@@ -120,7 +120,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
 
-                // 1. Category counts cover all 29 works + 17 yard hulls + 3 ore chains
+                // 1. Category counts cover all 29 works + 17 yard hulls
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Refining);
                 Assert.AreEqual(5, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Munitions);
@@ -136,16 +136,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(11, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 StringAssert.Contains("Tycho lifter hull", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
 
-                // 2. Refining chains reflect 30t Metal Ore = 3x batch, and a quote of them shows on the works desk
-                hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Chains);
-                Assert.AreEqual(3, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
-                StringAssert.Contains("Hold 30t (3x)", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
-                StringAssert.Contains("Smelted Alloys", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogQuoteForTests());
-                Assert.AreEqual("metals x3", hud.EconomyPanels.AskedQuoteForTests);
-
-                // 3. The number of runs goes into the quote, and a yard builds one
+                // 2. The number of runs goes into the quote, and a yard builds one
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Refining);
                 hud.EconomyPanels.SetIndustryBatchQtyForTests(4);
                 emitted.Clear();

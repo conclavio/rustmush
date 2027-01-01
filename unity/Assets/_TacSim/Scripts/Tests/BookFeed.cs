@@ -91,13 +91,5 @@ namespace TacSim.Tests
             return list;
         }
 
-        /// <summary>A button of the advisor has opened the History tab, turned to this good, and sent nothing. Then back.</summary>
-        public static void AssertShows(TacSimHudController hud, List<string> emitted, string good = null)
-        {
-            Assert.AreEqual(TradeTerminalTab.History, hud.ActiveTradeTab);
-            if (good != null) Assert.AreEqual(good, hud.EconomyPanels.SelectedHistoryGood);
-            CollectionAssert.IsEmpty(emitted.FindAll(cmd => cmd == "+debts" || cmd.StartsWith("+market/depth") || cmd.StartsWith("+market/history") || cmd == "+market/mine" || cmd == "+market/orders"));
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
-        }
     }
 }

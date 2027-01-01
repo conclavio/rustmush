@@ -233,7 +233,7 @@ namespace TacSim.Tests
         }
 
         /// <summary>The recorded ship is on the charter, and the share of a sale stands in the papers.</summary>
-        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\",\"credit\"]}";
+        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\"]}";
 
         [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
@@ -1215,6 +1215,10 @@ namespace TacSim.Tests
             Assert.AreEqual(drawn, Desk.IndustryDrawCount);
             Section("port.trade", "ship")["stowage"]["tank_kg"] = JsonNode.FromLong(9_000);
             _server.Change("port.trade/ship");
+            Follow();
+            Assert.AreEqual(drawn, Desk.IndustryDrawCount, "no row of the works has the tank");
+            Bay(TacSimBayRows.Row(string.Empty, TacSimBayRows.Job("armor:hull", 130), TacSimBayRows.Job("mend:drive", 600)));
+            _server.Change("port.industry/bay");
             Follow();
             Assert.Greater(Desk.IndustryDrawCount, drawn);
         }

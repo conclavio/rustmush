@@ -8,31 +8,6 @@ using static TacSim.UI.TacSimBayDesk;
 
 namespace TacSim.UI
 {
-    /// <summary>What the cargo planner reads of a job that the player can take now.</summary>
-    internal sealed class TacSimJobFacts
-    {
-        public string Title = string.Empty;
-        /// <summary>The word of the port where it ends.</summary>
-        public string EndsAt = string.Empty;
-        public string PayText = string.Empty;
-        public long PayMinor;
-        public long BondMinor;
-        /// <summary>The good of a haul, with what all of it weighs and the room it takes.</summary>
-        public string Good;
-        public long MassKg;
-        public long VolumeL;
-        public TacSimBayAct Take;
-    }
-
-    /// <summary>What the payroll card reads of the crew and the passengers.</summary>
-    internal sealed class TacSimRosterFacts
-    {
-        public int CrewCount;
-        public long DailyWageMinor;
-        /// <summary>The passages that are not over.</summary>
-        public List<(long? FareMinor, TacSimBayAct Invite)> Passengers = new List<(long? FareMinor, TacSimBayAct Invite)>();
-    }
-
     /// <summary>
     /// Jobs, crew, passengers and salvage (doc 53 unit CL.37): what `port.jobs`, `passengers` of `port.fleet`, and `salvage`
     /// and `used_hulls` of `port.operations` say, and what the player may do there, as `docs/interface/08-panel-feeds.md`
@@ -66,9 +41,6 @@ namespace TacSim.UI
 
         /// <summary>A page to somebody. The press writes its first words in the input line, and the player says the rest.</summary>
         public static bool IsPageTo(string command) => command.StartsWith("page ", StringComparison.Ordinal);
-
-        /// <summary>Whether a card's command only prints what the Jobs tab shows. The press opens the tab in its place.</summary>
-        public static bool OpensJobs(string command) => command == "+passage" || command == "+salvage" || command == "+sortie/crew" || command == "+survey";
 
         private static string PortOf(JsonNode row) => Said(row, "port_name", Unknown);
         private static string NameOf(JsonNode row) => Said(row, "name", Unknown);
@@ -517,47 +489,6 @@ namespace TacSim.UI
                 group.Lines.Add(Line($"{name}, {Said(row, "class")}, at {PortOf(row)}: {cost} from {house}", false, buy));
             }
             return group;
-        }
-
-        // ---- For the cards of the profit advisor --------------------------------------------------------
-
-        /// <summary>The jobs of the board that the player can take. One whose load or pay was not sent is left out.</summary>
-        public static List<TacSimJobFacts> FactsOfJobs(JsonNode board)
-        {
-            var facts = new List<TacSimJobFacts>();
-            foreach (var row in (board != null ? ListOf(board) : null) ?? new List<JsonNode>())
-            {
-                bool isHaul = row.Str("kind") == "haul";
-                var acts = row.Str("kind") == "escort" ? Guards(row).ConvertAll(guard => guard.Act) : new List<TacSimBayAct> { Takes(row) };
-                var take = acts.Find(act => act != null && act.Gate.Interactable);
-                long? pay = Number(row, "pay_minor"), bond = IsNullIn(row, "bond_minor") ? 0 : Number(row, "bond_minor");
-                long? mass = isHaul ? Number(AboutOf(row), "mass_kg") : 0, volume = isHaul ? Number(AboutOf(row), "volume_l") : 0;
-                // What is still to be agreed is no pay to plan with.
-                if (take == null || !Is(row, "is_negotiable", false) || pay == null || bond == null || mass == null || volume == null) continue;
-                facts.Add(new TacSimJobFacts
-                {
-                    Title = TitleOf(row), EndsAt = EndOf(row), PayText = Price(row, "pay"), PayMinor = pay.Value, BondMinor = bond.Value,
-                    Good = isHaul ? Said(AboutOf(row), "good") : null, MassKg = mass.Value, VolumeL = volume.Value, Take = take,
-                });
-            }
-            return facts;
-        }
-
-        /// <summary>Null while one of the two lists was not read, or a record or a wage in it.</summary>
-        public static TacSimRosterFacts FactsOfRoster(JsonNode crew, JsonNode passengers)
-        {
-            var hires = crew != null ? ListOf(crew) : null;
-            var people = passengers != null ? ListOf(passengers) : null;
-            if (hires == null || people == null || Is(crew, "record_unreadable", true) || Is(passengers, "record_unreadable", true)) return null;
-            var wages = hires.ConvertAll(row => IsNullIn(row, "daily_wage_minor") ? 0 : Number(row, "daily_wage_minor"));
-            if (wages.Contains(null)) return null;
-            var facts = new TacSimRosterFacts { CrewCount = hires.Count, DailyWageMinor = wages.Sum(wage => wage.Value) };
-            foreach (var row in people.Where(row => row.Str("phase") == "booked" || row.Str("phase") == "aboard"))
-            {
-                var invite = Invite(row);
-                facts.Passengers.Add((Number(row, "fare_minor"), invite.Gate.Interactable ? invite : null));
-            }
-            return facts;
         }
     }
 }

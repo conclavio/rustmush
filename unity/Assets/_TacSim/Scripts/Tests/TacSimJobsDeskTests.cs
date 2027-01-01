@@ -49,19 +49,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ThePlanner_ReadsTheJobsThatThePlayerCanTakeNow_WithAPayThatIsAgreed()
-        {
-            var board = RecordedPortServer.Sample("port_jobs.json")["board"];
-            CollectionAssert.AreEqual(new[]
-            {
-                ("+haul/accept 19 go", "stickney", 20_000L, 15_000L, 3_000L, 1_200L), ("+salvage/accept #585 go", "ceres", 2_000_000L, 400_000L, 0L, 0L),
-                ("+escort/accept 20 with=#468 go", "stickney", 30_000L, 0L, 0L, 0L), ("+escort/accept 17 with=#468 go", "", 10_000L, 0L, 0L, 0L),
-            }, TacSimJobsDesk.FactsOfJobs(board).Select(job => (job.Take.Command, job.EndsAt, job.PayMinor, job.BondMinor, job.MassKg, job.VolumeL)));
-            Assert.IsEmpty(TacSimJobsDesk.FactsOfJobs(BookFeed.List(JobRows.Haul("metals", null, 1_200))), "no size is made up");
-            Assert.IsEmpty(TacSimJobsDesk.FactsOfJobs(null));
-        }
-
-        [Test]
         public void TheBoard_LeavesOutWhatThePlayerCannotTake()
         {
             var board = RecordedPortServer.Sample("port_jobs.json")["board"];

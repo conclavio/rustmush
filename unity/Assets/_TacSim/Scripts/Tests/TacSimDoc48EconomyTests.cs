@@ -1592,7 +1592,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveME_HistoryBuySellSignalsAndWorksRefiningMargins()
+        public void WaveME_HistoryBuySellSignals()
         {
             var rootGo = new GameObject("WaveMEHistoryAndWorksTestRoot");
             try
@@ -1646,22 +1646,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
                 StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
-
-                // 3. Port Works refining margin & hold readiness
-                Assert.IsTrue(trade.TryEvaluateWorksRecipeMargin("metals", out var millMargin));
-                Assert.IsTrue(millMargin.InputsReadyInHold);
-                Assert.AreEqual(70000L, millMargin.InputValueMinor);
-                Assert.AreEqual(124000L, millMargin.OutputValueMinor);
-                Assert.AreEqual(54000L, millMargin.ValueAddMinor);
-                Assert.AreEqual("Stickney Yards", millMargin.BestSellPortName);
-
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
-                StringAssert.Contains("[REFINING MARGINS]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("Mill Metals", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("+540cr", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("[READY IN HOLD]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("Hold 3/5 carbon ore", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
             }
             finally
             {
@@ -3104,64 +3088,6 @@ namespace TacSim.Tests
                     ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
                 }"));
                 Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNB_PortWorksMultiBatchCalculator()
-        {
-            var rootGo = new GameObject("WaveNBWorksBatchTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5,000.00cr"",
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""best_ask_qty"": 100 }
-                            ],
-                            ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 200 }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#997"", ""hull_name"": ""Bulk Miller"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 50000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 50, ""unit"": ""t"", ""mass_kg"": 50000 }
-                            ]
-                        }
-                    }
-                }"));
-                hud.EconomyPanels.RefreshIndustryMarginStrip(trade);
-
-                // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t metals each; +540cr/batch -> +2700cr total)
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
-                Assert.AreEqual("metals", hud.EconomyPanels.BestBatchRecipeIdSnapshot);
-                Assert.AreEqual(5, hud.EconomyPanels.BestBatchMaxCountSnapshot);
-                StringAssert.Contains("(Hold fits 5x → +2700cr)", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-
-                // 2. Quote Max shows on the works desk what five of them take, and the player books them there.
-                Assert.IsTrue(hud.EconomyPanels.TriggerQuoteMaxBatchForTests());
-                Assert.AreEqual("metals x5", hud.EconomyPanels.AskedQuoteForTests);
-                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {

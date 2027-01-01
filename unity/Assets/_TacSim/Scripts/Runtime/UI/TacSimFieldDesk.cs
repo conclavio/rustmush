@@ -7,16 +7,14 @@ using TacSim.Net;
 
 namespace TacSim.UI
 {
-    /// <summary>What the planner cards read of a claim that the player holds.</summary>
+    /// <summary>What the ground chart reads of a claim that the player holds.</summary>
     public sealed class TacSimClaimFacts
     {
-        public string Site = string.Empty;
         /// <summary>The word that the `+ship` commands take for the site.</summary>
         public string Venue = string.Empty;
         public string Block = string.Empty;
         public int WorkedT;
         public int FloorT;
-        public int WorkedPct;
         internal TacSimBayAct Renew;
         public bool CanRenew => Renew != null && Renew.Gate.Interactable;
     }
@@ -29,22 +27,9 @@ namespace TacSim.UI
         public int Unread;
         /// <summary>The blocks whose record cannot be read. Nobody knows whose they are.</summary>
         public int Dark;
-        /// <summary>The most that the player may hold, or null when it is unknown.</summary>
-        public int? Cap;
-        public int? Held;
         public long? RenewFeeMinor;
         /// <summary>The contests that are open to the player now.</summary>
         internal List<TacSimBayAct> Contests = new List<TacSimBayAct>();
-    }
-
-    /// <summary>What the planner cards read of the player's rigs.</summary>
-    public sealed class TacSimRigFacts
-    {
-        public int Count;
-        /// <summary>The loans of Occator that are in force.</summary>
-        public int Loans;
-        /// <summary>A rig waits for the player to sign for its loans.</summary>
-        public bool ToSign;
     }
 
     /// <summary>
@@ -354,8 +339,7 @@ namespace TacSim.UI
         {
             var rows = list == null ? null : TacSimBayDesk.ListOf(list);
             if (rows == null) return null;
-            int? Count(string key) => (int?)TacSimBayDesk.Number(list, key);
-            var facts = new TacSimClaimsFacts { Cap = Count("max_claims"), Held = Count("claims_held"), RenewFeeMinor = TacSimBayDesk.Number(list, "renew_fee_minor") };
+            var facts = new TacSimClaimsFacts { RenewFeeMinor = TacSimBayDesk.Number(list, "renew_fee_minor") };
             foreach (var row in rows)
             {
                 var claim = row["claim"];
@@ -374,24 +358,11 @@ namespace TacSim.UI
                 int worked = claim.Int("worked_t"), floor = claim.Int("floor_t");
                 facts.Claims.Add(new TacSimClaimFacts
                 {
-                    Site = Said(row, "port_name"), Venue = Said(row, "venue"), Block = Said(row, "block"), WorkedT = worked, FloorT = floor,
-                    WorkedPct = floor > 0 ? Math.Min(100, World.TacSimTradeAndShipState.RoundHalfUpInt(worked * 100.0 / floor)) : 100,
+                    Venue = Said(row, "venue"), Block = Said(row, "block"), WorkedT = worked, FloorT = floor,
                     Renew = RenewOf(list, row),
                 });
             }
             return facts;
-        }
-
-        public static TacSimRigFacts RigFacts(JsonNode rigs)
-        {
-            var rows = (rigs == null ? null : TacSimBayDesk.ListOf(rigs))?.FindAll(row => !TacSimBayDesk.IsNullIn(row, "is_reached_by_tv"));
-            if (rows == null) return null;
-            return new TacSimRigFacts
-            {
-                Count = rows.Count,
-                Loans = rows.Sum(row => (TacSimBayDesk.ListOf(row["loans"]) ?? new List<JsonNode>()).Count(loan => TacSimBayDesk.Is(loan, "is_allowed", true))),
-                ToSign = rows.Exists(row => TacSimBayDesk.Is(row, "can_sign_loans", true)),
-            };
         }
 
         /// <summary>

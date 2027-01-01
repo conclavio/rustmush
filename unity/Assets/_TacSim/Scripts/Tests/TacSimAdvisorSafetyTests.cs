@@ -1,9 +1,7 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
-using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
@@ -12,31 +10,12 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Unit CL.1: the trade loops are hidden (53a B-002), the preflight clears nothing (B-027), and
-    /// nothing named for a check can write (B-028).
+    /// Unit CL.1: a run is offered only where she can clear for its first port (53a B-002), and no screen clears a ship
+    /// (B-027).
     /// </summary>
     public sealed partial class TacSimAdvisorSafetyTests
     {
-        /// <summary>
-        /// Commands the server answers without writing. Read off each handler in `crates/`: a bare
-        /// verb is its status or list, and the forms with an argument print a price, a book or a plan.
-        /// </summary>
-        private static readonly Regex Reads = new Regex(
-            "^(?:" + string.Join("|", new[]
-            {
-                "@account/list",
-                @"\+(?:chart(?:/ground)?|claim(?:/list)?|coop(?:/statement)?|core(?:/offers)?|credit|debts|enduser/show)",
-                @"\+(?:law|license|locker|market(?:/(?:list|mine|orders|jobs|vendors))?|minds|passage|quest)",
-                @"\+(?:relayfleet|relaypair|salvage|ship(?:/(?:mind|orders))?|survey|territory|tv|works|yard)",
-                @"\+sortie/(?:condition|contract|crew|plans)",
-                @"\+bay(?:/quote)? \S+",
-                @"\+ship/plan \S+",
-                @"\+market/depth \S+",
-                @"\+(?:works|yard)/quote \S+",
-            }) + ")$");
-
-        // Full tanks and stores, and quotes at three ports that every loop finder turns into a
-        // paying loop. The old preflight card cleared this ship to depart.
+        // Full tanks and stores, and quotes at three ports that make a run that pays.
         private static TacSimTradeAndShipState BuildTrade()
         {
             var trade = new TacSimTradeAndShipState();
@@ -74,56 +53,15 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static TacSimHudController OpenAdvisor(GameObject root, List<string> emitted)
+        private static TacSimHudController OpenRuns(GameObject root, List<string> emitted)
         {
             var hud = root.AddComponent<TacSimHudController>();
             hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
             hud.BuildHud();
             hud.BindTradeState(BuildTrade());
             TacSimSecondPressTests.ReadEmptyPlan(hud);
-            hud.EconomyPanels.SetProfitAdvisorOpen(true);
             emitted.Clear();
             return hud;
-        }
-
-        private static List<string> LoopCards(GameObject root)
-        {
-            var found = new List<string>();
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                if (Regex.IsMatch(t.gameObject.name, "^(?:RoundTripCircuitCard_|TriangleLoopCard_|LoopAutopilotSequencerCard)"))
-                    found.Add(t.gameObject.name.Split('_')[0]);
-            return found;
-        }
-
-        /// <summary>A run is offered only when she can clear for its first port (53a B-002).</summary>
-        [Test]
-        public void TradeLoops_ShowOnlyForThePortsThatSheCanClearFor()
-        {
-            foreach (bool on in new[] { false, true })
-            {
-                PassageFeed.Reset();
-                PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
-                if (!on) PassageFeed.ClearsOnlyFor("titan");
-                var root = new GameObject("AdvisorSafetyLoops");
-                try
-                {
-                    var emitted = new List<string>();
-                    var hud = OpenAdvisor(root, emitted);
-                    var panels = hud.EconomyPanels;
-                    var cards = LoopCards(root);
-                    Assert.AreEqual(on, cards.Contains("RoundTripCircuitCard"));
-                    Assert.AreEqual(on, cards.Contains("TriangleLoopCard"));
-                    Assert.AreEqual(on, cards.Contains("LoopAutopilotSequencerCard"));
-                    Assert.AreEqual(on, panels.LatestLoopAutopilotSequence != null);
-                    Assert.AreEqual(on, panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                    Assert.AreEqual(on, hud.PlanDraft.IsOpen);
-                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ")), "nothing is checked or filed by itself");
-                }
-                finally
-                {
-                    Object.DestroyImmediate(root);
-                }
-            }
         }
 
         /// <summary>A client with a run to offer. The test presses, and `Sends` looks at what went out.</summary>
@@ -192,62 +130,6 @@ namespace TacSim.Tests
                     clearing.Add(System.IO.Path.GetFileName(file));
             CollectionAssert.IsEmpty(clearing);
         }
-
-        [Test]
-        public void Preflight_ShowsTheServersPassageAndOpensTheSailingDesk()
-        {
-            var root = new GameObject("AdvisorSafetyPreflight");
-            try
-            {
-                var emitted = new List<string>();
-                var hud = OpenAdvisor(root, emitted);
-                Transform card = null;
-                foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                    if (t.gameObject.name == "VoyagePreflightCard") card = t;
-                Assert.IsNotNull(card);
-
-                string text = card.GetComponentInChildren<Text>().text;
-                StringAssert.Contains("[READY TO LEAVE] Fuel 80/1 t · Provisions 120/1 d", text);
-                var color = card.GetComponent<Image>().color;
-                Assert.Greater(color.r, color.g, "The card must not be green.");
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerProfitAdvisorActionForTests("preflight_plot", string.Empty));
-                CollectionAssert.IsEmpty(emitted);
-                Assert.AreEqual(TradeTerminalTab.Sailing, hud.ActiveTradeTab);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void EveryCheckAndStockField_HoldsAReadingCommand()
-        {
-            foreach (string cmd in new[] { "+relaypair/stock", "+relayfleet/fund", "+claim/renew a B go", "+coop/buyout", "+license/buy go" })
-                Assert.IsFalse(Reads.IsMatch(cmd), cmd);
-
-            string src = ReadScript("Runtime/UI/TacSimEconomyParsers.cs");
-            var bad = new List<string>();
-            int seen = 0;
-            foreach (Match m in Regex.Matches(src, @"\b(Check\w*Command|\w*StockCommand) = ([^,;\r\n]+)"))
-            {
-                seen++;
-                string value = m.Groups[2].Value.Trim();
-                var texts = Regex.Matches(value, "\"([^\"]*)\"");
-                if (texts.Count == 0 && !value.EndsWith("string.Empty")) bad.Add(m.Value);
-                foreach (Match t in texts)
-                {
-                    // A template counts by its fixed part.
-                    string cmd = Regex.Replace(t.Groups[1].Value, @"\{[^}]*\}", "x");
-                    if (!Reads.IsMatch(cmd)) bad.Add(m.Value);
-                }
-            }
-            CollectionAssert.IsEmpty(bad);
-            Assert.Greater(seen, 100);
-        }
-
-        private static string ReadScript(string relative) => System.IO.File.ReadAllText(ScriptPath(relative));
 
         private static string ScriptPath(string relative)
         {

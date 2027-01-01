@@ -4,7 +4,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
-using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -63,15 +62,6 @@ namespace TacSim.UI
         private PortSectionView BayView => (BayAsked != null ? _bayHullFeed : _bayFeed).View(TacSimBayDesk.Section);
         /// <summary>The whole row of that hull. A name that is not here has none, not the first of the list.</summary>
         private JsonNode DeskRow => (BayHullId != null ? TacSimFeedWords.Rows(BayView.Data).FirstOrDefault() : null) ?? JsonNode.Null;
-        private TacSimBayFacts DeskBay => TacSimBayDesk.FactsOf(DeskRow);
-
-        /// <summary>The ship that the player acts from comes first. Without one the first is a rig.</summary>
-        private TacSimBayFacts ShipBay(TacSimTradeAndShipState trade)
-        {
-            var first = BayRows.FirstOrDefault();
-            string ship = trade?.ShipHullId?.Trim().TrimStart('#');
-            return first != null && !string.IsNullOrEmpty(ship) && TacSimBayDesk.Said(first, "hull_id").TrimStart('#') == ship ? TacSimBayDesk.FactsOf(first) : null;
-        }
 
         private void FollowBay(bool onScreen, PortFeedStore feeds)
         {
@@ -111,7 +101,7 @@ namespace TacSim.UI
 
         private ActDesk BayActs => new ActDesk { View = () => BayView, Refresh = RefreshBay, Sent = _sentBay };
 
-        /// <summary>Shows the bay desk on this hull, for the cards that point to it.</summary>
+        /// <summary>Shows the bay desk on this hull.</summary>
         public void ShowBay(string hull = "")
         {
             _bayHull = hull ?? string.Empty;
@@ -129,7 +119,7 @@ namespace TacSim.UI
             _sentBay.Forget();
         }
 
-        /// <summary>What the desk and the cards beside it are drawn from.</summary>
+        /// <summary>What the desk is drawn from.</summary>
         private string BayDrawnFrom()
         {
             var view = BayView;

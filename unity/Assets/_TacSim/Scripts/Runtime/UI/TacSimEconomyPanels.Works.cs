@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -39,11 +38,6 @@ namespace TacSim.UI
         private ActDesk OrderActs => new ActDesk { View = () => _ordersFeed.View("orders"), Refresh = RefreshWorks, Sent = _sentOrder };
         private ActDesk CoreActs => new ActDesk { View = () => _coreFeed.View("core_shop"), Refresh = RefreshCoreShop, Sent = _sentCore };
         private ActDesk RegisterActs => new ActDesk { View = () => _registerFeed.View("end_user"), Refresh = RefreshCoreShop, Sent = _sentRegister };
-
-        /// <summary>What the supply card reads: what the open orders lack, null while they were not read.</summary>
-        private List<TacSimOrderFacts> OpenOrders => TacSimWorksDesk.FactsOfOrders(_ordersFeed.View("orders").Data);
-        /// <summary>What the order takes that the player asks about.</summary>
-        private TacSimOrderFacts QuoteTakes => _quoteAsks != null ? TacSimWorksDesk.QuoteFacts(_recipeFeed.View("recipes").Data) : null;
 
         private void FollowWorks(bool onScreen, PortFeedStore feeds)
         {
@@ -112,7 +106,7 @@ namespace TacSim.UI
             _sentRegister.Forget();
         }
 
-        /// <summary>What the desks and the cards beside them are drawn from.</summary>
+        /// <summary>What the desks are drawn from.</summary>
         private string WorksDrawnFrom()
         {
             string Of(PortSectionView view) => $"{view.Notice}\n{view.Data?.ToJson()}";
@@ -195,22 +189,12 @@ namespace TacSim.UI
             DrawBayLine(TacSimCoreDesk.OfferOf(shop.Data, _offerCore, _offerBuyer, _offerCredits), CoreActs);
         }
 
-        /// <summary>Tells of a command of a card that opened a desk here in place of going to the server.</summary>
-        internal event Action<string> OpenedInPlaceOf;
-
         internal string AskedQuoteForTests => _quoteAsks == null ? string.Empty : $"{_quoteAsks.Str("recipe")} x{_quoteAsks.Str("quantity")}";
 
         internal void WriteCoreOfferForTests(string core, string buyer, string credits)
         {
             (_offerCore, _offerBuyer, _offerCredits) = (core, buyer, credits);
             RebuildIndustryOrderCards();
-        }
-
-        /// <summary>The recipe and the runs of a `+works/quote` that a card of the profit advisor has, or null for another command.</summary>
-        internal static (string Recipe, int Quantity)? QuotedIn(string command)
-        {
-            var asks = Regex.Match(command ?? string.Empty, @"^\+(?:works|yard)/quote (\S+)(?: (\d+))?$");
-            return asks.Success ? (asks.Groups[1].Value, asks.Groups[2].Success ? int.Parse(asks.Groups[2].Value) : 1) : ((string, int)?)null;
         }
     }
 }

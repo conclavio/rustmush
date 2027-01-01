@@ -92,7 +92,6 @@ namespace TacSim.Tests
         [TestCase("trade-posture")]
         [TestCase("trade-bench")]
         [TestCase("trade-operations")]
-        [TestCase("trade-advisors")]
         public void TheListsHaveTheHeight_AndNothingStandsOnAnotherPart(string id) => With(id, stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })
@@ -115,9 +114,8 @@ namespace TacSim.Tests
                     var lists = parts.Where(part => Lists.Contains(part.name)).ToList();
                     Assert.AreEqual(from - 4f, lists.Max(part => Place(stage, part).Foot), 0.01f, "a list reaches down to the words");
                     // Before this cut 158 for each list of the works, and 132 for the books.
-                    if (lines == 0 && id != "trade-listings" && id != "trade-advisors")
+                    if (lines == 0 && id != "trade-listings")
                         foreach (var list in lists) Assert.Greater(High(stage, list.name), 175f, $"{list.name} at {screen}");
-                    if (id == "trade-advisors") Assert.Greater(High(stage, "IndustryOrderCardsPanel"), High(stage, "IndustryCatalogPanel"), "hundreds of cards");
                     Body(stage).GetComponentsInChildren<ScrollRect>().ToList().ForEach(scroll => scroll.content.anchoredPosition = Vector2.zero);
                     stage.Hud.SwitchTradeTerminalTab(stage.Hud.ActiveTradeTab, autoQuery: false);
                     stage.Hud.AppendModalResponseLine(string.Empty, resetPreviousResponses: true);

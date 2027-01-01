@@ -192,35 +192,22 @@ namespace TacSim.UI
             return Math.Max(0f, (price - row.Long("buyout_gap_minor")) / (float)price);
         }
 
-        /// <summary>The charter for the planners of the trade window.</summary>
-        /// <param name="credit">The account that pays the buyout.</param>
-        public static ParsedCoopStatement StatementOf(PortSectionView coop, PortSectionView credit)
+        /// <summary>What the charter says of its state and of the share that the Co-op takes.</summary>
+        public static ParsedCoopStatement StatementOf(PortSectionView coop)
         {
             var row = coop.Data ?? JsonNode.Null;
-            var account = credit.Data ?? JsonNode.Null;
-            bool pays = account["available_minor"].IsNumber && account["id"].IsNumber && row["credit_account_id"].IsNumber &&
-                        account.Long("id") == row.Long("credit_account_id");
             string status = row.Str("status");
-            string words = CharterWords(row);
             float? saved = SavedShare(row);
             return new ParsedCoopStatement
             {
                 HasStatement = status != null,
-                NoCharter = coop.State == PortSectionState.NotHere,
-                HullName = row.Str("hull_name", string.Empty),
-                Mark = row.Str("mark", string.Empty),
                 SharePermille = row.Int("share_permille"),
-                BuyoutMinor = row.Long("buyout_minor"),
-                CashAvailableMinor = pays ? account.Long("available_minor") : 0,
-                HasCashAccount = pays,
                 CharterStatus = status == "graduated" ? "bought_out"
                     : status == "revoked" ? "ended"
                     : status == "buyout_pending" ? "buyout_pending"
                     : status == "active" && IsTrue(row, "in_force") ? "in_force"
                     : "none",
-                CharterStatusLabel = TacSimFeedWords.Capital(words),
                 ProgressPct = status == "graduated" ? 100 : saved.HasValue ? (int)Math.Round(saved.Value * 100f) : 0,
-                CanBuyout = IsTrue(row, "can_buy_out"),
                 ShortfallMinor = row.Long("buyout_gap_minor")
             };
         }
@@ -266,7 +253,7 @@ namespace TacSim.UI
                 IsText(row, "fee_text") && row["term_ic_days"].IsNumber);
         }
 
-        /// <summary>Whether the reader may prospect, for the advisors. Null when it is unknown.</summary>
+        /// <summary>Whether the reader may prospect. Null when it is unknown.</summary>
         public static (bool? Valid, string Label) LicenseStands(PortSectionView view)
         {
             if (view.Data == null) return (null, "Unverified");
@@ -474,75 +461,6 @@ namespace TacSim.UI
                     ? TacSimAct.Off("SET ASIDE", "Give an account and an amount.")
                     : Ends("SET ASIDE", gate, place, $"sets {amount} aside on account {Number(from)}{whom}{why}")
             });
-        }
-
-        /// <summary>The money of all the accounts under one key, or null when one of them is unknown.</summary>
-        public static long? SumOf(JsonNode accounts, string key)
-        {
-            var rows = TacSimFeedWords.Rows(accounts);
-            return accounts != null && rows.TrueForAll(row => row[key].IsNumber) ? rows.Sum(row => row.Long(key)) : (long?)null;
-        }
-
-        /// <summary>What the player may spend of accounts that are not their own. Their own is in the balance of `port.trade`.</summary>
-        public static long SpendableForOthers(JsonNode accounts) =>
-            TacSimFeedWords.Rows(accounts).Where(row => IsFalse(row, "is_personal") && IsTrue(row, "may_spend")).Sum(row => row.Long("available_minor"));
-
-        public static string SumText(long? minor) =>
-            minor.HasValue ? TacSimEconomyParsers.FormatMinorCreditsCompact(minor.Value) : Unknown;
-
-        /// <summary>What waits for the player in the treasury: first a debt to them that nothing is taken for, then a signature, then an offer.</summary>
-        public static TreasuryLiquidityAdvisorPlan Advise(PortFeedPane feed)
-        {
-            var accounts = feed.View("accounts").Data;
-            // The rows of a list with this button on.
-            List<(TacSimActCard Card, TacSimAct Act)> Open(string list, string label) => Cards(list, feed.View(list), accounts)
-                .Select(card => (card, card.Acts.Find(act => act.Label == label && act.IsOn))).Where(row => row.Item2 != null).ToList();
-            string Title(TacSimActCard card, int lines) => string.Join(". ", card.Text.Replace("<b>", string.Empty).Replace("</b>", string.Empty).Split('\n').Take(lines));
-            var approvals = Open("approvals", "APPROVE");
-            var plan = new TreasuryLiquidityAdvisorPlan
-            {
-                AccountCount = TacSimFeedWords.Rows(accounts).Count,
-                PostedMinor = SumOf(accounts, "posted_minor"),
-                HeldMinor = SumOf(accounts, "held_minor"),
-                AvailableMinor = SumOf(accounts, "available_minor"),
-                FreeLiquidCapitalMinor = SpendableForOthers(accounts),
-                ActionableApprovalCount = approvals.Count
-            };
-            var delinquent = Open("obligations", "REINSTATE");
-            var offers = Open("contracts", "ACCEPT");
-            if (delinquent.Count > 0)
-            {
-                plan.Status = "delinquent_obligation";
-                plan.StatusLabel = $"Delinquent ({delinquent.Count})";
-                plan.AdvisoryNote = $"{Title(delinquent[0].Card, 1)}. Nothing is taken for it until you reinstate it.";
-                plan.Priority = delinquent[0].Act;
-            }
-            else if (approvals.Count > 0)
-            {
-                plan.Status = "approval_waiting";
-                plan.StatusLabel = $"Approvals Needed ({approvals.Count})";
-                plan.AdvisoryNote = Title(approvals[0].Card, 2);
-                plan.Priority = approvals[0].Act;
-            }
-            else if (offers.Count > 0)
-            {
-                plan.Status = "contract_action";
-                plan.StatusLabel = $"Offered Contracts ({offers.Count})";
-                plan.AdvisoryNote = $"{Title(offers[0].Card, 1)}.";
-                plan.Priority = offers[0].Act;
-            }
-            else if (plan.AccountCount == 0)
-            {
-                plan.StatusLabel = "No Account";
-                plan.AdvisoryNote = "There is no account to watch, or none was read yet.";
-            }
-            else
-            {
-                plan.Status = "liquid";
-                plan.StatusLabel = "Nothing Waits";
-                plan.AdvisoryNote = $"{plan.AccountCount} account(s) with {SumText(plan.PostedMinor)}, of which {SumText(plan.AvailableMinor)} is free.";
-            }
-            return plan;
         }
 
         // ---- The lots in the vaults ---------------------------------------------------------------------

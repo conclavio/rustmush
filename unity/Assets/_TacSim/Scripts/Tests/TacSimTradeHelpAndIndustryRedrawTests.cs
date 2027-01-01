@@ -167,11 +167,10 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
-                panels.SetProfitAdvisorOpen(true);
                 var lines = new List<string> { OperationReport };
                 panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
-                panels.SetProfitAdvisorOpen(true);
+                panels.ShowWorks();
                 panels.BayPickForTests("armor:hull").onClick.Invoke();
                 int drawn = panels.IndustryDrawCount;
                 var pick = panels.BayPickForTests("armor:hull");
@@ -187,10 +186,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+bay/order #99=armor:hull", emitted[emitted.Count - 1]);
                 drawn = panels.IndustryDrawCount;
 
-                // A feed with other figures draws them again.
+                // Other money is no news for the desks: what they can do comes with their own feeds.
                 trade.ApplyPortTradeFeed(Feed(900));
                 panels.ShowTabLog(TradeTerminalTab.Industry, lines);
-                Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
+                Assert.AreEqual(drawn, panels.IndustryDrawCount);
 
                 Assert.IsNotNull(FindPart(root, "BayRow"));
                 // After a reset nothing of the desk is left.

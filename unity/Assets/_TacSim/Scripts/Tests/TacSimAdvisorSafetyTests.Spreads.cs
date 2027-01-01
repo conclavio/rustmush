@@ -21,7 +21,7 @@ namespace TacSim.Tests
                 var root = new GameObject("AdvisorSafetySpreads");
                 try
                 {
-                    var hud = OpenAdvisor(root, new List<string>());
+                    var hud = OpenRuns(root, new List<string>());
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.Exchange.Pick(TacSimTradeView.Spreads);
                     Assert.AreEqual(on, hud.Spreads.Trips.Count > 0);

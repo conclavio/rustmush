@@ -3,12 +3,12 @@ using TacSim.Net;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The player's charter, the account that pays its buyout, and their prospecting license, for the windows that show them
-    /// beside something else (doc 53 unit CL.39). The hud says which of them is on the screen.
+    /// The player's charter and their prospecting license, for the windows that show them beside something else (doc 53
+    /// unit CL.39). The hud says which of them is on the screen.
     /// </summary>
     internal sealed class TacSimCharterFeeds
     {
-        private readonly PortFeedPane _charter = new PortFeedPane(TacSimMarketBooks.Feed, "coop", "credit");
+        private readonly PortFeedPane _charter = new PortFeedPane(TacSimMarketBooks.Feed, "coop");
         private readonly PortFeedPane _license = new PortFeedPane(TacSimTreasury.OperationsFeed, "license");
         private readonly PortFeedPane _offer = new PortFeedPane(TacSimMarketBooks.Feed, "coop_offer");
         private readonly TacSimAskAgain _again = new TacSimAskAgain();
@@ -17,8 +17,8 @@ namespace TacSim.UI
         public PortSectionView License => _license.View("license");
         /// <summary>What the Co-op offers, while a page shows it.</summary>
         public PortSectionView Offer => _offer.View("coop_offer");
-        /// <summary>The charter for the planners.</summary>
-        public ParsedCoopStatement Statement => TacSimTreasury.StatementOf(Coop, _charter.View("credit"));
+        /// <summary>The charter for what a sale from its hold brings.</summary>
+        public ParsedCoopStatement Statement => TacSimTreasury.StatementOf(Coop);
 
         private long? _credits;
 

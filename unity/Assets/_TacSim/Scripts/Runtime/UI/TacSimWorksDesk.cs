@@ -7,15 +7,6 @@ using static TacSim.UI.TacSimBayDesk;
 
 namespace TacSim.UI
 {
-    /// <summary>What the supply card reads of an open order.</summary>
-    public sealed class TacSimOrderFacts
-    {
-        public string OrderId = string.Empty;
-        public string Recipe = string.Empty;
-        /// <summary>What its bill still lacks.</summary>
-        public List<(string Good, int Units)> Shortfalls = new List<(string Good, int Units)>();
-    }
-
     /// <summary>
     /// The works and the yard (doc 53 unit CL.36): what `facilities`, `orders` and `recipes` of `port.industry` say, and what
     /// the player may do there, as `docs/interface/08-panel-feeds.md` describes it. The twins are `worksDesk.ts` on the web and
@@ -281,27 +272,5 @@ namespace TacSim.UI
                 if (ListOf(recipes[front])?.FirstOrDefault() is JsonNode row) return (row, front);
             return (null, "works");
         }
-
-        // ---- For the cards of the profit advisor --------------------------------------------------------
-
-        private static List<(string Good, int Units)> Amounts(IEnumerable<JsonNode> rows, string units) =>
-            rows.Where(row => row["good"].Kind == JsonKind.String && Number(row, units) > 0).Select(row => (row.Str("good"), (int)row.Long(units))).ToList();
-
-        /// <summary>What the order takes that the player asks about, null when no such order is taken.</summary>
-        public static TacSimOrderFacts QuoteFacts(JsonNode recipes)
-        {
-            var row = recipes != null ? QuotedRow(recipes).Row : null;
-            var bill = row != null ? ListOf(row["quote"]["bill"]) : null;
-            return bill == null ? null : new TacSimOrderFacts { Recipe = Said(row, "recipe"), Shortfalls = Amounts(bill, "units") };
-        }
-
-        /// <summary>The open orders of the player at this port, null while they were not read.</summary>
-        public static List<TacSimOrderFacts> FactsOfOrders(JsonNode orders) =>
-            (orders != null ? ListOf(orders) : null)?.FindAll(order => IsOpen(order) && !Is(order, "at_current_port", false)).ConvertAll(order => new TacSimOrderFacts
-            {
-                OrderId = Said(order, "id"),
-                Recipe = Said(order, "recipe"),
-                Shortfalls = Amounts(ListOf(order["bill"]) ?? new List<JsonNode>(), "shortfall"),
-            });
     }
 }
