@@ -13,18 +13,21 @@ namespace TacSim.Tests
 
         private static ScreenPicture[] GroundRightPictures() => new[]
         {
-            // The first rig waits for an answer, and the player looks at the second one, which drives.
+            // The drill of the first rig asks, and the second one drives.
             Right("trial-two-rigs", "asks: hole N241", 2, RightTwo, TrialWithTwo, 9_984),
             Right("rig-four", "full, waits", 2, @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""out"" }, { ""slot"": 3, ""state"": ""bay"" }, { ""slot"": 4, ""state"": ""parked"" }]", FourRigs, 7_978),
-            Right("rig-none-read", "You have no readings of metals in view.", 1, RightTwo, NothingRead, 7_978),
+            Right("rig-none-read", "You have no readings of metals in view.", 1, null, NothingRead, 7_978),
             // The step is about carbon, and the tab shows metals.
             Right("rig-step-row", "Drive to M169", 2, null, () => ScreenStage.Fixture("site/ground_site.json")["rest"], 7_978, then: stage =>
             {
+                // The client asks for the ore of the quest too, beside that of the open tab.
+                var whole = ScreenStage.Fixture("site/ground_site.json")["whole"];
+                stage.Server.FramesBy["site.map"] = query => query.Str("view") == "site" ? whole : query.Str("family") == "carbon" ? CarbonRead() : null;
                 stage.Push("site.map", CarbonRead());
-                stage.Hud.Ground.PickTab("metals");
+                RightFollows(stage);
                 stage.Push("site.map", ScreenStage.Fixture("site/ground_site.json")["rest"]);
             }),
-            Right("rig-step-slot", "Two Scales of Looking", 2, null, CarbonRead, 7_978),
+            Right("rig-step-slot", "READINGS, NEAREST FIRST · 2", 2, null, CarbonRead, 7_978),
             Right("trial-hole-left", "Show the question", 2, null, () => ScreenStage.Fixture("site/ground_trial.json")["ask"], 9_984, then: stage => stage.Hud.Ground.Leave()),
         };
 
@@ -37,7 +40,11 @@ namespace TacSim.Tests
                 (ship["room"], ship["port"]) = (JsonNode.FromString("bay"), JsonNode.FromString("ahuna_port"));
                 ship["docked"] = ship["settled_pad"] = JsonNode.FromBool(true);
                 ship["rigs"] = JsonNode.Parse(rigs ?? @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""bay"" }]");
-                stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, recorded) }, null, QuestFrames.TourUpTo(4));
+                var quest = QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, recorded);
+                quest["checkpoints"].AsArray()[2]["progress"] = JsonNode.Parse(@"{ ""have"": 0, ""need"": 1, ""pending"": 0, ""left"": 1 }");
+                // No other ground before this one: the step of the quest goes by what was read there.
+                stage.OnSite(map(), ScreenStage.Fixture("site/ground_site.json")["whole"]);
+                stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { quest }, null, QuestFrames.TourUpTo(4));
             },
             Go = Ways(stage =>
             {

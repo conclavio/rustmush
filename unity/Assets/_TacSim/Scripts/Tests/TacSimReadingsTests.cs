@@ -137,6 +137,10 @@ namespace TacSim.Tests
             Frame();
             Assert.AreEqual(1f, Fade());
             CollectionAssert.DoesNotContain(ReadingLines.Select(line => line.Split(' ')[0]), "M167");
+            Assert.AreEqual(7, _coord.Hud.GetComponentsInChildren<RectTransform>(true).Count(one => one.name.StartsWith(TacSimReadingsView.RowName)), "the rows are used again");
+            Assert.AreEqual($"{TacSimReadingsView.ActName}M169", Readings.ActOf("M169").Button.name);
+            Readings.ActOf("M169").Button.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+tv/1 drive M169 go" }, _sent);
 
             float Fade() => _coord.Hud.GetComponentsInChildren<CanvasGroup>(true).Single(one => one.name == "ReadingsRows").alpha;
         }

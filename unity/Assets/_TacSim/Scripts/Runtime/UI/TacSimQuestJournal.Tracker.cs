@@ -139,18 +139,6 @@ namespace TacSim.UI
         /// <summary>On the ground one line of the right column stands for the card, which stays away meanwhile. <see cref="ShownCard"/> is what that line says.</summary>
         internal void StandOnGround(bool on) => _isOnGround = on;
 
-        /// <summary>The card reads another thing now, or its button does another one.</summary>
-        internal event Action OnCardChanged;
-        private string _cardTold = string.Empty;
-
-        private void TellCard()
-        {
-            string now = ShownCard?.Signature ?? string.Empty;
-            if (now == _cardTold) return;
-            _cardTold = now;
-            OnCardChanged?.Invoke();
-        }
-
         /// <summary>
         /// The card in one line for the ground: the name of the quest, what comes next, and how much of that is done. Null while no card would stand there.
         /// The count is that of the next step, and not there when something else has to come first.
@@ -211,7 +199,6 @@ namespace TacSim.UI
             TrackedQuestKey = PinnedCategory = PinnedTitle = PinnedDetail = string.Empty;
             _trackerDesk?.Forget();
             _tracker?.SetShown(false);
-            TellCard();
         }
 
         // ---- The way ------------------------------------------------------------------------------------------
@@ -330,9 +317,9 @@ namespace TacSim.UI
             PinnedCategory = card?.Kicker ?? string.Empty;
             PinnedTitle = card?.Title ?? string.Empty;
             PinnedDetail = card?.Next ?? string.Empty;
-            if (card == null) _tracker?.SetShown(false);
-            else _tracker?.Show(card, HasOtherToTrack);
-            TellCard();
+            if (_tracker == null) return;
+            if (card == null) _tracker.SetShown(false);
+            else _tracker.Show(card, HasOtherToTrack);
         }
 
         private TacSimTrackerCard CardNow()

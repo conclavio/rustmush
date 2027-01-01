@@ -15,7 +15,7 @@ namespace TacSim.UI
         internal const float RowHigh = 30f;
         private const int LeastRows = 4;
         private const float Head = 30f, TabsTop = 37f, TabsSide = 12f, RowsTop = TabsTop + TacSimKitSegments.Height + 6f, Side = 14f, TextLine = 18f, Small = 16f;
-        private const float MarkAt = 20f, NameAt = 36f, NameWide = 46f, Gap = 6f, End = 10f, Legend = 26f, LegendGap = 15f, MarkRoom = 16f, UnderNotes = 6f;
+        private const float MarkAt = 20f, NameAt = 36f, NameWide = 46f, Gap = 6f, End = 14f, Legend = 26f, LegendGap = 15f, MarkRoom = 16f, UnderNotes = 6f;
 
         private sealed class View
         {
@@ -108,7 +108,8 @@ namespace TacSim.UI
 
         private void WriteRows(float width)
         {
-            foreach (var view in _views.Values) view.IsIn = false;
+            var wanted = new HashSet<string>(_list.Rows.Select(row => row.Target));
+            foreach (var view in _views.Values) view.IsIn = wanted.Contains(view.Row.Target);
             float y = 0f;
             foreach (var row in _list.Rows)
             {
@@ -131,11 +132,23 @@ namespace TacSim.UI
         private View ViewOf(string target)
         {
             if (_views.TryGetValue(target, out var view)) return view;
+            // A row that is not in the list any more is used again, so that a long day on the ground does not pile them up.
+            string spare = _views.FirstOrDefault(one => !one.Value.IsIn).Key;
+            if (spare != null)
+            {
+                view = _views[spare];
+                if (_overRow == spare) PointAt(spare, false);
+                _views.Remove(spare);
+                _views.Add(target, view);
+                (view.Root.name, view.Act.Button.name) = (RowName + target, ActName + target);
+                return view;
+            }
             view = new View { Root = TacSimKitChoices.Root(_content, RowName + target) };
             view.Fill = view.Root.gameObject.AddComponent<Image>();
             view.Fill.color = TacSimBarParts.Clear;
-            view.Root.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => PointAt(target, over);
-            view.Target = Word(view.Root, 13, TacSimPalette.Text, TacSimFace.Strong);
+            view.Root.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => PointAt(view.Row.Target, over);
+            view.Target = Word(view.Root, 13, TacSimPalette.Text, TacSimFace.Strong, TextAnchor.UpperLeft);
+            TacSimKitWords.OpenLines(view.Target);
             view.Words = Word(view.Root, 13, TacSimPalette.Text, TacSimFace.Body, TextAnchor.UpperLeft);
             view.Words.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(view.Words);
@@ -162,7 +175,7 @@ namespace TacSim.UI
             float room = Mathf.Max(40f, right - far - (far > 0f ? Gap : 0f) - left);
             int lines = TacSimKitWords.Lines(view.Words, row.Words, room);
             float high = RowHigh + (lines - 1) * Small;
-            TacSimKitWords.Stand(view.Target.rectTransform, NameAt, 0f, name, high);
+            TacSimKitWords.Stand(view.Target.rectTransform, NameAt, (high - TextLine) / 2f, name, TextLine);
             TacSimKitWords.Stand(view.Far.rectTransform, right - far, 0f, far, high);
             TacSimKitWords.Stand(view.Words.rectTransform, left, (high - lines * TextLine) / 2f, room, lines * TextLine);
             if (row.Act != null) view.Act.Root.anchoredPosition = new Vector2(width - End - button, -(high - TacSimKitButton.InTable) / 2f);

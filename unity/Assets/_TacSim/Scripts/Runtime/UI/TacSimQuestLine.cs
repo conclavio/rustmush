@@ -17,6 +17,7 @@ namespace TacSim.UI
         internal const string Name = "GroundQuest", LineName = "GroundQuestLine", StepName = "GroundQuestStep";
         internal const float LineHigh = 50f, StepHigh = 34f;
         private const float Side = 12f, Diamond = 10f, Gap = 11f, TextLine = 18f, StepTop = 46f, StepButton = TacSimKitButton.InRow, Small = 16f, UnderStep = 8f;
+        private const float Slack = 6f;
         private const int MostLines = 2;
         private static readonly string Amber = HexOf(TacSimPalette.Amber);
 
@@ -36,7 +37,7 @@ namespace TacSim.UI
         internal TacSimQuestLine(TacSimHudController hud, TacSimGround ground, Font font)
         {
             (_hud, _ground) = (hud, ground);
-            _root = TacSimLogPanel.Framed(ground.Into(TacSimGroundPlace.QuestLine), Name, 6f, TacSimPalette.PanelFill, TacSimPalette.Amber);
+            _root = TacSimLogPanel.Framed(ground.Into(TacSimGroundPlace.QuestLine), Name, 6f, TacSimPalette.PanelFill, TacSimPalette.OnPanel(TacSimPalette.Amber, 0.60f));
             // The whole line takes the press, and the button under it has its own.
             _touch = TacSimLogPanel.Framed(_root, LineName, 5f, TacSimBarParts.Clear, TacSimBarParts.Clear);
             _chrome = _touch.GetComponent<TacSimChrome>();
@@ -100,7 +101,6 @@ namespace TacSim.UI
         {
             if (_journal != null || _hud.QuestJournal == null) return;
             _journal = _hud.QuestJournal;
-            _journal.OnCardChanged += _ground.Touch;
             _journal.OnQuestsPanelUpdated += _ground.Touch;
         }
 
@@ -130,15 +130,20 @@ namespace TacSim.UI
         private void WriteLine((string Title, string Next, string Count) line, float width)
         {
             float left = Side + Diamond + Gap, room = width - left - Gap - _cap.Width - Side, high = 0f;
-            string next = TacSimKitWords.Cut(line.Next, MostLines, part =>
+            float Lines(string part)
             {
                 string title = MushProtocol.EscapeUnityRichText(line.Title), count = line.Count.Replace(' ', '\u00a0');
                 string rest = string.Join(" · ", new[] { part, count }.Where(words => words.Length > 0));
                 _says.Say($"<b><color=#{Amber}>{title}</color></b>{(rest.Length > 0 ? $" · {MushProtocol.EscapeUnityRichText(rest)}" : string.Empty)}", TacSimPalette.Text);
-                high = _says.LayOut(left, 0f, room, null);
+                // The engine can break a line a little earlier than it measures, so some room is left.
+                high = _says.LayOut(left, 0f, room - Slack, null);
                 return high / TextLine;
-            });
-            _says.LayOut(left, (LineHigh - high) / 2f, room, null);
+            }
+            string next = TacSimKitWords.Cut(line.Next, MostLines, Lines);
+            // Between two words, and not in one.
+            if (next != line.Next && next.LastIndexOf(' ') is var end && end > 0) next = next.Substring(0, end) + "…";
+            Lines(next);
+            TacSimKitWords.Stand(_says.Text.rectTransform, left, (LineHigh - high) / 2f, room, high);
             _plain = string.Join(" · ", new[] { line.Title, next, line.Count }.Where(words => words.Length > 0));
             TacSimKitWords.Stand(_diamond.rectTransform, Side, (LineHigh - Diamond) / 2f, Diamond, Diamond);
             TacSimKitWords.Stand(_cap.Root, width - Side - _cap.Width, (LineHigh - TacSimKitCap.Size) / 2f, _cap.Width, TacSimKitCap.Size);

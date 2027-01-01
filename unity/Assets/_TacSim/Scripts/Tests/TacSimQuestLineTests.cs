@@ -69,9 +69,15 @@ namespace TacSim.Tests
             quest["next_step"] = JsonNode.FromString("Mine at least one tonne of carbon ore on the surface of Ceres with the rig in the bay of your own ship and bring all of it home again");
             quest["checkpoints"].AsArray()[2]["progress"] = JsonNode.Parse(@"{ ""have"": 0, ""need"": 1, ""pending"": 0, ""left"": 1 }");
             HasQuest(quest, "carbon");
-            string line = QuestLine.Words.Split('\n')[0];
-            StringAssert.StartsWith($"{quest.Str("title")} · Mine at least", line);
-            StringAssert.EndsWith("… · 0 of 1 t mined", line);
+            for (int letters = 1; letters < 12; letters++)
+            {
+                quest["title"] = JsonNode.FromString(new string('A', letters));
+                HasQuest(quest, "carbon");
+                string line = QuestLine.Words.Split('\n')[0];
+                StringAssert.StartsWith($"{quest.Str("title")} · Mine at least", line);
+                StringAssert.EndsWith("… · 0 of 1 t mined", line);
+                StringAssert.Contains(line.Substring(letters + 3, line.IndexOf('…') - letters - 3) + " ", quest.Str("next_step"), "between two words");
+            }
             Assert.AreEqual(0f, QuestLine.High(380f) % 1f);
             Assert.LessOrEqual(QuestLine.High(380f), TacSimQuestLine.LineHigh + TacSimQuestLine.StepHigh);
         }
@@ -112,12 +118,18 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+tv/1 drive M169 go" }, _sent);
             Frame();
             StringAssert.Contains("[Sent]", QuestLine.Words);
+            // The next order of the quest is another one, and is not on its way.
+            Gets("site.map", FartherCarbon());
+            Frame();
+            StringAssert.Contains("[Drive to M200]", QuestLine.Words);
             Stage.SetOreFamilyFilter("carbon");
             Gets("site.map", CarbonHere());
             Frame();
             StringAssert.DoesNotContain("[", QuestLine.Words);
             Assert.AreEqual(0, AmberButtons);
         }
+
+        private static JsonNode FartherCarbon() => JsonNode.Parse(CarbonHere().ToJson().Replace("M169", "M200"));
 
         [Test]
         public void AStepOfAnotherRig_SaysOfWhich()
@@ -132,8 +144,10 @@ namespace TacSim.Tests
             // The rig of the step is the one on the map that it was read for. The player looks at the other one.
             NewGround.Acts.Press(NewGround.Pick(2));
             Frame();
-            if (NewGround.Step is { } step && step.Command.StartsWith("+tv/1 ")) StringAssert.Contains("for rig 1", QuestLine.Words);
-            else Assert.AreEqual(TacSimGround.ScanId, NewGround.StepId);
+            Assert.IsNull(NewGround.StepId);
+            CollectionAssert.AreEqual(new[] { "[Scan site]", "for rig 1" }, QuestLine.Words.Split('\n').Skip(1));
+            QuestLine.StepButtonForTests.Button.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+tv/1 scan go" }, _sent);
         }
 
         private static readonly (string Pack, string Entry)[] EveryQuest = QuestFrames.All.ToArray();
@@ -195,6 +209,13 @@ namespace TacSim.Tests
             Assert.AreEqual(("Verify", TacSimKitKind.Ready), (Tracked.ShownCard.Main.Label, Tracked.ShownCard.Main.Kind), "the last step: it only has to be recorded and handed in");
             StringAssert.Contains("[Verify]", QuestLine.Words);
             Assert.AreEqual((TacSimKitKind.Ready, 0), (QuestLine.StepButtonForTests.Kind, AmberButtons));
+            // The rig that is still out is another one than the picked one, so its way home would stand here as a button of its own.
+            Maps2(WithRigs(TacSimGroundFrames.Site("rest"), 2));
+            NewGround.Acts.Press(NewGround.Pick(2));
+            Frame();
+            Assert.AreEqual("+tv/1 recover go", NewGround.StepAct?.Command);
+            StringAssert.Contains("[Verify]", QuestLine.Words, "as on the full card");
+            NewGround.Acts.Press(NewGround.Pick(1));
             // In the middle of a quest it is the way on, and amber. Then it waits for an answer to the drill.
             var middle = QuestFrames.InHand(QuestFrames.Port, QuestFrames.Movers, 0, 1);
             middle["can_check_now"] = JsonNode.FromBool(true);
