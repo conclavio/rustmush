@@ -1216,8 +1216,6 @@ describe("space-fire combat tactics", () => {
     );
     expect(cuLeadPlot?.leadPip).not.toBeNull();
     expect(cuLeadPlot!.leadPip!.flightSec).toBe(5);
-    expect(cuLeadPlot!.leadPip!.bearingDeg).toBe(6);
-    expect(cuLeadPlot!.leadPip!.command).toBe("+helm/heading 6,0");
     expect(cuLeadPlot!.leadPip!.x).toBeGreaterThan(cuLeadPlot!.lockedBlip!.x);
 
     // Wave CX: Own-ship live burn endurance (`Burn 1.6G · 31s dV` & low-dV warning <= 15s)

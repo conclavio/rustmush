@@ -3607,10 +3607,7 @@ export interface OrbitalRadarBlipPlot {
 export interface OrbitalBallisticLeadPip {
   x: number;
   y: number;
-  bearingDeg: number;
-  pitchDeg: number;
   flightSec: number;
-  command: string;
 }
 
 export interface OrbitalRadarPlot {
@@ -3859,21 +3856,8 @@ export function computeOrbitalRadarPlot(
         const shiftY = rvy * tSec;
         const shiftZ = rvz * tSec;
         if (Math.hypot(shiftX, shiftY, shiftZ) >= 0.3) {
-          const leadXKm = dx + shiftX;
-          const leadYKm = dy + shiftY;
-          const leadZKm = dz + shiftZ;
-          const [lx, ly] = project(leadXKm, leadYKm);
-          const aim = computeBearingPitchDeg(leadXKm, leadYKm, leadZKm);
-          if (aim) {
-            leadPip = {
-              x: lx,
-              y: ly,
-              bearingDeg: aim.bearingDeg,
-              pitchDeg: aim.pitchDeg,
-              flightSec: Number(tSec.toFixed(1)),
-              command: buildAttitudeSlewCommand(aim.bearingDeg, aim.pitchDeg),
-            };
-          }
+          const [lx, ly] = project(dx + shiftX, dy + shiftY);
+          leadPip = { x: lx, y: ly, flightSec: Number(tSec.toFixed(1)) };
         }
       }
     }
