@@ -21,6 +21,7 @@ namespace TacSim.UI
             PutRuns();
             PutDeparture();
             PutPlan();
+            PutNight();
             PutSailingBand();
         }
 
@@ -128,9 +129,6 @@ namespace TacSim.UI
 
         /// <summary>An hour of arrival is picked for this voyage, and what the player typed for it is none. Then the soonest arrival is not what they want.</summary>
         internal bool IsNoHourTyped(string venue) => _boundTradeState != null && Departure?.Arrivals.HourSays?.Tone == TacSimKitLine.Tone.Refused && SailTo == venue;
-
-        /// <summary>The line with which the helm and the quick bar leave at once, or null: nobody picked a port, or its hour cannot be read. Then they open the departure.</summary>
-        internal string UndockLine => DepartsFor is { } venue && !IsNoHourTyped(venue) ? _boundTradeState.Passages.Command("+ship/undock", venue) : null;
 
         /// <summary>
         /// Why this departure cannot come under "To file" now, for every window that offers one. An hour of arrival goes only with the next departure

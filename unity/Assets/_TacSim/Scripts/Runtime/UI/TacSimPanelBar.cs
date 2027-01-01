@@ -276,8 +276,7 @@ namespace TacSim.UI
 
         private void SyncStrip()
         {
-            // Beside a panel the player walks on, and buys: the figures of the ship stay in sight there.
-            bool shown = HasFigures && !_hidden && !_hud.HoldsControls && !(_hud.ReplayHud != null && _hud.ReplayHud.IsVisible);
+            bool shown = HasFigures && !_hidden && _hud.HasRoomForFigures && !(_hud.ReplayHud != null && _hud.ReplayHud.IsVisible);
             if (_strip.gameObject.activeSelf != shown) _strip.gameObject.SetActive(shown);
         }
 

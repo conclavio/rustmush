@@ -62,6 +62,9 @@ namespace TacSim.UI
         private static long SpanOf(string span) =>
             span.Length > 2 && span[0] == '+' && long.TryParse(span.Substring(1, span.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number * (span.EndsWith("h", StringComparison.Ordinal) ? 3_600L : 60L) : 0L;
 
+        /// <summary>What an hour of arrival can cost that the ship leaves too late for.</summary>
+        internal static string TooLateFor(long arrivesUtc) => $"If the ship leaves too late for {TacSimOwnTime.Clock(arrivesUtc).Substring(0, 5)}, it sails as soon as it can and may burn all the fuel that it can spare.";
+
         /// <summary>Why no order can be made of it, or null when one can.</summary>
         internal string WhyNot(long nowUtc)
         {
@@ -170,7 +173,7 @@ namespace TacSim.UI
             if (ways.Count > 0)
                 Segments(Field("via", "Route", null), "via", ways.Select(way => new TacSimKitChoice(way.Id, $"Via {way.Label}")).Prepend(new TacSimKitChoice(string.Empty, "The fastest")).ToList(), _depart.Via, 0f, Wide, id => _depart.Via = id);
             string burns = _depart.Fuel.Length == 0 && _depart.ArrivesUtc(now) is long there
-                ? $"If the ship leaves too late for {TacSimOwnTime.Clock(there).Substring(0, 5)}, it sails as soon as it can and may burn all the fuel that it can spare. A limit prevents that." : null;
+                ? $"{TacSimDepartFields.TooLateFor(there)} A limit prevents that." : null;
             Typed(Field("fuel", "Most fuel to burn", burns), "fuel", new TacSimKitFieldLook { Hint = "no limit", Unit = "t", Words = _depart.Fuel, IsWrong = _depart.Fuel.Length > 0 && TacSimEconomyParsers.WholeOf(_depart.Fuel, TacSimEconomyParsers.MaxOrderAmount) == null }, 0f, Wide, words => _depart.Fuel = words);
         }
     }

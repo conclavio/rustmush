@@ -233,7 +233,7 @@ namespace TacSim.Tests
         }
 
         /// <summary>The recorded ship is on the charter, and the share of a sale stands in the papers.</summary>
-        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\",\"credit\"]}";
+        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\"]}";
 
         [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
@@ -1153,70 +1153,5 @@ namespace TacSim.Tests
         }
 
         // ---- The proving bench ------------------------------------------------------------------------------
-
-        [Test]
-        public void TheProvingBenchReadsItsFeed_AndTheReportPageByPage()
-        {
-            _server.Frames["mind.bulk"] = JsonNode.Parse(@"{""schema"":{""id"":""mind.bulk"",""version"":1},""report"":null,""runs"":[
-                {""run"":11,""state"":""cancel_requested"",""games"":20,""charged_unit_ms"":0,""can_cancel"":true,""can_forget"":false},
-                {""run"":10,""state"":""running"",""games"":20,""charged_unit_ms"":66000,""can_cancel"":true,""can_forget"":false},
-                {""run"":9,""state"":""complete"",""games"":30,""can_cancel"":false,""can_forget"":true}]}");
-            _server.Frames["mind.bulk run"] = JsonNode.Parse(@"{""schema"":{""id"":""mind.bulk"",""version"":1},""runs"":[],""report"":{""run"":9,""page"":1,""pages"":2,""lines"":[""Win rate: 63.3% (19-11)"",""Seeds: 15""]}}");
-            OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetBenchOpen(true);
-            _sent.Clear();
-            Follow();
-            CollectionAssert.Contains(_server.Asked, "mind.bulk {}");
-            StringAssert.Contains("[PROVE #10] running · 20 games · 1.1 unit-min", Words("ProvingRunCard_10"));
-            StringAssert.Contains("30 games · unknown unit-min", Words("ProvingRunCard_9"));
-            CollectionAssert.AreEqual(new[] { "CANCEL" }, Card("ProvingRunCard_10").GetComponentsInChildren<Button>(true).Select(Label));
-            CollectionAssert.AreEqual(new[] { "REPORT", "FORGET" }, Card("ProvingRunCard_9").GetComponentsInChildren<Button>(true).Select(Label));
-            Assert.AreEqual(0, Card("ProvingRunCard_11").GetComponentsInChildren<Button>(true).Length);
-
-            _server.Asked.Clear();
-            Button("ProvingRunCard_9", "REPORT").onClick.Invoke();
-            StringAssert.Contains("Loading...", Words("ProvingReportCard"));
-            _server.Pass(AnsweredMs);
-            StringAssert.Contains("[REPORT #9 P1/2] Win rate: 63.3% (19-11)\nSeeds: 15", Words("ProvingReportCard"));
-            Button("ProvingReportCard", "NEXT P").onClick.Invoke();
-            _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { @"mind.bulk {""run"":9,""page"":1}", @"mind.bulk {""run"":9,""page"":2}" }, _server.Asked);
-            CollectionAssert.IsEmpty(_sent);
-            Button("ProvingRunCard_10", "CANCEL").onClick.Invoke();
-            Button("ProvingRunCard_10", "CONFIRM").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "@mind/cancel 10" }, _sent);
-            _server.Pass(AnsweredMs);
-
-            // No hint tells of a run, so the bench reads its list again after the act.
-            _sent.Clear();
-            var started = _server.Frames["mind.bulk"].Clone();
-            started["runs"].Add(JsonNode.Parse(@"{""run"":12,""state"":""queued"",""games"":20,""can_cancel"":true,""can_forget"":false}"));
-            _server.Frames["mind.bulk"] = started;
-            _coord.Hud.GetComponentsInChildren<InputField>(true).First(input => input.GetComponentsInChildren<Text>(true).Any(t => t.text == "Your mind")).text = "scout";
-            Press("Prove");
-            Press("CONFIRM RUN");
-            StringAssert.StartsWith("@mind/prove ", _sent.Single());
-            _server.Pass(AnsweredMs);
-            StringAssert.Contains("[PROVE #12] queued", Words("ProvingRunCard_12"));
-        }
-
-        [Test]
-        public void AnAnswerThatChangesNothingOnTheIndustryTab_LeavesItsCardsAndThePicksAlone()
-        {
-            Bay(TacSimBayRows.Row(string.Empty, TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)));
-            OpenTrade(TradeTerminalTab.Industry);
-            Desk.BayPickForTests("armor:hull").onClick.Invoke();
-            int drawn = Desk.IndustryDrawCount;
-            _server.Change("port.trade/ship", "port.trade/locker", "port.trade/balance", "port.fleet/hulls");
-            Follow();
-            _server.Panel("scenes", "keyframe", JsonNode.Parse("null"));
-            Follow();
-            Desk.RefreshIndustryCards();
-            Assert.AreEqual(drawn, Desk.IndustryDrawCount);
-            Section("port.trade", "ship")["stowage"]["tank_kg"] = JsonNode.FromLong(9_000);
-            _server.Change("port.trade/ship");
-            Follow();
-            Assert.Greater(Desk.IndustryDrawCount, drawn);
-        }
     }
 }

@@ -60,7 +60,7 @@ namespace TacSim.Tests
             return view;
         }
 
-        private static string[] Pills(TradeCallStage stage) => Enum.GetNames(typeof(TacSimSailingPage)).Select(name => Named(stage, $"{TacSimSailingDesk.ViewsName}_{name}").GetComponentInChildren<Text>().text).ToArray();
+        private static string[] Pills(TradeCallStage stage) => Enum.GetNames(typeof(TacSimSailingPage)).Where(name => name != nameof(TacSimSailingPage.Tonight)).Select(name => Named(stage, $"{TacSimSailingDesk.ViewsName}_{name}").GetComponentInChildren<Text>().text).ToArray();
         private static Transform Named(TradeCallStage stage, string name) => stage.Hud.GetComponentsInChildren<Transform>(true).First(one => one.name == name);
         private static Button Again(TradeCallStage stage) => Named(stage, TacSimSailingDesk.AgainName).GetComponent<Button>();
         private static (bool, TradeTerminalTab, TacSimSailingPage) At(TacSimHudController hud) => (hud.IsTradePanelOpen, hud.ActiveTradeTab, hud.Sailing.Page);
@@ -95,7 +95,7 @@ namespace TacSim.Tests
             var views = Enum.GetValues(typeof(TacSimSailingPage)).Cast<TacSimSailingPage>().ToDictionary(page => page, page => Put(stage, page));
             hud.OpenSailing(TacSimSailingPage.Departure);
             CollectionAssert.AreEqual(new[] { new Vector2(1066f, 617f) }, views[TacSimSailingPage.Departure].Drawn, "one opening draws it once");
-            CollectionAssert.AreEqual(new[] { false, true, false }, views.Values.Select(view => view.IsShown));
+            CollectionAssert.AreEqual(new[] { false, true, false, false }, views.Values.Select(view => view.IsShown));
             hud.Sailing.Put(new Band());
             hud.Sailing.Draw();
             Assert.AreEqual(new Vector2(1066f, 563f), views[TacSimSailingPage.Departure].Drawn.Last());
@@ -108,6 +108,28 @@ namespace TacSim.Tests
             hud.Sailing.Draw();
             Assert.AreEqual(drawn, views[TacSimSailingPage.Departure].Drawn.Count, "nobody sees it");
             Assert.AreEqual((0, 0), (views[TacSimSailingPage.Runs].Drawn.Count, views[TacSimSailingPage.Plan].Drawn.Count));
+        });
+
+        [Test]
+        public void TonightHasNoPillOfItsOwn_AndThatOfTheRunsIsLitAndLeadsBack() => With(stage =>
+        {
+            var hud = stage.Hud;
+            var view = Put(stage, TacSimSailingPage.Tonight);
+            hud.OpenSailing(TacSimSailingPage.Tonight);
+            Assert.AreEqual(1, view.Drawn.Count);
+            Assert.IsFalse(hud.GetComponentsInChildren<Transform>(true).Any(one => one.name == $"{TacSimSailingDesk.ViewsName}_{nameof(TacSimSailingPage.Tonight)}"));
+            Color InkOf(TacSimSailingPage page) => Named(stage, $"{TacSimSailingDesk.ViewsName}_{page}").GetComponentInChildren<Text>().color;
+            Color lit = InkOf(TacSimSailingPage.Runs), rest = InkOf(TacSimSailingPage.Departure);
+            Assert.AreNotEqual(lit, rest);
+            Assert.AreEqual(rest, InkOf(TacSimSailingPage.Plan));
+            // It asks for the bulletin and the chart, as the runs do.
+            int charts = 0;
+            hud.OnSkyChartWanted += () => charts++;
+            Again(stage).onClick.Invoke();
+            Assert.AreEqual(1, charts);
+            Named(stage, $"{TacSimSailingDesk.ViewsName}_{nameof(TacSimSailingPage.Runs)}").GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual(TacSimSailingPage.Runs, hud.Sailing.Page);
+            Assert.AreEqual(lit, InkOf(TacSimSailingPage.Runs));
         });
 
         [TestCase(null, 0, "Filed plan")]

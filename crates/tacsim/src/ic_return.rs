@@ -246,7 +246,7 @@ fn clear_room(w: &mut World, who: ObjId) -> Result<(), WorldError> {
 }
 
 /// The atlas entry id of `room`, when the atlas made it (`room.c05_concourse`).
-fn room_entry(w: &World, room: ObjId) -> Option<CanonicalId> {
+pub(crate) fn room_entry(w: &World, room: ObjId) -> Option<CanonicalId> {
     let atlas = w.module_state::<mush_atlas::AtlasState>()?;
     Some(atlas.records.roomgeo.get(&room)?.key.entry.clone())
 }

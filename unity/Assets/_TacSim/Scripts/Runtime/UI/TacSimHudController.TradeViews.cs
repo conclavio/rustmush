@@ -101,6 +101,7 @@ namespace TacSim.UI
             _tradeHelp.Follow();
             if (ActiveTradeTab == TradeTerminalTab.Exchange) Exchange.Follow();
             else if (ActiveTradeTab == TradeTerminalTab.Sailing) Sailing.Follow();
+            else if (ActiveTradeTab == TradeTerminalTab.Industry) Works.Follow();
         }
     }
 }

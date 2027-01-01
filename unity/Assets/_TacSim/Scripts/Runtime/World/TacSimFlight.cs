@@ -58,11 +58,12 @@ namespace TacSim.World
             _parts.Select((part, index) => (part.Kind, (float)(StartOf(index) / (double)_parts.Last().Until), (float)(part.Until / (double)_parts.Last().Until))).ToList();
 
         /// <summary>What the drive does now and what comes next, for the panels of this client alone: `Coast, brakes in 2 h 46 min`.</summary>
-        public string NowWords(float progress01)
+        /// <param name="isTimed">False while the clock of the game stands. Then nobody knows when the next part begins: `Coast`.</param>
+        public string NowWords(float progress01, bool isTimed = true)
         {
             var (at, index) = Find(progress01);
             var (kind, until) = _parts[index];
-            if (kind == Part.Brake) return "Brake";
+            if (kind == Part.Brake || !isTimed) return kind.ToString();
             long minutes = Math.Max(1L, (long)Math.Floor((until - at) / TacSimIcRate.Now / 60.0));
             string left = minutes < 60L ? $"{minutes} min" : $"{minutes / 60L} h {minutes % 60L:00} min";
             return kind == Part.Coast ? $"Coast, brakes in {left}"

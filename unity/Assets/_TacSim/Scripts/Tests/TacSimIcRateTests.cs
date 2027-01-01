@@ -50,19 +50,17 @@ namespace TacSim.Tests
             var status = JsonNode.Parse(@"{ ""location"": { ""extract_from_ic"": 13000 } }");
             var hulls = JsonNode.Parse(@"{ ""rows"": [{ ""voyage"": { ""legs"": [{ ""due_ic"": 13000 }] } }] }");
             var scan = TacSimRigDoing.Read(JsonNode.Parse(@"{ ""doing"": { ""kind"": ""scan"", ""started_ic"": 1000, ""due_ic"": 13000 } }"));
-            (string, double, double, double, double, string, int) All() => (
+            (string, double, double, double, double, string) All() => (
                 TacSimTradeAndShipState.FormatRealTransitDuration(864_000),
                 // These ask again a minute after the time has passed, and the first a second later still.
                 TacSimMarketBooks.NextTimeIn(charge, frame).Value - 61,
                 TacSimTreasury.NextTimeIn(charge, frame).Value - 60,
                 TacSimFieldDesk.ExtractsIn(status, frame).Value,
                 TacSimVoyageLegs.NextIn(hulls, frame).Value - 60,
-                scan.OnButton(1_000),
-                // A charter ends after 7 real days.
-                TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(new TacSimTradeAndShipState(), CharterFeed.Statement(), TacSimBayRows.Of()).DormancyIcDays);
-            Assert.AreEqual(("~10h real", 500.0, 500.0, 500.0, 500.0, "Scanning, 8:20", 7 * 24), All());
+                scan.OnButton(1_000));
+            Assert.AreEqual(("~10h real", 500.0, 500.0, 500.0, 500.0, "Scanning, 8:20"), All());
             Says("100");
-            Assert.AreEqual(("~2h 24m real", 120.0, 120.0, 120.0, 120.0, "Scanning, 2:00", 7 * 100), All());
+            Assert.AreEqual(("~2h 24m real", 120.0, 120.0, 120.0, 120.0, "Scanning, 2:00"), All());
         }
 
         [Test]

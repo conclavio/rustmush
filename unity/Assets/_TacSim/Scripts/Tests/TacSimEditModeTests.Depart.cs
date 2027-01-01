@@ -273,7 +273,7 @@ namespace TacSim.Tests
                 hud.SolarMap.ApplyChartFrame(chartFrame);
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
 
-                // 1. Wrecked hull disables SolarMap QUEUE DEPART and Helm Flight Bar DEPART
+                // 1. Wrecked hull disables SolarMap QUEUE DEPART. TacSimHelmBerthTests has the button at the helm
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
@@ -282,11 +282,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, solarCmds.Count, "Wrecked hull must block SolarMap DispatchQueueDepart");
 
                 hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 5f, space: space);
-                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
-                Assert.AreEqual("HULL WRECKED", hud.HelmDepartPrimaryLabelSnapshot);
                 StringAssert.Contains("HULL WRECKED", hud.HelmPrimarySummarySnapshot);
 
-                // 2. Restored hull + active 6-DOF docking disables departure across SolarMap and Helm Bar
+                // 2. Restored hull + active 6-DOF docking disables departure on the SolarMap, and the bar at the helm says what goes on
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
                 space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jw.1"", ""target_label"": ""Ceres Bay 2"",
@@ -296,8 +294,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
                 Assert.AreEqual("Docking", hud.SolarMap.DepartButtonLabelSnapshot);
                 hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 6f, space: space);
-                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
-                Assert.AreEqual("DOCKING ACTIVE", hud.HelmDepartPrimaryLabelSnapshot);
+                StringAssert.Contains("6-DOF DOCKING ACTIVE", hud.HelmPrimarySummarySnapshot);
                 space.StopDockingSession();
 
                 // 3. Under way disables SolarMap QUEUE DEPART

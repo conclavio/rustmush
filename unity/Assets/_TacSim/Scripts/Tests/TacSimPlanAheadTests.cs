@@ -233,20 +233,11 @@ namespace TacSim.Tests
 
         // ---- No port that nobody picked -----------------------------------------------------------------------------
 
-        private static string Helm(TradeCallStage stage)
-        {
-            stage.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            stage.Hud.UpdateVoyageTransitBar(stage.Trade, isOrbitalCamera: false, unscaledTimeS: 5f, space: null);
-            return stage.Hud.HelmDepartPrimaryLabelSnapshot;
-        }
-
         [Test]
         public void WithoutAPick_NothingNamesAPort() => With(stage =>
         {
             var (hud, trade) = (stage.Hud, stage.Trade);
-            Assert.AreEqual((string.Empty, (string)null, (string)null), (trade.SelectedDestinationPort, hud.BoundPort, hud.DepartsFor));
-            Assert.AreEqual("Depart", Helm(stage));
-            CollectionAssert.Contains(hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(text => text.text), "Plan");
+            Assert.AreEqual((string.Empty, (string)null), (trade.SelectedDestinationPort, hud.BoundPort));
             hud.OpenSailing(TacSimSailingPage.Departure);
             StringAssert.Contains("Pick a place to see its flights.", hud.SailingOutputSnapshot);
             Assert.IsFalse(hud.IsSailingUndockInteractable);
@@ -257,7 +248,7 @@ namespace TacSim.Tests
 
             trade.PickTrip("luna");
             hud.RefreshTradeTerminal();
-            Assert.AreEqual(("luna", "DEPART -> LUNA"), (hud.DepartsFor, Helm(stage)));
+            Assert.AreEqual("luna", hud.BoundPort);
             hud.TriggerSailingQueueDepartForTests();
             CollectionAssert.AreEqual(new[] { "depart luna" }, hud.PlanDraft.Orders.Select(order => order.Typed));
         });
@@ -266,10 +257,10 @@ namespace TacSim.Tests
         public void ThePortThatIsTheOnlyOne_NeedsNoPick() => With(stage =>
         {
             PassageFeed.ClearsOnlyFor("stickney");
-            Assert.AreEqual(("stickney", "stickney", "DEPART -> STICKNEY"), (stage.Trade.Passages.Next(stage.Trade.SelectedDestinationPort), stage.Hud.DepartsFor, Helm(stage)));
+            Assert.AreEqual(("stickney", "stickney"), (stage.Trade.Passages.Next(stage.Trade.SelectedDestinationPort), stage.Hud.BoundPort));
             PassageFeed.ClearsOnlyFor("stickney", "luna");
             stage.Trade.SelectedDestinationPort = "titan";
-            Assert.IsNull(stage.Hud.DepartsFor, "the picked port cannot be reached, and nobody picked another one");
+            Assert.IsNull(stage.Hud.BoundPort, "the picked port cannot be reached, and nobody picked another one");
         });
 
         private static string QuestTo(string port, string title = "A run") => TradeCallStage.Quest(TradeCallStage.Step("trade", "metals", 60, $@"""origin"":""ceres"",""destination"":""{port}""", @"{""have"":0,""need"":60,""stage"":""sell""}").Replace(@"""instructions"":""""", $@"""instructions"":""+ship/plan {port}"""), title: title);
@@ -280,12 +271,12 @@ namespace TacSim.Tests
             var (hud, trade) = (stage.Hud, stage.Trade);
             stage.Quests(QuestTo("stickney"));
             hud.OpenTerminal(TradeTerminalTab.Sailing);
-            Assert.AreEqual(("stickney", (string)null, "stickney"), (trade.SelectedDestinationPort, trade.PickedTrip, hud.DepartsFor));
+            Assert.AreEqual(("stickney", (string)null, "stickney"), (trade.SelectedDestinationPort, trade.PickedTrip, hud.BoundPort));
             hud.CloseTradeTerminal();
             Assert.AreEqual("stickney", trade.SelectedDestinationPort);
-            // The quest is over: a button that departs must not go on for it.
+            // The quest is over: nothing that departs must go on for it.
             stage.Quests();
-            Assert.AreEqual((string.Empty, (string)null), (trade.SelectedDestinationPort, hud.DepartsFor));
+            Assert.AreEqual((string.Empty, (string)null), (trade.SelectedDestinationPort, hud.BoundPort));
 
             stage.Quests(QuestTo("stickney"));
             trade.PreferredVia = "kirkwood_depot";
@@ -324,23 +315,14 @@ namespace TacSim.Tests
 
     public sealed partial class TacSimPortFeedTests
     {
-        /// <summary>With several ports to choose from the quick bar does not choose, and a lost connection takes no order away.</summary>
+        /// <summary>A lost connection takes no order away.</summary>
         [Test]
-        public void TheQuickBarOpensTheDesk_AndALostConnectionKeepsTheOrders()
+        public void ALostConnectionKeepsTheOrders()
         {
             OpenClient();
             Follow();
-            var frame = _server.Frames[PortFeedStore.PassageFeed];
-            var other = frame["destinations"].AsArray()[0].Clone();
-            other["venue"] = JsonNode.FromString("luna");
-            frame["destinations"].Add(other);
-            Trade.Passages.Refresh();
-            Follow();
             _sent.Clear();
-            _coord.ExecutePlayerCommand("action:undock_selected");
-            CollectionAssert.IsEmpty(_sent);
-            Assert.AreEqual((true, TradeTerminalTab.Sailing), (_coord.Hud.IsTradePanelOpen, _coord.Hud.ActiveTradeTab));
-
+            _coord.ExecutePlayerCommand("ui:open_sailing");
             _coord.Hud.PlanDraft.Add("New", new[] { "+ship/order stop" });
             _server.Client.SendLine("say \u0001");
             Assert.AreEqual(1, _coord.Hud.PlanDraft.Orders.Count, "a line was refused");

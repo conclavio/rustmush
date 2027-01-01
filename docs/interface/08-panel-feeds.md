@@ -39,7 +39,7 @@ each kind on the board and four that the player took, `port_jobs_passage.json` w
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in twenty-eight more files, each with only the sections
+What that captain has none of, or did not ask for, is in twenty-nine more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -48,6 +48,7 @@ it is about:
 | `port_fleet_plan.json` | A sailing plan that has not begun, with what each of its trades would do |
 | `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
 | `port_industry_recipe.json` | One hull at the yard, asked for by `recipe`: the quote of an order, and her price for an organization |
+| `port_industry_organizations.json` | The works and the yard to one who acts for an organization, which they may order for |
 | `port_industry_core_shop.json` | The fitting shop to a player who stands at its counter with a core in hand, a hull of theirs there and an offer that they made |
 | `port_finance_assets.json` | `assets` to the owner of a thing that is lent, reported stolen and owed on, and that goes into their locker |
 | `port_finance_lost_ship.json` | `vaults` and `lots` to the owner of a lost ship, whose cargo can be brought into their locker |
@@ -1582,6 +1583,7 @@ the [orders of the bridge](#what-the-reader-may-order) are a list in `space.cock
 | | `can_cancel` | `cancel_blocked_text` | `+works/cancel <order>` |
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
+| A row of the `organizations` of a facility | `may_order` | `order_blocked_text` | `+works/order <recipe>=org:<organization_id>`, or `+yard` |
 | A row of `organizations` in the `fund` of a recipe | `can_fund` | `fund_blocked_text` | `+yard/fund <recipe>=org:<organization_id>` |
 | `end_user` in `port.operations` | `can_apply` | `apply_blocked_text` | `+enduser/apply go` |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
@@ -1678,7 +1680,7 @@ work them out. Send `hull_id` to get them for another hull.
 | `condition` | The state of the whole hull: `"operational"`, `"immobile"`, `"unarmed"`, `"disabled"`, `"wreck"` or `"irrecoverable"` |
 | `structure_damage` | A line about the inner structure of her sections, and of nothing else. It is null for a ship that has lost her armor or has a jammed mount, so it never says that she is whole |
 | `right` | What the player may have done to her: `kind` is `"title"`, `"grant"`, `"lessee"`, `"salvor"` or `"retrieval"`. Null when they hold no right. `standing` is the same word, but for a ship that the player acts from it is the word of `+ship` |
-| `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why |
+| `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why. `workshop_name` is the room of the workshop, whether she is docked at its port or berthed in it, and `room_entry` the entry of that room on the map of its station. Both are null for a carrier's bay |
 | `sections`, `components` | Her sections with their points, and the part in each slot with the rounds of its magazine. A section is `"intact"` while its inner structure is, so judge its armor by `points` and `points_max`. `part` is what the workshop stocks for the slot, with its price |
 | `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig. The last row is her decoy canisters: its `mount` is `"decoys"`, and its `good` is `"decoy_canister"`, which is drawn and bought as any other magazine's is |
 | `held_for` | Whom she is held for, after a claim on her was vacated |
@@ -1746,7 +1748,7 @@ world with no fitting shop. All of it is the player's own.
 
 | Key | Meaning |
 | --- | --- |
-| `shop_name`, `place_name` | The shop and where it stands. `place_name` is null when nobody can go there |
+| `shop_name`, `place_name` | The shop and where it stands. `place_name` is null when nobody can go there. `place_entry` is the entry of that room: two stations can have a room of one name, and their entries differ |
 | `classes` | What a core of each `class`, `"I"` to `"III"`, costs to have made, and how long it takes |
 | `cores` | The governed cores in the player's hands. `sale_credit_minor` is what the shop pays for one, null while it would not buy it, and `fit_ic_hours` how long a fitting takes |
 | `fit` | The fee of a fitting, and the `hulls` at the shop that are titled to the player. Null while they hold no core. `hulls` is empty for one who does not stand at the shop |

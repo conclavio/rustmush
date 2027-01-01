@@ -9,7 +9,7 @@ namespace TacSim.UI
 {
     /// <summary>
     /// The books of a trader as `port.finance` sends them: what they owe, what they have listed and ordered, and what a good
-    /// cost here before and costs now. The History tab draws them, and the advisor on the Industry tab reckons with them.
+    /// cost here before and costs now. The History tab draws them.
     /// The rules of the feed are in `docs/interface/08-panel-feeds.md`.
     /// </summary>
     internal static class TacSimMarketBooks
@@ -34,11 +34,9 @@ namespace TacSim.UI
             {
                 Id = row.Str("id"),
                 AmountText = row.Str("amount_text", TacSimFeedWords.Unknown),
-                AmountMinor = Minor(row, "amount_minor"),
                 Creditor = row["counterparty"].IsObject ? row["counterparty"].Str("name", TacSimFeedWords.Unknown)
                     : row.ContainsKey("counterparty") ? row.Str("cause", TacSimFeedWords.Unknown) : TacSimFeedWords.Unknown,
                 IsDelinquent = row.Str("status") == "delinquent",
-                IsPaidByHand = row.Bool("in_debts"),
                 // Nobody pays what they were not told (Q-53-7).
                 Pay = row["amount_text"].IsNull
                     ? NamedGate(row, "can_pay").Off("The server did not say how much it is.")

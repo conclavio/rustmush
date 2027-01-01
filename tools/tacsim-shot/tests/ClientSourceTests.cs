@@ -30,6 +30,7 @@ public sealed class ClientSourceTests
 
     private static readonly (string Enum, string[] Names)[] Tables =
     [
+        ("TacSimActiveStage", TacSimStateExtractor.StageNames),
         ("ChatLogTab", TacSimStateExtractor.ChatLogTabNames),
         ("LogSource", TacSimStateExtractor.LogSourceNames),
         ("TradeTerminalTab", TacSimStateExtractor.TradeTerminalTabNames),
@@ -119,6 +120,7 @@ public sealed class ClientSourceTests
         ["studioInst"] = "TacSimContentStudioModal",
         ["studioCls"] = "TacSimContentStudioModal",
         ["econ"] = "TacSimEconomyPanels",
+        ["works"] = "TacSimWorksTab",
         ["qj"] = "TacSimQuestJournal",
         ["cs"] = "TacSimCharacterSheet",
         ["inv"] = "TacSimInventoryModal",

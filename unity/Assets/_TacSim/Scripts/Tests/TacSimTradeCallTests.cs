@@ -1171,11 +1171,9 @@ namespace TacSim.Tests
             stage.Quests(Order(Count(0, 0, "order")));
             stage.Hud.QuestJournal.ObserveRoom("#1", "room.c08_chandlery");
             stage.Open(TacSimTradeView.Spreads);
-            // The works leads the list again, as when the tracker opens it.
-            var list = stage.Hud.EconomyPanels.IndustryListForTests.List;
-            list.anchoredPosition = new Vector2(0f, 300f);
+            stage.Hud.Works.Host.Turn("CoreShop");
             stage.Press();
-            Assert.AreEqual((true, TradeTerminalTab.Industry, 0f), (stage.Hud.IsTradePanelOpen, stage.Hud.ActiveTradeTab, list.anchoredPosition.y));
+            Assert.AreEqual((true, TradeTerminalTab.Industry, "Refining"), (stage.Hud.IsTradePanelOpen, stage.Hud.ActiveTradeTab, stage.Hud.Works.OpenSection), "the section of the recipe");
             stage.Hud.QuestJournal.ObserveRoom("#1", "room.c07_exchange");
             stage.Open();
             stage.Press();

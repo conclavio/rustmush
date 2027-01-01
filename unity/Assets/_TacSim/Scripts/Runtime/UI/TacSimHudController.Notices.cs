@@ -30,7 +30,7 @@ namespace TacSim.UI
 
         private void BuildNotices()
         {
-            _updateChip = new TacSimUpdateChip(_hudRoot.transform, _uiFont, () => PanelBar?.Menu?.Fate ?? string.Empty, () => TacSimClientUpdater.CanSwapItself,
+            _updateChip = new TacSimUpdateChip(_hudRoot.transform, _uiFont, () => PanelBar?.Menu?.FateOfShip ?? string.Empty, () => OrdersNotFiled, () => TacSimClientUpdater.CanSwapItself,
                 () => OnClientUpdateInstallRequested?.Invoke());
             _mailNotice = new TacSimMailNotice(_hudRoot.transform, _uiFont, () => PanelBar.HasCap("Nav_Social"));
         }
@@ -157,6 +157,13 @@ namespace TacSim.UI
         {
             ShowUpdateInBanner(words, works: true);
             _updateChip?.ShowStep(step, done, words);
+        }
+
+        /// <summary>The new client is on the disk, and the game waits with its restart for a press of the player.</summary>
+        internal void ShowUpdateReady()
+        {
+            ShowUpdateInBanner("The new client is ready. The game closes and restarts.", works: false);
+            _updateChip?.ShowReady();
         }
 
         internal void ShowUpdateEnd(ClientUpdateEnd end, string words)

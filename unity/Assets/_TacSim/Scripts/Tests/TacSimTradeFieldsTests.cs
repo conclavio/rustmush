@@ -34,9 +34,9 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var fields = new List<InputField>();
                 var starts = new List<string>();
-                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody,
+                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody,
                     TacSimSecondPressTests.Part(root, "SailingTabBody"), TacSimSecondPressTests.Part(root, "ExchangeTabBody") })
-                    // The limit of an order is that of its row, which writes it at each draw.
+                    // The limit of an order is that of its row, which writes it at each draw. So are the fields of the works (TacSimWorksWholeTests).
                     foreach (var f in body.GetComponentsInChildren<InputField>(true).Where(field => field.name != "PlanLimit_Field"))
                     {
                         fields.Add(f);

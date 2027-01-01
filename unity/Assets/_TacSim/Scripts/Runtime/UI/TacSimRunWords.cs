@@ -55,6 +55,9 @@ namespace TacSim.UI
         internal const string NoFlight = "No flight time", NoPrices = "no prices yet", NoGain = "No good sells for more elsewhere than it costs here.";
         internal const string NoHour = "An hour reads like 07:10.", HourIsOver = "That hour has passed.";
         internal const string NotOpened = "Press a run to see what it costs and what is left.";
+        /// <summary>The same with a night picked, or an hour typed: a night starts with a run too.</summary>
+        internal const string NotOpenedForNight = "Press a run to see what it costs and what is left, and to plan the night with it.";
+        internal const string PlanTheNight = "Plan the night";
         internal const string Limits = "The orders get price limits: 5% over the price here, 10% under the price there. You can change them before you file.";
         internal const string AtAPad = "No trade run starts at a landing site.", InFreeFlight = "Runs start at a port, and the ship is in free flight.", AtNoPort = "Runs start at a port, and the ship lies at none.", NobodyAtAPort = "Runs start at a port.";
         private const string Gains = "Goods that sell for more there than they cost here.", LeftIs = "What is left is before the berth, the duty and the Co-op's share.", Losses = "A run that loses money after fuel stands here too.";
@@ -124,6 +127,9 @@ namespace TacSim.UI
         }
 
         internal static string SitesWords(TacSimRunSites sites) => $"{sites.Count} landing {(sites.Count == 1 ? "site" : "sites")} on {sites.Body}";
+
+        /// <summary>Under a run, here and in the list of the page Tonight.</summary>
+        internal static string PricesOf(TacSimSpreadRun run) => $"buy at {TacSimTradeWords.Number(run.AskMinor)}, sells at {TacSimTradeWords.Number(run.BidMinor)} · buyer takes {TacSimTradeWords.Amount(run.Takes, run.Unit)}";
 
         // ---- The opened run -----------------------------------------------------------------------------------------
 

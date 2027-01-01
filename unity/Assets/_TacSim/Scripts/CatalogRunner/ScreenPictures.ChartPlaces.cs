@@ -274,6 +274,8 @@ namespace TacSim.Tests
             Tank(stage, 22, 96);
             Passage(stage, "ceres", 22, 96, burn: 1, days: 1, needsFuel: 1, needsDays: 1, secs: 5_610, blocked: "Rig 1 is out on Ahuna Flank; the Salt Moth lifts only with every rig in her bay: +tv/1 recover brings it in.");
             var frame = stage.Server.Frames[PortFeedStore.PassageFeed];
+            // No fuel is sold on a pad, so none is kept for maneuvers.
+            frame["passage"]["maneuver_t"] = JsonNode.FromLong(0);
             frame["from"] = JsonNode.Parse(@"{""port"":""ahuna_port"",""port_name"":""Ahuna Flank"",""venue"":""ahuna""}");
             frame["destinations"] = JsonNode.Parse(@"[{""venue"":""ceres"",""port"":""ceres_port"",""port_name"":""Ceres Freeport"",""is_site"":false,""about"":null,""via_options"":[]}]");
         }

@@ -57,7 +57,7 @@ in `Scripts/Runtime/UI`.
 | L | scenes, contacts, factions, territory | `TacSimSceneAndIntelModal` |
 | F1 or ? | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
 | F9, F11 | hide the HUD; full screen | `TacSimDisplayOptions` |
-| F10 | mind market, holdings, workshop and live trace | `TacSimMindTerminal` |
+| F10 | mind market, holdings and the seal of a ship, workshop, live trace, proving bench | `TacSimMindTerminal` |
 | F12 | report a bug, with a screenshot | `TacSimBugReportModal` |
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
 | PageUp, PageDown | scroll the chat, as the mouse wheel does | `TacSimCommsLog` |
@@ -78,6 +78,9 @@ characters have a Quit button of their own, with one press. A talk, a question, 
 target, and only then opens the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press,
 send `QUIT`, and wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the
 server then keeps the character in the world for some minutes, as after a lost connection.
+- **Orders that are not filed are lost with the way out** (`TacSimNotFiled`), so the menu says how many there are as soon as it opens, over "Change character":
+  `3 orders are not filed, 2 of them for the Passenger Moth`, with `Show` for those of the ship that the player commands. The first press of each
+  way out names them again. With fewer of them the press still counts, and with more it asks anew. The X of the window asks nothing (ruled by the owner).
 - **In every window the first Esc leaves the field**, the typed words stay in it, and a first press waits no longer. The next Esc
   closes the window. That holds for the palette, the options and the studio too, but an empty palette closes at once. On the sign-in Esc only leaves the field.
 - **One place has this rule**: the engine would put the old text back on Esc, and `TacSimPlainField` does not. A new field needs
@@ -143,8 +146,8 @@ of the hull. The room of the player has a box and `You`. The room of the quest i
 a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. The open
 steps of the tracked quest stand on their rooms as numbers, the same as in the tracker. A license can be got anywhere and
 has none, and neither has a landing site. A press on a room walks there. Short names come from the exits that lead into a
-room. At the helm, on the ground and in the arena the strip at the top, the frame of the player and the minimap are there
-instead.
+room. At [the quiet helm](#the-helm) the place stands there too, with the card of the ship under it in place of the map. In a fight,
+on the ground and in the arena the strip at the top, the frame of the player and the minimap are there instead.
 
 **The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
 out. Without a ship it says `No charter · no ship`.
@@ -161,7 +164,7 @@ the side panel already. An amber key is a quest, a red one is blocked and says w
 
 **On foot the acts of the room stand on the keys 1 to 9** in one panel in the middle (`TacSimQuickBar`), in two rows at most,
 or three beside a side panel. An amber diamond marks what the quest asks for, red what is short of something, green what is
-ready. At the helm the older strip has the same words. Without a connection the acts that send something are off, and a line over the bar says why. With
+ready. At the quiet helm the same panel has the acts of the ship and begins beside the log. Without a connection the acts that send something are off, and a line over the bar says why. With
 the HUD hidden the keys 1 to 9 do nothing, E and F still work, and only the button that brings the HUD back is drawn. It says
 when the connection is lost.
 
@@ -313,16 +316,17 @@ tracker does.
 **The window** (`TacSimTerminal`) has the room beside the left column and grows with the screen. Its head says the place, the title of
 the open tab or shop, how full the ship is, and the player's credits. What nobody has told reads `unknown`. While the ship lies
 at another port, the head shows the locker here when it is open, and else says that no ship of the player is here.
-- **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and [the sailing plan](#the-sailing-plan). The code
-  of the three in the middle is in `TacSimEconomyPanels`.
+- **The five tabs** are the Exchange, the price history, jobs and crew, [works and yard](#the-works), and [the sailing plan](#the-sailing-plan). The code
+  of the history and the jobs is in `TacSimEconomyPanels`.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
 - **Esc** leaves a field first, as in every window, then closes the list of the shops or the help page, then the window. A run of trades
   goes on when a field is left. Closing the window in any way stops the run. The keys 1 to 9 pick nothing here.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
-- **On History, Jobs and Works the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
+- **On History and Jobs the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
   tab, and scrolls from there. The lists have the rest. It never moves a row under the mouse.
+- **`Refresh`** in the head asks again for what the open tab shows, on the Exchange and on the works.
 
 **The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
 four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
@@ -417,15 +421,50 @@ chart, a link in a view, or a warning about supplies. It is over at the arrival,
 For sale has one button for the fuel and the stores that the flight still needs. It buys both, or the one that the money covers.
 A purchase that leaves too little for them says so and is not held back.
 
+## The works
+
+The tab `Works & yard` (`TacSimWorksTab`) has a sidebar with twelve sections, and the link `Minds` to the window of the minds. `TacSimDeskHost` is
+the frame: the sidebar, the title, the band of the quest, the strip and the open section. Another tab can take it.
+- **It picks nothing for the player.** The recipes stand in the order of the works, ports by flight time, and each head names its order. No quote is open
+  before a press. The tab opens on the section that was open last, and a way in from a quest opens the section of its recipe.
+- **Every act goes through one desk** (`TacSimWorksTab.Acts`), with one id wherever it stands. After one press the band, the strip and the list all read
+  `Sent`, and a refusal of the server stands under the row of the act. What spends or cannot be undone takes a second press.
+- **`TacSimWorksState` reads the feeds** for all sections: where the player stands, the recipes of this port alone, the orders and the quote. The works can
+  give up a move long after the press. Its line is then kept under the row of its order until the next press on that order.
+
+**The six sections with recipes** (`TacSimWorksCatalogView`) show what goes in and what comes out, the time, how far the hold reaches and who buys the product.
+`Quote` opens the card beside the list, with the runs and, for who acts for an organization, whom the order is for. Nothing is booked before the second
+press. `Fund` pays out of a treasury at once, and the yard agent of the organization books the order later: until then the card says that it was sent. A section that this port does not have says where it is and lists its recipes without a button. Aboard and at no port the page says so.
+
+**The strip** over the recipes has up to two orders that lack goods or can be collected, that of the quest first. **`Your orders`** (`TacSimWorksOrders`) has all of them in
+groups, by whom they are for: the state as a word, the words of the server, a row for each good that is missing with its seller and price, and the
+acts. Whether what was made fits into the hold is worked out by the client, and the button reads `Room for 4 t` when it does not.
+
+**The band of the quest** stands under the title of every section. One button on the screen at most is amber: that of the band, or `Book` and the refit while
+they are the next step, and then the band has none.
+
+**The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Ship bay` has the work in the order of the workshop with boxes to tick,
+and one order for all that is ticked. `Core shop` has the cores, the registration and the private offers. `Posture and captives` has on what a mind flies the ship while the
+crew has no link, and whom the player holds. `Operations` has the declared operations, and a press on a row opens its terms, its units and its acts. `Walk to ...` beside an act
+that is off leads to the room where it can be done. The bay and the core shop go by the entry of the room that the server sends. The server sends none for the
+Co-op yard: its room is a constant of the client (`TacSimCoopYard.OfficeEntry`), and a test holds it to the lane.
+
+**A refusal is about what was asked for.** It goes with the next press, and also when the player turns to another hull, quote, offer or operation or types another amount
+(`TacSimActRefusals.Turned`). The log keeps it.
+
+**Elsewhere:** a mind is sealed in the window of the minds, which has the proving bench as its fifth tab. Nothing tells when a run of the bench is over, so
+`Refresh Runs` asks. A rig goes down the ramp with a mind from the vehicle bay, on a pad: name the mind (`filed:12`, `draft:name`) and press the button of the rig. The corridor atlas, the
+world clock and the rules packs are typed (`@corridor/show`, `@tacsim/time show`, `@tacsim/pack list`).
+
 ## The sailing plan
 
-The tab `Sailing plan` (`TacSimSailingDesk`) has three pages with a pill each. The band of the quest stands over all of them, with the words that
+The tab `Sailing plan` (`TacSimSailingDesk`) has three pages with a pill each, and a fourth, `Tonight`, that the runs lead to. The band of the quest stands over all of them, with the words that
 it has over the Exchange (`TacSimCallBand` draws both). The window opens on `Runs from here`, and keeps its page while it stays open. A way in
 from elsewhere names its page: the port in a link leads to `Departure`, the row of the plan in the Journal to `Filed plan`.
 
-**No port is picked by the client.** Where a ship can clear for several places and the player has picked none, the page reads `Pick a place`. The
-helm and the quick bar then read `Depart` and `Plan`, and open the page `Departure`. Where there is one place alone, it is that one. The port of
-the quest stands there while the player has picked none.
+**No port is picked by the client.** Where a ship can clear for several places and the player has picked none, the page reads `Pick a place`.
+Where there is one place alone, it is that one. The port of the quest stands there while the player has picked none. Neither of the two counts as picked at the helm, where
+`Depart` leaves.
 
 **Every new order waits under "To file"** (ruled on 2026-12-31), also a single one. Runs, Spreads, both charts, the works, the page `Departure` and the
 form put it there with one press on `Add to the plan`, and nothing is sent. So does a line of a quest or a talk that would file one
@@ -437,7 +476,7 @@ form put it there with one press on `Add to the plan`, and nothing is sent. So d
 - **An hour is kept as a moment.** A departure at an hour is written anew at each sending, as `HH:MM` up to 23 hours ahead and as `+Nm` beyond, so that
   check and file mean the same minute. When the game has read another hour, the row says so and `File` is off.
 - **An hour of arrival goes only with the next departure from this berth**, in every window (`WhyNotAddDeparture`). For a later one the server would take the
-  next such hour after the filing, and the ship could burn all its fuel for it.
+  next such hour after the filing, and the ship could burn all the fuel that it can spare for it.
 
 **Runs from here** (`TacSimRunsView`) lists each run of the free bulletin that starts where the ship lies, by flight time, then by port and good.
 Nothing is marked or opened for the player, and a run that loses money after its fuel stands there too, in red with its sign.
@@ -447,6 +486,28 @@ Nothing is marked or opened for the player, and a run that loses money after its
 - **The opened run** stands at the right, with its load, its flight and what is left. Its price limits are 5% over the price here and 10% under the
   price there, and the card says so.
 - **A run is off when the plan ends where no passage leads back to this port**, for the server would refuse the whole set.
+- **`Plan the night`** in its foot opens the page `Tonight` with this run and with the hour that is typed. It stands on every run that can be planned,
+  whatever time is picked.
+
+**Tonight** (`TacSimNightView`) is what the ship does while the player is logged off. The player types when they are back and picks a run. The page writes the
+whole set of orders, says what happens at which hour, and puts them under "To file" with one press. It checks and files nothing. The pill
+`Runs from here` is lit while it is open and leads back. The palette finds the page by "night", "log off", "away" and "sleep".
+- **The orders are** the purchase, a fill of fuel and one of provisions, the departure and the sale of the load (`BuildArbitrageLoopCommands`). When the plan ends
+  at another port they begin with the way back. Both fills are always there, without a price limit: one that needs nothing buys nothing, and a limit under the price of
+  that hour would keep the ship at the berth all night.
+- **The load and the limits follow the run** and the bulletin until the player types in that field. Then the field is the player's, until another run is picked.
+- **The hour is a moment** from when it was typed, also when it comes from the page Runs, and over midnight. `When I am back` puts that moment on the
+  departure. It is there only for the next departure from this berth.
+- **Two flights are known:** with what is aboard now, and with a full hold. Nothing that is bought makes the first shorter, so an arrival before it is off. Between the two
+  it is on, and a line says that the ship then goes as fast as it can and may take all the fuel that it can spare. Both hold only when nothing stands before these orders.
+- **Every hour of docking is "about".** When the ship docks ten minutes or more before or after the player is back, a line compares the two. To come back before
+  the ship docks is no fault, and no flight is marked or off for its length.
+- **No hour stands there** when other orders run first, when the plan waits for `Resume`, or when the player is ashore: the ship leaves only with its
+  captain aboard. The purchases are made and paid all the same when nothing before them waits for the player (`BuysComeFirst`).
+- **A load that cannot be had** (`Gets`) for the limit, the hold, the stock or the money has a red line. With `Hold the plan` the sentence under the orders then says that the ship
+  stays at the berth, and with `Take the part` how much of it comes along. The money for the flight is taken off only for the soonest arrival. For another one nobody knows it here.
+- **The rows read as they will on `Filed plan`.** They come from a draft of the page's own, so the orders under "To file" are not touched.
+- **After the press the run is gone from the page**, so that the same night is not added twice. The hour stays.
 
 **Departure** (`TacSimDepartureView`) has the place, the arrivals with what each takes, the route, the fuel and the provisions at the left, and the
 card of the place at the right. Its foot says whether the ship can leave and has the two ways to go: `Clear and undock`, which asks first, and
@@ -473,6 +534,42 @@ ships. The form at the right makes a purchase, a sale, a wait for the rigs or a 
   moves when a state changes.
 - **What a second press does stands under its order.** Where the list has no room for that line, the foot says it in the place of its own words, since
   a scroll would move the button.
+
+## The helm
+
+`TacSimHelmState` says from `space.cockpit` and `port.trade` which helm stands while the player sits at the controls, and every part asks it, so that there is
+never more than one. **The quiet helm** stands at a berth, on a pad, on a passage and for a ship that has stopped. In an encounter, a belt, free flight and while the ship
+docks by hand the older one stands, with its radar, its frames and its rows of buttons. When the two feeds contradict each other, the board before stays for
+three seconds at most, and then the cockpit counts. While `port.trade` still has the ship on its way after that, the berth has no trip, and it says that the port
+has not said yet where the ship lies. A frame of an older server has no `mode`: in flight the older helm stands then, and at a berth or on a pad the quiet one.
+
+**Around the panel:**
+- **The header** says over the name of the ship where it is (`docked at Ceres Freeport`, `under way for Stickney Yards · leg 1 of 2`), and under it when it arrives.
+- **The card of the ship** (`TacSimShipCard`) has the seat, the hull, the heat, the emissions and the decoys, and a line for what is damaged. A figure is there only when the
+  last frame had it.
+- **The bar** (`TacSimHelmBar`) has the acts of the board on 1 to 9. When the board changes them, the numbers rest for a second, and so they do when an encounter begins
+  or ends. The mouse and the letters work at once.
+- **`Ops`** (`TacSimOpsMenu`) at its end has the emissions (K), the seats, the view of the holotank and, on a passage, `Decouple`. The first U opens the list with it
+  waiting, and the second one sends. If the ship could stop at no port, the server's warning takes the place of the sentence, and one more press goes. Esc closes the list first.
+  In the clean view there is no list, and the question stands over the scene.
+- **The card of the quest** shows its steps and leaves the next act to the panel. One act is amber over panel, bar and card.
+
+**The panel** (`TacSimHelmDesk`) stands on the bar and grows upward. It has one page for each board:
+
+| Board | What it says | Its acts |
+|---|---|---|
+| On the pad | Each rig with its work or its place, charge and hopper | The next step of the quest, `Recover rig` for the first one that stands idle outside, `Depart` |
+| At a berth | The next trip, its bars for fuel and provisions, what the filed plan has due | What helps when something is short, `Sail to` for the quest, `Depart` |
+| Arrived | What is aboard, until the player steps ashore, picks a trip, or the filed plan has a departure from here | `Sail to` for the quest, `Cargo and bids` |
+| Cleared, held | When the ship is there, or why the server holds it, in its words | None |
+| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it. While the clock of the game stands, the game days that are left, and no other time | `Tow` and `Let go` for a wreck that hangs on the ship |
+| Stopped, a wreck | Why, in the server's words, and the legs that are passed | As under way |
+
+- **The trip is one that the player picked, or the next departure of the filed plan.** The client picks none. `Sail to` and `Fly home` pick it and send nothing.
+- **`Depart` is a clearance (`+ship/undock`) and no order of the plan.** It takes two presses, and it has the reasons, the sentence and the command of the page `Departure`.
+  A departure that stands on the filed plan alone does not go from here, and the panel leads to the plan.
+- **The time that is left stands still in an encounter**, in the header and on the panel.
+- **The bars of rigs at work** stand over the panel, and on a pad within it.
 
 ## The solar chart
 
@@ -634,7 +731,9 @@ with a deploy of the servers.
 offer an update: `Update · 84 MB · built Dec 29`, left of the ship's figures. The second press loads it
 down, checks it, leaves the game with a goodbye and restarts. A failure keeps its reason, and Try again
 asks the server first. Where the client cannot replace itself, the download opens in the browser. On the
-sign-in one press is enough.
+sign-in one press is enough. **Orders that are not filed** are lost with the restart, so the press names them, and Try again too. When more of them are
+there once the download ends, the game does not restart by itself: the chip reads `Ready · Restart`, and it stays a press of the player, also once those
+orders are filed. Who leaves the game before that press finds the button on the sign-in, and a game that was closed offers the update anew.
 
 ## Tests
 
@@ -658,7 +757,7 @@ of the two out by the server's rules. `spreads.json`, in the same folder as the 
 rule of the server is behind those, so there both clients can be wrong together. `studio_advice_parity.json` there holds the
 advice of the studio, for which the same is true.
 
-The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
+The trade windows take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
 too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the
 editor from the repository and in a player from the copy that the builder puts among the fallback packs. After a
 change to a pack or a constant that is in it, the test `client_reference` in `crates/tacsim` fails until the file

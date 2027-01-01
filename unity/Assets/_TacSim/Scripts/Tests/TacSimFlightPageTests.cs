@@ -31,7 +31,8 @@ namespace TacSim.Tests
 
         [TestCase(-1L, "arrival time unknown")]
         [TestCase(0L, "due now")]
-        [TestCase(1L, "00:01")]
+        [TestCase(1L, "0:01")]
+        [TestCase(492L, "8:12")]
         [TestCase(2_000L, "33:20")]
         [TestCase(3_600L, "1 h 00 min")]
         [TestCase(14_400L, "4 h 00 min")]
@@ -101,7 +102,9 @@ namespace TacSim.Tests
             StringAssert.Contains(TacSimFlightPage.OpenThePlan, stage.Hud.Departure.Words);
             var bar = stage.Hud.Departure.Flight.Bar.Root;
             Assert.IsFalse(bar.GetComponentsInChildren<Image>(true).First(image => image.name == TacSimKitFlightBar.MarkName).gameObject.activeSelf);
-            Assert.AreEqual(2, bar.GetComponentsInChildren<Image>().Count(image => image.name.StartsWith(TacSimKitFlightBar.AheadName)));
+            // The leg that it has behind it is light, and the one that it did not reach is dark.
+            CollectionAssert.AreEqual(new[] { TacSimKitFlightBar.OverName + "0", TacSimKitFlightBar.AheadName + "1" },
+                bar.GetComponentsInChildren<Image>().Select(image => image.name).Where(name => name.StartsWith(TacSimKitFlightBar.OverName) || name.StartsWith(TacSimKitFlightBar.AheadName)));
         });
 
         [TestCase(true)]

@@ -5,8 +5,9 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Where the player is. While they walk it is the header without a panel and the map of the deck under it. In a seat, on the ground
-    /// and in a fight it is the strip at the top with the keys of that screen, the frame of the player and the minimap.
+    /// Where the player is. While they walk it is the header without a panel and the map of the deck under it. At the quiet helm the card of
+    /// the ship stands in place of the map. In an encounter, on the ground and in a fight it is the strip at the top with the keys of that
+    /// screen, the frame of the player and the minimap.
     /// </summary>
     public sealed partial class TacSimHudController
     {
@@ -51,11 +52,12 @@ namespace TacSim.UI
         /// <summary>The strip and the frame of the player are written also while the header stands in their place.</summary>
         internal void StandPlace()
         {
-            bool walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !_placeIsHidden;
+            bool isQuiet = HelmState.IsQuiet, walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !isQuiet && !_placeIsHidden;
             if (_topStripPanel != null && _topStripPanel.activeSelf != sits) _topStripPanel.SetActive(sits);
-            _placeHeader?.SetShown(walks);
+            _placeHeader?.SetShown(walks || isQuiet && !_placeIsHidden);
             DeckMap.SetShown(walks);
-            UnitFrames?.ShowPlayer(!OnFoot);
+            ShipCard?.SetShown(isQuiet && !_placeIsHidden);
+            UnitFrames?.ShowPlayer(!OnFoot && !isQuiet);
         }
 
         /// <summary>The place that the header showed last. The head of the trade terminal says it too.</summary>
@@ -65,12 +67,14 @@ namespace TacSim.UI
         {
             _place = place;
             _placeHeader.Show(place);
-            _placeHeader.Refresh(_boundTradeState);
+            _placeHeader.Refresh(_boundTradeState, HelmState, StoppedOnTheWayTo);
         }
+
+        private string StoppedOnTheWayTo() => TacSimHelmVoyage.NowOf(this) is { Legs: { Count: > 0 } legs } ? legs[legs.Count - 1].Name : null;
 
         partial void FollowPlace()
         {
-            _placeHeader.Refresh(_boundTradeState);
+            _placeHeader.Refresh(_boundTradeState, HelmState, StoppedOnTheWayTo);
             DeckMap.Follow();
             PanelBar.ShowShip(_boundTradeState);
         }

@@ -77,7 +77,8 @@ namespace TacSim.Tests
             // A longer voyage burns less and takes more stores. The server's own law is another.
             (int Burn, int Days, long Secs) To(string arrive)
             {
-                if (arrive == null) return (fastBurn, fastDays, fastSecs);
+                // An hour of the clock is not worked out here.
+                if (arrive == null || arrive.Contains(":")) return (fastBurn, fastDays, fastSecs);
                 long takes = long.Parse(arrive.Trim('+', 'h')) * 86_400L;
                 return ((int)Math.Ceiling(fastBurn * (double)fastSecs / takes), (int)Math.Ceiling(fastDays * (double)takes / fastSecs), takes);
             }

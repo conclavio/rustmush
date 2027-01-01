@@ -18,10 +18,8 @@
 "crates/tacsim/tests/domain_arena/reflex.rs" = 12700
 "crates/tacsim/tests/domain_world/voyage.rs" = 19700
 "crates/tacsim/tests/harness.rs" = 13800
-"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs" = 13700
-"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs" = 25600
-"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs" = 11600
-"unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 47200
+"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs" = 10900
+"unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 42200
 "unity/Assets/_TacSim/Scripts/Tests/TacSimTwinParityGoldenTests.cs" = 12000
 "web/src/components/TacsimPortModals.svelte" = 23400
 "web/src/lib/content/twin-parity-golden.test.ts" = 10600

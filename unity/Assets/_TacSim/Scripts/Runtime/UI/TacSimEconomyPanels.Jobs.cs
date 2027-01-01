@@ -18,8 +18,6 @@ namespace TacSim.UI
         private readonly PortFeedPane _peopleFeed = new PortFeedPane(TacSimJobsDesk.JobsFeed, "work", "crew_for_hire", "crew");
         private readonly PortFeedPane _passengersFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, "passengers");
         private readonly PortFeedPane _salvageFeed = new PortFeedPane("port.operations", "salvage", "used_hulls");
-        /// <summary>What the profit advisor reads: the whole board here, and the crew.</summary>
-        private readonly PortFeedPane _advisorJobsFeed = new PortFeedPane(TacSimJobsDesk.JobsFeed, "board", "crew");
         private readonly TacSimSentWords _sentBoard = new TacSimSentWords((_, _) => new List<string>());
         private readonly TacSimSentWords _sentWork = new TacSimSentWords((_, _) => new List<string>());
         private readonly TacSimSentWords _sentHire = new TacSimSentWords((_, _) => new List<string>());
@@ -27,7 +25,6 @@ namespace TacSim.UI
         private readonly TacSimSentWords _sentPassenger = new TacSimSentWords((_, _) => new List<string>());
         private readonly TacSimSentWords _sentSalvage = new TacSimSentWords((_, _) => new List<string>());
         private readonly TacSimSentWords _sentHull = new TacSimSentWords((_, _) => new List<string>());
-        private readonly TacSimSentWords _sentStacked = new TacSimSentWords((_, _) => new List<string>());
         /// <summary>Whose board, and of which kind. Null for every job of the port here.</summary>
         private JsonNode _boardAsks;
         private DeskSheet _jobsSheet;
@@ -42,22 +39,18 @@ namespace TacSim.UI
         private ActDesk JobActs(PortFeedPane feed, string section, TacSimSentWords sent) =>
             new ActDesk { View = () => feed.View(section), Refresh = RefreshJobs, Sent = sent, On = JobsSheet };
 
-        /// <summary>A job that the cargo planner puts beside the cargo.</summary>
-        private ActDesk AdvisorJobActs => new ActDesk { View = () => _advisorJobsFeed.View("board"), Refresh = RefreshJobs, Sent = _sentStacked };
-
         /// <summary>The lines of the tab as they show.</summary>
         /// <summary>The board that the player picked, empty for every job of the port here.</summary>
         internal string BoardAskedForTests => _boardAsks?.ToJson() ?? string.Empty;
         internal string JobsTextForTests => string.Join("\n", JobsSheet.Texts.ConvertAll(text => text.text));
         internal Button JobActForTests(string command) => JobsSheet.Acts.TryGetValue(command, out var button) ? button : null;
 
-        private void FollowJobs(bool onScreen, bool advisor, PortFeedStore feeds)
+        private void FollowJobs(bool onScreen, PortFeedStore feeds)
         {
             _boardFeed.Follow(onScreen, feeds, _boardAsks);
             _peopleFeed.Follow(onScreen, feeds);
             _salvageFeed.Follow(onScreen, feeds);
-            _passengersFeed.Follow(onScreen || advisor, feeds);
-            _advisorJobsFeed.Follow(advisor, feeds);
+            _passengersFeed.Follow(onScreen, feeds);
         }
 
         /// <summary>
@@ -91,7 +84,6 @@ namespace TacSim.UI
         {
             _boardAsks = null;
             foreach (var (_, _, sent) in JobSections) sent.Forget();
-            _sentStacked.Forget();
         }
 
         private void DrawJobs()
@@ -175,40 +167,6 @@ namespace TacSim.UI
                 () => TacSimEconomyParsers.FormatSalvageContestCommand(Hull(), _salvageContestGround, true));
             CreateConfirmButton(acts, "HAND OVER EVIDENCE", "CONFIRM HAND-OVER", new Color(0.30f, 0.32f, 0.20f), null,
                 () => TacSimEconomyParsers.FormatSalvageReportCommand(Hull(), Who(), true));
-        }
-
-        /// <summary>What the cards of the advisor are drawn from.</summary>
-        private string JobsAdvisorDrawnFrom()
-        {
-            var board = _advisorJobsFeed.View("board");
-            return string.Join("\n", board.Data?.ToJson(), _advisorJobsFeed.View("crew").Data?.ToJson(), _passengersFeed.View("passengers").Data?.ToJson(), _sentStacked.IsOut(board));
-        }
-
-        private void DrawPayrollCard(CrewPayrollBurnPlan plan)
-        {
-            if (plan == null)
-            {
-                BayRow("What your crew and your passengers cost was not read.", new Color(0.08f, 0.24f, 0.26f, 0.96f));
-                return;
-            }
-            string Credits(long minor) => TacSimEconomyParsers.FormatMinorCreditsCompact(minor);
-            string fares = plan.PendingPassengerFareMinor > 0L ? $" · Fares +{Credits(plan.PendingPassengerFareMinor)}" : string.Empty;
-            string text = $"[PAYROLL: {plan.StatusLabel}] {plan.TotalSoulsAboard} aboard ({plan.CrewCount}c/{plan.ActivePassengerCount}p) · Burn {Credits(plan.DailyOperatingBurnMinor)}/d (Wages {Credits(plan.DailyCrewWageMinor)}) · Galley {plan.ProvisionsRunwayDays}d{fares}";
-            var card = BayRow(text, new Color(0.08f, 0.24f, 0.26f, 0.96f), 216f, FontStyle.Bold);
-            if (plan.InviteNextPassenger != null)
-            {
-                string invite = plan.InviteNextPassenger.Command;
-                _payrollBoardPaxBtn = CreateButton(card.transform, "INVITE PAX", new Color(0.14f, 0.50f, 0.34f), () =>
-                {
-                    _emitCommand?.Invoke(invite);
-                    RefreshJobs();
-                });
-                PlaceBayButton(_payrollBoardPaxBtn, -210f, -114f);
-            }
-            if (string.IsNullOrEmpty(plan.TopUpProvisionsCommand)) return;
-            string stores = plan.TopUpProvisionsCommand;
-            _payrollTopUpStoresBtn = CreateButton(card.transform, $"STORES +{plan.MissingProvisionsDays}", new Color(0.24f, 0.38f, 0.54f), () => _emitCommand?.Invoke(stores));
-            PlaceBayButton(_payrollTopUpStoresBtn, -108f, -6f);
         }
     }
 }

@@ -38,7 +38,7 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
-        /// <summary>A planner that needs so many units cannot quote this lot for them (53a B-473).</summary>
+        /// <summary>Sold only whole, so nobody who needs another amount can count on this lot (53a B-473).</summary>
         public bool TakesNoPart => SoldWhole && !IsWantedBid && Quantity != 1;
         /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
         public long? NetUnitMinor;
@@ -2437,37 +2437,6 @@ namespace TacSim.World
             return true;
         }
 
-        public struct WorksRecipeMarginSummary
-        {
-            public string RecipeId;
-            public string Label;
-            public string OutputGoodSlug;
-            public int OutputQty;
-            public long InputValueMinor;
-            public long OutputValueMinor;
-            public long ValueAddMinor;
-            public bool HasOutputValuation;
-            public string BestSellPortName;
-            public bool InputsReadyInHold;
-            public bool HasPartialInputsInHold;
-            public string HoldReadinessText;
-            public int MaxCraftableBatches;
-            public long MaxBatchValueAddMinor;
-            public long MaxBatchOutputValueMinor;
-        }
-
-        private static readonly (string id, string label, (string slug, int qty)[] inputs, string outSlug, int outQty)[] CanonicalWorksRefiningRecipes = Array.ConvertAll(
-            new[]
-            {
-                ("metals", "Mill Metals"), ("carbon_feedstock", "Carbon Feedstock"), ("volatiles", "Ice Milling"),
-                ("structural_alloys", "Alloy Refining"), ("fittings", "Fittings Batch")
-            },
-            works =>
-            {
-                var recipe = Ref.RecipeOf(works.Item1);
-                return (works.Item1, works.Item2, recipe.Inputs, recipe.Output, recipe.OutputQty);
-            });
-
         private int GetHoldQuantityForSlug(string goodSlug)
         {
             if (string.IsNullOrWhiteSpace(goodSlug) || CargoLots == null) return 0;
@@ -2581,109 +2550,6 @@ namespace TacSim.World
         /// What an estimate from market prices leaves out. Only the server has a works's fee: `+works/quote` gives it.
         /// </summary>
         public const string BeforeWorksFee = "before works fee";
-
-        /// <summary>
-        /// Wave ME: Evaluates refining/milling input value, hold input readiness, best output sell
-        /// value across ports (preferring live Daily Bulletins), and refining value-add before the works fee for a
-        /// canonical Port Works commodity recipe.
-        /// </summary>
-        public bool TryEvaluateWorksRecipeMargin(string recipeId, out WorksRecipeMarginSummary summary)
-        {
-            summary = default;
-            if (string.IsNullOrWhiteSpace(recipeId)) return false;
-            string key = recipeId.Trim().ToLowerInvariant();
-            for (int i = 0; i < CanonicalWorksRefiningRecipes.Length; i++)
-            {
-                var def = CanonicalWorksRefiningRecipes[i];
-                if (!string.Equals(def.id, key, StringComparison.Ordinal)) continue;
-
-                long InputsFor(int batches)
-                {
-                    long total = 0L;
-                    foreach (var (slug, qty) in def.inputs) total += PricedUnits.PriceFromBook(WorksInputLevels(slug), qty * batches, out _);
-                    return total;
-                }
-                long inputTotal = InputsFor(1);
-                bool allReady = true;
-                bool anyInHold = false;
-                int minBatches = int.MaxValue;
-                string firstShortfall = string.Empty;
-                for (int k = 0; k < def.inputs.Length; k++)
-                {
-                    var inp = def.inputs[k];
-                    int held = GetHoldQuantityForSlug(inp.slug);
-                    if (held > 0) anyInHold = true;
-                    int batchesForInput = inp.qty > 0 ? Math.Max(0, held / inp.qty) : 0;
-                    if (batchesForInput < minBatches) minBatches = batchesForInput;
-                    if (held < inp.qty)
-                    {
-                        allReady = false;
-                        if (held > 0 && string.IsNullOrEmpty(firstShortfall))
-                            firstShortfall = $"Hold {held}/{inp.qty} {inp.slug.Replace('_', ' ')}";
-                    }
-                }
-                int maxBatches = (def.inputs.Length > 0 && minBatches < int.MaxValue)
-                    ? Math.Min(100, Math.Max(0, minBatches))
-                    : 0;
-
-                long outUnit = ResolveWorksOutputBestSellMinor(def.outSlug, def.outQty, out string bestPort, out int wantedQty);
-                long outTotal = outUnit * Math.Min(def.outQty, wantedQty);
-                int maxOutQty = def.outQty * maxBatches;
-                long maxOutTotal = maxOutQty > 0
-                    ? ResolveWorksOutputBestSellMinor(def.outSlug, maxOutQty, out _, out int maxWantedQty) * Math.Min(maxOutQty, maxWantedQty)
-                    : 0L;
-                long valueAdd = outUnit > 0L ? (outTotal - inputTotal) : 0L;
-                string holdTxt = allReady
-                    ? "READY IN HOLD"
-                    : firstShortfall;
-
-                summary = new WorksRecipeMarginSummary
-                {
-                    RecipeId = def.id,
-                    Label = def.label,
-                    OutputGoodSlug = def.outSlug,
-                    OutputQty = def.outQty,
-                    InputValueMinor = inputTotal,
-                    OutputValueMinor = outTotal,
-                    ValueAddMinor = valueAdd,
-                    HasOutputValuation = outUnit > 0L,
-                    BestSellPortName = bestPort,
-                    InputsReadyInHold = allReady,
-                    HasPartialInputsInHold = anyInHold && !allReady,
-                    HoldReadinessText = holdTxt,
-                    MaxCraftableBatches = maxBatches,
-                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - InputsFor(maxBatches) : 0L,
-                    MaxBatchOutputValueMinor = maxOutTotal
-                };
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Wave ME: Returns the ranked list of canonical Port Works refining margins, prioritizing
-        /// recipes whose inputs are already ready in the ship hold, then highest positive value-add.
-        /// </summary>
-        public List<WorksRecipeMarginSummary> GetTopWorksRefiningMargins()
-        {
-            var list = new List<WorksRecipeMarginSummary>(CanonicalWorksRefiningRecipes.Length);
-            for (int i = 0; i < CanonicalWorksRefiningRecipes.Length; i++)
-            {
-                if (TryEvaluateWorksRecipeMargin(CanonicalWorksRefiningRecipes[i].id, out var m))
-                    list.Add(m);
-            }
-            list.Sort((a, b) =>
-            {
-                if (a.InputsReadyInHold != b.InputsReadyInHold)
-                    return a.InputsReadyInHold ? -1 : 1;
-                if (a.HasPartialInputsInHold != b.HasPartialInputsInHold)
-                    return a.HasPartialInputsInHold ? -1 : 1;
-                int cmp = b.ValueAddMinor.CompareTo(a.ValueAddMinor);
-                if (cmp != 0) return cmp;
-                return string.Compare(a.Label, b.Label, StringComparison.Ordinal);
-            });
-            return list;
-        }
 
         public struct OrbitalOreHoldReturnSummary
         {
@@ -4363,8 +4229,40 @@ namespace TacSim.World
                 return -1;
             if (VoyageCapturedAtUnscaledTime < 0f)
                 return VoyageEtaRealSeconds;
-            long elapsed = (long)Mathf.Max(0f, currentUnscaledTimeS - VoyageCapturedAtUnscaledTime);
+            long elapsed = (long)Mathf.Max(0f, VoyageClockAt(currentUnscaledTimeS) - VoyageCapturedAtUnscaledTime);
             return Math.Max(0L, VoyageEtaRealSeconds - elapsed);
+        }
+
+        /// <summary>The real seconds until the ship arrives, below 0 once that time has passed, or null while nobody has said it.</summary>
+        internal long? SecondsUntilArrival(float now)
+        {
+            if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0) return null;
+            return VoyageCapturedAtUnscaledTime < 0f ? VoyageEtaRealSeconds : VoyageEtaRealSeconds - (long)Mathf.Max(0f, VoyageClockAt(now) - VoyageCapturedAtUnscaledTime);
+        }
+
+        /// <summary>When the clock of the voyage was stopped, or null while it goes.</summary>
+        private float? _voyageClockHeldAt;
+        private float VoyageClockAt(float now) => _voyageClockHeldAt is { } held && held < now ? held : now;
+        /// <summary>How many seconds the clock of the voyage stands still by now.</summary>
+        internal float VoyageClockHeldFor(float now) => now - VoyageClockAt(now);
+
+        /// <summary>
+        /// An encounter stops the passage, and the hour of arrival moves on with it. So the time that is left stands still meanwhile, in every window,
+        /// and goes on from there after it. An answer that comes meanwhile counts from itself. It may run in every frame.
+        /// </summary>
+        internal void HoldVoyageClock(bool isHeld)
+        {
+            if (isHeld == _voyageClockHeldAt.HasValue) return;
+            float now = Time.unscaledTime;
+            if (isHeld)
+            {
+                _voyageClockHeldAt = now;
+                return;
+            }
+            if (VoyageCapturedAtUnscaledTime >= 0f) VoyageCapturedAtUnscaledTime += Mathf.Max(0f, now - Mathf.Max(_voyageClockHeldAt.Value, VoyageCapturedAtUnscaledTime));
+            _voyageClockHeldAt = null;
+            _feedStore?.Refresh("port.trade", "ship");
+            _feedStore?.Refresh(TacSim.UI.TacSimSailingPlan.Feed, "hulls");
         }
 
         public static string FormatRealCountdown(long seconds)
@@ -4639,6 +4537,7 @@ namespace TacSim.World
             _aboardHullId = string.Empty;
             _emptyBayOf = string.Empty;
             ClearVoyageState();
+            _voyageClockHeldAt = null;
             _hasHydratedPortTradeBaseline = false;
             _hasShipBaseline = false;
             _lastTradeDeltas.Clear();
@@ -4667,7 +4566,7 @@ namespace TacSim.World
             Passages.Follow(store);
             // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
             if (!_askedAtArrival && IsOnPassage && VoyageEtaRealSeconds > 0 &&
-                Time.unscaledTime > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
+                VoyageClockAt(Time.unscaledTime) > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
             {
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");
@@ -5869,7 +5768,6 @@ namespace TacSim.World
             return Mathf.Max(0, qty);
         }
 
-
         /// <summary>
         /// Reads the rocks of the cluster (CL.38b): what `space.holotank` tells of the reserves of those that the player has
         /// pinged, and who holds them.
@@ -6104,6 +6002,5 @@ namespace TacSim.World
             var cleaned = Regex.Replace(raw, @"[^\d.]", "");
             return decimal.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal d) ? d : 0m;
         }
-
     }
 }

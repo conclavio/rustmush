@@ -6,7 +6,7 @@ using TacSim.Net;
 namespace TacSim.World
 {
     /// <summary>
-    /// Where the player stands, for the header of the HUD while they walk: the port and the deck, or the ship, then the name of the
+    /// Where the player stands, for the header of the HUD while they walk or sit at the quiet helm: the port and the deck, or the ship, then the name of the
     /// place, then the time. What nobody has said is left out.
     /// </summary>
     public readonly struct TacSimPlaceLine
@@ -61,7 +61,7 @@ namespace TacSim.World
         /// <summary>A room that is on no map, such as limbo.</summary>
         public static TacSimPlaceLine Elsewhere(MushRoomView view) => new TacSimPlaceLine(string.Empty, view?.Name);
 
-        /// <param name="where">Where the ship is, in the words of <see cref="TacSimVoyageStrip"/>.</param>
+        /// <param name="where">Where the ship is (<see cref="TacSimHelmWords.Where"/>).</param>
         internal string KickerWith(string where) => Aboard ? Join(Kicker, where) : Kicker;
 
         /// <summary>

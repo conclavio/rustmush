@@ -411,22 +411,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AJobOrALoopWithAGoodThatThisBuildDoesNotKnow_DoesNotThrow()
-        {
-            const string good = "unheard_of_ore";
-            OpenFullHold();
-            var job = new TacSimJobFacts { Title = "Haul", Good = good, MassKg = 1000, VolumeL = 400, PayMinor = 100, PayText = "1.00cr", EndsAt = "stickney" };
-            Assert.DoesNotThrow(() => TacSimEconomyParsers.BuildJobAndTradeStackPlan(new[] { job }, Trade, "stickney"));
-
-            Trade.Listings.Add(new MarketListingRow { ListingId = 901, GoodCode = good, ItemName = "unheard-of ore", UnitPriceMinor = 100, Quantity = 10 });
-            Trade.BulletinByGood[good] = new System.Collections.Generic.List<PortBulletinQuote>
-            {
-                new PortBulletinQuote { PortId = "stickney", PortName = "Stickney Yards", BestBidMinor = 900, BidQuantity = 10 },
-            };
-            Assert.DoesNotThrow(() => TacSimEconomyParsers.BuildRoundTripCircuitPlan(Trade));
-        }
-
-        [Test]
         public void AFindIsNotSoldWithTheRestOfTheHold_AndHasASellOfItsOwn()
         {
             OpenFullHold();

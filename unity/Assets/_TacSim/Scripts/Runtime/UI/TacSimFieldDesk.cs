@@ -7,16 +7,14 @@ using TacSim.Net;
 
 namespace TacSim.UI
 {
-    /// <summary>What the planner cards read of a claim that the player holds.</summary>
+    /// <summary>What the ground chart reads of a claim that the player holds.</summary>
     public sealed class TacSimClaimFacts
     {
-        public string Site = string.Empty;
         /// <summary>The word that the `+ship` commands take for the site.</summary>
         public string Venue = string.Empty;
         public string Block = string.Empty;
         public int WorkedT;
         public int FloorT;
-        public int WorkedPct;
         internal TacSimBayAct Renew;
         public bool CanRenew => Renew != null && Renew.Gate.Interactable;
     }
@@ -29,22 +27,9 @@ namespace TacSim.UI
         public int Unread;
         /// <summary>The blocks whose record cannot be read. Nobody knows whose they are.</summary>
         public int Dark;
-        /// <summary>The most that the player may hold, or null when it is unknown.</summary>
-        public int? Cap;
-        public int? Held;
         public long? RenewFeeMinor;
         /// <summary>The contests that are open to the player now.</summary>
         internal List<TacSimBayAct> Contests = new List<TacSimBayAct>();
-    }
-
-    /// <summary>What the planner cards read of the player's rigs.</summary>
-    public sealed class TacSimRigFacts
-    {
-        public int Count;
-        /// <summary>The loans of Occator that are in force.</summary>
-        public int Loans;
-        /// <summary>A rig waits for the player to sign for its loans.</summary>
-        public bool ToSign;
     }
 
     /// <summary>
@@ -60,7 +45,6 @@ namespace TacSim.UI
         public const string OperationsFeed = "port.operations";
         private const string Unknown = TacSimFeedWords.Unknown;
         private const string NotSaidWhich = "The server did not say which one it is.";
-        private const string NotSaidWhere = "The server did not say where it leaves them.";
 
         /// <summary>The player's own claims and those of their organizations.</summary>
         public static readonly JsonNode OwnClaims = Asks("own_claims_only", JsonNode.FromBool(true));
@@ -157,54 +141,6 @@ namespace TacSim.UI
         }
 
         // ---- The ship and whom she holds ----------------------------------------------------------------
-
-        /// <summary>On what a mind flies the ship that the player commands.</summary>
-        public static TacSimBayGroup Posture(JsonNode hulls, JsonNode frame)
-        {
-            var row = TacSimMindBerth.Commanded(hulls, frame, out string none);
-            if (row == null) return new TacSimBayGroup { Title = "Her posture", Lines = { Line(none) } };
-            string posture = IsText(row, "posture") ? row.Str("posture") : null;
-            var group = new TacSimBayGroup { Title = $"The posture of the {TacSimBayDesk.Title(row)}" };
-            group.Lines.Add(Line(posture != null ? $"While her crew has no link, a mind flies her on {posture.ToUpperInvariant()}."
-                : TacSimBayDesk.IsNullIn(row, "posture") ? "Her posture is not told to you." : "Her posture is unknown."));
-            var gate = PortGateButton.From(row, "may_set_posture");
-            foreach (string word in new[] { "return", "guard", "hold" })
-            {
-                if (word == posture || !gate.Offered) continue;
-                string to = word.ToUpperInvariant();
-                var act = TacSimBayDesk.Act(TacSimFeedWords.Capital(word), $"Order the {Said(row, "hull_name")} to {to}", $"+ship/posture {word}", gate, twice: false);
-                group.Lines.Add(Line($"She can fly on {to}.", act: act));
-            }
-            return group;
-        }
-
-        /// <summary>Whom the player holds.</summary>
-        public static List<TacSimBayGroup> Captives(JsonNode captives, long? nowIc)
-        {
-            var groups = new List<TacSimBayGroup>();
-            var notes = TacSimJobsDesk.NotesOf(captives, "You hold nobody aboard.");
-            if (notes.Count > 0) groups.Add(new TacSimBayGroup { Title = "Captives", Lines = notes });
-            foreach (var row in TacSimBayDesk.ListOf(captives) ?? new List<JsonNode>())
-            {
-                string name = Said(row, "person_name"), id = Said(row, "person_id");
-                var to = row["released_to"];
-                string leaves = to.Str("kind") switch
-                {
-                    "port" => $"they are set down in the arrivals of {Said(to, "port_name")}",
-                    "carrier" => $"they stay aboard the {Said(to, "hull_name")} as a passenger",
-                    _ => null,
-                };
-                var gate = PortGateButton.From(row, "can_release");
-                // Nobody ends what they were not told of (Q-53-7).
-                if (!Regex.IsMatch(id, @"^#\d+$")) gate = gate.Off(NotSaidWhich);
-                else if (leaves == null) gate = gate.Off(NotSaidWhere);
-                var release = TacSimBayDesk.Act("Release", TacSimBayDesk.Deed($"Release {name}", $": {leaves}", gate), $"+ship/release {id}", gate);
-                long? held = nowIc - TacSimBayDesk.Number(row, "since_ic");
-                string text = $"Held aboard the {Said(row, "carrier_name")}, {Said(row, "condition")}, for {Span(held)}.";
-                groups.Add(new TacSimBayGroup { Title = $"{name} ({id})", Lines = { Line(text, act: release) } });
-            }
-            return groups;
-        }
 
         // ---- Claims -------------------------------------------------------------------------------------
 
@@ -354,8 +290,7 @@ namespace TacSim.UI
         {
             var rows = list == null ? null : TacSimBayDesk.ListOf(list);
             if (rows == null) return null;
-            int? Count(string key) => (int?)TacSimBayDesk.Number(list, key);
-            var facts = new TacSimClaimsFacts { Cap = Count("max_claims"), Held = Count("claims_held"), RenewFeeMinor = TacSimBayDesk.Number(list, "renew_fee_minor") };
+            var facts = new TacSimClaimsFacts { RenewFeeMinor = TacSimBayDesk.Number(list, "renew_fee_minor") };
             foreach (var row in rows)
             {
                 var claim = row["claim"];
@@ -374,24 +309,11 @@ namespace TacSim.UI
                 int worked = claim.Int("worked_t"), floor = claim.Int("floor_t");
                 facts.Claims.Add(new TacSimClaimFacts
                 {
-                    Site = Said(row, "port_name"), Venue = Said(row, "venue"), Block = Said(row, "block"), WorkedT = worked, FloorT = floor,
-                    WorkedPct = floor > 0 ? Math.Min(100, World.TacSimTradeAndShipState.RoundHalfUpInt(worked * 100.0 / floor)) : 100,
+                    Venue = Said(row, "venue"), Block = Said(row, "block"), WorkedT = worked, FloorT = floor,
                     Renew = RenewOf(list, row),
                 });
             }
             return facts;
-        }
-
-        public static TacSimRigFacts RigFacts(JsonNode rigs)
-        {
-            var rows = (rigs == null ? null : TacSimBayDesk.ListOf(rigs))?.FindAll(row => !TacSimBayDesk.IsNullIn(row, "is_reached_by_tv"));
-            if (rows == null) return null;
-            return new TacSimRigFacts
-            {
-                Count = rows.Count,
-                Loans = rows.Sum(row => (TacSimBayDesk.ListOf(row["loans"]) ?? new List<JsonNode>()).Count(loan => TacSimBayDesk.Is(loan, "is_allowed", true))),
-                ToSign = rows.Exists(row => TacSimBayDesk.Is(row, "can_sign_loans", true)),
-            };
         }
 
         /// <summary>

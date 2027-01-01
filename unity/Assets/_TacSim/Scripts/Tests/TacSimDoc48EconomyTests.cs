@@ -200,114 +200,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HudModals_SingleFireCoopEnrol_QuickActions_PasswordClear_AndCardPool()
-        {
-            var rootGo = new GameObject("TestHudFixes");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.ShowLoginOverlay(false);
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += emitted.Add;
-
-                // 1. `U-H30`: `+coop/enroll` SubmitNpcInput clears input immediately so it never double-submits.
-                hud.ShowDetailModal("DOV AKINTOLA", "Yes?", npcName: "Dov Akintola");
-                hud.Talks.Draft = "hello";
-                hud.SubmitNpcInput();
-                hud.SubmitNpcInput();
-                CollectionAssert.AreEqual(new[] { "say Dov Akintola, hello" }, emitted);
-                Assert.AreEqual(string.Empty, hud.Talks.Draft);
-
-                // 3. `U-H30`: Priority-ordered single-layer Escape closes ONLY topmost modal per press.
-                hud.Overlays.ShowArenaLobbyModal(true);
-                hud.OpenTradeAndSailingModal("TRADE", openSailingTab: false);
-                Assert.IsTrue(hud.Overlays.IsLobbyModalOpen);
-                Assert.IsTrue(hud.TryCloseTopmostModal()); // Closes Trade only
-                Assert.IsTrue(hud.Overlays.IsLobbyModalOpen, "Escape must close only one modal layer at a time");
-                Assert.IsTrue(hud.TryCloseTopmostModal()); // Closes Lobby
-                Assert.IsFalse(hud.Overlays.IsLobbyModalOpen);
-
-                // 4. `U-H32`: Quick-action room wiring (`interior:bay`, `room.p11_service`, `room.c07_exchange`, `room.c05_registry`).
-                emitted.Clear();
-                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.IsNull(FindButton(rootGo.transform, "Lease rig"), "interior:bay must not expose invalid +tv/lease go");
-                FindButton(rootGo.transform, "Rig status").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+tv" }, emitted);
-
-                emitted.Clear();
-                hud.RefreshContextualQuickActions("room.p11_service", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Shipyard").onClick.Invoke();
-                FindButton(rootGo.transform, "Shipyard bay").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "ui:open_industry", "+bay ship" }, emitted);
-
-                emitted.Clear();
-                hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
-                Assert.IsNull(FindButton(rootGo.transform, "License and rig"), "nobody without a prospector is offered a rig");
-                FindButton(rootGo.transform, "Credits").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+credit" }, emitted);
-
-                emitted.Clear();
-                hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Co-op yard").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "ui:open_yard" }, emitted);
-
-                // 5. `U-M12`: A row keeps its object when it is drawn again, and with a full hold its button is off and says so.
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""balance_text"": ""5000.00cr"",
-                    ""listings"": [{ ""id"": 101, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }],
-                    ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
-                }"));
-                var before = SaleRig.Act(hud, 101);
-                rootGo.GetComponentsInChildren<Button>(true).Single(button => button.name == "ExchangeLot_Max").onClick.Invoke();
-                Assert.AreSame(before, SaleRig.Act(hud, 101));
-                Assert.AreEqual(("Hold full", false), SaleRig.Reads(hud, 101));
-
-                // 6. `U-H12`: Password cleared on SubmitAuth & ShowLoginOverlay(true) resets HUD session state.
-                var passInput = typeof(TacSimHudController).GetField("_passwordInput", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as InputField;
-                passInput.text = "SuperSecret123!";
-                string capturedPass = null;
-                hud.OnAuthSubmitted += (_, _, p, _, _, _) => capturedPass = p;
-                FindButton(rootGo.transform, "LOGIN TO MUSHD").onClick.Invoke();
-                Assert.AreEqual("SuperSecret123!", capturedPass);
-                Assert.AreEqual(string.Empty, passInput.text, "Plaintext password must be cleared immediately on submit");
-
-                passInput.text = "LeftoverPass";
-                hud.AppendLogLine("Sensitive previous session line");
-                hud.ShowLoginOverlay(true, "Disconnected");
-                Assert.AreEqual(string.Empty, passInput.text);
-                Assert.AreEqual(string.Empty, hud.CommsLog.Shown, "ShowLoginOverlay(true) must clear previous session comms log");
-
-                // Character selection in ShowCharacterPicker resets prior state BEFORE OnCharacterSelected runs,
-                // so a [CONNECTED] banner appended during selection is preserved.
-                hud.AppendLogLine("Stale previous character line");
-                hud.SetActiveHullRef("#99");
-                var authSession = new MushAuthSession
-                {
-                    Account = "captain",
-                    Characters = new List<MushCharacterSlot>
-                    {
-                        new MushCharacterSlot { Key = "42", Name = "Vanguard" }
-                    }
-                };
-                hud.OnCharacterSelected += (_, _, _) => hud.AppendLogLine("[CONNECTED] Attached as Vanguard");
-                hud.ShowCharacterPicker(authSession);
-                FindButton(rootGo.transform, "ENTER WORLD AS  VANGUARD  (#42)").onClick.Invoke();
-                StringAssert.DoesNotContain("Stale previous character line", hud.CommsLog.Shown);
-                StringAssert.Contains("[CONNECTED] Attached as Vanguard", hud.CommsLog.Shown);
-                Assert.IsNull(hud.ActiveHullRef);
-            }
-            finally
-            {
-                Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void PortTradeFeed_DecodesHelmHullId_ForEscortPost()
         {
             Assert.AreEqual("#123", TacSimTradeAndShipState.NormalizeHullRef("#123"));
@@ -840,6 +732,15 @@ namespace TacSim.Tests
                     "+ship/order buy volatiles 20 max=95 short=hold", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
                     "+ship/order depart luna", "+ship/order sell volatiles 20 min=162 short=partial"
                 }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true));
+                // The same with what a player can change, and without limits.
+                CollectionAssert.AreEqual(new[]
+                {
+                    "+ship/order depart ceres", "+ship/order buy volatiles 20 max=90 short=partial", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna arrive=+8h", "+ship/order sell volatiles 20 min=170 short=partial"
+                }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true, preDepartPortId: "ceres", arrive: "+8h", maxLimit: 90, minLimit: 170, onShort: "partial"));
+                CollectionAssert.AreEqual(new[] { "+ship/order buy volatiles 20 short=hold", "+ship/order depart luna", "+ship/order sell volatiles 20 short=partial" },
+                    TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, maxLimit: 0, minLimit: 0));
+                Assert.AreEqual((95, 162, 0, 0), (TacSimEconomyParsers.BuyLimitOf(9000), TacSimEconomyParsers.SaleLimitOf(18000), TacSimEconomyParsers.BuyLimitOf(0), TacSimEconomyParsers.SaleLimitOf(0)));
             }
             finally
             {
@@ -923,34 +824,6 @@ namespace TacSim.Tests
                 hud.TriggerHelmTransitMarketPrepForTests();
                 CollectionAssert.Contains(emitted, "ui:goto_engineering");
                 CollectionAssert.Contains(emitted, "ui:open_exchange");
-
-                trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);
-                // 3. Arrival transition shows Cargo / Bids quick-button alongside Step Ashore
-                emitted.Clear();
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""stickney"",
-                    ""credits_minor"": 500000,
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""docked"": true,
-                        ""port"": ""stickney"",
-                        ""stowage"": {
-                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 4000, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 25, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""total_volume_l"": 4000 }
-                            ]
-                        }
-                    }
-                }"));
-                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 20f);
-                Assert.IsTrue(hud.IsHelmArrivalHandoffVisible);
-                Assert.IsFalse(hud.IsHelmTransitActivityVisible);
-                hud.TriggerHelmArrivalManifestForTests();
-                CollectionAssert.Contains(emitted, "ui:open_ship_hold");
             }
             finally
             {
@@ -1611,7 +1484,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveME_HistoryBuySellSignalsAndWorksRefiningMargins()
+        public void WaveME_HistoryBuySellSignals()
         {
             var rootGo = new GameObject("WaveMEHistoryAndWorksTestRoot");
             try
@@ -1665,22 +1538,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
                 StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
-
-                // 3. Port Works refining margin & hold readiness
-                Assert.IsTrue(trade.TryEvaluateWorksRecipeMargin("metals", out var millMargin));
-                Assert.IsTrue(millMargin.InputsReadyInHold);
-                Assert.AreEqual(70000L, millMargin.InputValueMinor);
-                Assert.AreEqual(124000L, millMargin.OutputValueMinor);
-                Assert.AreEqual(54000L, millMargin.ValueAddMinor);
-                Assert.AreEqual("Stickney Yards", millMargin.BestSellPortName);
-
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
-                StringAssert.Contains("[REFINING MARGINS]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("Mill Metals", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("+540cr", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("[READY IN HOLD]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                StringAssert.Contains("Hold 3/5 carbon ore", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
             }
             finally
             {
@@ -3123,64 +2980,6 @@ namespace TacSim.Tests
                     ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
                 }"));
                 Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNB_PortWorksMultiBatchCalculator()
-        {
-            var rootGo = new GameObject("WaveNBWorksBatchTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5,000.00cr"",
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""best_ask_qty"": 100 }
-                            ],
-                            ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 200 }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#997"", ""hull_name"": ""Bulk Miller"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 50000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 50, ""unit"": ""t"", ""mass_kg"": 50000 }
-                            ]
-                        }
-                    }
-                }"));
-                hud.EconomyPanels.RefreshIndustryMarginStrip(trade);
-
-                // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t metals each; +540cr/batch -> +2700cr total)
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
-                Assert.AreEqual("metals", hud.EconomyPanels.BestBatchRecipeIdSnapshot);
-                Assert.AreEqual(5, hud.EconomyPanels.BestBatchMaxCountSnapshot);
-                StringAssert.Contains("(Hold fits 5x → +2700cr)", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-
-                // 2. Quote Max shows on the works desk what five of them take, and the player books them there.
-                Assert.IsTrue(hud.EconomyPanels.TriggerQuoteMaxBatchForTests());
-                Assert.AreEqual("metals x5", hud.EconomyPanels.AskedQuoteForTests);
-                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {

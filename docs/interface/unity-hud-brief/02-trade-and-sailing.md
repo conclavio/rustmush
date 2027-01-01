@@ -138,7 +138,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - The form itself is DP.3. The orders under it work today.
 - A sale is never promised. The slip that would promise it is DP.9.
 - An arrival can be at most 24 real hours after she leaves.
-- If her hour cannot be kept she still sails, at the nearest arrival that what is aboard allows, and the log says so. That can take all her fuel unless a limit is set.
+- If her hour cannot be kept she still sails, at the nearest arrival that what is aboard allows, and the log says so. That can take all the fuel that she can spare unless a limit is set.
 
 **Open question.** A page of its own, or a last step of the runs list? Recommendation: "a night" in the runs list leads into this form, so that there is one path.
 

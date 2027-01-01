@@ -149,6 +149,9 @@ namespace TacSim.UI
         public bool IsOut(TacSimAct act) => act != null && (act.IsOut || _out.Exists(one =>
             (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one)));
 
+        /// <summary>The same by the number of the act alone, for what only knows that, such as the refusals of a desk.</summary>
+        internal bool IsOut(string id) => id != null && _out.Exists(one => one.Id == id && StillGoes(one));
+
         private bool StillGoes(Out one)
         {
             if (Time.unscaledTime > one.Until) return false;

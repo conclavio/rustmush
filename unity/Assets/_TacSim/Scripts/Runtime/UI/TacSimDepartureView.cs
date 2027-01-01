@@ -20,9 +20,9 @@ namespace TacSim.UI
         internal const string CannotLift = "With a full hold of ore the ship could not lift from there.", FullThrust = "Full thrust again";
         /// <summary>The pane at the left is so much wider on both sides than what stands in it, for its bar and for the end of a mark.</summary>
         private const float Reach = 8f;
-        private const float CardWide = 400f, Gap = 24f, BoxAt = 24f, BoxWide = 440f, UnderTo = 48f;
+        private const float CardWide = 400f, Gap = TacSimNeedBars.Gap, BoxAt = 24f, BoxWide = 440f, UnderTo = 48f;
         /// <summary>The places of the parts under each other, as on the boards.</summary>
-        private const float SayGap = 10f, SayRoom = 28f, RouteGap = 14f, BarsGap = 18f, SiteGap = 22f, Inset = 11f, Rule = 2f, FigureLine = 18f, UnderFigure = 9f, Between = 16f, ThrottleHigh = 32f, ThrottleWide = 136f;
+        private const float SayGap = 10f, SayRoom = 28f, RouteGap = 14f, BarsGap = 18f, SiteGap = 22f, Inset = TacSimNeedBars.Inset, Rule = TacSimNeedBars.Rule, FigureLine = TacSimNeedBars.FigureLine, UnderFigure = TacSimNeedBars.UnderFigure, Between = 16f, ThrottleHigh = 32f, ThrottleWide = 136f;
 
         private readonly TacSimHudController _hud;
         private readonly TacSimKitDesk _desk;
@@ -33,7 +33,7 @@ namespace TacSim.UI
         private readonly TacSimKitPicker _places;
         private readonly TacSimArrivalsTable _arrivals;
         private readonly TacSimKitSegments _route;
-        private readonly TacSimKitBar[] _bars;
+        private readonly TacSimNeedBars _needs;
         private readonly TacSimKitButton _throttle;
         private readonly TacSimDepartureCard _card;
         private readonly TacSimFlightPage _flight;
@@ -60,7 +60,7 @@ namespace TacSim.UI
             _pen = new TacSimPagePen(_content, font);
             _arrivals = new TacSimArrivalsTable(_content, font, _desk, () => hud.Trade.Passages, Redraw);
             _route = new TacSimKitSegments(_content, RouteName, font, PickRoute);
-            _bars = new[] { new TacSimKitBar(_content, font), new TacSimKitBar(_content, font) };
+            _needs = new TacSimNeedBars(_content, font, _pen);
             _throttle = new TacSimKitButton(_content, ThrottleId, font, _desk, ThrottleHigh, ownLine: false) { Fills = true };
 
             _card = new TacSimDepartureCard(_root, font, _desk);
@@ -75,7 +75,7 @@ namespace TacSim.UI
         internal TacSimArrivalsTable Arrivals => _arrivals;
         internal TacSimKitPicker Places => _places;
         internal TacSimKitBox Box => _box;
-        internal TacSimKitBar[] Bars => _bars;
+        internal TacSimKitBar[] Bars => _needs.Bars;
         internal TacSimDepartureCard Card => _card;
         internal TacSimFlightPage Flight => _flight;
         /// <summary>The act that adds the departure to the plan, as it was drawn last, or null without a place.</summary>
@@ -327,7 +327,7 @@ namespace TacSim.UI
         private void HideParts()
         {
             TacSimKitWords.Switch(_route.Root, false);
-            foreach (var bar in _bars) TacSimKitWords.Switch(bar.Root, false);
+            _needs.Hide();
             _throttle.Show(null);
         }
 
@@ -373,7 +373,7 @@ namespace TacSim.UI
             if (passage.TankNeededT != null || passage.StoresNeededDays != null)
             {
                 y += hasChoice || !isSite ? BarsGap : SiteGap;
-                y += isSite && passage.HomeBurnT != null ? SiteNeeds(passage, y, wide) : PortNeeds(passage, y, wide);
+                y += isSite && passage.HomeBurnT != null ? SiteNeeds(passage, y, wide) : _needs.Show(passage, Reach, y, wide);
             }
             if (isSite) y = OfTheSite(port, passage, y, wide);
             else y = CargoOf(port.Venue, y, wide);
@@ -413,64 +413,18 @@ namespace TacSim.UI
 
         // ---- What it takes ------------------------------------------------------------------------------------------
 
-        private static string Count(int? figure) => figure?.ToString("#,##0", CultureInfo.InvariantCulture) ?? "?";
-
-        /// <summary>`5 of 9 t · 4 t short`, and `4 of 10 crew-days · 6 short`.</summary>
-        internal static string OfNeed(int? has, int? needs, int? missing, string unit, string shortUnit) => $"{Count(has)} of {Count(needs)} {unit}{(missing > 0 ? $" · {Count(missing)}{shortUnit} short" : string.Empty)}";
-
-        /// <summary>A need in one part, with the fuel that stays aboard for maneuvers apart from it.</summary>
-        private static TacSimKitBarPart[] Takes(int needed, int kept, string unit)
-        {
-            var takes = new TacSimKitBarPart("takes", $"{Count(needed - kept)}{unit}", needed - kept);
-            return kept > 0 ? new[] { takes, TacSimKitBar.Kept($"{Count(kept)}{unit}", kept) } : new[] { takes };
-        }
-
-        private float PortNeeds(TacSimPassage passage, float y, float wide)
-        {
-            float half = Mathf.Floor((wide - Gap) / 2f), high = 0f;
-            var needs = new[]
-            {
-                ("Fuel", passage.TankT, passage.TankNeededT, passage.TankShortT, "t", " t"), ("Provisions", passage.StoresDays, passage.StoresNeededDays, passage.StoresShortDays, "crew-days", string.Empty),
-            };
-            // Three figures on both sides and a shortage have no room beside the name. Then both figures go under their names, so that the bars stay beside each other.
-            bool isTall = needs.Any(need => Inset + _pen.WidthOf(need.Item1) + 9f + _pen.WidthOf(OfNeed(need.Item2, need.Item3, need.Item4, need.Item5, need.Item6), face: TacSimFace.Number) > half);
-            for (int i = 0; i < needs.Length; i++)
-            {
-                var (name, has, needed, missing, unit, shortUnit) = needs[i];
-                if (needed == null) continue;
-                float x = Reach + i * (half + Gap), room = half - Inset, at = y + Figure(name, OfNeed(has, needed, missing, unit, shortUnit), missing > 0, x, y, half, isTall) + UnderFigure;
-                TacSimKitWords.Switch(_bars[i].Root, true);
-                float its = _bars[i].Show(Takes(needed.Value, i == 0 ? passage.ManeuverT ?? 0 : 0, string.Empty), has is { } aboard ? ("aboard", Count(aboard), aboard) : ((string, string, float)?)null, Mathf.Max(needed.Value, has ?? 0), room);
-                _bars[i].Root.anchoredPosition = new Vector2(x + Inset, -at);
-                _pen.Says.Add(_bars[i].Shown);
-                at += its;
-                if (missing > 0) _pen.Box(x, y, Rule, at - y, TacSimPalette.Red);
-                high = Mathf.Max(high, at - y);
-            }
-            return high;
-        }
-
-        /// <summary>A name with its figure at the right end of its part, or under it.</summary>
-        private float Figure(string name, string figure, bool isShort, float x, float y, float wide, bool isTall)
-        {
-            float under = isTall ? FigureLine : 0f;
-            _pen.Text(name, x + Inset, y, wide, ink: TacSimPalette.TextMuted, says: false);
-            _pen.Text(figure, 0f, y + under, 0f, 13, TacSimFace.Number, isShort ? TacSimPalette.Red : TacSimPalette.Text, rightEnd: x + wide, joins: name);
-            return FigureLine + under;
-        }
-
         /// <summary>The fuel of a landing site in its parts, as on the solar chart, and the provisions.</summary>
         private float SiteNeeds(TacSimPassage passage, float y, float wide)
         {
             float top = y;
             if (passage.TankNeededT is { } needed)
             {
-                float at = y + Figure("Fuel", OfNeed(passage.TankT, needed, passage.TankShortT, "t", " t"), passage.TankShortT > 0, Reach, y, wide, false) + UnderFigure;
-                TacSimKitWords.Switch(_bars[0].Root, true);
-                at += passage.TankT is { } tank ? _bars[0].Show(passage.BurnT ?? 0, passage.HomeBurnT ?? 0, passage.ManeuverT ?? 0, needed, tank, wide - Inset)
-                    : _bars[0].Show(Takes(needed, passage.ManeuverT ?? 0, " t"), null, needed, wide - Inset);
-                _bars[0].Root.anchoredPosition = new Vector2(Reach + Inset, -y - FigureLine - UnderFigure);
-                _pen.Says.Add(_bars[0].Shown);
+                float at = y + _needs.Figure("Fuel", TacSimNeedBars.OfNeed(passage.TankT, needed, passage.TankShortT, "t", " t"), passage.TankShortT > 0, Reach, y, wide, false) + UnderFigure;
+                TacSimKitWords.Switch(_needs.Bars[0].Root, true);
+                at += passage.TankT is { } tank ? _needs.Bars[0].Show(passage.BurnT ?? 0, passage.HomeBurnT ?? 0, passage.ManeuverT ?? 0, needed, tank, wide - Inset)
+                    : _needs.Bars[0].Show(TacSimNeedBars.Takes(needed, passage.ManeuverT ?? 0, " t"), null, needed, wide - Inset);
+                _needs.Bars[0].Root.anchoredPosition = new Vector2(Reach + Inset, -y - FigureLine - UnderFigure);
+                _pen.Says.Add(_needs.Bars[0].Shown);
                 if (passage.TankShortT > 0) _pen.Box(Reach, y, Rule, at - y, TacSimPalette.Red);
                 y = at;
             }
@@ -481,7 +435,7 @@ namespace TacSim.UI
                 float x = Reach + Inset;
                 x += _pen.WidthOf("Provisions") + 9f;
                 _pen.Text("Provisions", Reach + Inset, y, wide, ink: TacSimPalette.TextMuted, says: false);
-                string figure = OfNeed(passage.StoresDays, days, passage.StoresShortDays, "crew-days", string.Empty);
+                string figure = TacSimNeedBars.OfNeed(passage.StoresDays, days, passage.StoresShortDays, "crew-days", string.Empty);
                 float its = _pen.WidthOf(figure, face: TacSimFace.Number);
                 _pen.Text(figure, x, y, its + 2f, 13, TacSimFace.Number, isShort ? TacSimPalette.Red : TacSimPalette.Text);
                 if (passage.HomeCrewDays > 0) _pen.Text($"· {passage.HomeCrewDays} of them held back for the way home", x + its + 9f, y, wide, ink: TacSimPalette.TextMuted);
@@ -514,7 +468,7 @@ namespace TacSim.UI
             int now = trade.Passages.Throttle;
             if (passage.ThrottleFit is { } fit && fit.Throttle != now)
             {
-                Say($"At throttle {fit.Throttle} what is aboard is enough: {Count(fit.BurnT)} t of fuel and {(fit.CrewDays is { } days ? TacSimChartWords.CrewDays(days) : "? crew-days")} of provisions.");
+                Say($"At throttle {fit.Throttle} what is aboard is enough: {TacSimNeedBars.Count(fit.BurnT)} t of fuel and {(fit.CrewDays is { } days ? TacSimChartWords.CrewDays(days) : "? crew-days")} of provisions.");
                 y = ThrottleAt($"Use throttle {fit.Throttle}", fit.Throttle, y);
             }
             else if (now < 1000)

@@ -24,6 +24,14 @@ namespace TacSim.UI
         internal bool IsLine => Name == null;
     }
 
+    /// <summary>A row of <see cref="TacSimKitCard.Grid"/>: words, and a figure for each column behind them. One that is null is for nothing there, and reads `–`.</summary>
+    internal readonly struct TacSimKitGridRow
+    {
+        internal readonly string Words;
+        internal readonly string[] Figures;
+        internal TacSimKitGridRow(string words, params string[] figures) => (Words, Figures) = (words ?? string.Empty, figures);
+    }
+
     /// <summary>
     /// The frame of a card (boards C and B): a head that stands, a middle that scrolls, and a foot that stands with the reasons over its
     /// buttons. Its owner writes all of it anew at each draw, between <see cref="Begin"/> and <see cref="End"/>, and only then is it laid out. The
@@ -142,6 +150,7 @@ namespace TacSim.UI
         private readonly Font _font;
         private readonly TacSimKitDesk _desk;
         private readonly RectTransform _view, _content, _foot;
+        private CanvasGroup _fade;
         private readonly ScrollRect _scroll;
         private readonly Text _kicker, _title, _headLine, _under;
         private readonly Image _diamond, _headRule, _footRule;
@@ -163,6 +172,8 @@ namespace TacSim.UI
         private readonly List<string> _says = new List<string>();
         private readonly List<string> _footSays = new List<string>();
         private FootNow _footNow;
+        private RectTransform _underBox;
+        private (float High, Action<RectTransform, float> Put)? _underNow;
         private string _key, _drawnKey;
         private (string Kicker, string IfRoom, TacSimKitInk Ink, string Title, string Line, bool IsOfQuest) _head;
         private float _wide;
@@ -269,6 +280,8 @@ namespace TacSim.UI
             _says.Clear();
             _footSays.Clear();
             _footNow = null;
+            _underNow = null;
+            IsOld = false;
             // A card that is off the screen has none.
             _head = (string.Empty, null, TacSimKitInk.Plain, string.Empty, null, false);
         }
@@ -283,6 +296,31 @@ namespace TacSim.UI
             _says.Add(string.Empty);
             Note(_says, isOfQuest ? $"◆ {_head.Title}" : _head.Title, IsPage ? null : line);
         }
+
+        /// <summary>
+        /// A place between the head and the middle that stands while the middle scrolls, such as for the runs of an order. Its owner puts parts of its
+        /// own there: they stay from draw to draw, so a field in it keeps the keys.
+        /// </summary>
+        /// <param name="put">Lays out the parts: the box that they stand in, which is as wide as the card, and that width. Their air at the sides is theirs.</param>
+        internal void Under(float height, Action<RectTransform, float> put) => _underNow = (height, put);
+
+        /// <summary>
+        /// What stands in the middle is out of date, such as the figures for another number of runs while the new ones are out: it is paler. Its owner says
+        /// it in words too. <see cref="Begin"/> takes it back.
+        /// </summary>
+        internal bool IsOld
+        {
+            get => _fade != null && _fade.alpha < 1f;
+            set
+            {
+                if (IsOld == value) return;
+                if (_fade == null) _fade = _content.gameObject.AddComponent<CanvasGroup>();
+                _fade.alpha = value ? TacSimKitRows.OldAlpha : 1f;
+            }
+        }
+
+        /// <summary>The air at both sides of what stands in the card.</summary>
+        internal float SidePad => Pad;
 
         private static void Note(List<string> into, params string[] lines) => into.AddRange(lines.Where(line => !string.IsNullOrEmpty(line)));
 
@@ -427,6 +465,81 @@ namespace TacSim.UI
             });
         }
 
+        /// <summary>
+        /// A small table: words that wrap, and behind them columns of figures at the right, such as what an order takes, what is in the hold, and what is
+        /// missing. What is missing is red together with the head of its column, so that the color is not alone.
+        /// </summary>
+        /// <param name="heads">Of the words, and of each column of figures.</param>
+        /// <param name="lossColumn">The column of figures whose figures are red, from 0, or -1 for none.</param>
+        internal void Grid(IReadOnlyList<string> heads, IReadOnlyList<TacSimKitGridRow> rows, int lossColumn = -1)
+        {
+            int columns = heads.Count - 1;
+            string Of(TacSimKitGridRow row, int column) => row.Figures != null && column < row.Figures.Length ? row.Figures[column] : null;
+            bool isShort = lossColumn >= 0 && rows.Any(row => Of(row, lossColumn) != null);
+            Note(_says, string.Join(" | ", heads));
+            foreach (var row in rows) Note(_says, string.Join(" | ", Enumerable.Range(0, columns).Select(column => Of(row, column) ?? NoFigure).Prepend(row.Words)));
+            Put(y =>
+            {
+                float left = Pad + GridSide, end = _wide - Pad - GridSide;
+                var wide = new float[columns];
+                Text Head(int at, bool red) => Text((heads[at] ?? string.Empty).ToUpperInvariant(), 11, TacSimFace.Label, red ? TacSimPalette.Red : TacSimPalette.TextMuted);
+                // A figure is never cut, so its column gets wider, and the words wrap more.
+                var figures = new Text[rows.Count, columns];
+                var tops = new Text[columns];
+                for (int column = 0; column < columns; column++)
+                {
+                    tops[column] = Head(column + 1, isShort && column == lossColumn);
+                    wide[column] = Mathf.Max(GridColumn, WidthOf(tops[column]) + GridGap);
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        string figure = Of(rows[i], column);
+                        figures[i, column] = Text(figure ?? NoFigure, 13, TacSimFace.Number, figure == null ? TacSimPalette.TextMuted : column == lossColumn ? TacSimPalette.Red : TacSimPalette.Text);
+                        wide[column] = Mathf.Max(wide[column], WidthOf(figures[i, column]) + GridGap);
+                    }
+                }
+                float room = Mathf.Max(0f, end - left - wide.Sum()), at = y;
+                TacSimPanelColumn.Stand(Head(0, false).rectTransform, left, at + 7f, room, 14f);
+                float x = left + room;
+                for (int column = 0; column < columns; column++)
+                {
+                    x += wide[column];
+                    float its = WidthOf(tops[column]);
+                    TacSimPanelColumn.Stand(tops[column].rectTransform, x - its, at + 7f, its, 14f);
+                }
+                at += GridHead;
+                GridRule(at - 1f);
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    var words = Text(rows[i].Words, 13, TacSimFace.Body, TacSimPalette.Text, wraps: true);
+                    float high = Word * TacSimKitWords.Lines(words, rows[i].Words, room), row = Mathf.Max(GridLine, high + GridLine - Word);
+                    float top = Mathf.Floor((row - 1f - high) / 2f);
+                    TacSimPanelColumn.Stand(words.rectTransform, left, at + top, room, high);
+                    x = left + room;
+                    for (int column = 0; column < columns; column++)
+                    {
+                        x += wide[column];
+                        float its = WidthOf(figures[i, column]);
+                        // Beside the first line of the words.
+                        TacSimPanelColumn.Stand(figures[i, column].rectTransform, x - its, at + top, its, Word);
+                    }
+                    at += row;
+                    GridRule(at - 1f);
+                }
+                return at - y;
+            }, Under(Between));
+        }
+
+        internal const string NoFigure = "–";
+        private const float GridSide = 8f, GridColumn = 62f, GridGap = 10f, GridHead = 28f, GridLine = 31f;
+
+        private void GridRule(float y)
+        {
+            var line = _boxes.Next();
+            line.color = TacSimPalette.Hairline;
+            line.sprite = null;
+            TacSimPanelColumn.Stand(line.rectTransform, Pad, y, _wide - 2f * Pad, 1f);
+        }
+
         /// <summary>A small caption in capitals. What follows it stands close under it.</summary>
         internal void Label(string words)
         {
@@ -529,7 +642,7 @@ namespace TacSim.UI
             });
         }
 
-        /// <summary>A link in each row, with quiet words behind it, such as the places of a body.</summary>
+        /// <summary>A link in each row, with quiet words behind it, such as the places of a body. A row that opens nothing is only words, at the same place.</summary>
         internal void Links(params (string Words, string Aside, Action Open)[] rows)
         {
             foreach (var (words, aside, _) in rows) Note(_says, string.Join(" ", new[] { words, aside }.Where(part => !string.IsNullOrEmpty(part))));
@@ -538,9 +651,19 @@ namespace TacSim.UI
                 float at = y;
                 foreach (var (words, aside, open) in rows)
                 {
-                    var link = _links.Next();
-                    float wide = link.Write(words, open);
-                    link.Stand(Pad, at + 1f, wide);
+                    float wide;
+                    if (open == null)
+                    {
+                        var plain = Text(words ?? string.Empty, 13, TacSimFace.Body, TacSimPalette.TextMuted);
+                        wide = WidthOf(plain);
+                        TacSimPanelColumn.Stand(plain.rectTransform, Pad, at + 1f, wide, Word);
+                    }
+                    else
+                    {
+                        var link = _links.Next();
+                        wide = link.Write(words, open);
+                        link.Stand(Pad, at + 1f, wide);
+                    }
                     if (!string.IsNullOrEmpty(aside))
                     {
                         var beside = Text(aside, 12, TacSimFace.Body, TacSimPalette.TextMuted);
@@ -577,7 +700,7 @@ namespace TacSim.UI
         /// </summary>
         /// <param name="verdict">Such as `Ready to leave`, or null.</param>
         /// <param name="why">The reasons, each whole and with its own rule. Why an act is off stands behind them by itself.</param>
-        /// <param name="left">With one half alone the other side stays empty.</param>
+        /// <param name="left">With one half alone the other side stays empty, unless the act has no room in its half in one of its states: then it has the whole width.</param>
         /// <param name="then">What stands behind what the second press of an act does, such as the hour of the arrival. It is no part of what the first press asked for.</param>
         /// <param name="under">A quiet line under all, with the link behind it.</param>
         internal void FootOfPage(string verdict, TacSimAct main, IReadOnlyList<(string Plain, TacSimKitLine.Tone Tone)> why, TacSimAct left, TacSimAct right, Func<TacSimAct, string> then = null,
@@ -600,6 +723,7 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(Root, x, y, width, height);
             _wide = width;
             float head = LayHead();
+            head += LayUnderHead(head);
             foreach (var pool in new Action[] { _texts.Begin, _boxes.Begin, _lines.Begin, _footLines.Begin, _links.Begin, _bars.Begin }) pool();
 
             float room = Mathf.Max(0f, height - head);
@@ -665,6 +789,20 @@ namespace TacSim.UI
             float head = PageHead + words - TitleLine - (hasKicker ? 0f : UnderKicker);
             TacSimPanelColumn.Stand(_headRule.rectTransform, 1f, head, _wide - 2f, 1f);
             return head + 1f;
+        }
+
+        private float LayUnderHead(float top)
+        {
+            if (_underNow is { High: > 0f } under)
+            {
+                if (_underBox == null) _underBox = TacSimKitChoices.Root(Root, "CardUnder");
+                TacSimKitWords.Switch(_underBox, true);
+                TacSimPanelColumn.Stand(_underBox, 0f, top, _wide, under.High);
+                under.Put(_underBox, _wide);
+                return under.High;
+            }
+            if (_underBox != null) TacSimKitWords.Switch(_underBox, false);
+            return 0f;
         }
 
         private float _footHigh;
@@ -771,7 +909,10 @@ namespace TacSim.UI
             float wide = _wide - 2f * Pad, half = Mathf.Floor((wide - ButtonGap) / 2f);
             if (foot.Main != null) ButtonFor(foot.Main, TacSimKitButton.Primary).Show(foot.Main, wide);
             foreach (var act in new[] { foot.LeftHalf, foot.RightHalf })
-                if (act != null) ButtonFor(act, TacSimKitButton.Normal).Show(act, half);
+                if (act != null) ButtonFor(act, TacSimKitButton.Normal);
+            float left = foot.LeftHalf != null && foot.RightHalf == null && ButtonFor(foot.LeftHalf).WidthFor(foot.LeftHalf) > half ? wide : half;
+            if (foot.LeftHalf != null) ButtonFor(foot.LeftHalf).Show(foot.LeftHalf, left);
+            if (foot.RightHalf != null) ButtonFor(foot.RightHalf).Show(foot.RightHalf, half);
             string DeedOf(TacSimAct act) => act != null && ButtonFor(act).State == TacSimKitState.Armed ? Joined(ButtonFor(act).Line, foot.Then?.Invoke(act)) : null;
             string deed = DeedOf(foot.Main), halfDeed = DeedOf(foot.LeftHalf) ?? DeedOf(foot.RightHalf);
 
@@ -851,7 +992,7 @@ namespace TacSim.UI
             }
             if (up.Count == 0) Note(_footSays, says.Select(line => line.Plain).ToArray());
             foreach (var (line, high) in laid) Put(line.Root, high);
-            if (foot.LeftHalf != null) Act(foot.LeftHalf, Pad, TacSimKitButton.Normal, half);
+            if (foot.LeftHalf != null) Act(foot.LeftHalf, Pad, TacSimKitButton.Normal, left);
             if (foot.RightHalf != null) Act(foot.RightHalf, _wide - Pad - half, TacSimKitButton.Normal, half);
             if (halves) y += TacSimKitButton.Normal + PageGap;
             TacSimKitWords.Switch(_under, under);
@@ -869,7 +1010,7 @@ namespace TacSim.UI
             return up;
         }
 
-        private static string Joined(string deed, string then) =>
+        internal static string Joined(string deed, string then) =>
             string.IsNullOrEmpty(then) ? deed : deed.EndsWith(".", StringComparison.Ordinal) ? $"{deed} {then}" : $"{deed}. {then}";
 
         private static string IdOf(TacSimAct act) => act.Id ?? act.Label;

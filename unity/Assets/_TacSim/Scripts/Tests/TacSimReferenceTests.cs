@@ -6,7 +6,7 @@ using TacSim.World;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The server's figures that the planners compute with (doc 53, CL.6). That the file has the server's own is proved in
+    /// The server's figures that the client computes with (doc 53, CL.6). That the file has the server's own is proved in
     /// Rust (`crates/tacsim/src/client_reference.rs`).
     /// </summary>
     public sealed class TacSimReferenceTests
@@ -18,7 +18,6 @@ namespace TacSim.Tests
             Assert.Throws<KeyNotFoundException>(() => TacSimReference.GoodPrice("metal"));
             Assert.Throws<KeyNotFoundException>(() => TacSimReference.Constant("locker"));
             Assert.Throws<KeyNotFoundException>(() => TacSimReference.RecipeOf("alloys"));
-            Assert.Throws<KeyNotFoundException>(() => TacSimReference.Lease("dray"));
         }
 
         [Test]

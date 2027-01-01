@@ -27,7 +27,7 @@ namespace TacSim.UI
             SailingPlan = TacSimSailingPlan.Read(view);
             if (view.State == PortSectionState.Data)
             {
-                PlanDraft.OfShip(SailingPlan.HullId);
+                PlanDraft.OfShip(SailingPlan.HullId, SailingPlan.HullName);
                 PlanDraft.SeenRevision(SailingPlan.Rev);
             }
             double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
@@ -35,7 +35,6 @@ namespace TacSim.UI
             _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
             _askHullsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
             if (!view.Old && leg > 0) _askHullsAt = Math.Min(_askHullsAt, Time.unscaledTime + (float)leg.Value);
-            if (EconomyPanels != null) EconomyPanels.SailingPlan = SailingPlan;
             CharacterSheet?.ShowSailingPlan(SailingPlan);
             OpsDirectory?.ShowSailingPlan(SailingPlan);
         }
@@ -53,6 +52,8 @@ namespace TacSim.UI
         private TacSimPlanDraft _planDraft;
         /// <summary>The sailing orders under "To file".</summary>
         public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailing, () => WhyNothingGoes ?? SailingPlan.WhyNotFiled(_planDraft.Orders.Count));
+        /// <summary>Those of all ships of this character, which are lost when the client closes.</summary>
+        internal TacSimNotFiled OrdersNotFiled => PlanDraft.NotFiled;
         /// <summary>The filed plan with those orders behind it.</summary>
         internal TacSimPlanAhead PlanAhead => TacSimPlanAhead.Of(this);
 
@@ -65,10 +66,6 @@ namespace TacSim.UI
                 return _boundTradeState?.Passages.Bound(quest);
             }
         }
-
-        /// <summary>The port that a press on Depart leaves for, or null: then it opens the sailing desk. While nobody has said where she can go, the picked port stands.</summary>
-        internal string DepartsFor => _boundTradeState == null ? null
-            : BoundPort ?? (_boundTradeState.Passages.Ports == null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort) ? _boundTradeState.SelectedDestinationPort : null);
 
         /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, or the only one. Null while nobody has said, and without a pick.</summary>
         internal string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);

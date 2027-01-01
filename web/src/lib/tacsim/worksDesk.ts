@@ -110,9 +110,10 @@ function orderLines(order: Row): BayLine[] {
   lines.push(line(`Fee ${price(order, "pinned_fee", false)}, booking fee ${price(order, "booking", false)}.`));
   if (order["fee_risen"] === true) {
     const now = typeof live === "number" ? said(order["live_fee_text"]) : UNKNOWN;
-    lines.push(
-      line(`The fee is ${now} now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back.`, true),
-    );
+    // With all of its materials there, the works cancels it at its next step.
+    const when = phase === "supplied" ? "" : " once it has its materials";
+    const back = order["booking_minor"] === 0 ? "the materials" : "the booking fee and the materials";
+    lines.push(line(`The fee is ${now} now. For that the order will be canceled${when}, and ${back} come back.`, true));
   }
   if (order["settling"] === true) lines.push(line("The counter is still settling its last step."));
   const here = order["at_current_port"] !== false;
@@ -163,7 +164,8 @@ function collection(order: Row, verb: string, id: string): BayLine[] {
   const lines = [line(`Ready to collect: ${what}`, false, act(hull ? "Commission" : "Collect", names, `${verb}/collect ${id}`, gate, false))];
   const free = numberIn(order["storage_grace_remaining_ic_secs"]);
   if (free === null) return lines;
-  const storage = free > 0 ? `Storage is free for ${icTime(Math.floor(free / 86_400), "day")} more.` : "Storage costs a slot-day for each IC day now.";
+  const storage = free > 0 ? `Storage is free for ${icTime(Math.floor(free / 86_400), "day")} more.`
+    : `Storage costs ${price(order, "booking", false)} an hour now (one game day). When the account is empty, the ${frontOf(order)} keeps the goods.`;
   return [...lines, line(storage, free <= 0)];
 }
 

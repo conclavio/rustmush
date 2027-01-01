@@ -27,7 +27,7 @@ None of them changes a ruling. The owner can overrule each.
 |---|---|---|
 | 1 | Esc on a question from the game sends nothing. The question goes back to its waiting card, and a button "Do not answer" says no. A question always arrives as a card | Today Esc counts as an answer: in a scene it abstains for good. The facts file said that the server waits for an answer. It does not |
 | 2 | Reconnecting is not amber. A dashed ring and the word carry it, and every act that sends is off with the reason | Rule 6. The facts file was wrong |
-| 3 | On the plan and in "Tonight": Check is the first press, File the second, no Confirm and no countdown | The server already refuses a stale file |
+| 3 | On the page `Filed plan`: Check is the first press, File the second, no Confirm and no countdown. "Tonight" has one press, `Add to the plan`, which leads there (§12) | The server already refuses a stale file |
 | 4 | The runs list has a row for each trade run and one row for the mining grounds of a body | Ceres has six, all 4 minutes away |
 | 5 | A belt gets the warning that nothing is held back for the way home, with the fuel left on arrival. Nothing more for now | As the brief says |
 | 6 | The log search filters, as today. It does not jump from match to match | Nobody asked for jumping, and it costs more |
@@ -75,11 +75,11 @@ None of them changes a ruling. The owner can overrule each.
 |---|---|---|
 | Runs | Soonest flight beside the net of the 8 h arrival | All figures of a row belong to one arrival, and it is named |
 | Runs | The reason for the hour never changes | It follows the time that the player has, and goes when the player picks another |
-| Runs | "A night" leads to a plain draft | It opens Tonight |
+| Runs | "A night" leads to a plain draft | `Plan the night` on each run that can be planned opens Tonight, whatever time is picked. `A night` only sets the heads of the groups (§12) |
 | Runs | One gain in green, long runs faded | One color for all gains. Nothing fades |
 | Runs | "Sells here at 60" | That is the house's asking price. "Sells at" is the best bid, 50 |
 | Runs, Tonight | Net figures | Of three different skies. Never use them as test values |
-| Tonight | "9,085 cr at most" with "fill" | A fill without a price limit has no bound. Buy 4 t, not over 40 cr, and show the server's `most_text` |
+| Tonight | "9,085 cr at most" with "fill" | A fill without a price limit has no bound, so the page shows no sum. The fills stay without one all the same: a limit under the price of that hour keeps the ship at the berth all night. The server says at `Check` what the purchases can cost (§12) |
 | Tonight | Unsold cargo holds the plan | It is passed over today. Needs a new `short=` behavior |
 | Tonight | "The morning after" with amounts | The feed has sentences. Show them without a sum |
 | Plan | A draft or the filed plan | Both can stand: the filed orders, and "To file" under them. See §4 |
@@ -153,7 +153,7 @@ Nothing here holds up the next cuts.
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
 | 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
-| 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
+| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm (§13) and the works (§14) are written. The rest waits |
 
 ## 7. What cuts 2 to 8 leave for the later ones
 
@@ -161,8 +161,8 @@ Nothing here holds up the next cuts.
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
 - **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 8
   rebuilt, since it is wider.
-- **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
-  ground and in the arena. On foot the header and the map of the deck stand in their place.
+- **The left column at the controls.** The player's frame and the minimap keep their old measures and looks in a fight, on the
+  ground and in the arena. On foot and at the quiet helm the header stands in their place, with the map of the deck or the card of the ship.
 - **The log.** The words before a line of the server (Quest, Ledger, Clearance) need a topic from the server. The player's half
   of a page is found by its form, because a tag of its own would be dropped by the Discord bridge.
 - **People.** No feed says the role of the people of a quest, nor of those aboard, so the prompt says `Offers a quest` or
@@ -177,9 +177,14 @@ Nothing here holds up the next cuts.
 - **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
   (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
   share. The cargo window has its own board in a later batch.
-- **The three other tabs of the terminal** (history, jobs, works) have their old rows, words and buttons in the new window. Only their heights
+- **Two tabs of the terminal** (history, jobs) have their old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
-- **The advisors of the works** still pick for the player, and reckon a way home with the whole price of the first sale.
+- **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
+  or port. The rows of the catalog say how many runs the hold covers and where the product sells, and leave the choice to the player.
+  One card was a warning and no pick: raiders work Ahuna Flank and Urvara Reach, who they are, and that a raid can come when 3 or more
+  units are out and their rigs carry 1 t of ore or more. In Unity only the typed `help field` says it now. Its place is at the site
+  in the ground survey chart, before the player goes there, and no board has it yet: the slice of the open field (board 15c) takes it. The
+  web and the terminal keep what they have, and the web's advisors still reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
   the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
   three: the sale of the whole hold leaves aboard parts, munitions, kits, what a quest wants elsewhere and what it sells here while a
@@ -188,7 +193,7 @@ Nothing here holds up the next cuts.
   not count.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.
-- **The helm strip** has the new words and its old look, until the board of the helm.
+- **The helm strip** has its old look in an encounter, a belt, free flight and while the ship docks by hand, until their boards.
 - **The fight.** The small buttons of the lock card still break inside a word. The Combat board replaces that card.
 
 ## 8. Cut 5 as it is built
@@ -399,7 +404,7 @@ buttons.** To put one back takes an act in `TacSimChartActs.Of` and its place in
 
 ## 11. Cut 8 as it is built
 
-The tab `Sailing plan` has the three pages of boards A, B and D. What they do is in [07](07-unity-client.md#the-sailing-plan). The pictures to put
+The tab `Sailing plan` has the three pages of boards A, B and D, and that of board E (§12). What they do is in [07](07-unity-client.md#the-sailing-plan). The pictures to put
 beside the boards:
 
 | Board | Pictures |
@@ -445,7 +450,7 @@ This comes on top of §3. The owner can overrule each.
 | D1 | A disk before each run | None | It said nothing |
 | D1 | A run that buys over the bid, in red | Not there | It is no run. One that loses after its fuel stands there in red |
 | D1 | `Put it on the plan` | `Add to the plan` | One name in every window |
-| D1 | `Plan the night`, `Arrive at` | The right half of the foot is empty | Board E |
+| D1 | `Arrive at` | It is on the pages `Departure` and `Tonight` | An hour of arrival needs the flight beside it |
 
 Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Sell Volatiles`, `+ Sell Alloys`, which picked for the player, `Standing Orders`
 (`+ship/orders` can be typed, and the palette and the sheet have it), and the texts `EMPTY HOLD TIP` and `DEST TOP BIDS`. **The owner has not ruled on these six.**
@@ -466,13 +471,6 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
 8. **The form of a departure has seven fields and scrolls** at both heights. Under the band the first five are in sight.
 9. **Figures of a departure exist for the next one from this berth alone.** Behind another departure or a stop there are none, and the page says so.
 
-### What the page Tonight (board E) finds ready
-
-- The segment `A night` of Runs, the empty right half in the foot of an opened run, and the list of pages (`TacSimSailingPage`), which takes one more.
-- `AddToPlan` for a whole set at once, `PlanAhead` for the port and the room behind all orders, and orders with an hour as a moment.
-- `TacSimRunWords.Values` for the sums of a run, `TacSimHoldAhead` for the hold and the money after all orders, `TacSimSpreads.Orders` for its limits.
-- The flight bar, the card of a page with its foot, and the picker of places.
-
 ### Left
 
 - **Open for the owner:** whether Runs may show `Is left` and `An hour` before all costs are known, whether what a player types should wait under "To file" too, and
@@ -486,3 +484,151 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
   time that a frame takes with the list of 43 goods.
 - **The cards of the helm, the chart and the sheet** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
 - **The other two clients** have their old sailing desks, and say `she`.
+
+## 12. The page Tonight (board E) as it is built
+
+What it does is in [07](07-unity-client.md#the-sailing-plan). The pictures to put beside E1: `sailing-night`, `sailing-night-early`, `sailing-night-late`,
+`sailing-night-short`, `sailing-night-limit`, `sailing-night-ashore` and `sailing-night-crowded`. Without a board: `sailing-night-empty`, `sailing-night-list` and `sailing-night-under-way`.
+
+| Drawn | Built | Why |
+|---|---|---|
+| `Check`, `File all 4` | `Add to the plan`, which opens `Filed plan` with the orders under "To file" | Every order has one way in (ruled on 2026-12-31) |
+| `Save as my night` | Nothing | It needs the server |
+| Four orders | Five: the provisions have a fill too, and six when the ship has to come back first | A night that lacks provisions never leaves |
+| `buy reaction mass, fill, not over 40.00cr/t` | No limit, and one sentence says so | At a price over the limit the ship would stay at the berth all night |
+| `sell water ice, all` | The load of the run | Another lot of the good can be aboard for a quest |
+| `At an hour` | `When I am back` | The hour stands three fields higher already. For another one there is the form `Depart` |
+| `6 h after leaving`, `8 h after leaving` | `4 h`, `6 h`, `8 h`, `10 h` | So all six choices have room. The hint says from when they count |
+| One field less | `If only a part can be had`, with `Hold the plan` in force | It decides whether the ship leaves with an empty hold. A hold of that kind is never tried again by the server |
+| The strip with three hours | The sentence under the orders | It has the same three hours |
+| A later arrival `burns less` | `can take less fuel, and it takes more provisions` | The bodies move, so the fuel need not fall with each hour |
+| The unsold load `would stay aboard` | `may stay aboard` | The order sells to one buyer, once. The intake of that one can have filled again by the docking |
+| `A Dray takes 85 t of water ice, a Dray-P 73 t.` | The price of today, and where the limit comes from | The load is that of the own ship already |
+| No band of the quest | The band, and the page 54 lower | As on the other pages |
+
+**Orders that are not filed** go with the client. The menu on Esc, the two ways out in it and the update of the client say so (pictures `esc-orders`,
+`esc-orders-armed`, `update-orders-armed`, `update-orders-ready`). That holds for every draft, not only for one of this page.
+
+**What is not known there** is left out: the fuel of a picked arrival, the money that the night costs, and what is left after it. The server says at `Check` what each purchase
+would buy and what all of them can cost. The money for fuel and provisions is taken off the load only for the soonest arrival, whose need the chart has.
+
+**Run against the verbs, the tick and the market of the server in memory** (45 stories, Ceres to Stickney Yards, the player logged off): arrivals up to 24 h ahead, also
+over midnight UTC, fills that need nothing, a price over the limit, a player ashore, little money, and a sale with little room. What came of it stands on the page:
+- **A purchase that cannot be had holds the plan until `Resume`**, also when the price falls again. The page then says that the ship stays, and names no hour of docking.
+- **Without enough fuel or provisions the ship stays too**, whatever is picked for a part, and the cargo is paid by then.
+- **Ashore the purchases are made only when no departure, no stop and no held plan stands before them.**
+- **The soonest flight can dock with only the 1 t that is kept for maneuvers.** So the page says when no order buys fuel for the way back that a set of six begins with.
+
+**Still open:** a real client over a socket, Redis, a restart of the server in the night, other ports than these two, a fight on the way, and a flight of more than 14 h into
+stores that are full, where the price can fall by more than the 10% of the limit.
+
+## 13. The quiet helm (boards S1, 18 and 19) as it is built
+
+What it does is in [07](07-unity-client.md#the-helm). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| S1 | `helm-ops`, `helm-ops-berth`, `helm-ops-decouple`, `helm-ops-drift`, `helm-beside-panel`, `helm-log-open`, `helm-no-station`, `helm-damaged` |
+| 18-1, 18-2 | `helm-pad`, `helm-pad-works`, `helm-pad-recover`, `helm-pad-home`, `helm-pad-rig-out`, `helm-pad-no-rig` |
+| 18-3 | `helm-berth`, `helm-berth-armed`, `helm-berth-short`, `helm-berth-none`, `helm-berth-plan`, `helm-berth-sail` |
+| 19-1, 19-3 | `helm-voyage`, `helm-voyage-legs`, `helm-voyage-last`, `helm-voyage-due`, `helm-voyage-no-hour`, `helm-voyage-untold`, `helm-cleared` |
+| 19-2 | `helm-arrived`, `helm-berth-quest` |
+| 19-4 | `helm-held`, `helm-wreck` |
+| Without a board | `helm-voyage-tow`, `helm-voyage-collar` |
+| The parts alone | `kit-helm` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | A panel 220 high at 602 | Its lower edge is 14 over the bar, and each state has its own height | No button moves when the sentence of a second press comes |
+| All | The reason beside `Depart` | Under the row, in a place of two lines that is kept free | The server can have two lines, each whole |
+| S1 | `Holotank:` and its three choices in one line | Over them, with `Reset the view` beside it | 380 has no room for all |
+| S1, 19-2 | `1 Step ashore, in the bar` | Without the cap | The number belongs to the bar, and is dim beside a side panel |
+| 18-1 | `Hold: 86 t of room unreserved.` | Not there | The line at the upper right has the hold |
+| 18-2 | The figures of the way home beside `Depart` | The trip at the right as at a berth, and a gray line over the button | One form for both boards |
+| 18-3 | `Resupply ashore` | `Step ashore to restock` | One name in every window |
+| 18-3 | `On the fuel aboard the ship is there ...` | `With the fuel aboard: there about ...` | The first is the server's line, which can stand under the button too |
+| 18-3 | Only a trip | `Sail to Stickney Yards` while the quest wants that flight and nothing is picked | The card of the quest gave that act up. It picks the trip and sends nothing |
+| 19-1, 19-3 | A legend with the lengths of burn, coast and brake | The words under the parts that have room | One bar for both windows. With one leg and a long coast only `Coast` fits at 1600 by 900. The line of the drive says what runs now |
+| 19-1 | `Nothing here needs you until the brake.` | `The drive is off until the brake. The ship brakes and arrives by itself, also while you are logged off.` | It says what happens without the player |
+| 19-2 | `The flight took 8 h 00 min`, 9 t of fuel | Not there | No feed has it after the arrival |
+| 19-2 | `Cargo and bids` at the right of the goods | In the row at the foot | Every button has one place |
+| 19-3 | The panel in an encounter, and how much later the ship is there | The older helm | It comes with the boards of the fight. The server does not send the second |
+| 19-4 | `No act here moves the ship. The plan stays filed.` | The second sentence only while a plan is filed | `Depart` at the helm is a clearance, and the server can hold one without any plan |
+| 19-3 | `The berth lets go` | From a landing pad `The ship lifts off the pad` | There is no berth there |
+| 19-4 | Burn and brake in the bar of a wreck, and the mark of the ship | A plain piece for each leg, the passed ones light | Nobody says where the ship lies |
+
+### What the player had at the helm and finds elsewhere
+
+- **The sum of a sale** (`Sell ashore: ~N cr`, and on the line of an arrival) is on the page `In hold` of the Exchange, and on the quick act of the decks.
+- **`Recover rig` at a berth** is gone there. The pad and the vehicle bay have it.
+- **`Zoom +` and `Zoom -`** are the keys Z, `=` and `-` and the wheel, and `HOLO` is three choices in `Ops`.
+- **Throttle, guidance, `Scan` and the presets** were there on a passage and at a berth, where the server takes none of them. `+helm/dock` on a passage can be typed.
+- **`Plan`, `Depart` and `Depart / undock`** are gone from the older helm too. They were on its rows in free flight, where nothing can undock. `Sailing plan` stands there.
+- **The line `Space Helm | No route picked`** over the strip is gone in every mode: it named the port of a quest as if somebody had picked it.
+
+### Left
+
+- **Open for the owner:** whether a departure of the filed plan can go from here. Built: no, since a clearance by hand fulfills no step of the plan, and the filed one would still stand there.
+- **The boards of the encounter, the belt, free flight and docking**, with the radar and the contacts. The header there still says `Where she is: unknown`, in the words of all three clients.
+- **The sums in the line at the upper right** read `0/100 t` while nobody has said what the hold has.
+- **Not run against a real server:** the offer after `+helm/decouple`, a passenger in the ship of somebody else, a wreck on the line, a held clearance and the order of the two feeds at an arrival.
+  Their frames are made by hand.
+
+## 14. The desk with a sidebar and the works (boards 9a, and 9b, 34 and 35 as plain tables) as it is built
+
+What it does is in [07](07-unity-client.md#the-works). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 9a-1 | `trade-works`, `works-rest`, `works-ten-runs`, `works-strip-two`, `works-quest-order`, `works-no-ship`, `works-booked` |
+| 9a-2 | `works-orders`, `works-orders-goods`, `works-orders-finished`, `works-orders-settling`, `works-orders-move-failed`, `works-orders-elsewhere`, `works-quest-supply`, `works-quest-collect` |
+| 9a-3 | `trade-works-quote`, `works-org`, `works-refused`, `works-asking`, `works-heavy-away` |
+| 9a-4 | `trade-refit`, `refit-cargo`, `refit-dray-p`, `refit-away` |
+| 9b, 34, 35 (tables until their own slice) | `trade-bay`, `trade-bay-workshop`, `bay-whole`, `bay-elsewhere`, `bay-none`, `trade-cores`, `cores-away`, `trade-operations`, `operations-notice`, `operations-drop`, `operations-terms`, `operations-declare`, `trade-posture`, `trade-captives` |
+| Without a board | `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
+| The parts alone | `kit-desk` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | Eleven sections | A twelfth, `Posture and captives` | They go to the Dossier with its own slice, and captives stand in no other window today |
+| All | A box with the server's replies at the foot | Gone | The log beside the window has every line, and a refusal stands under its row too |
+| All | `9 units of work` | `23 min (9.0 game hours)` | The player's own time first |
+| 9a-1 | `Deliver` in the band as an outline | Filled | It is the real act. An outline only leads somewhere. One amber button at most |
+| 9a-1 | `quote open` with a chevron | White and bold, without one | The row is open already, and a link would promise an act |
+| 9a-1, 9a-3 | The reasons over `Book` | Under it | As on the pages of the sailing plan. The button does not move |
+| 9a-1, 9a-3 | What the server has against an order under the title | On the card | Under the title it would move each row when a quote opens |
+| 9a-2 | A thin bar of progress in the row | Words: `about 25 min left (10.0 game hours)` | The server counts whole units of work and does not tell of each |
+| 9a-2 | A row of two lines | Three, with the fee on a line of its own | The fee that was fixed at the booking is on no board, and the player had it. About six orders show at 1600 by 900 |
+| 9a-2 | The price beside the button and on it | On the button, and the price of one in the text | The same sum stood there twice |
+| 9a-4 | Cards 285 high, `Confirm refit` | 320 high, `Confirm` | The sentence of the second press has its room from the start |
+| 35 | A list beside the details | One table whose row opens | Plain until its own slice |
+
+### What the player had at the works and finds elsewhere
+
+- **`Launch Mind`** is in the vehicle bay, on a pad alone. Before, it could be pressed from anywhere.
+- **`Ship Mind`** and **`Mind Bench`** are in the window of the minds, the seal with its box for an organization. **`Rigs & Cabs`** is in the World window.
+- **The corridor atlas, the world clock and the rules packs** are typed.
+- **A hull that is in no list** of the bay, an organization for which a player orders by rank, and a core or a ship of no list in a private offer are typed:
+  `+bay #77`, `+works/order ...=org:<name>`, `+core/offer`. The boxes for a typed name are choosers now.
+- **`Cancel`, `List it` and `Pay bill` on an order that a colleague booked** have no button. `+works/cancel` is typed.
+- **A quest that is ready in this room but not tracked** stands over the works only while the tracked one has nothing to say there, as over the Exchange. The Jobs tab and
+  the quick bar always have it.
+
+### Left
+
+- **The boards of the bay, the core shop and the operations** (9b, 34, 35), with the sections of the hull beside the work.
+- **Accounts and people in the terms of an operation** are typed still. They should be picked from a list.
+- **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, in which room the Co-op yard signs a
+  refit, and that a made good does not fit into the hold. The client works out the last one, has the yard and the room as constants that tests hold to the lane,
+  and says what it knows of the others.
+- **The web and the terminal** still say `A colleague booked it.` of an order that the yard agent of an organization booked with the money of its treasury. Here it reads
+  `Booked for Meridiani.`
+- **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character and an organization. Their frames are made by hand.

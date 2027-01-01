@@ -40,7 +40,9 @@
           "away": false,
           "class": "workshop",
           "facility_id": "#151",
-          "multiplier_permille": 1000
+          "multiplier_permille": 1000,
+          "room_entry": "room.p11_service",
+          "workshop_name": "Stickney Service Counter"
         },
         "facility_blocked_text": null,
         "held_for": null,
@@ -159,6 +161,11 @@
       "name": "Yard Maintenance Spine",
       "order_blocked_text": null,
       "order_for_operator_blocked_text": null,
+      "organizations": {
+        "rows": [],
+        "total": 0,
+        "truncated": false
+      },
       "quarantined": false,
       "record_unreadable": false,
       "storage_grace_ic_days": 28
@@ -180,6 +187,11 @@
       "name": "Yard Observation Gallery",
       "order_blocked_text": null,
       "order_for_operator_blocked_text": null,
+      "organizations": {
+        "rows": [],
+        "total": 0,
+        "truncated": false
+      },
       "quarantined": false,
       "record_unreadable": false,
       "storage_grace_ic_days": 28

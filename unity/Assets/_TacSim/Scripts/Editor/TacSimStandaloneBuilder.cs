@@ -766,7 +766,7 @@ namespace TacSim.Editor
                     goodsWritten++;
                 }
 
-                // 6. The server's figures that the planners compute with. The Rust test that writes the file chose what is in it.
+                // 6. The server's figures that the windows compute with. The Rust test that writes the file chose what is in it.
                 string reference = TacSimReference.RepoPath();
                 if (File.Exists(reference))
                 {

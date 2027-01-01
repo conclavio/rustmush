@@ -40,15 +40,15 @@ public sealed class MemoryWalkTests
     [TestCase(1, "_treasuryDeskPanel", "TreasuryDesk,LotInspector,PostBid")]
     [TestCase(1, null, "TreasuryDesk,LotInspector,PostBid")]
     [TestCase(1, "_lotInspectorPanel", "LotInspector,TreasuryDesk,PostBid")]
-    [TestCase(3, "_treasuryDeskPanel", "Operations,Bench")]
+    [TestCase(3, "_treasuryDeskPanel", "Operations")]
     [TestCase(0, "_treasuryDeskPanel", "")]
     public void TheDesksOfTheOpenTab_AreReadWithTheFrontOneFirst(int tab, string? front, string open)
     {
         var econ = new TacSimEconomyPanels();
-        foreach (var panel in new[] { econ._lotInspectorPanel, econ._treasuryDeskPanel, econ._postBidPanel, econ._operationsPanel, econ._benchPanel })
+        foreach (var panel in new[] { econ._lotInspectorPanel, econ._treasuryDeskPanel, econ._postBidPanel })
             panel.activeSelf = true;
         econ._frontDesk = front == null ? econ._vaultsPanel : (GameObject)typeof(TacSimEconomyPanels).GetField(front)!.GetValue(econ)!;
-        var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, EconomyPanels = econ };
+        var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, EconomyPanels = econ, Works = new TacSimWorksTab { OpenSection = "Operations" } };
         var trade = Modal(Read(new FakeMonoHeap(), hud), "trade_terminal");
         string subs = trade.Extra == null ? "" : string.Join(",", (List<string>)trade.Extra["openSubPanels"]!);
         Assert.That(subs, Is.EqualTo(open));
@@ -70,14 +70,15 @@ public sealed class MemoryWalkTests
         Assert.That(ScreenshotNamer.Infer(1, read, null).ToString(), Does.Contain(slug));
     }
 
-    [TestCase("room.c07_exchange", null, "Station Walk | Focus: Vendor [E]", "room.c07_exchange")]
-    [TestCase("", "bridge", "Space Helm | Route -> stickney", "bridge")]
-    [TestCase(null, null, "Station Walk | Room: room.c03_arrivals", "room.c03_arrivals")]
-    public void TheRoom_ComesFromTheLastViewOfIt(string? entry, string? compartment, string strip, string expected)
+    [TestCase("room.c07_exchange", null, 0, "room.c07_exchange", "Station Walk")]
+    [TestCase("", "bridge", 1, "bridge", "Ship Deck")]
+    [TestCase("", "bridge", 2, "bridge", "Space Helm")]
+    [TestCase(null, null, 4, null, "Ground Combat")]
+    public void TheRoomComesFromTheLastViewOfIt_AndTheStageFromTheHud(string? entry, string? compartment, int stage, string? expected, string label)
     {
         var hud = new TacSimHudController
         {
-            _contextFocusStripText = new UnityEngine.UI.Text { m_Text = strip },
+            Stage = stage,
             OpsDirectory = new TacSimOpsDirectory
             {
                 _lastRoomView = new MushRoomView
@@ -87,7 +88,8 @@ public sealed class MemoryWalkTests
                 }
             }
         };
-        Assert.That(Read(new FakeMonoHeap(), hud).Hud!.RoomId, Is.EqualTo(expected));
+        var read = Read(new FakeMonoHeap(), hud).Hud!;
+        Assert.That((read.RoomId, read.StageLabel), Is.EqualTo((expected, label)));
     }
 
     [Test]

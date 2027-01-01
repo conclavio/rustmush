@@ -97,6 +97,8 @@ namespace TacSim.Tests
             {
                 var coord = root.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
+                // The camera outlives the client of a test, and the last one can have left it outside a ship.
+                coord.CameraRig.SetMode(TacSim.Character.CameraRigMode.ThirdPersonWalk);
                 var follow = typeof(TacSimGameCoordinator).GetMethod("FollowShip", Private);
                 var docked = typeof(TacSimGameCoordinator).GetField("_hullIsDocked", Private);
                 typeof(TacSimGameCoordinator).GetField("_isAboardShip", Private).SetValue(coord, true);

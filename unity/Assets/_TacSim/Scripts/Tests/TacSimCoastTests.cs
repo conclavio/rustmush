@@ -47,16 +47,17 @@ namespace TacSim.Tests
                 coord.SpaceStage.StepDepartureAndCruise(0.05f);
                 Assert.AreEqual(phase, coord.SpaceStage.CurrentOrbitalBurnPhase, words);
                 Assert.AreEqual(burns, coord.SpaceStage.IsMainDrivePlumeActive, words);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: TacSim.Time.unscaledTime);
-                StringAssert.Contains(words, coord.Hud.HelmPrimarySummarySnapshot);
+                coord.Hud.FollowHelm();
+                coord.Hud.Helm.Draw();
+                StringAssert.Contains($"{words}\n", coord.Hud.Helm.Words + "\n");
+                Assert.AreEqual(phase == OrbitalBurnPhase.Coast, coord.Hud.Helm.Words.Contains(TacSimHelmVoyage.DriveIsOff), words);
             }
-            At(10, Coasts, "Burn, drive off in 1h 08m", OrbitalBurnPhase.AccelBurn, true);
-            At(500, Coasts, "Coast, brakes in 2h 46m", OrbitalBurnPhase.Coast, false);
-            Assert.AreEqual("COAST", coord.Hud.UnitFrames.PlayerBar1Text);
-            Assert.AreEqual(0.847f, Part("FlipMidpointTick", coord.Hud).GetComponent<RectTransform>().anchorMin.x + 0.005f, 0.001f, "the mark is where she begins to brake");
+            At(10, Coasts, "Burn, drive off in 1 h 08 min", OrbitalBurnPhase.AccelBurn, true);
+            At(500, Coasts, "Coast, brakes in 2 h 46 min", OrbitalBurnPhase.Coast, false);
             At(870, Coasts, "Brake", OrbitalBurnPhase.BrakingBurn, true);
-            At(500, "null", "FLIP TURNOVER", OrbitalBurnPhase.FlipTurnover, true);
-            Assert.AreEqual(0.5f, Part("FlipMidpointTick", coord.Hud).GetComponent<RectTransform>().anchorMin.x + 0.005f, 0.001f);
+            // Nobody told what the drive does, so the panel says nothing of it, and the ship outside turns in the middle.
+            At(500, "null", "4 h 00 min", OrbitalBurnPhase.FlipTurnover, true);
+            StringAssert.DoesNotContain("Burn", coord.Hud.Helm.Words);
 
             coord.Hud.UpdateBridgeHoloControlsStrip(true, 1f, "Holo", coord.TradeState);
             StringAssert.Contains("Flip @ 50%", coord.Hud.BridgeHoloReadoutSnapshot);
